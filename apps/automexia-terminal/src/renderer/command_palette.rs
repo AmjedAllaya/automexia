@@ -2906,6 +2906,18 @@ impl CommandPalette {
         if self.is_editing_shortcut() {
             return false;
         }
+        // The panel with the most visible rows bounds every real panel, so a
+        // pointer outside it cannot select a row. Skip scoring the whole command
+        // list for pointer movement over the terminal.
+        let (px, py, pw, ph, _) = self.palette_rect_for_count(
+            window_width,
+            window_height,
+            scale_factor,
+            MAX_VISIBLE_RESULTS,
+        );
+        if mouse_x < px || mouse_x > px + pw || mouse_y < py || mouse_y > py + ph {
+            return false;
+        }
         if let Ok(Some(index)) =
             self.hit_test(mouse_x, mouse_y, window_width, window_height, scale_factor)
         {
