@@ -38,6 +38,27 @@ fn palette_roles_follow_every_builtin_and_remain_readable_in_light_and_dark_menu
 }
 
 #[test]
+fn filled_badge_ink_follows_the_fill_in_light_and_dark_builtins() {
+    // Diagnostic badges once used one fixed near-black ink. Light palettes
+    // darken accent fills, which made that ink unreadable on them.
+    let fixed_ink = [3, 12, 21, 255];
+    let mut fixed_ink_failed = false;
+    for entry in crate::automexia::theme_gallery::builtins() {
+        let theme = UiTheme::from_colors(&entry.theme.unwrap().colors);
+        for fill in [theme.blue, theme.warning, theme.danger] {
+            let ink = readable_on(theme.background, fill);
+            assert!(
+                contrast(color_u8(ink), color_u8(fill)) >= 4.5,
+                "{}",
+                entry.name
+            );
+            fixed_ink_failed |= contrast(fixed_ink, color_u8(fill)) < 4.5;
+        }
+    }
+    assert!(fixed_ink_failed, "a built-in light theme exercises the fix");
+}
+
+#[test]
 fn imported_palette_accents_cannot_make_menu_labels_unreadable() {
     for byte in 0u8..=255 {
         let gray = f32::from(byte) / 255.0;
@@ -63,7 +84,7 @@ fn glass_layers_stay_bounded_and_opaque_at_all_control_sizes() {
         for height in [0.5, 1.0, 3.0, 24.0, 34.0, 48.0] {
             let rect = [12.25, 5.5, width, height];
             let layers = glass_layers(rect, 9.0, SURFACE, BORDER).unwrap();
-            assert_eq!(layers.len(), 4, "decoration cost stays constant");
+            assert_eq!(layers.len(), 2, "decoration cost stays constant");
             for layer in layers {
                 let [x, y, w, h] = layer.rect;
                 assert!(x >= rect[0] && y >= rect[1]);
@@ -142,8 +163,9 @@ fn chrome_decoration_focus_and_text_have_distinct_roles() {
     assert!(luminance(color_u8(BORDER)) < luminance(color_u8(OUTLINE)));
     assert_eq!(
         (CARD_RADIUS, CONTROL_RADIUS, KEYCAP_RADIUS),
-        (14.0, 8.0, 5.0)
+        (12.0, 8.0, 5.0)
     );
+    assert!(POPOVER_RADIUS > CONTROL_RADIUS && POPOVER_RADIUS < CARD_RADIUS);
 }
 
 #[test]
@@ -167,13 +189,13 @@ fn chrome_token_strip_matches_literal_rgba_and_rejects_one_channel_drift() {
     ]
     .map(color_u8);
     let expected = [
-        [6, 11, 17, 255],
-        [14, 23, 32, 255],
-        [20, 44, 58, 255],
-        [41, 65, 79, 255],
-        [51, 173, 204, 255],
-        [224, 233, 238, 255],
-        [154, 172, 184, 255],
+        [11, 16, 22, 255],
+        [18, 25, 33, 255],
+        [27, 37, 48, 255],
+        [39, 52, 65, 255],
+        [91, 184, 245, 255],
+        [230, 234, 240, 255],
+        [148, 160, 176, 255],
     ];
     assert_eq!(actual, expected);
     let mut changed = actual;
