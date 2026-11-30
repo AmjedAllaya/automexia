@@ -417,8 +417,9 @@ headroom for byte quantization; terminal colours remain configuration-owned.
 Palette trailing labels use the existing bounded font-measured fitter and retain
 full action values. This adds no dependencies, I/O, workers, animation or state
 owner. Existing modal geometry, input routing and vector-icon owners are retained.
-Static tab/caption glass layers also live in `renderer/ui_theme.rs`: four bounded
-rounded primitives per surface, with no backdrop sampling or animation. Viewport
+Static tab/caption plates also live in `renderer/ui_theme.rs`: two bounded
+rounded primitives per surface (a hairline edge and an opaque fill), with no
+backdrop sampling, reflection layers or animation. Viewport
 metrics remain the single owner of chrome drawing, hit testing and grid reservation.
 
 The renderer consumes immutable, generation-labelled snapshots. Expensive

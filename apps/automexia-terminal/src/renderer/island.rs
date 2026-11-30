@@ -11,6 +11,7 @@ use crate::renderer::helpers::spring::Spring;
 use crate::renderer::responsive::{ChromeMetrics, Viewport};
 use crate::renderer::ui_theme::{
     color_u8 as theme_color_u8, draw_glass, glass_layers, over as opaque_over, UiTheme,
+    CAPTION_FONT_SIZE, CONTROL_RADIUS, LABEL_FONT_SIZE, POPOVER_RADIUS, POPOVER_SHADOW,
 };
 use rio_backend::config::presentation::{
     WindowControlProfile, WindowControlSize, WindowControlSpacing, WindowControlStyle,
@@ -36,7 +37,7 @@ const PROFILE_TITLE_OFFSET_X: f32 = 18.0;
 const TAB_GAP: f32 = 7.0;
 #[cfg(test)]
 const TAB_INSET_Y: f32 = 5.0;
-const TAB_RADIUS: f32 = 9.0;
+const TAB_RADIUS: f32 = CONTROL_RADIUS;
 const TITLE_ELLIPSIS: char = '…';
 const DRAG_THRESHOLD: f32 = 4.0;
 const DRAG_ANIMATION_LENGTH: f32 = 0.15;
@@ -49,7 +50,7 @@ const PICKER_SWATCH_SIZE: f32 = 24.0;
 const PICKER_PADDING: f32 = 10.0;
 const PICKER_LABEL_HEIGHT: f32 = 18.0;
 const PICKER_INPUT_HEIGHT: f32 = 32.0;
-const PICKER_INPUT_FONT_SIZE: f32 = 12.0;
+const PICKER_INPUT_FONT_SIZE: f32 = LABEL_FONT_SIZE;
 const PICKER_INPUT_MARGIN_TOP: f32 = 8.0;
 const PICKER_FOOTER_HEIGHT: f32 = 20.0;
 const PICKER_HEIGHT: f32 = PICKER_PADDING * 2.0
@@ -2330,13 +2331,13 @@ impl Island {
         sugarloaf.begin_modal_layer();
         sugarloaf.rounded_rect(
             None,
-            bg_x + 5.0,
-            bg_y + 7.0,
+            bg_x,
+            bg_y + 4.0,
             bg_width,
             PICKER_HEIGHT,
-            [0.0, 0.0, 0.0, 0.48],
+            POPOVER_SHADOW,
             0.0,
-            10.0,
+            POPOVER_RADIUS,
             10,
         );
         sugarloaf.rounded_rect(
@@ -2345,9 +2346,9 @@ impl Island {
             bg_y,
             bg_width,
             PICKER_HEIGHT,
-            theme.purple,
+            theme.border,
             0.0,
-            10.0,
+            POPOVER_RADIUS,
             10,
         );
         sugarloaf.rounded_rect(
@@ -2356,22 +2357,22 @@ impl Island {
             bg_y + 1.0,
             (bg_width - 2.0).max(1.0),
             (PICKER_HEIGHT - 2.0).max(1.0),
-            theme.background,
+            theme.surface,
             0.0,
-            9.0,
+            POPOVER_RADIUS - 1.0,
             10,
         );
 
         let heading = DrawOpts {
-            font_size: 10.5,
-            color: theme_color_u8(theme.purple),
+            font_size: LABEL_FONT_SIZE,
+            color: theme_color_u8(theme.text),
             bold: true,
             ..DrawOpts::default()
         };
         sugarloaf.text_mut().draw(
             content_x,
-            bg_y + PICKER_PADDING,
-            "◇  TAB APPEARANCE",
+            bg_y + PICKER_PADDING + (PICKER_LABEL_HEIGHT - LABEL_FONT_SIZE) / 2.0,
+            "Tab color",
             &heading,
         );
 
@@ -2387,17 +2388,28 @@ impl Island {
             5.0,
             10,
         );
+        let row_text_y = swatch_y + (PICKER_SWATCH_SIZE - PICKER_INPUT_FONT_SIZE) / 2.0;
         let choose = DrawOpts {
-            font_size: 12.0,
+            font_size: PICKER_INPUT_FONT_SIZE,
             color: theme_color_u8(theme.text),
             bold: true,
             ..DrawOpts::default()
         };
+        sugarloaf
+            .text_mut()
+            .draw(content_x + 8.0, row_text_y, "Choose color…", &choose);
+        // The shortcut is a trailing hint, aligned to the row edge.
+        let shortcut = DrawOpts {
+            font_size: PICKER_INPUT_FONT_SIZE,
+            color: theme_color_u8(theme.muted_text),
+            ..DrawOpts::default()
+        };
+        let shortcut_width = sugarloaf.text_mut().measure("F2", &shortcut);
         sugarloaf.text_mut().draw(
-            content_x + 8.0,
-            swatch_y + 3.0,
-            "Choose color…     F2",
-            &choose,
+            content_x + inner_width - 8.0 - shortcut_width,
+            row_text_y,
+            "F2",
+            &shortcut,
         );
 
         let input_y = swatch_y + PICKER_SWATCH_SIZE + PICKER_INPUT_MARGIN_TOP;
@@ -2489,13 +2501,15 @@ impl Island {
         }
 
         let footer = DrawOpts {
-            font_size: 10.0,
+            font_size: CAPTION_FONT_SIZE,
             color: theme_color_u8(theme.muted_text),
             ..DrawOpts::default()
         };
         sugarloaf.text_mut().draw(
             content_x,
-            input_y + PICKER_INPUT_HEIGHT + 7.0,
+            input_y
+                + PICKER_INPUT_HEIGHT
+                + (PICKER_FOOTER_HEIGHT - CAPTION_FONT_SIZE) / 2.0,
             "Enter apply  ·  Esc cancel",
             &footer,
         );
@@ -2772,11 +2786,6 @@ fn draw_pane_local_tab_rails(
                 || profile_accent(&title, is_active),
                 |brand| brand.accent(is_active),
             );
-            let outline = if is_active {
-                theme.accent
-            } else {
-                theme.border
-            };
             let fill = if is_active {
                 appearance
                     .active_tab
@@ -2792,19 +2801,27 @@ fn draw_pane_local_tab_rails(
                 [tab.x, tab.y, tab.width, tab.height],
                 appearance
                     .tab_radius
-                    .map_or(7.0, |v| v.get().min(tab.height / 2.0)),
+                    .map_or(TAB_RADIUS, |v| v.get().min(tab.height / 2.0)),
                 crate::renderer::ui_theme::over(rail_fill, fill),
-                crate::renderer::ui_theme::over(
-                    rail_fill,
-                    [
-                        outline[0],
-                        outline[1],
-                        outline[2],
-                        if is_active { 0.65 } else { 0.5 },
-                    ],
-                ),
+                crate::renderer::ui_theme::over(rail_fill, theme.border),
                 22,
             );
+            if is_active && tab.width > 0.0 {
+                // The active tab is marked by a short accent rule, not a bright ring.
+                // Narrow tabs keep the rule, inset to their own width.
+                let inset = 12.0_f32.min(tab.width / 4.0);
+                sugarloaf.rounded_rect(
+                    None,
+                    tab.x + inset,
+                    tab.y + tab.height - 3.0,
+                    (tab.width - inset * 2.0).max(0.0),
+                    2.0,
+                    theme.accent,
+                    0.05,
+                    1.0,
+                    23,
+                );
+            }
 
             if tab.width >= 46.0 {
                 let icon = context
@@ -4074,7 +4091,7 @@ mod tests {
     }
 
     #[test]
-    fn glass_caption_reflections_are_inside_the_top_edge_in_every_state() {
+    fn caption_controls_are_flat_plates_in_every_state() {
         let theme = UiTheme::resolve([0.01, 0.04, 0.08, 1.0], [0.9; 4], [0.6; 4]);
         for hover in [None, Some(ChromeAction::CloseWindow)] {
             let mut canvas = RecordingWindowControlCanvas::default();
@@ -4114,16 +4131,7 @@ mod tests {
                     None
                 })
                 .collect();
-            assert_eq!(
-                highlights.len(),
-                3,
-                "each caption control has a subtle upper reflection"
-            );
-            for (index, (x, y, width)) in highlights.iter().enumerate() {
-                assert!(*x >= 100.0 + index as f32 * 42.0 + 5.0);
-                assert!(*x + *width < 100.0 + (index + 1) as f32 * 42.0);
-                assert!(*y >= 6.0 && *y <= 8.0, "no decorative underline");
-            }
+            assert!(highlights.is_empty(), "caption plates carry no reflection");
         }
     }
 

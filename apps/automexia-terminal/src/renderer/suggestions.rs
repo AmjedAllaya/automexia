@@ -8,14 +8,16 @@ use rio_backend::config::colors::Colors;
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
 
-use super::ui_theme::{color_u8, UiTheme};
+use super::ui_theme::{
+    color_u8, UiTheme, BODY_FONT_SIZE, CAPTION_FONT_SIZE, POPOVER_SHADOW,
+};
 
 const ORDER: u8 = 28;
 const DEPTH_SHADOW: f32 = 0.04;
 const DEPTH_SURFACE: f32 = 0.09;
 const DEPTH_ROW: f32 = 0.14;
-const HEADER_FONT: f32 = 10.0;
-const VALUE_FONT: f32 = 13.0;
+const HEADER_FONT: f32 = CAPTION_FONT_SIZE;
+const VALUE_FONT: f32 = BODY_FONT_SIZE;
 const META_FONT: f32 = 9.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,7 +108,7 @@ impl SuggestionOverlay {
             surface.bounds.y + 4.0,
             surface.bounds.width,
             surface.bounds.height,
-            [0.0, 0.0, 0.0, 0.44],
+            POPOVER_SHADOW,
             DEPTH_SHADOW,
             surface.corner_radius,
             ORDER,
@@ -152,7 +154,7 @@ impl SuggestionOverlay {
             sugarloaf,
             surface.bounds.x + 12.0,
             surface.bounds.y + (surface.header_height - HEADER_FONT) / 2.0,
-            "SUGGESTIONS",
+            "Suggestions",
             surface.bounds.width * 0.6,
             HEADER_FONT,
             theme.accent,
@@ -161,7 +163,7 @@ impl SuggestionOverlay {
             sugarloaf,
             surface.bounds.right() - 12.0,
             surface.bounds.y + (surface.header_height - HEADER_FONT) / 2.0,
-            "LOCAL",
+            "Local",
             HEADER_FONT,
             theme.muted_text,
         );
