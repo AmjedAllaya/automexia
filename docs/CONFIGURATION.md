@@ -180,6 +180,7 @@ Unix and is used by the open-config action.
 | `scroll.multiplier` | float / `3.0` | Wheel/trackpad scale numerator. |
 | `scroll.divider` | float / `1.0` | Wheel/trackpad scale divisor. |
 | `bell.audio` | bool / Windows/macOS true, Linux false | Use the native/system audio bell. Bursts of BEL output ring at most once per 200 ms per pane. |
+| `notifications.from-output` | bool / `true` | Let programs show desktop notifications (OSC 9 and OSC 777) while their window is unfocused. See [Terminal output permissions](#terminal-output-permissions). |
 | `effects.custom-mouse-cursor` | bool / `false` | Enable renderer custom pointer effect. |
 | `effects.trail-cursor` | bool / `false` | Enable cursor trail animation. Resize/layout changes snap rather than animate from stale geometry. |
 
@@ -926,7 +927,22 @@ Unfinished Kitty image uploads share a per-terminal limit of eight transfers and
 without further output. Completion, rejection and terminal reset release its
 retained input. Decoded images retain their separate storage limits.
 
-Desktop notifications requested by output (OSC 9 and OSC 777) have titles
-limited to 256 characters and bodies to 2048. Windows shows their markup as
-text rather than interpreting it. At most three notifications are sent in any
-five-second window; further requests in that window are dropped.
+Desktop notifications requested by output (OSC 9 and OSC 777) appear only
+while the window that received the output is unfocused. Output in the focused
+window never raises one, whichever tab or pane it comes from. To turn them off,
+use Settings > Terminal > Program notifications, or:
+
+```toml
+[notifications]
+from-output = false
+```
+
+Titles are limited to 256 characters and bodies to 2048, and control
+characters are removed. Markup is shown as text: Windows toasts and Linux
+notification servers that render body markup never interpret it. At most three
+notifications are sent in any five-second window; further requests in that
+window are dropped.
+
+On Windows, notifications appear for installed copies. The installer's Start
+menu shortcut registers the application ID that notifications use; a copy run
+without installing has no registered ID, so Windows does not show them.

@@ -25,6 +25,7 @@ CONFIG_STRUCTS = {
     "rio-backend/src/config/layout.rs": {"Panel"},
     "rio-backend/src/config/title.rs": {"Title"},
     "rio-backend/src/config/bell.rs": {"Bell"},
+    "rio-backend/src/config/notifications.rs": {"Notifications"},
     "rio-backend/src/config/effects.rs": {"Effects"},
     "rio-backend/src/config/hints.rs": {
         "Hints",

@@ -44,6 +44,14 @@ mod wsl_setup;
 
 const CUSTOM_RESIZE_BORDER_PX: f64 = 6.0;
 
+/// Desktop notification identity: the IDs the installers register (the
+/// Windows Start menu shortcut's AppUserModelID, the Linux desktop entry).
+const NOTIFICATION_IDENTITY: rio_notifier::AppIdentity = rio_notifier::AppIdentity {
+    name: rio_backend::config::product::PRODUCT_NAME,
+    windows_app_id: rio_backend::config::product::APPLICATION_ID,
+    desktop_entry: rio_backend::config::product::DESKTOP_ENTRY,
+};
+
 #[derive(Debug, PartialEq, Eq)]
 enum RouteRedrawDecision {
     Ready,
@@ -652,13 +660,7 @@ impl Application<'_> {
     }
 
     fn handle_desktop_notification(&self, title: &str, body: &str) {
-        // OSC 9 carries no title; name the product rather than the engine.
-        let title = if title.is_empty() {
-            rio_backend::config::product::PRODUCT_NAME
-        } else {
-            title
-        };
-        rio_notifier::send_notification(title, body);
+        rio_notifier::send_notification(NOTIFICATION_IDENTITY, title, body);
     }
 
     pub fn run(
@@ -1509,7 +1511,19 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
             }
             RioEventType::Rio(RioEvent::DesktopNotification { title, body }) => {
-                self.handle_desktop_notification(&title, &body);
+                // Output must not interrupt someone already looking at the
+                // window; it only notifies about a window in the background.
+                let focused = self
+                    .router
+                    .routes
+                    .get(&window_id)
+                    .map(|route| route.window.is_focused);
+                if rio_backend::config::notifications::admits_output_notification(
+                    &self.config.notifications,
+                    focused,
+                ) {
+                    self.handle_desktop_notification(&title, &body);
+                }
             }
             RioEventType::Rio(RioEvent::PrepareRender(millis)) => {
                 if let Some(route) = self.router.routes.get(&window_id) {
