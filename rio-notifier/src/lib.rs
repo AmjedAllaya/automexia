@@ -1,3 +1,6 @@
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 /// Request notification authorization from the OS.
 /// On macOS this triggers the permission prompt on first call.
 /// No-op on other platforms.
@@ -6,24 +9,147 @@ pub fn request_authorization() {
     platform::request_authorization();
 }
 
+/// Longest title, in characters, handed to the platform notifier.
+pub const MAX_TITLE_CHARS: usize = 256;
+/// Longest body, in characters, handed to the platform notifier.
+pub const MAX_BODY_CHARS: usize = 2048;
+/// Notifications admitted per [`NOTIFICATION_WINDOW`]; the rest are dropped.
+pub const MAX_NOTIFICATIONS_PER_WINDOW: u32 = 3;
+/// Length of one notification rate-limit window.
+pub const NOTIFICATION_WINDOW: Duration = Duration::from_secs(5);
+
+/// Fixed-window admission state shared by every sender in the process.
+#[derive(Debug, Default)]
+struct RateLimit {
+    window_start: Option<Instant>,
+    admitted: u32,
+}
+
+impl RateLimit {
+    fn admit(&mut self, now: Instant) -> bool {
+        let expired = self.window_start.is_none_or(|start| {
+            now.saturating_duration_since(start) >= NOTIFICATION_WINDOW
+        });
+        if expired {
+            self.window_start = Some(now);
+            self.admitted = 0;
+        }
+        if self.admitted >= MAX_NOTIFICATIONS_PER_WINDOW {
+            return false;
+        }
+        self.admitted += 1;
+        true
+    }
+}
+
+static RATE_LIMIT: Mutex<RateLimit> = Mutex::new(RateLimit {
+    window_start: None,
+    admitted: 0,
+});
+
+/// Longest prefix of `value` holding at most `max_chars` characters.
+fn bounded(value: &str, max_chars: usize) -> &str {
+    value
+        .char_indices()
+        .nth(max_chars)
+        .map_or(value, |(end, _)| &value[..end])
+}
+
 /// Send a desktop notification using the platform's native API.
 ///
 /// - **macOS**: `UNUserNotificationCenter` (requires app bundle with identifier).
 /// - **Linux**: D-Bus `org.freedesktop.Notifications`.
 /// - **Windows**: Toast notifications via `windows` crate.
 ///
+/// Titles and bodies usually come from untrusted terminal output (OSC 9 /
+/// OSC 777), so both are length-bounded and the process admits at most
+/// [`MAX_NOTIFICATIONS_PER_WINDOW`] per [`NOTIFICATION_WINDOW`]. Excess
+/// requests are dropped rather than queued, which also bounds the number of
+/// sender threads.
+///
 /// Spawns a background thread so the caller is never blocked.
 pub fn send_notification(title: &str, body: &str) {
+    let admitted = RATE_LIMIT
+        .lock()
+        .is_ok_and(|mut limit| limit.admit(Instant::now()));
+    if !admitted {
+        return;
+    }
+
     let title = if title.is_empty() {
         "Rio".to_string()
     } else {
-        title.to_string()
+        bounded(title, MAX_TITLE_CHARS).to_string()
     };
-    let body = body.to_string();
+    let body = bounded(body, MAX_BODY_CHARS).to_string();
 
     std::thread::spawn(move || {
         platform::notify(&title, &body);
     });
+}
+
+/// Escape `value` for an XML text node, dropping characters XML 1.0 forbids.
+///
+/// Toast payloads are XML documents. Interpolating raw text would let output
+/// inject elements (buttons, protocol activations, remote images) or make
+/// `LoadXml` reject the toast outright.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn escape_xml_text(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            '\t' | '\n' | '\r' => escaped.push(character),
+            // C0 controls are invalid XML 1.0; C1 controls only garble a toast.
+            other if other.is_control() => {}
+            '\u{fffe}' | '\u{ffff}' => {}
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xml_text_escapes_markup_and_drops_invalid_characters() {
+        assert_eq!(
+            escape_xml_text(
+                "a</text><action content='x' arguments=\"y\"/>&\u{7}\u{fffe}\tb"
+            ),
+            "a&lt;/text&gt;&lt;action content=&apos;x&apos; \
+             arguments=&quot;y&quot;/&gt;&amp;\tb"
+        );
+        assert_eq!(escape_xml_text("plain café ✓"), "plain café ✓");
+    }
+
+    #[test]
+    fn bounded_cuts_on_character_boundaries() {
+        assert_eq!(bounded("héllo", 2), "hé");
+        assert_eq!(bounded("héllo", 5), "héllo");
+        assert_eq!(bounded("héllo", 50), "héllo");
+        assert_eq!(bounded("", 0), "");
+        assert_eq!(bounded("✓✓", 0), "");
+    }
+
+    #[test]
+    fn rate_limit_admits_a_bounded_burst_per_window() {
+        let start = Instant::now();
+        let mut limit = RateLimit::default();
+        for _ in 0..MAX_NOTIFICATIONS_PER_WINDOW {
+            assert!(limit.admit(start));
+        }
+        assert!(!limit.admit(start));
+        assert!(!limit.admit(start + NOTIFICATION_WINDOW - Duration::from_millis(1)));
+        assert!(limit.admit(start + NOTIFICATION_WINDOW));
+        assert_eq!(limit.admitted, 1);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -135,7 +261,8 @@ mod platform {
         };
         let toast_xml = format!(
             r#"<toast><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text></binding></visual></toast>"#,
-            title, body,
+            super::escape_xml_text(title),
+            super::escape_xml_text(body),
         );
         if xml.LoadXml(&HSTRING::from(&toast_xml)).is_err() {
             return;

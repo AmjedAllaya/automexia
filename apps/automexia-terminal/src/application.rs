@@ -652,6 +652,12 @@ impl Application<'_> {
     }
 
     fn handle_desktop_notification(&self, title: &str, body: &str) {
+        // OSC 9 carries no title; name the product rather than the engine.
+        let title = if title.is_empty() {
+            rio_backend::config::product::PRODUCT_NAME
+        } else {
+            title
+        };
         rio_notifier::send_notification(title, body);
     }
 

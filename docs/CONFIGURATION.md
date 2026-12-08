@@ -179,7 +179,7 @@ Unix and is used by the open-config action.
 | `cursor.blinking-interval` | milliseconds / `800` | Blink interval. |
 | `scroll.multiplier` | float / `3.0` | Wheel/trackpad scale numerator. |
 | `scroll.divider` | float / `1.0` | Wheel/trackpad scale divisor. |
-| `bell.audio` | bool / Windows/macOS true, Linux false | Use the native/system audio bell. |
+| `bell.audio` | bool / Windows/macOS true, Linux false | Use the native/system audio bell. Bursts of BEL output ring at most once per 200 ms per pane. |
 | `effects.custom-mouse-cursor` | bool / `false` | Enable renderer custom pointer effect. |
 | `effects.trail-cursor` | bool / `false` | Enable cursor trail animation. Resize/layout changes snap rather than animate from stale geometry. |
 
@@ -925,3 +925,8 @@ Unfinished Kitty image uploads share a per-terminal limit of eight transfers and
 64 MiB of retained payload capacity. An upload idle for ten seconds expires even
 without further output. Completion, rejection and terminal reset release its
 retained input. Decoded images retain their separate storage limits.
+
+Desktop notifications requested by output (OSC 9 and OSC 777) have titles
+limited to 256 characters and bodies to 2048. Windows shows their markup as
+text rather than interpreting it. At most three notifications are sent in any
+five-second window; further requests in that window are dropped.
