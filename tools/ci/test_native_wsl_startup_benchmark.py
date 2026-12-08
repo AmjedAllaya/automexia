@@ -98,6 +98,7 @@ class Helper:
         self.guest, self.ignores_off, self.holds, self.cpu_ms = guest, ignores_off, holds, cpu_ms
         self.process: Process | None = None
         self.homes: list[Path] = []
+        self.protected: list[str] = []
         self.cpu = 10.0
 
     def start(self, home: Path):
@@ -114,6 +115,9 @@ class Helper:
         self.guest.held = self.holds
         self.guest.launched()
         return self.process
+
+    def protect(self, path: Path) -> None:
+        self.protected.append(path.name)
 
     def active(self) -> bool:
         return self.process is not None and self.process.poll() is None
@@ -145,6 +149,7 @@ class Parsing(unittest.TestCase):
                 (keep_warm, 'format!("{OPENED_FORMAT}\\n{seconds}\\n")'),
                 (keep_warm, 'format!("{RECORD_FORMAT}\\n{seconds}\\n{name}\\n")'),
                 (keep_warm, 'root.join("state")'),
+                (keep_warm, "private_fs::read_bounded_regular(&path, limit)"),
                 (background, f'const STOP_EVENT: &str = r"{bench.STOP_EVENT}";'),
                 (product, f'pub const CONFIG_HOME_ENV: &str = "{bench.CONFIG_HOME_ENV}";'),
                 (config, '"[wsl]\\nkeep-warm = false\\n"')):
@@ -153,7 +158,12 @@ class Parsing(unittest.TestCase):
     def test_warm_up_state_matches_the_record_formats(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
-            bench.write_warm_up_state(home, DISTRO, 1_700_000_000.9)
+            protected = []
+            bench.write_warm_up_state(home, DISTRO, 1_700_000_000.9,
+                                      lambda path: protected.append(path.read_bytes()))
+            # Each record is protected after it holds its final bytes.
+            self.assertEqual(protected, [b"automexia-wsl-opened-v1\n1700000000\n",
+                                         b"automexia-wsl-keep-warm-v1\n1700000000\nSecret Distro\n"])
             self.assertEqual((home / "state/wsl-opened-v1").read_bytes(),
                              b"automexia-wsl-opened-v1\n1700000000\n")
             self.assertEqual((home / "state/wsl-keep-warm-v1").read_bytes(),
@@ -256,6 +266,8 @@ class Measurement(unittest.TestCase):
         self.assertIn("warm_up_saves_ms", report)
         self.assertTrue(bench.passed(report))
         self.assertFalse(any(home.exists() for home in helper.homes))
+        self.assertEqual(helper.protected, [bench.OPENED_FILE, bench.RECORD_FILE])
+        self.assertEqual(bench.warm_up_failures(warm_up), [])
         self.assertNotIn(DISTRO, json.dumps(report))
 
     def test_each_broken_warm_up_rule_fails_the_check(self):
@@ -266,6 +278,9 @@ class Measurement(unittest.TestCase):
                                        helper=Helper(guest, **broken))
                 self.assertEqual(report["warm_up"]["status"], "failed")
                 self.assertFalse(bench.passed(report))
+                self.assertTrue(set(bench.warm_up_failures(report["warm_up"]))
+                                <= set(bench.WARM_UP_CHECKS))
+                self.assertTrue(bench.warm_up_failures(report["warm_up"]))
 
     def test_a_running_warm_up_is_left_alone(self):
         guest = Guest()
@@ -280,6 +295,7 @@ class Measurement(unittest.TestCase):
         guest = Guest(idle_seconds=1e9)
         report = bench.check_warm_up(guest.wsl(), Helper(guest), 3)
         self.assertEqual((report["status"], report["idle_stop_ms"]), ("failed", None))
+        self.assertEqual(bench.warm_up_failures(report), ["WSL did not stop on its own"])
 
 
 if __name__ == "__main__":

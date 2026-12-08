@@ -161,13 +161,20 @@ def path_entries(value: str) -> tuple[int, int]:
     return len(entries), sum(entry.startswith("/mnt/") for entry in entries)
 
 
-def write_warm_up_state(home: Path, distro: str, now: float) -> None:
-    """The records Automexia leaves when it opens and when a distribution is used."""
+def write_warm_up_state(home: Path, distro: str, now: float,
+                        protect: Callable[[Path], None]) -> None:
+    """The records Automexia leaves when it opens and when a distribution is used.
+
+    Automexia reads them only with the private permissions it writes them with,
+    so `protect` applies those too.
+    """
     seconds = int(now)
     state = home / "state"
     state.mkdir(parents=True, exist_ok=True)
-    (state / OPENED_FILE).write_bytes(f"{OPENED_FORMAT}\n{seconds}\n".encode())
-    (state / RECORD_FILE).write_bytes(f"{RECORD_FORMAT}\n{seconds}\n{distro}\n".encode())
+    for name, body in ((OPENED_FILE, f"{OPENED_FORMAT}\n{seconds}\n"),
+                       (RECORD_FILE, f"{RECORD_FORMAT}\n{seconds}\n{distro}\n")):
+        (state / name).write_bytes(body.encode())
+        protect(state / name)
 
 
 def write_keep_warm_off(home: Path) -> None:
@@ -313,6 +320,68 @@ class WarmUpProcess:
                                 stderr=subprocess.DEVNULL,
                                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
 
+    def protect(self, path: Path) -> None:
+        """A protected DACL with one entry for this user, as Automexia's private files have."""
+        ctypes, wintypes = self.ctypes, self.wintypes
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD,
+                                              ctypes.POINTER(wintypes.HANDLE)]
+        advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                 wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+        advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        advapi32.GetSecurityDescriptorDacl.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL), ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.BOOL)]
+        advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
+        advapi32.SetNamedSecurityInfoW.argtypes = [
+            wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.c_void_p, ctypes.c_void_p]
+        self.kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        self.kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+
+        def check(succeeded, operation: str) -> None:
+            if not succeeded:
+                raise OSError(ctypes.get_last_error(), f"private permissions: {operation} failed")
+
+        token = wintypes.HANDLE()
+        check(advapi32.OpenProcessToken(self.kernel32.GetCurrentProcess(), 0x0008,
+                                        ctypes.byref(token)), "token")
+        try:
+            size = wintypes.DWORD()
+            advapi32.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))  # TokenUser
+            buffer = ctypes.create_string_buffer(size.value)
+            check(size.value and advapi32.GetTokenInformation(
+                token, 1, buffer, size, ctypes.byref(size)), "user")
+            # TOKEN_USER starts with SID_AND_ATTRIBUTES, whose first field is the SID.
+            sid = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]
+            text = ctypes.c_void_p()
+            check(advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)), "SID")
+            try:
+                user = ctypes.wstring_at(text.value)
+            finally:
+                self.kernel32.LocalFree(text)
+        finally:
+            self.kernel32.CloseHandle(token)
+        if not re.fullmatch(r"S-1(-[0-9]+)+", user):
+            raise OSError("private permissions: unexpected SID")
+        descriptor = ctypes.c_void_p()
+        check(advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            f"D:P(A;;FA;;;{user})", 1, ctypes.byref(descriptor), None), "descriptor")
+        try:
+            present, defaulted, dacl = wintypes.BOOL(), wintypes.BOOL(), ctypes.c_void_p()
+            check(advapi32.GetSecurityDescriptorDacl(descriptor, ctypes.byref(present),
+                                                     ctypes.byref(dacl), ctypes.byref(defaulted))
+                  and present, "DACL")
+            dacl_information, protected_dacl = 0x0000_0004, 0x8000_0000
+            error = advapi32.SetNamedSecurityInfoW(str(path), 1, dacl_information | protected_dacl,
+                                                   None, None, dacl, None)  # SE_FILE_OBJECT
+            if error:
+                raise OSError(error, "private permissions: apply failed")
+        finally:
+            self.kernel32.LocalFree(descriptor)
+
     def _event(self, access: int):
         return self.kernel32.OpenEventW(access, False, STOP_EVENT)
 
@@ -379,7 +448,7 @@ def check_warm_up(wsl: Wsl, helper: WarmUpProcess, samples: int) -> dict:
                                      ignore_cleanup_errors=True) as directory:
         home = Path(directory)
         try:
-            write_warm_up_state(home, wsl.distro, time.time())
+            write_warm_up_state(home, wsl.distro, time.time(), helper.protect)
             # Without anything holding it, WSL stops on its own; that is what a
             # reopened Automexia used to start from.
             wsl.stop()
@@ -464,6 +533,14 @@ def measure(wsl: Wsl, *, samples: int, cold_samples: int, allow_terminate: bool,
     return report
 
 
+def warm_up_failures(warm_up: dict) -> list[str]:
+    """Fixed labels of the warm-up rules that did not hold."""
+    if warm_up.get("status") in ("passed", "not run"):
+        return []
+    failed = [key for key in WARM_UP_CHECKS if warm_up.get(key) is not True]
+    return [warm_up["reason"]] if "reason" in warm_up else failed
+
+
 def passed(report: dict) -> bool:
     return report.get("warm_up", {}).get("status") in ("passed", "not run") and all(
         key in report for key in ("warm_launch", "shell", "path", "systemd"))
@@ -502,6 +579,17 @@ def main() -> int:
         print(f"{'PASS' if ok else 'FAIL'}: WSL {report['wsl_version']} cold {cold} ms, "
               f"warm {report['warm_launch']['median_ms']} ms, "
               f"warm-up {report['warm_up']['status']}; see report")
+        warm_up = report["warm_up"]
+        # Numbers and fixed labels only, so a failed run explains itself in the log.
+        details = {key: warm_up[key] for key in (
+            "idle_stop_ms", "start_to_running_ms", "held_ms", "hold_cpu_ms",
+            "peak_working_set_kib") if key in warm_up}
+        if "launch_while_warm" in warm_up:
+            details["launch_while_warm_ms"] = warm_up["launch_while_warm"]["median_ms"]
+        if details:
+            print("warm-up: " + ", ".join(f"{key} {value}" for key, value in details.items()))
+        if failures := warm_up_failures(warm_up):
+            print("warm-up rules that failed: " + ", ".join(failures))
         return 0 if ok else 1
     except (OSError, ValueError, RuntimeError) as error:
         args.report.parent.mkdir(parents=True, exist_ok=True)
