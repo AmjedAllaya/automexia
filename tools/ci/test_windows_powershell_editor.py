@@ -74,6 +74,19 @@ class EditorTests(unittest.TestCase):
                 with patch.object(EDITOR, 'RECIPE', path), self.assertRaises(EDITOR.EditorError):
                     EDITOR.load_recipe()
 
+    def test_download_stays_on_gallery_hosts_over_https(self):
+        for url in ('https://www.powershellgallery.com/api/v2/package/PSReadLine/2.4.5',
+                    'https://cdn.powershellgallery.com/packages/psreadline.2.4.5.nupkg',
+                    'https://devopsgallerystorage.blob.core.windows.net/packages/psreadline.2.4.5.nupkg'):
+            with self.subTest(url=url):
+                self.assertTrue(EDITOR.trusted_download(url))
+        for url in ('http://devopsgallerystorage.blob.core.windows.net/packages/psreadline.2.4.5.nupkg',
+                    'https://other.blob.core.windows.net/packages/psreadline.2.4.5.nupkg',
+                    'https://devopsgallerystorage.blob.core.windows.net.example.invalid/editor',
+                    'https://example.invalid/packages/psreadline.2.4.5.nupkg'):
+            with self.subTest(url=url):
+                self.assertFalse(EDITOR.trusted_download(url))
+
     def test_pinned_archive_extracts_only_required_exact_bytes(self):
         archive = self.archive(('unused.txt', b'not installed'))
         destination = self.root / 'members'
