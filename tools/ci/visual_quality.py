@@ -173,11 +173,23 @@ def source_fingerprint(commit: str) -> str:
     return digest.hexdigest()
 
 
+def linux_release() -> str:
+    """Distribution release such as ubuntu-24.04, not the kernel build. Hosted
+    runners patch kernels without notice, and the kernel never draws controlled
+    CPU raster pixels; the distribution supplies libraries and fonts."""
+    try:
+        release = platform.freedesktop_os_release()
+    except OSError:
+        return ''
+    name, number = release.get('ID', ''), release.get('VERSION_ID', '')
+    return f'{name}-{number}' if name and number else ''
+
+
 def environment_identity() -> dict[str, str]:
     system = {'Windows': 'windows', 'Linux': 'linux', 'Darwin': 'macos'}.get(platform.system())
     arch = {'AMD64': 'x86_64', 'x86_64': 'x86_64', 'arm64': 'aarch64', 'aarch64': 'aarch64'}.get(platform.machine())
-    version = platform.version() if system == 'windows' else platform.release()
-    # Kernel/build only; never machine name, username, path or full platform().
+    version = {'windows': platform.version, 'linux': linux_release}.get(system or '', platform.release)()
+    # OS release/build only; never machine name, username, path or full platform().
     version = version.replace(' ', '-')
     if not system or not arch or not TOKEN.fullmatch(version):
         raise ValueError('unsupported or unbounded visual environment identity')

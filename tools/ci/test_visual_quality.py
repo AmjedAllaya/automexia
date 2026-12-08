@@ -49,6 +49,25 @@ class VisualQualityTests(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 visual.seal(self.fixture(**update), 'b' * 40, False, visual.environment_identity())
 
+    def test_linux_identity_binds_the_distribution_release_not_the_kernel_build(self):
+        def identity(release):
+            with patch.object(visual.platform, 'system', return_value='Linux'), \
+                    patch.object(visual.platform, 'machine', return_value='x86_64'), \
+                    patch.object(visual.platform, 'release', return_value='7.0.0-1020-azure'), \
+                    patch.object(visual.platform, 'freedesktop_os_release', side_effect=release):
+                return visual.environment_identity()
+        ubuntu = {'ID': 'ubuntu', 'VERSION_ID': '24.04', 'PRETTY_NAME': 'Ubuntu 24.04.3 LTS'}
+        self.assertEqual(identity(lambda: ubuntu)['os_version'], 'ubuntu-24.04')
+        self.assertNotEqual(identity(lambda: dict(ubuntu, VERSION_ID='26.04'))['os_version'], 'ubuntu-24.04')
+        for release in ({'ID': 'ubuntu'}, {'VERSION_ID': '24.04'}, {'ID': 'ubuntu', 'VERSION_ID': '24.04/../x'},
+                        {'ID': 'x' * 96, 'VERSION_ID': '1'}):
+            with self.subTest(release=release), self.assertRaises(ValueError):
+                identity(lambda release=release: release)
+        def unreadable():
+            raise OSError('os-release unavailable')
+        with self.assertRaises(ValueError):
+            identity(unreadable)
+
     def test_empty_partial_and_duplicate_matrices_cannot_pass(self):
         for cases in ([], [('case', 'correct', self.root)], [('case', 'correct', self.root)] * 2):
             with self.assertRaises(ValueError):

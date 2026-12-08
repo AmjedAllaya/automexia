@@ -1586,8 +1586,11 @@ the input must restore exact pixels. Geometry is also compared independently;
 identical images with different measured bounds fail.
 
 Each capture has PNG, bounded metadata and physical geometry. Baseline identity
-includes OS/build, architecture, renderer/driver, font files/size, scale, viewport,
-theme, fixture and configuration. Incompatible identities are rejected, not
+includes OS release/build, architecture, renderer/driver, font files/size, scale,
+viewport, theme, fixture and configuration. On Linux the OS release is the
+distribution release (for example `ubuntu-24.04`), not the kernel build: hosted
+runners patch kernels without notice, and the kernel never draws controlled CPU
+raster pixels. Incompatible identities are rejected, not
 counted as passes or pixel regressions. To compare a **reviewed** capture set,
 pass `--baseline PATH --require-baseline`. The runner never updates baselines.
 Without one it reports `captured-not-certified`, even when mutations pass.
