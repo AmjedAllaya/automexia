@@ -885,6 +885,67 @@
         "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
         "Real Claude Code and Codex sessions, a Windows host serving an agent in WSL, and macOS remain external until exercised natively and reported separately."
       ]
+    },
+    {
+      "id": "agent-workspace-operator-tools",
+      "risk": "high",
+      "current_assurance": "partially-enforced",
+      "plan_anchor": "agent-workspace-operator-tools",
+      "flags": {
+        "visual": false,
+        "native": false,
+        "security": true,
+        "persistence": true,
+        "performance": false
+      },
+      "test_layers": [
+        "unit-contract",
+        "boundary-table",
+        "property-fuzz",
+        "integration",
+        "recovery-migration"
+      ],
+      "oracles": [
+        "exact-state",
+        "byte-exact",
+        "model-invariant",
+        "side-effect-absence",
+        "storage-roundtrip"
+      ],
+      "interaction_partners": [
+        "windows-tabs-sessions-input",
+        "identity-config-migration"
+      ],
+      "needed_tests": [
+        "Negative and boundary cases for the managed policy: a signed policy verifies; a changed policy, a stranger key, a borrowed key id, a changed allow setting, a missing manifest or key file, a link, an oversized file and a file where a folder belongs are all refused; a refused folder runs the person's rules tightened; layering is never more permissive than either layer; a bad rule edit keeps the managed layer; edits to the folder are followed while the board runs.",
+        "Audit export: every record exported in order across rotated files and identical to the log byte for byte; a tampered log writes nothing; filters, half-open time windows and the stop at the last verified record; CSV formula neutralization; bad times refused; time parsing never panics and round-trips.",
+        "Worktrees: names and bases that could be read as options or reserved on Windows are refused; commands planned against a scripted Git; the whole lifecycle against a real isolated Git including dirty protection, duplicate branches, reuse and the main checkout; a missing, hanging or very chatty Git is reported and bounded.",
+        "Doctor: every grade for every part, optional parts missing are notes, broken parts fail and the exit status follows, JSON is stable, text stays inside its width and carries no control characters.",
+        "Application seam: every subcommand parses and rejects mistakes, the managed folder follows each platform's convention, and the runners work end to end against temporary folders."
+      ],
+      "verification_reinforcements": [
+        "Run the managed policy against a real signed folder on disk and tamper with each file in turn; assert the board asks rather than allows.",
+        "Re-verify an unfiltered export as a log of its own and compare its records with the source, record for record.",
+        "Keep unit evidence distinct from native evidence: folder ownership checks are Unix-only, and Windows, macOS and WSL behavior with a managed policy and worktrees is not inferred from Linux tests."
+      ],
+      "checker_reinforcements": [
+        "Hold the new library modules and the application seam file to the changed-line coverage ratchet, and keep every benchmark listed as performance evidence."
+      ],
+      "evidence_owners": [
+        "automexia-agent-workspace/src/doctor.rs",
+        "automexia-agent-workspace/src/managed.rs",
+        "automexia-agent-workspace/src/policy/layering.rs",
+        "automexia-agent-workspace/src/export.rs",
+        "automexia-agent-workspace/src/worktree.rs",
+        "automexia-agent-workspace/src/host.rs",
+        "automexia-agent-workspace/benches/agent_tools.rs",
+        "apps/automexia-terminal/src/automexia/agent_workspace/tools.rs",
+        "apps/automexia-terminal/src/automexia/agent_workspace/command.rs"
+      ],
+      "exit_criteria": [
+        "Library and application tests, clippy, the benchmark run and the repository checks pass on the supported CI platform.",
+        "Real agent sessions under a managed policy, Windows and macOS folder-permission behavior, and Git worktrees on Windows and macOS remain external until exercised natively and reported separately."
+      ]
     }
   ]
 }

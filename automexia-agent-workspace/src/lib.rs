@@ -16,9 +16,24 @@
 //! * **Application:** [`service::Workspace`] combines the pieces into use cases
 //!   and [`board`] renders them as text.
 //!
-//! The crate starts no process, opens no socket and reads no environment
-//! variable. The desktop application composes it and owns discovery of
-//! directories, the clock and the user interface.
+//! Operator tools sit beside that core and follow the same rules:
+//!
+//! * [`doctor`] turns facts about a machine into a graded report ([`Report`]
+//!   is pure; the `gather_*` helpers read explicit paths).
+//! * [`managed`] verifies a signed rule file that an administrator distributes,
+//!   and [`policy::RuleSet::layered`] combines it with a person's rules so the
+//!   most restrictive answer wins.
+//! * [`export`] verifies the audit log and streams it as JSON lines or CSV.
+//! * [`worktree`] gives each task a Git worktree, reaching Git through the
+//!   [`worktree::Git`] port.
+//!
+//! The crate opens no socket and reads no environment variable. The one place
+//! it starts a process is [`worktree::SystemGit`], the adapter that runs the
+//! `git` program for `automexia agent worktree`. The desktop application
+//! composes the crate and owns discovery of directories, the clock and the
+//! user interface.
+//!
+//! [`Report`]: doctor::Report
 
 pub mod adapter;
 pub mod agent;
@@ -26,15 +41,19 @@ pub mod approval;
 pub mod audit;
 pub mod board;
 pub mod command;
+pub mod doctor;
 pub mod event;
+pub mod export;
 pub mod hook;
 pub mod host;
 pub mod installer;
+pub mod managed;
 pub mod policy;
 pub mod protocol;
 pub mod registry;
 pub mod service;
 pub mod spool;
+pub mod worktree;
 
 /// Largest command or hook payload text the crate will inspect, in bytes.
 pub const MAX_COMMAND_BYTES: usize = 16 * 1024;

@@ -37,6 +37,10 @@ use serde::Deserialize;
 use crate::command::{self, Segment};
 use crate::event::{ToolCall, ToolClass};
 
+mod layering;
+
+pub use layering::{RuleNote, RuleSummary, UserAllow};
+
 pub const MAX_RULE_FILE_BYTES: usize = 256 * 1024;
 pub const MAX_RULES: usize = 512;
 const MAX_ENTRIES_PER_LIST: usize = 64;

@@ -526,6 +526,7 @@ name = "automexia-agent-workspace"
 version = "0.0.4-alpha"
 dependencies = [
  "criterion",
+ "ed25519-dalek",
  "glob",
  "proptest",
  "serde",

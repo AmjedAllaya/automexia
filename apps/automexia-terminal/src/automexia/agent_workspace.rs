@@ -12,8 +12,10 @@
 //! that talk through the spool directory.
 
 mod command;
+mod tools;
 
 pub use command::{execute, Command};
+pub use tools::default_managed_dir;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

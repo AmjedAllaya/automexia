@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime};
 use crate::approval::{ApprovalId, UserDecision};
 use crate::audit::AuditSink;
 use crate::board::{self, BoardCommand};
+use crate::managed::{self, Managed};
 use crate::policy::RuleSet;
 use crate::protocol::{HookResponse, PROTOCOL_VERSION};
 use crate::service::{Clock, Handled, Workspace};
@@ -47,6 +48,12 @@ pub struct Host<A: AuditSink, C: Clock + Clone> {
     rules_stamp: Option<(SystemTime, u64)>,
     last_rules_check_ms: Option<u64>,
     rules_status: RulesStatus,
+    /// The person's rules as last read. The policy in force is these, layered
+    /// under the managed policy when there is one.
+    user_rules: RuleSet,
+    managed_dir: Option<PathBuf>,
+    managed_stamp: Option<managed::Stamp>,
+    managed: Managed,
     rejected: u64,
     io_errors: u64,
     last_io_error: Option<String>,
@@ -62,6 +69,20 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
         pid: u32,
         rules_path: Option<PathBuf>,
     ) -> io::Result<Self> {
+        Self::start_managed(spool, workspace, clock, pid, rules_path, None)
+    }
+
+    /// Like [`Host::start`], with a folder that may hold a signed managed
+    /// policy (see [`crate::managed`]). A folder that is absent or empty
+    /// changes nothing; one that cannot be trusted tightens the rules.
+    pub fn start_managed(
+        spool: Spool,
+        workspace: Workspace<A, C>,
+        clock: C,
+        pid: u32,
+        rules_path: Option<PathBuf>,
+        managed_dir: Option<PathBuf>,
+    ) -> io::Result<Self> {
         spool.prepare()?;
         let now = clock.now_ms();
         let mut host = Self {
@@ -76,6 +97,10 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
             rules_stamp: None,
             last_rules_check_ms: None,
             rules_status: RulesStatus::Absent,
+            user_rules: RuleSet::default(),
+            managed_dir,
+            managed_stamp: None,
+            managed: Managed::NotConfigured,
             rejected: 0,
             io_errors: 0,
             last_io_error: None,
@@ -94,6 +119,11 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
 
     pub fn rules_status(&self) -> &RulesStatus {
         &self.rules_status
+    }
+
+    /// What the managed folder amounts to right now.
+    pub fn managed(&self) -> &Managed {
+        &self.managed
     }
 
     /// Requests dropped because they were not valid.
@@ -195,6 +225,12 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
             RulesStatus::Loaded { rules } => format!("Rules: {rules} loaded.\n"),
             RulesStatus::Invalid(error) => format!("Rules: {} Previous rules stay in force.\n", board::sanitize(error, 160)),
         });
+        if !matches!(self.managed, Managed::NotConfigured) {
+            text.push_str(&format!(
+                "Managed policy: {}.\n",
+                board::sanitize(&self.managed.describe(), 240)
+            ));
+        }
         if self.io_errors > 0 {
             text.push_str(&format!(
                 "Warning: {} answer(s) could not be delivered ({}).\n",
@@ -246,7 +282,9 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
         }
     }
 
-    /// Re-read the rule file when it changed. A bad file never replaces good rules.
+    /// Re-read the rule file and the managed folder when they changed. A bad
+    /// rule file never replaces good rules, and a managed folder that cannot be
+    /// trusted only ever makes the rules stricter.
     fn refresh_rules(&mut self, force: bool) {
         let now = self.clock.now_ms();
         if !force
@@ -257,27 +295,37 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
             return;
         }
         self.last_rules_check_ms = Some(now);
+        let user_changed = self.refresh_user_rules(force);
+        let managed_changed = self.refresh_managed(force);
+        if user_changed || managed_changed {
+            self.apply_policy();
+            self.dirty = true;
+        }
+    }
+
+    /// Returns `true` when the person's rules were replaced.
+    fn refresh_user_rules(&mut self, force: bool) -> bool {
         let Some(path) = self.rules_path.clone() else {
-            return;
+            return false;
         };
         let stamp = fs::metadata(&path)
             .ok()
             .and_then(|m| Some((m.modified().ok()?, m.len())));
         if stamp == self.rules_stamp && !force {
-            return;
+            return false;
         }
         self.rules_stamp = stamp;
         let status = match fs::read_to_string(&path) {
             Ok(text) => match RuleSet::parse(&text) {
                 Ok(rules) => {
                     let count = rules.rule_count();
-                    self.workspace.set_policy(rules);
+                    self.user_rules = rules;
                     RulesStatus::Loaded { rules: count }
                 }
                 Err(error) => RulesStatus::Invalid(error.to_string()),
             },
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                self.workspace.set_policy(RuleSet::default());
+                self.user_rules = RuleSet::default();
                 RulesStatus::Absent
             }
             Err(error) => {
@@ -285,7 +333,34 @@ impl<A: AuditSink, C: Clock + Clone> Host<A, C> {
             }
         };
         self.rules_status = status;
-        self.dirty = true;
+        true
+    }
+
+    /// Returns `true` when the managed folder was read again.
+    fn refresh_managed(&mut self, force: bool) -> bool {
+        let Some(dir) = self.managed_dir.clone() else {
+            return false;
+        };
+        let stamp = managed::stamp(&dir);
+        if self.managed_stamp == Some(stamp) && !force {
+            return false;
+        }
+        self.managed_stamp = Some(stamp);
+        self.managed = managed::load(&dir);
+        true
+    }
+
+    /// Put the policy in force: the person's rules, layered under the managed
+    /// policy when one is verified, tightened when one cannot be trusted.
+    fn apply_policy(&mut self) {
+        let effective = match &self.managed {
+            Managed::NotConfigured => self.user_rules.clone(),
+            Managed::Enforced(enforced) => {
+                RuleSet::layered(&enforced.rules, &self.user_rules, enforced.user_allow)
+            }
+            Managed::Untrusted(_) => self.user_rules.tightened(),
+        };
+        self.workspace.set_policy(effective);
     }
 }
 
@@ -512,5 +587,166 @@ mod tests {
         let panes = f.host.workspace().panes();
         assert_eq!((panes.len(), panes[0].state), (1, AgentState::Working));
         assert!(f.host.render(100).contains("working"));
+    }
+
+    const MANAGED_POLICY: &str = r#"
+version = 1
+[[rule]]
+id = "no-deploy"
+action = "deny"
+tool = "Bash"
+command = ["make deploy"]
+reason = "Deploys go through CI."
+"#;
+
+    fn signer() -> ed25519_dalek::SigningKey {
+        ed25519_dalek::SigningKey::from_bytes(&[11; 32])
+    }
+
+    /// A host with the person's rules allowing `make`, and a managed folder.
+    fn managed_fixture(setup: impl FnOnce(&std::path::Path)) -> (Fixture, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let rules_path = dir.path().join("rules.toml");
+        fs::write(
+            &rules_path,
+            "version = 1\n[[rule]]\naction = \"allow\"\ntool = \"Bash\"\ncommand = \"make\"\n",
+        )
+        .unwrap();
+        let managed_dir = dir.path().join("managed");
+        setup(&managed_dir);
+        let spool = Spool::new(dir.path().join("spool"));
+        let time = Rc::new(Cell::new(10_000));
+        let clock = TestClock(time.clone());
+        let workspace =
+            Workspace::new(RuleSet::default(), MemoryAuditLog::default(), clock.clone());
+        let host = Host::start_managed(
+            spool.clone(),
+            workspace,
+            clock,
+            42,
+            Some(rules_path.clone()),
+            Some(managed_dir.clone()),
+        )
+        .unwrap();
+        (
+            Fixture {
+                _dir: dir,
+                spool,
+                host,
+                time,
+                rules: rules_path,
+            },
+            managed_dir,
+        )
+    }
+
+    fn publish_managed(dir: &std::path::Path, policy: &str) {
+        let key = signer();
+        let manifest =
+            crate::managed::sign(policy.as_bytes(), &key, crate::policy::UserAllow::Keep)
+                .unwrap();
+        crate::managed::publish(dir, policy.as_bytes(), &manifest).unwrap();
+        fs::write(
+            dir.join(crate::managed::TRUSTED_KEYS_FILE),
+            format!(
+                "version = 1\n{}",
+                crate::managed::trusted_key_entry(&key.verifying_key(), "test")
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn without_a_managed_folder_nothing_changes() {
+        let (mut f, _) = managed_fixture(|_| {});
+        assert!(matches!(f.host.managed(), Managed::NotConfigured));
+        assert!(!f.host.render(100).contains("Managed policy"));
+        let request = bash_request(EventKind::PermissionRequest, "make deploy");
+        f.spool.submit(&request).unwrap();
+        f.host.pump();
+        assert_eq!(answer(&f.spool, &request), Outcome::Allow);
+    }
+
+    #[test]
+    fn a_managed_denial_beats_the_persons_allow() {
+        let (mut f, _) = managed_fixture(|dir| publish_managed(dir, MANAGED_POLICY));
+        assert!(matches!(f.host.managed(), Managed::Enforced(_)));
+        assert!(f.host.render(100).contains("Managed policy: 1 rules"));
+        let denied = bash_request(EventKind::PermissionRequest, "make deploy");
+        f.spool.submit(&denied).unwrap();
+        let allowed = bash_request(EventKind::PermissionRequest, "make test");
+        f.spool.submit(&allowed).unwrap();
+        f.host.pump();
+        match answer(&f.spool, &denied) {
+            Outcome::Deny { reason } => assert_eq!(reason, "Deploys go through CI."),
+            other => panic!("expected a denial, got {other:?}"),
+        }
+        assert_eq!(answer(&f.spool, &allowed), Outcome::Allow);
+    }
+
+    #[test]
+    fn an_untrusted_managed_folder_makes_every_call_ask() {
+        let (mut f, _) = managed_fixture(|dir| {
+            publish_managed(dir, MANAGED_POLICY);
+            fs::write(dir.join(crate::managed::POLICY_FILE), "version = 1\n").unwrap();
+        });
+        assert!(matches!(f.host.managed(), Managed::Untrusted(_)));
+        let request = bash_request(EventKind::PermissionRequest, "make test");
+        f.spool.submit(&request).unwrap();
+        f.host.pump();
+        // The person allowed `make`, but with an untrusted policy it asks.
+        assert_eq!(f.host.workspace().pending().len(), 1);
+        let screen = f.host.render(100);
+        assert!(screen.contains("Managed policy: not trusted"));
+        assert!(screen.contains("Every call asks"));
+    }
+
+    #[test]
+    fn the_managed_folder_is_followed_while_the_board_runs() {
+        let (mut f, dir) = managed_fixture(|_| {});
+        assert!(matches!(f.host.managed(), Managed::NotConfigured));
+
+        publish_managed(&dir, MANAGED_POLICY);
+        f.time.set(13_000);
+        f.host.pump();
+        assert!(matches!(f.host.managed(), Managed::Enforced(_)));
+        let request = bash_request(EventKind::PermissionRequest, "make deploy");
+        f.spool.submit(&request).unwrap();
+        f.host.pump();
+        assert!(matches!(answer(&f.spool, &request), Outcome::Deny { .. }));
+
+        // Someone edits the signed file: the policy no longer verifies.
+        fs::write(
+            dir.join(crate::managed::POLICY_FILE),
+            "version = 1\ndefault = \"defer\"\n",
+        )
+        .unwrap();
+        f.time.set(16_000);
+        f.host.pump();
+        assert!(matches!(f.host.managed(), Managed::Untrusted(_)));
+        let after = bash_request(EventKind::PermissionRequest, "make test");
+        f.spool.submit(&after).unwrap();
+        f.host.pump();
+        assert_eq!(f.host.workspace().pending().len(), 1);
+
+        // Removing the folder's policy files returns to the persons rules.
+        fs::remove_file(dir.join(crate::managed::POLICY_FILE)).unwrap();
+        fs::remove_file(dir.join(crate::managed::MANIFEST_FILE)).unwrap();
+        f.time.set(19_000);
+        f.host.pump();
+        assert!(matches!(f.host.managed(), Managed::NotConfigured));
+    }
+
+    #[test]
+    fn a_bad_rule_edit_still_keeps_the_managed_layer() {
+        let (mut f, _) = managed_fixture(|dir| publish_managed(dir, MANAGED_POLICY));
+        fs::write(&f.rules, "version = 1\nnonsense = true").unwrap();
+        f.time.set(20_000);
+        f.host.pump();
+        assert!(matches!(f.host.rules_status(), RulesStatus::Invalid(_)));
+        let request = bash_request(EventKind::PermissionRequest, "make deploy");
+        f.spool.submit(&request).unwrap();
+        f.host.pump();
+        assert!(matches!(answer(&f.spool, &request), Outcome::Deny { .. }));
     }
 }
