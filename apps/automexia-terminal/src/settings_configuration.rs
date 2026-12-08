@@ -29,6 +29,7 @@ groups! {
     "session-recovery", "Recovery prompt and exclusions", Terminal, false;
     "wsl", "WSL keep-warm (Windows)", Shell, false;
     "effects", "Cursor effects", Appearance, false;
+    "agents", "Agent workspace", Workspace, false;
     "developer", "Diagnostics and logging", Advanced, false;
     "hints", "Link hints", Input, true;
     "bindings", "Custom keyboard bindings", Input, true;
@@ -78,6 +79,7 @@ fn configured_document(base: &Config) -> Result<toml::Value, SettingsError> {
     field!("session-recovery", &base.session_recovery);
     field!("wsl", &base.wsl);
     field!("effects", &base.effects);
+    field!("agents", &base.agents);
     field!("developer", &base.developer);
     field!("use-fork", base.use_fork);
     field!("option-as-alt", &base.option_as_alt);
