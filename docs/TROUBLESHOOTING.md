@@ -99,13 +99,22 @@ Most of the wait usually comes from WSL and the distro rather than the
 terminal. Run `wsl` twice, a few seconds apart. If the second launch is much
 faster, the first one was a cold start.
 
+WSL stops a distro about 15 seconds after its last process exits, so the next
+`wsl` boots it again. Once you use WSL in Automexia, Automexia keeps that
+distro running while it is open, and it starts the distro a few seconds after
+opening if you used WSL in Automexia within the last 14 days. A hidden
+`wsl.exe` process that runs `cat` holds the distro open; `wsl --list --running`
+shows the distro as running. It ends when Automexia exits, when you run
+`wsl --shutdown`, or when you set `keep-warm = false` under `[wsl]` in the
+[configuration](CONFIGURATION.md#wsl). The first launch after you sign in to
+Windows can still be a cold start.
+
 The changes below are optional, and you make them yourself. Automexia never
 edits WSL, systemd or shell configuration for you.
 
-- **Cold start after idle.** WSL stops a distro about 15 seconds after its last
-  process exits, so the next `wsl` boots it again. To keep it running longer,
-  set `instanceIdleTimeout` in milliseconds under `[general]` in
-  `%UserProfile%\.wslconfig`, or `-1` to never stop it, then run
+- **Cold start after idle, outside Automexia.** To keep distros running longer
+  everywhere, set `instanceIdleTimeout` in milliseconds under `[general]` in
+  `%UserProfile%\.wslconfig`, or `-1` to never stop them, then run
   `wsl --shutdown` once. A running distro keeps using memory.
 - **Services that delay boot.** With systemd enabled, the shell starts after
   boot finishes. Inside the distro, `systemd-analyze critical-chain` shows what

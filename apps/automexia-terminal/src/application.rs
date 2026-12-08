@@ -433,6 +433,14 @@ impl Application<'_> {
             #[cfg(target_os = "macos")]
             quake_previous_app: None,
         };
+        // Off the startup path: the worker waits before warming a distribution.
+        #[cfg(windows)]
+        crate::automexia::wsl::keep_warm::start(
+            rio_backend::config::config_dir_path(),
+            crate::context::launch_broker::windows_system_directory()
+                .map(|directory| directory.join("wsl.exe")),
+            application.config.wsl.keep_warm,
+        );
         application.initialize_extension_inventory();
         application.package_customizations.request_refresh();
         application
@@ -1036,6 +1044,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         match event.payload {
             #[cfg(windows)]
             RioEventType::Rio(RioEvent::WslSetupHint { route, receipt }) => {
+                // A bare `wsl` accepted at an integrated Windows prompt.
+                crate::automexia::wsl::keep_warm::note_used(
+                    crate::automexia::wsl::keep_warm::Target::Default,
+                );
                 self.start_wsl_setup(window_id, route, None, Some(receipt), false);
             }
             #[cfg(windows)]
@@ -3707,6 +3719,8 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_profile_work(event_loop);
         #[cfg(windows)]
         self.finish_wsl_setup();
+        #[cfg(windows)]
+        crate::automexia::wsl::keep_warm::set_enabled(self.config.wsl.keep_warm);
         let scheduled = self.scheduler.update();
         let cleanup = self.router.workers.poll_cleanup();
         let next_wake = scheduled
@@ -3795,6 +3809,8 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.router.hide_windows_for_exit();
         #[cfg(windows)]
         self.wsl_setup.request_shutdown();
+        #[cfg(windows)]
+        crate::automexia::wsl::keep_warm::request_shutdown();
         let shutdown_requests = self.router.request_pty_shutdown();
         tracing::debug!(shutdown_requests, "final PTY shutdown broadcast completed");
         // Destroy native surfaces before service waits, including backends
@@ -3804,6 +3820,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         #[cfg(windows)]
         if !self.wsl_setup.finish_shutdown() {
             tracing::warn!("WSL setup check did not finish before shutdown");
+        }
+        #[cfg(windows)]
+        if !crate::automexia::wsl::keep_warm::finish_shutdown() {
+            tracing::warn!("WSL keep-warm did not stop before shutdown");
         }
         if !self
             .router
