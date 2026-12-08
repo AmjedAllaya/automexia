@@ -78,6 +78,17 @@ pub type NamedColor = colors::NamedColor;
 pub const MIN_COLUMNS: usize = 2;
 pub const MIN_LINES: usize = 1;
 
+/// Shortest gap between two bell events from one terminal. BEL is a single
+/// output byte, so without coalescing a program can queue one UI event (and
+/// one audible bell) per byte.
+const MIN_BELL_INTERVAL: crate::time::Duration = crate::time::Duration::from_millis(200);
+
+/// Whether a bell at `now` is far enough from the last emitted one.
+#[inline]
+fn bell_due(last: Option<crate::time::Instant>, now: crate::time::Instant) -> bool {
+    last.is_none_or(|last| now.saturating_duration_since(last) >= MIN_BELL_INTERVAL)
+}
+
 fn unix_millis_from_system_time(time: std::time::SystemTime) -> Option<u64> {
     time.duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -797,6 +808,8 @@ where
     /// Whether a `TerminalDamaged` event is already in flight to the renderer.
     /// Set by PTY thread before sending; cleared by renderer after extracting damage.
     pub damage_event_in_flight: bool,
+    /// When the last bell event was emitted; see [`MIN_BELL_INTERVAL`].
+    last_bell: Option<crate::time::Instant>,
 
     // The stack for the keyboard modes.
     modify_other_keys: u8,
@@ -891,6 +904,7 @@ impl<U: EventListener> Crosswords<U> {
             session_activity: SessionActivity::default(),
             pending_semantic_command_boundary: None,
             damage_event_in_flight: false,
+            last_bell: None,
             modify_other_keys: 0,
             keyboard_mode_stack: Default::default(),
             keyboard_mode_idx: 0,
@@ -6210,6 +6224,13 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn bell(&mut self) {
+        // Coalesce bursts: one bell per interval still alerts the user, while
+        // a stream of BEL bytes cannot flood the UI event loop.
+        let now = crate::time::Instant::now();
+        if !bell_due(self.last_bell, now) {
+            return;
+        }
+        self.last_bell = Some(now);
         self.event_proxy.send_event(RioEvent::Bell, self.window_id);
     }
 
@@ -12537,6 +12558,62 @@ mod tests {
                 .any(|e| matches!(e, RioEvent::Title(t) if t == "my title")),
             "set_title should emit RioEvent::Title"
         );
+    }
+
+    #[test]
+    fn bell_bursts_emit_one_event_per_interval() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        #[derive(Clone)]
+        struct BellCounter {
+            bells: Rc<RefCell<usize>>,
+        }
+
+        impl EventListener for BellCounter {
+            fn send_event(&self, event: RioEvent, _id: WindowId) {
+                if matches!(event, RioEvent::Bell) {
+                    *self.bells.borrow_mut() += 1;
+                }
+            }
+        }
+
+        let bells = Rc::new(RefCell::new(0));
+        let mut term = Crosswords::new(
+            CrosswordsSize::new(10, 10),
+            CursorShape::Block,
+            BellCounter {
+                bells: bells.clone(),
+            },
+            WindowId::from(0),
+            0,
+            10,
+        );
+        let mut parser = crate::performer::handler::Processor::default();
+        parser.advance(&mut term, &[0x07_u8; 4096]);
+        assert_eq!(*bells.borrow(), 1, "a BEL burst rings once");
+
+        // The next bell after the interval rings again.
+        term.last_bell = term
+            .last_bell
+            .and_then(|last| last.checked_sub(MIN_BELL_INTERVAL));
+        parser.advance(&mut term, b"\x07\x07");
+        assert_eq!(*bells.borrow(), 2);
+    }
+
+    #[test]
+    fn bell_due_respects_the_minimum_interval() {
+        let now = crate::time::Instant::now();
+        let later = now + MIN_BELL_INTERVAL;
+        assert!(bell_due(None, now));
+        assert!(!bell_due(Some(now), now));
+        assert!(!bell_due(
+            Some(now),
+            later - crate::time::Duration::from_millis(1)
+        ));
+        assert!(bell_due(Some(now), later));
+        // A clock that appears to step backwards never unlocks a bell.
+        assert!(!bell_due(Some(later), now));
     }
 
     #[test]

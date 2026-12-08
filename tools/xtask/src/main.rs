@@ -4293,6 +4293,10 @@ fn verify_identity() -> TaskResult {
             format!("x-scheme-handler/{}", identity.url_scheme),
         ),
         (
+            "apps/automexia-terminal/Cargo.toml",
+            identity.application_id.clone(),
+        ),
+        (
             "packaging/macos/Info.plist",
             identity.application_id.clone(),
         ),
@@ -4319,6 +4323,10 @@ fn verify_identity() -> TaskResult {
         (
             "rio-backend/src/config/product.rs",
             format!("WM_CLASS: &str = \"{}\"", identity.wm_class),
+        ),
+        (
+            "rio-backend/src/config/product.rs",
+            format!("DESKTOP_ENTRY: &str = \"{}\"", identity.package_name),
         ),
         (
             "rio-backend/src/config/product.rs",

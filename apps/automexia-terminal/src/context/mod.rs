@@ -1779,11 +1779,16 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             .unwrap_or(true)
         {
             self.last_title_update = Some(Instant::now());
-            for grid in self.contexts.iter_mut() {
+            for (index, grid) in self.contexts.iter_mut().enumerate() {
                 let content = update_title(&self.config.title.content, grid.current());
 
-                self.event_proxy
-                    .send_event(RioEvent::Title(content.to_owned()), self.window_id);
+                // The window shows the selected tab. Sending every tab's
+                // title made the last tab win and re-set the native title
+                // once per tab on each refresh.
+                if index == self.current_index {
+                    self.event_proxy
+                        .send_event(RioEvent::Title(content.to_owned()), self.window_id);
+                }
 
                 let extra = if self.config.should_update_title_extra {
                     create_title_extra_from_context(grid.current())
@@ -3702,6 +3707,43 @@ pub mod test {
         context_manager.devops_refresh_completion(912).wake();
 
         assert_eq!(*listener.renders.lock().unwrap(), [(912, window_id)]);
+    }
+
+    #[derive(Clone, Default)]
+    struct TitleRecorder {
+        titles: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl EventListener for TitleRecorder {
+        fn send_event(&self, event: RioEvent, _: WindowId) {
+            if let RioEvent::Title(title) = event {
+                self.titles.lock().unwrap().push(title);
+            }
+        }
+    }
+
+    #[test]
+    fn title_refresh_sets_only_the_selected_tab_as_window_title() {
+        let listener = TitleRecorder::default();
+        let mut manager =
+            ContextManager::start_with_capacity(4, listener.clone(), WindowId::from(76))
+                .unwrap();
+        manager.add_context(false, 0);
+        manager.add_context(false, 0);
+        assert_eq!(manager.len(), 3);
+        manager.config.title.content = String::from("{{ TITLE }}");
+        for (index, title) in ["first", "second", "third"].into_iter().enumerate() {
+            manager.contexts[index].current().terminal.lock().title = title.into();
+        }
+        manager.set_current(1);
+        listener.titles.lock().unwrap().clear();
+
+        manager.update_titles();
+
+        assert_eq!(*listener.titles.lock().unwrap(), ["second"]);
+        // Each tab still refreshes the title shown on its own tab.
+        assert_eq!(manager.title(0).unwrap().content, "first");
+        assert_eq!(manager.title(2).unwrap().content, "third");
     }
 
     #[test]

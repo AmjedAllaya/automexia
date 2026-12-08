@@ -12,6 +12,7 @@ pub mod hints;
 pub mod keyboard;
 pub mod layout;
 pub mod navigation;
+pub mod notifications;
 pub mod platform;
 pub mod presentation;
 pub mod product;
@@ -30,6 +31,7 @@ use crate::config::hints::Hints;
 use crate::config::keyboard::Keyboard;
 use crate::config::layout::{Margin, Panel};
 use crate::config::navigation::Navigation;
+use crate::config::notifications::Notifications;
 use crate::config::platform::{Platform, PlatformConfig};
 use crate::config::renderer::Renderer;
 use crate::config::title::Title;
@@ -256,6 +258,8 @@ pub struct Config {
     pub hints: Hints,
     #[serde(default = "Bell::default")]
     pub bell: Bell,
+    #[serde(default = "Notifications::default")]
+    pub notifications: Notifications,
     #[serde(default = "default_bool_true", rename = "enable-scroll-bar")]
     pub enable_scroll_bar: bool,
     #[serde(
@@ -764,6 +768,7 @@ impl Default for Config {
             draw_bold_text_with_light_colors: false,
             hints: Hints::default(),
             bell: Bell::default(),
+            notifications: Notifications::default(),
             enable_scroll_bar: true,
             scrollback_history_limit: default_scrollback_history_limit(),
             effects: effects::Effects::default(),
