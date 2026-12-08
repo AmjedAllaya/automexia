@@ -25,6 +25,7 @@ When reviewing agent instructions or skill routing, use [references/skill-workfl
 - Examine whether tests would fail if the claimed defect returned. Verify independent oracles, exercised entrypoints, nonzero test counts, negative controls, and evidence identity. Compilation, line coverage, or copied expected algorithms do not prove the contract.
 - Evaluate complexity against actual consumers. Flag duplicate authority, unreachable fixes, unnecessary dependencies, or abstractions that obscure a real boundary; do not demand refactoring unrelated code.
 - Search for callers before declaring code unused and inspect the generator before editing generated output. A deleted test or widened tolerance requires a contract-based explanation.
+- Check that a fix holds for every affected user. Flag logic hardcoded to one machine, path, account, distribution, or installed tool; missing behavior when an optional component is absent; and remedies that depend on editing the user's system instead of shipping through Automexia.
 
 Use `$automexia-isolated-validation` if executing a reproduction is necessary. Otherwise state that the review used source inspection only. Debug a suspected issue with `$automexia-systematic-debugging` rather than presenting a guess as a confirmed finding.
 

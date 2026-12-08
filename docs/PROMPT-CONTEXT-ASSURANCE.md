@@ -84,9 +84,10 @@ are retained for Unix/guest shells; native Windows PowerShell retains five bound
 location values. Windows candidates are dropped when a guest or older hook resumes,
 and are never forwarded to the guest helper. Generic serialization/debug output
 excludes these values. Normal prompts replay cached
-frames without new encoder processes; Unix encoding needs the existing base64
-and tr utilities when a value changes. Bash 3.2 has an export-attribute subshell
-fallback; native macOS execution of that fallback remains a separate gate.
+frames without new encoder processes. Bash, Zsh and Fish encode values
+in-process, so neither startup nor a changed value launches an encoder. Bash 3.2
+has an export-attribute subshell fallback; native macOS execution of that
+fallback remains a separate gate.
 
 CMD reference-v1 frames are the explicit exception to copying identity into every
 frame: they resolve a bounded, complete prior registration from the same terminal.
@@ -159,7 +160,8 @@ The same report separately records startup plus two validated prompts. Immediate
 identity projection is benchmarked independently, with a literal username oracle.
 Title-storm, all-input invalidation, intermediate publication, namespace retention,
 stale operation and renderer pending-latch tests guard the loading behavior.
-The Zsh regression verifies that the real encoder does not hash an unrelated
-executable at the end of PATH; it does not rely on a machine-specific timeout.
+The Zsh regression verifies that startup and the real frame builder do not hash
+an unrelated executable at the end of PATH; it does not rely on a
+machine-specific timeout.
 
 See [ADR 0055](adr/0055-session-local-prompt-discovery.md) for the ownership boundary.

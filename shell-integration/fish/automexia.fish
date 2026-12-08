@@ -45,13 +45,61 @@ function __automexia_initialize
     end
     set -g __automexia_fish_prompt_generation 0
 
+    # SetUserVar values are base64-encoded by Fish itself: a base64|tr pipeline
+    # per value cost tens of milliseconds of process startup each under WSL, on
+    # every new shell. Fish has no byte-level string access, so URL escaping
+    # exposes the UTF-8 bytes: each byte is %XX or an unreserved ASCII
+    # character. Print the RFC 4648 base64 of $value, or return 1 before the
+    # byte loop when it holds more than $limit bytes.
+    function __automexia_base64 --argument-names value limit
+        set -l escaped (string escape --style=url -- "$value")
+        set -l percents (string replace -ar '[^%]' '' -- "$escaped")
+        set -l escaped_length (string length -- "$escaped")
+        set -l percent_count (string length -- "$percents")
+        set -l total (math "$escaped_length - 2 * $percent_count")
+        test $total -le $limit; or return 1
+        set -l alphabet (string split '' -- ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/)
+        set -l digits 0 1 2 3 4 5 6 7 8 9 A B C D E F
+        set -l bytes
+        for token in (string match -ar '%[0-9A-Fa-f]{2}|.' -- "$escaped")
+            if test (string length -- "$token") -eq 3
+                set token (string upper -- "$token")
+                set -l high (contains -i -- (string sub -s 2 -l 1 -- "$token") $digits)
+                set -l low (contains -i -- (string sub -s 3 -l 1 -- "$token") $digits)
+                set -a bytes (math "($high - 1) * 16 + $low - 1")
+            else
+                # A leading quote makes printf report the character's code.
+                set -a bytes (printf '%d' "'$token")
+            end
+        end
+        set -l remainder (math "$total % 3")
+        # Zero bytes complete the last group; padding replaces their sextets.
+        set -a bytes 0 0
+        set -l encoded ''
+        set -l index 1
+        while test $index -le $total
+            set -l b0 $bytes[$index]
+            set -l b1 $bytes[(math $index + 1)]
+            set -l b2 $bytes[(math $index + 2)]
+            set -l c0 (math "floor($b0 / 4) + 1")
+            set -l c1 (math "($b0 % 4) * 16 + floor($b1 / 16) + 1")
+            set -l c2 (math "($b1 % 16) * 4 + floor($b2 / 64) + 1")
+            set -l c3 (math "$b2 % 64 + 1")
+            set encoded "$encoded$alphabet[$c0]$alphabet[$c1]$alphabet[$c2]$alphabet[$c3]"
+            set index (math $index + 3)
+        end
+        if test $remainder -ne 0
+            set -l keep (math (string length -- "$encoded") - 3 + $remainder)
+            set encoded (string sub -l $keep -- "$encoded")(string repeat -n (math 3 - $remainder) =)
+        end
+        printf '%s' "$encoded"
+    end
+
     function __automexia_hint_encode --argument-names value
         test -n "$value"; or return 0
         test (string length -- "$value") -le 4096; or return 1
         string match -rq '[\x00-\x1f\x7f-\x9f]' -- "$value"; and return 1
-        command -q base64; and command -q tr; or return 1
-        set -l encoded (printf '%s' "$value" | command base64 2>/dev/null | command tr -d '\r\n')
-        contains -- 1 $pipestatus; and return 1
+        set -l encoded (__automexia_base64 "$value" 4096); or return 1
         # Fish counts Unicode scalars. Base64 length plus padding independently
         # bounds the original UTF-8 payload to 4096 bytes on older Fish versions.
         set -l size (string length -- "$encoded")

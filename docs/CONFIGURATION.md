@@ -873,6 +873,26 @@ shared. Navigation safety clamps run after the platform merge.
 versioned store, not the preferences file. See [session recovery](user-guide/session-recovery.md)
 for profile keys, startup choices, limits and SSH behavior.
 
+## WSL
+
+`[wsl]` accepts `keep-warm` (default `true`; Windows only). After you use WSL in
+Automexia, by opening a WSL profile or tab or by running a plain `wsl` at an
+integrated PowerShell or CMD prompt, Automexia keeps that distribution running
+while it is open, so the next `wsl` skips the distribution's boot. If you used
+WSL in Automexia within the last 14 days, Automexia starts the same
+distribution a few seconds after it opens.
+
+```toml
+[wsl]
+keep-warm = false
+```
+
+Setting `keep-warm = false` stops the distribution's keep-alive process when
+the configuration reloads and stops recording WSL use. A running distribution
+keeps using memory, so turn this off if you prefer WSL to stop when idle. See
+[slow `wsl` launches](TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open) for
+what keep-warm does and does not change.
+
 ## Runtime reload
 
 Bind the stable `ReloadConfig` action if you want an explicit reload shortcut:

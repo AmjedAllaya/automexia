@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
                 argv[-1] = script.name
             result = subprocess.run(argv, cwd=script.parent, env=env, capture_output=True, check=True, timeout=10)
             values = re.findall(rb'SetUserVar=automexia_os_name=([^\x07]*)\x07', result.stdout)
-            # Bash line 188 and Zsh line 150 deliberately emit a startup frame,
+            # Bash line 213 and Zsh line 150 deliberately emit a startup frame,
             # then this probe replays two cached frames. Fish emits only on prompts.
             expected_publications = 2 if shell == 'fish' else 3
             assert len(values) == expected_publications and all(base64.b64decode(v) == b'Linux Mint' for v in values), (shell, flattened, result.stderr, values)
@@ -96,6 +96,102 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
             assert b'SetUserVar=automexia_distro=\x07' in result.stdout, "native distro leaked into WSL launch identity"
     print("PASS: OS parser fixtures and cached Bash/Zsh/Fish publishers")
 PY_OS_IDENTITY
+
+# Bash, Zsh and Fish encode SetUserVar values in-process: every new WSL shell
+# used to pay for one base64|tr pipeline per value. Compare each encoder with
+# RFC 4648 for every byte and every padding length, and prove that startup and
+# prompt replay launch no encoder process.
+python3 - "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" "$BASH" <<'PY_SHELL_BASE64'
+import base64
+import os
+from pathlib import Path
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+root, bash = Path(sys.argv[1]), sys.argv[2]
+posix_encode = ('. "$1" >/dev/null; shift; for value in "$@"; do '
+                '__automexia_base64 "$value"; printf "%s\\n" "${RESULT}"; done')
+posix_replay = ('. "$1"; export AWS_PROFILE=changed-profile KUBECONFIG="$HOME/other/config"; '
+                '__automexia_publish_location_hints; __automexia_publish_selector_hints')
+shells = [("bash", [bash, "--noprofile", "--norc"],
+           posix_encode.replace("RESULT", "__automexia_base64_value"), posix_replay,
+           '. "$1" >/dev/null', ["bash"])]
+for shell in ("zsh", "fish"):
+    if not shutil.which(shell):
+        print(f"EXTERNAL: in-process {shell} SetUserVar encoding test needs {shell}")
+if zsh := shutil.which("zsh"):
+    shells.append(("zsh", [zsh, "-f"], posix_encode.replace("RESULT", "REPLY"), posix_replay,
+                   '. "$1" >/dev/null', ["zsh"]))
+if fish := shutil.which("fish"):
+    # Fish publishes locations and selectors from its prompt event handler.
+    shells.append(("fish", [fish, "--no-config"],
+                   'source $argv[1] >/dev/null; for value in $argv[2..-1]; '
+                   '__automexia_base64 "$value" 1000000; printf "\\n"; end',
+                   'source $argv[1]; __automexia_fish_prompt; set -gx AWS_PROFILE changed-profile; '
+                   'set -gx KUBECONFIG "$HOME/other/config"; __automexia_fish_prompt',
+                   'source $argv[1] >/dev/null; __automexia_fish_prompt >/dev/null', ["fish", "fish"]))
+values = [bytes([byte]) for byte in range(1, 256)]
+values += [bytes(range(start, start + 3)) for start in range(1, 254)]
+values += [b"", b"A", b"AB", b"ABC", b"ABCD", b"ABCDE", b"Linux Mint", "发行版".encode(),
+           b"it's \"quoted\" \\ %s %d $HOME `x` -n --", b"\x7f\x80\xfe\xff", b"\n\t\r",
+           b"/home/fixture/" + b"p" * 4082]
+for shell, invocation, encode, replay, startup, shell_names in shells:
+    adapter = str(root / f"shell-integration/{shell}/automexia.{shell}")
+    # `sh -c` binds its first operand to $0; Fish passes every operand in $argv.
+    def operands(name, *rest):
+        return [*rest] if shell == "fish" else [name, *rest]
+    with tempfile.TemporaryDirectory(prefix=f"automexia-{shell}-base64-") as temporary:
+        temp = Path(temporary)
+        fixture_bin = temp / "bin"
+        fixture_bin.mkdir()
+        calls = temp / "encoder-calls"
+        for program in ("base64", "tr"):
+            fake = fixture_bin / program
+            fake.write_text("#!/bin/sh\nprintf '%s\\n' " + program + " >> '" + str(calls) + "'\nexit 1\n")
+            fake.chmod(0o755)
+        env = dict(os.environ, PATH=str(fixture_bin) + os.pathsep + os.environ["PATH"],
+                   HOME=temporary, AUTOMEXIA_CONFIG_HOME=temporary, XDG_CONFIG_HOME=temporary,
+                   XDG_DATA_HOME=temporary, ZDOTDIR=temporary, TERM_PROGRAM="Automexia",
+                   AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_AMX="0",
+                   LANG="C.UTF-8", KUBECONFIG=temporary + "/kube/config", AWS_PROFILE="fixture-profile")
+        env.pop("LC_ALL", None)
+        result = subprocess.run([*invocation, "-c", encode, *operands("base64-fixture", adapter, *values)],
+                                env=env, capture_output=True, check=True, timeout=120)
+        actual = result.stdout.decode("ascii").split("\n")[:-1]
+        expected = [base64.b64encode(value).decode("ascii") for value in values]
+        mismatches = [(value[:16], got, want) for value, got, want in zip(values, actual, expected) if got != want]
+        assert len(actual) == len(values) and not mismatches, (shell, len(actual), len(values), mismatches[:5], result.stderr[-2000:])
+
+        # Startup publishes identity, locations and selectors; the prompt path then
+        # re-encodes the changed location and selector.
+        result = subprocess.run([*invocation, "-c", replay, *operands("startup-fixture", adapter)],
+                                env=env, capture_output=True, check=True, timeout=10)
+        assert not calls.exists(), (shell, calls.read_text())
+
+        def published(name):
+            return [base64.b64decode(value).decode() for value in
+                    re.findall(rb"SetUserVar=" + name.encode() + rb"=([^\x07]*)\x07", result.stdout)]
+
+        assert published("automexia_env_HOME") == [temporary, temporary], (shell, published("automexia_env_HOME"))
+        assert published("automexia_env_KUBECONFIG") == [temporary + "/kube/config", temporary + "/other/config"], shell
+        assert published("automexia_env_AWS_PROFILE") == ["fixture-profile", "changed-profile"], shell
+        assert published("automexia_shell_name") == shell_names, (shell, published("automexia_shell_name"))
+
+        # Informational startup cost on this runner; the gate above is the contract.
+        samples = []
+        for _ in range(15):
+            started = time.perf_counter()
+            subprocess.run([*invocation, "-c", startup, *operands("startup-cost", adapter)],
+                           env=env, check=True, timeout=10)
+            samples.append((time.perf_counter() - started) * 1000)
+        print(f"INFO: {shell} integration source median {statistics.median(samples):.1f} ms over {len(samples)} runs")
+    print(f"PASS: in-process {shell} SetUserVar encoding matches RFC 4648 and spawns no encoder")
+PY_SHELL_BASE64
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
@@ -200,9 +296,13 @@ with tempfile.TemporaryDirectory(prefix='automexia-wsl-listing-') as temporary:
         print('EXTERNAL: optional-listing notice test needs zsh')
     for shell, executable, flags in drivers:
         adapter = str(Path(root) / 'shell-integration' / shell / f'automexia.{shell}')
+        # Windows folders WSL adds to PATH are skipped when looking for eza, so
+        # a missing eza costs no scan of them; the result must not change.
         for case, wsl, interactive, tty, opt_out, installed, enabled in [
             ('missing', True, True, True, False, False, True),
+            ('missing behind Windows folders', True, True, True, False, False, True),
             ('installed', True, True, True, False, True, True),
+            ('installed behind Windows folders', True, True, True, False, True, True),
             ('disabled listings', True, True, True, True, False, True),
             ('disabled integration', True, True, True, False, False, False),
             ('non-WSL', False, True, True, False, False, True),
@@ -214,7 +314,10 @@ with tempfile.TemporaryDirectory(prefix='automexia-wsl-listing-') as temporary:
                 eza.chmod(0o755)
             else:
                 eza.unlink(missing_ok=True)
-            env = dict(PATH=str(fixture_bin), HOME=temporary, ZDOTDIR=temporary,
+            search = str(fixture_bin)
+            if case.endswith('behind Windows folders'):
+                search = f'/mnt/z/automexia-fixture:/mnt/z:{search}:/mnt/y/automexia-fixture'
+            env = dict(PATH=search, HOME=temporary, ZDOTDIR=temporary,
                        AUTOMEXIA_CONFIG_HOME=temporary, XDG_CONFIG_HOME=temporary,
                        TERM='xterm-256color', TERM_PROGRAM='Automexia',
                        AUTOMEXIA_SHELL_INTEGRATION=str(int(enabled)), AUTOMEXIA_AMX='0')
@@ -250,7 +353,7 @@ with tempfile.TemporaryDirectory(prefix='automexia-wsl-listing-') as temporary:
                 result = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL,
                                         capture_output=True, check=True, timeout=10)
                 output = result.stderr
-            assert output.count(notice) == int(case == 'missing'), (shell, case, output)
+            assert output.count(notice) == int(case.startswith('missing')), (shell, case, output)
             expected = (b'enhanced --icons=auto --color=auto --group-directories-first\n'
                         if installed else b'native-listing\n')
             assert result.stdout == expected, (shell, case, result.stdout)

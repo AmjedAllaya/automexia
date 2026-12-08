@@ -1010,6 +1010,16 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                 .pid()
                 .map(std::num::NonZeroU32::get)
                 .unwrap_or(0);
+            // A WSL profile, split, clone or recovered session counts as WSL use.
+            if launch_descriptor.is_wsl() {
+                use crate::automexia::wsl::keep_warm;
+                if let Some(target) = keep_warm::Target::from_launch(
+                    launch_descriptor.args(),
+                    launch_descriptor.wsl_distro(),
+                ) {
+                    keep_warm::note_used(target);
+                }
+            }
         }
 
         let machine = Machine::new(

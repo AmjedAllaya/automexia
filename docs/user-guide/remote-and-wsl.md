@@ -26,6 +26,12 @@ Use the Windows Automexia application to open `wsl.exe`. The distro chooses its
 Linux shell and tools. A distro's WSL version (1 or 2) is separate from the
 installed WSL application's version. Check each distro with `wsl --list --verbose`.
 
+After you use WSL in Automexia, Automexia keeps that distro running while it is
+open, so later `wsl` launches skip the distro's boot. Set `keep-warm = false`
+under [`[wsl]`](../CONFIGURATION.md#wsl) to let WSL stop it when idle. If `wsl`
+still takes a long time to open, see
+[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open).
+
 With one registered distro, enter `wsl` or `wsl.exe` at an integrated Windows
 PowerShell or CMD prompt to check its prerequisites on launch. The warning
 appears inside Automexia when the shell hook or `eza` is missing. To check a
@@ -43,6 +49,9 @@ opens APT in another tab, where APT can request your Linux password and
 confirmation. **Cancel** dismisses the setup popup and keeps the WSL session
 open. From Windows, `automexia shell-integration doctor --wsl Ubuntu` prints
 the prerequisite check. Add `--offer-install` for the command-line `eza` offer.
+If `wsl` is slow to open, `automexia shell-integration doctor --wsl --startup`
+times a launch and shows where the time goes; see
+[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open).
 
 | Feature | Requirements |
 | --- | --- |
