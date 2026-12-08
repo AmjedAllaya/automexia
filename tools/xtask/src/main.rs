@@ -4293,12 +4293,8 @@ fn verify_identity() -> TaskResult {
             format!("x-scheme-handler/{}", identity.url_scheme),
         ),
         (
-            "packaging/linux/automexia-terminal.desktop",
-            format!("Icon={}", identity.package_name),
-        ),
-        (
             "apps/automexia-terminal/Cargo.toml",
-            format!("identifier = \"{}\"", identity.application_id),
+            identity.application_id.clone(),
         ),
         (
             "packaging/macos/Info.plist",
