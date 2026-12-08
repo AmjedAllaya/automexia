@@ -1,7 +1,9 @@
 # Controlled visual references
 
-Each runner-named JSON file binds 431 reviewed scenes to its actual platform,
-font digests, scale, configuration, source commit and physical geometry. The
+Each runner-named JSON file binds 456 reviewed scenes to its actual platform and
+OS release, font digests, scale, configuration, source commit and physical
+geometry. Linux receipts name the distribution release (`ubuntu-24.04`), not
+the hosted runner's kernel build, which changes without changing pixels. The
 shared `images/<sha256>.png` store deduplicates identical reference images.
 These are production CPU raster fixtures, not native compositor, physical
 display, screen-reader or IME certification.
