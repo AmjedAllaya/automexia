@@ -49,24 +49,39 @@ class VisualQualityTests(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 visual.seal(self.fixture(**update), 'b' * 40, False, visual.environment_identity())
 
-    def test_linux_identity_binds_the_distribution_release_not_the_kernel_build(self):
-        def identity(release):
-            with patch.object(visual.platform, 'system', return_value='Linux'), \
-                    patch.object(visual.platform, 'machine', return_value='x86_64'), \
-                    patch.object(visual.platform, 'release', return_value='7.0.0-1020-azure'), \
-                    patch.object(visual.platform, 'freedesktop_os_release', side_effect=release):
-                return visual.environment_identity()
-        ubuntu = {'ID': 'ubuntu', 'VERSION_ID': '24.04', 'PRETTY_NAME': 'Ubuntu 24.04.3 LTS'}
-        self.assertEqual(identity(lambda: ubuntu)['os_version'], 'ubuntu-24.04')
-        self.assertNotEqual(identity(lambda: dict(ubuntu, VERSION_ID='26.04'))['os_version'], 'ubuntu-24.04')
-        for release in ({'ID': 'ubuntu'}, {'VERSION_ID': '24.04'}, {'ID': 'ubuntu', 'VERSION_ID': '24.04/../x'},
-                        {'ID': 'x' * 96, 'VERSION_ID': '1'}):
-            with self.subTest(release=release), self.assertRaises(ValueError):
-                identity(lambda release=release: release)
-        def unreadable():
-            raise OSError('os-release unavailable')
-        with self.assertRaises(ValueError):
-            identity(unreadable)
+    def linux_identity(self, kernel, release=None, error=None):
+        with patch.object(visual.platform, 'system', return_value='Linux'), \
+                patch.object(visual.platform, 'machine', return_value='x86_64'), \
+                patch.object(visual.platform, 'release', return_value=kernel), \
+                patch.object(visual.platform, 'freedesktop_os_release', return_value=release, side_effect=error):
+            return visual.environment_identity()
+
+    def test_linux_identity_follows_the_distribution_release_not_the_kernel(self):
+        release = {'NAME': 'Fixture Linux', 'ID': 'fixture', 'VERSION_ID': '24.04'}
+        # Hosted images move kernels and run on different clouds' kernel builds.
+        first = self.linux_identity('7.0.0-1020-azure', release)
+        self.assertEqual(first['os_version'], 'fixture-24.04')
+        self.assertEqual(self.linux_identity('7.0.0-1018-aws', release), first)
+        self.assertNotEqual(self.linux_identity('7.0.0-1020-azure', dict(release, VERSION_ID='26.04')), first)
+        rolling = self.linux_identity('7.0.0', {'ID': 'rolling'})
+        self.assertEqual(rolling['os_version'], 'rolling')
+        missing = self.linux_identity('7.0.0-1020-azure', error=OSError('no os-release'))
+        self.assertEqual(missing['os_version'], 'kernel-7.0.0-1020-azure')
+        for hostile in ({'ID': 'bad/../id'}, {'ID': 'x', 'VERSION_ID': 'v' * 96}):
+            with self.subTest(release=hostile), self.assertRaises(ValueError):
+                self.linux_identity('7.0.0', hostile)
+
+    def test_reviewed_receipts_keep_reproducible_configuration_digests(self):
+        for path in sorted((visual.ROOT / 'tests/fixtures/visual-baselines').glob('*.json')):
+            captures = json.loads(path.read_text(encoding='utf8'))['captures']
+            with self.subTest(receipts=path.name):
+                self.assertGreater(len(captures), 0)
+                for metadata in captures.values():
+                    identity = dict(metadata['identity'])
+                    digest = identity.pop('configuration_sha256')
+                    self.assertEqual(visual.configuration_digest(identity), digest)
+                    if identity['platform'] == 'linux':
+                        self.assertNotRegex(identity['os_version'], r'^\d+\.\d+')
 
     def test_empty_partial_and_duplicate_matrices_cannot_pass(self):
         for cases in ([], [('case', 'correct', self.root)], [('case', 'correct', self.root)] * 2):
