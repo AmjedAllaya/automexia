@@ -1613,3 +1613,18 @@ wrapping, authenticated storage, coalescing and orphan staging cleanup.
 Inactive sessions use admitted terminal metadata; restored profile types
 remain stable across executable normalization. SSH metadata cannot become launch authority. Native desktop/guest/AT gaps
 remain explicit. Architecture mutation checks complement storage/layout/native tests.
+
+### agent-workspace-approvals
+
+The agent workspace turns hook events from AI coding agents into pane state,
+approval cards, rule decisions and a hash-chained audit log. Treat every hook
+payload, spool file, rule file and piece of agent text as hostile: prove bounds,
+rejection and sanitization with boundary tables and property tests, and prove
+that anything Automexia cannot decide becomes "no opinion" so the agent keeps
+its own prompt. Compare the exact bytes each agent receives for allow, deny and
+defer. Verify precedence (deny, ask, allow, default), that allow rules never
+cover constructs the command reader cannot follow, and that a bad rule edit
+keeps the previous rules. Verify the audit chain across tamper, rotation,
+recovery and a second writer. The unit tests cover the Windows and WSL
+paths as pure functions; real Claude Code and Codex sessions, a Windows host
+serving an agent in WSL, and macOS remain external evidence.

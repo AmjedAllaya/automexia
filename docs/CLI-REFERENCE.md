@@ -93,6 +93,22 @@ available where the command help advertises it. Credential values, provider
 login, native configuration mutation, implicit Enter, and hidden shell
 evaluation are outside these command contracts.
 
+## Agent workspace
+
+These commands follow AI coding agents (Claude Code and Codex) that run in your
+panes and let you answer their approvals in one place. They do nothing until
+`[agents] enabled = true` is set; see the
+[agent workspace guide](user-guide/agent-workspace.md) for the whole flow.
+
+| Command | Behavior |
+|---|---|
+| `automexia agent board [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE> \| --no-audit]` | Show agent panes and their states, list approvals waiting for you, and answer them with `a` (approve) or `d` (deny). Follows the rule file while it runs and appends to the audit log. |
+| `automexia agent status [--json] [--spool <DIR>]` | Print what the running board shows, once. |
+| `automexia agent hooks <preview\|install\|uninstall\|status> --agent <claude-code\|codex> [--settings-file <FILE>] [--shell <posix\|powershell>]` | Preview, add, remove or check Automexia's hooks in an agent's settings. Installing keeps a backup of the original file and never touches other settings. |
+| `automexia agent rules <init [--force] [--path <FILE>]\|check [--path <FILE>]\|path>` | Write a commented starter rule file, check one and report what it contains, or print where it lives. |
+| `automexia agent audit <verify [--path <FILE>]\|path>` | Check that the audit log has not been changed, reordered or cut, or print where it lives. |
+| `automexia agent hook --agent <claude-code\|codex>` | Run by an agent as its hook command. It reads the event from standard input and always exits successfully, so a missing or older Automexia never blocks an agent. |
+
 ## Shell integration maintenance
 
 | Command | Behavior |

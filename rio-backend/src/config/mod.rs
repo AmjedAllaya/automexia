@@ -5,6 +5,7 @@ pub mod bindings;
 pub use rio_vt::config::{colors, ConfigError};
 mod creation;
 pub use creation::{create_config_file, CreateConfigError, CreateConfigOutcome};
+pub mod agents;
 pub mod defaults;
 pub mod effects;
 pub mod environment;
@@ -24,6 +25,7 @@ pub mod title;
 pub mod window;
 
 use crate::ansi::CursorShape;
+use crate::config::agents::Agents;
 use crate::config::bell::Bell;
 use crate::config::bindings::Bindings;
 use crate::config::defaults::*;
@@ -260,6 +262,8 @@ pub struct Config {
     pub bell: Bell,
     #[serde(default = "Notifications::default")]
     pub notifications: Notifications,
+    #[serde(default = "Agents::default")]
+    pub agents: Agents,
     #[serde(default = "default_bool_true", rename = "enable-scroll-bar")]
     pub enable_scroll_bar: bool,
     #[serde(
@@ -769,6 +773,7 @@ impl Default for Config {
             hints: Hints::default(),
             bell: Bell::default(),
             notifications: Notifications::default(),
+            agents: Agents::default(),
             enable_scroll_bar: true,
             scrollback_history_limit: default_scrollback_history_limit(),
             effects: effects::Effects::default(),

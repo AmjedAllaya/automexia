@@ -23,6 +23,7 @@ MAX_UNCOVERED_CHANGED_DIAGNOSTICS = 64
 # Inherited Rio engine sources remain covered by the global non-regression ratchet.
 OWNED_PREFIXES = (
     "apps/automexia-terminal/src/",
+    "automexia-agent-workspace/src/",
     "automexia-command-productivity/src/",
     "automexia-connectivity/src/",
     "automexia-devops/src/",
@@ -42,7 +43,9 @@ OWNED_PREFIXES = (
     "extensions/devops-teleport/src/",
     "tools/xtask/src/",
 )
-OWNED_FILES = frozenset({"rio-backend/src/config/product.rs"})
+OWNED_FILES = frozenset(
+    {"rio-backend/src/config/agents.rs", "rio-backend/src/config/product.rs"}
+)
 
 
 class CoveragePolicyError(ValueError):

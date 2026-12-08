@@ -1,0 +1,26 @@
+[package]
+name = "automexia-agent-workspace"
+description = "Private AI coding agent workspace library for Automexia: agent adapters, approval policy, state tracking and a hash-chained audit log."
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+glob = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+toml = "1.1.4"
+
+[dev-dependencies]
+criterion = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+
+[[bench]]
+name = "hook_path"
+harness = false

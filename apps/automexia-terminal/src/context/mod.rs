@@ -393,6 +393,8 @@ pub struct ContextManagerConfig {
     pub title: rio_backend::config::title::Title,
     pub keyboard: rio_backend::config::keyboard::Keyboard,
     pub scrollback_history_limit: usize,
+    /// Whether new panes are made known to the agent workspace.
+    pub agents: rio_backend::config::agents::Agents,
 }
 
 const DEFAULT_CONTEXT_CAPACITY: usize = 28;
@@ -868,6 +870,15 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                 config.use_fork,
             )
         };
+
+        // Let an agent started in this pane find the agent workspace. This only
+        // adds environment variables, and only when the user turned it on.
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        crate::automexia::agent_workspace::prepare_pane_environment(
+            &config.agents,
+            route_id,
+            &mut launch_environment,
+        );
 
         let launch_descriptor = SessionLaunchDescriptor::new(
             launch_program,
@@ -2206,6 +2217,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         self.config.keyboard = config.keyboard.clone();
         self.config.cwd = config.navigation.current_working_directory;
         self.config.scrollback_history_limit = config.scrollback_history_limit;
+        self.config.agents = config.agents;
         if cursor_changed {
             for grid in self.contexts_mut() {
                 for item in grid.contexts_mut().values_mut() {
@@ -2869,6 +2881,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             title: config.title,
             keyboard: config.keyboard,
             scrollback_history_limit: config.scrollback_history_limit,
+            agents: config.agents,
         };
 
         let current = self.current();

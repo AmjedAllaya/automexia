@@ -51,6 +51,7 @@ pub entries: Vec<String>,
             {
                 "+ssh",
                 "actions",
+                "agent",
                 "aliases",
                 "docs",
                 "edit",
@@ -68,7 +69,7 @@ pub entries: Vec<String>,
                 "workspaces",
             },
         )
-        self.assertEqual(counts["cli_commands"], 17)
+        self.assertEqual(counts["cli_commands"], 18)
         self.assertGreaterEqual(counts["xtask_commands"], 20)
 
     def test_missing_config_key_is_rejected(self) -> None:

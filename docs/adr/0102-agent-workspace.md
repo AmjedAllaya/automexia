@@ -1,0 +1,129 @@
+# ADR 0102: Agent workspace
+
+Status: Implemented in source; native evidence for Windows, WSL and each agent
+is platform-specific and reported separately.
+
+## Decision
+
+Automexia follows AI coding agents that run in its panes (Claude Code and
+Codex) and lets the user approve or deny a risky agent command in one place.
+The first version has three parts:
+
+1. **Agent panes.** Each pane an agent reports from has a state: working,
+   waiting for the user, finished or failed. Agents tell Automexia their state
+   through their documented hook systems, so Automexia does not read terminal
+   output or guess from process names.
+2. **Approvals.** An agent's permission hook asks Automexia. A rule file can
+   allow, deny or ask. Anything not decided by a rule becomes a card the user
+   answers. A question that is not answered in time goes back to the agent's
+   own prompt.
+3. **Audit.** Every request, decision and its source is appended to a
+   hash-chained log.
+
+The feature is off by default (`[agents] enabled = false`) and installs nothing
+into an agent's settings until the user runs `automexia agent hooks install`.
+
+## Structure
+
+The behavior lives in a private library, `automexia-agent-workspace`, in a
+ports-and-adapters layout:
+
+- The **domain** is pure: agent identity and detection, hook events, tool
+  calls, the command reader, the rule set and risk heuristics, the approval
+  queue and the per-pane state machine. It reads no clock and touches no file.
+- **Ports** are `AuditSink` and `Clock`. Everything that varies by agent is one
+  `AgentAdapter` each (wire format, hook registrations, settings location),
+  chosen by `adapter_for`.
+- **Adapters** are the filesystem spool, the audit file, the hook installer and
+  the board's text rendering.
+- The **application layer** (`Workspace`, `Host`, `run_hook`) wires these
+  together and is tested without threads or sleeping.
+
+The application crate adds only a thin seam (`automexia::agent_workspace`):
+where state lives, the identity of each pane, the environment a new pane
+receives, and the `automexia agent` command line. A terminal pane's input,
+PTY, resize and render paths are untouched. Creating a pane adds four
+environment variables, and only when the setting is on.
+
+Reuse over invention: rule semantics follow the permission rules that Claude
+Code and other agents already use; paths are matched with the `glob` crate;
+hashes use `sha2`; the rule file is TOML read by the `toml` crate with unknown
+keys rejected.
+
+## Why files, not a socket
+
+Hook processes run in the agent's environment, which may be a different
+operating system from Automexia (a Windows Automexia and an agent in WSL, or
+the reverse). A TCP port needs a listener, authentication and a firewall
+decision. A Unix socket does not cross to Windows. A directory of small files
+crosses both through `WSLENV` path translation, needs no listener, has only the
+trust boundary of the directory permissions (mode 0700 on Unix; the profile ACL
+on Windows), and degrades to "nobody home" when Automexia is not running.
+
+The spool holds one `req/<id>.json` per question, one `res/<id>.json` per
+answer, a `host.json` heartbeat and a `state.json` snapshot. Writes are
+temporary file plus rename. Identifiers are 32 hexadecimal characters, so a name
+can never leave its directory. Every file read is bounded, oversized or
+malformed files are deleted, and files older than fifteen minutes are swept.
+
+## Hook semantics and failure
+
+- `PermissionRequest` is the approval point. `PreToolUse` can only deny (rule
+  match) and audit, so a rule can never silently allow what the agent would
+  have asked about.
+- "No opinion" is empty standard output with exit code 0. The agent then shows
+  its own prompt. This is the answer whenever Automexia is not running, cannot
+  be reached, times out, or does not understand the event.
+- The hook command always exits 0. Claude Code reads exit code 2 as "block",
+  and an older Automexia that lacks the command would otherwise make agents
+  unusable. `[agents] on-error = "deny"` is the opt-in for people who want
+  fail-closed behavior; it needs a board running whenever an agent works.
+- The wait for an answer is bounded below the agents' hook time limit.
+
+## Policy
+
+Precedence is deny, then ask, then allow, then the file's default. Deny and ask
+rules match their words anywhere in a command, including inside `bash -c`,
+`sudo` and `env`. Allow rules match only the start of every part of a command
+and never on constructs the command reader cannot follow (substitution,
+redirection to files, here-documents, subshells, leading assignments). A fault
+in reading a command therefore falls toward asking the user, not toward
+allowing. Rules are a guardrail, not a sandbox, and the guide says so.
+
+## Audit
+
+Records form a SHA-256 chain with a sequence number, so a change, removal or
+reordering inside the retained log is detected by `automexia agent audit
+verify`. One writer owns the log through an exclusive file lock. Rotation keeps
+the chain across files, recovers from a crash between its two steps and prunes
+the oldest files (default 32 MiB by 16 files). Commands and paths are recorded
+after secrets are removed. A failure to write an audit record is counted and
+shown, and never changes an approval decision. The log does not defend against
+someone who can rewrite every file consistently; that needs an external anchor
+and is out of scope.
+
+## Compatibility and evidence
+
+The `[agents]` table is new and optional; older configuration needs no
+migration. The spool protocol carries a version, and the library rejects
+unknown versions and unknown fields. Hook formats were checked against each
+vendor's documentation and are read defensively: an unexpected shape yields
+"no opinion".
+
+Unit and property tests cover the command reader, policy precedence and
+bypass attempts, the approval queue, the state machine, the spool under hostile
+files, the hook against a fake host, installer idempotence and uninstall, and
+the audit chain including tampering, rotation and recovery. The application
+seam is tested for state paths, pane identity, environment merging and `WSLENV`.
+
+Not yet verified natively: a Windows Automexia serving an agent in WSL, the
+Windows console launcher carrying a hook's pipes, the exact Codex `apply_patch`
+input shape, and real agents end to end on each platform. These must be run and
+reported before the feature is described as supported on those paths.
+
+## Follow-ups
+
+An approval card inside the window needs a decision about the footer, which is
+read-only by ADR 0008, and native rendering evidence. The library already
+publishes a state snapshot that such a surface can read. Detecting agents by
+process name alone, for agents without hooks, can reuse `AgentKind::detect`.
