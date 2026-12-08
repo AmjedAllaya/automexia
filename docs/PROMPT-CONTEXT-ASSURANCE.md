@@ -84,7 +84,8 @@ are retained for Unix/guest shells; native Windows PowerShell retains five bound
 location values. Windows candidates are dropped when a guest or older hook resumes,
 and are never forwarded to the guest helper. Generic serialization/debug output
 excludes these values. Normal prompts replay cached
-frames without new encoder processes; Unix encoding needs the existing base64
+frames without new encoder processes. Bash encodes values in-process, so its
+startup launches no encoder; Zsh and Fish encoding needs the existing base64
 and tr utilities when a value changes. Bash 3.2 has an export-attribute subshell
 fallback; native macOS execution of that fallback remains a separate gate.
 

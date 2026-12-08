@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
                 argv[-1] = script.name
             result = subprocess.run(argv, cwd=script.parent, env=env, capture_output=True, check=True, timeout=10)
             values = re.findall(rb'SetUserVar=automexia_os_name=([^\x07]*)\x07', result.stdout)
-            # Bash line 188 and Zsh line 150 deliberately emit a startup frame,
+            # Bash line 213 and Zsh line 150 deliberately emit a startup frame,
             # then this probe replays two cached frames. Fish emits only on prompts.
             expected_publications = 2 if shell == 'fish' else 3
             assert len(values) == expected_publications and all(base64.b64decode(v) == b'Linux Mint' for v in values), (shell, flattened, result.stderr, values)
@@ -96,6 +96,82 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
             assert b'SetUserVar=automexia_distro=\x07' in result.stdout, "native distro leaked into WSL launch identity"
     print("PASS: OS parser fixtures and cached Bash/Zsh/Fish publishers")
 PY_OS_IDENTITY
+
+# Bash encodes SetUserVar values in-process: every new WSL shell used to pay
+# for one base64|tr pipeline per value. Compare the encoder with RFC 4648 for
+# every byte and every padding length, and prove that startup and prompt
+# replay launch no encoder process.
+python3 - "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" "$BASH" <<'PY_BASH_BASE64'
+import base64
+import os
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+root, bash = Path(sys.argv[1]), sys.argv[2]
+adapter = str(root / "shell-integration/bash/automexia.bash")
+values = [bytes([byte]) for byte in range(1, 256)]
+values += [bytes(range(start, start + 3)) for start in range(1, 254)]
+values += [b"", b"A", b"AB", b"ABC", b"ABCD", b"ABCDE", b"Linux Mint", "发行版".encode(),
+           b"it's \"quoted\" \\ %s %d $HOME `x`", b"\x7f\x80\xfe\xff", b"\n\t\r",
+           b"/home/fixture/" + b"p" * 4082]
+with tempfile.TemporaryDirectory(prefix="automexia-bash-base64-") as temporary:
+    temp = Path(temporary)
+    fixture_bin = temp / "bin"
+    fixture_bin.mkdir()
+    calls = temp / "encoder-calls"
+    for program in ("base64", "tr"):
+        fake = fixture_bin / program
+        fake.write_text("#!/bin/sh\nprintf '%s\\n' " + program + " >> '" + str(calls) + "'\nexit 1\n")
+        fake.chmod(0o755)
+    env = dict(os.environ, PATH=str(fixture_bin) + os.pathsep + os.environ["PATH"],
+               HOME=temporary, AUTOMEXIA_CONFIG_HOME=temporary, XDG_CONFIG_HOME=temporary,
+               TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1",
+               AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_AMX="0", LANG="C.UTF-8",
+               KUBECONFIG=temporary + "/kube/config", AWS_PROFILE="fixture-profile")
+    env.pop("LC_ALL", None)
+    records = temp / "values"
+    records.write_bytes(b"".join(value + b"\0" for value in values))
+    encode = ('. "$1" >/dev/null; while IFS= read -r -d "" value; do '
+              '__automexia_base64 "$value"; printf "%s\\n" "$__automexia_base64_value"; done < "$2"')
+    result = subprocess.run([bash, "--noprofile", "--norc", "-c", encode, "base64-fixture", adapter, str(records)],
+                            env=env, capture_output=True, check=True, timeout=60)
+    actual = result.stdout.decode("ascii").split("\n")[:-1]
+    expected = [base64.b64encode(value).decode("ascii") for value in values]
+    mismatches = [(value[:16], got, want) for value, got, want in zip(values, actual, expected) if got != want]
+    assert len(actual) == len(values) and not mismatches, (len(actual), len(values), mismatches[:5], result.stderr)
+
+    # Startup publishes identity, locations and selectors; the prompt path then
+    # re-encodes the changed location and selector.
+    replay = ('. "$1"; export AWS_PROFILE=changed-profile KUBECONFIG="$HOME/other/config"; '
+              '__automexia_publish_location_hints; __automexia_publish_selector_hints')
+    result = subprocess.run([bash, "--noprofile", "--norc", "-c", replay, "startup-fixture", adapter],
+                            env=env, capture_output=True, check=True, timeout=10)
+    assert not calls.exists(), calls.read_text()
+
+    def published(name):
+        return [base64.b64decode(value).decode() for value in
+                re.findall(rb"SetUserVar=" + name.encode() + rb"=([^\x07]*)\x07", result.stdout)]
+
+    assert published("automexia_env_HOME") == [temporary, temporary], published("automexia_env_HOME")
+    assert published("automexia_env_KUBECONFIG") == [temporary + "/kube/config", temporary + "/other/config"]
+    assert published("automexia_env_AWS_PROFILE") == ["fixture-profile", "changed-profile"]
+    assert published("automexia_shell_name") == ["bash"]
+
+    # Informational startup cost on this runner; the gate above is the contract.
+    samples = []
+    for _ in range(15):
+        started = time.perf_counter()
+        subprocess.run([bash, "--noprofile", "--norc", "-c", '. "$1" >/dev/null', "startup-cost", adapter],
+                       env=env, check=True, timeout=10)
+        samples.append((time.perf_counter() - started) * 1000)
+    print(f"INFO: Bash integration source median {statistics.median(samples):.1f} ms over {len(samples)} runs")
+print("PASS: in-process Bash SetUserVar encoding matches RFC 4648 and spawns no encoder")
+PY_BASH_BASE64
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
