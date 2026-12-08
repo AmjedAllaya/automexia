@@ -93,6 +93,41 @@ Automexia package. In a source checkout, the [WSL guide](user-guide/remote-and-w
 also describes how to install the hooks inside one distro. Open a new WSL
 shell after installation so its startup files load the adapter.
 
+## `wsl` takes a long time to open
+
+Most of the wait usually comes from WSL and the distro rather than the
+terminal. Run `wsl` twice, a few seconds apart. If the second launch is much
+faster, the first one was a cold start.
+
+The changes below are optional, and you make them yourself. Automexia never
+edits WSL, systemd or shell configuration for you.
+
+- **Cold start after idle.** WSL stops a distro about 15 seconds after its last
+  process exits, so the next `wsl` boots it again. To keep it running longer,
+  set `instanceIdleTimeout` in milliseconds under `[general]` in
+  `%UserProfile%\.wslconfig`, or `-1` to never stop it, then run
+  `wsl --shutdown` once. A running distro keeps using memory.
+- **Services that delay boot.** With systemd enabled, the shell starts after
+  boot finishes. Inside the distro, `systemd-analyze critical-chain` shows what
+  boot waited for and `systemd-analyze blame` lists slow units. A heavy service
+  such as Docker can start on first use instead:
+  `sudo systemctl disable docker.service containerd.service` keeps
+  `docker.socket`, which starts Docker when a client connects. Containers with
+  a restart policy then start only after Docker does.
+- **Slow shell startup files.** Compare `time bash -lic exit` (or
+  `time zsh -lic exit`) with the whole launch. Version managers initialized on
+  every shell start, such as pyenv, nvm and conda, are common causes; their
+  documentation describes caching or lazy loading. In Bash 5, run
+  `PS4='+$EPOCHREALTIME ' bash -lixc exit 2>&1 | less` to see when each startup
+  line ran.
+- **Windows `PATH` lookups.** WSL appends the Windows `PATH` by default, so
+  lookups for missing commands search many `/mnt/c` directories. Setting
+  `appendWindowsPath = false` under `[interop]` in `/etc/wsl.conf` avoids that,
+  but Windows commands such as `code` then need their full paths.
+
+The Automexia Bash, Zsh and Fish integrations encode their prompt metadata in
+the shell itself, so loading them starts no extra processes.
+
 ## `ls` has no icons or category colors
 
 - PowerShell/CMD: rerun `cargo automexia`; check that

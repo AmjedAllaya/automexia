@@ -25,6 +25,8 @@ Program prompts and shell-provided ANSI styles keep their own appearance.
 Use the Windows Automexia application to open `wsl.exe`. The distro chooses its
 Linux shell and tools. A distro's WSL version (1 or 2) is separate from the
 installed WSL application's version. Check each distro with `wsl --list --verbose`.
+If `wsl` takes a long time to open, see
+[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open).
 
 With one registered distro, enter `wsl` or `wsl.exe` at an integrated Windows
 PowerShell or CMD prompt to check its prerequisites on launch. The warning
