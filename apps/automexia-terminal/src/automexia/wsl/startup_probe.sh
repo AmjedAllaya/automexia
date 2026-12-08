@@ -4,6 +4,14 @@
 # shell three times, as opening a terminal would, to time it. Stdout is a
 # bounded tab-separated protocol: every field is sanitized here and validated
 # again by the host.
+# This script's tools run in the C locale; the person's shell keeps theirs.
+if [ "${LC_ALL+set}" = set ]; then
+  person_lc_all=$LC_ALL
+  person_has_lc_all=yes
+else
+  person_lc_all=''
+  person_has_lc_all=no
+fi
 export LC_ALL=C
 
 # Nanoseconds since the epoch, from GNU or BusyBox date.
@@ -126,10 +134,11 @@ if [ ! -x "$shell_path" ]; then shell=other; fi
 
 # The same environment Automexia gives a new session, so its integration loads.
 # Arguments are extra options for the shell.
-run_shell() {
+run_shell() (
+  if [ "$person_has_lc_all" = yes ]; then LC_ALL=$person_lc_all; else unset LC_ALL; fi
   command -p env TERM=xterm-256color TERM_PROGRAM=Automexia AUTOMEXIA_SHELL_INTEGRATION=1 \
     timeout 20 "$shell_path" "$@" -l -i -c exit </dev/null
-}
+)
 
 shell_time=-
 if [ "$shell" != other ] && command -v timeout >/dev/null 2>&1 && now >/dev/null; then
