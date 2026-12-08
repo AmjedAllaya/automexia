@@ -578,8 +578,9 @@ environment; without it, cold starts and the warm-up check are reported as not
 run. The check refuses to run while another Automexia warm-up runs in the same
 Windows session. The report keeps timings, counts and fixed labels only, never
 distro, unit or user names, paths or guest output. The manual deep-assurance
-workflow runs it on a hosted runner against a pinned WSL 1 root file system,
-in both scopes, and on the self-hosted WSL runner against the configured distro.
+workflow runs it in the x64 Windows package job of both scopes, against the
+packaged executable and a pinned WSL 1 root file system, and on the self-hosted
+WSL runner against the configured distro.
 `test_native_wsl_startup_benchmark.py` checks the parsing, the report and every
 warm-up rule against a scripted distro, and that the warm-up flag, records and
 stop event still match the application.

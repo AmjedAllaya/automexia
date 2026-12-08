@@ -71,7 +71,7 @@ class PlatformCoverageTests(unittest.TestCase):
                         validate(altered)
 
     def test_wsl_startup_benchmark_cannot_be_removed(self) -> None:
-        for job_name in ("native-wsl-session-clone", "wsl-startup-hosted"):
+        for job_name in ("native-wsl-session-clone", "unsigned-windows"):
             for fragment in ("native_wsl_startup_benchmark.py", "--allow-terminate"):
                 with self.subTest(job=job_name, fragment=fragment):
                     altered = copy.deepcopy(self.nightly)

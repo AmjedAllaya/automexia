@@ -284,7 +284,7 @@ def validate_nightly(workflow: dict[str, Any]) -> None:
             and "native_wsl_git_prompt.py" in commands(wsl)
             and "AUTOMEXIA_TEST_WSL_CASES" in commands(wsl),
             "nightly WSL must declare and verify distro/version/shell cases")
-    for name in ("native-wsl-session-clone", "wsl-startup-hosted"):
+    for name in ("native-wsl-session-clone", "unsigned-windows"):
         startup = commands(job(workflow, name, "nightly.yml"))
         require("native_wsl_startup_benchmark.py" in startup and "--binary" in startup
                 and "--allow-terminate" in startup,

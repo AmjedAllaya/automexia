@@ -75,8 +75,8 @@ Windows nightly packaging run compiles and packages x64 and ARM64. The
 was already running and where a cold start spends its time.
 
 `tools/ci/native_wsl_startup_benchmark.py` runs the built helper against a real
-distro in the manual deep-assurance workflow: on a hosted runner with a pinned
-WSL 1 root file system, and on the self-hosted WSL runner. It checks that
+distro in the manual deep-assurance workflow: in the x64 Windows package job
+with a pinned WSL 1 root file system, and on the self-hosted WSL runner. It checks that
 keep-warm off starts nothing, that the helper holds WSL past WSL's own idle stop
 with no Automexia window open, that a second copy exits, that the hold stays
 within 100 ms of CPU and 64 MiB of working set, and that the stop signal ends
