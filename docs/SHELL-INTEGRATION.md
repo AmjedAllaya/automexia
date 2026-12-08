@@ -181,9 +181,12 @@ same check. Automexia's in-app popup can offer **Install Bash integration** and
 ```powershell
 automexia shell-integration doctor --wsl
 automexia shell-integration doctor --wsl Ubuntu --offer-install
+automexia shell-integration doctor --wsl --startup
 ```
 
-`--offer-install` opens the native setup dialog. For a WSL profile, select
+`--offer-install` opens the native setup dialog. `--startup` times a WSL
+launch instead and shows where the time goes; see
+[Troubleshooting](TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open). For a WSL profile, select
 **Check WSL setup** under **Settings → Profiles** to open the in-app popup.
 The check reads shell setup and listing-tool availability for the
 distribution's default user. A supported Ubuntu or Debian distribution with missing `eza` can offer

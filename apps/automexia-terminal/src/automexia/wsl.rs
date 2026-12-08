@@ -3,6 +3,7 @@
 pub mod keep_warm;
 #[cfg(windows)]
 pub mod setup;
+pub mod startup;
 
 /// A distribution name Automexia may pass to `wsl.exe --distribution`.
 pub(crate) fn valid_distribution_name(name: &str) -> bool {

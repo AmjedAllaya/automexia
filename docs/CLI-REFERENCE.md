@@ -99,6 +99,7 @@ evaluation are outside these command contracts.
 |---|---|
 | `automexia shell-integration doctor` | Read-only health and resource-root report. |
 | `automexia shell-integration doctor --wsl [<distro>] [--offer-install]` | On Windows, check the managed hook and `eza` in the selected WSL distribution, or in the default distribution when omitted. `--offer-install` opens a native setup dialog. |
+| `automexia shell-integration doctor --wsl [<distro>] --startup` | On Windows, time a launch of the selected or default WSL distribution and show where its startup time goes: systemd boot, the login-session wait, slow services, Windows `PATH` lookups and shell startup. Runs the distribution's login shell up to three times and changes no settings. |
 | `automexia shell-integration install [--force] [--quiet]` | Explicitly install or repair only Automexia-owned persistent integration. |
 | `automexia shell-integration uninstall [--quiet]` | Remove only Automexia-owned persistent integration. |
 

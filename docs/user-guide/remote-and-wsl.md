@@ -49,6 +49,9 @@ opens APT in another tab, where APT can request your Linux password and
 confirmation. **Cancel** dismisses the setup popup and keeps the WSL session
 open. From Windows, `automexia shell-integration doctor --wsl Ubuntu` prints
 the prerequisite check. Add `--offer-install` for the command-line `eza` offer.
+If `wsl` is slow to open, `automexia shell-integration doctor --wsl --startup`
+times a launch and shows where the time goes; see
+[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open).
 
 | Feature | Requirements |
 | --- | --- |

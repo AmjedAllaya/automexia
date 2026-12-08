@@ -91,7 +91,11 @@ __automexia_publish_static_metadata() {
   helper="$__automexia_identity_dir/../posix/automexia-os.sh"
   [[ -r $helper ]] || helper="$__automexia_identity_dir/automexia-os.sh"
   if [[ -f $helper && -r $helper ]]; then
-    identity=$(command sh "$helper" 2>/dev/null)
+    # Naming the kernel Zsh was built for saves the helper a `uname` process.
+    case ${OSTYPE:-} in
+      linux*) identity=$(command sh "$helper" '' Linux 2>/dev/null) ;;
+      *) identity=$(command sh "$helper" 2>/dev/null) ;;
+    esac
     os_name=${identity%%$'\n'*}
     [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
   fi
@@ -184,7 +188,23 @@ printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
 # not guess which pieces of arbitrary command output happen to be filenames.
 # Long listings gain a labeled, color-separated table only on the interactive
 # path. `command ls` bypasses it, and AUTOMEXIA_PLAIN_LS=1 keeps stock commands.
-if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && builtin whence -p eza >/dev/null 2>&1; then
+__automexia_find_eza() {
+  emulate -L zsh
+  # Windows PATH folders that WSL appends under /mnt don't hold the Linux eza,
+  # and a lookup that misses there crosses into the Windows file system once per
+  # folder. Leave them out of this one search.
+  if [[ -n ${WSL_DISTRO_NAME:-} ]]; then
+    local -a kept
+    local entry
+    for entry in "${path[@]}"; do
+      [[ -z $entry || $entry == /mnt/[A-Za-z] || $entry == /mnt/[A-Za-z]/* ]] ||
+        kept+=("$entry")
+    done
+    local PATH=${(j.:.)kept}
+  fi
+  builtin whence -p eza >/dev/null 2>&1
+}
+if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && __automexia_find_eza; then
   # Each metadata column has a stable visual role: cyan read bits, gold write
   # bits, green execute bits, violet ownership, blue groups, orange sizes and
   # muted teal dates. DrvFs executable filenames remain neutral because WSL
@@ -243,6 +263,7 @@ elif [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 && $- == *i* && -t 2 &&
   # The session-load guard above also makes this notice one-time.
   builtin printf '%s\n' 'Automexia warning: eza is missing. Install it in this WSL distribution for file icons.' >&2 || :
 fi
+unfunction __automexia_find_eza 2>/dev/null || true
 
 __automexia_print_colored_path() {
   local remaining=$1 component separators color parent_index=0

@@ -96,8 +96,23 @@ shell after installation so its startup files load the adapter.
 ## `wsl` takes a long time to open
 
 Most of the wait usually comes from WSL and the distro rather than the
-terminal. Run `wsl` twice, a few seconds apart. If the second launch is much
-faster, the first one was a cold start.
+terminal. To see where the time goes, run this in PowerShell or Command Prompt:
+
+```powershell
+automexia shell-integration doctor --wsl --startup
+```
+
+Add a distro name after `--wsl` to check a distro other than the default. The
+check starts WSL if it isn't running and times two launches. Inside the distro
+it reads how long systemd took to boot and how long WSL waited for your login
+session, lists the slowest services, counts the Windows folders in `PATH`, and
+runs your login shell up to three times to time it. With Bash 5 it also names
+the slowest startup lines. It ends with what would help most.
+
+The check changes no settings, but your startup files run as they do when a
+terminal opens, so anything they start, such as an SSH agent, starts too. The
+report shows file locations and the first word of each slow command, never the
+command's arguments or a value after `=`.
 
 WSL stops a distro about 15 seconds after its last process exits, so the next
 `wsl` boots it again. Once you use WSL in Automexia, Automexia keeps that
@@ -116,26 +131,29 @@ edits WSL, systemd or shell configuration for you.
   everywhere, set `instanceIdleTimeout` in milliseconds under `[general]` in
   `%UserProfile%\.wslconfig`, or `-1` to never stop them, then run
   `wsl --shutdown` once. A running distro keeps using memory.
-- **Services that delay boot.** With systemd enabled, the shell starts after
-  boot finishes. Inside the distro, `systemd-analyze critical-chain` shows what
-  boot waited for and `systemd-analyze blame` lists slow units. A heavy service
-  such as Docker can start on first use instead:
+- **Services that delay boot.** With systemd enabled, WSL waits for your login
+  session before it opens your shell, for up to `initTimeout` milliseconds
+  under `[boot]` in `/etc/wsl.conf` (10 seconds by default). Inside the distro,
+  `systemd-analyze critical-chain` shows what boot waited for and
+  `systemd-analyze blame` lists slow units. A heavy service such as Docker can
+  start on first use instead:
   `sudo systemctl disable docker.service containerd.service` keeps
   `docker.socket`, which starts Docker when a client connects. Containers with
   a restart policy then start only after Docker does.
-- **Slow shell startup files.** Compare `time bash -lic exit` (or
-  `time zsh -lic exit`) with the whole launch. Version managers initialized on
-  every shell start, such as pyenv, nvm and conda, are common causes; their
-  documentation describes caching or lazy loading. In Bash 5, run
-  `PS4='+$EPOCHREALTIME ' bash -lixc exit 2>&1 | less` to see when each startup
-  line ran.
+- **Slow shell startup files.** The startup check times your shell and, with
+  Bash 5, lists its slowest lines. Version managers initialized on every shell
+  start, such as pyenv, nvm and conda, are common causes; their documentation
+  describes caching or lazy loading. To trace every line yourself, run
+  `PS4='+$EPOCHREALTIME ' bash -lixc exit 2>&1 | less`.
 - **Windows `PATH` lookups.** WSL appends the Windows `PATH` by default, so
   lookups for missing commands search many `/mnt/c` directories. Setting
   `appendWindowsPath = false` under `[interop]` in `/etc/wsl.conf` avoids that,
   but Windows commands such as `code` then need their full paths.
 
-The Automexia Bash, Zsh and Fish integrations encode their prompt metadata in
-the shell itself, so loading them starts no extra processes.
+When a shell starts, the Automexia Bash and Zsh integrations run one short
+helper that reads the distro name, and they verify generated aliases if you
+have any. In WSL they leave the Windows `PATH` folders out when they look for
+`eza`. The startup check lists their lines too when they are slow.
 
 ## `ls` has no icons or category colors
 

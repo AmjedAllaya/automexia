@@ -93,7 +93,11 @@ __automexia_publish_static_metadata() {
   helper="$integration_dir/../posix/automexia-os.sh"
   [[ -r $helper ]] || helper="$integration_dir/automexia-os.sh"
   if [[ -f $helper && -r $helper ]]; then
-    identity=$(command sh "$helper" 2>/dev/null)
+    # Naming the kernel Bash was built for saves the helper a `uname` process.
+    case ${OSTYPE:-} in
+      linux*) identity=$(command sh "$helper" '' Linux 2>/dev/null) ;;
+      *) identity=$(command sh "$helper" 2>/dev/null) ;;
+    esac
     os_name=${identity%%$'\n'*}
     [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
   fi
@@ -222,7 +226,25 @@ printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
 # scrollback honest. Long listings gain a labeled, color-separated table only
 # on the interactive path. `command ls` remains an explicit escape hatch, and
 # AUTOMEXIA_PLAIN_LS=1 disables the presentation layer before this file loads.
-if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && command -v eza >/dev/null 2>&1; then
+__automexia_find_eza() {
+  # Windows PATH folders that WSL appends under /mnt don't hold the Linux eza,
+  # and a lookup that misses there crosses into the Windows file system once per
+  # folder. Leave them out of this one search.
+  local PATH=$PATH
+  if [[ -n ${WSL_DISTRO_NAME:-} ]]; then
+    local rest=$PATH: entry kept=
+    while [[ -n $rest ]]; do
+      entry=${rest%%:*}
+      rest=${rest#*:}
+      [[ -z $entry || $entry == /mnt/[A-Za-z] || $entry == /mnt/[A-Za-z]/* ]] ||
+        kept+=${kept:+:}$entry
+    done
+    [[ -n $kept ]] || return 1
+    PATH=$kept
+  fi
+  command -v eza >/dev/null 2>&1
+}
+if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && __automexia_find_eza; then
   # Each metadata column has a stable visual role: cyan read bits, gold write
   # bits, green execute bits, violet ownership, blue groups, orange sizes and
   # muted teal dates. DrvFs executable filenames remain neutral because WSL
@@ -282,6 +304,7 @@ elif [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 && $- == *i* && -t 2 &&
   __automexia_eza_notice_shown=1
   builtin printf '%s\n' 'Automexia warning: eza is missing. Install it in this WSL distribution for file icons.' >&2 || :
 fi
+unset -f __automexia_find_eza
 
 __automexia_osc7() {
   local p=${PWD// /%20}
@@ -452,7 +475,7 @@ if [[ -z ${__automexia_alias_loader_initialized+x} ]]; then
   __automexia_alias_loader_initialized=1
   if [[ -n ${AUTOMEXIA_CONFIG_HOME:-} ]]; then
     __automexia_alias_config_root=$AUTOMEXIA_CONFIG_HOME
-  elif [[ $(uname -s 2>/dev/null) == Darwin ]]; then
+  elif [[ ${OSTYPE:-} == darwin* ]]; then
     __automexia_alias_config_root="$HOME/Library/Application Support/io.github.AmjedAllaya.AutomexiaTerminal"
   else
     __automexia_alias_config_root=${XDG_CONFIG_HOME:-$HOME/.config}/automexia

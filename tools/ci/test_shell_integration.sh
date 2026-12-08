@@ -296,9 +296,13 @@ with tempfile.TemporaryDirectory(prefix='automexia-wsl-listing-') as temporary:
         print('EXTERNAL: optional-listing notice test needs zsh')
     for shell, executable, flags in drivers:
         adapter = str(Path(root) / 'shell-integration' / shell / f'automexia.{shell}')
+        # Windows folders WSL adds to PATH are skipped when looking for eza, so
+        # a missing eza costs no scan of them; the result must not change.
         for case, wsl, interactive, tty, opt_out, installed, enabled in [
             ('missing', True, True, True, False, False, True),
+            ('missing behind Windows folders', True, True, True, False, False, True),
             ('installed', True, True, True, False, True, True),
+            ('installed behind Windows folders', True, True, True, False, True, True),
             ('disabled listings', True, True, True, True, False, True),
             ('disabled integration', True, True, True, False, False, False),
             ('non-WSL', False, True, True, False, False, True),
@@ -310,7 +314,10 @@ with tempfile.TemporaryDirectory(prefix='automexia-wsl-listing-') as temporary:
                 eza.chmod(0o755)
             else:
                 eza.unlink(missing_ok=True)
-            env = dict(PATH=str(fixture_bin), HOME=temporary, ZDOTDIR=temporary,
+            search = str(fixture_bin)
+            if case.endswith('behind Windows folders'):
+                search = f'/mnt/z/automexia-fixture:/mnt/z:{search}:/mnt/y/automexia-fixture'
+            env = dict(PATH=search, HOME=temporary, ZDOTDIR=temporary,
                        AUTOMEXIA_CONFIG_HOME=temporary, XDG_CONFIG_HOME=temporary,
                        TERM='xterm-256color', TERM_PROGRAM='Automexia',
                        AUTOMEXIA_SHELL_INTEGRATION=str(int(enabled)), AUTOMEXIA_AMX='0')
@@ -346,7 +353,7 @@ with tempfile.TemporaryDirectory(prefix='automexia-wsl-listing-') as temporary:
                 result = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL,
                                         capture_output=True, check=True, timeout=10)
                 output = result.stderr
-            assert output.count(notice) == int(case == 'missing'), (shell, case, output)
+            assert output.count(notice) == int(case.startswith('missing')), (shell, case, output)
             expected = (b'enhanced --icons=auto --color=auto --group-directories-first\n'
                         if installed else b'native-listing\n')
             assert result.stdout == expected, (shell, case, result.stdout)

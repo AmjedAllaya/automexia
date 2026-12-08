@@ -151,19 +151,28 @@ fn execute_cli_command(
             automexia::ssh_wrapper::exit_with_status(status)
         }
         CliCommand::ShellIntegration(command) => match &command.action {
-            ShellIntegrationAction::Doctor { wsl, offer_install } => {
+            ShellIntegrationAction::Doctor {
+                wsl,
+                offer_install,
+                startup,
+            } => {
                 if let Some(distro) = wsl {
                     #[cfg(windows)]
-                    return automexia::wsl::setup::run(
-                        crate::context::launch_broker::windows_system_directory()
-                            .map(|directory| directory.join("wsl.exe")),
-                        (!distro.is_empty()).then_some(distro.as_str()),
-                        *offer_install,
-                    )
-                    .map_err(Into::into);
+                    {
+                        let program =
+                            crate::context::launch_broker::windows_system_directory()
+                                .map(|directory| directory.join("wsl.exe"));
+                        let distro = (!distro.is_empty()).then_some(distro.as_str());
+                        return if *startup {
+                            automexia::wsl::startup::run(program, distro)
+                        } else {
+                            automexia::wsl::setup::run(program, distro, *offer_install)
+                        }
+                        .map_err(Into::into);
+                    }
                     #[cfg(not(windows))]
                     {
-                        let _ = (distro, offer_install);
+                        let _ = (distro, offer_install, startup);
                         return Err("The WSL setup check requires Windows.".into());
                     }
                 }

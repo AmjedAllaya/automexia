@@ -137,6 +137,11 @@ fn read_recent(root: &Path) -> Option<Target> {
     recent_target(&bytes, SystemTime::now())
 }
 
+/// The distribution Automexia warms when it starts, from a recent recorded use.
+pub fn recorded(root: &Path) -> Option<Target> {
+    read_recent(root)
+}
+
 /// The worker and anchor owner. Only the launcher and the process-wide entry
 /// points are Windows-specific, so the lifecycle is also tested on other hosts.
 #[cfg(any(windows, test))]
