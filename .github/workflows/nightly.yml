@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Run all deep checks or only build and verify Windows packages
+        description: Run all deep checks, or only build and verify Windows packages and WSL startup
         type: choice
         default: all
         options: [all, windows-packaging]
@@ -114,6 +114,13 @@ jobs:
       run: |
         python tools/ci/native_wsl_git_prompt.py --binary target/debug/amx.exe --distro $env:AUTOMEXIA_TEST_WSL_DISTRO --report target/wsl-git-prompt.json
         if ($LASTEXITCODE -ne 0) { throw 'Native WSL Git prompt failed' }
+    - name: Measure cold and warm WSL starts and the background warm-up
+      shell: pwsh
+      run: |
+        cargo build --locked -p automexia-terminal --bin automexia
+        if ($LASTEXITCODE -ne 0) { throw 'application build failed' }
+        python tools/ci/native_wsl_startup_benchmark.py --distro $env:AUTOMEXIA_TEST_WSL_DISTRO --binary target/debug/automexia.exe --allow-terminate --report target/wsl-startup-benchmark.json
+        if ($LASTEXITCODE -ne 0) { throw 'WSL startup benchmark or background warm-up check failed' }
     - name: Retain WSL version and shell evidence
       if: always()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -122,12 +129,67 @@ jobs:
         path: |
           target/wsl-shell-matrix.json
           target/wsl-git-prompt.json
+          target/wsl-startup-benchmark.json
         if-no-files-found: error
         retention-days: 7
     - name: Verify CP3.1 native shell lifecycle in the configured WSL distro
       shell: pwsh
       run: "if ([string]::IsNullOrWhiteSpace($env:AUTOMEXIA_TEST_WSL_DISTRO)) {\n  throw 'AUTOMEXIA_TEST_WSL_DISTRO is required'\n}\n$workspace = (& wsl.exe -d $env:AUTOMEXIA_TEST_WSL_DISTRO --cd $env:GITHUB_WORKSPACE -- pwd -P).Trim()\nif ($LASTEXITCODE -ne 0 -or -not $workspace.StartsWith('/')) {\n  throw 'could not resolve the checked-out workspace inside WSL'\n}\n& wsl.exe -d $env:AUTOMEXIA_TEST_WSL_DISTRO -- bash -lc 'set -euo pipefail; cd -- \"$1\"; command -v python3 shellcheck zsh fish >/dev/null; bash tools/ci/test_shell_sources.sh' automexia-wsl $workspace\nif ($LASTEXITCODE -ne 0) {\n  throw 'CP3.1 WSL shell lifecycle validation failed'\n}\n"
     timeout-minutes: 60
+  wsl-startup-hosted:
+    name: WSL startup benchmark and background warm-up on a hosted runner
+    runs-on: windows-2025
+    env:
+      # A pinned, checksummed WSL 1 root file system imported for this runner only.
+      AUTOMEXIA_WSL_ROOTFS_URL: https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.0-x86_64.tar.gz
+      AUTOMEXIA_WSL_ROOTFS_SHA256: 2ca566adec81d9e0002c2a50366c3a139236bfc9b5763165fd02809613bab568
+      AUTOMEXIA_WSL_BENCHMARK_DISTRO: automexia-wsl-benchmark
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Select Python for compiler-policy bootstrap
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - name: Verify effective Rust compiler and Cargo
+      shell: pwsh
+      run: |
+        rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+        if ($LASTEXITCODE -ne 0) { throw 'compiler installation failed' }
+        python tools/ci/rust_toolchain.py verify --kind development
+        if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
+    - name: Check the benchmark contract
+      run: python -m unittest discover -s tools/ci -p test_native_wsl_startup_benchmark.py
+    - name: Build the release application
+      shell: pwsh
+      run: |
+        cargo build --release --locked -p automexia-terminal --bin automexia
+        if ($LASTEXITCODE -ne 0) { throw 'application build failed' }
+    - name: Import the pinned WSL 1 distribution
+      shell: pwsh
+      run: |
+        $archive = Join-Path $env:RUNNER_TEMP 'automexia-wsl-rootfs.tar.gz'
+        Invoke-WebRequest -Uri $env:AUTOMEXIA_WSL_ROOTFS_URL -OutFile $archive
+        $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($digest -ne $env:AUTOMEXIA_WSL_ROOTFS_SHA256) { throw 'WSL root file system digest mismatch' }
+        $location = Join-Path $env:RUNNER_TEMP 'automexia-wsl-benchmark'
+        & wsl.exe --import $env:AUTOMEXIA_WSL_BENCHMARK_DISTRO $location $archive --version 1
+        if ($LASTEXITCODE -ne 0) { throw 'this runner image cannot import a WSL 1 distribution' }
+    - name: Measure cold and warm WSL starts and the background warm-up
+      shell: pwsh
+      run: |
+        python tools/ci/native_wsl_startup_benchmark.py --distro $env:AUTOMEXIA_WSL_BENCHMARK_DISTRO --binary target/release/automexia.exe --allow-terminate --report target/wsl-startup-benchmark.json
+        if ($LASTEXITCODE -ne 0) { throw 'WSL startup benchmark or background warm-up check failed' }
+    - name: Retain the WSL startup measurements
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: wsl-startup-benchmark-hosted
+        path: target/wsl-startup-benchmark.json
+        if-no-files-found: error
+        retention-days: 30
+    timeout-minutes: 75
   fuzz:
     if: inputs.scope != 'windows-packaging'
     runs-on: ubuntu-24.04
