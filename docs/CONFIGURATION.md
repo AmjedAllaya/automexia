@@ -946,3 +946,5 @@ window are dropped.
 On Windows, notifications appear for installed copies. The installer's Start
 menu shortcut registers the application ID that notifications use; a copy run
 without installing has no registered ID, so Windows does not show them.
+See [ADR 0101](adr/0101-output-desktop-notifications.md) for the policy and
+its ownership.
