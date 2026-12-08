@@ -114,6 +114,12 @@
                 <RegistryValue Type="string" Value="&quot;[#AutomexiaExecutable]&quot; &quot;%1&quot;" />
               </RegistryKey>
             </RegistryKey>
+            <!-- Each person's warm-up exits at once unless they use Automexia with keep-warm on. -->
+            <RegistryValue Root="HKLM"
+                           Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                           Name="AutomexiaWslWarmUp"
+                           Type="string"
+                           Value="&quot;[#AutomexiaExecutable]&quot; --automexia-wsl-warm-up" />
           </Component>
 
           <Component Id="AutomexiaCliLauncherComponent" Guid="*" Bitness="always64">
