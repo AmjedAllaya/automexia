@@ -542,7 +542,10 @@ mod service {
             use_wsl(&shared, named.clone());
             use_wsl(&shared, named.clone());
             assert_eq!(warm(&shared), Some(named.clone()));
-            assert_eq!(*launched.lock().unwrap(), [named.clone()]);
+            assert_eq!(
+                launched.lock().unwrap().as_slice(),
+                std::slice::from_ref(&named)
+            );
             assert_eq!(read_recent(root.path()), Some(named.clone()));
 
             // Another distribution replaces the anchor instead of adding one.
