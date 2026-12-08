@@ -37,22 +37,52 @@ typeset -gi __automexia_prompt_is_active=0
 
 autoload -Uz add-zsh-hook
 
+# SetUserVar values are base64-encoded by Zsh itself: a base64|tr pipeline per
+# value cost tens of milliseconds of process startup each under WSL, on every
+# new shell. Store the RFC 4648 base64 of the bytes of $1 in REPLY.
+__automexia_base64() {
+  emulate -L zsh
+  # Count and index bytes, not characters, so UTF-8 encodes like base64(1).
+  setopt no_multibyte
+  local alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  local value=$1 encoded='' byte
+  integer length=${#value} index byte0 byte1 byte2 triple c0 c1 c2 c3
+  for (( index = 1; index <= length; index += 3 )); do
+    # #byte is the code of the first byte of $byte; callers bound their values.
+    byte=${value[index]}
+    byte0=$(( #byte & 255 )) byte1=0 byte2=0
+    if (( index + 1 <= length )); then byte=${value[index+1]}; byte1=$(( #byte & 255 )); fi
+    if (( index + 2 <= length )); then byte=${value[index+2]}; byte2=$(( #byte & 255 )); fi
+    triple=$(( byte0 << 16 | byte1 << 8 | byte2 ))
+    # Subscripts are 1-based. Computing them first keeps a leading parenthesis
+    # from being read as subscript flags.
+    c0=$(( (triple >> 18 & 63) + 1 )) c1=$(( (triple >> 12 & 63) + 1 ))
+    c2=$(( (triple >> 6 & 63) + 1 )) c3=$(( (triple & 63) + 1 ))
+    encoded+=${alphabet[c0]}${alphabet[c1]}
+    if (( index + 1 <= length )); then encoded+=${alphabet[c2]}; else encoded+='='; fi
+    if (( index + 2 <= length )); then encoded+=${alphabet[c3]}; else encoded+='='; fi
+  done
+  REPLY=$encoded
+}
+
+# Store one complete SetUserVar frame for name $1 and value $2 in the caller's
+# __automexia_frame without a subshell. Empty values are explicit clears,
+# including cached identity fields, and must not leave a nested shell's value
+# behind.
+__automexia_user_var_frame() {
+  local REPLY
+  if [[ -z $2 ]]; then
+    __automexia_frame=$'\e]1337;SetUserVar='"$1"$'=\a'
+  else
+    __automexia_base64 "$2"
+    __automexia_frame=$'\e]1337;SetUserVar='"$1=$REPLY"$'\a'
+  fi
+}
+
 __automexia_set_user_var() {
-  local name=$1 value=$2 encoded
-  # Empty values are explicit clears, including cached identity fields. They
-  # require no encoder process and must not leave a nested shell's value behind.
-  if [[ -z $value ]]; then
-    printf '\e]1337;SetUserVar=%s=\a' "$name"
-    return 0
-  fi
-  # The commands array can enumerate every PATH directory, including WSL's
-  # mounted Windows directories, on each cold frame-encoding subshell. Resolve
-  # only the required executables; never change the user's hashing options.
-  if builtin whence -p base64 >/dev/null 2>&1 && builtin whence -p tr >/dev/null 2>&1; then
-    # Portable across GNU/BSD base64 (including macOS).
-    encoded=$(printf '%s' "$value" | base64 2>/dev/null | tr -d '\r\n') || return 0
-    [[ -n $encoded ]] && printf '\e]1337;SetUserVar=%s=%s\a' "$name" "$encoded"
-  fi
+  local __automexia_frame
+  __automexia_user_var_frame "$1" "$2"
+  printf '%s' "$__automexia_frame"
 }
 
 typeset -g __automexia_identity_dir=${${(%):-%N}:A:h}
@@ -61,7 +91,11 @@ __automexia_publish_static_metadata() {
   helper="$__automexia_identity_dir/../posix/automexia-os.sh"
   [[ -r $helper ]] || helper="$__automexia_identity_dir/automexia-os.sh"
   if [[ -f $helper && -r $helper ]]; then
-    identity=$(command sh "$helper" 2>/dev/null)
+    # Naming the kernel Zsh was built for saves the helper a `uname` process.
+    case ${OSTYPE:-} in
+      linux*) identity=$(command sh "$helper" '' Linux 2>/dev/null) ;;
+      *) identity=$(command sh "$helper" 2>/dev/null) ;;
+    esac
     os_name=${identity%%$'\n'*}
     [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
   fi
@@ -83,7 +117,7 @@ unset __automexia_identity_dir
 # attribute fallback; both replay cached frames without prompt-time encoders.
 __automexia_publish_location_hints() {
   emulate -L zsh
-  local LC_ALL=C hint_home=${HOME:-} hint_config=''
+  local LC_ALL=C hint_home=${HOME:-} hint_config='' __automexia_frame
   [[ ${(t)KUBECONFIG} == *export* ]] && hint_config=${KUBECONFIG:-}
   if [[ ${AUTOMEXIA_CONTEXT_PATH_HINTS:-1} == 0 ||
         ${#hint_home} -gt 4096 || ${#hint_config} -gt 4096 ||
@@ -95,12 +129,10 @@ __automexia_publish_location_hints() {
         $hint_config != "${__automexia_location_config:-}" ]]; then
     typeset -g __automexia_location_home=$hint_home
     typeset -g __automexia_location_config=$hint_config
-    typeset -g __automexia_home_frame=$(__automexia_set_user_var automexia_env_HOME "$hint_home")
-    typeset -g __automexia_config_frame=$(__automexia_set_user_var automexia_env_KUBECONFIG "$hint_config")
-    if [[ ( -n $hint_home && -z $__automexia_home_frame ) ||
-          ( -n $hint_config && -z $__automexia_config_frame ) ]]; then
-      __automexia_home_frame='' __automexia_config_frame=''
-    fi
+    __automexia_user_var_frame automexia_env_HOME "$hint_home"
+    typeset -g __automexia_home_frame=$__automexia_frame
+    __automexia_user_var_frame automexia_env_KUBECONFIG "$hint_config"
+    typeset -g __automexia_config_frame=$__automexia_frame
     typeset -g __automexia_location_ready=1
   fi
   if [[ -n $__automexia_home_frame ]]; then
@@ -118,7 +150,7 @@ __automexia_publish_location_hints() {
 typeset -ga __automexia_selector_values __automexia_selector_frames
 __automexia_publish_selector_hints() {
   emulate -L zsh
-  local LC_ALL=C name value frame index=1
+  local LC_ALL=C name value index=1 __automexia_frame
   local -a names=(DOCKER_CONTEXT DOCKER_HOST_PRESENT AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION AZURE_CLOUD_NAME CLOUDSDK_ACTIVE_CONFIG_NAME CLOUDSDK_CORE_PROJECT CLOUDSDK_COMPUTE_REGION TF_WORKSPACE AUTOMEXIA_ENV ENVIRONMENT APP_ENV NODE_ENV)
   for name in $names; do
     value=''
@@ -134,9 +166,8 @@ __automexia_publish_selector_hints() {
     if [[ ${__automexia_selector_ready:-0} != 1 ||
           $value != "${__automexia_selector_values[index]-}" ]]; then
       __automexia_selector_values[index]=$value
-      frame=$(__automexia_set_user_var "automexia_env_$name" "$value")
-      [[ -z $frame ]] && frame=$'\e]1337;SetUserVar=automexia_env_'"$name"$'=\a'
-      __automexia_selector_frames[index]=$frame
+      __automexia_user_var_frame "automexia_env_$name" "$value"
+      __automexia_selector_frames[index]=$__automexia_frame
     fi
     printf '%s' "${__automexia_selector_frames[index]}"
     (( index++ ))
@@ -157,7 +188,23 @@ printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
 # not guess which pieces of arbitrary command output happen to be filenames.
 # Long listings gain a labeled, color-separated table only on the interactive
 # path. `command ls` bypasses it, and AUTOMEXIA_PLAIN_LS=1 keeps stock commands.
-if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && builtin whence -p eza >/dev/null 2>&1; then
+__automexia_find_eza() {
+  emulate -L zsh
+  # Windows PATH folders that WSL appends under /mnt don't hold the Linux eza,
+  # and a lookup that misses there crosses into the Windows file system once per
+  # folder. Leave them out of this one search.
+  if [[ -n ${WSL_DISTRO_NAME:-} ]]; then
+    local -a kept
+    local entry
+    for entry in "${path[@]}"; do
+      [[ -z $entry || $entry == /mnt/[A-Za-z] || $entry == /mnt/[A-Za-z]/* ]] ||
+        kept+=("$entry")
+    done
+    local PATH=${(j.:.)kept}
+  fi
+  builtin whence -p eza >/dev/null 2>&1
+}
+if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && __automexia_find_eza; then
   # Each metadata column has a stable visual role: cyan read bits, gold write
   # bits, green execute bits, violet ownership, blue groups, orange sizes and
   # muted teal dates. DrvFs executable filenames remain neutral because WSL
@@ -216,6 +263,7 @@ elif [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 && $- == *i* && -t 2 &&
   # The session-load guard above also makes this notice one-time.
   builtin printf '%s\n' 'Automexia warning: eza is missing. Install it in this WSL distribution for file icons.' >&2 || :
 fi
+unfunction __automexia_find_eza 2>/dev/null || true
 
 __automexia_print_colored_path() {
   local remaining=$1 component separators color parent_index=0

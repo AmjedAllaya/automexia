@@ -38,22 +38,52 @@ __automexia_prompt_generation=${__automexia_prompt_generation:-0}
 __automexia_prompt_is_active=0
 
 # Publish distro/version once. OSC 1337 SetUserVar is metadata only; the
-# terminal never executes it as a command. Metadata is encoded once at shell
-# startup with portable base64 output normalization (GNU/BSD compatible).
+# terminal never executes it as a command. Values are base64-encoded by Bash
+# itself: a base64|tr pipeline per value cost tens of milliseconds of process
+# startup each under WSL, on every new shell.
+__automexia_base64() {
+  # RFC 4648 base64 of the bytes of $1, stored in __automexia_base64_value.
+  # Callers bound their values, so this byte loop stays short.
+  local LC_ALL=C value=$1 alphabet length index triple byte0 byte1 byte2
+  local c0 c1 c2 c3 encoded=''
+  alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  length=${#value}
+  for (( index = 0; index < length; index += 3 )); do
+    # A leading quote makes printf report the character's code. The mask keeps
+    # the byte value where a C library maps high bytes to a private range.
+    printf -v byte0 '%d' "'${value:index:1}"
+    byte1=0 byte2=0
+    (( index + 1 < length )) && printf -v byte1 '%d' "'${value:index+1:1}"
+    (( index + 2 < length )) && printf -v byte2 '%d' "'${value:index+2:1}"
+    # Assignments, not bare (( )), so a zero sextet never trips errexit.
+    triple=$(( (byte0 & 255) << 16 | (byte1 & 255) << 8 | (byte2 & 255) ))
+    c0=$(( triple >> 18 & 63 )) c1=$(( triple >> 12 & 63 ))
+    c2=$(( triple >> 6 & 63 )) c3=$(( triple & 63 ))
+    encoded+=${alphabet:c0:1}${alphabet:c1:1}
+    if (( index + 1 < length )); then encoded+=${alphabet:c2:1}; else encoded+='='; fi
+    if (( index + 2 < length )); then encoded+=${alphabet:c3:1}; else encoded+='='; fi
+  done
+  __automexia_base64_value=$encoded
+}
+
+# Store one complete SetUserVar frame for name $1 and value $2 in
+# __automexia_frame without a subshell. Empty values are explicit clears,
+# including cached identity fields, and must not leave a nested shell's value
+# behind.
+__automexia_user_var_frame() {
+  local __automexia_base64_value
+  if [[ -z $2 ]]; then
+    printf -v __automexia_frame '\e]1337;SetUserVar=%s=\a' "$1"
+  else
+    __automexia_base64 "$2"
+    printf -v __automexia_frame '\e]1337;SetUserVar=%s=%s\a' "$1" "$__automexia_base64_value"
+  fi
+}
+
 __automexia_set_user_var() {
-  local name=$1 value=$2 encoded
-  # Empty values are explicit clears, including cached identity fields. They
-  # require no encoder process and must not leave a nested shell's value behind.
-  if [[ -z $value ]]; then
-    printf '\e]1337;SetUserVar=%s=\a' "$name"
-    return 0
-  fi
-  if command -v base64 >/dev/null 2>&1 && command -v tr >/dev/null 2>&1; then
-    # Portable across GNU/BSD base64: remove any implementation-specific
-    # line wrapping instead of relying on GNU-only `-w0`.
-    encoded=$(printf '%s' "$value" | base64 2>/dev/null | tr -d '\r\n') || return 0
-    [[ -n $encoded ]] && printf '\e]1337;SetUserVar=%s=%s\a' "$name" "$encoded"
-  fi
+  local __automexia_frame
+  __automexia_user_var_frame "$1" "$2"
+  printf '%s' "$__automexia_frame"
 }
 
 __automexia_publish_static_metadata() {
@@ -63,7 +93,11 @@ __automexia_publish_static_metadata() {
   helper="$integration_dir/../posix/automexia-os.sh"
   [[ -r $helper ]] || helper="$integration_dir/automexia-os.sh"
   if [[ -f $helper && -r $helper ]]; then
-    identity=$(command sh "$helper" 2>/dev/null)
+    # Naming the kernel Bash was built for saves the helper a `uname` process.
+    case ${OSTYPE:-} in
+      linux*) identity=$(command sh "$helper" '' Linux 2>/dev/null) ;;
+      *) identity=$(command sh "$helper" 2>/dev/null) ;;
+    esac
     os_name=${identity%%$'\n'*}
     [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
   fi
@@ -84,7 +118,7 @@ unset -f __automexia_publish_static_metadata
 # values and complete frames; unchanged prompts never launch an encoder. Replay
 # both frames after every command so a nested shell cannot leave its paths behind.
 __automexia_publish_location_hints() {
-  local LC_ALL=C hint_home=${HOME:-} hint_config='' attributes
+  local LC_ALL=C hint_home=${HOME:-} hint_config='' attributes __automexia_frame
   if [[ -n ${KUBECONFIG:-} ]]; then
     if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
       [[ ${KUBECONFIG@a} == *x* ]] && hint_config=$KUBECONFIG
@@ -105,12 +139,10 @@ __automexia_publish_location_hints() {
         $hint_config != "${__automexia_location_config:-}" ]]; then
     __automexia_location_home=$hint_home
     __automexia_location_config=$hint_config
-    __automexia_home_frame=$(__automexia_set_user_var automexia_env_HOME "$hint_home")
-    __automexia_config_frame=$(__automexia_set_user_var automexia_env_KUBECONFIG "$hint_config")
-    if [[ ( -n $hint_home && -z $__automexia_home_frame ) ||
-          ( -n $hint_config && -z $__automexia_config_frame ) ]]; then
-      __automexia_home_frame='' __automexia_config_frame=''
-    fi
+    __automexia_user_var_frame automexia_env_HOME "$hint_home"
+    __automexia_home_frame=$__automexia_frame
+    __automexia_user_var_frame automexia_env_KUBECONFIG "$hint_config"
+    __automexia_config_frame=$__automexia_frame
     __automexia_location_ready=1
   fi
   printf '%s' "${__automexia_home_frame:-$'\e]1337;SetUserVar=automexia_env_HOME=\a'}"
@@ -153,7 +185,7 @@ __automexia_selector_values=()
 __automexia_selector_frames=()
 __automexia_selector_ready=0
 __automexia_publish_selector_hints() {
-  local LC_ALL=C name value frame index
+  local LC_ALL=C name value index __automexia_frame
   local names=(DOCKER_CONTEXT DOCKER_HOST_PRESENT AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION AZURE_CLOUD_NAME CLOUDSDK_ACTIVE_CONFIG_NAME CLOUDSDK_CORE_PROJECT CLOUDSDK_COMPUTE_REGION TF_WORKSPACE AUTOMEXIA_ENV ENVIRONMENT APP_ENV NODE_ENV)
   for index in "${!names[@]}"; do
     name=${names[index]}
@@ -172,11 +204,8 @@ __automexia_publish_selector_hints() {
     if [[ ${__automexia_selector_ready:-0} != 1 ||
           $value != "${__automexia_selector_values[index]-}" ]]; then
       __automexia_selector_values[index]=$value
-      frame=$(__automexia_set_user_var "automexia_env_$name" "$value")
-      if [[ -z $frame ]]; then
-        printf -v frame '\e]1337;SetUserVar=automexia_env_%s=\a' "$name"
-      fi
-      __automexia_selector_frames[index]=$frame
+      __automexia_user_var_frame "automexia_env_$name" "$value"
+      __automexia_selector_frames[index]=$__automexia_frame
     fi
     printf '%s' "${__automexia_selector_frames[index]}"
   done
@@ -197,7 +226,25 @@ printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
 # scrollback honest. Long listings gain a labeled, color-separated table only
 # on the interactive path. `command ls` remains an explicit escape hatch, and
 # AUTOMEXIA_PLAIN_LS=1 disables the presentation layer before this file loads.
-if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && command -v eza >/dev/null 2>&1; then
+__automexia_find_eza() {
+  # Windows PATH folders that WSL appends under /mnt don't hold the Linux eza,
+  # and a lookup that misses there crosses into the Windows file system once per
+  # folder. Leave them out of this one search.
+  local PATH=$PATH
+  if [[ -n ${WSL_DISTRO_NAME:-} ]]; then
+    local rest=$PATH: entry kept=
+    while [[ -n $rest ]]; do
+      entry=${rest%%:*}
+      rest=${rest#*:}
+      [[ -z $entry || $entry == /mnt/[A-Za-z] || $entry == /mnt/[A-Za-z]/* ]] ||
+        kept+=${kept:+:}$entry
+    done
+    [[ -n $kept ]] || return 1
+    PATH=$kept
+  fi
+  command -v eza >/dev/null 2>&1
+}
+if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && __automexia_find_eza; then
   # Each metadata column has a stable visual role: cyan read bits, gold write
   # bits, green execute bits, violet ownership, blue groups, orange sizes and
   # muted teal dates. DrvFs executable filenames remain neutral because WSL
@@ -257,6 +304,7 @@ elif [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 && $- == *i* && -t 2 &&
   __automexia_eza_notice_shown=1
   builtin printf '%s\n' 'Automexia warning: eza is missing. Install it in this WSL distribution for file icons.' >&2 || :
 fi
+unset -f __automexia_find_eza
 
 __automexia_osc7() {
   local p=${PWD// /%20}
@@ -427,7 +475,7 @@ if [[ -z ${__automexia_alias_loader_initialized+x} ]]; then
   __automexia_alias_loader_initialized=1
   if [[ -n ${AUTOMEXIA_CONFIG_HOME:-} ]]; then
     __automexia_alias_config_root=$AUTOMEXIA_CONFIG_HOME
-  elif [[ $(uname -s 2>/dev/null) == Darwin ]]; then
+  elif [[ ${OSTYPE:-} == darwin* ]]; then
     __automexia_alias_config_root="$HOME/Library/Application Support/io.github.AmjedAllaya.AutomexiaTerminal"
   else
     __automexia_alias_config_root=${XDG_CONFIG_HOME:-$HOME/.config}/automexia

@@ -150,6 +150,20 @@ impl Default for SessionRecovery {
     }
 }
 
+/// Windows WSL policy. The record of recent WSL use is state, not configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct Wsl {
+    /// Keep the most recently used distribution running while Automexia is open.
+    pub keep_warm: bool,
+}
+
+impl Default for Wsl {
+    fn default() -> Self {
+        Self { keep_warm: true }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
     /// Parsed field presence, never persisted or accepted from configuration.
@@ -161,6 +175,8 @@ pub struct Config {
     pub named_profile_identity: Option<String>,
     #[serde(default, rename = "session-recovery")]
     pub session_recovery: SessionRecovery,
+    #[serde(default)]
+    pub wsl: Wsl,
     /// Application-owned startup placeholder; never serialized as configuration.
     #[serde(skip)]
     pub defer_initial_pty: bool,
@@ -711,6 +727,7 @@ impl Default for Config {
         Config {
             setting_sources: provenance::SettingSources::default(),
             session_recovery: SessionRecovery::default(),
+            wsl: Wsl::default(),
             defer_initial_pty: false,
             cursor: CursorConfig::default(),
             editor: default_editor(),
@@ -779,6 +796,19 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use sugarloaf::font::fonts::parse_unicode;
+
+    #[test]
+    fn wsl_keep_warm_defaults_on_and_rejects_unknown_fields() {
+        assert!(Config::default().wsl.keep_warm);
+        assert!(create_temporary_config("empty-wsl", "").wsl.keep_warm);
+        let config = create_temporary_config("wsl", "[wsl]\nkeep-warm = false\n");
+        assert!(!config.wsl.keep_warm);
+        let encoded = toml::to_string(&config).unwrap();
+        let value: toml::Value = toml::from_str(&encoded).unwrap();
+        assert_eq!(value["wsl"]["keep-warm"].as_bool(), Some(false));
+        assert!(toml::from_str::<Wsl>("keep_warm = false").is_err());
+        assert!(toml::from_str::<Wsl>("keep-warm = 'no'").is_err());
+    }
 
     #[test]
     fn session_recovery_configuration_is_explicit_and_runtime_state_is_not_saved() {

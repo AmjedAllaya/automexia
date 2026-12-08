@@ -375,14 +375,7 @@ impl BashInstall {
 }
 
 fn valid_distro(name: &str) -> bool {
-    name.len() <= 96
-        && name
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        && name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
-        })
+    super::valid_distribution_name(name)
 }
 
 fn invalid_report() -> io::Error {

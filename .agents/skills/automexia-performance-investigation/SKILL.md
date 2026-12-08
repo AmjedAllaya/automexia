@@ -13,6 +13,7 @@ After verifying correctness for the measured path, run the owning benchmark on t
 2. Find the existing owner in applicable sections of `../../../docs/TESTING.md`, `../../../tools/renderer-benchmarks/README.md`, owning crate benches, and `../../../tools/ci/qa.py`. Read the actual harness before choosing flags or interpreting output.
 3. State the workload, sizes/concurrency, correctness oracle, build profile and feature set, and relevant resource ceiling. Name the baseline revision when comparing results. Choose a practical effect threshold before seeing candidate results; use repository policy when it exists.
 4. Use `$automexia-isolated-validation` to select the controlled environment. For startup/package complaints, distinguish customer-image performance from developer builds and cold from warm caches.
+5. When the limiting work is in the user's environment (OS, WSL, shell profile, third-party tools), deliver a product response that detects and explains it for every user. Do not tune the reporting machine.
 
 Use [references/measurement-record.md](references/measurement-record.md) for a campaign involving baseline/candidate comparison, multiple metrics, or long-run resources.
 

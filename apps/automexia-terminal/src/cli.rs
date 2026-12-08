@@ -986,6 +986,10 @@ pub enum ShellIntegrationAction {
         /// Show the WSL setup report and offer to install a supported missing package.
         #[clap(long, requires = "wsl")]
         offer_install: bool,
+        /// Time a WSL launch and show where its startup time goes. Runs the
+        /// distribution's login shell up to three times.
+        #[clap(long, requires = "wsl", conflicts_with = "offer_install")]
+        startup: bool,
     },
     /// Explicitly install profile integration for shells outside Automexia.
     Install {
@@ -1200,8 +1204,41 @@ mod tests {
             let parsed = Cli::try_parse_from(args).unwrap();
             assert!(matches!(parsed.command,
                 Some(CliCommand::ShellIntegration(ShellIntegrationCommand {
-                    action: ShellIntegrationAction::Doctor { wsl: Some(distro), offer_install: true }
+                    action: ShellIntegrationAction::Doctor {
+                        wsl: Some(distro),
+                        offer_install: true,
+                        startup: false,
+                    }
                 })) if distro == expected));
+        }
+    }
+
+    #[test]
+    fn wsl_startup_timing_requires_a_wsl_check_and_excludes_installs() {
+        let doctor = |extra: &[&'static str]| {
+            let mut args = vec!["automexia", "shell-integration", "doctor"];
+            args.extend_from_slice(extra);
+            Cli::try_parse_from(args)
+        };
+        assert!(doctor(&["--startup"]).is_err());
+        assert!(doctor(&["--wsl", "--startup", "--offer-install"]).is_err());
+        for (extra, expected) in [
+            (&["--wsl", "--startup"][..], ""),
+            (&["--wsl", "Ubuntu-24.04", "--startup"][..], "Ubuntu-24.04"),
+            (&["--startup", "--wsl=Ubuntu-24.04"][..], "Ubuntu-24.04"),
+        ] {
+            let parsed = doctor(extra).unwrap();
+            assert!(
+                matches!(parsed.command,
+                Some(CliCommand::ShellIntegration(ShellIntegrationCommand {
+                    action: ShellIntegrationAction::Doctor {
+                        wsl: Some(distro),
+                        offer_install: false,
+                        startup: true,
+                    }
+                })) if distro == expected),
+                "{extra:?}"
+            );
         }
     }
 

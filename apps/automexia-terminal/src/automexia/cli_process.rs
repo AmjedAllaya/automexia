@@ -284,6 +284,46 @@ pub(crate) fn retry_retirement(error: &io::Error) -> io::Result<bool> {
     Ok(true)
 }
 
+/// A hidden, long-lived background process whose stdin is its lifetime lease.
+///
+/// Closing the lease, or this process ending for any reason, is the child's
+/// stop request; `release` then retires the exact owned tree within the bounded
+/// cleanup. The child never inherits a console or this process's streams.
+#[cfg(any(windows, test))]
+pub(crate) struct Lease {
+    child: OwnedChild,
+}
+
+#[cfg(any(windows, test))]
+impl Lease {
+    pub(crate) fn spawn(mut command: Command) -> io::Result<Self> {
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        let console = ConsoleWindow::Hidden;
+        #[cfg(not(windows))]
+        let console = ConsoleWindow::Default;
+        Ok(Self {
+            child: spawn_owned(command, true, Ownership::Tree, console)?,
+        })
+    }
+
+    /// False once the leader has exited, for example after `wsl --shutdown`.
+    pub(crate) fn running(&self) -> io::Result<bool> {
+        leader_exited(self.child.inner.as_ref()).map(|exited| !exited)
+    }
+
+    /// An error keeps the exact owner for `retry_retirement`.
+    pub(crate) fn release(mut self) -> io::Result<()> {
+        if self.child.cleanup().is_err() {
+            return Err(incomplete_retirement(self.child));
+        }
+        Ok(())
+    }
+}
+
 fn spawn_owned(
     command: Command,
     isolated_group: bool,
@@ -1385,6 +1425,43 @@ mod tests {
             retired.is_file(),
             "lease EOF was not delivered before force cleanup"
         );
+    }
+
+    #[test]
+    fn amx_process_background_lease_runs_until_release_and_retires_its_tree() {
+        fn wait_until(mut done: impl FnMut() -> bool, what: &str) {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !done() {
+                assert!(Instant::now() < deadline, "{what}");
+                std::thread::sleep(POLL_INTERVAL);
+            }
+        }
+        let temporary = tempfile::tempdir().unwrap();
+        let ready = temporary.path().join("ready");
+        let retired = temporary.path().join("retired");
+        let mut command = fixture("lease");
+        command
+            .env("AMX_PROCESS_READY", &ready)
+            .env("AMX_PROCESS_RETIRED", &retired);
+        let lease = Lease::spawn(command).unwrap();
+        wait_until(|| ready.exists(), "lease fixture did not start");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(lease.running().unwrap(), "an open lease ended its child");
+        assert!(!retired.exists());
+        lease.release().unwrap();
+        assert!(
+            retired.is_file(),
+            "lease EOF was not delivered before forced cleanup"
+        );
+
+        // A leader that already exited, such as after `wsl --shutdown`, is
+        // observed without a lookup and still retires through its owner.
+        let lease = Lease::spawn(fixture("failure")).unwrap();
+        wait_until(
+            || !lease.running().unwrap(),
+            "an exited lease leader was not observed",
+        );
+        lease.release().unwrap();
     }
 
     #[cfg(windows)]
