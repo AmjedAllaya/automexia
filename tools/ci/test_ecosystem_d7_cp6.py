@@ -46,14 +46,17 @@ class EcosystemD7Cp6Tests(unittest.TestCase):
         owner = CHECKER.ROOT / "Cargo.toml"
         original_read = Path.read_text
         source = original_read(owner, encoding="utf-8")
-        self.assertIn('wasmtime = { version = "48.0.9"', source)
+        self.assertIn('wasmtime = { version = "48.0.11"', source)
 
-        for vulnerable in ("48.0.1", "48.0.3", "48.0.4", "48.0.5", "48.0.6", "48.0.7", "48.0.8"):
+        for vulnerable in (
+            "48.0.1", "48.0.3", "48.0.4", "48.0.5", "48.0.6",
+            "48.0.7", "48.0.8", "48.0.9", "48.0.10",
+        ):
             with self.subTest(version=vulnerable):
                 def read(path, *args, **kwargs):
                     if path == owner:
                         return source.replace(
-                            'wasmtime = { version = "48.0.9"',
+                            'wasmtime = { version = "48.0.11"',
                             f'wasmtime = {{ version = "{vulnerable}"',
                             1,
                         )

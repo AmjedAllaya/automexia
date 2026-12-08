@@ -49,6 +49,40 @@ class VisualQualityTests(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 visual.seal(self.fixture(**update), 'b' * 40, False, visual.environment_identity())
 
+    def linux_identity(self, kernel, release=None, error=None):
+        with patch.object(visual.platform, 'system', return_value='Linux'), \
+                patch.object(visual.platform, 'machine', return_value='x86_64'), \
+                patch.object(visual.platform, 'release', return_value=kernel), \
+                patch.object(visual.platform, 'freedesktop_os_release', return_value=release, side_effect=error):
+            return visual.environment_identity()
+
+    def test_linux_identity_follows_the_distribution_release_not_the_kernel(self):
+        release = {'NAME': 'Fixture Linux', 'ID': 'fixture', 'VERSION_ID': '24.04'}
+        # Hosted images move kernels and run on different clouds' kernel builds.
+        first = self.linux_identity('7.0.0-1020-azure', release)
+        self.assertEqual(first['os_version'], 'fixture-24.04')
+        self.assertEqual(self.linux_identity('7.0.0-1018-aws', release), first)
+        self.assertNotEqual(self.linux_identity('7.0.0-1020-azure', dict(release, VERSION_ID='26.04')), first)
+        rolling = self.linux_identity('7.0.0', {'ID': 'rolling'})
+        self.assertEqual(rolling['os_version'], 'rolling')
+        missing = self.linux_identity('7.0.0-1020-azure', error=OSError('no os-release'))
+        self.assertEqual(missing['os_version'], 'kernel-7.0.0-1020-azure')
+        for hostile in ({'ID': 'bad/../id'}, {'ID': 'x', 'VERSION_ID': 'v' * 96}):
+            with self.subTest(release=hostile), self.assertRaises(ValueError):
+                self.linux_identity('7.0.0', hostile)
+
+    def test_reviewed_receipts_keep_reproducible_configuration_digests(self):
+        for path in sorted((visual.ROOT / 'tests/fixtures/visual-baselines').glob('*.json')):
+            captures = json.loads(path.read_text(encoding='utf8'))['captures']
+            with self.subTest(receipts=path.name):
+                self.assertGreater(len(captures), 0)
+                for metadata in captures.values():
+                    identity = dict(metadata['identity'])
+                    digest = identity.pop('configuration_sha256')
+                    self.assertEqual(visual.configuration_digest(identity), digest)
+                    if identity['platform'] == 'linux':
+                        self.assertNotRegex(identity['os_version'], r'^\d+\.\d+')
+
     def test_empty_partial_and_duplicate_matrices_cannot_pass(self):
         for cases in ([], [('case', 'correct', self.root)], [('case', 'correct', self.root)] * 2):
             with self.assertRaises(ValueError):
