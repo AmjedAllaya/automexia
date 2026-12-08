@@ -142,6 +142,9 @@ values += [b"", b"A", b"AB", b"ABC", b"ABCD", b"ABCDE", b"Linux Mint", "发行�
            b"/home/fixture/" + b"p" * 4082]
 for shell, invocation, encode, replay, startup, shell_names in shells:
     adapter = str(root / f"shell-integration/{shell}/automexia.{shell}")
+    # `sh -c` binds its first operand to $0; Fish passes every operand in $argv.
+    def operands(name, *rest):
+        return [*rest] if shell == "fish" else [name, *rest]
     with tempfile.TemporaryDirectory(prefix=f"automexia-{shell}-base64-") as temporary:
         temp = Path(temporary)
         fixture_bin = temp / "bin"
@@ -157,7 +160,7 @@ for shell, invocation, encode, replay, startup, shell_names in shells:
                    AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_AMX="0",
                    LANG="C.UTF-8", KUBECONFIG=temporary + "/kube/config", AWS_PROFILE="fixture-profile")
         env.pop("LC_ALL", None)
-        result = subprocess.run([*invocation, "-c", encode, "base64-fixture", adapter, *values],
+        result = subprocess.run([*invocation, "-c", encode, *operands("base64-fixture", adapter, *values)],
                                 env=env, capture_output=True, check=True, timeout=120)
         actual = result.stdout.decode("ascii").split("\n")[:-1]
         expected = [base64.b64encode(value).decode("ascii") for value in values]
@@ -166,7 +169,7 @@ for shell, invocation, encode, replay, startup, shell_names in shells:
 
         # Startup publishes identity, locations and selectors; the prompt path then
         # re-encodes the changed location and selector.
-        result = subprocess.run([*invocation, "-c", replay, "startup-fixture", adapter],
+        result = subprocess.run([*invocation, "-c", replay, *operands("startup-fixture", adapter)],
                                 env=env, capture_output=True, check=True, timeout=10)
         assert not calls.exists(), (shell, calls.read_text())
 
@@ -183,7 +186,7 @@ for shell, invocation, encode, replay, startup, shell_names in shells:
         samples = []
         for _ in range(15):
             started = time.perf_counter()
-            subprocess.run([*invocation, "-c", startup, "startup-cost", adapter],
+            subprocess.run([*invocation, "-c", startup, *operands("startup-cost", adapter)],
                            env=env, check=True, timeout=10)
             samples.append((time.perf_counter() - started) * 1000)
         print(f"INFO: {shell} integration source median {statistics.median(samples):.1f} ms over {len(samples)} runs")
