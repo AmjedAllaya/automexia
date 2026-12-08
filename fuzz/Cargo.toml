@@ -10,7 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 automexia-extension-api = { path = "../automexia-extension-api", optional = true }
-serde_json = { version = "1.0.145", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 automexia-image = { path = "../automexia-image", optional = true }
 automexia-keybindings = { path = "../automexia-keybindings", optional = true }
 automexia-terminal = { path = "../apps/automexia-terminal", default-features = false, optional = true }
