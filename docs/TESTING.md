@@ -557,6 +557,34 @@ system and packaged ConPTY runtime when validating Windows delivery. These
 process tests do not establish GUI pixels; the shared glyph and native rendering
 gates remain separate.
 
+## WSL startup benchmark and background warm-up
+
+`native_wsl_startup_benchmark.py` measures where the time goes when `wsl` starts,
+for one named distro. It times cold and warm `wsl --exec true` launches, login
+versus bare shell startup, a missing-command lookup across the Windows `PATH`
+entries, and, when systemd runs, the boot time, the login session wait and the
+count and total time of units that take a second or more. With `--binary` it
+also checks the background warm-up that keeps WSL running after Automexia
+closes: keep-warm off starts nothing, the warm-up starts WSL and holds it past
+WSL's own idle stop, a second copy exits, the hold uses at most 100 ms of CPU
+and 64 MiB of working set, and the stop signal ends it and releases WSL.
+
+```powershell
+python tools/ci/native_wsl_startup_benchmark.py --distro Ubuntu-24.04 --binary target/release/automexia.exe --allow-terminate --report target/wsl-startup-benchmark.json
+```
+
+`--allow-terminate` stops the named distro, so use it only in a disposable
+environment; without it, cold starts and the warm-up check are reported as not
+run. The check refuses to run while another Automexia warm-up runs in the same
+Windows session. The report keeps timings, counts and fixed labels only, never
+distro, unit or user names, paths or guest output. The manual deep-assurance
+workflow runs it in the x64 Windows package job of both scopes, against the
+packaged executable and a pinned WSL 1 root file system, and on the self-hosted
+WSL runner against the configured distro.
+`test_native_wsl_startup_benchmark.py` checks the parsing, the report and every
+warm-up rule against a scripted distro, and that the warm-up flag, records and
+stop event still match the application.
+
 ## WSL version, distro and shell matrix
 
 Run these checks inside an approved disposable Windows environment. They also

@@ -70,6 +70,17 @@ class PlatformCoverageTests(unittest.TestCase):
                     with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, "distro/version/shell"):
                         validate(altered)
 
+    def test_wsl_startup_benchmark_cannot_be_removed(self) -> None:
+        for job_name in ("native-wsl-session-clone", "unsigned-windows"):
+            for fragment in ("native_wsl_startup_benchmark.py", "--allow-terminate"):
+                with self.subTest(job=job_name, fragment=fragment):
+                    altered = copy.deepcopy(self.nightly)
+                    for step in altered["jobs"][job_name]["steps"]:
+                        if "run" in step:
+                            step["run"] = step["run"].replace(fragment, "")
+                    with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, "cold and warm starts"):
+                        PLATFORM.validate_nightly(altered)
+
     def test_macos_frontend_cannot_restore_a_hard_framework_link(self) -> None:
         source = PLATFORM.MACOS_BUILD_SCRIPT.read_text(encoding="utf-8")
         altered = source.replace("-weak_framework", "-framework")

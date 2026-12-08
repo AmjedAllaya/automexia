@@ -447,7 +447,7 @@ impl StartupReport {
 
         out.push_str("\nKeep-warm\n");
         out.push_str(if keep_warm {
-            "  Automexia starts WSL in the background when it opens, and the installed version also when you sign in to Windows, then keeps it running so `wsl` skips this start. Set keep-warm = false under [wsl] to turn this off.\n"
+            "  Automexia starts WSL in the background as soon as it opens, and the installed version also when you sign in to Windows. WSL then keeps running after Automexia closes, until you sign out or run `wsl --shutdown`, so `wsl` skips this start. Set keep-warm = false under [wsl] to turn this off.\n"
         } else {
             "  Keep-warm is off (keep-warm = false under [wsl]), so each `wsl` after WSL has stopped waits for this whole start.\n"
         });
@@ -800,7 +800,7 @@ mod tests {
             "Bash starts in 921 ms.",
             "Slowest startup lines: ~/.bashrc:122 pyenv (323 ms), ~/.bashrc:130 command pyenv (303 ms).",
             "17 of 26 PATH folders are Windows folders. Looking up a command that isn't installed takes 64 ms.",
-            "Automexia starts WSL in the background when it opens",
+            "WSL then keeps running after Automexia closes",
             "- A cold start waits for systemd.",
             "takes longer than WSL waits for it (10.0 s, set by initTimeout under [boot] in /etc/wsl.conf)",
             "- Your shell startup files take 921 ms.",

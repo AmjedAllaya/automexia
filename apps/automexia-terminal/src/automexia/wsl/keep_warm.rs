@@ -3,15 +3,18 @@
 //! WSL stops a distribution seconds after its last process exits. The next
 //! `wsl` boots it again, and WSL waits for its init system to finish and then
 //! for the person's login session before any shell can start. While `[wsl]
-//! keep-warm` is on, one hidden `wsl.exe --exec cat` keeps a distribution, and
-//! the WSL VM it shares, running:
+//! keep-warm` is on, one hidden `wsl.exe --exec cat` keeps the distribution
+//! used in Automexia in the last two weeks, or else WSL's default one, and the
+//! WSL VM it shares, running.
 //!
-//! - in Automexia, a few seconds after it opens, for the distribution used in
-//!   Automexia in the last two weeks or else WSL's default one. A later use
-//!   switches to the distribution used.
-//! - from Windows sign-in, through the installer's sign-in entry, for people
-//!   who opened Automexia with keep-warm on in the last two weeks. See
-//!   [`sign_in`].
+//! A background warm-up process owns that anchor for the Windows session, so
+//! WSL stays warm after Automexia closes and its next start finds WSL ready.
+//! Automexia starts it as soon as it opens, the installer's sign-in entry
+//! starts it at Windows sign-in for people who opened Automexia with keep-warm
+//! on in the last two weeks, and a later use switches it to the distribution
+//! used. It ends at sign-out, after `wsl --shutdown`, or when keep-warm is
+//! turned off. See [`background`]. When it cannot start, Automexia keeps WSL
+//! warm itself while it runs.
 //!
 //! Two small records are persisted in Automexia's private state directory: the
 //! last WSL use (a format line, a time and a distribution name) and the last
@@ -27,14 +30,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(windows)]
-mod sign_in;
+mod background;
 
+#[cfg(windows)]
+pub use background::dispatch as dispatch_warm_up;
 #[cfg(windows)]
 pub use service::{finish_shutdown, note_used, request_shutdown, set_enabled, start};
-#[cfg(windows)]
-pub use sign_in::dispatch as dispatch_sign_in;
 
-/// The argument the installer's sign-in entry passes to `automexia.exe`.
+/// The argument that starts the background warm-up in `automexia.exe`.
 pub const WARM_UP_FLAG: &str = "--automexia-wsl-warm-up";
 
 const RECORD_FORMAT: &str = "automexia-wsl-keep-warm-v1";
@@ -211,9 +214,9 @@ fn warm_target(root: &Path) -> Target {
     read_recent(root).unwrap_or(Target::Default)
 }
 
-/// What the sign-in warm-up keeps warm: nothing unless keep-warm is on and the
-/// person opened Automexia with keep-warm on in the last two weeks.
-fn sign_in_target(root: &Path, keep_warm: bool) -> Option<Target> {
+/// What the background warm-up keeps warm: nothing unless keep-warm is on and
+/// the person opened Automexia with keep-warm on in the last two weeks.
+fn warm_up_target(root: &Path, keep_warm: bool) -> Option<Target> {
     (keep_warm && read_opened(root)).then(|| warm_target(root))
 }
 
@@ -227,7 +230,7 @@ mod service {
     use std::path::{Path, PathBuf};
     use std::sync::{
         atomic::{AtomicBool, Ordering},
-        Condvar, Mutex,
+        Mutex,
     };
     use std::time::{Duration, Instant};
 
@@ -236,21 +239,32 @@ mod service {
 
     type Launcher = Box<dyn Fn(&Target) -> io::Result<Lease> + Send + Sync>;
 
+    /// This Windows session's background warm-up, which outlives Automexia.
+    struct Background {
+        /// Starts it unless it already runs. False when none runs, for example
+        /// without a registered distribution or when it cannot be started.
+        start: Box<dyn Fn() -> bool + Send + Sync>,
+        /// Asks a running one to read the use record again.
+        retarget: Box<dyn Fn() + Send + Sync>,
+        /// Ends it, if it runs.
+        stop: Box<dyn Fn() + Send + Sync>,
+    }
+
     struct Shared {
         root: PathBuf,
+        /// Launches an anchor owned by Automexia, when no background warm-up runs.
         launch: Launcher,
-        /// Ends a sign-in warm-up of this Windows session.
-        stop_sign_in: Box<dyn Fn() + Send + Sync>,
-        prewarm_delay: Duration,
+        background: Background,
         enabled: AtomicBool,
         stopping: AtomicBool,
         prewarm: AtomicBool,
-        /// This process has recorded that Automexia opened with keep-warm on.
+        /// This process has tried to record that Automexia opened with
+        /// keep-warm on.
         opened: AtomicBool,
+        /// That record was written; the background warm-up requires it.
+        open_recorded: AtomicBool,
         /// The latest use. A full worker queue already holds a wake that reads it.
         used: Mutex<Option<Target>>,
-        /// Ends the start delay early for a use, shutdown or a settings change.
-        changed: Condvar,
         anchor: Mutex<Anchor>,
     }
 
@@ -259,20 +273,18 @@ mod service {
             root: PathBuf,
             enabled: bool,
             launch: Launcher,
-            stop_sign_in: Box<dyn Fn() + Send + Sync>,
-            prewarm_delay: Duration,
+            background: Background,
         ) -> Self {
             Self {
                 root,
                 launch,
-                stop_sign_in,
-                prewarm_delay,
+                background,
                 enabled: AtomicBool::new(enabled),
                 stopping: AtomicBool::new(false),
                 prewarm: AtomicBool::new(true),
                 opened: AtomicBool::new(false),
+                open_recorded: AtomicBool::new(false),
                 used: Mutex::new(None),
-                changed: Condvar::new(),
                 anchor: Mutex::new(Anchor::default()),
             }
         }
@@ -280,16 +292,10 @@ mod service {
         fn active(&self) -> bool {
             self.enabled.load(Ordering::Acquire) && !self.stopping.load(Ordering::Acquire)
         }
-
-        /// Wake a worker waiting out the start delay after a state change.
-        /// Taking the lock orders this after the change, so no wake is lost.
-        fn notify(&self) {
-            drop(self.used.lock());
-            self.changed.notify_all();
-        }
     }
 
-    /// The only owner of the anchor process.
+    /// The only owner of Automexia's own anchor process, which keeps WSL warm
+    /// while Automexia runs when no background warm-up can.
     #[derive(Default)]
     struct Anchor {
         lease: Option<(Target, Lease)>,
@@ -347,35 +353,31 @@ mod service {
     }
 
     fn run(shared: &Shared) {
-        if shared.prewarm.load(Ordering::Acquire) && shared.active() {
-            // Leave the first frames and the first shell of a launch to
-            // Automexia. A use, shutdown or settings change ends the wait;
-            // nothing polls.
-            if let Ok(used) = shared.used.lock() {
-                let _ = shared.changed.wait_timeout_while(
-                    used,
-                    shared.prewarm_delay,
-                    |used| used.is_none() && shared.active(),
-                );
-            }
-        }
         let Ok(mut anchor) = shared.anchor.lock() else {
             return;
         };
         let used = shared.used.lock().ok().and_then(|mut used| used.take());
         if shared.stopping.load(Ordering::Acquire) {
+            // The background warm-up outlives Automexia, so its next start
+            // finds WSL running.
             anchor.release();
             return;
         }
         if !shared.enabled.load(Ordering::Acquire) {
-            // Nothing is recorded while keep-warm is off, and a sign-in
+            // Nothing is recorded while keep-warm is off, and the background
             // warm-up stops keeping WSL running too.
             anchor.release();
-            (shared.stop_sign_in)();
+            (shared.background.stop)();
             return;
         }
-        if !shared.opened.swap(true, Ordering::AcqRel) && !write_opened(&shared.root) {
-            tracing::debug!("WSL keep-warm could not save when Automexia opened");
+        // Before the background warm-up starts: it runs only after a recent
+        // open with keep-warm on.
+        if !shared.opened.swap(true, Ordering::AcqRel) {
+            if write_opened(&shared.root) {
+                shared.open_recorded.store(true, Ordering::Release);
+            } else {
+                tracing::debug!("WSL keep-warm could not save when Automexia opened");
+            }
         }
         let target = match used {
             Some(target) => {
@@ -383,6 +385,8 @@ mod service {
                 anchor.record(&shared.root, &target);
                 target
             }
+            // At once: the background warm-up runs at low priority, and
+            // Automexia's own anchor is only a process launch on this worker.
             None if shared.prewarm.swap(false, Ordering::AcqRel) => {
                 warm_target(&shared.root)
             }
@@ -390,6 +394,13 @@ mod service {
             // restarts only on the next use.
             None => return,
         };
+        if shared.open_recorded.load(Ordering::Acquire) && (shared.background.start)() {
+            // It reads the use record, so it follows this use too. One anchor
+            // per distribution: Automexia's own is no longer needed.
+            (shared.background.retarget)();
+            anchor.release();
+            return;
+        }
         anchor.ensure(target, &shared.launch);
     }
 
@@ -398,8 +409,8 @@ mod service {
 
     #[cfg(windows)]
     pub(super) mod process {
-        use super::super::{anchor_arguments, sign_in, Target};
-        use super::{run, Shared};
+        use super::super::{anchor_arguments, background, Target};
+        use super::{run, Background, Shared};
         use crate::automexia::cli_process::Lease;
         use automexia_extension_runtime::BoundedWorker;
         use std::io;
@@ -407,9 +418,6 @@ mod service {
         use std::process::Command;
         use std::sync::{atomic::Ordering, Arc, OnceLock};
         use std::time::Duration;
-
-        /// Leave the first frames and the first shell of a launch to Automexia.
-        const PREWARM_DELAY: Duration = Duration::from_secs(3);
 
         pub(in crate::automexia::wsl::keep_warm) fn launch_wsl(
             program: Option<&Path>,
@@ -483,8 +491,15 @@ mod service {
                     Box::new(move |target: &Target| {
                         launch_wsl(program.as_deref(), target)
                     }),
-                    Box::new(sign_in::stop),
-                    PREWARM_DELAY,
+                    Background {
+                        // Without a registered distribution nothing could
+                        // warm, so no process starts.
+                        start: Box::new(|| {
+                            default_distribution_registered() && background::start()
+                        }),
+                        retarget: Box::new(background::retarget),
+                        stop: Box::new(background::stop),
+                    },
                 ));
                 let owner = Arc::clone(&shared);
                 Service {
@@ -492,7 +507,7 @@ mod service {
                     shared,
                 }
             });
-            // Off, the worker still ends a sign-in warm-up of this session.
+            // Off, the worker still ends this session's background warm-up.
             wake(service);
         }
 
@@ -505,7 +520,6 @@ mod service {
                         // Turning keep-warm on warms WSL as opening Automexia does.
                         service.shared.prewarm.store(true, Ordering::Release);
                     }
-                    service.shared.notify();
                     wake(service);
                 }
             }
@@ -521,21 +535,20 @@ mod service {
             if let Ok(mut used) = service.shared.used.lock() {
                 *used = Some(target);
             }
-            service.shared.changed.notify_all();
             wake(service);
         }
 
         pub fn request_shutdown() {
             if let Some(service) = SERVICE.get() {
                 service.shared.stopping.store(true, Ordering::Release);
-                service.shared.notify();
                 service.worker.request_shutdown();
             }
         }
 
-        /// Wait for a running step, then retire the anchor within its bounded
-        /// cleanup. A step that is still running keeps its anchor; the pipe it
-        /// reads closes when this process exits, which ends it.
+        /// Wait for a running step, then retire Automexia's own anchor within
+        /// its bounded cleanup. A step that is still running keeps its anchor;
+        /// the pipe it reads closes when this process exits, which ends it.
+        /// The background warm-up keeps running.
         pub fn finish_shutdown() -> bool {
             let Some(service) = SERVICE.get() else {
                 return true;
@@ -593,32 +606,48 @@ mod service {
             }
         }
 
-        /// What the worker launched, and how often it ended a sign-in warm-up.
+        /// What the worker launched itself, and what it asked of the
+        /// background warm-up.
         #[derive(Clone, Default)]
         struct Log {
             launched: Arc<Mutex<Vec<Target>>>,
-            sign_in_stops: Arc<AtomicUsize>,
+            /// Whether a background warm-up can run, as `Background::start`
+            /// reports it.
+            background: Arc<AtomicBool>,
+            /// The opened record existed at every background start.
+            opened_first: Arc<AtomicBool>,
+            background_starts: Arc<AtomicUsize>,
+            retargets: Arc<AtomicUsize>,
+            background_stops: Arc<AtomicUsize>,
         }
 
         impl Log {
+            fn with_background() -> Self {
+                let log = Self::default();
+                log.background.store(true, Ordering::Release);
+                log.opened_first.store(true, Ordering::Release);
+                log
+            }
+
             fn launched(&self) -> Vec<Target> {
                 self.launched.lock().unwrap().clone()
             }
 
-            fn sign_in_stops(&self) -> usize {
-                self.sign_in_stops.load(Ordering::Acquire)
+            fn count(counter: &AtomicUsize) -> usize {
+                counter.load(Ordering::Acquire)
             }
         }
 
-        fn shared_with_delay(
-            root: &Path,
-            enabled: bool,
-            program: Program,
-            log: &Log,
-            delay: Duration,
-        ) -> Shared {
+        fn shared_at(root: &Path, enabled: bool, program: Program, log: &Log) -> Shared {
             let launched = Arc::clone(&log.launched);
-            let stops = Arc::clone(&log.sign_in_stops);
+            let (available, opened_first) =
+                (Arc::clone(&log.background), Arc::clone(&log.opened_first));
+            let (starts, retargets, stops) = (
+                Arc::clone(&log.background_starts),
+                Arc::clone(&log.retargets),
+                Arc::clone(&log.background_stops),
+            );
+            let state = root.to_owned();
             Shared::new(
                 root.to_owned(),
                 enabled,
@@ -626,15 +655,22 @@ mod service {
                     launched.lock().unwrap().push(target.clone());
                     Lease::spawn(command(program))
                 }),
-                Box::new(move || {
-                    stops.fetch_add(1, Ordering::AcqRel);
-                }),
-                delay,
+                Background {
+                    start: Box::new(move || {
+                        starts.fetch_add(1, Ordering::AcqRel);
+                        if !read_opened(&state) {
+                            opened_first.store(false, Ordering::Release);
+                        }
+                        available.load(Ordering::Acquire)
+                    }),
+                    retarget: Box::new(move || {
+                        retargets.fetch_add(1, Ordering::AcqRel);
+                    }),
+                    stop: Box::new(move || {
+                        stops.fetch_add(1, Ordering::AcqRel);
+                    }),
+                },
             )
-        }
-
-        fn shared_at(root: &Path, enabled: bool, program: Program, log: &Log) -> Shared {
-            shared_with_delay(root, enabled, program, log, Duration::ZERO)
         }
 
         fn fixture(program: Program) -> (tempfile::TempDir, Log, Shared) {
@@ -669,7 +705,48 @@ mod service {
         }
 
         #[test]
-        fn opening_warms_the_default_distribution_then_follows_use() {
+        fn opening_starts_the_background_warm_up_at_once_and_closing_keeps_it() {
+            let root = tempfile::tempdir().unwrap();
+            let log = Log::with_background();
+            let shared = shared_at(root.path(), true, Program::WaitsForEof, &log);
+            // The first step starts it, after recording the open it requires,
+            // and Automexia launches no anchor of its own.
+            run(&shared);
+            assert_eq!(Log::count(&log.background_starts), 1);
+            assert!(log.opened_first.load(Ordering::Acquire));
+            assert!(read_opened(root.path()));
+            assert!(idle(&shared));
+            assert!(log.launched().is_empty());
+
+            // A use is recorded first, so the background warm-up follows it.
+            let named = Target::Named("Fixture-1.0".into());
+            use_wsl(&shared, named.clone());
+            assert_eq!(read_recent(root.path()), Some(named));
+            assert_eq!(Log::count(&log.retargets), 2);
+            assert!(idle(&shared));
+            assert!(log.launched().is_empty());
+
+            // Closing Automexia leaves it running for the next start.
+            stop(&shared);
+            assert_eq!(Log::count(&log.background_stops), 0);
+        }
+
+        #[test]
+        fn an_unrecorded_open_keeps_wsl_warm_in_automexia_instead() {
+            // The background warm-up would exit without the open record, so
+            // Automexia does not rely on it when the record cannot be written.
+            let root = tempfile::tempdir().unwrap();
+            let unwritable = root.path().join("missing");
+            let log = Log::with_background();
+            let shared = shared_at(&unwritable, true, Program::WaitsForEof, &log);
+            run(&shared);
+            assert_eq!(Log::count(&log.background_starts), 0);
+            assert_eq!(warm(&shared), Some(Target::Default));
+            stop(&shared);
+        }
+
+        #[test]
+        fn without_a_background_warm_up_automexia_keeps_wsl_warm_itself() {
             let (root, log, shared) = fixture(Program::WaitsForEof);
             // A first start, with no use on record, warms WSL's default
             // distribution and records that Automexia opened.
@@ -692,8 +769,9 @@ mod service {
             assert_eq!(read_recent(root.path()), Some(Target::Default));
             use_wsl(&shared, named.clone());
             assert_eq!(log.launched().len(), 4);
+            assert_eq!(Log::count(&log.retargets), 0);
             stop(&shared);
-            assert_eq!(log.sign_in_stops(), 0);
+            assert_eq!(Log::count(&log.background_stops), 0);
 
             // The next start warms the distribution used last.
             let next_log = Log::default();
@@ -705,6 +783,20 @@ mod service {
         }
 
         #[test]
+        fn a_background_warm_up_replaces_automexias_own_anchor() {
+            let (_root, log, shared) = fixture(Program::WaitsForEof);
+            use_wsl(&shared, Target::Default);
+            assert_eq!(warm(&shared), Some(Target::Default));
+            // Once one runs, for example after a later sign-in, the next use
+            // hands WSL to it instead of keeping a second anchor.
+            log.background.store(true, Ordering::Release);
+            use_wsl(&shared, Target::Default);
+            assert!(idle(&shared));
+            assert_eq!(log.launched().len(), 1);
+            assert_eq!(Log::count(&log.retargets), 1);
+        }
+
+        #[test]
         fn turning_keep_warm_off_stops_every_warm_up_and_records_nothing() {
             let (root, log, shared) = fixture(Program::WaitsForEof);
             use_wsl(&shared, Target::Default);
@@ -713,7 +805,7 @@ mod service {
             shared.enabled.store(false, Ordering::Release);
             run(&shared);
             assert!(idle(&shared));
-            assert_eq!(log.sign_in_stops(), 1);
+            assert_eq!(Log::count(&log.background_stops), 1);
             std::fs::remove_file(
                 root.path().join("state").join(super::super::RECORD_FILE),
             )
@@ -723,69 +815,26 @@ mod service {
             assert_eq!(read_recent(root.path()), None);
             assert_eq!(log.launched().len(), 1);
 
-            // A start with keep-warm off records and launches nothing, and
-            // still ends a sign-in warm-up.
+            // A start with keep-warm off records and starts nothing, and still
+            // ends this session's background warm-up.
             let fresh = tempfile::tempdir().unwrap();
-            let disabled_log = Log::default();
+            let disabled_log = Log::with_background();
             let disabled =
                 shared_at(fresh.path(), false, Program::WaitsForEof, &disabled_log);
             run(&disabled);
             assert!(disabled_log.launched().is_empty());
-            assert_eq!(disabled_log.sign_in_stops(), 1);
+            assert_eq!(Log::count(&disabled_log.background_starts), 0);
+            assert_eq!(Log::count(&disabled_log.background_stops), 1);
             assert!(!read_opened(fresh.path()));
             assert!(disabled.prewarm.load(Ordering::Acquire));
 
             // Turning it on warms WSL as opening Automexia does.
             disabled.enabled.store(true, Ordering::Release);
             run(&disabled);
-            assert_eq!(warm(&disabled), Some(Target::Default));
+            assert_eq!(Log::count(&disabled_log.background_starts), 1);
+            assert!(disabled_log.opened_first.load(Ordering::Acquire));
             assert!(read_opened(fresh.path()));
             stop(&disabled);
-        }
-
-        #[test]
-        fn the_start_delay_ends_at_once_for_a_use_or_shutdown() {
-            let root = tempfile::tempdir().unwrap();
-            let log = Log::default();
-            let long = Duration::from_secs(600);
-            let shared = Arc::new(shared_with_delay(
-                root.path(),
-                true,
-                Program::WaitsForEof,
-                &log,
-                long,
-            ));
-            let worker = {
-                let shared = Arc::clone(&shared);
-                std::thread::spawn(move || run(&shared))
-            };
-            let named = Target::Named("Fixture".into());
-            let started = Instant::now();
-            *shared.used.lock().unwrap() = Some(named.clone());
-            shared.changed.notify_all();
-            worker.join().unwrap();
-            assert!(started.elapsed() < long / 2);
-            assert_eq!(log.launched(), [named]);
-            stop(&shared);
-
-            let waiting = Arc::new(shared_with_delay(
-                root.path(),
-                true,
-                Program::WaitsForEof,
-                &log,
-                long,
-            ));
-            let worker = {
-                let waiting = Arc::clone(&waiting);
-                std::thread::spawn(move || run(&waiting))
-            };
-            let started = Instant::now();
-            waiting.stopping.store(true, Ordering::Release);
-            waiting.notify();
-            worker.join().unwrap();
-            assert!(started.elapsed() < long / 2);
-            assert!(idle(&waiting));
-            assert_eq!(log.launched().len(), 1);
         }
 
         #[test]
@@ -808,6 +857,9 @@ mod service {
             assert_eq!(log.launched().len(), 1);
             use_wsl(&shared, Target::Default);
             assert_eq!(log.launched().len(), 2);
+            // Likewise, a background warm-up that ended, for example after
+            // `wsl --shutdown`, is asked to start again only by a use.
+            assert_eq!(Log::count(&log.background_starts), 2);
             stop(&shared);
         }
 
@@ -823,8 +875,11 @@ mod service {
                     *counter.lock().unwrap() += 1;
                     Err(io::Error::new(io::ErrorKind::NotFound, "fixture"))
                 }),
-                Box::new(|| {}),
-                Duration::ZERO,
+                Background {
+                    start: Box::new(|| false),
+                    retarget: Box::new(|| {}),
+                    stop: Box::new(|| {}),
+                },
             );
             use_wsl(&shared, Target::Default);
             use_wsl(&shared, Target::Default);
@@ -974,23 +1029,23 @@ mod tests {
     }
 
     #[test]
-    fn sign_in_warms_only_after_a_recent_open_with_keep_warm_on() {
+    fn the_background_warm_up_runs_only_after_a_recent_open_with_keep_warm_on() {
         let root = tempfile::tempdir().unwrap();
         // Never opened: another Windows user, or Automexia not run yet.
-        assert_eq!(sign_in_target(root.path(), true), None);
+        assert_eq!(warm_up_target(root.path(), true), None);
 
         assert!(write_opened(root.path()));
-        assert_eq!(sign_in_target(root.path(), true), Some(Target::Default));
-        assert_eq!(sign_in_target(root.path(), false), None);
+        assert_eq!(warm_up_target(root.path(), true), Some(Target::Default));
+        assert_eq!(warm_up_target(root.path(), false), None);
         let named = Target::Named("Fixture".into());
         assert!(write_record(root.path(), &named));
-        assert_eq!(sign_in_target(root.path(), true), Some(named));
+        assert_eq!(warm_up_target(root.path(), true), Some(named));
 
         // Automexia not opened for more than two weeks.
         let stale =
             encode_opened(SystemTime::now() - RECENT - Duration::from_secs(60)).unwrap();
         let (_, opened) = state_location(root.path(), OPENED_FILE);
         std::fs::write(&opened, stale).unwrap();
-        assert_eq!(sign_in_target(root.path(), true), None);
+        assert_eq!(warm_up_target(root.path(), true), None);
     }
 }

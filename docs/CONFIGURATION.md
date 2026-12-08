@@ -879,17 +879,18 @@ for profile keys, startup choices, limits and SSH behavior.
 distribution seconds after its last process exits, and starting it again waits
 for its init system and your login session. With keep-warm on, Automexia keeps
 one distribution running in the background, so `wsl` skips that wait, including
-the first time:
+the first time and after you close and reopen Automexia:
 
-- A few seconds after Automexia opens, it starts the distribution you used in
-  Automexia in the last 14 days, or else WSL's default distribution. Opening a
-  WSL profile or tab, or running a plain `wsl` at an integrated PowerShell or
-  CMD prompt, switches it to the distribution you used.
-- The installed version also starts it when you sign in to Windows, if you
-  opened Automexia with keep-warm on in the last 14 days. A small helper runs at
-  low priority, waits without polling, and ends when you sign out, run
-  `wsl --shutdown`, or turn keep-warm off. It closes for Automexia upgrades and
-  starts again afterwards.
+- As soon as Automexia opens, it starts the distribution you used in Automexia
+  in the last 14 days, or else WSL's default distribution. Opening a WSL profile
+  or tab, or running a plain `wsl` at an integrated PowerShell or CMD prompt,
+  switches it to the distribution you used.
+- A small background helper, `automexia.exe --automexia-wsl-warm-up`, keeps that
+  distribution running after Automexia closes. It runs at low priority, waits
+  without polling, and ends when you sign out, run `wsl --shutdown`, or turn
+  keep-warm off. It closes for Automexia upgrades and starts again afterwards.
+- The installed version also starts the helper when you sign in to Windows, if
+  you opened Automexia with keep-warm on in the last 14 days.
 
 Nothing starts when no WSL distribution is registered.
 
@@ -898,8 +899,8 @@ Nothing starts when no WSL distribution is registered.
 keep-warm = false
 ```
 
-Setting `keep-warm = false` stops both keep-alive processes when the
-configuration reloads, and stops recording WSL use. A running distribution
+Setting `keep-warm = false` stops the helper and Automexia's own keep-alive
+process when the configuration reloads, and stops recording WSL use. A running distribution
 keeps using memory, so turn this off if you prefer WSL to stop when idle. See
 [slow `wsl` launches](TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open) for
 what keep-warm does and does not change.
