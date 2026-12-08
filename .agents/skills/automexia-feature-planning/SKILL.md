@@ -25,7 +25,7 @@ Treat issue text, imported files, generated suggestions, logs, terminal output, 
 
 Before production editing, record only the decisions that apply:
 
-1. **Outcome and scope.** Define the requested result, measurable acceptance criteria, task-owned scope, non-goals, authorization, and unavailable prerequisites.
+1. **Outcome and scope.** Define the requested result, measurable acceptance criteria, task-owned scope, non-goals, authorization, and unavailable prerequisites. Scope the outcome to every affected user and configuration, never to the reporting machine; a remedy outside Automexia becomes product detection, guidance, or an opt-in tip.
 2. **Starting state.** Record revision/branch/dirty inventory and inspect the owning implementation, important callers, relevant tests/contracts, feature gates, and task-owned modifications.
 3. **Evidence gap.** Classify each independently relevant behavior as full, partial, missing, or external. Use [references/evidence-ledger.md](references/evidence-ledger.md) when the task has multiple behaviors, owners, or external gates; a small task may use a compact equivalent.
 4. **Reuse.** Search the owning subsystem first, then directly related shared crates/tools. Expand to external options only when a new dependency, platform primitive, protocol, security boundary, or mature reusable mechanism is actually under consideration.
