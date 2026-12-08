@@ -150,11 +150,14 @@ fn valid_trace_text(text: &str, limit: usize) -> bool {
         })
 }
 
+/// A command as the probe reports it: one word, or a prefix such as `command`
+/// and the word after it. Any other second word would be an argument.
 fn valid_command(text: &str) -> bool {
-    let mut words = text.split(' ');
-    words.next().is_some_and(|word| valid_trace_text(word, 32))
-        && words.next().is_none_or(|word| valid_trace_text(word, 32))
-        && words.next().is_none()
+    const PREFIXES: [&str; 5] = ["command", "builtin", "exec", "eval", "sudo"];
+    match text.split_once(' ') {
+        None => valid_trace_text(text, 32),
+        Some((prefix, word)) => PREFIXES.contains(&prefix) && valid_trace_text(word, 32),
+    }
 }
 
 /// The values of the next line, which must be `key` followed by `values` fields.
@@ -741,6 +744,14 @@ mod tests {
             replace(
                 "line\t323\t~/.bashrc:122\tpyenv",
                 "line\t323\t~/.bashrc:122\ta b c",
+            ),
+            replace(
+                "line\t303\t~/.bashrc:130\tcommand pyenv",
+                "line\t303\t~/.bashrc:130\tcommand pyenv init",
+            ),
+            replace(
+                "line\t303\t~/.bashrc:130\tcommand pyenv",
+                "line\t303\t~/.bashrc:130\tcommand ",
             ),
             replace(
                 "line\t323\t~/.bashrc:122\tpyenv",
