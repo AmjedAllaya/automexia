@@ -26,9 +26,10 @@ Use the Windows Automexia application to open `wsl.exe`. The distro chooses its
 Linux shell and tools. A distro's WSL version (1 or 2) is separate from the
 installed WSL application's version. Check each distro with `wsl --list --verbose`.
 
-After you use WSL in Automexia, Automexia keeps that distro running while it is
-open, so later `wsl` launches skip the distro's boot. Set `keep-warm = false`
-under [`[wsl]`](../CONFIGURATION.md#wsl) to let WSL stop it when idle. If `wsl`
+Automexia keeps a WSL distro running in the background while it is open, and
+the installed version also from when you sign in to Windows, so `wsl` launches
+skip the distro's boot, the first one included. Set `keep-warm = false` under
+[`[wsl]`](../CONFIGURATION.md#wsl) to let WSL stop it when idle. If `wsl`
 still takes a long time to open, see
 [Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open).
 

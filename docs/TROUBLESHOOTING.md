@@ -115,14 +115,18 @@ report shows file locations and the first word of each slow command, never the
 command's arguments or a value after `=`.
 
 WSL stops a distro about 15 seconds after its last process exits, so the next
-`wsl` boots it again. Once you use WSL in Automexia, Automexia keeps that
-distro running while it is open, and it starts the distro a few seconds after
-opening if you used WSL in Automexia within the last 14 days. A hidden
+`wsl` boots it again. With keep-warm on, the default, Automexia starts a distro
+in the background a few seconds after it opens: the one you used in Automexia
+in the last 14 days, or else WSL's default distro. The installed version also
+starts it when you sign in to Windows, if you opened Automexia in the last 14
+days, so the first `wsl` of the day doesn't wait for a boot either. A hidden
 `wsl.exe` process that runs `cat` holds the distro open; `wsl --list --running`
-shows the distro as running. It ends when Automexia exits, when you run
-`wsl --shutdown`, or when you set `keep-warm = false` under `[wsl]` in the
-[configuration](CONFIGURATION.md#wsl). The first launch after you sign in to
-Windows can still be a cold start.
+shows the distro as running. Automexia's ends when Automexia exits, and the
+sign-in one ends when you sign out. Both end when you run `wsl --shutdown` or
+set `keep-warm = false` under `[wsl]` in the
+[configuration](CONFIGURATION.md#wsl). A `wsl` run while WSL is still starting,
+right after sign-in or right after Automexia opens, waits only for the rest of
+that start.
 
 The changes below are optional, and you make them yourself. Automexia never
 edits WSL, systemd or shell configuration for you.

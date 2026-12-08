@@ -1,16 +1,23 @@
-//! Keep a recently used WSL distribution running while Automexia is open.
+//! Keep WSL running so `wsl` opens without waiting for a distribution to boot.
 //!
-//! WSL stops a distribution seconds after its last process exits, so the next
-//! `wsl` boots it again, with its init system, services and mounts. After a
-//! person uses WSL in Automexia, one hidden `wsl.exe --exec cat` keeps that
-//! distribution, and the WSL VM it shares, running until Automexia exits, the
-//! `[wsl] keep-warm` setting is turned off, or WSL itself is shut down. A use
-//! within the last two weeks warms the same distribution when Automexia starts.
+//! WSL stops a distribution seconds after its last process exits. The next
+//! `wsl` boots it again, and WSL waits for its init system to finish and then
+//! for the person's login session before any shell can start. While `[wsl]
+//! keep-warm` is on, one hidden `wsl.exe --exec cat` keeps a distribution, and
+//! the WSL VM it shares, running:
 //!
-//! Only the use record is persisted: a format line, a time and a distribution
-//! name in Automexia's private state directory. All work runs on one bounded
-//! worker, never on input, PTY, resize, render or startup paths.
-// Only Windows launches WSL. Other hosts build the record and the anchor
+//! - in Automexia, a few seconds after it opens, for the distribution used in
+//!   Automexia in the last two weeks or else WSL's default one. A later use
+//!   switches to the distribution used.
+//! - from Windows sign-in, through the installer's sign-in entry, for people
+//!   who opened Automexia with keep-warm on in the last two weeks. See
+//!   [`sign_in`].
+//!
+//! Two small records are persisted in Automexia's private state directory: the
+//! last WSL use (a format line, a time and a distribution name) and the last
+//! time Automexia opened with keep-warm on. In Automexia, all work runs on one
+//! bounded worker, never on input, PTY, resize, render or startup paths.
+// Only Windows launches WSL. Other hosts build the records and the anchor
 // lifecycle for tests.
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -20,12 +27,24 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(windows)]
+mod sign_in;
+
+#[cfg(windows)]
 pub use service::{finish_shutdown, note_used, request_shutdown, set_enabled, start};
+#[cfg(windows)]
+pub use sign_in::dispatch as dispatch_sign_in;
+
+/// The argument the installer's sign-in entry passes to `automexia.exe`.
+pub const WARM_UP_FLAG: &str = "--automexia-wsl-warm-up";
 
 const RECORD_FORMAT: &str = "automexia-wsl-keep-warm-v1";
 const RECORD_FILE: &str = "wsl-keep-warm-v1";
 const RECORD_LIMIT: usize = 192;
-/// A use this recent warms the distribution when Automexia starts.
+const OPENED_FORMAT: &str = "automexia-wsl-opened-v1";
+const OPENED_FILE: &str = "wsl-opened-v1";
+const OPENED_LIMIT: usize = 64;
+/// A use this recent picks the distribution to warm, and an open this recent
+/// lets the sign-in warm-up run.
 const RECENT: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 /// A record from a clock that was later set back still counts this long.
 const CLOCK_SKEW: Duration = Duration::from_secs(24 * 60 * 60);
@@ -57,7 +76,7 @@ impl Target {
     }
 }
 
-/// `cat` never receives a byte. The pipe closes at release or when Automexia
+/// `cat` never receives a byte. The pipe closes at release or when its owner
 /// exits for any reason, which ends it. `--cd /` keeps the anchor's working
 /// directory off Windows drives, where it could hold a folder open.
 fn anchor_arguments(target: &Target) -> Vec<&str> {
@@ -67,6 +86,22 @@ fn anchor_arguments(target: &Target) -> Vec<&str> {
     }
     arguments.extend(["--cd", "/", "--exec", "cat"]);
     arguments
+}
+
+/// Whether a recorded Unix time in seconds is recent. None when the text is
+/// not a plain decimal time.
+fn recorded_recently(seconds: &str, now: SystemTime) -> Option<bool> {
+    if seconds.is_empty()
+        || seconds.len() > 20
+        || !seconds.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let recorded = UNIX_EPOCH.checked_add(Duration::from_secs(seconds.parse().ok()?))?;
+    Some(match now.duration_since(recorded) {
+        Ok(age) => age <= RECENT,
+        Err(ahead) => ahead.duration() <= CLOCK_SKEW,
+    })
 }
 
 fn encode_record(target: &Target, at: SystemTime) -> Option<Vec<u8>> {
@@ -86,19 +121,10 @@ fn recent_target(bytes: &[u8], now: SystemTime) -> Option<Target> {
     let body = std::str::from_utf8(bytes).ok()?.strip_suffix('\n')?;
     let mut lines = body.split('\n');
     let (format, seconds, name) = (lines.next()?, lines.next()?, lines.next()?);
-    if format != RECORD_FORMAT
-        || lines.next().is_some()
-        || seconds.is_empty()
-        || seconds.len() > 20
-        || !seconds.bytes().all(|byte| byte.is_ascii_digit())
-    {
+    if format != RECORD_FORMAT || lines.next().is_some() {
         return None;
     }
-    let recorded = UNIX_EPOCH.checked_add(Duration::from_secs(seconds.parse().ok()?))?;
-    let recent = match now.duration_since(recorded) {
-        Ok(age) => age <= RECENT,
-        Err(ahead) => ahead.duration() <= CLOCK_SKEW,
-    };
+    let recent = recorded_recently(seconds, now)?;
     match name {
         _ if !recent => None,
         "" => Some(Target::Default),
@@ -106,53 +132,102 @@ fn recent_target(bytes: &[u8], now: SystemTime) -> Option<Target> {
     }
 }
 
-fn record_location(root: &Path) -> (PathBuf, PathBuf) {
-    let state = root.join("state");
-    let record = state.join(RECORD_FILE);
-    (state, record)
+fn encode_opened(at: SystemTime) -> Option<Vec<u8>> {
+    let seconds = at.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    Some(format!("{OPENED_FORMAT}\n{seconds}\n").into_bytes())
 }
 
-/// False when the record could not be replaced; the previous one, if any, stays.
-fn write_record(root: &Path, target: &Target) -> bool {
-    let Some(bytes) = encode_record(target, SystemTime::now()) else {
-        return false;
-    };
-    let (state, record) = record_location(root);
+/// The time in an open record, when the record is well formed.
+fn opened_seconds(bytes: &[u8]) -> Option<&str> {
+    if bytes.len() > OPENED_LIMIT {
+        return None;
+    }
+    let body = std::str::from_utf8(bytes).ok()?.strip_suffix('\n')?;
+    let (format, seconds) = body.split_once('\n')?;
+    (format == OPENED_FORMAT).then_some(seconds)
+}
+
+/// Whether the record says Automexia opened with keep-warm on recently.
+fn opened_recently(bytes: &[u8], now: SystemTime) -> bool {
+    opened_seconds(bytes).and_then(|seconds| recorded_recently(seconds, now))
+        == Some(true)
+}
+
+fn state_location(root: &Path, file: &str) -> (PathBuf, PathBuf) {
+    let state = root.join("state");
+    let path = state.join(file);
+    (state, path)
+}
+
+/// False when the file could not be replaced; the previous one, if any, stays.
+fn write_state(
+    root: &Path,
+    file: &str,
+    bytes: &[u8],
+    limit: usize,
+    prefix: &str,
+) -> bool {
+    let (state, path) = state_location(root, file);
     private_fs::inspect_directory(root).is_ok()
         && private_fs::ensure_private_child_directory(&state).is_ok()
-        && private_fs::atomic_write_private(
-            &state,
-            &record,
-            &bytes,
-            RECORD_LIMIT,
-            ".wsl-keep-warm-",
-        )
-        .is_ok()
+        && private_fs::atomic_write_private(&state, &path, bytes, limit, prefix).is_ok()
+}
+
+fn read_state(root: &Path, file: &str, limit: usize) -> Option<Vec<u8>> {
+    let (state, path) = state_location(root, file);
+    private_fs::inspect_directory(&state).ok()?;
+    private_fs::read_bounded_regular(&path, limit)
+        .ok()
+        .flatten()
+}
+
+fn write_record(root: &Path, target: &Target) -> bool {
+    encode_record(target, SystemTime::now()).is_some_and(|bytes| {
+        write_state(root, RECORD_FILE, &bytes, RECORD_LIMIT, ".wsl-keep-warm-")
+    })
 }
 
 fn read_recent(root: &Path) -> Option<Target> {
-    let (state, record) = record_location(root);
-    private_fs::inspect_directory(&state).ok()?;
-    let bytes = private_fs::read_bounded_regular(&record, RECORD_LIMIT).ok()??;
-    recent_target(&bytes, SystemTime::now())
+    recent_target(
+        &read_state(root, RECORD_FILE, RECORD_LIMIT)?,
+        SystemTime::now(),
+    )
 }
 
-/// The distribution Automexia warms when it starts, from a recent recorded use.
-pub fn recorded(root: &Path) -> Option<Target> {
-    read_recent(root)
+fn write_opened(root: &Path) -> bool {
+    encode_opened(SystemTime::now()).is_some_and(|bytes| {
+        write_state(root, OPENED_FILE, &bytes, OPENED_LIMIT, ".wsl-opened-")
+    })
+}
+
+fn read_opened(root: &Path) -> bool {
+    read_state(root, OPENED_FILE, OPENED_LIMIT)
+        .is_some_and(|bytes| opened_recently(&bytes, SystemTime::now()))
+}
+
+/// The distribution to warm: the one used in Automexia in the last two weeks,
+/// or else WSL's default distribution.
+fn warm_target(root: &Path) -> Target {
+    read_recent(root).unwrap_or(Target::Default)
+}
+
+/// What the sign-in warm-up keeps warm: nothing unless keep-warm is on and the
+/// person opened Automexia with keep-warm on in the last two weeks.
+fn sign_in_target(root: &Path, keep_warm: bool) -> Option<Target> {
+    (keep_warm && read_opened(root)).then(|| warm_target(root))
 }
 
 /// The worker and anchor owner. Only the launcher and the process-wide entry
 /// points are Windows-specific, so the lifecycle is also tested on other hosts.
 #[cfg(any(windows, test))]
 mod service {
-    use super::{read_recent, write_record, Target};
+    use super::{warm_target, write_opened, write_record, Target};
     use crate::automexia::cli_process::{retry_retirement, Lease};
     use std::io;
     use std::path::{Path, PathBuf};
     use std::sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        Condvar, Mutex,
     };
     use std::time::{Duration, Instant};
 
@@ -164,12 +239,18 @@ mod service {
     struct Shared {
         root: PathBuf,
         launch: Launcher,
+        /// Ends a sign-in warm-up of this Windows session.
+        stop_sign_in: Box<dyn Fn() + Send + Sync>,
         prewarm_delay: Duration,
         enabled: AtomicBool,
         stopping: AtomicBool,
         prewarm: AtomicBool,
+        /// This process has recorded that Automexia opened with keep-warm on.
+        opened: AtomicBool,
         /// The latest use. A full worker queue already holds a wake that reads it.
         used: Mutex<Option<Target>>,
+        /// Ends the start delay early for a use, shutdown or a settings change.
+        changed: Condvar,
         anchor: Mutex<Anchor>,
     }
 
@@ -178,26 +259,33 @@ mod service {
             root: PathBuf,
             enabled: bool,
             launch: Launcher,
+            stop_sign_in: Box<dyn Fn() + Send + Sync>,
             prewarm_delay: Duration,
         ) -> Self {
             Self {
                 root,
                 launch,
+                stop_sign_in,
                 prewarm_delay,
                 enabled: AtomicBool::new(enabled),
                 stopping: AtomicBool::new(false),
                 prewarm: AtomicBool::new(true),
+                opened: AtomicBool::new(false),
                 used: Mutex::new(None),
+                changed: Condvar::new(),
                 anchor: Mutex::new(Anchor::default()),
             }
         }
 
-        fn use_pending(&self) -> bool {
-            self.used.lock().is_ok_and(|used| used.is_some())
-        }
-
         fn active(&self) -> bool {
             self.enabled.load(Ordering::Acquire) && !self.stopping.load(Ordering::Acquire)
+        }
+
+        /// Wake a worker waiting out the start delay after a state change.
+        /// Taking the lock orders this after the change, so no wake is lost.
+        fn notify(&self) {
+            drop(self.used.lock());
+            self.changed.notify_all();
         }
     }
 
@@ -259,23 +347,35 @@ mod service {
     }
 
     fn run(shared: &Shared) {
-        if shared.prewarm.load(Ordering::Acquire)
-            && shared.active()
-            && !shared.use_pending()
-        {
-            let deadline = Instant::now() + shared.prewarm_delay;
-            while Instant::now() < deadline && shared.active() && !shared.use_pending() {
-                std::thread::sleep(Duration::from_millis(50));
+        if shared.prewarm.load(Ordering::Acquire) && shared.active() {
+            // Leave the first frames and the first shell of a launch to
+            // Automexia. A use, shutdown or settings change ends the wait;
+            // nothing polls.
+            if let Ok(used) = shared.used.lock() {
+                let _ = shared.changed.wait_timeout_while(
+                    used,
+                    shared.prewarm_delay,
+                    |used| used.is_none() && shared.active(),
+                );
             }
         }
         let Ok(mut anchor) = shared.anchor.lock() else {
             return;
         };
         let used = shared.used.lock().ok().and_then(|mut used| used.take());
-        if !shared.active() {
-            // Nothing is recorded while keep-warm is off.
+        if shared.stopping.load(Ordering::Acquire) {
             anchor.release();
             return;
+        }
+        if !shared.enabled.load(Ordering::Acquire) {
+            // Nothing is recorded while keep-warm is off, and a sign-in
+            // warm-up stops keeping WSL running too.
+            anchor.release();
+            (shared.stop_sign_in)();
+            return;
+        }
+        if !shared.opened.swap(true, Ordering::AcqRel) && !write_opened(&shared.root) {
+            tracing::debug!("WSL keep-warm could not save when Automexia opened");
         }
         let target = match used {
             Some(target) => {
@@ -284,10 +384,7 @@ mod service {
                 target
             }
             None if shared.prewarm.swap(false, Ordering::AcqRel) => {
-                match read_recent(&shared.root) {
-                    Some(target) => target,
-                    None => return,
-                }
+                warm_target(&shared.root)
             }
             // An anchor that exited, for example after `wsl --shutdown`,
             // restarts only on the next use.
@@ -300,8 +397,8 @@ mod service {
     pub use process::{finish_shutdown, note_used, request_shutdown, set_enabled, start};
 
     #[cfg(windows)]
-    mod process {
-        use super::super::{anchor_arguments, Target};
+    pub(super) mod process {
+        use super::super::{anchor_arguments, sign_in, Target};
         use super::{run, Shared};
         use crate::automexia::cli_process::Lease;
         use automexia_extension_runtime::BoundedWorker;
@@ -314,7 +411,10 @@ mod service {
         /// Leave the first frames and the first shell of a launch to Automexia.
         const PREWARM_DELAY: Duration = Duration::from_secs(3);
 
-        fn launch_wsl(program: Option<&Path>, target: &Target) -> io::Result<Lease> {
+        pub(in crate::automexia::wsl::keep_warm) fn launch_wsl(
+            program: Option<&Path>,
+            target: &Target,
+        ) -> io::Result<Lease> {
             let program = program.ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, "the WSL launcher is unavailable")
             })?;
@@ -383,6 +483,7 @@ mod service {
                     Box::new(move |target: &Target| {
                         launch_wsl(program.as_deref(), target)
                     }),
+                    Box::new(sign_in::stop),
                     PREWARM_DELAY,
                 ));
                 let owner = Arc::clone(&shared);
@@ -391,9 +492,8 @@ mod service {
                     shared,
                 }
             });
-            if enabled {
-                wake(service);
-            }
+            // Off, the worker still ends a sign-in warm-up of this session.
+            wake(service);
         }
 
         /// Cheap enough to call on every loop turn; it wakes the worker only
@@ -401,6 +501,11 @@ mod service {
         pub fn set_enabled(enabled: bool) {
             if let Some(service) = SERVICE.get() {
                 if service.shared.enabled.swap(enabled, Ordering::AcqRel) != enabled {
+                    if enabled {
+                        // Turning keep-warm on warms WSL as opening Automexia does.
+                        service.shared.prewarm.store(true, Ordering::Release);
+                    }
+                    service.shared.notify();
                     wake(service);
                 }
             }
@@ -416,12 +521,14 @@ mod service {
             if let Ok(mut used) = service.shared.used.lock() {
                 *used = Some(target);
             }
+            service.shared.changed.notify_all();
             wake(service);
         }
 
         pub fn request_shutdown() {
             if let Some(service) = SERVICE.get() {
                 service.shared.stopping.store(true, Ordering::Release);
+                service.shared.notify();
                 service.worker.request_shutdown();
             }
         }
@@ -456,9 +563,10 @@ mod service {
 
     #[cfg(test)]
     mod tests {
+        use super::super::{read_opened, read_recent};
         use super::*;
         use std::process::Command;
-        use std::sync::Arc;
+        use std::sync::{atomic::AtomicUsize, Arc};
 
         /// Programs that read stdin until EOF, like the `cat` anchor inside WSL,
         /// or that exit at once, as the anchor does after `wsl --shutdown`.
@@ -485,31 +593,55 @@ mod service {
             }
         }
 
-        fn shared_at(
+        /// What the worker launched, and how often it ended a sign-in warm-up.
+        #[derive(Clone, Default)]
+        struct Log {
+            launched: Arc<Mutex<Vec<Target>>>,
+            sign_in_stops: Arc<AtomicUsize>,
+        }
+
+        impl Log {
+            fn launched(&self) -> Vec<Target> {
+                self.launched.lock().unwrap().clone()
+            }
+
+            fn sign_in_stops(&self) -> usize {
+                self.sign_in_stops.load(Ordering::Acquire)
+            }
+        }
+
+        fn shared_with_delay(
             root: &Path,
             enabled: bool,
             program: Program,
-            launched: &Arc<Mutex<Vec<Target>>>,
+            log: &Log,
+            delay: Duration,
         ) -> Shared {
-            let log = Arc::clone(launched);
+            let launched = Arc::clone(&log.launched);
+            let stops = Arc::clone(&log.sign_in_stops);
             Shared::new(
                 root.to_owned(),
                 enabled,
                 Box::new(move |target: &Target| {
-                    log.lock().unwrap().push(target.clone());
+                    launched.lock().unwrap().push(target.clone());
                     Lease::spawn(command(program))
                 }),
-                Duration::ZERO,
+                Box::new(move || {
+                    stops.fetch_add(1, Ordering::AcqRel);
+                }),
+                delay,
             )
         }
 
-        fn fixture(
-            program: Program,
-        ) -> (tempfile::TempDir, Arc<Mutex<Vec<Target>>>, Shared) {
+        fn shared_at(root: &Path, enabled: bool, program: Program, log: &Log) -> Shared {
+            shared_with_delay(root, enabled, program, log, Duration::ZERO)
+        }
+
+        fn fixture(program: Program) -> (tempfile::TempDir, Log, Shared) {
             let root = tempfile::tempdir().unwrap();
-            let launched = Arc::new(Mutex::new(Vec::new()));
-            let shared = shared_at(root.path(), true, program, &launched);
-            (root, launched, shared)
+            let log = Log::default();
+            let shared = shared_at(root.path(), true, program, &log);
+            (root, log, shared)
         }
 
         fn warm(shared: &Shared) -> Option<Target> {
@@ -537,46 +669,51 @@ mod service {
         }
 
         #[test]
-        fn use_keeps_one_distribution_warm_and_warms_it_at_the_next_start() {
-            let (root, launched, shared) = fixture(Program::WaitsForEof);
-            // No recent use: starting launches nothing.
+        fn opening_warms_the_default_distribution_then_follows_use() {
+            let (root, log, shared) = fixture(Program::WaitsForEof);
+            // A first start, with no use on record, warms WSL's default
+            // distribution and records that Automexia opened.
+            assert!(!read_opened(root.path()));
             run(&shared);
-            assert!(idle(&shared));
+            assert_eq!(warm(&shared), Some(Target::Default));
+            assert_eq!(log.launched(), [Target::Default]);
+            assert!(read_opened(root.path()));
 
             let named = Target::Named("Fixture-1.0".into());
             use_wsl(&shared, named.clone());
             use_wsl(&shared, named.clone());
             assert_eq!(warm(&shared), Some(named.clone()));
-            assert_eq!(
-                launched.lock().unwrap().as_slice(),
-                std::slice::from_ref(&named)
-            );
+            // Another distribution replaces the anchor instead of adding one.
+            assert_eq!(log.launched(), [Target::Default, named.clone()]);
             assert_eq!(read_recent(root.path()), Some(named.clone()));
 
-            // Another distribution replaces the anchor instead of adding one.
             use_wsl(&shared, Target::Default);
             assert_eq!(warm(&shared), Some(Target::Default));
-            assert_eq!(launched.lock().unwrap().len(), 2);
             assert_eq!(read_recent(root.path()), Some(Target::Default));
+            use_wsl(&shared, named.clone());
+            assert_eq!(log.launched().len(), 4);
             stop(&shared);
+            assert_eq!(log.sign_in_stops(), 0);
 
-            let next_launches = Arc::new(Mutex::new(Vec::new()));
-            let next = shared_at(root.path(), true, Program::WaitsForEof, &next_launches);
+            // The next start warms the distribution used last.
+            let next_log = Log::default();
+            let next = shared_at(root.path(), true, Program::WaitsForEof, &next_log);
             run(&next);
-            assert_eq!(warm(&next), Some(Target::Default));
-            assert_eq!(*next_launches.lock().unwrap(), [Target::Default]);
+            assert_eq!(warm(&next), Some(named.clone()));
+            assert_eq!(next_log.launched(), [named]);
             stop(&next);
         }
 
         #[test]
-        fn turning_keep_warm_off_stops_the_anchor_and_records_nothing() {
-            let (root, launched, shared) = fixture(Program::WaitsForEof);
+        fn turning_keep_warm_off_stops_every_warm_up_and_records_nothing() {
+            let (root, log, shared) = fixture(Program::WaitsForEof);
             use_wsl(&shared, Target::Default);
             assert_eq!(warm(&shared), Some(Target::Default));
 
             shared.enabled.store(false, Ordering::Release);
             run(&shared);
             assert!(idle(&shared));
+            assert_eq!(log.sign_in_stops(), 1);
             std::fs::remove_file(
                 root.path().join("state").join(super::super::RECORD_FILE),
             )
@@ -584,18 +721,76 @@ mod service {
             use_wsl(&shared, Target::Named("Fixture".into()));
             assert!(idle(&shared));
             assert_eq!(read_recent(root.path()), None);
-            assert_eq!(launched.lock().unwrap().len(), 1);
+            assert_eq!(log.launched().len(), 1);
 
-            // A disabled start neither reads the record nor launches.
-            let disabled = shared_at(root.path(), false, Program::WaitsForEof, &launched);
+            // A start with keep-warm off records and launches nothing, and
+            // still ends a sign-in warm-up.
+            let fresh = tempfile::tempdir().unwrap();
+            let disabled_log = Log::default();
+            let disabled =
+                shared_at(fresh.path(), false, Program::WaitsForEof, &disabled_log);
             run(&disabled);
-            assert_eq!(launched.lock().unwrap().len(), 1);
+            assert!(disabled_log.launched().is_empty());
+            assert_eq!(disabled_log.sign_in_stops(), 1);
+            assert!(!read_opened(fresh.path()));
             assert!(disabled.prewarm.load(Ordering::Acquire));
+
+            // Turning it on warms WSL as opening Automexia does.
+            disabled.enabled.store(true, Ordering::Release);
+            run(&disabled);
+            assert_eq!(warm(&disabled), Some(Target::Default));
+            assert!(read_opened(fresh.path()));
+            stop(&disabled);
+        }
+
+        #[test]
+        fn the_start_delay_ends_at_once_for_a_use_or_shutdown() {
+            let root = tempfile::tempdir().unwrap();
+            let log = Log::default();
+            let long = Duration::from_secs(600);
+            let shared = Arc::new(shared_with_delay(
+                root.path(),
+                true,
+                Program::WaitsForEof,
+                &log,
+                long,
+            ));
+            let worker = {
+                let shared = Arc::clone(&shared);
+                std::thread::spawn(move || run(&shared))
+            };
+            let named = Target::Named("Fixture".into());
+            let started = Instant::now();
+            *shared.used.lock().unwrap() = Some(named.clone());
+            shared.changed.notify_all();
+            worker.join().unwrap();
+            assert!(started.elapsed() < long / 2);
+            assert_eq!(log.launched(), [named]);
+            stop(&shared);
+
+            let waiting = Arc::new(shared_with_delay(
+                root.path(),
+                true,
+                Program::WaitsForEof,
+                &log,
+                long,
+            ));
+            let worker = {
+                let waiting = Arc::clone(&waiting);
+                std::thread::spawn(move || run(&waiting))
+            };
+            let started = Instant::now();
+            waiting.stopping.store(true, Ordering::Release);
+            waiting.notify();
+            worker.join().unwrap();
+            assert!(started.elapsed() < long / 2);
+            assert!(idle(&waiting));
+            assert_eq!(log.launched().len(), 1);
         }
 
         #[test]
         fn an_exited_anchor_restarts_only_on_the_next_use() {
-            let (_root, launched, shared) = fixture(Program::ExitsAtOnce);
+            let (_root, log, shared) = fixture(Program::ExitsAtOnce);
             use_wsl(&shared, Target::Default);
             let deadline = Instant::now() + Duration::from_secs(10);
             while shared
@@ -610,9 +805,9 @@ mod service {
                 std::thread::sleep(Duration::from_millis(10));
             }
             run(&shared);
-            assert_eq!(launched.lock().unwrap().len(), 1);
+            assert_eq!(log.launched().len(), 1);
             use_wsl(&shared, Target::Default);
-            assert_eq!(launched.lock().unwrap().len(), 2);
+            assert_eq!(log.launched().len(), 2);
             stop(&shared);
         }
 
@@ -628,6 +823,7 @@ mod service {
                     *counter.lock().unwrap() += 1;
                     Err(io::Error::new(io::ErrorKind::NotFound, "fixture"))
                 }),
+                Box::new(|| {}),
                 Duration::ZERO,
             );
             use_wsl(&shared, Target::Default);
@@ -723,17 +919,78 @@ mod tests {
     }
 
     #[test]
-    fn the_record_is_private_state_outside_configuration() {
+    fn open_records_are_versioned_bounded_and_expire() {
+        let now = UNIX_EPOCH + Duration::from_secs(2_000_000_000);
+        let record = encode_opened(now).unwrap();
+        assert_eq!(record, b"automexia-wsl-opened-v1\n2000000000\n");
+        assert!(opened_recently(&record, now));
+        assert!(opened_recently(&record, now + RECENT));
+        assert!(!opened_recently(
+            &record,
+            now + RECENT + Duration::from_secs(1)
+        ));
+        assert!(opened_recently(&record, now - CLOCK_SKEW));
+        assert!(!opened_recently(
+            &record,
+            now - CLOCK_SKEW - Duration::from_secs(1)
+        ));
+        for malformed in [
+            &b"automexia-wsl-opened-v2\n2000000000\n"[..],
+            b"automexia-wsl-opened-v1\n2000000000",
+            b"automexia-wsl-opened-v1\n2000000000\nextra\n",
+            b"automexia-wsl-opened-v1\r\n2000000000\r\n",
+            b"automexia-wsl-opened-v1\n-2000000000\n",
+            b"automexia-wsl-opened-v1\n\n",
+            b"automexia-wsl-keep-warm-v1\n2000000000\n\n",
+        ] {
+            assert!(!opened_recently(malformed, now), "{malformed:?}");
+        }
+        let mut oversized = record;
+        oversized.resize(OPENED_LIMIT + 1, b'\n');
+        assert!(!opened_recently(&oversized, now));
+    }
+
+    #[test]
+    fn the_records_are_private_state_outside_configuration() {
         let root = tempfile::tempdir().unwrap();
         assert_eq!(read_recent(root.path()), None);
         let named = Target::Named("Fixture".into());
         assert!(write_record(root.path(), &named));
         assert_eq!(read_recent(root.path()), Some(named));
-        let (state, record) = record_location(root.path());
+        let (state, record) = state_location(root.path(), RECORD_FILE);
         assert_eq!(record, root.path().join("state").join(RECORD_FILE));
         private_fs::inspect_private_file(&record).unwrap();
         std::fs::write(&record, vec![b'x'; RECORD_LIMIT + 1]).unwrap();
         assert_eq!(read_recent(root.path()), None);
         assert!(!write_record(&state.join("missing"), &Target::Default));
+
+        assert!(!read_opened(root.path()));
+        assert!(write_opened(root.path()));
+        assert!(read_opened(root.path()));
+        let (_, opened) = state_location(root.path(), OPENED_FILE);
+        assert_eq!(opened, root.path().join("state").join(OPENED_FILE));
+        private_fs::inspect_private_file(&opened).unwrap();
+        assert!(!write_opened(&state.join("missing")));
+    }
+
+    #[test]
+    fn sign_in_warms_only_after_a_recent_open_with_keep_warm_on() {
+        let root = tempfile::tempdir().unwrap();
+        // Never opened: another Windows user, or Automexia not run yet.
+        assert_eq!(sign_in_target(root.path(), true), None);
+
+        assert!(write_opened(root.path()));
+        assert_eq!(sign_in_target(root.path(), true), Some(Target::Default));
+        assert_eq!(sign_in_target(root.path(), false), None);
+        let named = Target::Named("Fixture".into());
+        assert!(write_record(root.path(), &named));
+        assert_eq!(sign_in_target(root.path(), true), Some(named));
+
+        // Automexia not opened for more than two weeks.
+        let stale =
+            encode_opened(SystemTime::now() - RECENT - Duration::from_secs(60)).unwrap();
+        let (_, opened) = state_location(root.path(), OPENED_FILE);
+        std::fs::write(&opened, stale).unwrap();
+        assert_eq!(sign_in_target(root.path(), true), None);
     }
 }
