@@ -2326,7 +2326,20 @@ CPU images, not native compositor or screen-reader certification.
 snapshots, private ownership, interrupted primary recovery, future schemas,
 coalescing, missing local directories, smart prompting and candidate consumption.
 The VT archive target checks 10,000-line retention, workspace cell budgets, Unicode,
-styles, inert controls and resize reflow. Protection tests reject tampered history;
+styles, inert controls and resize reflow. Its content-stamp oracle replays seeded
+mixes of escape sequences, alternate-screen switches, resizes and clears, and fails
+if the archived display ever changes while the stamp stays equal; a missing
+generation bump in the terminal turns it red. App tests prove an idle terminal
+compares equal across freshly built checkpoints, any output, resize or clear
+breaks equality, a failed capture re-arms the next cycle, and an unchanged save never
+reloads or rewrites the previous file unless that file was replaced.
+`cargo bench -p rio-vt --bench vt_input display_capture --locked -- --noplot` reports the
+lock-held capture, the off-lock archive conversion and the idle stamp read for a full
+10,000-line pane, and `cargo bench -p automexia-terminal --bench automexia_services
+session_recovery_checkpoint --locked -- --noplot` reports a four-pane idle-cycle check and
+the encode step. Criterion reuses freed buffers, so the capture timing is warm; the first
+capture after a quiet period pays extra page faults. Treat both as ratio and regression
+evidence on one runner, not as a user-facing latency claim. Protection tests reject tampered history;
 Unix unit tests use the real cipher with an in-memory key store. Binary `recovery` tests
 exercise actual layout conversion, nested ratios, pane-local tabs, opt-outs and
 fresh route identities. `tools/ci/check_session_recovery.py` and its mutation

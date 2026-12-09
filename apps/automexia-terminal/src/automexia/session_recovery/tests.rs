@@ -191,3 +191,71 @@ fn checkpoint_migrates_topology_without_accepting_future_envelopes() {
         Err(StoreError::Version)
     );
 }
+
+/// One pane whose history source follows the supplied live terminal, built the
+/// way a periodic checkpoint builds it: a fresh source stamped under the lock.
+fn live_checkpoint(
+    terminal: &std::sync::Arc<
+        rio_backend::event::sync::FairMutex<
+            rio_backend::crosswords::Crosswords<rio_backend::event::VoidListener>,
+        >,
+    >,
+) -> Checkpoint {
+    let mut snapshot = fixture();
+    let stamp = terminal.lock().content_stamp();
+    if let Node::Pane { sessions, .. } = &mut snapshot.windows[0].tabs[0].nodes[0] {
+        sessions[0].source = Some(HistorySource::new(terminal.clone(), stamp));
+    }
+    snapshot.into()
+}
+fn live_terminal() -> std::sync::Arc<
+    rio_backend::event::sync::FairMutex<
+        rio_backend::crosswords::Crosswords<rio_backend::event::VoidListener>,
+    >,
+> {
+    std::sync::Arc::new(rio_backend::event::sync::FairMutex::new(
+        rio_backend::crosswords::Crosswords::new(
+            rio_backend::crosswords::CrosswordsSize::new(80, 24),
+            rio_backend::ansi::CursorShape::Block,
+            rio_backend::event::VoidListener {},
+            rio_backend::event::WindowId::from(0),
+            0,
+            2000,
+        ),
+    ))
+}
+#[test]
+fn idle_terminal_checkpoints_are_equal_until_the_terminal_changes() {
+    let terminal = live_terminal();
+    let first = live_checkpoint(&terminal);
+    // A new capture capability every cycle must not look like a change.
+    assert_eq!(first, live_checkpoint(&terminal));
+    rio_backend::performer::handler::Processor::default()
+        .advance(&mut *terminal.lock(), b"output\r\n");
+    let changed = live_checkpoint(&terminal);
+    assert_ne!(first, changed);
+    assert_eq!(changed, live_checkpoint(&terminal));
+}
+#[test]
+fn terminal_resize_and_clear_make_checkpoints_differ() {
+    let terminal = live_terminal();
+    let before = live_checkpoint(&terminal);
+    terminal
+        .lock()
+        .resize(rio_backend::crosswords::CrosswordsSize::new(100, 30));
+    let resized = live_checkpoint(&terminal);
+    assert_ne!(before, resized);
+    terminal.lock().clear_screen_and_history();
+    assert_ne!(resized, live_checkpoint(&terminal));
+}
+#[test]
+fn different_terminals_with_equal_content_never_compare_equal() {
+    let (first, second) = (live_terminal(), live_terminal());
+    assert_ne!(live_checkpoint(&first), live_checkpoint(&second));
+}
+#[test]
+fn a_source_without_a_stamp_equals_only_itself() {
+    let source = HistorySource::unavailable();
+    assert_eq!(source, source.clone());
+    assert_ne!(source, HistorySource::unavailable());
+}

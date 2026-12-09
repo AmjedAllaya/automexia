@@ -310,6 +310,7 @@ criterion_group!(
     semantic_surface_admission,
     core_table_view,
     inline_pipeline,
+    session_recovery_checkpoint,
     command_information
 );
 criterion_main!(benches);
@@ -724,6 +725,109 @@ fn ssh_integration(c: &mut Criterion) {
             state.close();
             assert_eq!(state.capabilities().bits(), 0);
             black_box(state)
+        })
+    });
+    group.finish();
+}
+
+/// Periodic workspace checkpoint costs. The comparison is what every idle cycle
+/// pays; the encode is what a changed pane adds on the recovery worker.
+fn session_recovery_checkpoint(c: &mut Criterion) {
+    use automexia_terminal::automexia::session_recovery::{
+        Checkpoint, HistorySource, Node, Profile, Session, Snapshot, Tab, Window,
+    };
+    use rio_backend::{
+        ansi::CursorShape,
+        crosswords::{
+            archive::{MAX_CELLS, MAX_LINES},
+            Crosswords, CrosswordsSize,
+        },
+        event::{sync::FairMutex, VoidListener, WindowId},
+        performer::handler::Processor,
+    };
+    use std::sync::Arc;
+
+    const PANES: usize = 4;
+    let terminals: Vec<_> = (0..PANES)
+        .map(|pane| {
+            let mut terminal = Crosswords::new(
+                CrosswordsSize::new(120, 40),
+                CursorShape::Block,
+                VoidListener {},
+                WindowId::from(0),
+                0,
+                MAX_LINES + 40,
+            );
+            let mut parser = Processor::default();
+            for line in 0..(MAX_LINES + 100) {
+                let text = format!(
+                    "\x1b[3{}mpane-{pane}-line-{line:05}\x1b[0m the quick brown fox jumps over the lazy dog\r\n",
+                    line % 8
+                );
+                parser.advance(&mut terminal, text.as_bytes());
+            }
+            Arc::new(FairMutex::new(terminal))
+        })
+        .collect();
+    // Built exactly as the application builds one: a fresh source per pane,
+    // stamped while the terminal lock is held.
+    let checkpoint = |resolve: bool| {
+        let sessions: Vec<_> = terminals
+            .iter()
+            .map(|terminal| {
+                let guard = terminal.lock();
+                let history =
+                    resolve.then(|| Arc::new(guard.archive_display(MAX_CELLS / PANES)));
+                let source = (!resolve)
+                    .then(|| HistorySource::new(terminal.clone(), guard.content_stamp()));
+                Session {
+                    history,
+                    source,
+                    profile: Profile::Configured,
+                    cwd: None,
+                    disconnected: false,
+                }
+            })
+            .collect();
+        Checkpoint::from(Snapshot {
+            version: 1,
+            windows: vec![Window {
+                width: 1000,
+                height: 700,
+                position: None,
+                active: 0,
+                tabs: vec![Tab {
+                    title: None,
+                    color: None,
+                    root: 0,
+                    focused: 0,
+                    nodes: vec![Node::Pane {
+                        sessions,
+                        active: 0,
+                    }],
+                }],
+            }],
+        })
+    };
+    let mut group = c.benchmark_group("session_recovery_checkpoint");
+    group
+        .sample_size(20)
+        .warm_up_time(std::time::Duration::from_secs(1))
+        .measurement_time(std::time::Duration::from_secs(3));
+    let last = checkpoint(false);
+    group.bench_function("idle_cycle_four_full_panes_unchanged_check", |b| {
+        b.iter(|| {
+            let next = checkpoint(false);
+            assert!(next == last, "an idle workspace must compare equal");
+            black_box(next)
+        })
+    });
+    let resolved = checkpoint(true);
+    group.bench_function("encode_four_full_panes", |b| {
+        b.iter(|| {
+            let bytes = resolved.encode().unwrap();
+            assert!(bytes.len() > 1_000_000);
+            black_box(bytes)
         })
     });
     group.finish();

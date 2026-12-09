@@ -143,7 +143,11 @@ impl<T: rio_backend::event::EventListener + Clone + Send + 'static> ContextManag
         };
         Some(Session {
             history: None,
-            source: Some(recovery::HistorySource::new(context.terminal.clone())),
+            // The stamp is read under the lock already held above.
+            source: Some(recovery::HistorySource::new(
+                context.terminal.clone(),
+                terminal.content_stamp(),
+            )),
             profile,
             cwd,
             disconnected: remote,

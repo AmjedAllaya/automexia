@@ -795,6 +795,11 @@ where
     /// Pane-local identity for completed commands. It is independent from
     /// physical rows so renderer pulses remain stable through reflow.
     semantic_command_result_sequence: u64,
+    /// Process-unique identity of this terminal for [`archive::ContentStamp`].
+    instance_id: u64,
+    /// Advances whenever archived display content may have changed. See
+    /// [`archive::ContentStamp`] for the soundness contract.
+    display_generation: u64,
     command_action_generation: u64,
     command_action_last: Option<command_actions::CommandHandle>,
     workflow_input: command_actions::WorkflowInputState,
@@ -820,6 +825,21 @@ where
 }
 
 impl<U: EventListener> Crosswords<U> {
+    /// Record that archived display content may have changed. This is a plain
+    /// counter bump: callers that cannot prove a change is impossible must
+    /// call it, and extra calls only cost a redundant capture.
+    #[inline]
+    pub(crate) fn touch_display(&mut self) {
+        self.display_generation = self.display_generation.wrapping_add(1);
+    }
+
+    /// Cheap identity of this terminal's archived display at this instant.
+    /// See [`archive::ContentStamp`] for what equality proves.
+    #[inline]
+    pub fn content_stamp(&self) -> archive::ContentStamp {
+        archive::ContentStamp::new(self.instance_id, self.display_generation)
+    }
+
     pub fn session_activity(&self) -> SessionActivity {
         let millis = |elapsed: std::time::Duration| {
             elapsed.as_millis().min(u64::MAX as u128) as u64
@@ -897,6 +917,8 @@ impl<U: EventListener> Crosswords<U> {
             semantic_command_started: None,
             semantic_command_output_observed: false,
             semantic_command_result_sequence: 0,
+            instance_id: archive::next_instance_id(),
+            display_generation: 0,
             command_action_generation: 0,
             command_action_last: None,
             workflow_input: command_actions::WorkflowInputState::default(),
@@ -1213,17 +1235,20 @@ impl<U: EventListener> Crosswords<U> {
     /// Clear the visible viewport without discarding saved scrollback.
     #[inline]
     pub fn clear_visible_screen(&mut self) {
+        self.touch_display();
         self.clear_screen(ClearMode::All);
     }
 
     #[inline]
     pub fn clear_saved_history(&mut self) {
+        self.touch_display();
         self.clear_screen(ClearMode::Saved);
     }
 
     /// Clear the visible screen and all scrollback as one terminal action.
     #[inline]
     pub fn clear_screen_and_history(&mut self) {
+        self.touch_display();
         self.clear_screen(ClearMode::All);
         self.clear_screen(ClearMode::Saved);
     }
@@ -1293,6 +1318,7 @@ impl<U: EventListener> Crosswords<U> {
     /// the display here. Wrapped rows immediately before the cursor remain
     /// part of the same edit line; no bytes are written to the PTY.
     pub fn clear_window_preserving_input(&mut self) -> usize {
+        self.touch_display();
         self.grid.scroll_display(Scroll::Bottom);
         let lines = self.grid.screen_lines();
         if lines == 0 || self.grid.columns() == 0 {
@@ -1553,6 +1579,7 @@ impl<U: EventListener> Crosswords<U> {
     }
 
     fn resize_grid<S: Dimensions>(&mut self, size: S) {
+        self.touch_display();
         let old_cols = self.grid.columns();
         let old_lines = self.grid.screen_lines();
         let num_cols = size.columns();
@@ -3009,6 +3036,7 @@ impl<U: EventListener> Crosswords<U> {
     }
 
     pub fn swap_alt(&mut self) {
+        self.touch_display();
         self.invalidate_command_actions();
         self.suspend_active_prompt_follow();
         self.shell_clear_deadline = None;
@@ -5396,6 +5424,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     fn finish_pty_batch(&mut self) {
+        // Every parsed batch can change archived rows or their semantic
+        // metadata, so the batch boundary is the one place that covers all of
+        // the parser's mutators without taxing the per-character hot path.
+        self.touch_display();
         self.reconcile_active_prompt();
         self.refresh_active_prompt_follow();
     }

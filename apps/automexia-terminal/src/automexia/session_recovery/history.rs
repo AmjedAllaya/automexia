@@ -1,22 +1,42 @@
 use rio_backend::{
-    crosswords::{archive::DisplayArchive, Crosswords},
+    crosswords::{
+        archive::{ContentStamp, DisplayArchive},
+        Crosswords,
+    },
     event::{sync::FairMutex, EventListener},
 };
 use std::sync::Arc;
 
+type Capture = Arc<dyn Fn(usize) -> Option<DisplayArchive> + Send + Sync>;
+
 /// Runtime-only capture capability. Serde skips it; archived input can never
 /// manufacture a terminal reference or executable callback.
+///
+/// Two sources are equal when they would archive identical display content:
+/// the same terminal at the same [`ContentStamp`]. Sampling the stamp is a
+/// plain counter read while the caller already holds the terminal lock, so an
+/// idle terminal compares equal from one checkpoint to the next and needs no
+/// capture, encoding, hashing or storage work at all.
 #[derive(Clone)]
-pub struct HistorySource(Arc<dyn Fn(usize) -> Option<DisplayArchive> + Send + Sync>);
+pub struct HistorySource {
+    capture: Capture,
+    stamp: Option<ContentStamp>,
+}
 impl HistorySource {
     #[cfg(test)]
     pub(super) fn unavailable() -> Self {
-        Self(Arc::new(|_| None))
+        Self {
+            capture: Arc::new(|_| None),
+            stamp: None,
+        }
     }
+    /// `stamp` must be read from `terminal` while its lock is held, so the
+    /// capture that follows can only be newer than the stamp, never older.
     pub fn new<T: EventListener + Send + 'static>(
         terminal: Arc<FairMutex<Crosswords<T>>>,
+        stamp: ContentStamp,
     ) -> Self {
-        Self(Arc::new(move |budget| {
+        let capture: Capture = Arc::new(move |budget| {
             let until = std::time::Instant::now() + std::time::Duration::from_millis(100);
             loop {
                 if let Some(terminal) = terminal.try_lock_unfair() {
@@ -29,10 +49,14 @@ impl HistorySource {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
-        }))
+        });
+        Self {
+            capture,
+            stamp: Some(stamp),
+        }
     }
     pub(super) fn capture(&self, budget: usize) -> Option<DisplayArchive> {
-        (self.0)(budget)
+        (self.capture)(budget)
     }
 }
 impl std::fmt::Debug for HistorySource {
@@ -42,7 +66,12 @@ impl std::fmt::Debug for HistorySource {
 }
 impl PartialEq for HistorySource {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        match (self.stamp, other.stamp) {
+            (Some(left), Some(right)) => left == right,
+            // Without a stamp only the very same capability is known equal.
+            (None, None) => Arc::ptr_eq(&self.capture, &other.capture),
+            _ => false,
+        }
     }
 }
 impl Eq for HistorySource {}
