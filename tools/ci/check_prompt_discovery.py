@@ -13,6 +13,7 @@ OWNERS = {
     "parser": "automexia-devops/src/kubernetes.rs",
     "context": "automexia-devops/src/context.rs",
     "git": "automexia-devops/src/wsl_git.rs",
+    "guest": "automexia-devops/src/guest.rs",
     "renderer": "apps/automexia-terminal/src/renderer/devops_status.rs",
 }
 
@@ -78,7 +79,7 @@ def validate(sources: dict[str, str]) -> None:
     context = sources["context"].split("#[cfg(all(test", 1)[0]
     if "let kubernetes = if view.wsl.is_some()" not in context or "kubernetes_context(host_home" in context:
         raise ValueError("guest context can select the host cluster")
-    for name in ["parser", "context", "git", "protocol"]:
+    for name in ["parser", "context", "git", "protocol", "guest"]:
         production = sources[name].split("#[cfg(test)]", 1)[0].split("#[cfg(all(test", 1)[0]
         if any(token in production for token in ["std::process", "Command::new", "std::net", ".spawn("]):
             raise ValueError("passive extension gained launch or network authority")
@@ -88,8 +89,22 @@ def validate(sources: dict[str, str]) -> None:
         if token not in git:
             raise ValueError("WSL Git discovery lost its bounded guest filesystem boundary")
     compact_helper = re.sub(r"\s+", "", protocol)
-    if any(token not in compact_helper for token in ["request.git.then(", "request.kubernetes.then(", "crate::wsl_git::from_wsl_session("]):
+    if any(token not in compact_helper for token in ["request.git.then(", "request.kubernetes.then(", "crate::wsl_git::from_wsl_session(",
+                                                     "request.docker.then(", "crate::guest::docker_from_wsl_session("]):
         raise ValueError("WSL prompt discovery lost independent feature scopes")
+    guest = sources["guest"].split("#[cfg(test)]", 1)[0]
+    for token in ["pub const MAX_CONFIG_BYTES: usize = 1024 * 1024;", "kubernetes::wsl_path(",
+                  "kubernetes::wsl_guest_entry(", "kubernetes::read_wsl_guest_text(",
+                  "kubernetes::guest_home(session)", "kubernetes::is_wsl_session(session)"]:
+        if token not in guest:
+            raise ValueError("WSL guest provider discovery lost its bounded guest filesystem boundary")
+    parser_source = sources["parser"]
+    reader = parser_source.split("fn read_wsl_guest_text(", 1)[1].split("pub fn from_wsl_session(", 1)[0] if "fn read_wsl_guest_text(" in parser_source else ""
+    if any(token not in reader for token in ["wsl_guest_entry(path)", "metadata.len() > limit as u64",
+                                             "reparse_point(&metadata)", "0x0020_0000", "limit + 1"]):
+        raise ValueError("WSL guest text reader lost its link, handle or size checks")
+    if "devops::attach_guest_docker(" not in runtime.split("if request.scope.devops {", 1)[-1].split("snapshot\n", 1)[0]:
+        raise ValueError("guest Docker discovery escaped the DevOps scope")
     parser = sources["parser"]
     for token in ["pub const MAX_BYTES: usize = 1024 * 1024;", "pub const MAX_FILES: usize = 16;",
                   "const MAX_CONTEXTS: usize = 256;", "max_depth: 32,", "max_documents: 1,",

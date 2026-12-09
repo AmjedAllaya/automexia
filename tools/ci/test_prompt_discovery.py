@@ -34,6 +34,16 @@ class PromptDiscoveryTests(unittest.TestCase):
             ("git", "kubernetes::wsl_guest_entry(", "unrestricted_entry("),
             ("protocol", "            .git\n", "            .kubernetes\n"),
             ("helper", "metadata.file_attributes() & 0x400 == 0", "true"),
+            ("guest", "pub const MAX_CONFIG_BYTES: usize = 1024 * 1024;", "pub const MAX_CONFIG_BYTES: usize = 10240 * 1024;"),
+            ("guest", "kubernetes::wsl_guest_entry(", "unrestricted_entry("),
+            ("guest", "kubernetes::read_wsl_guest_text(", "unrestricted_read("),
+            ("guest", "kubernetes::guest_home(session)", "host_home(session)"),
+            ("guest", "kubernetes::is_wsl_session(session)", "true"),
+            ("parser", "metadata.len() > limit as u64", "false"),
+            ("parser", "0x0020_0000", "0"),
+            ("parser", "wsl_guest_entry(path)", "unchecked_entry(path)"),
+            ("protocol", "            .docker\n", "            .kubernetes\n"),
+            ("runtime", "devops::attach_guest_docker(", "unscoped_docker("),
         ]:
             with self.subTest(owner=owner, mutation=before):
                 sources = policy.sources()
@@ -49,6 +59,7 @@ class PromptDiscoveryTests(unittest.TestCase):
             ("parser", "std::process::Command::new(program);"),
             ("git", "std::process::Command::new(program);"),
             ("protocol", "std::process::Command::new(program);"),
+            ("guest", "std::process::Command::new(program);"),
             ("protocol", 'println!("request");'),
             ("context", "kubernetes_context(host_home, true);"),
         ]:

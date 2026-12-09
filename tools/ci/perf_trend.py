@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""Same-run speedup checks and trend data for the performance fixes.
+
+Shared hosted runners are too noisy for absolute latency gates, but a fix and
+the behavior it replaced can be measured side by side in one process on one
+machine. Each rule in ``tests/fixtures/performance/trend-rules-v1.json`` names
+such a pair of Criterion benchmarks and the least speedup the fix must keep. A
+fix that is lost or undone falls back toward 1x and fails its rule, whatever
+the runner's speed; ordinary noise does not, because the thresholds sit well
+below the measured speedups.
+
+Subcommands:
+
+* ``plan``     which benchmark runs the changed files make relevant
+* ``run``      plan, execute the affected Criterion runs, judge the rules
+* ``evaluate`` judge the rules against an existing Criterion output directory
+* ``compare``  report the change between two trend files (informational)
+
+Benchmarks are launched with a typed argument vector and a timeout, never
+through a shell. Every file this tool reads is size bounded and validated.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from typing import Callable, Sequence
+
+ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = ROOT / "tests/fixtures/performance/trend-rules-v1.json"
+CRITERION_ROOT = ROOT / "target/criterion"
+
+MAX_MANIFEST_BYTES = 64 * 1024
+MAX_ESTIMATE_BYTES = 64 * 1024
+MAX_TREND_BYTES = 256 * 1024
+MAX_RUNS = 16
+MAX_RULES = 64
+MAX_PATHS_PER_RUN = 32
+MAX_CHANGED_FILES = 100_000
+RUN_TIMEOUT_SECONDS = 45 * 60
+GIT_TIMEOUT_SECONDS = 120
+SLOWER_PERCENT = 25.0
+
+IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+CARGO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+CRITERION_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}){0,3}")
+FILTER = re.compile(r"[A-Za-z0-9_.|^$-]{1,128}")
+RELATIVE_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}")
+PLAIN_TEXT = re.compile(r"[^\x00-\x1f\x7f]{1,300}")
+COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+class TrendError(ValueError):
+    """The manifest, a measurement or an input is outside its contract."""
+
+
+# --- bounded input -----------------------------------------------------------
+
+def read_json(path: Path, limit: int, label: str) -> object:
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise TrendError(f"{label} must be a regular file")
+        with path.open("rb") as stream:
+            raw = stream.read(limit + 1)
+    except OSError as error:
+        raise TrendError(f"{label} is unreadable") from error
+    if len(raw) > limit:
+        raise TrendError(f"{label} exceeds its byte limit")
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_no_duplicates)
+    except (UnicodeError, ValueError, RecursionError) as error:
+        raise TrendError(f"{label} is not valid JSON") from error
+
+
+def _no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    value: dict[str, object] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate key")
+        value[key] = item
+    return value
+
+
+def _exact(value: object, keys: set[str], label: str) -> dict:
+    if not isinstance(value, dict) or set(value) != keys:
+        raise TrendError(f"{label} has unexpected fields")
+    return value
+
+
+def _text(value: object, label: str) -> str:
+    if not isinstance(value, str) or PLAIN_TEXT.fullmatch(value) is None:
+        raise TrendError(f"{label} must be short plain text")
+    return value
+
+
+def _match(pattern: re.Pattern[str], value: object, label: str) -> str:
+    if not isinstance(value, str) or pattern.fullmatch(value) is None:
+        raise TrendError(f"{label} is malformed")
+    return value
+
+
+# --- manifest ----------------------------------------------------------------
+
+def validate_manifest(value: object) -> dict:
+    manifest = _exact(value, {"schema", "runs", "rules"}, "manifest")
+    if type(manifest["schema"]) is not int or manifest["schema"] != 1:
+        raise TrendError("unsupported manifest schema")
+    runs, rules = manifest["runs"], manifest["rules"]
+    if not isinstance(runs, list) or not 1 <= len(runs) <= MAX_RUNS:
+        raise TrendError("run count is outside bounds")
+    if not isinstance(rules, list) or not 1 <= len(rules) <= MAX_RULES:
+        raise TrendError("rule count is outside bounds")
+    run_ids: set[str] = set()
+    for run in runs:
+        _exact(run, {"id", "package", "bench", "filter", "source", "paths"}, "run")
+        run_id = _match(IDENTIFIER, run["id"], "run id")
+        if run_id in run_ids:
+            raise TrendError("run ids must be unique")
+        run_ids.add(run_id)
+        _match(CARGO_NAME, run["package"], "run package")
+        _match(CARGO_NAME, run["bench"], "run bench")
+        _match(FILTER, run["filter"], "run filter")
+        _safe_path(run["source"], "run source")
+        paths = run["paths"]
+        if not isinstance(paths, list) or not 1 <= len(paths) <= MAX_PATHS_PER_RUN:
+            raise TrendError("run paths are outside bounds")
+        for path in paths:
+            _safe_path(path, "run path")
+    rule_ids: set[str] = set()
+    for rule in rules:
+        _exact(rule, {"id", "run", "fix", "slow", "fast", "min_speedup"}, "rule")
+        rule_id = _match(IDENTIFIER, rule["id"], "rule id")
+        if rule_id in rule_ids:
+            raise TrendError("rule ids must be unique")
+        rule_ids.add(rule_id)
+        if rule["run"] not in run_ids:
+            raise TrendError("rule names an unknown run")
+        _text(rule["fix"], "rule fix")
+        slow = _match(CRITERION_ID, rule["slow"], "rule slow benchmark")
+        fast = _match(CRITERION_ID, rule["fast"], "rule fast benchmark")
+        if slow == fast:
+            raise TrendError("a rule must compare two different benchmarks")
+        minimum = rule["min_speedup"]
+        if type(minimum) not in (int, float) or not 1.0 < minimum <= 1_000_000.0:
+            raise TrendError("minimum speedup must be above 1 and bounded")
+    return manifest
+
+
+def _safe_path(value: object, label: str) -> str:
+    text = _match(RELATIVE_PATH, value, label)
+    if ".." in text.split("/") or text.startswith("/"):
+        raise TrendError(f"{label} must stay inside the repository")
+    return text
+
+
+def load_manifest(path: Path = MANIFEST) -> dict:
+    return validate_manifest(read_json(path, MAX_MANIFEST_BYTES, "performance trend manifest"))
+
+
+# --- planning ----------------------------------------------------------------
+
+def affected_runs(manifest: dict, changed: Sequence[str] | None) -> list[dict]:
+    """Runs the changed files can influence; ``None`` means everything."""
+    if changed is None:
+        return list(manifest["runs"])
+    selected = []
+    for run in manifest["runs"]:
+        if any(_covers(prefix, path) for prefix in run["paths"] for path in changed):
+            selected.append(run)
+    return selected
+
+
+def _covers(prefix: str, path: str) -> bool:
+    return path == prefix or (prefix.endswith("/") and path.startswith(prefix))
+
+
+def changed_files(base: str | None, root: Path = ROOT) -> list[str] | None:
+    """Files changed since ``base``; ``None`` when that cannot be established."""
+    if not base or COMMIT.fullmatch(base) is None or set(base) == {"0"}:
+        return None
+    try:
+        completed = subprocess.run(
+            ["git", "diff", "--name-only", "-z", base, "HEAD", "--"],
+            cwd=root, capture_output=True, timeout=GIT_TIMEOUT_SECONDS, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    names = [name for name in completed.stdout.decode("utf-8", "replace").split("\0") if name]
+    return names if len(names) <= MAX_CHANGED_FILES else None
+
+
+# --- measurements ------------------------------------------------------------
+
+def read_median_ns(criterion_root: Path, benchmark: str) -> float:
+    """Median time in nanoseconds of one Criterion benchmark's latest run."""
+    path = criterion_root.joinpath(*benchmark.split("/")) / "new" / "estimates.json"
+    document = read_json(path, MAX_ESTIMATE_BYTES, f"estimate for {benchmark}")
+    try:
+        median = document["median"]["point_estimate"]  # type: ignore[index]
+    except (KeyError, TypeError) as error:
+        raise TrendError(f"estimate for {benchmark} has no median") from error
+    if type(median) not in (int, float) or not math.isfinite(median) or median <= 0:
+        raise TrendError(f"estimate for {benchmark} is not a positive time")
+    return float(median)
+
+
+def judge(manifest: dict, runs: Sequence[dict], criterion_root: Path) -> tuple[list[dict], dict[str, float]]:
+    """Judge every rule of the given runs; missing data is a failure, never a pass."""
+    run_ids = {run["id"] for run in runs}
+    metrics: dict[str, float] = {}
+    verdicts = []
+    for rule in manifest["rules"]:
+        if rule["run"] not in run_ids:
+            continue
+        verdict = {"id": rule["id"], "fix": rule["fix"], "slow": rule["slow"], "fast": rule["fast"],
+                   "min_speedup": float(rule["min_speedup"]), "speedup": None,
+                   "status": "fail", "reason": ""}
+        try:
+            slow = metrics[rule["slow"]] = read_median_ns(criterion_root, rule["slow"])
+            fast = metrics[rule["fast"]] = read_median_ns(criterion_root, rule["fast"])
+        except TrendError as error:
+            verdict["reason"] = str(error)
+        else:
+            verdict["speedup"] = slow / fast
+            if verdict["speedup"] >= verdict["min_speedup"]:
+                verdict["status"] = "pass"
+            else:
+                verdict["reason"] = "the fix no longer outruns the behavior it replaced"
+        verdicts.append(verdict)
+    return verdicts, metrics
+
+
+# --- reporting ---------------------------------------------------------------
+
+def human(nanoseconds: float) -> str:
+    for unit, scale in (("s", 1e9), ("ms", 1e6), ("us", 1e3)):
+        if nanoseconds >= scale:
+            return f"{nanoseconds / scale:.3g} {unit}"
+    return f"{nanoseconds:.3g} ns"
+
+
+def render_summary(document: dict) -> str:
+    lines = ["## Performance trend", ""]
+    if not document["runs"]:
+        lines += ["No performance-sensitive file changed, so no benchmark ran.", ""]
+        return "\n".join(lines)
+    lines += ["Same-run speedup checks (a fix against the behavior it replaced, measured together):", "",
+              "| Rule | Fix | Speedup | Required | Result |", "| --- | --- | ---: | ---: | --- |"]
+    for rule in document["rules"]:
+        speedup = "n/a" if rule["speedup"] is None else f"{rule['speedup']:.3g}x"
+        result = "pass" if rule["status"] == "pass" else f"FAIL: {rule['reason']}"
+        lines.append(f"| `{rule['id']}` | {rule['fix']} | {speedup} | {rule['min_speedup']:g}x | {result} |")
+    lines += ["", "Median times, kept as trend data (shared runners; not gated):", "",
+              "| Benchmark | Median |", "| --- | ---: |"]
+    for name, value in sorted(document["metrics"].items()):
+        lines.append(f"| `{name}` | {human(value)} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def build_document(runs: Sequence[dict], verdicts: list[dict], metrics: dict[str, float], commit: str) -> dict:
+    return {"schema": 1, "kind": "performance-trend", "commit": commit,
+            "runs": [run["id"] for run in runs], "rules": verdicts,
+            "metrics": {name: metrics[name] for name in sorted(metrics)}}
+
+
+def compare_trends(previous: dict, current: dict) -> list[dict]:
+    """Change in each benchmark present in both trend files; informational only."""
+    rows = []
+    for name in sorted(set(previous["metrics"]) & set(current["metrics"])):
+        before, after = previous["metrics"][name], current["metrics"][name]
+        change = (after - before) / before * 100.0
+        rows.append({"benchmark": name, "before_ns": before, "after_ns": after,
+                     "change_percent": change, "slower": change > SLOWER_PERCENT})
+    return rows
+
+
+def load_trend(path: Path) -> dict:
+    document = read_json(path, MAX_TREND_BYTES, "trend file")
+    _exact(document, {"schema", "kind", "commit", "runs", "rules", "metrics"}, "trend file")
+    if document["schema"] != 1 or document["kind"] != "performance-trend":  # type: ignore[index]
+        raise TrendError("unsupported trend file")
+    metrics = document["metrics"]  # type: ignore[index]
+    if not isinstance(metrics, dict) or len(metrics) > 4 * MAX_RULES or any(
+            CRITERION_ID.fullmatch(str(k)) is None or type(v) not in (int, float)
+            or not math.isfinite(v) or v <= 0 for k, v in metrics.items()):
+        raise TrendError("trend metrics are malformed")
+    return document  # type: ignore[return-value]
+
+
+# --- execution ---------------------------------------------------------------
+
+Executor = Callable[[Sequence[str], Path, int], int]
+
+
+def execute(argv: Sequence[str], cwd: Path, timeout: int) -> int:
+    try:
+        return subprocess.run(list(argv), cwd=cwd, timeout=timeout, check=False).returncode
+    except subprocess.TimeoutExpired:
+        return 124
+    except OSError:
+        return 127
+
+
+# A rule compares two series measured by one binary, so build settings that
+# only shorten the compile (the release profile links with full LTO and one
+# code generation unit) leave the speedup unchanged. The absolute medians in
+# the trend file come from this build, which is why they are labelled as trend
+# data and not budgets.
+BUILD_OVERRIDES = ('profile.bench.lto="off"', "profile.bench.debug=false", "profile.bench.codegen-units=16")
+
+
+def cargo_argv(run: dict) -> list[str]:
+    overrides = [part for setting in BUILD_OVERRIDES for part in ("--config", setting)]
+    return ["cargo", "bench", "--locked", *overrides, "-p", run["package"], "--bench", run["bench"],
+            "--", run["filter"]]
+
+
+def remove_stale_results(criterion_root: Path, root: Path = ROOT) -> None:
+    """Stale estimates from a restored build cache must never be read as fresh."""
+    target = (root / "target").resolve()
+    resolved = criterion_root.resolve()
+    if resolved != target and target not in resolved.parents:
+        raise TrendError("refusing to clear a directory outside the build output")
+    if resolved.is_symlink():
+        raise TrendError("refusing to clear a link")
+    shutil.rmtree(resolved, ignore_errors=True)
+
+
+def current_commit(root: Path = ROOT) -> str:
+    value = os.environ.get("GITHUB_SHA", "")
+    if COMMIT.fullmatch(value):
+        return value
+    try:
+        completed = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True,
+                                   timeout=GIT_TIMEOUT_SECONDS, check=False)
+        value = completed.stdout.decode("ascii", "replace").strip()
+    except (OSError, subprocess.SubprocessError):
+        value = ""
+    return value if COMMIT.fullmatch(value) else "0" * 40
+
+
+def run_benchmarks(manifest: dict, runs: Sequence[dict], criterion_root: Path, executor: Executor = execute,
+                   root: Path = ROOT) -> tuple[list[dict], dict[str, float], list[str]]:
+    """Execute the runs, then judge. Returns verdicts, metrics and failed run ids."""
+    failed = []
+    remove_stale_results(criterion_root, root)
+    for run in runs:
+        if executor(cargo_argv(run), root, RUN_TIMEOUT_SECONDS) != 0:
+            failed.append(run["id"])
+    # A run that failed to execute still has its rules judged, so the report
+    # names the missing measurement instead of silently omitting the rule.
+    verdicts, metrics = judge(manifest, runs, criterion_root)
+    return verdicts, metrics, failed
+
+
+# --- command line ------------------------------------------------------------
+
+def write_github_output(path: str | None, values: dict[str, str]) -> None:
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as stream:
+        for key, value in values.items():
+            stream.write(f"{key}={value}\n")
+
+
+def only(runs: list[dict], names: Sequence[str] | None) -> list[dict]:
+    """Restrict the planned runs to the named ones; an unknown name is an error."""
+    if not names:
+        return runs
+    known = {run["id"] for run in runs}
+    unknown = sorted(set(names) - known)
+    if unknown:
+        raise TrendError(f"run {unknown[0]!r} is not planned (known: {', '.join(sorted(known))})")
+    return [run for run in runs if run["id"] in set(names)]
+
+
+def command_plan(args: argparse.Namespace) -> int:
+    manifest = load_manifest(Path(args.manifest))
+    runs = only(affected_runs(manifest, changed_files(args.base)), args.only)
+    print(json.dumps([run["id"] for run in runs]))
+    write_github_output(args.github_output, {"run": "true" if runs else "false"})
+    return 0
+
+
+def command_run(args: argparse.Namespace) -> int:
+    manifest = load_manifest(Path(args.manifest))
+    runs = only(affected_runs(manifest, changed_files(args.base)), args.only)
+    root = Path(args.criterion_root)
+    if runs:
+        verdicts, metrics, failed = run_benchmarks(manifest, runs, root)
+    else:
+        verdicts, metrics, failed = [], {}, []
+    document = build_document(runs, verdicts, metrics, current_commit())
+    summary = render_summary(document)
+    if failed:
+        summary += "\nBenchmark runs that did not finish: " + ", ".join(f"`{item}`" for item in failed) + "\n"
+    print(summary)
+    if args.output:
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.output).write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if args.summary:
+        with open(args.summary, "a", encoding="utf-8") as stream:
+            stream.write(summary + "\n")
+    return 1 if failed or any(rule["status"] != "pass" for rule in verdicts) else 0
+
+
+def command_evaluate(args: argparse.Namespace) -> int:
+    manifest = load_manifest(Path(args.manifest))
+    verdicts, metrics = judge(manifest, manifest["runs"], Path(args.criterion_root))
+    document = build_document(manifest["runs"], verdicts, metrics, current_commit())
+    print(render_summary(document))
+    return 1 if any(rule["status"] != "pass" for rule in verdicts) else 0
+
+
+def command_compare(args: argparse.Namespace) -> int:
+    rows = compare_trends(load_trend(Path(args.previous)), load_trend(Path(args.current)))
+    for row in rows:
+        marker = "SLOWER" if row["slower"] else "      "
+        print(f"{marker} {row['benchmark']}: {human(row['before_ns'])} -> {human(row['after_ns'])} "
+              f"({row['change_percent']:+.1f}%)")
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = root.add_subparsers(dest="command", required=True)
+    for name, handler in (("plan", command_plan), ("run", command_run), ("evaluate", command_evaluate)):
+        sub = commands.add_parser(name)
+        sub.add_argument("--manifest", default=str(MANIFEST))
+        if name != "plan":
+            sub.add_argument("--criterion-root", default=str(CRITERION_ROOT))
+        if name != "evaluate":
+            sub.add_argument("--base", default="", help="commit to diff against; empty or unknown runs everything")
+            sub.add_argument("--only", action="append", metavar="RUN",
+                             help="run only this planned benchmark run (repeatable)")
+        if name == "plan":
+            sub.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
+        if name == "run":
+            sub.add_argument("--output")
+            sub.add_argument("--summary")
+        sub.set_defaults(handler=handler)
+    sub = commands.add_parser("compare")
+    sub.add_argument("--previous", required=True)
+    sub.add_argument("--current", required=True)
+    sub.set_defaults(handler=command_compare)
+    return root
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        return args.handler(args)
+    except TrendError as error:
+        print(f"performance trend check failed: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
