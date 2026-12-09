@@ -90,8 +90,18 @@ and do not use the Windows host's cluster as a fallback. See
 
 Git branches work in Linux-native folders and linked worktrees through the same
 bounded helper. Inaccessible files, symbolic links and timed-out reads omit the
-badge. Docker and cloud selections can come from shell metadata; their unexported
-Linux configuration defaults are not yet read by the Windows app.
+badge.
+
+The Docker badge reads the Docker client configuration in the WSL home
+(`~/.docker/config.json`) through the same helper, so it appears in WSL panes
+without exporting anything. It shows `docker` for the default context or the name
+of the selected `currentContext`. It never contacts the Docker daemon: it proves
+a configured client, not a running engine. An exported `DOCKER_CONTEXT` or
+`DOCKER_HOST` still takes precedence, as it does for the Docker command line.
+A WSL distribution without `~/.docker`, or where it is a symbolic link, shows no
+Docker badge, and a custom `DOCKER_CONFIG` directory is not read. Cloud and
+Terraform selections can come from shell metadata; their unexported Linux
+configuration defaults are not yet read by the Windows app.
 
 ## Safety and troubleshooting
 

@@ -67,6 +67,31 @@ pub fn attach_kubernetes_context(
     snapshot.kubernetes = context;
 }
 
+/// Attach the guest's file-derived Docker default.
+///
+/// An explicit shell selector (`DOCKER_CONTEXT`, or the `DOCKER_HOST` presence
+/// bit) was already applied by native discovery and keeps its precedence, exactly
+/// as it does for a native session; the guest file only fills the gap beneath it.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn attach_guest_docker(
+    snapshot: &mut DevOpsSnapshot,
+    session: &SessionFacts,
+    guest: Option<String>,
+) {
+    let Some(label) = guest
+        .map(|value| sanitize_label(&value))
+        .filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    // With no home and no process environment this resolves explicit selectors only.
+    if docker_context(session, None, None, false).is_some() {
+        return;
+    }
+    snapshot.production |= looks_production(&label);
+    snapshot.docker = Some(label);
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Debug)]
 struct SessionView {
@@ -1320,6 +1345,62 @@ mod tests {
             Some("default")
         );
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn guest_docker_default_fills_only_the_gap_beneath_explicit_selectors() {
+        let mut snapshot = DevOpsSnapshot::default();
+        attach_guest_docker(&mut snapshot, &session(), Some("desktop-linux".into()));
+        assert_eq!(snapshot.docker.as_deref(), Some("desktop-linux"));
+        assert!(!snapshot.production);
+
+        // Docker's own precedence: an exported context or endpoint beats the file.
+        for (name, value) in [
+            ("DOCKER_CONTEXT", "shell-choice"),
+            ("DOCKER_HOST_PRESENT", "1"),
+        ] {
+            let mut facts = session();
+            facts.environment.insert(name.into(), value.into());
+            let mut snapshot = DevOpsSnapshot {
+                docker: docker_context(&facts, None, None, false),
+                ..DevOpsSnapshot::default()
+            };
+            let before = snapshot.docker.clone();
+            attach_guest_docker(&mut snapshot, &facts, Some("desktop-linux".into()));
+            assert_eq!(snapshot.docker, before, "{name}");
+        }
+
+        // An explicitly cleared selector falls through to the guest file.
+        let mut cleared = session();
+        cleared
+            .environment
+            .insert("DOCKER_CONTEXT".into(), String::new());
+        cleared
+            .environment
+            .insert("DOCKER_HOST_PRESENT".into(), "0".into());
+        let mut snapshot = DevOpsSnapshot::default();
+        attach_guest_docker(&mut snapshot, &cleared, Some("default".into()));
+        assert_eq!(snapshot.docker.as_deref(), Some("default"));
+    }
+
+    #[test]
+    fn guest_docker_absence_or_invalid_label_leaves_the_snapshot_untouched() {
+        let mut snapshot = DevOpsSnapshot {
+            docker: Some("from-project-file".into()),
+            ..DevOpsSnapshot::default()
+        };
+        for guest in [None, Some(String::new()), Some("\u{7}\u{202e} ".into())] {
+            attach_guest_docker(&mut snapshot, &session(), guest);
+            assert_eq!(snapshot.docker.as_deref(), Some("from-project-file"));
+        }
+    }
+
+    #[test]
+    fn guest_docker_context_names_can_mark_production_and_are_sanitized() {
+        let mut snapshot = DevOpsSnapshot::default();
+        attach_guest_docker(&mut snapshot, &session(), Some("ssh-prod\u{7}-eu".into()));
+        assert_eq!(snapshot.docker.as_deref(), Some("ssh-prod-eu"));
+        assert!(snapshot.production);
     }
 
     #[test]

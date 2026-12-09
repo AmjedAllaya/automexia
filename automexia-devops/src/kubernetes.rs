@@ -72,6 +72,34 @@ pub(crate) fn wsl_path(distro: &str, absolute: &str) -> Option<std::path::PathBu
     )))
 }
 
+/// The guest user's home directory, never the Windows host's.
+///
+/// An exported `HOME` is authoritative, including an explicitly cleared one: an
+/// empty or relative value yields nothing rather than a guessed location. Only
+/// older hooks that publish no `HOME` fall back to the conventional layout for
+/// the validated shell user, so every guest-side default (kubeconfig, Docker
+/// client configuration, cloud provider files) resolves from the same owner.
+pub(crate) fn guest_home(
+    session: &automexia_extension_api::SessionFacts,
+) -> Option<String> {
+    let home = match session.environment.get("HOME") {
+        Some(home) => home.clone(),
+        None => {
+            let user = session.shell_user.as_deref()?;
+            if !safe_component(user) {
+                return None;
+            }
+            if user == "root" {
+                "/root".to_owned()
+            } else {
+                format!("/home/{user}")
+            }
+        }
+    };
+    (home.starts_with('/') && home.len() <= 4096)
+        .then(|| home.trim_end_matches('/').to_owned())
+}
+
 /// Pure WSL path translation; no provider lookup and no host-home fallback.
 pub fn wsl_paths(
     session: &automexia_extension_api::SessionFacts,
@@ -92,24 +120,7 @@ pub fn wsl_paths(
     let raw = if let Some(configured) = configured {
         configured.as_str()
     } else {
-        let home = match session.environment.get("HOME") {
-            Some(home) => home.clone(),
-            None => {
-                let user = session.shell_user.as_deref()?;
-                if !safe_component(user) {
-                    return None;
-                }
-                if user == "root" {
-                    "/root".to_owned()
-                } else {
-                    format!("/home/{user}")
-                }
-            }
-        };
-        if !home.starts_with('/') || home.len() > 4096 {
-            return None;
-        }
-        default = format!("{home}/.kube/config");
+        default = format!("{}/.kube/config", guest_home(session)?);
         &default
     };
     if raw.len() > 4096 {
@@ -422,6 +433,37 @@ pub(crate) fn wsl_guest_entry(path: &std::path::Path) -> LocalEntry {
         }
     }
     LocalEntry::Rejected
+}
+
+/// Read one regular guest file of at most `limit` bytes as UTF-8 text. Every
+/// path component is first checked with [`wsl_guest_entry`], then the opened
+/// handle is verified again so a link swapped in between the check and the open
+/// is refused. Call only inside the deadline-bound application helper.
+#[cfg(windows)]
+pub(crate) fn read_wsl_guest_text(
+    path: &std::path::Path,
+    limit: usize,
+) -> Option<String> {
+    use std::io::Read as _;
+    use std::os::windows::fs::OpenOptionsExt as _;
+    if !matches!(wsl_guest_entry(path), LocalEntry::Present(metadata) if metadata.is_file())
+    {
+        return None;
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0x0020_0000)
+        .open(path)
+        .ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || reparse_point(&metadata) || metadata.len() > limit as u64 {
+        return None;
+    }
+    let mut content = String::new();
+    file.take((limit + 1) as u64)
+        .read_to_string(&mut content)
+        .ok()?;
+    (content.len() <= limit).then_some(content)
 }
 
 /// Read only paths derived from one validated integrated WSL session. This is

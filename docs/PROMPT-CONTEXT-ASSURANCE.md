@@ -61,6 +61,22 @@ limited to 4 KiB per file and 64 parent directories; links, device/remote paths
 and traversal outside the selected distro are rejected. Missing or slow reads
 omit the branch rather than borrowing a Windows repository's branch.
 
+The helper also reads the guest's Docker client configuration. It resolves the
+home exactly as the kubeconfig lookup does (an exported HOME, then the conventional
+layout for the validated shell user, never the Windows home), then reads at most
+`~/.docker/config.json` (1 MiB, one read) and checks the `~/.docker` directory
+(two entry checks in total). A parseable file yields its `currentContext` or
+`default`; a missing, malformed, oversized or linked file still counts the
+directory as a configured client; no directory or a linked one yields no badge.
+The result is only the file-derived default: `DOCKER_CONTEXT` and the `DOCKER_HOST`
+presence bit published by the shell hooks keep their precedence in native
+discovery, and the guest value is never used when either selector is present.
+The helper's Docker scope follows the DevOps feature switch, is absent from
+requests of older application builds (no read), and a reply without it is accepted.
+No daemon, socket, `docker` command or network client is touched, and
+`DOCKER_CONFIG` is not published by the shell hooks, so a custom client directory
+is not visible to a WSL session.
+
 The passive parser accepts YAML mapping reordering, quoted labels, inline maps
 and JSON. The first file defining a named context wins, including an omitted
 namespace, which means `default`. At most sixteen files, 1 MiB per file, 256
