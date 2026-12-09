@@ -1542,28 +1542,36 @@ Supported-shell tests verify session-local provisioning, prompt boundaries,
 status/duration/path/Git metadata, object-preserving listings, disable/remove
 behavior, missing-resource fallback, quoting, Unicode, and startup cleanup.
 
-Bash and Zsh on Linux read the `os-release` identity in their own process
+Bash, Zsh and Fish on Linux read the `os-release` identity in their own process
 (`__automexia_os_identity`), where each used to start a subshell and then `sh`, `dd` and
 `awk`, which is slow under WSL, and they attach their prompt hooks and publish the identity
 frames without a subshell (Bash 4.4 and newer for the `PROMPT_COMMAND` probe; Zsh looks its
-own path with a bounded scan of `PATH` instead of capturing `whence -p`; the `commands` table
-would read every `PATH` directory). The
-`tools/ci/test_shell_integration.sh` parity test compares each parser with the awk helper,
-which stays the reference for Fish and other systems, on 533 files: the structural limits
-(64 KiB and 2048 lines, with exact boundary sizes), every quoting and escape rule, key
-matching, carriage returns, control characters, invalid UTF-8, over-long values and a
-seeded generated corpus. A file with a NUL byte is deliberately sent to the helper, and the
-test proves the helper is then asked exactly once. A second test runs each integration with
-an empty `PATH`, so any program it tried to start would print an error, and checks the
-published identity (for three `PROMPT_COMMAND` shapes in Bash); where `strace` exists it
-also asserts that sourcing starts no process and no subshell beyond the shell itself. Run
-`bash tools/ci/test_shell_integration.sh` to repeat both. Sourcing the integration in a
-fresh `bash --noprofile --norc` took a median of about 10.2 ms before and 6.6 ms after on a
-four-core Linux container, with `sh`, `dd` and `awk` and five forks removed; in a fresh
-`zsh -f` it took about 14.3 ms before and 10.4 ms after, with the same three programs and
-five forks removed. WSL pays more for each start. The test seam `AUTOMEXIA_OS_RELEASE_FILE`
-replaces the system file the way the helper's first argument does and is not a user
-setting.
+own path up with a bounded scan of `PATH` instead of capturing `whence -p`; the `commands`
+table would read every `PATH` directory). Fish also reads the kernel name from
+`/proc/sys/kernel/ostype` instead of starting `uname` three times, and keeps `uname` for
+systems without it. Fish has no byte-level strings and cannot hold a NUL, so its parser
+answers only for a file of printable ASCII lines inside 60,000 bytes and 2,000 lines
+(the helper's limits are 64 KiB and 2048 lines); a file with any other byte, including
+bytes that are not valid UTF-8, a NUL or a long file goes to the helper, and its read is
+bounded by `fish_read_limit`. The `tools/ci/test_shell_integration.sh` parity test compares
+each parser with the awk helper, which stays the reference for other systems, on 541
+files: the structural limits (64 KiB and 2048 lines, with exact boundary sizes), every
+quoting and escape rule, key matching, carriage returns, control characters, invalid
+UTF-8, over-long values, a seeded generated corpus and eight shipped distribution files.
+Bash and Zsh must match on all of them; Fish must match on exactly the files its rule
+accepts (224) and defer every other, and must accept the shipped files. A file with a NUL
+byte is deliberately sent to the helper, and the test proves the helper is then asked
+exactly once. A second test runs each integration with an empty `PATH`, so any program it
+tried to start would print an error, and checks the published identity (for three
+`PROMPT_COMMAND` shapes in Bash); where `strace` exists it also asserts that sourcing starts
+no process and no subshell beyond the shell itself (Fish's own thread is not a process).
+Run `bash tools/ci/test_shell_integration.sh` to repeat both. Sourcing the integration in a
+fresh shell took a median of about 10.2 ms before and 6.6 ms after in `bash --noprofile
+--norc`, about 14.3 ms before and 10.4 ms after in `zsh -f`, and about 35 ms before and 30
+ms after in `fish --no-config` (most of Fish's remainder is parsing its scripts), on a
+four-core Linux container, with `sh`, `dd`, `awk` and `uname` and their forks removed; WSL
+pays more for each start. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
+file the way the helper's first argument does and is not a user setting.
 
 The PowerShell test wrapper captures the real shell-identity stream from an
 isolated child, asserts its user and path fields internally, and then discards
