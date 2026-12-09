@@ -787,11 +787,12 @@ fn process_refresh(mut request: RefreshRequest) {
                     &request.cancellation,
                 );
                 let context = context.unwrap_or_default();
+                // Borrow the provider selections before any field moves out.
+                let providers = context.guest_providers();
                 if request.scope.git {
                     snapshot.git_branch = context.git_branch;
                 }
                 if request.scope.devops {
-                    let providers = context.guest_providers();
                     devops::attach_kubernetes_context(&mut snapshot, context.kubernetes);
                     devops::attach_guest_providers(
                         &mut snapshot,
