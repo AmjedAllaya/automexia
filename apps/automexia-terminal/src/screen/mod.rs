@@ -4970,6 +4970,20 @@ impl Screen<'_> {
         changed
     }
 
+    /// Whether anything on screen is decided by the clock at draw time and has
+    /// no schedule of its own: a progress bar that expires when its source goes
+    /// quiet, and the timed quit notice. The footer clock, DevOps refresh and
+    /// animations schedule their own frames. The periodic tick keeps a safety
+    /// repaint for any surface that is not listed here.
+    pub fn has_time_driven_surface(&self) -> bool {
+        self.renderer
+            .island
+            .as_ref()
+            .is_some_and(|island| island.has_progress())
+            || self.renderer.confirm_quit.is_active()
+            || self.renderer.confirm_quit.has_notice()
+    }
+
     #[inline]
     pub fn is_hovering_session_footer(&self, mouse_x: f64, mouse_y: f64) -> bool {
         let scale = self.sugarloaf.scale_factor().max(f32::EPSILON);

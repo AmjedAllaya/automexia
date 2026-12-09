@@ -161,6 +161,34 @@ release profile on the same runner, so the launch policy is closer to, but not t
 as, the shipped build. Set `AUTOMEXIA_LAUNCH_OPT_LEVEL=0` to confirm that a slowdown
 comes from unoptimized code and not from a code regression.
 
+## Idle title tick
+
+The two-second title tick used to request a frame every time, so an idle window
+repainted every two seconds with nothing new to show. `router::idle_redraw`
+now decides per tick: it repaints when a tab title changed, while a surface that
+is decided by the clock at draw time is showing (a progress bar that expires
+when its source goes quiet, the timed quit notice), and on every fifth quiet
+tick as a safety net so a time-driven surface that is not listed is at most ten
+seconds late and never stuck.
+
+- `router::idle_redraw::tests` drive the policy without a clock: quiet ticks
+  repaint only on the safety net, a title change or a timed surface repaints at
+  once and restarts the count, a seeded random mix of signals never leaves a gap
+  longer than the safety net, and an idle hour (1,800 ticks) paints 360 frames
+  instead of 1,800.
+- `context::title::test::the_title_refresh_reports_a_change_only_when_a_title_changed`
+  pins the change report: the first refresh and a changed title report a
+  change, a throttled call or an unchanged title does not.
+- `renderer::island::tests::has_progress_follows_the_progress_bar_lifecycle`
+  pins the progress signal that keeps timed repaints on while a bar shows and
+  stops them when it is removed.
+
+Run them with
+`cargo test -p automexia-terminal --bin automexia -- idle_redraw title_refresh has_progress`.
+The tests prove the frame count the policy requests; the CPU and wake-up saving
+on a real idle window is measured by the application benchmark's idle scenario
+(see the application performance evidence section).
+
 ## QA diagnostic privacy
 
 Benchmark inventory prunes build, tool and private directories before entering
