@@ -161,7 +161,7 @@ class CollectorTests(unittest.TestCase):
             root = Path(parent)
             normal = root / 'normal-profile'
             normal.mkdir()
-            sentinel = normal / 'user-preferences-v16.toml'
+            sentinel = normal / 'user-preferences-v17.toml'
             sentinel.write_bytes(b'visual preferences must survive unchanged')
             original = sentinel.read_bytes()
             for fail in (False, True):
@@ -185,7 +185,7 @@ class CollectorTests(unittest.TestCase):
                                 self.assertNotIn(name, env)
                             state = config / 'state'
                             state.mkdir()
-                            for name in ('user-preferences-v16.toml', 'user-preferences-v16.previous.toml'):
+                            for name in ('user-preferences-v17.toml', 'user-preferences-v17.previous.toml'):
                                 (state/name).write_text('[visual.interface]\nopacity = 0\n')
                             if fail:
                                 raise probe.Failure('injected native failure')

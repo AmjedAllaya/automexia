@@ -2692,7 +2692,7 @@ fn inline_table_menu_keyboard_edits_refresh_preview_and_survive_layout_changes()
             )),
         );
         assert_eq!(view.title(), "Inline tables");
-        assert_eq!(view.catalog.as_ref().unwrap().entries().len(), 20);
+        assert_eq!(view.catalog.as_ref().unwrap().entries().len(), 22);
         let mut raster = Raster::new(scale);
         view.paint(&mut raster, theme());
         let stripe = [30.0 / 255.0, 50.0 / 255.0, 70.0 / 255.0];

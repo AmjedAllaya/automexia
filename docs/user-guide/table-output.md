@@ -37,7 +37,8 @@ is calm, and the whole row when it needs attention. Colors from the command
 itself and the selection always take priority, and a body text color chosen in
 **Customizations** replaces the per-value colors.
 
-Both choices are optional. In the configuration file:
+Both choices are optional. Change them under **Customizations → Inline tables**
+(**Long values** and **Value colors**), or in the configuration file:
 
 ```toml
 [presentation.tables]
