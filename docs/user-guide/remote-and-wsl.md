@@ -31,7 +31,11 @@ also after you close it, and the installed version also from when you sign in
 to Windows, so `wsl` launches skip the distro's boot, the first one included. Set `keep-warm = false` under
 [`[wsl]`](../CONFIGURATION.md#wsl) to let WSL stop it when idle. If `wsl`
 still takes a long time to open, see
-[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open).
+[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open). Typing
+exactly `wsl --shutdown` at an integrated PowerShell prompt first ends
+Automexia's own hold on WSL, and nothing warms WSL again until you next use it
+in Automexia; the stop takes longer while a distro runs, which the same page
+explains.
 
 With one registered distro, enter `wsl` or `wsl.exe` at an integrated Windows
 PowerShell or CMD prompt to check its prerequisites on launch. The warning
