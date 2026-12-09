@@ -47,6 +47,7 @@ pub enum PaletteAction {
     SearchGlobalBackward,
     PreviewSelectedImage,
     ViewTableOutput,
+    CopyTableOutput,
     LastCommandActions,
     ClearScreen,
     CloseCurrentSplitOrTab,
