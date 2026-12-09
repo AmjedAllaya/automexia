@@ -104,6 +104,12 @@ pub struct WrappedCell {
     /// Presentation-only padding for an unwrapped, source-right-aligned value.
     pub leading_cells: usize,
     pub fragments: Vec<WrappedFragment>,
+    /// A generated ellipsis follows the last fragment. It occupies one cell of
+    /// presentation space and has no source byte; the clipped text stays in the
+    /// terminal grid and is never removed from copy.
+    pub ellipsis: bool,
+    /// Presentation-only value shape, used for typographic emphasis.
+    pub role: CellRole,
 }
 
 /// All cells share this content height. Pixel border breathing is frontend-owned.
@@ -142,26 +148,7 @@ impl Table {
         if self.header == HeaderConfidence::None {
             return Err(WrapError::UncertainHeader);
         }
-        let right_aligned: Vec<_> = (0..self.starts.len())
-            .map(|column| {
-                let mut edge = None;
-                let mut first_start = None;
-                let mut varied = false;
-                for (row, kind) in self.cells.iter().zip(&self.kinds) {
-                    let cell = &row[column];
-                    if *kind == TableRowKind::Rule || cell.bytes.is_empty() {
-                        continue;
-                    }
-                    if edge.is_some_and(|end| end != cell.cells.end) {
-                        return false;
-                    }
-                    edge = Some(cell.cells.end);
-                    varied |= first_start.is_some_and(|start| start != cell.cells.start);
-                    first_start.get_or_insert(cell.cells.start);
-                }
-                varied
-            })
-            .collect();
+        let right_aligned = self.right_aligned_columns();
         let mut widths = vec![1; self.starts.len()];
         let mut desired = vec![1; self.starts.len()];
         let mut data_widths = vec![0; self.starts.len()];
@@ -249,6 +236,8 @@ impl Table {
                         0
                     },
                     fragments,
+                    ellipsis: false,
+                    role: classify_cell(&source[cell.bytes.clone()]),
                 });
             }
             total_lines = total_lines
@@ -1112,6 +1101,12 @@ impl TableViewport {
         Some((start, thumb))
     }
 }
+
+mod layout;
+pub use layout::{
+    classify_cell, CellRole, ColumnPriority, LayoutOptions, OverflowPolicy, ELLIPSIS,
+    MAX_CELL_LINES,
+};
 
 // AUTOMEXIA_INLINE_PIPELINE_V1
 include!("tables_pipeline.rs");

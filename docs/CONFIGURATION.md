@@ -532,7 +532,7 @@ command-timestamps = true
 
 | Key | Default | Effect |
 |---|---|---|
-| `presentation.inline-tables` | `true` | Add borders and per-cell wrapping to recognized header tables. Disabled output uses the original terminal grid. |
+| `presentation.inline-tables` | `true` | Add borders and compact, readable cells to recognized header tables. Disabled output uses the original terminal grid. |
 | `presentation.command-output-highlighting` | `true` | Tint ordinary completed-command output by exit status in Customizations → Terminal output colors. |
 | `presentation.output-highlighting` | `true` | Color detected logs, package progress and general statuses, independently of command backgrounds and Kubernetes. |
 | `presentation.kubernetes-highlighting` | `true` | Color recognized Kubernetes readiness and status rows in Customizations → Kubernetes status colors. |
@@ -595,6 +595,8 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 | `column-lines` | `true` | Draw separators between columns. |
 | `header-separator` | `true` | Draw the line beneath the header. |
 | `header-bold` | `false` | Use bold header text. |
+| `overflow` | `"smart"` | How a value that does not fit its column is shown. `"smart"` keeps whole words, gives every column room by priority and ends a clipped value with `…`; `"wrap"` wraps every value onto as many lines as it needs; `"truncate"` keeps one line per value. |
+| `semantic-colors` | `true` | Tint a status cell and color identifiers, numbers, times and addresses by their shape. Set `false` for plain text. Explicit terminal colors and selection always win. |
 | `banding` | `"none"` | `"none"`, `"rows"`, `"columns"`, `"checkerboard"`. |
 | `border-color` | Theme outline | `#RRGGBBAA`; alpha controls border opacity. |
 | `header-foreground` | Terminal foreground | `#RRGGBB`. |
@@ -603,6 +605,11 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 | `body-background` | Terminal background | `#RRGGBBAA`. |
 | `alternate-foreground` | Body foreground | `#RRGGBB`. |
 | `alternate-background` | Theme raised surface | `#RRGGBBAA`. |
+
+`overflow` and `semantic-colors` change only how a table is drawn. The terminal
+grid, copy, selection and scrollback keep the original text, so copied values
+are never shortened or recolored. Set `overflow = "wrap"` to restore the earlier
+layout that wraps every long value.
 
 For a striped table without internal rules:
 

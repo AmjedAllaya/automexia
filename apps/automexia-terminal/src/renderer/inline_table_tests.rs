@@ -2056,3 +2056,6 @@ fn table_command_tints_cover_each_owned_row_at_fractional_display_scales() {
         }
     }
 }
+
+#[path = "inline_table_smart_tests.rs"]
+mod smart;

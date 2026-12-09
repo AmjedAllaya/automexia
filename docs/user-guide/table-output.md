@@ -1,10 +1,54 @@
 # Table output
 
-Header tables in normal terminal output can appear inline with borders. Values
-wrap inside their own cells when a pane narrows, and every cell in a row keeps
-the same height. Long names wrap between complete graphemes; spaces provide
-preferred breaks in values such as `94 (17s ago)`. The terminal's original text,
-VT grid, cursor and reflow remain the source of truth.
+Header tables in normal terminal output can appear inline with borders. Rows
+stay compact when a pane narrows, and every cell in a row keeps the same height.
+Words stay whole, spaces provide preferred breaks in values such as
+`94 (17s ago)`, and a value that still does not fit ends with `…` instead of
+spilling into the next column. The terminal's original text, VT grid, cursor and
+reflow remain the source of truth.
+
+## Compact layout and colors
+
+By default (`overflow = "smart"`) a column is as wide as its content needs. When
+the pane is narrower than the table, columns give up width in this order:
+
+1. Long free text, paths, image names and lists shrink first.
+2. Ordinary short text follows.
+3. Short identifiers, counts, sizes, ages and right-aligned values are protected
+   until last.
+
+A cell uses at most two lines. A value that needs more is clipped at a word
+boundary and ends with `…`. Headers stay on one line while another column can
+absorb the shortage. If the pane is too narrow for readable columns, Automexia
+falls back to wrapping between characters, and if even that cannot fit, the
+original terminal output stays on screen.
+
+The `…` is only drawn. It is not text in the terminal, so selecting and copying
+a clipped value gives the complete original value, and widening the pane
+restores it. Selecting also does not include borders or extra line breaks. To
+inspect or copy a whole table as plain text, select it in the terminal or open
+the focused viewer below.
+
+Values are colored by their shape, never by the command that produced them:
+hexadecimal ids and UUIDs, counts and sizes, ages and times, and ports or
+addresses each get a subtle palette color, so they are easy to find at a glance.
+A status such as running, ready, failed or pending tints only its own cell when it
+is calm, and the whole row when it needs attention. Colors from the command
+itself and the selection always take priority, and a body text color chosen in
+**Customizations** replaces the per-value colors.
+
+Both choices are optional. In the configuration file:
+
+```toml
+[presentation.tables]
+overflow = "wrap"        # "smart" (default), "wrap" or "truncate" (one line)
+semantic-colors = false  # plain text, no per-value colors
+```
+
+`overflow = "wrap"` restores the earlier layout that wraps every long value onto
+as many lines as it needs. `"truncate"` keeps one line per row. Setting
+`presentation.inline-tables = false` turns the whole feature off. See
+[configuration](../CONFIGURATION.md).
 
 Automatic presentation recognizes aligned whitespace tables, Markdown pipe
 tables, and ASCII or Unicode table frames. Headers may use uppercase, mixed-case

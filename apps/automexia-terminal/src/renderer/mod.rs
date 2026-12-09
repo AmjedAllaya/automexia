@@ -1824,14 +1824,21 @@ impl Renderer {
                 } else {
                     context.renderable_content.kitty_graphics_dirty = false;
                 }
+                let table_layout = crate::automexia::inline_tables::layout_options(
+                    &self.presentation.tables,
+                );
                 inline_snapshot = (!matches!(
                     damage,
                     TerminalDamage::Noop | TerminalDamage::CursorOnly
                 ) || (self.presentation.inline_tables
-                    && context
+                    && (context
                         .renderable_content
                         .inline_tables
-                        .needs_snapshot(&*terminal)))
+                        .needs_snapshot(&*terminal)
+                        || context
+                            .renderable_content
+                            .inline_tables
+                            .layout_changed(table_layout))))
                 .then(|| {
                     if context.renderable_content.hint_labels.is_some()
                         || context.renderable_content.hint_matches.is_some()
@@ -1842,6 +1849,7 @@ impl Renderer {
                             &*terminal,
                             self.presentation.inline_tables,
                         )
+                        .with_layout(table_layout)
                     }
                 });
                 context.renderable_content.frame_damage = damage;

@@ -288,7 +288,7 @@ class FeatureTestReinforcementTests(unittest.TestCase):
             "outside-refresh": original[:first] + original[end:] + "\nfn unrelated() {\n" + guard + "}\n",
         }
         without = original[:first] + original[end:]
-        insert = without.index("                let layout = match table.wrap(", first)
+        insert = without.index("                let laid_out = match snapshot.layout {", first)
         variants["after-detection"] = without[:insert] + guard + without[insert:]
         for kind, changed in variants.items():
             with self.subTest(kind=kind):

@@ -1,7 +1,8 @@
 //! Shared-edge inline table paint. Geometry and glyphs are clipped to the pane.
 use super::ui_theme::{self, color_u8, UiTheme};
+use crate::automexia::api::SemanticSeverity;
 use crate::context::renderable::RenderableContent;
-use automexia_ui_model::tables::TableRowKind;
+use automexia_ui_model::tables::{CellRole, TableRowKind, ELLIPSIS};
 use rio_backend::config::{
     colors::{AnsiColor, NamedColor},
     presentation::{
@@ -41,6 +42,93 @@ fn clipped_rect(
     let x2 = (x + w).min(right);
     let y2 = (y + h).min(bottom);
     (x2 > x1 && y2 > y1).then_some([x1, y1, x2 - x1, y2 - y1])
+}
+
+/// Typographic colors for value shapes, derived from the terminal palette so a
+/// theme change retargets them. Explicit table, status, ANSI and selection
+/// colors always keep priority over these.
+struct RoleColors {
+    muted: [f32; 4],
+    number: [f32; 4],
+    network: [f32; 4],
+}
+
+impl RoleColors {
+    fn new(theme: &UiTheme) -> Self {
+        Self {
+            muted: theme.muted_text,
+            number: theme.blue,
+            network: theme.purple,
+        }
+    }
+    fn color(&self, role: CellRole) -> Option<[f32; 4]> {
+        match role {
+            CellRole::Plain => None,
+            CellRole::Id | CellRole::Time => Some(self.muted),
+            CellRole::Number => Some(self.number),
+            CellRole::Network => Some(self.network),
+        }
+    }
+}
+
+/// A calm status marks only the cells that carry it; alerts keep the whole row.
+fn is_calm(severity: SemanticSeverity) -> bool {
+    matches!(
+        severity,
+        SemanticSeverity::Success | SemanticSeverity::Info | SemanticSeverity::Debug
+    )
+}
+
+/// One generated ellipsis cell. It has no source text: it never joins the
+/// copied selection and never changes where the clipped value starts.
+#[allow(clippy::too_many_arguments)]
+fn draw_ellipsis(
+    canvas: &mut impl Canvas,
+    run_clip: [f32; 4],
+    left: f32,
+    line_top: f32,
+    cell: [f32; 2],
+    font: f32,
+    baseline: Option<f32>,
+    color: [f32; 4],
+    background: [f32; 4],
+) {
+    let [cell_w, cell_h] = cell;
+    canvas.rect(run_clip, background);
+    let opts = DrawOpts {
+        font_size: font,
+        color: color_u8(color),
+        ..DrawOpts::default()
+    };
+    let anchors = [TextCellAnchor {
+        byte_offset: 0,
+        column: 0,
+    }];
+    let layout = TextCellLayout {
+        cell_width: cell_w,
+        anchors: &anchors,
+    };
+    if let Some(baseline) =
+        baseline.filter(|v| v.is_finite() && *v >= 0.0 && *v <= cell_h)
+    {
+        canvas.text().draw_cells_baseline_clipped(
+            left,
+            line_top + cell_h - baseline,
+            ELLIPSIS,
+            &opts,
+            layout,
+            run_clip,
+        );
+    } else {
+        canvas.text().draw_cells_clipped(
+            left,
+            line_top + (cell_h - font).max(0.0) / 2.0,
+            ELLIPSIS,
+            &opts,
+            layout,
+            run_clip,
+        );
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +192,8 @@ pub(super) fn draw(
         y + content.screen_lines as f32 * cell_h,
     ];
     let table_style = super::table_style::TableStyle::new(options.tables, colors);
+    let semantic = options.tables.semantic_colors.unwrap_or(true);
+    let role_colors = RoleColors::new(&theme);
     let stroke = table_style.stroke(scale);
     let snap = |v: f32| (v * scale).round() / scale;
     for (si, surface) in content.inline_tables.surfaces.iter().enumerate() {
@@ -162,9 +252,22 @@ pub(super) fn draw(
                     })
                     .flatten()
                     .map(|color| color.map(|channel| f32::from(channel) / 255.0));
-                Some((foreground, background))
+                Some((foreground, background, severity))
             });
-            let (row_foreground, status_background) = row_colors.unwrap_or((None, None));
+            let row_severity = row_colors.map(|(_, _, severity)| severity);
+            let (row_foreground, status_background, _) =
+                row_colors.unwrap_or((None, None, SemanticSeverity::Info));
+            // A calm status narrows to the cells whose own text carries it.
+            // When no cell does, the whole row keeps the status color.
+            let status_cells = row_severity
+                .filter(|severity| semantic && !is_header && is_calm(*severity))
+                .and_then(|severity| {
+                    surface
+                        .cell_severities()
+                        .get(ri)
+                        .filter(|cells| cells.contains(&Some(severity)))
+                        .map(|cells| (cells.as_slice(), severity))
+                });
             let command_background = (!is_header
                 && !is_rule
                 && content.hint_matches.is_none()
@@ -260,11 +363,6 @@ pub(super) fn draw(
                     x + (column.content_x + column.content_width) as f32 * cell_w;
                 let decoration = table_style.background(is_header, data_row, ci);
                 let custom_foreground = table_style.foreground(is_header, data_row, ci);
-                let foreground_override = if is_header {
-                    custom_foreground.or(row_foreground)
-                } else {
-                    row_foreground.or(custom_foreground)
-                };
                 let cell_background =
                     if is_header && options.tables.header_background.is_some() {
                         decoration
@@ -275,6 +373,28 @@ pub(super) fn draw(
                     } else {
                         decoration
                     };
+                // Precedence: a status color, then the user's explicit cell
+                // color, then the value's typographic role. ANSI and
+                // selection are applied per run below and always win.
+                let status_tint = match status_cells {
+                    Some((cells, severity)) => (cells.get(ci).copied().flatten()
+                        == Some(severity))
+                    .then_some(row_foreground)
+                    .flatten(),
+                    None => row_foreground,
+                };
+                let foreground_override = if is_header {
+                    custom_foreground.or(row_foreground)
+                } else {
+                    status_tint.or(custom_foreground).or_else(|| {
+                        semantic
+                            .then(|| role_colors.color(cell.role))
+                            .flatten()
+                            .map(|color| {
+                                table_style.inherited_foreground(color, cell_background)
+                            })
+                    })
+                };
                 if let Some(bounds) = clipped_rect(
                     [
                         x + column.x as f32 * cell_w,
@@ -493,6 +613,54 @@ pub(super) fn draw(
                             selected,
                             hovered,
                         );
+                    }
+                    // A clipped value ends with one generated cell. It stands in
+                    // for hidden source text and shares its selection state.
+                    if cell.ellipsis && line + 1 == cell.fragments.len() {
+                        let left = cell_left
+                            + (fragment.source_cells.end - fragment.source_cells.start)
+                                as f32
+                                * cell_w;
+                        let selected = content.selection_range.is_some_and(|selection| {
+                            content
+                                .inline_tables
+                                .source_cell(si, ri, fragment.source_cells.end)
+                                .is_some_and(|(mut hidden, _)| {
+                                    hidden.row.0 -= content.display_offset as i32;
+                                    selection.contains(hidden)
+                                })
+                        });
+                        let muted = table_style
+                            .inherited_foreground(role_colors.muted, cell_background);
+                        if let Some(clip) = clipped_rect(
+                            [left, bounds[1], cell_w, bounds[3]],
+                            [
+                                bounds[0],
+                                bounds[1],
+                                bounds[0] + bounds[2],
+                                bounds[1] + bounds[3],
+                            ],
+                        ) {
+                            draw_ellipsis(
+                                canvas,
+                                clip,
+                                left,
+                                line_top,
+                                [cell_w, cell_h],
+                                font,
+                                options.cell_baseline,
+                                if selected && !options.preserve_selection_foreground {
+                                    colors.selection_foreground
+                                } else {
+                                    muted
+                                },
+                                if selected {
+                                    colors.selection_background
+                                } else {
+                                    cell_background
+                                },
+                            );
+                        }
                     }
                 }
             }

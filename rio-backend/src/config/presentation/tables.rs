@@ -1,4 +1,4 @@
-//! Optional table appearance overrides. Defaults preserve existing table paint.
+//! Optional table appearance overrides. Unset fields follow the product defaults.
 use super::{Rgb, Rgba};
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +33,10 @@ impl TableBorderWeight {
         }
     }
 }
+choices!(TableOverflow, Smart,
+    Smart => ("smart", "Compact rows"), Wrap => ("wrap", "Wrap everything"),
+    Truncate => ("truncate", "One line per cell"),
+);
 choices!(TableBanding, None,
     None => ("none", "Off"), Rows => ("rows", "Alternating rows"),
     Columns => ("columns", "Alternating columns"),
@@ -69,6 +73,15 @@ pub struct TableAppearance {
     pub header_bold: Option<bool>,
     #[serde(rename = "banding", skip_serializing_if = "Option::is_none")]
     pub banding: Option<TableBanding>,
+    /// `smart` keeps tokens whole, caps rows at two lines and ends clipped
+    /// values with an ellipsis; `wrap` is the classic full wrap; `truncate`
+    /// keeps every cell on one line. The terminal's text is never changed.
+    #[serde(rename = "overflow", skip_serializing_if = "Option::is_none")]
+    pub overflow: Option<TableOverflow>,
+    /// Color ids, sizes, ages and addresses by shape, and limit a calm status
+    /// tint to the status cell. `false` restores whole-row status color.
+    #[serde(rename = "semantic-colors", skip_serializing_if = "Option::is_none")]
+    pub semantic_colors: Option<bool>,
     #[serde(rename = "border-color", skip_serializing_if = "Option::is_none")]
     pub border_color: Option<Rgba>,
     #[serde(rename = "header-foreground", skip_serializing_if = "Option::is_none")]
@@ -110,6 +123,8 @@ impl TableAppearance {
             header_separator,
             header_bold,
             banding,
+            overflow,
+            semantic_colors,
             border_color,
             header_foreground,
             header_background,
