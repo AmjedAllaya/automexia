@@ -25,14 +25,11 @@ use automexia_agent_workspace::installer::CLI_ENV;
 use rio_backend::config::agents::{AgentErrorMode, Agents};
 use rio_backend::config::product;
 
-/// The spool directory a pane's hooks write requests to.
-pub const SPOOL_ENV: &str = "AUTOMEXIA_AGENT_SPOOL";
-/// The pane's identity: `<instance>-<route>`.
-pub const PANE_ENV: &str = "AUTOMEXIA_AGENT_PANE";
-/// `defer` or `deny`: what a hook does when Automexia cannot be asked.
-pub const ON_ERROR_ENV: &str = "AUTOMEXIA_AGENT_ON_ERROR";
-/// Set by the user to make hooks explain on stderr why they stayed silent.
-pub const DEBUG_ENV: &str = "AUTOMEXIA_AGENT_DEBUG";
+// The names live in the library so the console launcher reads the same ones:
+// the spool directory a pane's hooks write requests to, the pane's identity
+// (`<instance>-<route>`), `defer` or `deny` for when Automexia cannot be asked,
+// and the user's switch for hooks to explain on stderr why they stayed silent.
+pub use automexia_agent_workspace::hook::{DEBUG_ENV, ON_ERROR_ENV, PANE_ENV, SPOOL_ENV};
 
 /// Variables Automexia sets itself. A copy inherited from an outer pane would
 /// make an inner Automexia report to the wrong place, so startup clears them.

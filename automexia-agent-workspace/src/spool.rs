@@ -39,6 +39,18 @@ const STATE: &str = "state.json";
 pub const HOST_STALE_AFTER: Duration = Duration::from_secs(10);
 /// How often a running host should call [`Spool::heartbeat`].
 pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(2);
+/// Shortest pause between two looks for an answer.
+pub const MIN_POLL: Duration = Duration::from_millis(1);
+
+/// How long to sleep before looking for an answer again. An answer usually
+/// arrives within a few milliseconds when the user's rules decide it, and
+/// within minutes when a person must, so the pause grows with the time already
+/// waited: a quarter of it, never below [`MIN_POLL`] and never above
+/// `ceiling`. A fast answer is noticed within a millisecond or two; a long
+/// wait costs the same few file lookups per second as before.
+pub fn next_poll(waited: Duration, ceiling: Duration) -> Duration {
+    (waited / 4).max(MIN_POLL).min(ceiling)
+}
 
 /// Facts a hook process needs about the host.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -237,6 +249,7 @@ impl Spool {
     }
 
     /// Wait for the answer to `id`, giving up early if the host goes away.
+    /// `poll` is the longest pause between looks; see [`next_poll`].
     pub fn await_response(
         &self,
         id: &RequestId,
@@ -247,16 +260,20 @@ impl Spool {
         let started = std::time::Instant::now();
         let mut last_check = started;
         loop {
-            match read_bounded(&path) {
-                Ok(bytes) => {
+            // Decide "not there yet" from the open itself. Asking the file
+            // system again after a failed read races the host's rename: the
+            // answer lands in between and a perfectly good response would be
+            // reported as unreadable, which a short poll makes likely.
+            match read_if_present(&path) {
+                Ok(Some(bytes)) => {
                     let _ = fs::remove_file(&path);
                     return protocol::decode_response(&bytes)
                         .map_err(AwaitError::Invalid);
                 }
-                Err(reason) if Path::new(&path).exists() => {
+                Ok(None) => {}
+                Err(reason) => {
                     return Err(AwaitError::Invalid(DecodeError::Malformed(reason)));
                 }
-                Err(_) => {}
             }
             if started.elapsed() >= timeout {
                 return Err(AwaitError::Timeout);
@@ -267,7 +284,10 @@ impl Spool {
                     return Err(AwaitError::HostGone);
                 }
             }
-            std::thread::sleep(poll);
+            let waited = started.elapsed();
+            std::thread::sleep(
+                next_poll(waited, poll).min(timeout.saturating_sub(waited)),
+            );
         }
     }
 
@@ -285,6 +305,19 @@ impl Spool {
 /// Read a whole file, refusing anything over the message limit.
 fn read_bounded(path: &Path) -> Result<Vec<u8>, String> {
     let file = File::open(path).map_err(|error| error.to_string())?;
+    read_limited(file)
+}
+
+/// Like [`read_bounded`], but a file that does not exist yet is `Ok(None)`.
+fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match File::open(path) {
+        Ok(file) => read_limited(file).map(Some),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn read_limited(file: File) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     file.take(MAX_MESSAGE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
@@ -464,6 +497,114 @@ mod tests {
         spool.heartbeat(&host_info()).unwrap();
         spool.retire();
         assert!(spool.host(HOST_STALE_AFTER).is_none());
+    }
+
+    #[test]
+    fn polling_starts_fast_and_grows_to_the_ceiling() {
+        let ceiling = Duration::from_millis(40);
+        assert_eq!(next_poll(Duration::ZERO, ceiling), MIN_POLL);
+        assert_eq!(next_poll(Duration::from_millis(3), ceiling), MIN_POLL);
+        assert_eq!(
+            next_poll(Duration::from_millis(20), ceiling),
+            Duration::from_millis(5)
+        );
+        assert_eq!(
+            next_poll(Duration::from_millis(100), ceiling),
+            Duration::from_millis(25)
+        );
+        assert_eq!(next_poll(Duration::from_secs(1), ceiling), ceiling);
+        assert_eq!(next_poll(Duration::from_secs(600), ceiling), ceiling);
+        // A ceiling below the floor wins, so a caller can always slow it down.
+        assert_eq!(
+            next_poll(Duration::from_secs(1), Duration::from_micros(200)),
+            Duration::from_micros(200)
+        );
+        let mut waited = Duration::ZERO;
+        let mut looks = 0;
+        while waited < Duration::from_secs(2) {
+            waited += next_poll(waited, ceiling);
+            looks += 1;
+        }
+        assert!(looks < 80, "a two second wait took {looks} looks");
+    }
+
+    #[test]
+    fn a_missing_answer_is_not_yet_and_an_unreadable_one_is_an_error() {
+        let (dir, _spool) = spool();
+        assert_eq!(read_if_present(&dir.path().join("absent.json")), Ok(None));
+        // Something is there but cannot be read as a message: that is an
+        // answer to report, never one to keep waiting for.
+        assert!(read_if_present(dir.path()).is_err());
+        let big = dir.path().join("big.json");
+        std::fs::write(&big, vec![b' '; MAX_MESSAGE_BYTES + 1]).unwrap();
+        assert!(read_if_present(&big).is_err());
+        let small = dir.path().join("small.json");
+        std::fs::write(&small, b"{}").unwrap();
+        assert_eq!(read_if_present(&small), Ok(Some(b"{}".to_vec())));
+    }
+
+    #[test]
+    fn answers_racing_a_short_poll_are_never_reported_as_unreadable() {
+        let (_dir, spool) = spool();
+        spool.heartbeat(&host_info()).unwrap();
+        for round in 0..300u64 {
+            let request = request();
+            let responder = {
+                let spool = spool.clone();
+                let id = request.id.clone();
+                std::thread::spawn(move || {
+                    // Land the answer at every offset around the poll steps.
+                    std::thread::sleep(Duration::from_micros(round * 13 % 3000));
+                    spool
+                        .respond(&HookResponse::new(id, Outcome::Allow))
+                        .unwrap();
+                })
+            };
+            let response = spool.await_response(
+                &request.id,
+                Duration::from_secs(5),
+                Duration::from_millis(40),
+            );
+            responder.join().unwrap();
+            assert_eq!(
+                response.expect("the answer arrives intact").outcome,
+                Outcome::Allow,
+                "round {round}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_late_answer_is_never_missed() {
+        let (_dir, spool) = spool();
+        spool.heartbeat(&host_info()).unwrap();
+        let request = request();
+        let responder = {
+            let spool = spool.clone();
+            let id = request.id.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(60));
+                spool
+                    .respond(&HookResponse::new(id, Outcome::Allow))
+                    .unwrap();
+            })
+        };
+        let started = std::time::Instant::now();
+        let response = spool
+            .await_response(
+                &request.id,
+                Duration::from_secs(5),
+                Duration::from_millis(40),
+            )
+            .unwrap();
+        let waited = started.elapsed();
+        responder.join().unwrap();
+        assert_eq!(response.outcome, Outcome::Allow);
+        assert!(waited >= Duration::from_millis(60));
+        assert!(
+            waited < Duration::from_secs(2),
+            "an answer must never be missed: {waited:?}"
+        );
     }
 
     #[test]

@@ -6,25 +6,25 @@
 
 use std::error::Error;
 use std::fs;
-use std::io::{self, BufRead, IsTerminal, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use automexia_agent_workspace::adapter::{adapter_for, SettingsLocation};
-use automexia_agent_workspace::agent::{AgentKind, PaneId};
+use automexia_agent_workspace::agent::AgentKind;
 use automexia_agent_workspace::audit::{
     verify_log, AuditEntry, AuditError, AuditLimits, AuditSink, FileAuditLog,
 };
 use automexia_agent_workspace::board::{self, BoardCommand};
-use automexia_agent_workspace::hook::{run_hook, ErrorMode, HookConfig};
+use automexia_agent_workspace::cadence::PumpCadence;
+use automexia_agent_workspace::hook;
 use automexia_agent_workspace::host::Host;
 use automexia_agent_workspace::installer::{self, CommandStyle};
 use automexia_agent_workspace::policy::{RuleSet, TimeoutAction, MAX_RULE_FILE_BYTES};
 use automexia_agent_workspace::service::Workspace;
 use automexia_agent_workspace::service::{Clock, StateSnapshot, SystemClock};
 use automexia_agent_workspace::spool::{Spool, HOST_STALE_AFTER};
-use automexia_agent_workspace::MAX_MESSAGE_BYTES;
 use clap::{Args, Subcommand, ValueEnum, ValueHint};
 use serde::Serialize;
 
@@ -32,17 +32,9 @@ use super::tools::{
     run_doctor, run_export, run_policy, run_worktree, DoctorArgs, ExportArgs,
     PolicyCommand, WorktreeCommand,
 };
-use super::{DEBUG_ENV, ON_ERROR_ENV, PANE_ENV, SPOOL_ENV};
 
-/// Longest a hook waits for an answer. Agents give a hook ten minutes by
-/// default, and the longest approval timeout a rule file may ask for is nine.
-const MAX_HOOK_WAIT: Duration = Duration::from_secs(570);
-/// What is read and thrown away after an oversized payload so the agent never
-/// meets a closed pipe.
-const DRAIN_LIMIT: u64 = 16 * 1024 * 1024;
 const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_BOARD_INPUT_LINE: usize = 1024;
-const BOARD_POLL: Duration = Duration::from_millis(100);
 const BOARD_REDRAW_EVERY: Duration = Duration::from_secs(1);
 const CLEAR_SCREEN: &str = "\x1b[2J\x1b[H";
 
@@ -251,67 +243,25 @@ pub(super) fn no_state_directory() -> Box<dyn Error> {
 // hook
 // ---------------------------------------------------------------------------
 
-/// Read at most `limit` bytes, then discard the rest of an oversized payload.
-fn read_payload(mut reader: impl Read, limit: usize) -> io::Result<Vec<u8>> {
-    let mut payload = Vec::new();
-    reader
-        .by_ref()
-        .take(limit as u64 + 1)
-        .read_to_end(&mut payload)?;
-    if payload.len() > limit {
-        io::copy(&mut reader.by_ref().take(DRAIN_LIMIT), &mut io::sink())?;
-    }
-    Ok(payload)
-}
-
 pub(super) fn non_empty_env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
-fn hook_config_from(
-    pane: Option<&str>,
-    spool: Option<&str>,
-    on_error: Option<&str>,
-) -> HookConfig {
-    HookConfig {
-        pane: pane.and_then(|value| PaneId::new(value).ok()),
-        spool_dir: spool.map(PathBuf::from),
-        on_error: match on_error {
-            Some("deny") => ErrorMode::Deny,
-            _ => ErrorMode::Defer,
-        },
-        max_wait: MAX_HOOK_WAIT,
-    }
-}
-
 /// The hook never fails: an error would be read by the agent as a verdict, and
 /// "no opinion" is always safe, because the agent then asks in its own prompt.
+/// The work lives in the library so the console launcher can serve a hook
+/// without loading this application.
 fn run_agent_hook(args: &HookArgs) {
-    let debug = non_empty_env(DEBUG_ENV).is_some();
     let stdin = io::stdin();
-    if stdin.is_terminal() {
-        eprintln!(
-            "`automexia agent hook` is run by an agent and reads its event from standard input."
-        );
-        return;
-    }
-    let config = hook_config_from(
-        non_empty_env(PANE_ENV).as_deref(),
-        non_empty_env(SPOOL_ENV).as_deref(),
-        non_empty_env(ON_ERROR_ENV).as_deref(),
+    let is_terminal = stdin.is_terminal();
+    hook::serve(
+        args.agent.into(),
+        stdin.lock(),
+        is_terminal,
+        io::stdout().lock(),
+        io::stderr(),
+        &non_empty_env,
     );
-    let payload = read_payload(stdin.lock(), MAX_MESSAGE_BYTES).unwrap_or_default();
-    let run = run_hook(args.agent.into(), &payload, &config);
-    if !run.stdout.is_empty() {
-        let mut stdout = io::stdout().lock();
-        // A closed pipe means the agent stopped waiting; there is nobody to tell.
-        let _ = stdout.write_all(&run.stdout).and_then(|()| stdout.flush());
-    }
-    if debug {
-        if let Some(note) = run.note {
-            eprintln!("automexia agent hook: {note}");
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -454,9 +404,12 @@ fn run_board(args: &BoardArgs) -> Result<(), Box<dyn Error>> {
     let mut feedback: Option<String> = None;
     let mut last_draw = Instant::now();
     let mut needs_draw = true;
+    let mut cadence = PumpCadence::default();
+    let mut active = false;
     loop {
         if host.pump() {
             needs_draw = true;
+            active = true;
         }
         if needs_draw || (interactive && last_draw.elapsed() >= BOARD_REDRAW_EVERY) {
             let frame = host.render(crate::cli::terminal_width());
@@ -466,12 +419,17 @@ fn run_board(args: &BoardArgs) -> Result<(), Box<dyn Error>> {
             last_draw = Instant::now();
             needs_draw = false;
         }
-        match input.recv_timeout(BOARD_POLL) {
+        // Hooks wait on this loop, so its pace is a floor under every gated
+        // tool call: quick while requests flow, relaxed when the board is idle.
+        match input
+            .recv_timeout(cadence.next(std::mem::take(&mut active), Instant::now()))
+        {
             Ok(Input::Line(line)) => match board::parse_command(&line) {
                 BoardCommand::Quit => break,
                 command => {
                     feedback = host.command(command);
                     needs_draw = true;
+                    active = true;
                 }
             },
             Ok(Input::Closed) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -1020,40 +978,6 @@ mod tests {
         let mut hostile = Vec::new();
         draw(&mut hostile, "", Some("a\x1b[2Jb"), false).unwrap();
         assert!(!String::from_utf8(hostile).unwrap().contains('\x1b'));
-    }
-
-    #[test]
-    fn a_payload_within_the_limit_is_read_whole() {
-        let payload = read_payload(Cursor::new(b"{\"a\":1}".to_vec()), 64).unwrap();
-        assert_eq!(payload, b"{\"a\":1}");
-    }
-
-    #[test]
-    fn an_oversized_payload_is_cut_just_past_the_limit_and_the_rest_is_drained() {
-        let mut source = Cursor::new(vec![b'x'; 1000]);
-        let payload = read_payload(&mut source, 100).unwrap();
-        assert_eq!(
-            payload.len(),
-            101,
-            "one byte past the limit shows it was too big"
-        );
-        assert_eq!(
-            source.position(),
-            1000,
-            "the writer must never meet a closed pipe"
-        );
-    }
-
-    #[test]
-    fn the_hook_environment_is_read_defensively() {
-        let config = hook_config_from(Some("abc-1"), Some("/spool"), Some("deny"));
-        assert_eq!(config.pane.unwrap().as_str(), "abc-1");
-        assert_eq!(config.spool_dir, Some(PathBuf::from("/spool")));
-        assert_eq!(config.on_error, ErrorMode::Deny);
-        let invalid = hook_config_from(Some("../escape"), None, Some("anything else"));
-        assert!(invalid.pane.is_none(), "an unsafe pane id is dropped");
-        assert_eq!(invalid.on_error, ErrorMode::Defer);
-        assert!(invalid.max_wait < Duration::from_secs(600));
     }
 
     #[test]

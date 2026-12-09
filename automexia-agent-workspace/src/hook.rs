@@ -8,6 +8,7 @@
 //! a missing host, an unknown payload or a full disk can never block work
 //! unless the user chose [`ErrorMode::Deny`].
 
+use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -16,10 +17,28 @@ use crate::agent::{AgentKind, PaneId};
 use crate::event::Outcome;
 use crate::protocol::HookRequest;
 use crate::spool::{AwaitError, Spool, HOST_STALE_AFTER};
+use crate::MAX_MESSAGE_BYTES;
 
 /// Extra time to wait beyond the host's own approval timeout.
 const GRACE: Duration = Duration::from_secs(5);
+/// Longest pause between looks for an answer; the wait starts at one
+/// millisecond and grows towards this (see [`crate::spool::next_poll`]).
 const POLL: Duration = Duration::from_millis(40);
+/// Longest a hook waits for an answer. Agents give a hook ten minutes by
+/// default, and the longest approval timeout a rule file may ask for is nine.
+pub const MAX_HOOK_WAIT: Duration = Duration::from_secs(570);
+/// What is read and thrown away after an oversized payload so the agent never
+/// meets a closed pipe.
+const DRAIN_LIMIT: u64 = 16 * 1024 * 1024;
+
+/// The variables an Automexia pane sets so an agent's hook can find the host.
+pub const SPOOL_ENV: &str = "AUTOMEXIA_AGENT_SPOOL";
+/// Identifies the pane an agent runs in.
+pub const PANE_ENV: &str = "AUTOMEXIA_AGENT_PANE";
+/// `deny` blocks gated calls when the host cannot answer; anything else defers.
+pub const ON_ERROR_ENV: &str = "AUTOMEXIA_AGENT_ON_ERROR";
+/// Any non-empty value prints a diagnostic note when a hook says nothing.
+pub const DEBUG_ENV: &str = "AUTOMEXIA_AGENT_DEBUG";
 
 /// What to do when Automexia cannot be asked about a gating event.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -56,6 +75,70 @@ impl HookRun {
         Self {
             stdout: Vec::new(),
             note: note.into(),
+        }
+    }
+}
+
+/// The hook configuration an Automexia pane describes through `env`, which
+/// returns a variable's value. Empty values count as unset.
+pub fn config_from_env(env: &dyn Fn(&str) -> Option<String>) -> HookConfig {
+    let get = |name: &str| env(name).filter(|value| !value.is_empty());
+    HookConfig {
+        pane: get(PANE_ENV).and_then(|value| PaneId::new(&value).ok()),
+        spool_dir: get(SPOOL_ENV).map(PathBuf::from),
+        on_error: match get(ON_ERROR_ENV).as_deref() {
+            Some("deny") => ErrorMode::Deny,
+            _ => ErrorMode::Defer,
+        },
+        max_wait: MAX_HOOK_WAIT,
+    }
+}
+
+/// Read at most `limit` bytes, then discard the rest of an oversized payload.
+pub fn read_payload(mut reader: impl Read, limit: usize) -> io::Result<Vec<u8>> {
+    let mut payload = Vec::new();
+    reader
+        .by_ref()
+        .take(limit as u64 + 1)
+        .read_to_end(&mut payload)?;
+    if payload.len() > limit {
+        io::copy(&mut reader.by_ref().take(DRAIN_LIMIT), &mut io::sink())?;
+    }
+    Ok(payload)
+}
+
+/// Everything a hook process does, given its streams and environment.
+///
+/// The hook never fails: an error would be read by the agent as a verdict,
+/// and "no opinion" is always safe, because the agent then asks in its own
+/// prompt. Both the full application and the small console launcher call this,
+/// so a hook behaves identically whichever executable the agent starts.
+pub fn serve(
+    agent: AgentKind,
+    stdin: impl Read,
+    stdin_is_terminal: bool,
+    mut stdout: impl Write,
+    mut stderr: impl Write,
+    env: &dyn Fn(&str) -> Option<String>,
+) {
+    let debug = env(DEBUG_ENV).is_some_and(|value| !value.is_empty());
+    if stdin_is_terminal {
+        let _ = writeln!(
+            stderr,
+            "`automexia agent hook` is run by an agent and reads its event from standard input."
+        );
+        return;
+    }
+    let config = config_from_env(env);
+    let payload = read_payload(stdin, MAX_MESSAGE_BYTES).unwrap_or_default();
+    let run = run_hook(agent, &payload, &config);
+    if !run.stdout.is_empty() {
+        // A closed pipe means the agent stopped waiting; there is nobody to tell.
+        let _ = stdout.write_all(&run.stdout).and_then(|()| stdout.flush());
+    }
+    if debug {
+        if let Some(note) = run.note {
+            let _ = writeln!(stderr, "automexia agent hook: {note}");
         }
     }
 }
@@ -195,6 +278,132 @@ mod tests {
                 stdout: vec![],
                 note: None
             }
+        );
+    }
+
+    fn env_of(
+        dir: &std::path::Path,
+        extra: &'static [(&'static str, &'static str)],
+    ) -> impl Fn(&str) -> Option<String> {
+        let dir = dir.to_string_lossy().into_owned();
+        move |name| match name {
+            SPOOL_ENV => Some(dir.clone()),
+            PANE_ENV => Some("inst-1".to_owned()),
+            other => extra
+                .iter()
+                .find(|(key, _)| *key == other)
+                .map(|(_, value)| (*value).to_owned()),
+        }
+    }
+
+    #[test]
+    fn configuration_comes_only_from_the_pane_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = env_of(dir.path(), &[(ON_ERROR_ENV, "deny")]);
+        let config = config_from_env(&env);
+        assert_eq!(config.pane, PaneId::new("inst-1").ok());
+        assert_eq!(config.spool_dir.as_deref(), Some(dir.path()));
+        assert_eq!(config.on_error, ErrorMode::Deny);
+        assert_eq!(config.max_wait, MAX_HOOK_WAIT);
+        // Empty, missing and unknown values are never an opinion.
+        let blank = config_from_env(&|name| {
+            (name == ON_ERROR_ENV || name == SPOOL_ENV || name == PANE_ENV)
+                .then(String::new)
+        });
+        assert_eq!(blank.pane, None);
+        assert_eq!(blank.spool_dir, None);
+        assert_eq!(blank.on_error, ErrorMode::Defer);
+        assert_eq!(config_from_env(&|_| None).on_error, ErrorMode::Defer);
+        let unknown =
+            config_from_env(&|name| (name == ON_ERROR_ENV).then(|| "block".to_owned()));
+        assert_eq!(unknown.on_error, ErrorMode::Defer);
+        let unsafe_pane =
+            config_from_env(&|name| (name == PANE_ENV).then(|| "../escape".to_owned()));
+        assert!(unsafe_pane.pane.is_none(), "an unsafe pane id is dropped");
+        assert!(MAX_HOOK_WAIT < Duration::from_secs(600));
+    }
+
+    #[test]
+    fn serving_a_hook_writes_the_hosts_decision_to_standard_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let spool = Spool::new(dir.path());
+        live_host(&spool);
+        let (stop, host) = answering_host(spool.clone(), Outcome::Allow);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        serve(
+            AgentKind::Codex,
+            PERMISSION,
+            false,
+            &mut out,
+            &mut err,
+            &env_of(dir.path(), &[]),
+        );
+        stop.store(true, Ordering::Relaxed);
+        host.join().unwrap();
+        let answer: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(
+            answer["hookSpecificOutput"]["decision"]["behavior"],
+            "allow"
+        );
+        assert!(err.is_empty(), "no diagnostics without the debug variable");
+    }
+
+    #[test]
+    fn serving_a_hook_stays_silent_unless_asked_and_never_reads_a_terminal() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        // No host: no opinion, and the reason appears only with the debug flag.
+        serve(
+            AgentKind::Codex,
+            PERMISSION,
+            false,
+            &mut out,
+            &mut err,
+            &env_of(dir.path(), &[]),
+        );
+        assert!(out.is_empty() && err.is_empty());
+        serve(
+            AgentKind::Codex,
+            PERMISSION,
+            false,
+            &mut out,
+            &mut err,
+            &env_of(dir.path(), &[(DEBUG_ENV, "1")]),
+        );
+        assert!(out.is_empty());
+        assert!(String::from_utf8(err.clone())
+            .unwrap()
+            .contains("no Automexia host"));
+        // A person typing the command gets a hint instead of a blocked read.
+        let mut hint = Vec::new();
+        serve(
+            AgentKind::Codex,
+            std::io::empty(),
+            true,
+            &mut out,
+            &mut hint,
+            &env_of(dir.path(), &[]),
+        );
+        assert!(out.is_empty());
+        assert!(String::from_utf8(hint).unwrap().contains("run by an agent"));
+    }
+
+    #[test]
+    fn oversized_payloads_are_bounded_and_drained() {
+        let payload =
+            read_payload(std::io::Cursor::new(b"{\"a\":1}".to_vec()), 64).unwrap();
+        assert_eq!(payload, b"{\"a\":1}");
+        let mut source = std::io::Cursor::new(vec![b'x'; 300]);
+        let payload = read_payload(&mut source, 100).unwrap();
+        assert_eq!(
+            payload.len(),
+            101,
+            "one byte over the limit proves it is over"
+        );
+        assert_eq!(
+            source.position(),
+            300,
+            "the rest is consumed so the agent never meets a closed pipe"
         );
     }
 

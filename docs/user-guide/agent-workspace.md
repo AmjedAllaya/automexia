@@ -91,6 +91,11 @@ the agent the same way.
 `automexia agent status` prints the same view once, and `--json` prints it in a
 machine-readable form.
 
+While requests are flowing the board looks for new ones every few milliseconds, and
+it relaxes to twenty times a second two seconds after the last activity. A rule that
+allows or denies a call is therefore answered in a few milliseconds during a burst of
+tool calls and within about a twentieth of a second after a quiet period.
+
 Text on a card comes from the agent, so Automexia strips control characters and
 direction overrides before printing it, and it removes secrets such as tokens
 and passwords from commands before they reach a card or the audit log.
@@ -285,7 +290,8 @@ path and shell named explicitly, for example from the WSL shell:
 
 On Windows the hook uses the console launcher `amx.exe` when it is installed
 beside Automexia, because the desktop program does not always keep the pipes
-an agent gives it. If hooks seem to do nothing, set `AUTOMEXIA_AGENT_DEBUG=1`
+an agent gives it. The launcher answers the hook itself, so a hook does not
+start the desktop program at all. If hooks seem to do nothing, set `AUTOMEXIA_AGENT_DEBUG=1`
 in the agent's environment; the hook then explains on its error stream why it
 stayed silent.
 

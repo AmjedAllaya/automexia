@@ -2105,6 +2105,35 @@ D0 is governed by ADR 0012. Tests preserve system OpenSSH ownership, exact
 argument boundaries, no implicit Enter, route/session isolation, cancellation,
 descendant cleanup, and ordinary manual SSH fallback.
 
+## Agent hook latency
+
+Every gated agent tool call waits for the board, so the board's pause between looks
+at the spool is a floor under the call. `automexia-agent-workspace/src/cadence.rs`
+chooses that pause: 5 ms for two seconds after any request or command, 50 ms
+otherwise. A hook looks for its answer after 1 ms and then at a quarter of the time it
+has already waited, up to 40 ms, so a fast answer is noticed at once and a long
+approval costs the same few lookups per second as before. Unit tests prove the pace
+with injected instants, never by sleeping, that a late answer is never missed, and that
+an answer landing between a failed read and the next check is never reported as
+unreadable; the last one failed on the previous read logic with the shorter pause.
+
+`cargo bench -p automexia-agent-workspace --bench hook_path --locked -- hook_round_trip --noplot`
+runs a real host on a thread against the hook entry point. `burst_*` series measure the
+second and later calls of a busy agent. `first_call_*` series measure a call after a
+quiet period with a jittered pause, because a fixed pause locks the call to one phase of
+the host loop and reports a best or worst case instead of the average. The
+`*_fixed_100ms_baseline` series reproduce the previous fixed 100 ms board pace, so one
+run compares both on the same machine. On a four-core Linux container a burst call took
+about 101 ms with the fixed pace and about 5.8 ms with the adaptive one, and a call
+after a quiet period averaged about 66 ms against about 30 ms. These are ratio evidence
+on one runner, not product latency claims.
+
+The console launcher `amx` serves `agent hook --agent <id>` itself through
+`automexia_agent_workspace::hook::serve`, the entry point the desktop executable also
+uses. `apps/automexia-terminal/tests/amx_agent_hook.rs` copies the launcher into a folder
+without the desktop executable, so success proves the hook was served in the launcher's
+process, and checks that every other command shape is still forwarded unchanged.
+
 ## Wrapped command information
 
 Run the actual library and binary targets; require a nonzero test count:
