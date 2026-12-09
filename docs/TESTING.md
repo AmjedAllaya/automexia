@@ -146,6 +146,21 @@ measurements; pinned cohorts; raw JSON; and unavailable or noisy results.
 Debug diagnostic runs do not establish release baselines. Existing S2 release
 activation and regression policy remain independent.
 
+`cargo dev` and `cargo automexia` build with the launch policy in
+`tools/xtask/src/launch_profile.rs`: dependencies and engine crates at
+`opt-level = 2`, the application crate at `opt-level = 1`, passed as `--config`
+overrides for that one build so `cargo check`, `cargo test` and the CI gates keep
+their cache keys. Its unit tests parse the real workspace metadata, so a renamed or
+new engine crate is covered without editing a list and a missing hot crate fails
+the test. To compare a launch build against the plain dev profile, run
+`cargo bench --locked -p automexia-renderer-benchmarks --bench text_fit --profile dev -- responsive_fitting/shaped_draw_and_cpu_raster`
+once as is and once with `--config 'profile.dev.package."*".opt-level=2'` plus the same
+override for `sugarloaf` and `rio-backend`. Interactive text work measured about 344 us
+per iteration unoptimized, about 60 us with the launch policy and about 13 us in the
+release profile on the same runner, so the launch policy is closer to, but not the same
+as, the shipped build. Set `AUTOMEXIA_LAUNCH_OPT_LEVEL=0` to confirm that a slowdown
+comes from unoptimized code and not from a code regression.
+
 ## QA diagnostic privacy
 
 Benchmark inventory prunes build, tool and private directories before entering

@@ -1,6 +1,7 @@
 mod chrome_contract;
 mod completion;
 mod keybindings;
+mod launch_profile;
 #[cfg(test)]
 mod portable_package_tests;
 mod renderer_benchmarks;
@@ -1024,17 +1025,7 @@ fn build_debug_app() -> TaskResult {
         configured_gib("AUTOMEXIA_BUILD_MIN_FREE_GIB", DEFAULT_BUILD_MIN_FREE_GIB)?,
         "the persistent Automexia application build",
     )?;
-    run(
-        "cargo",
-        &[
-            "build",
-            "--locked",
-            "-p",
-            &identity.package_name,
-            "--bin",
-            &identity.executable,
-        ],
-    )?;
+    launch_profile::build(&identity.package_name, &identity.executable)?;
     if cfg!(windows) {
         prepare_windows_runtime(
             debug_binary(&identity)
