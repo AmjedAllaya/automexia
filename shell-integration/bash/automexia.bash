@@ -86,32 +86,150 @@ __automexia_set_user_var() {
   printf '%s' "$__automexia_frame"
 }
 
+# Parse one os-release value held in $1 into __automexia_os_value: a bare
+# word, or text in single or double quotes, never evaluated. A value that is
+# too long, holds a control character, or is malformed becomes empty.
+__automexia_os_value_parse() {
+  local LC_ALL=C raw=$1 lead trail quote length index char next out=''
+  __automexia_os_value=
+  lead=${raw%%[![:blank:]]*}
+  raw=${raw#"$lead"}
+  trail=${raw##*[![:blank:]]}
+  raw=${raw%"$trail"}
+  length=${#raw}
+  (( length > 1024 )) && return 0
+  [[ $raw == *[[:cntrl:]]* ]] && return 0
+  quote=${raw:0:1}
+  if [[ $quote == \' || $quote == \" ]]; then
+    (( length >= 2 )) && [[ ${raw:length-1:1} == "$quote" ]] || return 0
+    for (( index = 1; index < length - 1; index++ )); do
+      char=${raw:index:1}
+      [[ $char == "$quote" ]] && return 0
+      if [[ $quote == \" && $char == \\ ]]; then
+        (( ++index > length - 2 )) && return 0
+        next=${raw:index:1}
+        # Only these four characters may be escaped; any other keeps its slash.
+        case $next in
+          \\|\"|\$|\`) ;;
+          *) out+=$char ;;
+        esac
+        char=$next
+      fi
+      out+=$char
+    done
+  else
+    case $raw in
+      *' '*|*$'\t'*|*\'*|*\"*|*\\*) return 0 ;;
+    esac
+    out=$raw
+  fi
+  (( ${#out} > 256 )) && return 0
+  __automexia_os_value=$out
+}
+
+# Display name and version of the Linux distribution, read in this shell.
+# This is the same contract as shell-integration/posix/automexia-os.sh, whose
+# `sh`, `dd` and `awk` processes (a subshell and three program starts, each
+# costly under WSL) it replaces on every new shell: at most 64 KiB and 2048
+# lines are considered, only NAME, PRETTY_NAME, ID and VERSION_ID are read, and
+# the file is never sourced. Sets __automexia_os_name and
+# __automexia_os_version. Returns 1 when the file cannot be read this way (a NUL
+# byte or a read error), so the caller can use the helper instead. A path in $1
+# replaces the system files, as the helper's first argument does.
+__automexia_os_identity() {
+  local LC_ALL=C file=${1:-} data='' rest line key name='' pretty='' id='' version=''
+  local bytes=0 records=0 status
+  __automexia_os_name=Linux __automexia_os_version=
+  if [[ -z $file ]]; then
+    file=/etc/os-release
+    [[ -e $file ]] || file=/usr/lib/os-release
+  fi
+  [[ -f $file && -r $file ]] || return 0
+  # -d '' makes NUL the delimiter, so a status of 0 before the byte limit means
+  # the file holds a NUL byte, which this parser does not interpret.
+  status=0
+  IFS= read -r -d '' -n 65537 data < "$file" 2>/dev/null || status=$?
+  (( status > 1 || (status == 0 && ${#data} < 65537) )) && return 1
+  (( ${#data} > 65536 )) && return 0
+  rest=$data
+  while [[ -n $rest ]]; do
+    if [[ $rest == *$'\n'* ]]; then
+      line=${rest%%$'\n'*}
+      rest=${rest#*$'\n'}
+    else
+      line=$rest
+      rest=
+    fi
+    records=$(( records + 1 ))
+    bytes=$(( bytes + ${#line} + 1 ))
+    (( bytes > 65536 || records > 2048 )) && return 0
+    case $line in
+      NAME=*|PRETTY_NAME=*|ID=*|VERSION_ID=*) ;;
+      *) continue ;;
+    esac
+    key=${line%%=*}
+    __automexia_os_value_parse "${line#*=}"
+    case $key in
+      NAME) name=$__automexia_os_value ;;
+      PRETTY_NAME) pretty=$__automexia_os_value ;;
+      ID) id=$__automexia_os_value ;;
+      VERSION_ID) version=$__automexia_os_value ;;
+    esac
+  done
+  if [[ -n $name ]]; then
+    __automexia_os_name=$name
+  elif [[ -n $pretty ]]; then
+    __automexia_os_name=$pretty
+  else
+    case $id in
+      ''|*[!a-z0-9._-]*) ;;
+      *) __automexia_os_name=$id ;;
+    esac
+  fi
+  __automexia_os_version=$version
+}
+
+# Collect the one-time identity frames in __automexia_identity_frame. Nothing
+# here starts a process or a subshell on Linux; other systems ask the helper.
 __automexia_publish_static_metadata() {
   local os_name='' os_version='' identity='' helper integration_dir
-  integration_dir=${BASH_SOURCE[0]%/*}
-  [[ $integration_dir != "${BASH_SOURCE[0]}" ]] || integration_dir=.
-  helper="$integration_dir/../posix/automexia-os.sh"
-  [[ -r $helper ]] || helper="$integration_dir/automexia-os.sh"
-  if [[ -f $helper && -r $helper ]]; then
-    # Naming the kernel Bash was built for saves the helper a `uname` process.
-    case ${OSTYPE:-} in
-      linux*) identity=$(command sh "$helper" '' Linux 2>/dev/null) ;;
-      *) identity=$(command sh "$helper" 2>/dev/null) ;;
-    esac
-    os_name=${identity%%$'\n'*}
-    [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
+  local __automexia_frame
+  __automexia_identity_frame=
+  if [[ ${OSTYPE:-} == linux* ]] &&
+    __automexia_os_identity "${AUTOMEXIA_OS_RELEASE_FILE:-}"; then
+    os_name=$__automexia_os_name os_version=$__automexia_os_version
+  else
+    integration_dir=${BASH_SOURCE[0]%/*}
+    [[ $integration_dir != "${BASH_SOURCE[0]}" ]] || integration_dir=.
+    helper="$integration_dir/../posix/automexia-os.sh"
+    [[ -r $helper ]] || helper="$integration_dir/automexia-os.sh"
+    if [[ -f $helper && -r $helper ]]; then
+      # Naming the kernel Bash was built for saves the helper a `uname` process.
+      case ${OSTYPE:-} in
+        linux*) identity=$(command sh "$helper" '' Linux 2>/dev/null) ;;
+        *) identity=$(command sh "$helper" 2>/dev/null) ;;
+      esac
+      os_name=${identity%%$'\n'*}
+      [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
+    fi
   fi
-  __automexia_set_user_var automexia_os_name "$os_name"
-  __automexia_set_user_var automexia_distro "${WSL_DISTRO_NAME:-}"
-  __automexia_set_user_var automexia_os_version "$os_version"
-  __automexia_set_user_var automexia_shell_user "${USER:-}"
-  __automexia_set_user_var automexia_shell_path "${BASH:-$(command -v bash 2>/dev/null)}"
-  # base64("1") is constant; publish the activation marker without spawning
-  # another encoder process on shell startup.
-  printf '\e]1337;SetUserVar=automexia_shell=MQ==\a'
-  printf '\e]1337;SetUserVar=automexia_shell_name=YmFzaA==\a'
+  __automexia_user_var_frame automexia_os_name "$os_name"
+  __automexia_identity_frame+=$__automexia_frame
+  __automexia_user_var_frame automexia_distro "${WSL_DISTRO_NAME:-}"
+  __automexia_identity_frame+=$__automexia_frame
+  __automexia_user_var_frame automexia_os_version "$os_version"
+  __automexia_identity_frame+=$__automexia_frame
+  __automexia_user_var_frame automexia_shell_user "${USER:-}"
+  __automexia_identity_frame+=$__automexia_frame
+  # $BASH is always set; the lookup only guards a shell that unset it.
+  __automexia_user_var_frame automexia_shell_path "${BASH:-$(command -v bash 2>/dev/null)}"
+  __automexia_identity_frame+=$__automexia_frame
+  # base64("1") and base64("bash") are constant; publish the activation markers
+  # without spawning an encoder process on shell startup.
+  __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell=MQ==\a'
+  __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell_name=YmFzaA==\a'
 }
-__automexia_identity_frame=$(__automexia_publish_static_metadata)
+__automexia_publish_static_metadata
 unset -f __automexia_publish_static_metadata
 
 # Only these two local paths cross the prompt metadata boundary. Cache bounded
@@ -404,7 +522,18 @@ __automexia_pre_prompt() {
 __automexia_pc_capture='__automexia_capture_status && :'
 __automexia_pc_prompt='__automexia_pre_prompt && :'
 # shellcheck disable=SC2178 # The two runtime variants are handled explicitly.
-case "$(declare -p PROMPT_COMMAND 2>/dev/null)" in
+# Whether PROMPT_COMMAND is an array decides how the prompt hooks attach. Bash
+# 4.4 reports that through an attribute query without a subshell; older shells
+# print the declaration, which costs one.
+__automexia_pc_kind=
+if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+  [[ -z ${PROMPT_COMMAND+set} ]] || {
+    case ${PROMPT_COMMAND@a} in *a*) __automexia_pc_kind='declare -a' ;; esac
+  }
+else
+  __automexia_pc_kind=$(declare -p PROMPT_COMMAND 2>/dev/null)
+fi
+case $__automexia_pc_kind in
   'declare -a'*)
   __automexia_has_pc=0
   __automexia_has_capture=0
@@ -446,11 +575,14 @@ case "$(declare -p PROMPT_COMMAND 2>/dev/null)" in
     *) __automexia_pc_string="$__automexia_pc_capture;${__automexia_pc_string#__automexia_capture_status;}" ;;
   esac
   if [[ ${PROMPT_COMMAND[0]:-} != "$__automexia_pc_string" ]]; then
+    # This branch only runs when PROMPT_COMMAND is not an array.
+    # shellcheck disable=SC2178
     PROMPT_COMMAND=$__automexia_pc_string
   fi
   unset __automexia_pc_string
   ;;
 esac
+unset __automexia_pc_kind
 unset __automexia_pc_capture __automexia_pc_prompt
 
 # Readline owns only the short lambda/input row. The path was already emitted
