@@ -21,6 +21,11 @@ pub fn write_display_help(error: &clap::Error) -> io::Result<()> {
     }
 }
 
+/// The destination terminal's width in columns, bounded for readable output.
+pub fn terminal_width() -> usize {
+    branding::help_width()
+}
+
 pub fn write_about() -> io::Result<()> {
     branding::write_about(&mut io::stdout().lock(), io::stdout().is_terminal())
 }
@@ -155,6 +160,8 @@ pub enum CliCommand {
     Migrate(MigrationCommand),
     /// Inspect and manage declarative multi-environment workspaces.
     Workspaces(WorkspacesCommand),
+    /// Watch AI coding agents in your panes and answer their approvals.
+    Agent(crate::automexia::agent_workspace::Command),
 }
 
 #[derive(Args)]

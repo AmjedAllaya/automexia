@@ -1360,6 +1360,131 @@
         "linux": {"level": "pr", "evidence": ["extensions/devops-teleport/src/lib.rs", ".github/workflows/ci.yml#quality"], "rationale": "The pure contract is platform-neutral, but this M12 run did not execute natively on Linux."},
         "macos": {"level": "external", "evidence": ["extensions/devops-teleport/src/lib.rs", ".github/workflows/ci.yml#quality"], "rationale": "The pure contract is platform-neutral, but this M12 run did not execute natively on macOS."}
       }
+    },
+    {
+      "id": "agent-workspace-approvals",
+      "title": "Agent panes, approvals, rules and audit log for AI coding agents",
+      "components": [
+        "automexia-agent-workspace",
+        "apps/automexia-terminal",
+        "rio-backend"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/user-guide/agent-workspace.md"
+        ],
+        "reference": [
+          "docs/CONFIGURATION.md#agent-workspace",
+          "docs/CLI-REFERENCE.md#agent-workspace"
+        ],
+        "explanation": [
+          "docs/adr/0102-agent-workspace.md"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "pr",
+          "evidence": [
+            "automexia-agent-workspace/src/board.rs",
+            "docs/user-guide/agent-workspace.md"
+          ],
+          "rationale": "The board is plain text: states are spelled out in words, never by colour alone, and text that came from an agent is stripped of control characters. In-window cards are not part of this change and need native accessibility evidence when added."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "automexia-agent-workspace/src/command.rs",
+            "automexia-agent-workspace/src/policy.rs",
+            "automexia-agent-workspace/src/approval.rs",
+            "automexia-agent-workspace/src/registry.rs",
+            "automexia-agent-workspace/src/service.rs",
+            "automexia-agent-workspace/src/hook.rs",
+            "apps/automexia-terminal/src/automexia/agent_workspace.rs",
+            "apps/automexia-terminal/src/automexia/agent_workspace/command.rs",
+            "rio-backend/src/config/agents.rs"
+          ]
+        },
+        "security": {
+          "level": "pr",
+          "evidence": [
+            "automexia-agent-workspace/src/command.rs",
+            "automexia-agent-workspace/src/policy.rs",
+            "automexia-agent-workspace/src/spool.rs",
+            "automexia-agent-workspace/src/audit.rs",
+            "automexia-agent-workspace/src/board.rs",
+            "automexia-agent-workspace/src/installer.rs",
+            "automexia-agent-workspace/src/adapter/wire.rs"
+          ],
+          "rationale": "Hook payloads, spool files, rule files and agent-supplied text are hostile input: bounded, validated and sanitized, with property tests on the command reader. Rules are a guardrail, not a sandbox, and the guide says so."
+        },
+        "performance": {
+          "level": "controlled",
+          "evidence": [
+            "automexia-agent-workspace/benches/hook_path.rs"
+          ],
+          "rationale": "The decision work for one tool call is measured in microseconds by a criterion benchmark run on demand. It runs in the hook process and the board, never on the input, PTY, resize or renderer paths, so it is not part of the same-host ratchet."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "automexia-agent-workspace/src/approval.rs",
+            "automexia-agent-workspace/src/registry.rs",
+            "automexia-agent-workspace/src/spool.rs",
+            "automexia-agent-workspace/src/host.rs",
+            "automexia-agent-workspace/src/audit.rs"
+          ],
+          "rationale": "The approval queue (32), pane registry (256), spool reads, rule file, audit file size and rotated file count are bounded; a stopping board hands waiting questions back and withdraws its heartbeat."
+        },
+        "storage_hygiene": {
+          "level": "pr",
+          "evidence": [
+            "automexia-agent-workspace/src/audit.rs",
+            "automexia-agent-workspace/src/spool.rs",
+            "automexia-agent-workspace/src/installer.rs",
+            "apps/automexia-terminal/src/automexia/agent_workspace.rs"
+          ],
+          "rationale": "Runtime state has its own agents folder (the XDG state directory on Linux); the spool is private, swept and written atomically; the audit log rotates and prunes; hook files are backed up once and edited atomically."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "automexia-agent-workspace/src/hook.rs",
+            "automexia-agent-workspace/src/host.rs",
+            "automexia-agent-workspace/src/spool.rs",
+            "automexia-agent-workspace/src/audit.rs"
+          ],
+          "rationale": "An absent, stale, slow or hostile host never blocks an agent unless the user chose on-error = deny; a bad rule edit keeps the previous rules; an audit failure never changes a decision."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "rationale": "This change draws no pixels: the board is text printed by a command in an ordinary pane. In-window approval cards will need visual evidence when they are added."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            "docs/user-guide/agent-workspace.md"
+          ],
+          "rationale": "Windows-specific paths (state directory, console launcher, WSLENV, PowerShell hook commands) are covered by pure functions tested on Linux; a Windows host serving an agent in WSL has not been run natively."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            "automexia-agent-workspace/src/hook.rs",
+            "apps/automexia-terminal/src/automexia/agent_workspace.rs",
+            ".github/workflows/ci.yml#quality"
+          ],
+          "rationale": "The library and application unit tests run in the pull request quality job; real agent sessions have not been run natively."
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            "docs/user-guide/agent-workspace.md"
+          ],
+          "rationale": "The behavior is platform-neutral and covered by Linux unit tests; it has not run natively on macOS."
+        }
+      }
     }
   ]
 }

@@ -4,6 +4,8 @@
 //! features live behind this boundary so they do not spread through VT/PTY,
 //! renderer backends, or platform-specific windowing code.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod agent_workspace;
 pub mod api;
 pub mod browser_search;
 pub mod builtins;

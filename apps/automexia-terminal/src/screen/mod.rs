@@ -1166,6 +1166,7 @@ impl Screen<'_> {
             title: config.title.clone(),
             keyboard: config.keyboard.clone(),
             scrollback_history_limit: config.scrollback_history_limit,
+            agents: config.agents,
         };
 
         let rich_text_id = next_rich_text_id();

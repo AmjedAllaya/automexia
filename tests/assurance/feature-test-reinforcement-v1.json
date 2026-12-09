@@ -815,6 +815,76 @@
       "checker_reinforcements": ["Require parser/hostile fixtures and real tsh, organization, certificate, process-tree, UI, accessibility, resource, rollback, and release evidence before activation"],
       "evidence_owners": ["extensions/devops-teleport/tests/contracts.rs", "extensions/devops-teleport/benches/status.rs", "apps/automexia-terminal/tests/m8_m12_provider_product.rs", "apps/automexia-terminal/src/automexia/connections/provider_transients.rs", "fuzz/fuzz_targets/multicloud_provider_inputs.rs", "tools/ci/check_m8_m12_multicloud.py", "tools/ci/test_m8_m12_multicloud.py"],
       "exit_criteria": ["Supported native platforms and approved disposable Teleport fixtures pass exact auth, status, route, UI, resource, expiry, and cleanup suites", "Real organization, network, tsh, certificates, signing, or screen-reader evidence unavailable remains external"]
+    },
+    {
+      "id": "agent-workspace-approvals",
+      "risk": "high",
+      "current_assurance": "partially-enforced",
+      "plan_anchor": "agent-workspace-approvals",
+      "flags": {
+        "visual": false,
+        "native": false,
+        "security": true,
+        "persistence": true,
+        "performance": false
+      },
+      "test_layers": [
+        "unit-contract",
+        "boundary-table",
+        "property-fuzz",
+        "integration",
+        "recovery-migration"
+      ],
+      "oracles": [
+        "exact-state",
+        "byte-exact",
+        "model-invariant",
+        "side-effect-absence",
+        "storage-roundtrip"
+      ],
+      "interaction_partners": [
+        "windows-tabs-sessions-input",
+        "shell-integration-listings",
+        "identity-config-migration"
+      ],
+      "needed_tests": [
+        "Boundary command-reader matrix: nested shells, wrappers, substitution, redirection, here-documents, assignments, control words, Unicode and oversized input; property tests prove analysis never panics and stays bounded.",
+        "Policy precedence and bypass table: deny over ask over allow over default; allow rules never cover complex segments; path rules on normalized paths including traversal; malformed or oversized rule files are rejected and the previous rules stay in force.",
+        "Hostile spool: forged, oversized, malformed and unknown-version request and answer files are rejected and removed; identifiers cannot leave their directory; stale files are swept; a stale heartbeat means no host.",
+        "Hook process against a fake host: allow, deny, defer, timeout, host gone, withdrawn request, missing environment and on-error deny; the process stays silent whenever it cannot decide and always exits successfully.",
+        "Audit chain: tamper, deletion, reorder, forged record, rotation, interrupted-rotation recovery, pruning, a second writer refused and secrets removed; an audit failure never changes a decision.",
+        "Installer: idempotent install, uninstall removes only Automexia entries, malformed or non-object settings refused, one backup kept, linked settings files edited in place and each agent told which shell its command is written for.",
+        "Application seam: state-directory resolution, pane identity, environment replacement, WSLENV merge without growth, and a disabled setting that changes no pane."
+      ],
+      "verification_reinforcements": [
+        "Assert exact bytes on the hook's standard output for each agent and outcome, and that an empty answer leaves the agent's own prompt in place.",
+        "Compare the audit log with the decisions the host sent, record for record, and count approval cards against the queue bound.",
+        "Keep unit evidence distinct from real-agent evidence: Windows, WSL and each agent's live hook behavior are not inferred from Linux unit tests."
+      ],
+      "checker_reinforcements": [
+        "Keep the crate private with an exact dependency allow-list and hold its sources and its configuration file to the changed-line coverage ratchet."
+      ],
+      "evidence_owners": [
+        "automexia-agent-workspace/src/command.rs",
+        "automexia-agent-workspace/src/policy.rs",
+        "automexia-agent-workspace/src/spool.rs",
+        "automexia-agent-workspace/src/hook.rs",
+        "automexia-agent-workspace/src/audit.rs",
+        "automexia-agent-workspace/src/installer.rs",
+        "automexia-agent-workspace/src/approval.rs",
+        "automexia-agent-workspace/src/registry.rs",
+        "automexia-agent-workspace/src/service.rs",
+        "automexia-agent-workspace/src/host.rs",
+        "automexia-agent-workspace/benches/hook_path.rs",
+        "apps/automexia-terminal/src/automexia/agent_workspace.rs",
+        "apps/automexia-terminal/src/automexia/agent_workspace/command.rs",
+        "rio-backend/src/config/agents.rs",
+        "tools/xtask/src/main.rs"
+      ],
+      "exit_criteria": [
+        "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
+        "Real Claude Code and Codex sessions, a Windows host serving an agent in WSL, and macOS remain external until exercised natively and reported separately."
+      ]
     }
   ]
 }

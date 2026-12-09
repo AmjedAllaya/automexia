@@ -33,7 +33,7 @@ class FeatureAssuranceTests(unittest.TestCase):
         self.assertGreater(counts["evidence"], counts["features"] * 9)
         # The count is a reviewed drift sentinel in addition to the production
         # checker's requirement that every discovered benchmark has evidence.
-        self.assertEqual(counts["benchmarks"], 26)
+        self.assertEqual(counts["benchmarks"], 27)
         discovered = ASSURANCE.benchmark_targets(ASSURANCE.ROOT)
         self.assertIn(
             "automexia-extension-api/benches/text_compaction.rs", discovered

@@ -1,0 +1,347 @@
+//! The board: agent panes and approval cards as plain text.
+//!
+//! Everything a card shows came from an agent, so it is untrusted: it is
+//! stripped of control characters and direction overrides before it reaches a
+//! terminal, which would otherwise obey an escape sequence hidden in a command.
+
+use crate::agent::AgentState;
+use crate::policy::Risk;
+use crate::service::{PendingSummary, StateSnapshot};
+
+/// What the user typed at the board.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BoardCommand {
+    Approve(Option<u64>),
+    Deny(Option<u64>),
+    Quit,
+    Help,
+    Refresh,
+    Unknown(String),
+}
+
+/// Read one line of input. A bare `a` or `d` answers the only open card.
+pub fn parse_command(line: &str) -> BoardCommand {
+    let lower = line.trim().to_lowercase();
+    let mut words = lower.split_whitespace();
+    let Some(verb) = words.next() else {
+        return BoardCommand::Refresh;
+    };
+    let target = words
+        .next()
+        .map(|word| word.trim_start_matches('#').parse::<u64>());
+    let target = match target {
+        None => None,
+        Some(Ok(number)) => Some(number),
+        Some(Err(_)) => return BoardCommand::Unknown(sanitize(line.trim(), 40)),
+    };
+    if words.next().is_some() {
+        return BoardCommand::Unknown(sanitize(line.trim(), 40));
+    }
+    match verb {
+        "a" | "y" | "yes" | "approve" | "allow" => BoardCommand::Approve(target),
+        "d" | "n" | "no" | "deny" => BoardCommand::Deny(target),
+        "q" | "quit" | "exit" if target.is_none() => BoardCommand::Quit,
+        "?" | "h" | "help" if target.is_none() => BoardCommand::Help,
+        _ => BoardCommand::Unknown(sanitize(line.trim(), 40)),
+    }
+}
+
+/// Make agent-supplied text safe to print and at most `max` characters long.
+pub fn sanitize(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    let mut count = 0;
+    for c in text.chars() {
+        let mapped = match c {
+            '\n' | '\r' | '\t' => ' ',
+            // Direction overrides and isolates can reorder text on screen.
+            '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200e}'
+            | '\u{200f}' => continue,
+            c if c.is_control() => '·',
+            c => c,
+        };
+        if count == max {
+            out.push('…');
+            return out;
+        }
+        out.push(mapped);
+        count += 1;
+    }
+    out
+}
+
+pub fn format_age(ms: u64) -> String {
+    let seconds = ms / 1000;
+    match seconds {
+        0..=59 => format!("{seconds}s"),
+        60..=3599 => format!("{}m", seconds / 60),
+        _ => format!("{}h", seconds / 3600),
+    }
+}
+
+/// One-line reminder shown under the board.
+pub const HELP: &str = "a [n] approve · d [n] deny · enter refresh · ? help · q quit";
+
+/// Longer explanation, shown when the user types `?`.
+pub const HELP_LONG: &str = "Type a to approve or d to deny the card that is waiting. When several wait, add the number: a 7. Press enter to refresh, q to quit. Unanswered cards expire on their own and the agent then asks in its own prompt.";
+
+/// Draw the whole board for a terminal `width` columns wide.
+pub fn render(snapshot: &StateSnapshot, now_ms: u64, width: usize) -> String {
+    let width = width.clamp(40, 200);
+    let waiting = snapshot
+        .panes
+        .iter()
+        .filter(|p| p.state == AgentState::WaitingForUser)
+        .count();
+    let mut out = String::new();
+    out.push_str(&format!(
+        "Automexia agents · {} {} · {} waiting for you\n",
+        snapshot.panes.len(),
+        if snapshot.panes.len() == 1 {
+            "pane"
+        } else {
+            "panes"
+        },
+        waiting
+    ));
+    out.push_str(&"─".repeat(width.min(72)));
+    out.push('\n');
+    if snapshot.panes.is_empty() {
+        out.push_str("No agent has reported yet. Start Claude Code or Codex in an Automexia pane\nafter running `automexia agent hooks install`.\n");
+    }
+    for pane in &snapshot.panes {
+        let marker = if pane.state.needs_attention() {
+            '!'
+        } else {
+            ' '
+        };
+        let directory = pane
+            .cwd
+            .as_deref()
+            .map(|d| sanitize(d, width.saturating_sub(48).max(10)))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "{marker} {:<16} {:<13} {:<14} {:>4} ago  {directory}\n",
+            pane.state.label(),
+            pane.agent.display_name(),
+            sanitize(pane.pane.as_str(), 14),
+            format_age(now_ms.saturating_sub(pane.updated_ms)),
+        ));
+    }
+    out.push('\n');
+    if snapshot.pending.is_empty() {
+        out.push_str("No approvals waiting.\n");
+    } else {
+        out.push_str("Approvals waiting\n");
+        for approval in &snapshot.pending {
+            out.push_str(&render_card(approval, now_ms, width));
+        }
+    }
+    if snapshot.audit_errors > 0 {
+        out.push_str(&format!(
+            "\nWarning: {} audit {} could not be written{}\n",
+            snapshot.audit_errors,
+            if snapshot.audit_errors == 1 {
+                "record"
+            } else {
+                "records"
+            },
+            snapshot
+                .last_audit_error
+                .as_deref()
+                .map(|e| format!(" ({})", sanitize(e, 80)))
+                .unwrap_or_default()
+        ));
+    }
+    out.push('\n');
+    out.push_str(HELP);
+    out.push('\n');
+    out
+}
+
+fn render_card(approval: &PendingSummary, now_ms: u64, width: usize) -> String {
+    let body_width = width.saturating_sub(9).max(20);
+    let remaining = approval.deadline_ms.saturating_sub(now_ms);
+    let risk = match approval.risk {
+        Risk::High => "HIGH RISK",
+        Risk::Elevated => "elevated risk",
+        Risk::Low => "low risk",
+    };
+    let mut card = format!(
+        "\n  #{}  {}  ·  {} · pane {} · {}  (answers in {})\n",
+        approval.id,
+        risk,
+        approval.agent.display_name(),
+        sanitize(approval.pane.as_str(), 14),
+        sanitize(&approval.tool, 24),
+        format_age(remaining),
+    );
+    if let Some(command) = &approval.command {
+        card.push_str(&format!("      $ {}\n", sanitize(command, body_width)));
+    }
+    for path in approval.paths.iter().take(3) {
+        card.push_str(&format!("      file {}\n", sanitize(path, body_width)));
+    }
+    if let Some(cwd) = &approval.cwd {
+        card.push_str(&format!("      in {}\n", sanitize(cwd, body_width)));
+    }
+    if let Some(reason) = &approval.risk_reason {
+        card.push_str(&format!("      why: {}\n", sanitize(reason, body_width)));
+    }
+    if let Some(rule) = &approval.rule {
+        card.push_str(&format!("      rule: {}\n", sanitize(rule, 64)));
+    }
+    card
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::{AgentKind, PaneId};
+    use crate::registry::AgentPane;
+
+    fn pane(id: &str, state: AgentState) -> AgentPane {
+        AgentPane {
+            pane: PaneId::new(id).unwrap(),
+            agent: AgentKind::ClaudeCode,
+            state,
+            session_id: None,
+            cwd: Some("/home/me/project".into()),
+            last_tool: None,
+            pending_approvals: 0,
+            updated_ms: 1_000,
+        }
+    }
+
+    fn card(command: &str) -> PendingSummary {
+        PendingSummary {
+            id: 7,
+            pane: PaneId::new("inst-3").unwrap(),
+            agent: AgentKind::ClaudeCode,
+            tool: "Bash".into(),
+            command: Some(command.into()),
+            paths: vec![],
+            cwd: Some("/work".into()),
+            risk: Risk::High,
+            risk_reason: Some("deletes recursively and without asking".into()),
+            rule: None,
+            created_ms: 0,
+            deadline_ms: 90_000,
+        }
+    }
+
+    fn snapshot() -> StateSnapshot {
+        StateSnapshot {
+            v: 1,
+            updated_ms: 0,
+            panes: vec![
+                pane("inst-3", AgentState::WaitingForUser),
+                pane("inst-1", AgentState::Working),
+            ],
+            pending: vec![card("rm -rf ./build")],
+            audit_errors: 0,
+            last_audit_error: None,
+        }
+    }
+
+    #[test]
+    fn the_board_shows_panes_states_and_cards() {
+        let text = render(&snapshot(), 31_000, 100);
+        assert!(text.contains("2 panes · 1 waiting for you"));
+        assert!(text.contains("! waiting for you"));
+        assert!(text.contains("working"));
+        assert!(text.contains("#7  HIGH RISK"));
+        assert!(text.contains("$ rm -rf ./build"));
+        assert!(text.contains("why: deletes recursively"));
+        assert!(text.contains("answers in 59s"));
+        assert!(text.contains(HELP));
+    }
+
+    #[test]
+    fn an_empty_board_explains_how_to_start() {
+        let empty = StateSnapshot {
+            panes: vec![],
+            pending: vec![],
+            ..snapshot()
+        };
+        let text = render(&empty, 0, 80);
+        assert!(
+            text.contains("No agent has reported yet")
+                && text.contains("No approvals waiting")
+        );
+    }
+
+    #[test]
+    fn audit_problems_are_visible() {
+        let mut state = snapshot();
+        state.audit_errors = 2;
+        state.last_audit_error = Some("disk full".into());
+        assert!(render(&state, 0, 80)
+            .contains("2 audit records could not be written (disk full)"));
+    }
+
+    #[test]
+    fn hostile_text_cannot_drive_the_terminal() {
+        let hostile = "echo hi\u{1b}[2J\u{1b}]0;pwned\u{7}\u{202e}drowssap\nsecond line";
+        let mut state = snapshot();
+        state.pending = vec![card(hostile)];
+        let text = render(&state, 0, 100);
+        assert!(
+            !text.contains('\u{1b}')
+                && !text.contains('\u{7}')
+                && !text.contains('\u{202e}'),
+            "{text:?}"
+        );
+        assert!(text.contains("echo hi·[2J·]0;pwned·drowssap second line"));
+    }
+
+    #[test]
+    fn long_text_is_cut_to_the_width() {
+        let long = "x".repeat(500);
+        let text = render(
+            &StateSnapshot {
+                pending: vec![card(&long)],
+                ..snapshot()
+            },
+            0,
+            60,
+        );
+        let command_line = text
+            .lines()
+            .find(|line| line.trim_start().starts_with("$ "))
+            .unwrap();
+        assert!(command_line.chars().count() <= 60, "{command_line}");
+        assert!(command_line.ends_with('…'));
+        assert!(
+            text.lines().all(|line| line.chars().count() <= 80),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn input_is_parsed_forgivingly() {
+        use BoardCommand::*;
+        assert_eq!(parse_command(""), Refresh);
+        assert_eq!(parse_command("  A "), Approve(None));
+        assert_eq!(parse_command("approve #7"), Approve(Some(7)));
+        assert_eq!(parse_command("d 12"), Deny(Some(12)));
+        assert_eq!(parse_command("no"), Deny(None));
+        assert_eq!(parse_command("Q"), Quit);
+        assert_eq!(parse_command("?"), Help);
+        assert!(matches!(parse_command("approve everything"), Unknown(_)));
+        assert!(matches!(parse_command("a 1 2"), Unknown(_)));
+        assert!(matches!(parse_command("q 3"), Unknown(_)));
+        let Unknown(echo) = parse_command("\u{1b}[31mred") else {
+            panic!()
+        };
+        assert!(!echo.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn ages_are_short() {
+        assert_eq!(format_age(5_000), "5s");
+        assert_eq!(format_age(125_000), "2m");
+        assert_eq!(format_age(7_300_000), "2h");
+    }
+}

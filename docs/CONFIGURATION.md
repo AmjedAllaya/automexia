@@ -181,6 +181,8 @@ Unix and is used by the open-config action.
 | `scroll.divider` | float / `1.0` | Wheel/trackpad scale divisor. |
 | `bell.audio` | bool / Windows/macOS true, Linux false | Use the native/system audio bell. Bursts of BEL output ring at most once per 200 ms per pane. |
 | `notifications.from-output` | bool / `true` | Let programs show desktop notifications (OSC 9 and OSC 777) while their window is unfocused. See [Terminal output permissions](#terminal-output-permissions). |
+| `agents.enabled` | bool / `false` | Let AI coding agents started in new panes report to the agent workspace. See [Agent workspace](#agent-workspace). |
+| `agents.on-error` | `"defer"` or `"deny"` / `"defer"` | What an agent's hook does when Automexia cannot be asked: `defer` lets the agent show its own prompt, `deny` blocks the call. See [Agent workspace](#agent-workspace). |
 | `effects.custom-mouse-cursor` | bool / `false` | Enable renderer custom pointer effect. |
 | `effects.trail-cursor` | bool / `false` | Enable cursor trail animation. Resize/layout changes snap rather than animate from stale geometry. |
 
@@ -980,3 +982,39 @@ menu shortcut registers the application ID that notifications use; a copy run
 without installing has no registered ID, so Windows does not show them.
 See [ADR 0101](adr/0101-output-desktop-notifications.md) for the policy and
 its ownership.
+
+## Agent workspace
+
+Automexia can follow the AI coding agents that run in your panes (Claude Code
+and Codex), show whether each one is working, waiting for you, finished or
+failed, and let you approve or deny a risky command in one place. It is off
+until you turn it on:
+
+```toml
+[agents]
+enabled = true
+on-error = "defer"
+```
+
+Turning it on adds four environment variables to panes that start afterwards.
+It installs nothing into an agent's own settings: run
+`automexia agent hooks install --agent claude-code` (or `codex`) for that, and
+`automexia agent hooks uninstall` to remove exactly what it added. Panes that
+were already open keep their old environment, so open a new pane after turning
+the setting on.
+
+With `on-error = "defer"` an agent behaves as if Automexia were not there
+whenever Automexia is not running, cannot be reached, or does not answer in
+time. With `"deny"` every gated call is blocked in those cases, so a board must
+be running whenever an agent works.
+
+The rule file that answers approvals for you lives in the configuration
+directory as `agents/rules.toml`; `automexia agent rules init` writes a
+commented starter. The audit log (`audit/`) and the files hooks use to reach the
+board (`spool/`) are runtime state in an `agents` folder of their own. On Linux
+that is the XDG state directory (`~/.local/state/automexia/agents`), so dotfile
+managers that track `~/.config` do not pick them up. On Windows and macOS it is
+the per-user application folder that holds the configuration. With
+`AUTOMEXIA_CONFIG_HOME` set, it is `agents` inside that directory. See the
+[agent workspace guide](user-guide/agent-workspace.md) for use and the rule
+reference, and [ADR 0102](adr/0102-agent-workspace.md) for the design.
