@@ -83,6 +83,18 @@ impl Recovery {
     pub fn defers_startup(&self) -> bool {
         matches!(self.phase, Phase::Loading)
     }
+    /// A terminal that stayed busy was not archived, so its unchanged stamp
+    /// must not suppress the next attempt.
+    fn capture_failed(&mut self) {
+        self.last = None;
+    }
+    /// Whether `checkpoint` differs from the last one handed to the worker.
+    /// Session sources compare by terminal content stamp, so an idle terminal
+    /// is not re-captured, re-encoded or hashed every cycle.
+    fn needs_save(&self, checkpoint: &Checkpoint, supersede: bool) -> bool {
+        checkpoint.snapshot.validate()
+            && (supersede || self.last.as_ref() != Some(checkpoint))
+    }
     pub fn reopen(&mut self) -> bool {
         if !self.closed {
             return false;
@@ -358,7 +370,7 @@ impl Application<'_> {
                     self.recovery.archive = Snapshot::default();
                 }
                 Ok(StoreOutcome::Saved { retired: false }) => {}
-                Err(model::StoreError::Capture) => {}
+                Err(model::StoreError::Capture) => self.recovery.capture_failed(),
                 Err(error) => {
                     let initial =
                         matches!(self.recovery.phase, Phase::Loading | Phase::Preparing);
@@ -640,9 +652,7 @@ impl Application<'_> {
                         && self.router.routes.values().any(|route| {
                             route.window.screen.context_manager.recovery_was_used()
                         }))));
-        if checkpoint.snapshot.validate()
-            && (self.recovery.last.as_ref() != Some(&checkpoint) || supersede)
-        {
+        if self.recovery.needs_save(&checkpoint, supersede) {
             if supersede {
                 self.recovery.service.save_and_retire(checkpoint.clone());
                 self.recovery.retire_on_save = false;
@@ -660,6 +670,118 @@ impl Application<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    type LiveTerminal = std::sync::Arc<
+        rio_backend::event::sync::FairMutex<
+            rio_backend::crosswords::Crosswords<rio_backend::event::VoidListener>,
+        >,
+    >;
+    fn live_terminal() -> LiveTerminal {
+        std::sync::Arc::new(rio_backend::event::sync::FairMutex::new(
+            rio_backend::crosswords::Crosswords::new(
+                rio_backend::crosswords::CrosswordsSize::new(80, 24),
+                rio_backend::ansi::CursorShape::Block,
+                rio_backend::event::VoidListener {},
+                RouteId::from(0),
+                0,
+                2000,
+            ),
+        ))
+    }
+    /// A periodic checkpoint as the application builds it: a fresh history
+    /// source stamped under the terminal lock on every cycle.
+    fn live_checkpoint(terminal: &LiveTerminal) -> Checkpoint {
+        let stamp = terminal.lock().content_stamp();
+        Checkpoint {
+            version: 2,
+            snapshot: Snapshot {
+                version: 1,
+                windows: vec![model::Window {
+                    width: 1000,
+                    height: 700,
+                    position: None,
+                    active: 0,
+                    tabs: vec![model::Tab {
+                        title: None,
+                        color: None,
+                        root: 0,
+                        focused: 0,
+                        nodes: vec![model::Node::Pane {
+                            sessions: vec![Session {
+                                history: None,
+                                source: Some(model::HistorySource::new(
+                                    terminal.clone(),
+                                    stamp,
+                                )),
+                                profile: Profile::Configured,
+                                cwd: None,
+                                disconnected: false,
+                            }],
+                            active: 0,
+                        }],
+                    }],
+                }],
+            },
+            significant_activity: false,
+            incomplete_restore: false,
+        }
+    }
+
+    fn recovery_after(last: Option<Checkpoint>, root: &std::path::Path) -> Recovery {
+        Recovery {
+            service: RecoveryService::new(root.into(), std::sync::Arc::new(|| {})),
+            phase: Phase::Running,
+            window: None,
+            jobs: VecDeque::new(),
+            next: None,
+            last,
+            archive: Snapshot::default(),
+            manual: false,
+            retire_on_save: false,
+            started: Instant::now(),
+            captured: None,
+            restored_windows: Vec::new(),
+            settle_until: None,
+            failures: 0,
+            folders: 0,
+            remote: 0,
+            closed: false,
+            reload: false,
+        }
+    }
+
+    #[test]
+    fn an_idle_terminal_is_not_saved_again_but_output_and_retirement_are() {
+        let root = tempfile::tempdir().unwrap();
+        let terminal = live_terminal();
+        let mut recovery = recovery_after(None, root.path());
+        let first = live_checkpoint(&terminal);
+        assert!(
+            recovery.needs_save(&first, false),
+            "the first save is needed"
+        );
+        recovery.last = Some(first);
+        // Every periodic cycle builds a brand-new capture capability.
+        let idle = live_checkpoint(&terminal);
+        assert!(!recovery.needs_save(&idle, false), "idle must cost no save");
+        assert!(
+            recovery.needs_save(&idle, true),
+            "retiring a restored candidate must still write"
+        );
+        rio_backend::performer::handler::Processor::default()
+            .advance(&mut *terminal.lock(), b"echo example\r\n");
+        assert!(recovery.needs_save(&live_checkpoint(&terminal), false));
+    }
+
+    #[test]
+    fn a_failed_capture_clears_the_last_checkpoint_so_the_next_cycle_retries() {
+        let root = tempfile::tempdir().unwrap();
+        let terminal = live_terminal();
+        let mut recovery = recovery_after(Some(live_checkpoint(&terminal)), root.path());
+        assert!(!recovery.needs_save(&live_checkpoint(&terminal), false));
+        recovery.capture_failed();
+        assert!(recovery.needs_save(&live_checkpoint(&terminal), false));
+    }
 
     #[test]
     fn recovery_reopen_never_resumes_cancelled_work_without_a_fresh_choice() {

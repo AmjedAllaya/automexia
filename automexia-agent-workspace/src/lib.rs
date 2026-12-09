@@ -40,6 +40,7 @@ pub mod agent;
 pub mod approval;
 pub mod audit;
 pub mod board;
+pub mod cadence;
 pub mod command;
 pub mod doctor;
 pub mod event;

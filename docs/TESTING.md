@@ -146,6 +146,21 @@ measurements; pinned cohorts; raw JSON; and unavailable or noisy results.
 Debug diagnostic runs do not establish release baselines. Existing S2 release
 activation and regression policy remain independent.
 
+`cargo dev` and `cargo automexia` build with the launch policy in
+`tools/xtask/src/launch_profile.rs`: dependencies and engine crates at
+`opt-level = 2`, the application crate at `opt-level = 1`, passed as `--config`
+overrides for that one build so `cargo check`, `cargo test` and the CI gates keep
+their cache keys. Its unit tests parse the real workspace metadata, so a renamed or
+new engine crate is covered without editing a list and a missing hot crate fails
+the test. To compare a launch build against the plain dev profile, run
+`cargo bench --locked -p automexia-renderer-benchmarks --bench text_fit --profile dev -- responsive_fitting/shaped_draw_and_cpu_raster`
+once as is and once with `--config 'profile.dev.package."*".opt-level=2'` plus the same
+override for `sugarloaf` and `rio-backend`. Interactive text work measured about 344 us
+per iteration unoptimized, about 60 us with the launch policy and about 13 us in the
+release profile on the same runner, so the launch policy is closer to, but not the same
+as, the shipped build. Set `AUTOMEXIA_LAUNCH_OPT_LEVEL=0` to confirm that a slowdown
+comes from unoptimized code and not from a code regression.
+
 ## QA diagnostic privacy
 
 Benchmark inventory prunes build, tool and private directories before entering
@@ -2133,6 +2148,35 @@ formats each digest byte with `format!`, which made every full verification (the
 `verify`, `doctor` and verified-export paths too) about 1.8 times faster on one runner.
 Treat the numbers as ratio evidence on one machine.
 
+## Agent hook latency
+
+Every gated agent tool call waits for the board, so the board's pause between looks
+at the spool is a floor under the call. `automexia-agent-workspace/src/cadence.rs`
+chooses that pause: 5 ms for two seconds after any request or command, 50 ms
+otherwise. A hook looks for its answer after 1 ms and then at a quarter of the time it
+has already waited, up to 40 ms, so a fast answer is noticed at once and a long
+approval costs the same few lookups per second as before. Unit tests prove the pace
+with injected instants, never by sleeping, that a late answer is never missed, and that
+an answer landing between a failed read and the next check is never reported as
+unreadable; the last one failed on the previous read logic with the shorter pause.
+
+`cargo bench -p automexia-agent-workspace --bench hook_path --locked -- hook_round_trip --noplot`
+runs a real host on a thread against the hook entry point. `burst_*` series measure the
+second and later calls of a busy agent. `first_call_*` series measure a call after a
+quiet period with a jittered pause, because a fixed pause locks the call to one phase of
+the host loop and reports a best or worst case instead of the average. The
+`*_fixed_100ms_baseline` series reproduce the previous fixed 100 ms board pace, so one
+run compares both on the same machine. On a four-core Linux container a burst call took
+about 101 ms with the fixed pace and about 5.8 ms with the adaptive one, and a call
+after a quiet period averaged about 66 ms against about 30 ms. These are ratio evidence
+on one runner, not product latency claims.
+
+The console launcher `amx` serves `agent hook --agent <id>` itself through
+`automexia_agent_workspace::hook::serve`, the entry point the desktop executable also
+uses. `apps/automexia-terminal/tests/amx_agent_hook.rs` copies the launcher into a folder
+without the desktop executable, so success proves the hook was served in the launcher's
+process, and checks that every other command shape is still forwarded unchanged.
+
 ## Wrapped command information
 
 Run the actual library and binary targets; require a nonzero test count:
@@ -2354,7 +2398,20 @@ CPU images, not native compositor or screen-reader certification.
 snapshots, private ownership, interrupted primary recovery, future schemas,
 coalescing, missing local directories, smart prompting and candidate consumption.
 The VT archive target checks 10,000-line retention, workspace cell budgets, Unicode,
-styles, inert controls and resize reflow. Protection tests reject tampered history;
+styles, inert controls and resize reflow. Its content-stamp oracle replays seeded
+mixes of escape sequences, alternate-screen switches, resizes and clears, and fails
+if the archived display ever changes while the stamp stays equal; a missing
+generation bump in the terminal turns it red. App tests prove an idle terminal
+compares equal across freshly built checkpoints, any output, resize or clear
+breaks equality, a failed capture re-arms the next cycle, and an unchanged save never
+reloads or rewrites the previous file unless that file was replaced.
+`cargo bench -p rio-vt --bench vt_input display_capture --locked -- --noplot` reports the
+lock-held capture, the off-lock archive conversion and the idle stamp read for a full
+10,000-line pane, and `cargo bench -p automexia-terminal --bench automexia_services
+session_recovery_checkpoint --locked -- --noplot` reports a four-pane idle-cycle check and
+the encode step. Criterion reuses freed buffers, so the capture timing is warm; the first
+capture after a quiet period pays extra page faults. Treat both as ratio and regression
+evidence on one runner, not as a user-facing latency claim. Protection tests reject tampered history;
 Unix unit tests use the real cipher with an in-memory key store. Binary `recovery` tests
 exercise actual layout conversion, nested ratios, pane-local tabs, opt-outs and
 fresh route identities. `tools/ci/check_session_recovery.py` and its mutation

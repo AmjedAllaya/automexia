@@ -73,6 +73,17 @@ runtime outside the application. Offline builds require its verified cache.
 Bare Cargo builds do not provision these companions; see
 [the runtime contract](docs/adr/0082-pinned-windows-console-runtime.md).
 
+The launching commands build the app with dependencies and engine crates
+(`rio-vt`, `sugarloaf`, `rio-backend`, the PTY crates and the other library
+crates) at `opt-level = 2`, and the application crate at `opt-level = 1`, so
+text, rendering and input feel like the shipped product instead of an
+unoptimized debug build. The override applies to that one Cargo invocation, so
+`cargo check`, `cargo test` and `cargo ready`'s gates keep their build times.
+The first launch build is slower while dependencies compile; later builds reuse
+the cache. Set `AUTOMEXIA_LAUNCH_OPT_LEVEL` to `0`, `1`, `2` or `3` to change the
+dependency level; `0` restores the fully unoptimized build for the fastest
+compile. Debug timings still do not replace the release benchmarks.
+
 The two launching commands pass the repository-owned integration resources to
 Automexia for the new child session. Normal launch does not install integration
 or rewrite shell profiles. Missing resources leave the native shell available;
