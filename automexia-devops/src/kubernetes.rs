@@ -400,6 +400,21 @@ pub(crate) fn open_local_file(path: &std::path::Path) -> Option<std::fs::File> {
     (metadata.is_file() && !reparse_point(&metadata)).then_some(file)
 }
 
+/// Read one regular local file of at most `limit` bytes as UTF-8 text, through
+/// the link-rejecting [`open_local_file`]. `None` for a missing, linked,
+/// oversized or non-text file.
+#[cfg(windows)]
+pub(crate) fn read_local_text(path: &std::path::Path, limit: usize) -> Option<String> {
+    use std::io::Read as _;
+    let file = open_local_file(path)?;
+    if file.metadata().ok()?.len() > limit as u64 {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(limit as u64 + 1).read_to_string(&mut text).ok()?;
+    (text.len() <= limit).then_some(text)
+}
+
 /// Inspect only a guest path constructed from the integrated WSL session.
 /// Native discovery must continue to reject arbitrary UNC paths.
 #[cfg(windows)]

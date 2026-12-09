@@ -151,16 +151,126 @@ pub fn providers_from<F: ProviderFs<Path = String>>(
     }
 }
 
-/// A guest filesystem reached through the Windows 9P redirector.
+/// Whether `part` can be one component of an ordinary Windows path. Rejected
+/// spellings either mean something else to Windows (trailing dots or spaces are
+/// stripped, reserved device names open devices, wildcards and alternate-stream
+/// separators are syntax) or cannot be a directory entry at all.
+fn windows_component_ok(part: &str) -> bool {
+    fn reserved_device(part: &str) -> bool {
+        let stem = part
+            .split('.')
+            .next()
+            .unwrap_or(part)
+            .trim_end_matches(' ')
+            .to_ascii_uppercase();
+        matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        ) || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit())
+    }
+    !part.is_empty()
+        && part.len() <= 255
+        && !part.ends_with(['.', ' '])
+        && !part.contains(['\\', '/', ':', '<', '>', '"', '|', '?', '*'])
+        && !part.chars().any(char::is_control)
+        && !reserved_device(part)
+}
+
+/// The Windows path of a guest path below the default `/mnt/<drive>` automount:
+/// `/mnt/c/work/repo` is `C:\work\repo`, and `/mnt/c` alone is `C:\`.
+///
+/// Anything that is not a plain absolute path below a single-letter drive has
+/// no host spelling: traversal, drive-relative or alternate-stream forms,
+/// reserved device names, controls and overlong paths are all refused, so a
+/// guest path can never become a different host path or a device open. A custom
+/// `automount.root` is not recognised (such a path stays a guest path).
+pub fn drive_path(guest: &str) -> Option<String> {
+    if guest.len() > 4096 {
+        return None;
+    }
+    let mut parts = guest.strip_prefix("/mnt/")?.split('/');
+    let drive = parts.next()?;
+    if drive.len() != 1 || !drive.as_bytes()[0].is_ascii_alphabetic() {
+        return None;
+    }
+    let mut out = format!("{}:\\", drive.to_ascii_uppercase());
+    let mut first = true;
+    for part in parts.filter(|part| !part.is_empty() && *part != ".") {
+        if !windows_component_ok(part) {
+            return None;
+        }
+        if !first {
+            out.push('\\');
+        }
+        out.push_str(part);
+        first = false;
+    }
+    Some(out)
+}
+
+/// The guest spelling of an absolute Windows drive path such as the one Git for
+/// Windows writes into a worktree or submodule pointer: `C:/work/repo` and
+/// `C:\work\repo` are `/mnt/c/work/repo`. The inverse of [`drive_path`].
+///
+/// UNC and device paths, drive-relative forms (`C:repo`) and traversal have no
+/// guest spelling.
+pub fn guest_path_of_drive(windows: &str) -> Option<String> {
+    let bytes = windows.as_bytes();
+    if windows.len() > 4096
+        || bytes.len() < 3
+        || !bytes[0].is_ascii_alphabetic()
+        || bytes[1] != b':'
+        || !matches!(bytes[2], b'/' | b'\\')
+    {
+        return None;
+    }
+    let mut out = format!("/mnt/{}", bytes[0].to_ascii_lowercase() as char);
+    for part in windows[3..]
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != ".")
+    {
+        if !windows_component_ok(part) {
+            return None;
+        }
+        out.push('/');
+        out.push_str(part);
+    }
+    Some(out)
+}
+
+/// A guest filesystem as the helper reaches it.
+///
+/// A path below the default `/mnt/<drive>` automount is the same file as the
+/// host's `<drive>:\...`, so it is read there directly through the same link- and
+/// volume-checked local access native sessions use. That is faster than the
+/// `\\wsl.localhost` redirector (which would route the request through the guest
+/// and back to Windows) and does not depend on how the redirector presents
+/// mounted drives. Everything else, and any drive path the host check refuses
+/// (a link, a network volume), is reached through the redirector.
 #[cfg(windows)]
 pub struct WslFiles<'a> {
     distro: &'a str,
+    limit: usize,
 }
 
 #[cfg(windows)]
 impl<'a> WslFiles<'a> {
     pub fn new(distro: &'a str) -> Self {
-        Self { distro }
+        Self::bounded(distro, MAX_CONFIG_BYTES)
+    }
+
+    /// Like [`Self::new`] with a smaller per-file read ceiling.
+    pub fn bounded(distro: &'a str, limit: usize) -> Self {
+        Self {
+            distro,
+            limit: limit.min(MAX_CONFIG_BYTES),
+        }
+    }
+
+    fn host(absolute: &str) -> Option<std::path::PathBuf> {
+        drive_path(absolute).map(std::path::PathBuf::from)
     }
 }
 
@@ -175,6 +285,21 @@ impl ProviderFs for WslFiles<'_> {
     }
 
     fn entry(&self, absolute: &String) -> FsEntry {
+        if let Some(host) = Self::host(absolute) {
+            match kubernetes::local_entry(&host) {
+                kubernetes::LocalEntry::Missing => return FsEntry::Missing,
+                kubernetes::LocalEntry::Present(metadata) if metadata.is_file() => {
+                    return FsEntry::File;
+                }
+                kubernetes::LocalEntry::Present(metadata) if metadata.is_dir() => {
+                    return FsEntry::Directory;
+                }
+                kubernetes::LocalEntry::Present(_) => return FsEntry::Rejected,
+                // Not a local volume, or a link: the redirector applies its own
+                // link checks to the guest's view of the same path.
+                kubernetes::LocalEntry::Rejected => {}
+            }
+        }
         let Some(path) = kubernetes::wsl_path(self.distro, absolute) else {
             return FsEntry::Rejected;
         };
@@ -191,9 +316,19 @@ impl ProviderFs for WslFiles<'_> {
     }
 
     fn read(&self, absolute: &String) -> Option<String> {
+        if let Some(host) = Self::host(absolute) {
+            match kubernetes::local_entry(&host) {
+                kubernetes::LocalEntry::Missing => return None,
+                kubernetes::LocalEntry::Present(metadata) if metadata.is_file() => {
+                    return kubernetes::read_local_text(&host, self.limit);
+                }
+                kubernetes::LocalEntry::Present(_) => return None,
+                kubernetes::LocalEntry::Rejected => {}
+            }
+        }
         kubernetes::read_wsl_guest_text(
             &kubernetes::wsl_path(self.distro, absolute)?,
-            Self::MAX_BYTES,
+            self.limit,
         )
     }
 }
@@ -240,6 +375,108 @@ mod tests {
         fn file(self, path: &str, text: &str) -> Self {
             self.with(path, FsEntry::File, Some(text))
         }
+    }
+
+    #[test]
+    fn drive_paths_map_the_default_automount_to_windows_spellings() {
+        for (guest, windows) in [
+            ("/mnt/c", "C:\\"),
+            ("/mnt/c/", "C:\\"),
+            ("/mnt/C/Users", "C:\\Users"),
+            ("/mnt/c/work/repo", "C:\\work\\repo"),
+            ("/mnt/d//work/./repo/", "D:\\work\\repo"),
+            ("/mnt/z/a b/\u{e9}t\u{e9}", "Z:\\a b\\\u{e9}t\u{e9}"),
+            ("/mnt/c/COM10", "C:\\COM10"),
+            ("/mnt/c/console", "C:\\console"),
+            ("/mnt/c/.git", "C:\\.git"),
+        ] {
+            assert_eq!(drive_path(guest).as_deref(), Some(windows), "{guest}");
+        }
+    }
+
+    #[test]
+    fn guest_paths_without_an_exact_host_spelling_are_not_mapped() {
+        let long = format!("/mnt/c/{}", "d/".repeat(2100));
+        let overlong_part = format!("/mnt/c/{}", "n".repeat(256));
+        for guest in [
+            "",
+            "/",
+            "/mnt",
+            "/mnt/",
+            "mnt/c/x",
+            "/home/dev",
+            "/mnt/cc/x",
+            "/mnt/1/x",
+            "/mnt/wsl/x",
+            "/mnt/c/../Windows",
+            "/mnt/c/x/..",
+            "/mnt/c/a\\b",
+            "/mnt/c/a:stream",
+            "/mnt/c/a?b",
+            "/mnt/c/a*b",
+            "/mnt/c/a<b",
+            "/mnt/c/a|b",
+            "/mnt/c/a\"b",
+            "/mnt/c/a\nb",
+            "/mnt/c/trailing.",
+            "/mnt/c/trailing ",
+            "/mnt/c/NUL",
+            "/mnt/c/nul.txt",
+            "/mnt/c/Aux",
+            "/mnt/c/com1",
+            "/mnt/c/LPT9.log",
+            "/mnt/c/CONIN$",
+            long.as_str(),
+            overlong_part.as_str(),
+        ] {
+            assert_eq!(drive_path(guest), None, "{guest:?}");
+        }
+    }
+
+    #[test]
+    fn windows_drive_paths_map_back_to_the_default_automount() {
+        for (windows, guest) in [
+            ("C:/work/repo", "/mnt/c/work/repo"),
+            ("C:\\work\\repo", "/mnt/c/work/repo"),
+            ("d:\\Src//Main\\.git", "/mnt/d/Src/Main/.git"),
+            ("C:/", "/mnt/c"),
+            ("C:\\", "/mnt/c"),
+            ("Z:/a b", "/mnt/z/a b"),
+        ] {
+            assert_eq!(
+                guest_path_of_drive(windows).as_deref(),
+                Some(guest),
+                "{windows}"
+            );
+            // Both spellings of one file agree.
+            assert_eq!(
+                drive_path(guest).and_then(|host| guest_path_of_drive(&host)),
+                Some(guest.trim_end_matches('/').to_owned()),
+                "{guest}"
+            );
+        }
+        for windows in [
+            "",
+            "C:",
+            "C:repo",
+            "C:\\..\\x",
+            "C:/a/../b",
+            "\\\\server\\share\\x",
+            "//server/share/x",
+            "\\\\?\\C:\\x",
+            "1:/x",
+            "/mnt/c/x",
+            "relative/path",
+            "C:/a:b",
+            "C:/NUL",
+            "C:/a\u{7}b",
+        ] {
+            assert_eq!(guest_path_of_drive(windows), None, "{windows:?}");
+        }
+        assert_eq!(
+            guest_path_of_drive(&format!("C:/{}", "d/".repeat(2100))),
+            None
+        );
     }
 
     impl Fake {

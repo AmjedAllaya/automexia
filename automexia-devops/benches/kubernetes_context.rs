@@ -1,14 +1,15 @@
-//! Prompt discovery costs: kubeconfig projection and the WSL guest provider
-//! decisions. The guest cases measure only parsing and selection over an
-//! in-memory guest, the part the application controls; guest filesystem latency
-//! is bounded separately by the helper's deadline.
+//! Prompt discovery costs: kubeconfig projection, the WSL guest provider
+//! decisions and the WSL guest Git lookup. The guest cases measure only parsing
+//! and selection over an in-memory guest, the part the application controls;
+//! guest filesystem latency is bounded separately by the helper's deadline.
 use automexia_devops::guest::{
-    cloud_contexts, docker_context, providers_from, terraform_workspace, FsEntry, Scopes,
-    MAX_CONFIG_BYTES,
+    cloud_contexts, docker_context, drive_path, guest_path_of_drive, providers_from,
+    terraform_workspace, FsEntry, Scopes, MAX_CONFIG_BYTES,
 };
 use automexia_devops::kubernetes::from_documents;
 use automexia_devops::prompt_helper::build_request;
 use automexia_devops::providers::ProviderFs;
+use automexia_devops::wsl_git::head_label;
 use automexia_extension_api::SessionFacts;
 use criterion::{criterion_group, criterion_main, Criterion};
 use std::collections::BTreeMap;
@@ -246,5 +247,68 @@ fn guest_providers(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, kubeconfig, guest_docker, guest_providers);
+fn guest_git(c: &mut Criterion) {
+    let head = "ref: refs/heads/feature/prompt-tags\n";
+
+    // The common case: the working directory is the repository root.
+    let root = Guest::default()
+        .dir("/mnt/c/workstation/automexia/.git")
+        .file("/mnt/c/workstation/automexia/.git/HEAD", head);
+    assert_eq!(
+        head_label(&root, "/mnt/c/workstation/automexia").as_deref(),
+        Some("feature/prompt-tags")
+    );
+    c.bench_function("guest git repository at working directory", |b| {
+        b.iter(|| head_label(black_box(&root), black_box("/mnt/c/workstation/automexia")))
+    });
+
+    // A source directory several levels below the repository: one lookup per level.
+    let deep_cwd = "/mnt/c/workstation/automexia/apps/automexia-terminal/src/renderer/x";
+    assert_eq!(
+        head_label(&root, deep_cwd).as_deref(),
+        Some("feature/prompt-tags")
+    );
+    c.bench_function("guest git repository below deep directory", |b| {
+        b.iter(|| head_label(black_box(&root), black_box(deep_cwd)))
+    });
+
+    // A worktree written by Git for Windows points at the drive path.
+    let worktree = Guest::default()
+        .file(
+            "/home/fixture/wt/.git",
+            "gitdir: C:/workstation/main/.git/worktrees/wt\n",
+        )
+        .file("/mnt/c/workstation/main/.git/worktrees/wt/HEAD", head);
+    assert_eq!(
+        head_label(&worktree, "/home/fixture/wt/src").as_deref(),
+        Some("feature/prompt-tags")
+    );
+    c.bench_function("guest git windows worktree pointer", |b| {
+        b.iter(|| head_label(black_box(&worktree), black_box("/home/fixture/wt/src")))
+    });
+
+    // Outside any repository the walk is capped at its ancestor limit.
+    let nothing = Guest::default();
+    let far = format!("/{}", "d/".repeat(200));
+    assert_eq!(head_label(&nothing, &far), None);
+    c.bench_function("guest git no repository", |b| {
+        b.iter(|| head_label(black_box(&nothing), black_box(&far)))
+    });
+
+    c.bench_function("guest drive path mapping", |b| {
+        b.iter(|| {
+            let host = drive_path(black_box("/mnt/c/workstation/automexia/.git/HEAD"));
+            guest_path_of_drive(black_box("C:/workstation/main/.git/worktrees/wt"))
+                .zip(host)
+        })
+    });
+}
+
+criterion_group!(
+    benches,
+    kubeconfig,
+    guest_docker,
+    guest_providers,
+    guest_git
+);
 criterion_main!(benches);

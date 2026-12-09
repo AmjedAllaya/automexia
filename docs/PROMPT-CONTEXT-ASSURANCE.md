@@ -31,7 +31,9 @@ shell metadata without waiting for discovery. Window-title changes no longer
 cancel valid discovery or discard its cache; directory, process, shell identity
 and path-hint changes still do. During initial WSL discovery, the existing worker
 publishes available local context before waiting for guest Git and Kubernetes
-reads. Git does not guess Linux mount mappings from the Windows filesystem.
+reads. Git for a WSL pane is never read on the discovery worker; the helper maps
+a path below the default `/mnt/<drive>` mount to the matching Windows drive path
+and reads it there with the native link and volume checks.
 The existing 100 ms pending-context timer observes this intermediate state;
 the completion wake publishes the final result. An ordinary background refresh
 retains the previous namespace until it completes, avoiding a periodic blink.
@@ -56,10 +58,16 @@ The bundled console entrypoint serves this request directly, avoiding repeated
 desktop-image startup. A single-binary developer build uses desktop dispatch.
 
 The same helper reads Git HEAD metadata in Linux-native repositories and linked
-worktrees. Git and Kubernetes have independent read scopes. Git metadata is
+worktrees and submodules, and in repositories on Windows drives below
+`/mnt/<drive>`. Git and Kubernetes have independent read scopes. Git metadata is
 limited to 4 KiB per file and 64 parent directories; links, device/remote paths
-and traversal outside the selected distro are rejected. Missing or slow reads
-omit the branch rather than borrowing a Windows repository's branch.
+and traversal outside the selected distro are rejected. A drive path is accepted
+only as a plain absolute path below a single-letter drive: traversal, alternate
+streams, reserved device names, wildcards, controls and overlong components have
+no Windows spelling and stay on the guest route. Worktree and submodule pointers
+spelled as a Windows drive (`C:/...`) or as `/mnt/<drive>/...` map to each other;
+UNC and device spellings are refused. Missing or slow reads omit the branch
+rather than borrowing a Windows repository's branch.
 
 The helper also reads the guest's Docker client configuration. It resolves the
 home exactly as the kubeconfig lookup does (an exported HOME, then the conventional
