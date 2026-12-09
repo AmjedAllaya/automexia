@@ -85,7 +85,7 @@ fn guest_docker(c: &mut Criterion) {
 
     // Many registry entries just under the byte ceiling: the selection field is
     // last, so the parser must skip every credential value.
-    let entry = r#""r000000.example.invalid":{"auth":"Zml4dHVyZTpmaXh0dXJl"},"#;
+    let entry = r#""r000000.example.invalid":{"note":"fixture-registry-entry"},"#;
     let count = (MAX_CONFIG_BYTES - 128) / entry.len();
     let mut padded = String::from(r#"{"auths":{"#);
     for index in 0..count {
