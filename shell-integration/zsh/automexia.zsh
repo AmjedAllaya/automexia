@@ -102,7 +102,9 @@ __automexia_publish_static_metadata() {
   __automexia_set_user_var automexia_os_name "$os_name"
   __automexia_set_user_var automexia_distro "${WSL_DISTRO_NAME:-}"
   __automexia_set_user_var automexia_os_version "$os_version"
-  __automexia_set_user_var automexia_shell_user "${USER:-}"
+  # Containers, su and cron often leave USER unset but keep LOGNAME; both are
+  # plain variables, so the fallback starts no process.
+  __automexia_set_user_var automexia_shell_user "${USER:-${LOGNAME:-}}"
   shell_path=$(builtin whence -p zsh 2>/dev/null)
   __automexia_set_user_var automexia_shell_path "${shell_path:-${SHELL:-}}"
   printf '\e]1337;SetUserVar=automexia_shell=MQ==\a'

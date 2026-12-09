@@ -797,9 +797,16 @@ fn remote_segments(
         ),
     ] {
         if let Some(value) = value(field) {
+            // The same Docker client reads the same locally and remotely: the
+            // default context is plain `docker`, never the word `default`.
+            let label = if matches!(field, Field::DockerContext) {
+                automexia_devops::docker_tag_label(value, 24)
+            } else {
+                automexia_ui_model::compact_label(value, 24)
+            };
             push(
                 id,
-                automexia_ui_model::compact_label(value, 24),
+                label,
                 format!("Remote {id} {value}"),
                 role,
                 icon,
