@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "runs": [
+    {
+      "id": "agent-hook-latency",
+      "package": "automexia-agent-workspace",
+      "bench": "hook_path",
+      "filter": "hook_round_trip",
+      "source": "automexia-agent-workspace/benches/hook_path.rs",
+      "paths": [
+        "automexia-agent-workspace/",
+        "apps/automexia-terminal/src/automexia/agent_workspace.rs",
+        "apps/automexia-terminal/src/automexia/agent_workspace/",
+        "apps/automexia-terminal/src/bin/amx.rs"
+      ]
+    },
+    {
+      "id": "audit-log-open",
+      "package": "automexia-agent-workspace",
+      "bench": "agent_tools",
+      "filter": "audit_open_",
+      "source": "automexia-agent-workspace/benches/agent_tools.rs",
+      "paths": [
+        "automexia-agent-workspace/"
+      ]
+    },
+    {
+      "id": "session-recovery-idle",
+      "package": "automexia-terminal",
+      "bench": "automexia_services",
+      "filter": "session_recovery_checkpoint",
+      "source": "apps/automexia-terminal/benches/automexia_services.rs",
+      "paths": [
+        "apps/automexia-terminal/src/application/recovery.rs",
+        "apps/automexia-terminal/src/automexia/session_recovery/",
+        "apps/automexia-terminal/src/context/recovery.rs",
+        "rio-vt/src/crosswords/",
+        "apps/automexia-terminal/benches/automexia_services.rs"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "hook-burst-adaptive",
+      "run": "agent-hook-latency",
+      "fix": "adaptive hook poll and board pump: a burst of gated tool calls",
+      "slow": "hook_round_trip/burst_fixed_100ms_baseline",
+      "fast": "hook_round_trip/burst_adaptive",
+      "min_speedup": 5
+    },
+    {
+      "id": "hook-first-call-adaptive",
+      "run": "agent-hook-latency",
+      "fix": "adaptive hook poll and board pump: first call after a quiet period",
+      "slow": "hook_round_trip/first_call_fixed_100ms_baseline",
+      "fast": "hook_round_trip/first_call_adaptive",
+      "min_speedup": 1.25
+    },
+    {
+      "id": "audit-open-10k-checkpoint",
+      "run": "audit-log-open",
+      "fix": "audit log checkpoint: open a 10,000-record log",
+      "slow": "audit_open_10000_records/full_verification",
+      "fast": "audit_open_10000_records/checkpointed",
+      "min_speedup": 5
+    },
+    {
+      "id": "audit-open-80k-checkpoint",
+      "run": "audit-log-open",
+      "fix": "audit log checkpoint: open an 80,000-record log",
+      "slow": "audit_open_80000_records/full_verification",
+      "fast": "audit_open_80000_records/checkpointed",
+      "min_speedup": 20
+    },
+    {
+      "id": "recovery-idle-checkpoint",
+      "run": "session-recovery-idle",
+      "fix": "session recovery content stamp: idle checkpoint cycle on four full panes",
+      "slow": "session_recovery_checkpoint/encode_four_full_panes",
+      "fast": "session_recovery_checkpoint/idle_cycle_four_full_panes_unchanged_check",
+      "min_speedup": 100
+    }
+  ]
+}

@@ -1077,6 +1077,66 @@ exact candidates. The current target, dirty worktrees, active leases, live
 processes, required toolsets, recent entries, links, and broad paths must remain
 protected. See [Development cache and build storage](DEVELOPMENT-CACHE.md).
 
+## Performance fix evidence
+
+Shared hosted runners are too noisy to hold an absolute latency budget, but a
+fix and the behavior it replaced can be measured side by side in one process on
+one machine. `tests/fixtures/performance/trend-rules-v1.json` lists such pairs
+of Criterion benchmarks and the least speedup each fix must keep, set well below
+the speedup measured when the fix landed:
+
+| Rule | Fix | Pair (slow / fast) | Required | Measured (lowest observed) |
+| --- | --- | --- | ---: | ---: |
+| `hook-burst-adaptive` | adaptive hook poll and board pump | `hook_round_trip` burst, fixed 100 ms / adaptive | 5x | 17x |
+| `hook-first-call-adaptive` | same, first call after a quiet period | `hook_round_trip` first call, fixed 100 ms / adaptive | 1.25x | 2.2x to 3x |
+| `audit-open-10k-checkpoint` | audit log checkpoint | `audit_open_10000_records` full verification / checkpointed | 5x | 12x to 20x |
+| `audit-open-80k-checkpoint` | audit log checkpoint | `audit_open_80000_records` full verification / checkpointed | 20x | 98x to 178x |
+| `recovery-idle-checkpoint` | session recovery content stamp | `session_recovery_checkpoint` encode four panes / unchanged idle check | 100x | about 80,000x (not re-run here) |
+
+A fix that is lost or undone falls back toward 1x and fails its rule on any
+runner; ordinary noise does not, because both series share the build and the
+machine. A missing, zero or malformed measurement fails the rule and is never
+read as a pass.
+
+- `tools/ci/perf_trend.py` plans, runs and judges the rules. `plan --base REV`
+  lists the benchmark runs the changed files can affect (everything when the base
+  is unknown), `run` executes them with `cargo bench` through a typed argument
+  vector and a timeout, clears stale Criterion output first, writes a trend JSON
+  and a Markdown table, and exits 1 when a rule fails or a run does not finish.
+  `--only RUN` (repeatable) narrows `plan` and `run` to the named runs, for
+  example `run --only audit-log-open` while working on one fix. `evaluate` judges
+  an existing `target/criterion` directory and `compare
+  --previous A --current B` reports the change between two trend files (a
+  benchmark more than 25% slower is marked; informational only).
+- The manual "Deep assurance" workflow has a hosted Linux `performance-trend`
+  job that runs everything and uploads `trend.json` for 30 days. Dispatch it on
+  any branch to evaluate a change. It is not an ordinary pull-request check,
+  because ordinary CI is limited to the four required checks.
+- `tools/ci/test_perf_trend.py` runs in every pull request through the policy
+  job. Besides the checker's own behavior, it asserts that every benchmark a rule
+  names is still declared in its bench source, so renaming a benchmark without
+  updating the rules fails before anything is measured, and that every threshold
+  keeps at least a 1.75x margin below the speedup measured when it was added.
+- Rule thresholds are set once: raise one when a fix gets faster for a stated
+  reason, never to make a failing run pass. A new fix adds its benchmark pair and
+  a rule in the same change.
+- The trend job builds benchmarks with `profile.bench` link-time optimization
+  off, debug information off and 16 code generation units. A rule compares two
+  series of one binary, so this changes the compile time and not the speedup; the
+  absolute medians in the trend file come from that build and are trend data.
+
+The application harness also reports `idle_frames`, the frames the application
+submitted with a terminal pane during the idle measurement window. It counts
+repaints nobody asked for, so a timer that repaints a quiet window shows up as
+extra frames before it is visible in CPU. `test_application_trace.py` pins how
+the window is counted (pane frames only, inclusive edges, a window outside the
+observed trace is an error) and `test_application_benchmarks.py` pins its
+comparison: zero is a valid result, one stray frame stays inside the budget, and
+three frames in the five-second window (the two-second tick returning) is a
+regression. The WSL startup benchmark in the deep assurance workflow now builds
+and measures the release binary, so the warm-up helper's CPU and working-set
+budgets are checked against optimized code.
+
 ## Evidence ladder
 
 1. Unit tests for pure parsing, state, policy, layout, and limits.
