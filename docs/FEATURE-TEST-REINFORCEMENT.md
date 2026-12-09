@@ -1628,3 +1628,21 @@ keeps the previous rules. Verify the audit chain across tamper, rotation,
 recovery and a second writer. The unit tests cover the Windows and WSL
 paths as pure functions; real Claude Code and Codex sessions, a Windows host
 serving an agent in WSL, and macOS remain external evidence.
+
+### agent-workspace-operator-tools
+
+The operator tools explain a silent setup (the doctor), keep parallel agents
+apart (worktrees), let a company set a floor of rules a person cannot lower
+(signed managed policy) and hand the audit log to other tools (export). Treat
+the managed folder, every file in it, the audit log and anything Git prints as
+hostile: prove that a policy which cannot be verified makes every call ask,
+that layering is never more permissive than either layer, that tampering with
+each file in turn is caught, and that a stale or bad file never replaces good
+rules. Prove that an export is the verified chain, that a tampered log writes
+nothing, and that spreadsheet formulas are neutralized. Prove that names and
+revisions can never be read as Git options, that uncommitted work and the main
+checkout are protected, and that a missing, hanging or chatty Git is bounded.
+Optional parts missing (an agent, Git, a managed folder, the workspace itself)
+must be notes, not failures. Folder permission checks exist on Unix only;
+Windows, macOS, WSL and real agent sessions under a managed policy remain
+external evidence.

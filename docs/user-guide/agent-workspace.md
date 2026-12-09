@@ -144,6 +144,7 @@ changed, removed or reordered record is detected:
 ```text
 automexia agent audit verify
 automexia agent audit path
+automexia agent audit export --out evidence.jsonl
 ```
 
 The log rotates at 32 MiB and keeps 16 files. A second board cannot write to
@@ -153,6 +154,121 @@ directory on Linux, the per-user application folder on Windows and macOS, or
 and edits to part of the log. Someone who can rewrite every file consistently
 can still do so, so keep the log somewhere only you can write if you need more.
 Pass `--no-audit` to the board to run a session without one.
+
+## Export the audit log
+
+`automexia agent audit export` hands the log to other tools. It checks the
+whole chain first, writes nothing if the log was changed, and then writes the
+records in order, oldest first, across the rotated files.
+
+```text
+automexia agent audit export --out evidence.jsonl
+automexia agent audit export --format csv --since 2026-12-01 --decision deny
+automexia agent audit export --agent codex --until 2026-12-08T00:00:00Z
+```
+
+- **JSON lines** (the default) are the log's own lines, byte for byte. The
+  receiver can run `automexia agent audit verify --path evidence.jsonl` on them
+  again, as long as the export has no filters.
+- **CSV** has one flat row per record for a spreadsheet. A cell that begins with
+  `=`, `+`, `-` or `@` gets a leading apostrophe so a spreadsheet does not run
+  it as a formula; use JSON lines when you need the exact text.
+- `--since` and `--until` take `YYYY-MM-DD`, a full time such as
+  `2026-12-08T10:30:00+02:00`, or unix milliseconds as the log stores them.
+  `--since` includes the time, `--until` does not.
+- `--agent`, `--decision`, `--event` and `--pane` keep matching records. A
+  filtered export is a selection, so it cannot be verified as a chain; the
+  summary printed afterwards says so.
+- Without `--out` the records go to standard output and the summary to the
+  error stream, so `automexia agent audit export | gzip > log.gz` works. A file
+  is written privately and never replaces an existing one without `--force`.
+- `--no-verify` is for looking at a log that no longer verifies. The summary
+  then says the log was not verified; do not treat that output as evidence.
+
+## Check the setup with the doctor
+
+When nothing seems to happen, run the doctor from a pane Automexia opened:
+
+```text
+automexia agent doctor
+```
+
+It reports, in words, whether the workspace is on, a board is running, the
+folder hooks write to is usable, each agent is installed and connected, the
+rule file is valid, a managed policy is trusted, the audit log verifies and Git
+is available. Each finding is `ok`, `note`, `warning` or `FAILED`, and each
+warning or failure says what to run. A machine without an agent, without Git or
+with the workspace turned off gets notes, not failures. The command exits with
+an error only when something is broken, so scripts can use it, and `--json`
+prints the same report for tools.
+
+## One worktree per agent task
+
+Two agents in one checkout overwrite each other. A Git worktree gives each task
+its own folder and branch while sharing the repository's history:
+
+```text
+automexia agent worktree add fix-login          # new folder and branch automexia/fix-login
+automexia agent worktree add try-it --base main  # start from a specific branch or commit
+automexia agent worktree list --status           # which ones have uncommitted changes
+automexia agent worktree remove fix-login        # refuses if there is unsaved work
+```
+
+The folder is `<repository>.worktrees/<name>` next to the repository, unless
+you pass `--path`. Open a pane there and start the agent in it. Each result is a
+branch you can review and merge like any other.
+
+- Names use letters, digits, `.`, `_` and `-`, up to 48 characters, and cannot
+  be a name Windows reserves. The branch prefix defaults to `automexia/`
+  (`--branch-prefix` changes it); `list` shows only worktrees with that prefix
+  unless you pass `--all`.
+- `remove` keeps uncommitted work and unmerged commits. `--force` discards
+  them; `--delete-branch` also deletes the branch. The main checkout is never
+  removed.
+- Git must be installed. Without it these commands say so; nothing else in
+  Automexia depends on it.
+
+## Managed policy for teams
+
+A company can require rules that a person cannot loosen. An administrator signs
+a rule file, deploys it to a folder only administrators can write, and Automexia
+layers it over each person's own rules. The most restrictive answer wins: a
+managed `deny` or `ask` cannot be overridden by a person's `allow`.
+
+**For an administrator.** Make a key once, keep its secret file private, then
+sign each version of the policy:
+
+```text
+automexia agent policy keygen --out-dir ./keys --name acme
+automexia agent policy sign --policy company-rules.toml --key ./keys/acme.key --out-dir ./dist
+```
+
+`company-rules.toml` is an ordinary rule file; check it first with
+`automexia agent rules check --path company-rules.toml`. `sign` writes
+`policy.toml`, `manifest.json` and `trusted-keys.toml` into `./dist`. Copy those
+three files to the managed folder on each machine (`automexia agent policy
+path` prints it) with administrator-only write access. Add
+`--user-allow-rules ignore` to make the signed policy the only source of `allow`
+rules. To rotate keys, list both public keys in `trusted-keys.toml`, then
+re-sign with the new key.
+
+**For everyone.** Nothing to configure. The board reads the managed folder at
+the start and whenever its files change, and its footer says what is in force.
+`automexia agent policy verify` checks the folder the way the board does, and
+`automexia agent doctor` includes it.
+
+- If the folder has no policy, nothing changes.
+- If it has one that cannot be verified (edited after signing, signed by a key
+  this machine does not trust, a missing file), Automexia does not trust it and
+  does not fall back to your rules as written: **every call asks**, and your
+  deny rules still apply, until an administrator fixes it.
+- A signature cannot protect a folder that you control. On Linux and macOS the
+  board labels the policy "advisory" unless the folder and its files are owned
+  by root and not writable by anyone else. On Windows permissions are not
+  inspected; the folder must be writable only by administrators.
+- A person with write access to the folder can also put back an older signed
+  policy; there is no expiry. Rules are a guardrail, not a sandbox, signed or
+  not.
 
 ## Windows and WSL
 
@@ -177,6 +293,8 @@ stayed silent.
 
 | Symptom | Check |
 |---|---|
+| Nothing seems connected | Run `automexia agent doctor` from a pane Automexia opened; it names what is missing and the command to fix it. |
+| Every call asks, even ones your rules allow | A managed policy is present but cannot be trusted. `automexia agent policy verify` says why; ask your administrator to sign it again. |
 | The board shows no panes | Is `[agents] enabled = true` set, and was the pane opened afterwards? Did `hooks install` run, and did you restart the agent (and trust the hooks in Codex)? |
 | An agent asks in its own prompt as before | That is the safe default: the board is not running, the question timed out, or a rule said `defer`. |
 | `another board is already running` | One board serves one machine. Close the other, or wait ten seconds if it stopped. |

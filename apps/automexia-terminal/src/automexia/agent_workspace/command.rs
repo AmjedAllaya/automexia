@@ -28,6 +28,10 @@ use automexia_agent_workspace::MAX_MESSAGE_BYTES;
 use clap::{Args, Subcommand, ValueEnum, ValueHint};
 use serde::Serialize;
 
+use super::tools::{
+    run_doctor, run_export, run_policy, run_worktree, DoctorArgs, ExportArgs,
+    PolicyCommand, WorktreeCommand,
+};
 use super::{DEBUG_ENV, ON_ERROR_ENV, PANE_ENV, SPOOL_ENV};
 
 /// Longest a hook waits for an answer. Agents give a hook ten minutes by
@@ -60,8 +64,14 @@ pub enum Action {
     Hooks(HooksCommand),
     /// Create, check or locate the rule file that answers approvals.
     Rules(RulesCommand),
-    /// Verify or locate the audit log of what agents ran.
+    /// Verify, export or locate the audit log of what agents ran.
     Audit(AuditCommand),
+    /// Find out why agents are not connected, and what to do about it.
+    Doctor(DoctorArgs),
+    /// Give each agent task its own Git worktree and branch.
+    Worktree(WorktreeCommand),
+    /// Sign and check a managed policy that people cannot edit.
+    Policy(PolicyCommand),
 }
 
 /// An agent Automexia can work with.
@@ -117,6 +127,9 @@ pub struct BoardArgs {
     /// Do not write an audit log for this session.
     #[arg(long)]
     pub no_audit: bool,
+    /// Folder with a signed managed policy; defaults to the system-wide one.
+    #[arg(long, value_hint = ValueHint::DirPath)]
+    pub managed_dir: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -201,6 +214,8 @@ pub enum AuditAction {
         #[arg(long, value_hint = ValueHint::FilePath)]
         path: Option<PathBuf>,
     },
+    /// Write the log for another tool: JSON lines or CSV, with filters.
+    Export(ExportArgs),
     /// Print where the audit log lives.
     Path,
 }
@@ -221,10 +236,13 @@ fn run(command: &Command) -> Result<(), Box<dyn Error>> {
         Action::Hooks(command) => run_hooks(command),
         Action::Rules(command) => run_rules(command),
         Action::Audit(command) => run_audit(command),
+        Action::Doctor(args) => run_doctor(args),
+        Action::Worktree(command) => run_worktree(command),
+        Action::Policy(command) => run_policy(command),
     }
 }
 
-fn no_state_directory() -> Box<dyn Error> {
+pub(super) fn no_state_directory() -> Box<dyn Error> {
     "this machine has no usable data directory for Automexia; pass the path explicitly"
         .into()
 }
@@ -246,7 +264,7 @@ fn read_payload(mut reader: impl Read, limit: usize) -> io::Result<Vec<u8>> {
     Ok(payload)
 }
 
-fn non_empty_env(name: &str) -> Option<String> {
+pub(super) fn non_empty_env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
@@ -420,12 +438,14 @@ fn run_board(args: &BoardArgs) -> Result<(), Box<dyn Error>> {
     let audit = open_audit(args)?;
     let rules_path = args.rules.clone().or_else(super::rules_path);
     let workspace = Workspace::new(RuleSet::default(), audit, SystemClock);
-    let mut host = Host::start(
+    let managed_dir = args.managed_dir.clone().or_else(super::default_managed_dir);
+    let mut host = Host::start_managed(
         spool,
         workspace,
         SystemClock,
         std::process::id(),
         rules_path,
+        managed_dir,
     )?;
 
     let interactive = io::stdout().is_terminal();
@@ -542,7 +562,7 @@ fn settings_path(
     Some(directory.join(location.file))
 }
 
-fn default_settings_path(agent: AgentKind) -> Option<PathBuf> {
+pub(super) fn default_settings_path(agent: AgentKind) -> Option<PathBuf> {
     let location = adapter_for(agent).settings_location();
     settings_path(
         location,
@@ -789,6 +809,7 @@ fn run_rules(command: &RulesCommand) -> Result<(), Box<dyn Error>> {
 fn run_audit(command: &AuditCommand) -> Result<(), Box<dyn Error>> {
     let default_path = || super::audit_path().ok_or_else(no_state_directory);
     match &command.action {
+        AuditAction::Export(args) => run_export(args)?,
         AuditAction::Path => println!("{}", default_path()?.display()),
         AuditAction::Verify { path } => {
             let path = match path {
@@ -886,6 +907,91 @@ mod tests {
         assert!(matches!(action(&["rules", "path"]), Action::Rules(_)));
         assert!(matches!(action(&["audit", "verify"]), Action::Audit(_)));
         assert!(matches!(action(&["audit", "path"]), Action::Audit(_)));
+    }
+
+    #[test]
+    fn the_operator_commands_parse() {
+        assert!(matches!(
+            action(&[
+                "doctor",
+                "--json",
+                "--agent",
+                "codex",
+                "--agent",
+                "claude-code"
+            ]),
+            Action::Doctor(_)
+        ));
+        assert!(matches!(
+            action(&[
+                "worktree",
+                "add",
+                "fix-login",
+                "--base",
+                "main",
+                "--reuse-branch",
+                "--json"
+            ]),
+            Action::Worktree(_)
+        ));
+        assert!(matches!(
+            action(&["worktree", "list", "--all", "--status"]),
+            Action::Worktree(_)
+        ));
+        assert!(matches!(
+            action(&["worktree", "remove", "x", "--force", "--delete-branch"]),
+            Action::Worktree(_)
+        ));
+        assert!(matches!(
+            action(&["policy", "keygen", "--out-dir", "k"]),
+            Action::Policy(_)
+        ));
+        assert!(matches!(
+            action(&[
+                "policy",
+                "sign",
+                "--policy",
+                "p.toml",
+                "--key",
+                "k",
+                "--out-dir",
+                "d",
+                "--user-allow-rules",
+                "ignore"
+            ]),
+            Action::Policy(_)
+        ));
+        assert!(matches!(action(&["policy", "verify"]), Action::Policy(_)));
+        assert!(matches!(action(&["policy", "path"]), Action::Policy(_)));
+        assert!(matches!(
+            action(&[
+                "audit",
+                "export",
+                "--format",
+                "csv",
+                "--since",
+                "2026-12-01"
+            ]),
+            Action::Audit(_)
+        ));
+        assert!(matches!(
+            action(&["board", "--managed-dir", "m"]),
+            Action::Board(BoardArgs {
+                managed_dir: Some(_),
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn operator_command_mistakes_are_rejected() {
+        assert!(parse(&["worktree", "add"]).is_err(), "a name is required");
+        assert!(parse(&["worktree", "remove"]).is_err());
+        assert!(parse(&["policy", "sign", "--policy", "p"]).is_err());
+        assert!(parse(&["policy", "keygen"]).is_err());
+        assert!(parse(&["audit", "export", "--format", "xml"]).is_err());
+        assert!(parse(&["audit", "export", "--since", "yesterday"]).is_err());
+        assert!(parse(&["doctor", "--agent", "gemini"]).is_err());
     }
 
     #[test]
