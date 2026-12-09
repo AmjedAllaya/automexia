@@ -2512,8 +2512,14 @@ generation bump in the terminal turns it red. App tests prove an idle terminal
 compares equal across freshly built checkpoints, any output, resize or clear
 breaks equality, a failed capture re-arms the next cycle, and an unchanged save never
 reloads or rewrites the previous file unless that file was replaced.
+The capture copies every row into one cell buffer while the terminal lock is held, so the
+lock is held for a block copy per line and a fixed number of allocations rather than one
+allocation per line; `rio-vt/tests/display_capture_allocations.rs` counts the allocations of
+a full 10,000-line capture, fails if they grow with the line count, and checks that each
+line keeps its own text and prompt mark when rows are cut to the column limit.
 `cargo bench -p rio-vt --bench vt_input display_capture --locked -- --noplot` reports the
-lock-held capture, the off-lock archive conversion and the idle stamp read for a full
+lock-held capture, the per-line-clone method it replaced (`capture_per_row_clones_baseline_10k_rows`,
+measured in the same run), the off-lock archive conversion and the idle stamp read for a full
 10,000-line pane, and `cargo bench -p automexia-terminal --bench automexia_services
 session_recovery_checkpoint --locked -- --noplot` reports a four-pane idle-cycle check and
 the encode step. Criterion reuses freed buffers, so the capture timing is warm; the first

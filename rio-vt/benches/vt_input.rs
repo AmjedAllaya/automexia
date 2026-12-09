@@ -1155,6 +1155,23 @@ fn display_capture(c: &mut Criterion) {
             black_box(capture)
         })
     });
+    // The capture this one replaced: a cloned row, so one allocation, per line.
+    // Kept beside the current one so a single run shows the two on one machine.
+    group.bench_function("capture_per_row_clones_baseline_10k_rows", |b| {
+        use rio_vt::crosswords::grid::Dimensions;
+        let end = source.grid.screen_lines() as i32;
+        b.iter(|| {
+            let rows: Vec<Row<Square>> = ((end - MAX_LINES as i32)..end)
+                .map(|line| {
+                    let mut row = source.grid[Line(line)].clone();
+                    row.inner.truncate(COLS);
+                    row
+                })
+                .collect();
+            assert_eq!(rows.len(), MAX_LINES);
+            black_box(rows)
+        })
+    });
     group.bench_function("into_archive_10k_rows", |b| {
         b.iter_batched(
             || source.capture_display(MAX_CELLS),
