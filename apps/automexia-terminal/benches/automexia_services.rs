@@ -453,6 +453,50 @@ fn core_table_view(c: &mut Criterion) {
             });
         });
     }
+    // Smart layout: column priority, whole tokens and ellipsis clipping must stay
+    // within one pane for tables of the same bounded sizes as the classic wrap.
+    for count in [6, 256] {
+        use automexia_ui_model::tables::LayoutOptions;
+        let line = |id: &str, image: &str, status: &str, ports: &str, name: &str| {
+            format!("{id:<15}{image:<46}{status:<24}{ports:<52}{name}")
+        };
+        let source: Vec<String> =
+            std::iter::once(line("ID", "IMAGE", "STATUS", "PORTS", "NAMES"))
+                .chain((1..count).map(|row| {
+                    line(
+                        &format!("{:012x}", 0x3af0_e324_9391u64 + row as u64),
+                        "registry.example.com/team/service/api:v1.2.3",
+                        "Up 2 hours (healthy)",
+                        "8081-8082/tcp, 127.0.0.1:9644->9644/tcp, 9092/tcp",
+                        &format!("api-{row}"),
+                    )
+                }))
+                .collect();
+        group.bench_function(format!("smart_layout_checked_{count}"), |b| {
+            b.iter(|| {
+                let table = Table::detect(black_box(source.clone()), cell_width).unwrap();
+                assert_eq!(table.source(), source);
+                for width in [100, 135, 240] {
+                    let layout = table
+                        .layout(black_box(width), LayoutOptions::default(), cell_width)
+                        .unwrap();
+                    assert_eq!(layout.columns.len(), 5);
+                    assert_eq!(layout.rows.len(), count);
+                    assert!(layout.width <= width);
+                    for row in &layout.rows {
+                        assert!(row.height <= 2, "width {width}");
+                        for (column, cell) in layout.columns.iter().zip(&row.cells) {
+                            assert!(cell.fragments.iter().all(|fragment| {
+                                cell.leading_cells + fragment.source_cells.len()
+                                    <= column.content_width
+                            }));
+                        }
+                    }
+                    black_box(layout);
+                }
+            });
+        });
+    }
     group.finish();
 }
 

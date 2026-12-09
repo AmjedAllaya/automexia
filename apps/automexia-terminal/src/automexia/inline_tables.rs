@@ -8,11 +8,25 @@ pub fn cell_width(text: &str) -> usize {
         })
         .sum()
 }
+/// Translate the configured overflow choice into the model's layout policy.
+/// Unset follows the product default, which is the compact smart layout.
+pub fn layout_options(tables: &TableAppearance) -> LayoutOptions {
+    LayoutOptions {
+        overflow: match tables.overflow.unwrap_or_default() {
+            TableOverflow::Smart => OverflowPolicy::Smart,
+            TableOverflow::Wrap => OverflowPolicy::Wrap,
+            TableOverflow::Truncate => OverflowPolicy::Truncate,
+        },
+        ..LayoutOptions::default()
+    }
+}
 use super::ui::command_info::RowProjection;
+use automexia_extension_api::SemanticSeverity;
 use automexia_ui_model::tables::{
-    is_candidate_line, is_rule_line, Table, TableRowKind, WrappedTable, MAX_TABLE_BYTES,
-    MAX_TABLE_CELLS,
+    is_candidate_line, is_rule_line, LayoutOptions, OverflowPolicy, Table, TableRowKind,
+    WrappedTable, MAX_TABLE_BYTES, MAX_TABLE_CELLS,
 };
+use rio_backend::config::presentation::{TableAppearance, TableOverflow};
 use rio_backend::{
     crosswords::{
         grid::{row::SemanticPrompt, Dimensions},
@@ -105,9 +119,20 @@ pub struct Snapshot {
     captured_cells: usize,
     provenance_rows: usize,
     authentic_prefix: bool,
+    // How tables fit the pane. `None` keeps the classic layout; a change forces
+    // a fresh layout of the same captured text.
+    layout: Option<LayoutOptions>,
 }
 
 impl Snapshot {
+    /// Lay out recognized tables with `layout` instead of the classic wrap.
+    pub fn with_layout(mut self, layout: LayoutOptions) -> Self {
+        self.layout = Some(layout);
+        self
+    }
+    pub fn layout(&self) -> Option<LayoutOptions> {
+        self.layout
+    }
     /// Capture only when application presentation is enabled; terminal state is untouched.
     pub fn capture_for<T: EventListener>(
         terminal: &Crosswords<T>,
@@ -370,9 +395,39 @@ pub struct Surface {
     // its original, possibly offscreen header/ruler as detection evidence.
     prefix: Range<usize>,
     sources: Range<usize>,
+    // Severity of each value judged on its own text, filled on first paint and
+    // dropped with the surface. Never recomputed per frame.
+    severities: std::sync::OnceLock<Vec<Vec<Option<SemanticSeverity>>>>,
 }
 
 impl Surface {
+    /// Per row and cell, the severity that the cell's own text carries. Header
+    /// and ruler rows carry none. Bounded by the table's row and cell limits.
+    pub fn cell_severities(&self) -> &[Vec<Option<SemanticSeverity>>] {
+        self.severities.get_or_init(|| {
+            self.layout
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(row, laid_out)| {
+                    laid_out
+                        .cells
+                        .iter()
+                        .map(|cell| {
+                            if laid_out.kind != TableRowKind::Data {
+                                return None;
+                            }
+                            let text = self.table.source().get(row)?;
+                            super::output_semantics::classify_row(
+                                text.get(cell.source_bytes.clone())?,
+                            )?
+                            .severity
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+    }
     fn source_index(&self, row: usize) -> Option<usize> {
         let prefix_len = self.prefix.end.saturating_sub(self.prefix.start);
         if row < prefix_len {
@@ -402,6 +457,11 @@ impl InlineTables {
             || self.snapshot.cursor_row != terminal.cursor().pos.row.0
             || self.snapshot.display_offset != terminal.display_offset()
             || self.snapshot.eligible != Snapshot::eligible(terminal)
+    }
+    /// True when the last captured layout policy differs from `layout`, so a
+    /// settings change re-fits tables without waiting for new output.
+    pub fn layout_changed(&self, layout: LayoutOptions) -> bool {
+        self.snapshot.eligible && self.snapshot.layout.is_some_and(|l| l != layout)
     }
     pub fn refresh(&mut self, snapshot: Snapshot) -> bool {
         self.refresh_pipeline(snapshot)

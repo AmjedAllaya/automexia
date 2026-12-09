@@ -10,7 +10,9 @@ pub use appearance::{
     AppearanceValueError, CommandOutputAppearance, HighlightAppearance, HighlightColors,
     HighlightStyle, OpacityPercent, Rgb, Rgba, TagAppearance, TagColors, TagStyle,
 };
-pub use tables::{TableAppearance, TableBanding, TableBorderStyle, TableBorderWeight};
+pub use tables::{
+    TableAppearance, TableBanding, TableBorderStyle, TableBorderWeight, TableOverflow,
+};
 pub use timestamps::*;
 pub use window_controls::*;
 
