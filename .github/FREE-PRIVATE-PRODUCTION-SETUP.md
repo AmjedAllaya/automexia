@@ -389,7 +389,7 @@ available. See `docs/PUBLIC-RELEASE-DISTRIBUTION.md`.
 
 ## 9. Deep assurance
 
-`nightly.yml` is manual-only in this edition. Daily scheduled fuzz/Miri/sanitizer runs can consume a private Free repository's allowance rapidly. Run **Deep assurance (manual)** before major releases when desired. The specialized S1/S2/F5 workflows are also manual/self-hosted controls.
+`nightly.yml` is manual-only in this edition. Daily scheduled fuzz/Miri/sanitizer runs can consume a private Free repository's allowance rapidly. Run **Deep assurance (manual)** before major releases when desired. Its `scope` input also offers `windows-packaging` (only the Windows package candidates) and `performance` (only the performance trend job, plus the self-hosted performance jobs whose runner variables are set), so a performance check never has to start fuzzing, Miri or packaging. The specialized S1/S2/F5 workflows are also manual/self-hosted controls.
 
 ## 9.1 Optional local assurance
 

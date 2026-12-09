@@ -20,7 +20,40 @@ CACHE_INITIALIZER = r'''printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v2\n' "$RU
 
 
 class FreePlanContractTests(unittest.TestCase):
-    def test_windows_package_rehearsal_is_opt_in_and_preserves_default_deep_checks(self):
+    # The manual deep workflow chooses its jobs by the `scope` input. Each scope is
+    # a promise to the person who dispatches it, so the exact membership is frozen
+    # here: a new job must be assigned a scope on purpose.
+    DEEP_SCOPE_OPTIONS = ["all", "windows-packaging", "performance"]
+    DEEP_PERFORMANCE_JOBS = {
+        "performance-trend",
+        "benchmarks-controlled",
+        "performance-controlled-windows",
+        "application-windows",
+    }
+
+    @staticmethod
+    def deep_job_runs_in_scope(job: dict, scope: str) -> bool:
+        """Evaluate only the leading `inputs.scope` clause of a job condition.
+
+        The clause must be a disjunction of `inputs.scope ==|!= '<name>'` terms,
+        optionally parenthesized; anything else is refused instead of guessed.
+        """
+        import re
+
+        condition = job.get("if")
+        if condition is None:
+            return True
+        leading = str(condition).split(" && ", 1)[0].strip()
+        results = []
+        for term in leading.split("||"):
+            match = re.fullmatch(r"inputs\.scope\s*(==|!=)\s*'([a-z-]+)'", term.strip(" ()"))
+            if match is None:
+                raise AssertionError(f"unsupported scope condition: {condition!r}")
+            equal = scope == match.group(2)
+            results.append(equal if match.group(1) == "==" else not equal)
+        return any(results)
+
+    def test_deep_scopes_select_exactly_their_promised_jobs(self):
         import yaml
 
         workflow = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8"))
@@ -28,17 +61,55 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertEqual(set(trigger), {"workflow_dispatch"})
         scope = trigger["workflow_dispatch"]["inputs"]["scope"]
         self.assertEqual(scope["default"], "all")
-        self.assertEqual(scope["options"], ["all", "windows-packaging"])
+        self.assertEqual(scope["options"], self.DEEP_SCOPE_OPTIONS)
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        for name, job in workflow["jobs"].items():
-            if name == "unsigned-windows":
-                self.assertNotIn("if", job)
-                self.assertEqual(job["strategy"]["matrix"]["target"],
-                                 ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"])
-                self.assertLessEqual(job["timeout-minutes"], 90)
-            else:
-                self.assertTrue(job["if"].startswith("inputs.scope != 'windows-packaging'"), name)
+        jobs = workflow["jobs"]
+
+        selected = {
+            option: {name for name, job in jobs.items() if self.deep_job_runs_in_scope(job, option)}
+            for option in self.DEEP_SCOPE_OPTIONS
+        }
+        self.assertEqual(selected["all"], set(jobs), "the default scope must keep every deep check")
+        self.assertEqual(selected["windows-packaging"], {"unsigned-windows"})
+        self.assertEqual(selected["performance"], self.DEEP_PERFORMANCE_JOBS)
+        for forbidden in ("fuzz", "miri", "sanitizers", "unsigned-windows", "unsigned-linux", "unsigned-macos"):
+            self.assertNotIn(forbidden, selected["performance"])
+        self.assertEqual(
+            jobs["unsigned-windows"]["strategy"]["matrix"]["target"],
+            ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"],
+        )
+        self.assertLessEqual(jobs["unsigned-windows"]["timeout-minutes"], 90)
+        for name, job in jobs.items():
             self.assertFalse(job.get("continue-on-error", False), name)
+
+    def test_self_hosted_deep_jobs_stay_gated_on_their_runner_variables_in_every_scope(self):
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8"))
+        gated = {
+            "native-gui-resize-stress": "AUTOMEXIA_NATIVE_GUI_RUNNER",
+            "native-windows-deep": "AUTOMEXIA_WINDOWS_DEEP_RUNNER",
+            "native-wsl-session-clone": "AUTOMEXIA_WSL_RUNNER",
+            "benchmarks-controlled": "AUTOMEXIA_BENCHMARK_RUNNER",
+            "performance-controlled-windows": "AUTOMEXIA_WINDOWS_PERFORMANCE_RUNNER",
+            "application-windows": "AUTOMEXIA_APPLICATION_BENCHMARK_RUNNER",
+        }
+        for name, variable in gated.items():
+            with self.subTest(job=name):
+                self.assertIn(f"vars.{variable} == '1'", workflow["jobs"][name]["if"])
+
+    def test_the_scope_evaluator_rejects_conditions_it_cannot_prove(self):
+        for condition in (
+            "github.actor == 'someone'",
+            "inputs.scope == 'all' || vars.X == '1'",
+            "contains(inputs.scope, 'all')",
+        ):
+            with self.subTest(condition=condition), self.assertRaises(AssertionError):
+                self.deep_job_runs_in_scope({"if": condition}, "all")
+        self.assertTrue(self.deep_job_runs_in_scope({}, "performance"))
+        self.assertFalse(
+            self.deep_job_runs_in_scope({"if": "inputs.scope == 'all' && (vars.X == '1')"}, "performance")
+        )
 
     def test_native_windows_process_ownership_has_real_ci_coverage(self):
         import yaml
