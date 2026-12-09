@@ -141,11 +141,17 @@ edits WSL, systemd or shell configuration for you.
   session before it opens your shell, for up to `initTimeout` milliseconds
   under `[boot]` in `/etc/wsl.conf` (10 seconds by default). Inside the distro,
   `systemd-analyze critical-chain` shows what boot waited for and
-  `systemd-analyze blame` lists slow units. A heavy service such as Docker can
-  start on first use instead:
-  `sudo systemctl disable docker.service containerd.service` keeps
+  `systemd-analyze blame` lists slow units. The startup check names the change
+  for the two services that most often dominate a WSL boot when either takes a
+  second or more. A heavy service such as Docker can start on first use
+  instead: `sudo systemctl disable docker.service containerd.service` keeps
   `docker.socket`, which starts Docker when a client connects. Containers with
-  a restart policy then start only after Docker does.
+  a restart policy then start only after Docker does. A service that holds boot
+  until a network is online, `systemd-networkd-wait-online.service` or
+  `NetworkManager-wait-online.service`, is rarely needed because WSL sets up
+  the network before your distribution starts; `sudo systemctl disable` on the
+  unit the check names skips that wait. Any other slow service gets the general
+  advice only.
 - **Slow shell startup files.** The startup check times your shell and, with
   Bash 5, lists its slowest lines. Version managers initialized on every shell
   start, such as pyenv, nvm and conda, are common causes; their documentation

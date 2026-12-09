@@ -24,6 +24,16 @@ const MAX_UNITS: usize = 5;
 const MAX_LINES: usize = 5;
 /// The longest duration the probe reports, in milliseconds.
 const MAX_MS: u32 = 3_600_000;
+/// A boot service must take at least this long to get advice of its own.
+const SLOW_UNIT_MS: u32 = 1000;
+/// Docker Engine's boot-time services. Docker can start on first use instead.
+const DOCKER_UNITS: [&str; 2] = ["docker.service", "containerd.service"];
+/// Services that hold boot until a network is "online". WSL sets the network up
+/// itself, so the wait rarely has anything to wait for.
+const WAIT_ONLINE_UNITS: [&str; 2] = [
+    "systemd-networkd-wait-online.service",
+    "NetworkManager-wait-online.service",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shell {
@@ -363,6 +373,7 @@ impl StartupReport {
                 advice.push(
                     "A cold start waits for systemd. Disabling services you don't need at every boot, for example with `sudo systemctl disable <service>`, shortens it.".to_owned(),
                 );
+                advice.extend(slow_unit_advice(&self.units));
             }
             if self.init_timeout_ms > 0
                 && self
@@ -463,6 +474,29 @@ impl StartupReport {
         out.truncate(out.trim_end().len());
         out
     }
+}
+
+/// Advice for the few services that commonly dominate a WSL boot. It only
+/// names the change a person can make; Automexia never edits a distribution's
+/// services, and a service it doesn't know gets the general advice alone.
+fn slow_unit_advice(units: &[(u32, String)]) -> Vec<String> {
+    let slow = |names: &[&str]| {
+        units
+            .iter()
+            .find(|(time, unit)| *time >= SLOW_UNIT_MS && names.contains(&unit.as_str()))
+    };
+    let mut advice = Vec::new();
+    if slow(&DOCKER_UNITS).is_some() {
+        advice.push(
+            "Docker starts at every boot. `sudo systemctl disable docker.service containerd.service` keeps `docker.socket`, which starts Docker the first time a client connects. Containers with a restart policy then start only after Docker does.".to_owned(),
+        );
+    }
+    if let Some((_, unit)) = slow(&WAIT_ONLINE_UNITS) {
+        advice.push(format!(
+            "{unit} holds boot until a network is online, but WSL sets up the network before your distribution starts. `sudo systemctl disable {unit}` skips that wait."
+        ));
+    }
+    advice
 }
 
 fn ms(value: u32) -> String {
@@ -802,6 +836,7 @@ mod tests {
             "17 of 26 PATH folders are Windows folders. Looking up a command that isn't installed takes 64 ms.",
             "WSL then keeps running after Automexia closes",
             "- A cold start waits for systemd.",
+            "- Docker starts at every boot. `sudo systemctl disable docker.service containerd.service` keeps `docker.socket`",
             "takes longer than WSL waits for it (10.0 s, set by initTimeout under [boot] in /etc/wsl.conf)",
             "- Your shell startup files take 921 ms.",
             "add appendWindowsPath = false under [interop] in /etc/wsl.conf",
@@ -810,6 +845,78 @@ mod tests {
         }
         assert!(!text.contains("Even with WSL running"), "{text}");
         assert!(!text.ends_with('\n'));
+    }
+
+    #[test]
+    fn a_slow_network_wait_is_named_with_the_unit_that_causes_it() {
+        let waiting = COLD.replacen(
+            "unit\t3267\tdocker.service\nunit\t2269\tcontainerd.service\n",
+            "unit\t21000\tsystemd-networkd-wait-online.service\nunit\t1500\tNetworkManager-wait-online.service\n",
+            1,
+        );
+        let text = StartupReport::from_probe(waiting.as_bytes())
+            .unwrap()
+            .render(None, true);
+
+        assert!(
+            text.contains(
+                "- systemd-networkd-wait-online.service holds boot until a network is online"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("`sudo systemctl disable systemd-networkd-wait-online.service` skips that wait."),
+            "{text}"
+        );
+        assert_eq!(
+            text.matches("holds boot until a network is online").count(),
+            1,
+            "{text}"
+        );
+        assert!(!text.contains("Docker starts at every boot"), "{text}");
+    }
+
+    #[test]
+    fn services_that_are_quick_or_unknown_get_only_the_general_advice() {
+        let quick = COLD
+            .replacen("unit\t3267\tdocker.service", "unit\t999\tdocker.service", 1)
+            .replacen(
+                "unit\t2269\tcontainerd.service",
+                "unit\t400\tcontainerd.service",
+                1,
+            );
+        let unknown = COLD.replacen(
+            "unit\t3267\tdocker.service\nunit\t2269\tcontainerd.service\n",
+            "unit\t5000\tsnapd.service\n",
+            1,
+        );
+
+        for probe in [quick, unknown] {
+            let text = StartupReport::from_probe(probe.as_bytes())
+                .unwrap()
+                .render(None, true);
+            assert!(text.contains("- A cold start waits for systemd."), "{text}");
+            assert!(!text.contains("Docker starts at every boot"), "{text}");
+            assert!(
+                !text.contains("holds boot until a network is online"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fast_boot_names_no_service_even_when_one_is_known() {
+        let fast_boot = COLD.replacen("boot-ms\t7030", "boot-ms\t900", 1).replacen(
+            "session-ms\t12419",
+            "session-ms\t1200",
+            1,
+        );
+        let text = StartupReport::from_probe(fast_boot.as_bytes())
+            .unwrap()
+            .render(None, true);
+
+        assert!(!text.contains("A cold start waits for systemd."), "{text}");
+        assert!(!text.contains("Docker starts at every boot"), "{text}");
     }
 
     #[test]
