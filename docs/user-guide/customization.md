@@ -381,6 +381,14 @@ runs in the background; unavailable fonts and cancelled previews preserve the
 last working choice. Installed-font availability depends on the machine running
 the renderer, including when its terminal connects to WSL or SSH.
 
+**Git tag marks changes** is off by default because it runs `git status`.
+Choose **Tracked files** (fast, ignores untracked files) or **Tracked and new
+files** and the Git tag shows `*` after the branch when the repository has
+uncommitted changes. The accessible name says so in words. If Git is not
+installed, cannot read the repository or takes longer than 1.5 seconds, the tag
+shows the plain branch. It checks repositories on this machine, not one
+inside a WSL distribution, and turning the Git tag off stops the check.
+
 Turning Information tags off hides their prompt badges while retaining
 context detection and the saved tag colors. The **Layout** control
 offers twelve layouts; changing the format updates open terminal

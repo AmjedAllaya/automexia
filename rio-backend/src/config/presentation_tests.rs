@@ -393,3 +393,43 @@ fn inline_table_appearance_rejects_invalid_fields_types_and_colors() {
         assert!(toml::from_str::<super::Config>(&source).is_err(), "{value}");
     }
 }
+
+#[test]
+fn git_changes_marker_is_off_by_default_and_every_choice_roundtrips() {
+    use super::presentation::GitChangesMarker;
+
+    let default: Config = toml::from_str("").unwrap();
+    assert_eq!(default.presentation.tags.git_changes, GitChangesMarker::Off);
+    assert!(!default.presentation.tags.git_changes.is_enabled());
+    assert!(
+        !presentation_document(&default).contains("git-changes"),
+        "an unchanged default must not add a key to saved settings"
+    );
+
+    for marker in GitChangesMarker::ALL {
+        let config: Config = toml::from_str(&format!(
+            "[presentation.tags]\ngit-changes = '{}'\n",
+            marker.id()
+        ))
+        .unwrap();
+        assert_eq!(config.presentation.tags.git_changes, *marker);
+        let restored: Config = toml::from_str(&presentation_document(&config)).unwrap();
+        assert_eq!(restored.presentation.tags, config.presentation.tags);
+        assert_eq!(GitChangesMarker::from_id(marker.id()), Some(*marker));
+        assert_eq!(marker.is_enabled(), *marker != GitChangesMarker::Off);
+        assert!(!marker.label().is_empty());
+    }
+
+    // A typo must not silently start (or stop) running a process.
+    for invalid in ["'sometimes'", "'Tracked'", "true", "1", "[]"] {
+        assert!(
+            toml::from_str::<Config>(&format!(
+                "[presentation.tags]\ngit-changes = {invalid}\n"
+            ))
+            .is_err(),
+            "{invalid}"
+        );
+    }
+    assert_eq!(GitChangesMarker::from_id(""), None);
+    assert_eq!(GitChangesMarker::from_id("on"), None);
+}

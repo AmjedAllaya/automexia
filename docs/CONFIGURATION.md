@@ -634,6 +634,22 @@ leaves context detection and command metadata intact. Tinted tags use an integer
 colors take precedence over configured colors and built-in anchors. The sheet
 checks text contrast against the rendered tag surface.
 
+**Git tag marks changes** (Information tags) is off by default. Choose **Tracked
+files** or **Tracked and new files** and Automexia runs `git status` for the
+session's repository, in the background, and appends `*` to the branch when the
+working tree has uncommitted changes. **Tracked files** ignores untracked files,
+which keeps the check quick in a large repository. The accessible name always
+says `uncommitted changes` or `no uncommitted changes`, so the tag never relies
+on the symbol. The check starts only for a repository Automexia already found
+and only while the Git branch tag is on. It runs Git read-only (it never writes
+the index, never asks for a password and never starts a repository-configured
+file-system monitor), is stopped after 1.5 seconds, and is reused for at least
+a second, longer for a slow repository. If Git is missing or cannot answer, the
+tag shows the plain branch. A WSL distribution's repository shows the plain
+branch. Git is found in the absolute folders of `PATH`; Git's own refusal to
+read a repository owned by someone else is respected. Design and limits are in
+[ADR 0105](adr/0105-opt-in-git-changes-marker.md).
+
 Open **Terminal output colors** in Customizations to enable command backgrounds
 and the optional completion pulse. Select a successful, failed, or unknown-exit
 sample to edit its RGBA background, including opacity. The separate recognized-output
@@ -686,6 +702,7 @@ older choices once and leaves predecessor files unchanged for rollback.
 enabled = true
 style = "tinted"
 opacity = 12
+git-changes = "off"   # "tracked" or "all" runs `git status` (ADR 0105)
 [presentation.tags.colors]
 kubernetes = "#48c7ef"
 

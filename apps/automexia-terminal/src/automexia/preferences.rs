@@ -12,9 +12,9 @@ use automexia_ui_model::information_bar::{
 };
 use rio_backend::config::{
     presentation::{
-        CommandOutputAppearance, HighlightAppearance, HighlightColors, HighlightStyle,
-        OpacityPercent, Rgba, TableAppearance, TagAppearance, TagColors, TagStyle,
-        TimestampAppearance, WindowControlsAppearance,
+        CommandOutputAppearance, GitChangesMarker, HighlightAppearance, HighlightColors,
+        HighlightStyle, OpacityPercent, Rgba, TableAppearance, TagAppearance, TagColors,
+        TagStyle, TimestampAppearance, WindowControlsAppearance,
     },
     theme::AppearanceTheme,
     Config,
@@ -239,6 +239,8 @@ pub struct TagAppearancePreferences {
     pub opacity: Option<OpacityPercent>,
     #[serde(skip_serializing_if = "TagColors::is_empty")]
     pub colors: TagColors,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_changes: Option<GitChangesMarker>,
 }
 
 impl TagAppearancePreferences {
@@ -247,6 +249,7 @@ impl TagAppearancePreferences {
             && self.style.is_none()
             && self.opacity.is_none()
             && self.colors.is_empty()
+            && self.git_changes.is_none()
     }
 
     fn apply_to(&self, base: &mut TagAppearance) {
@@ -258,6 +261,9 @@ impl TagAppearancePreferences {
         }
         if let Some(opacity) = self.opacity {
             base.opacity = opacity;
+        }
+        if let Some(marker) = self.git_changes {
+            base.git_changes = marker;
         }
         self.colors.overlay(&mut base.colors);
     }
@@ -2276,6 +2282,47 @@ mod tests {
         assert_eq!(outcome.preferences, expected);
         assert_eq!(outcome.source, PreferenceSource::Primary);
         assert!(outcome.warning.is_none());
+    }
+
+    #[test]
+    fn git_changes_choice_round_trips_overlays_the_base_and_stays_out_of_defaults() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(TagAppearancePreferences::default().is_empty());
+        let mut expected = UserPreferences::default();
+        expected.visual.tags.git_changes = Some(GitChangesMarker::Tracked);
+        assert!(!expected.visual.tags.is_empty());
+
+        write_to_root(root.path(), &expected).unwrap();
+        let outcome = load_from_root(root.path());
+        assert_eq!(outcome.preferences, expected);
+        assert!(outcome.warning.is_none());
+
+        let base = Config::default();
+        assert_eq!(base.presentation.tags.git_changes, GitChangesMarker::Off);
+        let applied = expected.apply_to(&base);
+        assert_eq!(
+            applied.presentation.tags.git_changes,
+            GitChangesMarker::Tracked
+        );
+        // An absent choice leaves the configuration file's value alone.
+        let from_file =
+            Config::parse("[presentation.tags]\ngit-changes = \"all\"").unwrap();
+        assert_eq!(
+            UserPreferences::default()
+                .apply_to(&from_file)
+                .presentation
+                .tags
+                .git_changes,
+            GitChangesMarker::All
+        );
+        assert_eq!(
+            expected.apply_to(&from_file).presentation.tags.git_changes,
+            GitChangesMarker::Tracked,
+            "a saved choice wins over the file"
+        );
+        // A default store never writes the key, so older builds can still read it.
+        let document = toml::to_string(&TagAppearancePreferences::default()).unwrap();
+        assert!(!document.contains("git"), "{document}");
     }
 
     #[test]

@@ -170,6 +170,57 @@ pub enum TagStyle {
     Plain,
 }
 
+/// Whether, and how thoroughly, the Git branch tag marks uncommitted changes.
+///
+/// Anything other than `Off` makes Automexia run `git status` for the session's
+/// repository (see ADR 0105), so it is opt-in. Each choice is persisted by its
+/// [`id`](Self::id); changing an id would break saved settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GitChangesMarker {
+    /// No marker, and no `git` process. The default.
+    #[default]
+    Off,
+    /// Mark edited, staged and conflicted tracked files. Untracked files are
+    /// not searched for, which keeps the check fast in large repositories.
+    Tracked,
+    /// Also mark untracked files that are not ignored.
+    All,
+}
+
+impl GitChangesMarker {
+    pub const ALL: &'static [Self] = &[Self::Off, Self::Tracked, Self::All];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Tracked => "tracked",
+            Self::All => "all",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Tracked => "Tracked files",
+            Self::All => "Tracked and new files",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|value| value.id() == id)
+    }
+
+    /// Whether the marker is requested at all.
+    pub const fn is_enabled(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+}
+
+fn is_default_git_changes(value: &GitChangesMarker) -> bool {
+    *value == GitChangesMarker::default()
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HighlightStyle {
@@ -259,6 +310,8 @@ pub struct TagAppearance {
     pub style: TagStyle,
     pub opacity: OpacityPercent,
     pub colors: TagColors,
+    #[serde(skip_serializing_if = "is_default_git_changes")]
+    pub git_changes: GitChangesMarker,
 }
 
 impl Default for TagAppearance {
@@ -268,6 +321,7 @@ impl Default for TagAppearance {
             style: TagStyle::default(),
             opacity: OpacityPercent::default(),
             colors: TagColors::default(),
+            git_changes: GitChangesMarker::default(),
         }
     }
 }

@@ -54,7 +54,8 @@ fn git_only_scope_cancels_old_work_and_remains_admitted() {
         git_only.scope,
         DiscoveryScope {
             devops: false,
-            git: true
+            git: true,
+            ..Default::default()
         }
     );
     assert!(register(&mut state, &git_only));
@@ -82,7 +83,8 @@ fn disabling_git_keeps_general_devops_discovery_without_reusing_old_results() {
         devops_only.scope,
         DiscoveryScope {
             devops: true,
-            git: false
+            git: false,
+            ..Default::default()
         }
     );
     assert!(register(&mut state, &devops_only));
@@ -151,6 +153,230 @@ fn context_revision_exhaustion_fails_closed_without_wrapping() {
     assert!(!state.context_status_enabled());
     assert!(!state.git_status_enabled());
     assert_eq!(state.context_revision, u64::MAX);
+}
+
+#[test]
+fn the_changes_marker_is_off_by_default_and_changing_it_invalidates_old_work() {
+    use rio_backend::config::presentation::GitChangesMarker;
+
+    let mut state = enabled_state();
+    let old = request_for(&mut state);
+    assert_eq!(old.scope.git_changes, GitChangesMarker::Off);
+    assert!(register(&mut state, &old));
+    put(&mut state, old.session.clone(), 7, snapshot("fixture"));
+
+    // Choosing the same value is not a change and cancels nothing.
+    assert_eq!(state.set_git_changes_marker(GitChangesMarker::Off), Ok(false));
+    assert!(!old.cancellation.is_cancelled());
+
+    let revision = state.context_revision;
+    assert_eq!(
+        state.set_git_changes_marker(GitChangesMarker::Tracked),
+        Ok(true)
+    );
+    assert!(state.context_revision > revision);
+    assert!(old.cancellation.is_cancelled());
+    assert!(!state.accepts_refresh(&old));
+    assert!(state.pending.is_empty());
+    assert!(
+        state.devops_snapshot(51).is_none(),
+        "a snapshot made without the marker must not be shown as if it had been checked"
+    );
+    // Membership and the other switches are untouched.
+    assert!(state.installed.contains(devops::ID));
+    assert!(state.context_status_enabled());
+    assert!(state.git_status_enabled());
+
+    let current = request_for(&mut state);
+    assert_eq!(current.scope.git_changes, GitChangesMarker::Tracked);
+    assert!(register(&mut state, &current));
+    assert!(state.accepts_refresh(&current));
+
+    assert_eq!(state.set_git_changes_marker(GitChangesMarker::All), Ok(true));
+    assert!(current.cancellation.is_cancelled());
+    assert_eq!(state.set_git_changes_marker(GitChangesMarker::Off), Ok(true));
+    assert_eq!(state.discovery_scope().git_changes, GitChangesMarker::Off);
+}
+
+#[test]
+fn the_changes_marker_only_applies_while_the_git_tag_is_enabled() {
+    use rio_backend::config::presentation::GitChangesMarker;
+
+    let mut state = enabled_state();
+    state
+        .set_git_changes_marker(GitChangesMarker::Tracked)
+        .unwrap();
+    assert_eq!(
+        state.discovery_scope().git_changes,
+        GitChangesMarker::Tracked
+    );
+
+    state.set_git_status_enabled(false).unwrap();
+    assert_eq!(
+        state.discovery_scope().git_changes,
+        GitChangesMarker::Off,
+        "turning the branch tag off must also stop running git"
+    );
+    // The choice is remembered, not lost.
+    state.set_git_status_enabled(true).unwrap();
+    assert_eq!(
+        state.discovery_scope().git_changes,
+        GitChangesMarker::Tracked
+    );
+
+    // Nothing is discovered, so nothing may ask for a process, without the
+    // extension or while it is not installed.
+    state.installed.clear();
+    assert_eq!(state.discovery_scope().git_changes, GitChangesMarker::Off);
+    assert!(!state.discovery_scope().any());
+}
+
+#[test]
+fn changes_marker_revision_exhaustion_fails_closed_without_wrapping() {
+    use rio_backend::config::presentation::GitChangesMarker;
+
+    let mut state = enabled_state();
+    state.context_revision = u64::MAX;
+    assert_eq!(
+        state.set_git_changes_marker(GitChangesMarker::All),
+        Err(ContextStatusError::RevisionExhausted)
+    );
+    assert_eq!(state.git_changes_preference, GitChangesMarker::Off);
+    assert!(!state.context_status_enabled());
+    assert!(!state.git_status_enabled());
+    assert_eq!(state.discovery_scope().git_changes, GitChangesMarker::Off);
+    assert_eq!(state.context_revision, u64::MAX);
+}
+
+mod attach_changes {
+    use super::*;
+    use crate::automexia::git_changes::{Checker, Outcome, StatusRunner};
+    use rio_backend::config::presentation::GitChangesMarker;
+    use std::cell::{Cell, RefCell};
+    use std::path::{Path, PathBuf};
+
+    struct Recording {
+        outcome: Outcome,
+        calls: Cell<usize>,
+        last: RefCell<Option<(PathBuf, GitChangesMarker)>>,
+    }
+
+    impl Recording {
+        fn answering(outcome: Outcome) -> Checker<Self> {
+            Checker::new(Self {
+                outcome,
+                calls: Cell::new(0),
+                last: RefCell::new(None),
+            })
+        }
+    }
+
+    impl StatusRunner for Recording {
+        fn run(
+            &self,
+            directory: &Path,
+            marker: GitChangesMarker,
+            _cancellation: &CancellationToken,
+        ) -> (Outcome, Duration) {
+            self.calls.set(self.calls.get() + 1);
+            *self.last.borrow_mut() = Some((directory.to_path_buf(), marker));
+            (self.outcome, Duration::from_millis(1))
+        }
+    }
+
+    fn calls(checker: &Checker<Recording>) -> usize {
+        checker.runner().calls.get()
+    }
+
+    fn request(marker: GitChangesMarker) -> RefreshRequest {
+        let mut state = enabled_state();
+        state.set_git_changes_marker(marker).unwrap();
+        let mut request = request_for(&mut state);
+        request.session.cwd = Some(PathBuf::from("/work/repository"));
+        request
+    }
+
+    fn found() -> DevOpsSnapshot {
+        DevOpsSnapshot {
+            git_branch: Some("main".into()),
+            ..DevOpsSnapshot::default()
+        }
+    }
+
+    #[test]
+    fn it_marks_a_found_repository_once_the_user_asked() {
+        for (outcome, expected) in [
+            (Outcome::Dirty, Some(true)),
+            (Outcome::Clean, Some(false)),
+            (Outcome::Failed, None),
+            (Outcome::Missing, None),
+        ] {
+            let checker = Recording::answering(outcome);
+            let mut snapshot = found();
+            attach_git_changes_with(
+                &checker,
+                &request(GitChangesMarker::All),
+                &mut snapshot,
+            );
+            assert_eq!(snapshot.git_dirty, expected, "{outcome:?}");
+            assert_eq!(calls(&checker), 1);
+            assert_eq!(
+                checker.runner().last.borrow().clone(),
+                Some((PathBuf::from("/work/repository"), GitChangesMarker::All))
+            );
+        }
+    }
+
+    #[test]
+    fn it_starts_nothing_unless_every_condition_holds() {
+        let checker = Recording::answering(Outcome::Dirty);
+
+        // The marker is off, which is the default.
+        let mut snapshot = found();
+        attach_git_changes_with(&checker, &request(GitChangesMarker::Off), &mut snapshot);
+        assert_eq!(snapshot.git_dirty, None);
+
+        // The branch tag is off, even though the marker is chosen.
+        let mut disabled = request(GitChangesMarker::Tracked);
+        disabled.scope.git = false;
+        let mut snapshot = found();
+        attach_git_changes_with(&checker, &disabled, &mut snapshot);
+        assert_eq!(snapshot.git_dirty, None);
+
+        // No repository was found, so there is nothing to ask about.
+        let mut snapshot = DevOpsSnapshot::default();
+        attach_git_changes_with(
+            &checker,
+            &request(GitChangesMarker::Tracked),
+            &mut snapshot,
+        );
+        assert_eq!(snapshot.git_dirty, None);
+
+        // The session has no folder.
+        let mut no_folder = request(GitChangesMarker::Tracked);
+        no_folder.session.cwd = None;
+        let mut snapshot = found();
+        attach_git_changes_with(&checker, &no_folder, &mut snapshot);
+        assert_eq!(snapshot.git_dirty, None);
+
+        // A WSL guest's repository is not on this machine's file system.
+        let mut guest = request(GitChangesMarker::Tracked);
+        guest.session.distro = Some("Guest".into());
+        guest.session.shell_name = Some("bash".into());
+        guest.session.cwd = Some(PathBuf::from("/home/user/repository"));
+        let mut snapshot = found();
+        attach_git_changes_with(&checker, &guest, &mut snapshot);
+        assert_eq!(snapshot.git_dirty, None);
+
+        // A request that was cancelled while it waited stops before Git.
+        let cancelled = request(GitChangesMarker::Tracked);
+        cancelled.cancellation.cancel();
+        let mut snapshot = found();
+        attach_git_changes_with(&checker, &cancelled, &mut snapshot);
+        assert_eq!(snapshot.git_dirty, None);
+
+        assert_eq!(calls(&checker), 0, "no process may start in any of these");
+    }
 }
 
 fn unloaded_state() -> RuntimeState {

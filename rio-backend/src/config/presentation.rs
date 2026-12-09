@@ -7,8 +7,9 @@ mod tables;
 mod timestamps;
 mod window_controls;
 pub use appearance::{
-    AppearanceValueError, CommandOutputAppearance, HighlightAppearance, HighlightColors,
-    HighlightStyle, OpacityPercent, Rgb, Rgba, TagAppearance, TagColors, TagStyle,
+    AppearanceValueError, CommandOutputAppearance, GitChangesMarker, HighlightAppearance,
+    HighlightColors, HighlightStyle, OpacityPercent, Rgb, Rgba, TagAppearance, TagColors,
+    TagStyle,
 };
 pub use tables::{
     TableAppearance, TableBanding, TableBorderStyle, TableBorderWeight, TableOverflow,

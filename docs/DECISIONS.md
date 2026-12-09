@@ -92,3 +92,10 @@ managed SSH activation or change structured-action execution policy.
 [ADR 0091](adr/0091-reviewed-quick-action-workflows.md) extends the existing
 Quick Action store and palette with visual editing and explicit Run. Ordinary
 copy/insertion, exact-launch and connection-hook authority remain separate.
+
+## Opt-in Git changes marker
+
+[ADR 0105](adr/0105-opt-in-git-changes-marker.md) lets the application, not an
+extension, run one bounded, read-only `git status` for a repository that passive
+discovery found, only after the user turns the marker on. Passive discovery and
+extensions keep no process authority.

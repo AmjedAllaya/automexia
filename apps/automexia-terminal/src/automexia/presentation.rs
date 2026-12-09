@@ -14,6 +14,7 @@ pub const TAG_ENABLED: &str = "tags.enabled";
 pub const TAG_FORMAT: &str = "tags.format";
 pub const TAG_STYLE: &str = "tags.style";
 pub const TAG_OPACITY: &str = "tags.opacity";
+pub const TAG_GIT_CHANGES: &str = "tags.git-changes";
 pub const OUTPUT_STYLE: &str = "output.style";
 pub const KUBERNETES_STYLE: &str = "kubernetes.style";
 pub const COMMAND_OUTPUT_PULSE: &str = "command_output.pulse";

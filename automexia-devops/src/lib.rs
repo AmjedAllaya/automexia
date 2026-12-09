@@ -84,6 +84,33 @@ pub fn docker_tag_label(context: &str, max_chars: usize) -> String {
     }
 }
 
+const MAX_GIT_CHARS: usize = 24;
+
+/// Marks a branch whose working tree has uncommitted changes.
+pub const GIT_CHANGES_MARK: &str = "*";
+
+/// The visible text and the accessible name of the Git branch tag.
+///
+/// `dirty` is `None` unless the user asked for the changes marker and the check
+/// completed, in which case the tag is the plain branch. A dirty tree appends
+/// [`GIT_CHANGES_MARK`] without shortening the branch below its usual bound,
+/// and the accessible name always says what the marker means, including that a
+/// checked tree is clean, so the tag never relies on a symbol alone.
+pub fn git_tag_text(branch: &str, dirty: Option<bool>) -> (String, String) {
+    let name = compact_middle(branch, MAX_GIT_CHARS);
+    match dirty {
+        None => (name.clone(), format!("Git branch {name}")),
+        Some(false) => (
+            name.clone(),
+            format!("Git branch {name}, no uncommitted changes"),
+        ),
+        Some(true) => (
+            format!("{name}{GIT_CHANGES_MARK}"),
+            format!("Git branch {name}, uncommitted changes"),
+        ),
+    }
+}
+
 pub fn contribution(
     snapshot: &DevOpsSnapshot,
     session: &SessionFacts,
@@ -94,7 +121,6 @@ pub fn contribution(
 ) -> Result<ContextContribution, ContractError> {
     const MAX_CONTEXT_CHARS: usize = 22;
     const MAX_CLOUD_CHARS: usize = 22;
-    const MAX_GIT_CHARS: usize = 24;
     const MAX_ENV_CHARS: usize = 16;
 
     let mut segments = Vec::new();
@@ -153,11 +179,11 @@ pub fn contribution(
         )?;
     }
     if let Some(branch) = &snapshot.git_branch {
-        let label = compact_middle(branch, MAX_GIT_CHARS);
+        let (label, description) = git_tag_text(branch, snapshot.git_dirty);
         push(
             "git",
-            label.clone(),
-            format!("Git branch {label}"),
+            label,
+            description,
             SegmentRole::Git,
             IconKind::Git,
             20,
@@ -308,6 +334,49 @@ pub fn cloud_role(provider: &str) -> SegmentRole {
 }
 
 #[cfg(test)]
+mod git_tag_tests {
+    use super::*;
+
+    #[test]
+    fn an_unchecked_tree_shows_the_plain_branch() {
+        assert_eq!(
+            git_tag_text("main", None),
+            ("main".to_string(), "Git branch main".to_string())
+        );
+    }
+
+    #[test]
+    fn a_clean_tree_adds_nothing_visible_but_says_so_to_assistive_technology() {
+        assert_eq!(
+            git_tag_text("main", Some(false)),
+            (
+                "main".to_string(),
+                "Git branch main, no uncommitted changes".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_dirty_tree_appends_the_mark_and_is_named_in_words() {
+        let (label, description) = git_tag_text("main", Some(true));
+        assert_eq!(label, format!("main{GIT_CHANGES_MARK}"));
+        assert_eq!(description, "Git branch main, uncommitted changes");
+        assert!(!description.contains(GIT_CHANGES_MARK));
+    }
+
+    #[test]
+    fn a_long_branch_keeps_its_bound_and_the_mark_survives_shortening() {
+        let branch = "feature/a-very-long-branch-name-that-needs-to-be-shortened";
+        let (plain, _) = git_tag_text(branch, None);
+        let (marked, description) = git_tag_text(branch, Some(true));
+        assert_eq!(marked, format!("{plain}{GIT_CHANGES_MARK}"));
+        assert!(plain.chars().count() <= 24, "{plain}");
+        assert!(marked.ends_with(GIT_CHANGES_MARK));
+        assert!(description.starts_with(&format!("Git branch {plain}")));
+    }
+}
+
+#[cfg(test)]
 mod projection_tests {
 
     #[test]
@@ -344,6 +413,43 @@ mod projection_tests {
             shell_pid: 10,
             environment: Default::default(),
         }
+    }
+
+    #[test]
+    fn the_branch_tag_follows_the_changes_state_and_keeps_its_role() {
+        let tag = |dirty| {
+            let snapshot = DevOpsSnapshot {
+                git_branch: Some("main".into()),
+                git_dirty: dirty,
+                ..DevOpsSnapshot::default()
+            };
+            let contribution =
+                contribution(&snapshot, &session(), 1, 1, 0, Freshness::Current).unwrap();
+            let git = contribution
+                .segments
+                .iter()
+                .find(|segment| segment.role == SegmentRole::Git)
+                .expect("a branch always has a tag");
+            (
+                git.label.as_str().to_string(),
+                git.accessibility_label.as_str().to_string(),
+            )
+        };
+        assert_eq!(tag(None), git_tag_text("main", None));
+        assert_eq!(tag(Some(false)), git_tag_text("main", Some(false)));
+        assert_eq!(tag(Some(true)), git_tag_text("main", Some(true)));
+        assert_eq!(tag(Some(true)).0, "main*");
+        // Without a branch there is nothing to mark, whatever the state says.
+        let detached = DevOpsSnapshot {
+            git_dirty: Some(true),
+            ..DevOpsSnapshot::default()
+        };
+        let contribution =
+            contribution(&detached, &session(), 1, 1, 0, Freshness::Current).unwrap();
+        assert!(contribution
+            .segments
+            .iter()
+            .all(|segment| segment.role != SegmentRole::Git));
     }
 
     #[test]
