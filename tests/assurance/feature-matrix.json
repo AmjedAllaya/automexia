@@ -1401,8 +1401,10 @@
             "automexia-agent-workspace/src/registry.rs",
             "automexia-agent-workspace/src/service.rs",
             "automexia-agent-workspace/src/hook.rs",
+            "automexia-agent-workspace/src/cadence.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace/command.rs",
+            "apps/automexia-terminal/tests/amx_agent_hook.rs",
             "rio-backend/src/config/agents.rs"
           ]
         },
@@ -1424,7 +1426,7 @@
           "evidence": [
             "automexia-agent-workspace/benches/hook_path.rs"
           ],
-          "rationale": "The decision work for one tool call is measured in microseconds by a criterion benchmark run on demand. It runs in the hook process and the board, never on the input, PTY, resize or renderer paths, so it is not part of the same-host ratchet."
+          "rationale": "The decision work for one tool call is measured in microseconds, and the whole round trip from hook process to a running host and back is measured in milliseconds against the old fixed 100 ms board pace, by criterion benchmarks run on demand. It runs in the hook process and the board, never on the input, PTY, resize or renderer paths, so it is not part of the same-host ratchet."
         },
         "resource_lifetime": {
           "level": "pr",
