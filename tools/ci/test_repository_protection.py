@@ -31,7 +31,7 @@ class RepositoryProtectionTests(unittest.TestCase):
         counts = PROTECTION.validate_repository(self.policy)
 
         self.assertEqual(counts["rulesets"], 0)
-        self.assertEqual(counts["required_checks"], 5)
+        self.assertEqual(counts["required_checks"], 6)
         self.assertEqual(counts["action_patterns"], 5)
         self.assertGreaterEqual(counts["codeowners"], 1)
 
@@ -112,8 +112,8 @@ class RepositoryProtectionTests(unittest.TestCase):
                 ):
                     PROTECTION.validate_policy(altered)
 
-    def test_native_compile_checks_are_required_pull_request_checks(self) -> None:
-        for check in ("Windows compile check", "macOS compile check"):
+    def test_native_compile_and_policy_checks_are_required_pull_request_checks(self) -> None:
+        for check in ("Windows compile check", "macOS compile check", "Pull request policy"):
             with self.subTest(check=check):
                 altered = copy.deepcopy(self.policy)
                 altered["ordinary_ci"]["required_checks"].remove(check)

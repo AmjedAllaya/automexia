@@ -19,6 +19,7 @@ it does not waive any test or signing requirement for either channel.
 | Ordinary PR policy, Rust quality, dependency security | Implemented, mutation-tested, and passed in exact-commit run `33593759776` | Repeat on every changed commit; native and controlled evidence remains separate |
 | Native Windows compile check | Implemented and mutation-tested: every PR and push to `main` runs `cargo check --workspace --all-targets --locked` on the standard Windows runner | The first hosted run, its cache behavior, and the Actions minutes it uses are observed on GitHub, not claimed here |
 | Native macOS compile check | Implemented and mutation-tested: every PR and push to `main` runs the same locked workspace compile on the standard `macos-26` (arm64) runner | Its hosted run, cache behavior, and runner minutes are observed on GitHub, not claimed here; the Intel architecture is compiled only in release gates |
+| Pull request policy (title, sign-off, changelog, documentation, tests, protected-path review) | Implemented, mutation-tested and exercised end to end against real Git history; the protected-path review reports by default and blocks only when the repository opts in | A second independent reviewer must exist before blocking mode can be satisfied; the first hosted run is observed on GitHub, not claimed here |
 | Internal release validation | Implemented and mutation-tested | A real internal `release/X.Y.Z` PR must run it |
 | Windows/MSVC coverage ratchet | Implemented with exact commit, platform, path, size, and changed-owned-line binding | The standard Windows runner must execute successfully within available Actions quota |
 | Manual deep, S1, S2, and native OpenSSH workflows | Implemented as bounded opt-in/controlled workflow contracts | Their declared self-hosted runners, hardware, evidence manifests, and independent review remain required |
@@ -40,7 +41,7 @@ evidence does not change the separate private-plan branch-protection limit.
 
 | Workflow | Trigger and owner |
 |---|---|
-| `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
+| `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
@@ -256,6 +257,48 @@ existing symlink, type, private-permission, size, digest, and tamper decisions.
 Three repeated native WSL runs reported 38 ms, 37 ms, and 45 ms p95. The real
 shell test remains the performance oracle, while the CP1 checker and mutation
 suite prevent removal of the batching and portable combined-metadata contract.
+
+## Pull request policy
+
+Every pull request runs `Pull request policy` (the `pr-policy` job in `ci.yml`),
+which executes `tools/ci/check_pr_policy.py` against the exact base and head
+commits. It always fails a pull request whose title is not Conventional Commits
+compatible, whose non-merge commits lack a `Signed-off-by` line, that has neither
+a `changes/` fragment nor an exempt label (`documentation`, `tests-only`,
+`internal-maintenance`), that changes code or configuration without a `docs/*.md`
+update, or that changes inherited engine Rust without a focused test. Two
+narrow exemptions exist. A pull request that changes only dependency manifests,
+lockfiles, `deny.toml` or `supply-chain/` records and carries the
+`internal-maintenance` label needs no documentation update. A pull request
+opened by an automation account whose login ends in `[bot]`, such as Dependabot,
+cannot certify the sign-off or write a fragment, so those rules do not apply to
+it; its title and protected-path review are still checked, and
+`.github/dependabot.yml` gives its titles a Conventional Commits prefix.
+
+The protected-path rule in [Governance](../GOVERNANCE.md) is separate because a
+repository can only satisfy it once a second independent reviewer exists. The
+check counts approvals that are bound to the exact head commit, excludes the
+author and bots, and keeps each person's latest review. Two repository
+variables (Settings, Secrets and variables, Actions, Variables) choose what an
+unsatisfied rule does:
+
+| Variable | Values | Default |
+|---|---|---|
+| `AUTOMEXIA_PROTECTED_PATH_REVIEW` | `report` annotates the pull request and the job summary but passes; `enforce` fails the check | `report` |
+| `AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS` | whole number from 1 to 10 | `2` |
+
+An unrecognized value fails the check instead of falling back to a default.
+Enable blocking by setting `AUTOMEXIA_PROTECTED_PATH_REVIEW=enforce` after a
+second reviewer has accepted access, and reverse it by deleting the variable.
+The check reads the title, labels and reviews when it runs, so after an edit, a
+label change or a new approval, re-run only this job from the pull request's
+Checks tab. It does not run again on those events by itself, because the
+workflow would then restart the Windows and macOS builds too.
+
+This is a repository-owned check, not an unbypassable server rule: a writer can
+still change the checker in the same pull request, which is why the checker and
+the workflow are themselves protected paths. See
+[GitHub Free private governance](../.github/BRANCH-PROTECTION.md).
 
 ## Coverage contract
 

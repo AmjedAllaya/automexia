@@ -402,6 +402,27 @@ for compile_job, check_name, runner_label, runner_boundary in (
             'and must not ignore failure'
         )
 
+# The pull request policy is the only automated enforcement of the contribution
+# contract (title, sign-off, changelog, documentation, tests and protected-path
+# review). It needs read access to pull-request reviews and nothing else.
+pr_policy = ci_jobs.get('pr-policy', '')
+for required, boundary in (
+    ('    name: Pull request policy\n', 'the required check name'),
+    ("    if: ${{ github.event_name == 'pull_request' }}\n", 'its pull-request-only trigger'),
+    ('    runs-on: ubuntu-24.04\n', 'the GitHub-Free Ubuntu runner'),
+    ('    timeout-minutes: 10\n', 'its 10-minute timeout'),
+    ('      contents: read\n      pull-requests: read\n', 'read-only contents and pull-request permissions'),
+    ('          fetch-depth: 0\n', 'full history for the base comparison'),
+    ('          persist-credentials: false\n', 'disabled credential persistence'),
+    ('--format-approvals', 'exact-head approval collection'),
+    ("PROTECTED_REVIEW_MODE: ${{ vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'report' }}", 'its review-mode repository variable'),
+    ("PROTECTED_MIN_APPROVALS: ${{ vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '2' }}", 'its approval-count repository variable'),
+):
+    if required not in pr_policy:
+        errors.append(f'ci.yml pr-policy is missing {boundary}')
+if re.search(r'(?m)^    (?:needs|continue-on-error):', pr_policy):
+    errors.append('ci.yml pr-policy must run independently of other jobs and must not ignore failure')
+
 nightly = (wf/'nightly.yml').read_text(encoding='utf-8')
 if re.search(r'^\s*schedule:\s*$', nightly, re.MULTILINE):
     errors.append('deep/nightly assurance must be manual-only on the Free/private edition')

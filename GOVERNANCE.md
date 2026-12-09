@@ -21,6 +21,12 @@ dismissal, signed commits, linear squash history, no force pushes, and no
 deletion. Protected paths additionally require two independent human approvals
 bound to the exact pull-request head. Source branches are deleted after merge.
 
+The repository-owned `Pull request policy` check counts those approvals on every
+pull request. It reports by default and blocks only when the repository sets
+`AUTOMEXIA_PROTECTED_PATH_REVIEW=enforce`, because a repository with one human
+collaborator cannot satisfy the rule; see
+[CI assurance](docs/CI-ASSURANCE.md#pull-request-policy).
+
 The current private GitHub Free repository cannot enforce those rulesets and
 has only one human collaborator. That remote state is an explicit release and
 capability-activation blocker, not active protection. Maintainers must use the

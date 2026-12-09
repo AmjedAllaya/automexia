@@ -16,6 +16,9 @@ updates:
         applies-to: security-updates
         patterns: ['*']
     open-pull-requests-limit: 10
+    # The pull request policy requires Conventional Commits titles.
+    commit-message:
+      prefix: 'chore(deps)'
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -25,3 +28,5 @@ updates:
       github-actions:
         patterns: ['*']
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore(ci)'

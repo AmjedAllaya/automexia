@@ -86,6 +86,19 @@ Manual dispatch remains an unsigned rehearsal. Source-account compromise is
 a residual risk of this deliberate solo policy; signing, native tests, scoped
 App authority, immutable releases and public-archive protection are unchanged.
 
+## 3.1 Protected-path review variables
+
+`GOVERNANCE.md` requires two independent approvals, bound to the exact pull-request head, for protected paths such as workflows, packaging and the engine crates. The `Pull request policy` check counts them. It never counts the pull-request author or a bot.
+
+By default it only reports: it annotates the pull request and writes a job summary, but passes. This is deliberate for a repository with one human collaborator, where two independent approvals are impossible and blocking would stop every protected-path change. Once a second reviewer has accepted access, add a repository variable to make the check block:
+
+```text
+AUTOMEXIA_PROTECTED_PATH_REVIEW=enforce
+AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS=2   # optional, 1 to 10, default 2
+```
+
+Delete `AUTOMEXIA_PROTECTED_PATH_REVIEW` to return to report-only. An unrecognized value fails the check rather than selecting a default. After a review, a label change or a title edit, re-run only the `Pull request policy` job from the Checks tab; it reads reviews, labels and the title at run time.
+
 ## 4. Windows production signing
 
 Set variable:
