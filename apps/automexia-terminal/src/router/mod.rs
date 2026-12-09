@@ -1,3 +1,4 @@
+pub mod idle_redraw;
 pub mod routes;
 mod window;
 use crate::event::EventProxy;
@@ -745,11 +746,21 @@ impl Router<'_> {
     }
 
     #[inline]
+    /// The periodic tick: refresh titles, and repaint only when that changed
+    /// something on screen or a surface that reads the clock is showing (see
+    /// [`idle_redraw`]).
     pub fn update_titles(&mut self) {
         for route in self.routes.values_mut() {
             if route.window.is_focused {
-                route.window.screen.context_manager.update_titles();
-                route.request_redraw();
+                let titles_changed = route.window.screen.context_manager.update_titles();
+                let timed = route.window.screen.has_time_driven_surface();
+                if route
+                    .window
+                    .idle_redraw
+                    .should_redraw(titles_changed, timed)
+                {
+                    route.request_redraw();
+                }
             }
         }
     }
@@ -977,6 +988,8 @@ pub struct RouteWindow<'a> {
     // Native subclass adapters must be dropped before their window.
     pub(crate) accessibility: Option<crate::accessibility::WindowAdapter>,
     pub is_focused: bool,
+    /// Decides whether the periodic title tick repaints this window.
+    pub idle_redraw: idle_redraw::IdleRedraw,
     pub is_occluded: bool,
     pub needs_render_after_occlusion: bool,
     #[cfg(target_os = "windows")]
@@ -1216,6 +1229,7 @@ impl<'a> RouteWindow<'a> {
             vblank_interval: monitor_vblank_interval,
             render_timestamp: Instant::now(),
             is_focused: true,
+            idle_redraw: idle_redraw::IdleRedraw::default(),
             is_occluded: false,
             needs_render_after_occlusion: false,
             #[cfg(target_os = "windows")]

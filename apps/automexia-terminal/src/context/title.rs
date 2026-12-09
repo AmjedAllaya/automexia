@@ -1,10 +1,12 @@
 use crate::context::Context;
 use std::path::Path;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ContextTitleExtra {
     pub program: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ContextTitle {
     pub content: String,
     pub extra: Option<ContextTitleExtra>,
@@ -260,6 +262,41 @@ pub mod test {
         assert_eq!(
             update_title("literal {{ FUTURE_VARIABLE }}", manager.current()),
             "literal {{ FUTURE_VARIABLE }}"
+        );
+    }
+
+    #[test]
+    fn the_title_refresh_reports_a_change_only_when_a_title_changed() {
+        let mut manager =
+            ContextManager::start_with_capacity(1, VoidListener {}, WindowId::from(86))
+                .unwrap();
+        manager.config.title.content = "{{ TITLE }}".to_owned();
+        manager.current().terminal.lock().title = "build".into();
+        // The first refresh replaces the placeholder title.
+        assert!(manager.update_titles());
+        assert_eq!(
+            manager.title(manager.current_index).unwrap().content,
+            "build"
+        );
+        // The refresh is throttled, so a second call at once does nothing, even
+        // though the title below is new; it must not claim a change it skipped.
+        manager.current().terminal.lock().title = "tests".into();
+        assert!(!manager.update_titles());
+        assert_eq!(
+            manager.title(manager.current_index).unwrap().content,
+            "build"
+        );
+        // After the interval the change is found exactly once.
+        manager.last_title_update = None;
+        assert!(manager.update_titles());
+        assert_eq!(
+            manager.title(manager.current_index).unwrap().content,
+            "tests"
+        );
+        manager.last_title_update = None;
+        assert!(
+            !manager.update_titles(),
+            "an unchanged title is not a change"
         );
     }
 

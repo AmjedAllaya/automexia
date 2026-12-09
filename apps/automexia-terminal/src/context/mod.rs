@@ -1782,34 +1782,43 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         }
     }
 
-    pub fn update_titles(&mut self) {
+    /// Refresh every tab's title at most once per interval. Returns whether
+    /// any title or program name changed, which is what a repaint needs.
+    pub fn update_titles(&mut self) -> bool {
         let interval_time = Duration::from_secs(2);
-        if self
+        if !self
             .last_title_update
             .map(|i| i.elapsed() > interval_time)
             .unwrap_or(true)
         {
-            self.last_title_update = Some(Instant::now());
-            for (index, grid) in self.contexts.iter_mut().enumerate() {
-                let content = update_title(&self.config.title.content, grid.current());
+            return false;
+        }
+        self.last_title_update = Some(Instant::now());
+        let mut changed = false;
+        for (index, grid) in self.contexts.iter_mut().enumerate() {
+            let content = update_title(&self.config.title.content, grid.current());
 
-                // The window shows the selected tab. Sending every tab's
-                // title made the last tab win and re-set the native title
-                // once per tab on each refresh.
-                if index == self.current_index {
-                    self.event_proxy
-                        .send_event(RioEvent::Title(content.to_owned()), self.window_id);
-                }
+            // The window shows the selected tab. Sending every tab's
+            // title made the last tab win and re-set the native title
+            // once per tab on each refresh.
+            if index == self.current_index {
+                self.event_proxy
+                    .send_event(RioEvent::Title(content.to_owned()), self.window_id);
+            }
 
-                let extra = if self.config.should_update_title_extra {
-                    create_title_extra_from_context(grid.current())
-                } else {
-                    None
-                };
+            let extra = if self.config.should_update_title_extra {
+                create_title_extra_from_context(grid.current())
+            } else {
+                None
+            };
 
-                grid.current_mut().title = ContextTitle { content, extra };
+            let title = ContextTitle { content, extra };
+            if grid.current().title != title {
+                grid.current_mut().title = title;
+                changed = true;
             }
         }
+        changed
     }
 
     #[inline]
