@@ -88,9 +88,18 @@ icon and a clean namespace label, with full context in the accessible descriptio
 and do not use the Windows host's cluster as a fallback. See
 [prompt context behavior and limitations](../PROMPT-CONTEXT-ASSURANCE.md).
 
-Git branches work in Linux-native folders and linked worktrees through the same
-bounded helper. Inaccessible files, symbolic links and timed-out reads omit the
-badge.
+Git branches work in Linux-native folders, linked worktrees and submodules
+through the same bounded helper. A repository on a Windows drive, such as
+`/mnt/c/work/app`, is read at its Windows path (`C:\work\app`) with the same link
+and volume checks Automexia applies to native sessions, so it does not depend on
+how the WSL file-sharing path presents the mounted drive. This relies on the
+default `/mnt/<drive>` automount location; a different `automount.root` is read
+through the WSL file-sharing path instead. Worktree and submodule pointers
+written by Git for Windows (`gitdir: C:/...`) or by Git in WSL
+(`gitdir: /mnt/c/...`) resolve to the same repository from either side.
+The badge shows the branch name, or the first eight characters of the commit
+when `HEAD` is detached. Inaccessible files, symbolic links and timed-out reads
+omit the badge.
 
 The Docker badge reads the Docker client configuration in the WSL home
 (`~/.docker/config.json`) through the same helper, so it appears in WSL panes

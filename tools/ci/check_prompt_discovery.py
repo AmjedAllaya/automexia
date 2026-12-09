@@ -92,7 +92,8 @@ def validate(sources: dict[str, str]) -> None:
             raise ValueError("passive extension gained launch or network authority")
     git = sources["git"].split("#[cfg(test)]", 1)[0]
     for token in ["const MAX_GIT_BYTES: usize = 4096;", "const MAX_ANCESTORS: usize = 64;",
-                  "kubernetes::wsl_path(", "kubernetes::wsl_guest_entry(", "kubernetes::reparse_point(&metadata)"]:
+                  "crate::kubernetes::is_wsl_session(session)", "WslFiles::bounded(distro, MAX_GIT_BYTES)",
+                  "FsEntry::Rejected => return None", "crate::guest::guest_path_of_drive("]:
         if token not in git:
             raise ValueError("WSL Git discovery lost its bounded guest filesystem boundary")
     compact_helper = re.sub(r"\s+", "", protocol)
@@ -103,7 +104,8 @@ def validate(sources: dict[str, str]) -> None:
     guest = sources["guest"].split("#[cfg(test)]", 1)[0]
     for token in ["pub const MAX_CONFIG_BYTES: usize = 1024 * 1024;", "kubernetes::wsl_path(",
                   "kubernetes::wsl_guest_entry(", "kubernetes::read_wsl_guest_text(",
-                  "pub const MAX_SELECTOR_BYTES: usize = 512;", "providers::docker_default(", "providers::aws_select(",
+                  "kubernetes::local_entry(&host)", "kubernetes::read_local_text(&host, self.limit)",
+                  "drive_path(absolute).map(", "pub const MAX_SELECTOR_BYTES: usize = 512;", "providers::docker_default(", "providers::aws_select(",
                   "providers::azure_select(", "providers::gcp_select(", "providers::terraform_select(",
                   "kubernetes::guest_home(session)", "kubernetes::is_wsl_session(session)"]:
         if token not in guest:
@@ -113,6 +115,9 @@ def validate(sources: dict[str, str]) -> None:
     if any(token not in reader for token in ["wsl_guest_entry(path)", "metadata.len() > limit as u64",
                                              "reparse_point(&metadata)", "0x0020_0000", "limit + 1"]):
         raise ValueError("WSL guest text reader lost its link, handle or size checks")
+    local_reader = parser_source.split("fn read_local_text(", 1)[1].split("\n}\n", 1)[0] if "fn read_local_text(" in parser_source else ""
+    if any(token not in local_reader for token in ["open_local_file(path)?", "len() > limit as u64", "limit as u64 + 1"]):
+        raise ValueError("host-routed WSL drive reader lost its link or size checks")
     if "devops::attach_guest_providers(" not in runtime.split("if request.scope.devops {", 1)[-1].split("snapshot\n", 1)[0]:
         raise ValueError("guest provider discovery escaped the DevOps scope")
     parser = sources["parser"]

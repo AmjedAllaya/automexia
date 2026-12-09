@@ -13,7 +13,7 @@ mod model;
 pub mod prompt_helper;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod providers;
-#[cfg(any(windows, test))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod wsl_git;
 
 use automexia_extension_api::{

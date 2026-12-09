@@ -443,24 +443,7 @@ fn windows_wsl_session_view(session: &SessionFacts) -> Option<SessionView> {
 
 #[cfg(target_os = "windows")]
 fn windows_path_from_wsl_mount(linux_path: &str) -> Option<PathBuf> {
-    let rest = linux_path.strip_prefix("/mnt/")?;
-    let mut parts = rest.split('/');
-    let drive = parts.next()?;
-    if drive.len() != 1 || !drive.as_bytes()[0].is_ascii_alphabetic() {
-        return None;
-    }
-    let letter = (drive.as_bytes()[0] as char).to_ascii_uppercase();
-    let mut out = PathBuf::from(format!("{letter}:\\"));
-    for part in parts.filter(|part| !part.is_empty() && *part != ".") {
-        if part == ".."
-            || part.contains(['\\', ':'])
-            || part.chars().any(char::is_control)
-        {
-            return None;
-        }
-        out.push(part);
-    }
-    Some(out)
+    crate::guest::drive_path(linux_path).map(PathBuf::from)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -706,13 +689,8 @@ fn git_branch(cwd: Option<&Path>) -> Option<String> {
             }
             crate::kubernetes::LocalEntry::Present(metadata) if metadata.is_file() => {
                 let pointer = read_small_text(&dot_git)?;
-                let git_dir = pointer.trim().strip_prefix("gitdir:")?.trim();
-                let git_dir = PathBuf::from(git_dir);
-                if git_dir.is_absolute() {
-                    git_dir.join("HEAD")
-                } else {
-                    cursor.join(git_dir).join("HEAD")
-                }
+                let value = pointer.trim().strip_prefix("gitdir:")?.trim();
+                git_dir_pointer(&cursor, value, cfg!(windows)).join("HEAD")
             }
             crate::kubernetes::LocalEntry::Missing => {
                 if !cursor.pop() {
@@ -724,6 +702,29 @@ fn git_branch(cwd: Option<&Path>) -> Option<String> {
         };
 
         return git_head_label(&read_small_text(&head_path)?);
+    }
+}
+
+/// Where a `.git` file's `gitdir:` pointer leads; a relative pointer is
+/// relative to `base`, the directory holding the file.
+///
+/// Git run inside WSL writes an absolute `/mnt/<drive>/...` pointer for a
+/// worktree or submodule on a Windows drive, which is `<drive>:\...` to the host.
+/// With `mounted_drives` set (a Windows host) that spelling is translated, so
+/// one repository shows its branch from both sides instead of resolving to a
+/// path that does not exist.
+#[cfg(not(target_arch = "wasm32"))]
+fn git_dir_pointer(base: &Path, value: &str, mounted_drives: bool) -> PathBuf {
+    if mounted_drives {
+        if let Some(host) = crate::guest::drive_path(value) {
+            return PathBuf::from(host);
+        }
+    }
+    let path = PathBuf::from(value);
+    if path.is_absolute() {
+        path
+    } else {
+        base.join(path)
     }
 }
 
@@ -1005,6 +1006,38 @@ mod tests {
             provider_path("//fixture.invalid/config".into(), Some(cwd)),
             None
         );
+    }
+
+    #[test]
+    fn git_pointers_resolve_to_host_spellings() {
+        let base = Path::new("project");
+        // Relative pointers are relative to the directory that holds the file.
+        assert_eq!(
+            git_dir_pointer(base, "../real-git", true),
+            Path::new("project").join("../real-git")
+        );
+        assert_eq!(
+            git_dir_pointer(base, "../real-git", false),
+            Path::new("project").join("../real-git")
+        );
+        // WSL writes /mnt/<drive> pointers for a repository on a Windows drive;
+        // a Windows host reads them at the drive path.
+        assert_eq!(
+            git_dir_pointer(base, "/mnt/c/work/main/.git/worktrees/wt", true),
+            PathBuf::from("C:\\work\\main\\.git\\worktrees\\wt")
+        );
+        // Anything else absolute (and every pointer where drives are not mounted
+        // under /mnt) is used as written.
+        assert_eq!(
+            git_dir_pointer(base, "/mnt/c/work/main/.git", false),
+            PathBuf::from("/mnt/c/work/main/.git")
+        );
+        for unmapped in ["/home/dev/main/.git", "/mnt/wsl/x", "/mnt/c/../x"] {
+            assert_eq!(
+                git_dir_pointer(base, unmapped, true),
+                PathBuf::from(unmapped)
+            );
+        }
     }
 
     #[test]
