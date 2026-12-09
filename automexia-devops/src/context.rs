@@ -9,9 +9,13 @@ use std::io::Read;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::guest::Providers as GuestProviders;
 use super::model::DevOpsSnapshot;
 #[cfg(not(target_arch = "wasm32"))]
 use super::model::{CloudContext, KubernetesContext, WslContext};
+#[cfg(not(target_arch = "wasm32"))]
+use super::providers::{self, FsEntry, ProviderFs};
 use automexia_extension_api::SessionFacts;
 
 const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
@@ -67,13 +71,44 @@ pub fn attach_kubernetes_context(
     snapshot.kubernetes = context;
 }
 
-/// Attach the guest's file-derived Docker default.
+/// Attach the guest's file-derived provider selections.
 ///
-/// An explicit shell selector (`DOCKER_CONTEXT`, or the `DOCKER_HOST` presence
-/// bit) was already applied by native discovery and keeps its precedence, exactly
-/// as it does for a native session; the guest file only fills the gap beneath it.
+/// Native discovery already applied every explicit shell selector for the
+/// session, exactly as for a native one; the guest result only fills the gap
+/// beneath them:
+///
+/// - Docker and Terraform: an exported `DOCKER_CONTEXT`, the `DOCKER_HOST`
+///   presence bit or `TF_WORKSPACE` (or any other value the snapshot already
+///   holds) keeps its precedence over the guest file.
+/// - Clouds: the guest selection already includes the same explicit selectors,
+///   so it supplies a provider the snapshot lacks and enriches (for example,
+///   adds the configured region to) an entry that names the same profile. An
+///   entry naming a different profile came from a different authority and is
+///   never replaced.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn attach_guest_docker(
+pub fn attach_guest_providers(
+    snapshot: &mut DevOpsSnapshot,
+    session: &SessionFacts,
+    guest: GuestProviders,
+) {
+    attach_guest_docker(snapshot, session, guest.docker);
+    for cloud in guest.clouds {
+        attach_guest_cloud(snapshot, cloud);
+    }
+    if snapshot.terraform.is_none() {
+        if let Some(label) = guest
+            .terraform
+            .map(|value| sanitize_label(&value))
+            .filter(|value| !value.is_empty())
+        {
+            snapshot.production |= looks_production(&label);
+            snapshot.terraform = Some(label);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn attach_guest_docker(
     snapshot: &mut DevOpsSnapshot,
     session: &SessionFacts,
     guest: Option<String>,
@@ -90,6 +125,50 @@ pub fn attach_guest_docker(
     }
     snapshot.production |= looks_production(&label);
     snapshot.docker = Some(label);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn cloud_rank(provider: &str) -> usize {
+    ["AWS", "Azure", "GCP"]
+        .iter()
+        .position(|known| *known == provider)
+        .unwrap_or(usize::MAX)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn attach_guest_cloud(snapshot: &mut DevOpsSnapshot, cloud: CloudContext) {
+    let cloud = CloudContext {
+        provider: cloud.provider,
+        profile: sanitize_label(&cloud.profile),
+        region: sanitize_label(&cloud.region),
+    };
+    if cloud.profile.is_empty() {
+        return;
+    }
+    snapshot.production |=
+        looks_production(&cloud.profile) || looks_production(&cloud.region);
+    match snapshot
+        .clouds
+        .iter()
+        .position(|existing| existing.provider == cloud.provider)
+    {
+        Some(index) if snapshot.clouds[index].profile == cloud.profile => {
+            snapshot.clouds[index] = cloud;
+        }
+        Some(_) => {}
+        None => {
+            // Keep the conventional AWS, Azure, GCP order for entries this
+            // function adds; a leading project-defined selection stays first.
+            let at = snapshot
+                .clouds
+                .iter()
+                .position(|existing| {
+                    cloud_rank(existing.provider) > cloud_rank(cloud.provider)
+                })
+                .unwrap_or(snapshot.clouds.len());
+            snapshot.clouds.insert(at, cloud);
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -385,7 +464,7 @@ fn windows_path_from_wsl_mount(linux_path: &str) -> Option<PathBuf> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn shell_selector(
+pub(crate) fn shell_selector(
     session: &SessionFacts,
     name: &str,
     use_process_env: bool,
@@ -487,23 +566,7 @@ fn docker_context(
     }
 
     let root = docker_config_root(home, cwd, use_process_env)?;
-    let config = root.join("config.json");
-    if let Some(value) = read_json(&config) {
-        return value
-            .get("currentContext")
-            .and_then(Value::as_str)
-            .filter(|value| !value.trim().is_empty())
-            .map(ToOwned::to_owned)
-            .or_else(|| Some("default".to_string()));
-    }
-
-    // A local context store is evidence of a configured client, not daemon
-    // reachability. Do not probe Docker Desktop or a provider endpoint.
-    matches!(
-        crate::kubernetes::local_entry(&root),
-        crate::kubernetes::LocalEntry::Present(metadata) if metadata.is_dir()
-    )
-    .then(|| "default".to_string())
+    providers::docker_default(&LocalFs, &root)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -555,37 +618,8 @@ fn aws_context(
     cwd: Option<&Path>,
     use_process_env: bool,
 ) -> Option<CloudContext> {
-    let explicit_profile = shell_selector(session, "AWS_PROFILE", use_process_env)
-        .or_else(|| shell_selector(session, "AWS_DEFAULT_PROFILE", use_process_env));
-    if explicit_profile
-        .as_ref()
-        .is_some_and(|value| value.trim().is_empty())
-    {
-        return None;
-    }
     let path = aws_config_path(home, cwd, use_process_env);
-    if explicit_profile.is_none()
-        && path.as_ref().is_none_or(|path| {
-            !matches!(
-                crate::kubernetes::local_entry(path),
-                crate::kubernetes::LocalEntry::Present(metadata) if metadata.is_file()
-            )
-        })
-    {
-        return None;
-    }
-
-    let profile = explicit_profile.unwrap_or_else(|| "default".to_string());
-    let region = shell_selector(session, "AWS_REGION", use_process_env)
-        .or_else(|| shell_selector(session, "AWS_DEFAULT_REGION", use_process_env))
-        .or_else(|| path.as_deref().and_then(|path| aws_region(path, &profile)))
-        .unwrap_or_default();
-
-    Some(CloudContext {
-        provider: "AWS",
-        profile: sanitize_label(&profile),
-        region: sanitize_label(&region),
-    })
+    providers::aws_select(session, use_process_env, path.as_ref(), &LocalFs)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -609,43 +643,8 @@ fn azure_context(
     cwd: Option<&Path>,
     use_process_env: bool,
 ) -> Option<CloudContext> {
-    let root = azure_config_root(home, cwd, use_process_env)?;
-    let cloud = shell_selector(session, "AZURE_CLOUD_NAME", use_process_env)
-        .or_else(|| ini_value(&root.join("config"), "cloud", "name"))
-        .unwrap_or_else(|| "AzureCloud".to_string());
-    if cloud.is_empty() || cloud.len() > 512 || cloud.chars().any(char::is_control) {
-        return None;
-    }
-    let text = read_small_text(&root.join("azureProfile.json"))?;
-    // Azure CLI writes this public cache as UTF-8 with an optional BOM.
-    let value: Value =
-        serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text)).ok()?;
-    let subscriptions = value.get("subscriptions")?.as_array()?;
-    let mut defaults = subscriptions.iter().filter(|item| {
-        item.get("isDefault").and_then(Value::as_bool) == Some(true)
-            && item
-                .get("environmentName")
-                .and_then(Value::as_str)
-                .is_some_and(|name| name.eq_ignore_ascii_case(&cloud))
-    });
-    let selected = defaults.next()?;
-    // Azure CLI has no selected subscription when zero or multiple cached
-    // defaults match the active cloud. Never invent one from array order or
-    // unrelated SDK/deployment environment variables.
-    if defaults.next().is_some() {
-        return None;
-    }
-    let profile = ["displayName", "name", "id"].into_iter().find_map(|key| {
-        selected
-            .get(key)
-            .and_then(Value::as_str)
-            .filter(|value| !value.trim().is_empty())
-    })?;
-    Some(CloudContext {
-        provider: "Azure",
-        profile: sanitize_label(profile),
-        region: String::new(),
-    })
+    let root = azure_config_root(home, cwd, use_process_env);
+    providers::azure_select(session, use_process_env, root.as_ref(), &LocalFs)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -670,125 +669,14 @@ fn gcloud_config_root(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn valid_gcloud_configuration(name: &str) -> bool {
-    name.len() <= 512
-        && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-        && name.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
-        })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn gcp_context(
     session: &SessionFacts,
     home: Option<&Path>,
     cwd: Option<&Path>,
     use_process_env: bool,
 ) -> Option<CloudContext> {
-    let override_name =
-        if let Some(name) = session.environment.get("CLOUDSDK_ACTIVE_CONFIG_NAME") {
-            (!name.is_empty()).then(|| name.clone())
-        } else if use_process_env {
-            match env::var("CLOUDSDK_ACTIVE_CONFIG_NAME") {
-                Ok(name) => Some(name),
-                Err(env::VarError::NotPresent) => None,
-                Err(env::VarError::NotUnicode(_)) => return None,
-            }
-        } else {
-            None
-        };
     let root = gcloud_config_root(home, cwd, use_process_env);
-    if root.is_none() && !use_process_env {
-        // A guest's explicit project selection is sufficient local evidence;
-        // a named configuration still requires its file and cannot be borrowed
-        // from the Windows host. NONE explicitly has no configuration file.
-        if override_name.as_deref().is_some_and(|name| name != "NONE") {
-            return None;
-        }
-        let project = session
-            .environment
-            .get("CLOUDSDK_CORE_PROJECT")
-            .filter(|value| !value.trim().is_empty())?;
-        let region =
-            shell_selector(session, "CLOUDSDK_COMPUTE_REGION", false).unwrap_or_default();
-        return Some(CloudContext {
-            provider: "GCP",
-            profile: sanitize_label(project),
-            region: sanitize_label(&region),
-        });
-    }
-    let root = root?;
-    let active = if let Some(name) = &override_name {
-        name.clone()
-    } else {
-        let path = root.join("active_config");
-        match read_small_text(&path) {
-            Some(value) => {
-                let name = value.trim();
-                if name.is_empty() {
-                    "default".to_string()
-                } else {
-                    name.to_string()
-                }
-            }
-            None if matches!(
-                crate::kubernetes::local_entry(&path),
-                crate::kubernetes::LocalEntry::Missing
-            ) =>
-            {
-                "default".to_string()
-            }
-            None => return None,
-        }
-    };
-    if active != "NONE" && !valid_gcloud_configuration(&active) {
-        return None;
-    }
-    let content = if active == "NONE" {
-        None
-    } else {
-        let path = provider_path(
-            root.join("configurations").join(format!("config_{active}")),
-            cwd,
-        )?;
-        read_small_text(&path)
-    };
-    // An explicitly named configuration must exist. NONE is gcloud's documented
-    // no-file configuration and still allows independent property overrides.
-    if override_name.is_some() && active != "NONE" && content.is_none() {
-        return None;
-    }
-    let project = shell_selector(session, "CLOUDSDK_CORE_PROJECT", use_process_env)
-        .or_else(|| {
-            content
-                .as_deref()
-                .and_then(|text| ini_value_from_text(text, "core", "project"))
-        })
-        .or_else(|| content.as_ref().map(|_| active.clone()))?;
-    if project.trim().is_empty() {
-        return None;
-    }
-    let region = shell_selector(session, "CLOUDSDK_COMPUTE_REGION", use_process_env)
-        .or_else(|| {
-            content
-                .as_deref()
-                .and_then(|text| ini_value_from_text(text, "compute", "region"))
-        })
-        .unwrap_or_default();
-    Some(CloudContext {
-        provider: "GCP",
-        profile: sanitize_label(&project),
-        region: sanitize_label(&region),
-    })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn valid_terraform_workspace(name: &str) -> bool {
-    // Terraform requires a nonempty name unchanged by Go's url.PathEscape.
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"-._~$&+:=@".contains(&byte))
+    providers::gcp_select(session, use_process_env, root, &LocalFs)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -797,45 +685,14 @@ fn terraform_workspace(
     cwd: Option<&Path>,
     use_process_env: bool,
 ) -> Option<String> {
-    if let Some(value) = shell_selector(session, "TF_WORKSPACE", use_process_env) {
-        if !value.is_empty() {
-            return valid_terraform_workspace(&value).then_some(value);
-        }
-    }
     let selected = use_process_env
         .then(|| env::var_os("TF_DATA_DIR"))
         .flatten()
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .or_else(|| cwd.map(|cwd| cwd.join(".terraform")))?;
-    let root = provider_path(selected, cwd)?;
-    // A selected initialized data directory is concrete local project evidence.
-    // Do not show a Terraform badge in every unrelated working directory.
-    if !matches!(
-        crate::kubernetes::local_entry(&root),
-        crate::kubernetes::LocalEntry::Present(metadata) if metadata.is_dir()
-    ) {
-        return None;
-    }
-    let path = root.join("environment");
-    match read_small_text(&path) {
-        Some(value) => {
-            let name = value.trim();
-            if name.is_empty() {
-                Some("default".to_string())
-            } else {
-                valid_terraform_workspace(name).then(|| name.to_string())
-            }
-        }
-        None if matches!(
-            crate::kubernetes::local_entry(&path),
-            crate::kubernetes::LocalEntry::Missing
-        ) =>
-        {
-            Some("default".to_string())
-        }
-        None => None,
-    }
+        .or_else(|| cwd.map(|cwd| cwd.join(".terraform")));
+    let root = selected.and_then(|selected| provider_path(selected, cwd));
+    providers::terraform_select(session, use_process_env, root, &LocalFs)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1009,54 +866,41 @@ fn json_string(value: &Value, keys: &[&str]) -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn aws_region(path: &Path, profile: &str) -> Option<String> {
-    let section = if profile == "default" {
-        "default".to_string()
-    } else {
-        format!("profile {profile}")
-    };
-    ini_value(path, &section, "region")
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn ini_value(path: &Path, wanted_section: &str, wanted_key: &str) -> Option<String> {
-    let content = read_small_text(path)?;
-    ini_value_from_text(&content, wanted_section, wanted_key)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn ini_value_from_text(
-    content: &str,
-    wanted_section: &str,
-    wanted_key: &str,
-) -> Option<String> {
-    let mut section = String::new();
-    for raw in content.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') && line.ends_with(']') {
-            section = line[1..line.len() - 1].trim().to_string();
-            continue;
-        }
-        if section != wanted_section || line.starts_with('#') || line.starts_with(';') {
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if key.trim() == wanted_key {
-            let value = value.trim();
-            if !value.is_empty() {
-                return Some(value.to_string());
-            }
-        }
-    }
-    None
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn read_json(path: &Path) -> Option<Value> {
     let text = read_small_text(path)?;
     serde_json::from_str(&text).ok()
+}
+
+/// Local-file implementation of the provider seam: every entry check rejects
+/// links, reparse points and non-local volumes, and reads are bounded.
+#[cfg(not(target_arch = "wasm32"))]
+struct LocalFs;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ProviderFs for LocalFs {
+    type Path = PathBuf;
+    const MAX_BYTES: usize = MAX_CONFIG_BYTES as usize;
+
+    fn join(&self, base: &PathBuf, child: &str) -> PathBuf {
+        base.join(child)
+    }
+
+    fn entry(&self, path: &PathBuf) -> FsEntry {
+        match crate::kubernetes::local_entry(path) {
+            crate::kubernetes::LocalEntry::Missing => FsEntry::Missing,
+            crate::kubernetes::LocalEntry::Present(metadata) if metadata.is_file() => {
+                FsEntry::File
+            }
+            crate::kubernetes::LocalEntry::Present(metadata) if metadata.is_dir() => {
+                FsEntry::Directory
+            }
+            _ => FsEntry::Rejected,
+        }
+    }
+
+    fn read(&self, path: &PathBuf) -> Option<String> {
+        read_small_text(path)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1401,6 +1245,146 @@ mod tests {
         attach_guest_docker(&mut snapshot, &session(), Some("ssh-prod\u{7}-eu".into()));
         assert_eq!(snapshot.docker.as_deref(), Some("ssh-prod-eu"));
         assert!(snapshot.production);
+    }
+
+    fn guest_cloud(provider: &'static str, profile: &str, region: &str) -> CloudContext {
+        CloudContext {
+            provider,
+            profile: profile.into(),
+            region: region.into(),
+        }
+    }
+
+    fn summary(snapshot: &DevOpsSnapshot) -> Vec<(&'static str, &str, &str)> {
+        snapshot
+            .clouds
+            .iter()
+            .map(|cloud| {
+                (
+                    cloud.provider,
+                    cloud.profile.as_str(),
+                    cloud.region.as_str(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn guest_clouds_supply_missing_providers_in_the_conventional_order() {
+        let mut snapshot = DevOpsSnapshot {
+            clouds: vec![guest_cloud("GCP", "explicit", "")],
+            ..DevOpsSnapshot::default()
+        };
+        attach_guest_providers(
+            &mut snapshot,
+            &session(),
+            GuestProviders {
+                clouds: vec![
+                    guest_cloud("AWS", "default", "eu-west-1"),
+                    guest_cloud("Azure", "fixture-subscription", ""),
+                ],
+                ..GuestProviders::default()
+            },
+        );
+        assert_eq!(
+            summary(&snapshot),
+            [
+                ("AWS", "default", "eu-west-1"),
+                ("Azure", "fixture-subscription", ""),
+                ("GCP", "explicit", ""),
+            ]
+        );
+    }
+
+    #[test]
+    fn guest_cloud_enriches_the_same_profile_but_never_replaces_another() {
+        let mut snapshot = DevOpsSnapshot {
+            clouds: vec![
+                guest_cloud("AWS", "prod", ""),
+                guest_cloud("GCP", "chosen", ""),
+            ],
+            ..DevOpsSnapshot::default()
+        };
+        attach_guest_providers(
+            &mut snapshot,
+            &session(),
+            GuestProviders {
+                clouds: vec![
+                    guest_cloud("AWS", "prod", "us-east-2"),
+                    // A different profile came from a different authority.
+                    guest_cloud("GCP", "from-a-file", "europe-west1"),
+                ],
+                ..GuestProviders::default()
+            },
+        );
+        assert_eq!(
+            summary(&snapshot),
+            [("AWS", "prod", "us-east-2"), ("GCP", "chosen", "")]
+        );
+    }
+
+    #[test]
+    fn guest_clouds_are_sanitized_and_can_mark_production() {
+        let mut snapshot = DevOpsSnapshot::default();
+        attach_guest_providers(
+            &mut snapshot,
+            &session(),
+            GuestProviders {
+                clouds: vec![
+                    guest_cloud("AWS", "\u{7}\u{202e}", ""),
+                    guest_cloud("Azure", "sub-prod\u{7}", ""),
+                ],
+                ..GuestProviders::default()
+            },
+        );
+        assert_eq!(summary(&snapshot), [("Azure", "sub-prod", "")]);
+        assert!(snapshot.production);
+    }
+
+    #[test]
+    fn guest_terraform_fills_only_the_gap_beneath_an_existing_workspace() {
+        let mut snapshot = DevOpsSnapshot::default();
+        attach_guest_providers(
+            &mut snapshot,
+            &session(),
+            GuestProviders {
+                terraform: Some("staging".into()),
+                ..GuestProviders::default()
+            },
+        );
+        assert_eq!(snapshot.terraform.as_deref(), Some("staging"));
+        assert!(!snapshot.production);
+        // TF_WORKSPACE (already applied natively) beats the guest file.
+        attach_guest_providers(
+            &mut snapshot,
+            &session(),
+            GuestProviders {
+                terraform: Some("other".into()),
+                ..GuestProviders::default()
+            },
+        );
+        assert_eq!(snapshot.terraform.as_deref(), Some("staging"));
+        let mut snapshot = DevOpsSnapshot::default();
+        attach_guest_providers(
+            &mut snapshot,
+            &session(),
+            GuestProviders {
+                terraform: Some("live\u{7}".into()),
+                ..GuestProviders::default()
+            },
+        );
+        assert_eq!(snapshot.terraform.as_deref(), Some("live"));
+        assert!(snapshot.production);
+        let mut untouched = DevOpsSnapshot::default();
+        attach_guest_providers(
+            &mut untouched,
+            &session(),
+            GuestProviders {
+                terraform: Some("\u{7}".into()),
+                ..GuestProviders::default()
+            },
+        );
+        assert_eq!(untouched, DevOpsSnapshot::default());
     }
 
     #[test]
