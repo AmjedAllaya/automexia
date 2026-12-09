@@ -77,9 +77,17 @@ pub(super) fn parse_semantic_prompt(
 /// Non-row-marking parts of the OSC 133 command lifecycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SemanticCommand {
-    Input { wsl_capability: bool },
-    Start { accepted_bare_wsl: bool },
-    End { exit_code: Option<i32> },
+    Input {
+        wsl_capability: bool,
+    },
+    Start {
+        accepted_bare_wsl: bool,
+    },
+    /// The integration named the accepted line as exactly `wsl --shutdown`.
+    StartWslShutdown,
+    End {
+        exit_code: Option<i32>,
+    },
 }
 
 /// Parse OSC 133 `B` (editable prompt), `C` (execution) and `D` (completion).
@@ -89,10 +97,14 @@ pub(super) enum SemanticCommand {
 pub(super) fn parse_semantic_command(params: &[&[u8]]) -> Option<SemanticCommand> {
     let command = *params.get(1)?;
     let wsl = params.len() == 3 && params[2] == b"amx-wsl=1";
+    let wsl_shutdown = params.len() == 3 && params[2] == b"amx-wsl=shutdown";
     match *command.first()? {
         b'B' => Some(SemanticCommand::Input {
             wsl_capability: wsl && command == b"B",
         }),
+        b'C' if wsl_shutdown && command == b"C" => {
+            Some(SemanticCommand::StartWslShutdown)
+        }
         b'C' => Some(SemanticCommand::Start {
             accepted_bare_wsl: wsl && command == b"C",
         }),

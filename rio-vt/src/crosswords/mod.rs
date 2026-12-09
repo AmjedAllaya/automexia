@@ -5230,6 +5230,20 @@ impl<U: EventListener> Handler for Crosswords<U> {
         }
     }
 
+    fn semantic_command_start_wsl_shutdown(&mut self) {
+        // The same proof a bare `wsl` needs: a host Enter at the current
+        // capable Windows prompt. Output alone cannot make the notification.
+        #[cfg(any(windows, test))]
+        let accepted = self
+            .accept_wsl_command_start(true, std::time::Instant::now)
+            .is_some();
+        self.semantic_command_start(false);
+        #[cfg(any(windows, test))]
+        if accepted {
+            self.notify_wsl_shutdown();
+        }
+    }
+
     fn semantic_command_end(&mut self, exit_code: Option<i32>) {
         #[cfg(any(windows, test))]
         self.clear_wsl_host_enter();

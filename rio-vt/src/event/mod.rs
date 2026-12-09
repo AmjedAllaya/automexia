@@ -382,6 +382,11 @@ pub enum RioEvent {
         route: usize,
         choice: WslSetupChoice,
     },
+    /// A host Enter submitted exactly `wsl --shutdown` at an integrated
+    /// Windows prompt. Contains no terminal data; it only lets the application
+    /// release what it keeps running in WSL before the command stops it.
+    #[cfg(any(windows, test))]
+    WslShutdown,
     ExtensionInventoryChanged,
     PreferencesWritten,
     Scroll(Scroll),
@@ -602,6 +607,8 @@ impl Debug for RioEvent {
             RioEvent::WslSetupResponse { route, choice } => {
                 write!(f, "WslSetupResponse route {route} {choice:?}")
             }
+            #[cfg(any(windows, test))]
+            RioEvent::WslShutdown => write!(f, "WslShutdown"),
             RioEvent::OpenThemeGallery => write!(f, "OpenThemeGallery"),
             RioEvent::ExtensionInventoryChanged => write!(f, "ExtensionInventoryChanged"),
             RioEvent::PreferencesWritten => write!(f, "PreferencesWritten"),

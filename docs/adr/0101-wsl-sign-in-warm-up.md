@@ -62,12 +62,37 @@ ordinary MSI state that the installer adds, repairs, and removes. An anchor
 left running without an owner could not be stopped when keep-warm is turned
 off.
 
+## Stopping WSL on purpose
+
+`wsl --shutdown` stops what keep-warm keeps running, so a command the person
+types to stop WSL must not find Automexia's hold still among its clients or
+bring WSL back. The PowerShell integration already names the accepted line to
+the terminal after the editor returns, for a bare `wsl`. It names exactly
+`wsl --shutdown` the same way, with a distinct option on the same OSC 133 `C`
+marker. The terminal accepts it only with the proof a bare `wsl` needs, a host
+Enter at the current capable Windows PowerShell prompt, so output alone cannot
+produce it, and announces it once to the application. The worker then releases
+Automexia's anchor and ends the background warm-up, and marks keep-warm released.
+Released, nothing launches, and a use of WSL in Automexia, or keep-warm turned
+off and on, clears it. Nothing warms WSL after the command, because the person
+asked for it to stop and the next use warms it again.
+
+Command Prompt, scripts, chained or aliased commands, and `wsl --terminate`
+are not recognized. Their effect is the former one: the anchor and the helper
+exit when WSL stops them. Recognizing more forms needs a reliable accepted-line
+signal in that host and its own proof of a person's Enter; guessing from output
+would let a program in the pane release the hold.
+
 ## Verification and servicing
 
 Unit tests cover the immediate start of the helper after the open is recorded,
 the fallback anchor, the hand-over from that anchor to a helper, record expiry
 and bounds, the helper's gate, that closing Automexia leaves the helper
-running, and that turning keep-warm off stops every warm-up and writes nothing.
+running, and that turning keep-warm off stops every warm-up and writes nothing. They
+also cover the stop: it releases the anchor and the helper, nothing restarts
+them until a use or keep-warm turned on, a racing use is still recorded, and
+the terminal announces `wsl --shutdown` only for a host Enter at a capable
+Windows prompt. The PowerShell probe checks the exact line match.
 A package contents test requires exactly one sign-in value in each installer,
 pointing at the installed executable with the flag the application parses. The
 Windows nightly packaging run compiles and packages x64 and ARM64. The

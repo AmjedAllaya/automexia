@@ -380,6 +380,24 @@ link, an oversized file or a missing file shows no tag; an exported selector
 keeps precedence; no provider CLI or network call starts. Use only synthetic
 profile names.
 
+### WSL-04 — `wsl --shutdown` in an Automexia pane
+
+With keep-warm on and the distribution running because of it, open an integrated
+PowerShell pane and run `Get-Process wsl, automexia`: it lists the hidden `wsl.exe`
+that holds the distribution and a second `automexia.exe`, the background helper
+besides the window you are in. Then type
+exactly `wsl --shutdown`, and afterwards run `Get-Process wsl, automexia` again.
+Time a later stop with `Measure-Command { wsl --shutdown }`, then repeat with
+`keep-warm = false` after waiting a minute.
+
+Expected result: once the command returns, the hidden `wsl.exe` and the helper
+are gone, `wsl --list --running` lists nothing, and nothing starts WSL again by
+itself. Typing a plain `wsl`, or opening a WSL tab, warms WSL and starts the
+helper again. `wsl --shutdown; wsl --list`, `wsl --shutdown` in Command Prompt
+and `wsl --terminate <name>` are not recognized and behave as before. The command
+takes as long as the distribution needs to stop; record both times. On a host
+without WSL, or with no registered distribution, no error appears.
+
 ### AGENT-01 — live hook round trip
 
 With `[agents] enabled = true`, install the hooks for Claude Code and Codex,

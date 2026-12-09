@@ -898,6 +898,9 @@ the first time and after you close and reopen Automexia:
   distribution running after Automexia closes. It runs at low priority, waits
   without polling, and ends when you sign out, run `wsl --shutdown`, or turn
   keep-warm off. It closes for Automexia upgrades and starts again afterwards.
+  A `wsl --shutdown` typed at an integrated PowerShell prompt ends it, and the
+  hidden `wsl.exe` process it keeps, before the command runs, and nothing warms
+  WSL again until you next use WSL in Automexia.
 - The installed version also starts the helper when you sign in to Windows, if
   you opened Automexia with keep-warm on in the last 14 days.
 
