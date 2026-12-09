@@ -330,6 +330,119 @@ Uninstall after creating only synthetic configuration and sessions.
 Expected result: packaged files are removed, user-owned data follows the
 documented retention rule, and no child processes or startup hooks remain.
 
+## Windows host and live-agent scenarios
+
+Hosted CI compiles Windows and macOS code and runs the portable tests on Linux.
+It cannot start a Windows installer, a real WSL distribution, a signed-in
+Windows session, a desktop notification service, or a real coding agent. The
+scenarios below cover behavior that only those can show. Run each on a clean
+Windows 11 profile with WSL 2 and a systemd-enabled distribution unless the
+scenario says otherwise, and record the result with the
+[final record](#final-record) fields. A scenario you could not run is **not
+run**, never passed.
+
+### WSL-01 — first `wsl` after sign-in
+
+Install the MSI, open Automexia once, then sign out and back in to Windows
+without opening Automexia. Wait five seconds, run `wsl --list --running`, then
+run `wsl` in PowerShell and in Command Prompt.
+
+Expected result: the distribution is listed as running or starting, and `wsl`
+waits only for what is left of its start; it opens in about the time a launch
+takes when WSL already runs. Closing and reopening Automexia keeps the
+distribution running. `wsl --shutdown` or signing out ends the background
+helper. Setting `keep-warm = false` under `[wsl]` starts nothing at the next
+sign-in and stops a running helper. An upgrade leaves one helper and asks for no
+reboot, and uninstalling removes the sign-in entry
+([ADR 0101](adr/0101-wsl-sign-in-warm-up.md)).
+
+### WSL-02 — startup check
+
+Run `automexia shell-integration doctor --wsl --startup` once with WSL stopped
+and once with it running, in a distribution where Docker is installed and its
+services are enabled at boot.
+
+Expected result: the report times both launches, lists the slowest services, and
+names the change for Docker and for a `wait-online` service when either takes a
+second or more. It changes no setting and starts nothing that remains running
+beyond the shell startup files the distribution already runs. Applying a
+suggested change yourself, then running `wsl --shutdown` and the check again,
+shortens the reported boot.
+
+### WSL-03 — Docker, cloud and Terraform tags in a WSL pane
+
+In a WSL pane with no cloud variables exported, create a synthetic Docker client
+configuration, a synthetic AWS, Azure or Google Cloud profile file, and a
+`.terraform` directory, then change into the Terraform directory.
+
+Expected result: each matching tag appears without exporting anything; a symbolic
+link, an oversized file or a missing file shows no tag; an exported selector
+keeps precedence; no provider CLI or network call starts. Use only synthetic
+profile names.
+
+### AGENT-01 — live hook round trip
+
+With `[agents] enabled = true`, install the hooks for Claude Code and Codex,
+trust them in Codex, and start `automexia agent board` in its own pane. In a pane
+Automexia opened afterward, ask each agent to run an allowed command, a command
+a rule denies, and a command no rule covers.
+
+Expected result: the allowed command runs without a prompt, the denied command is
+blocked with the rule's reason, and the third waits for your answer on the board.
+Each decision appears in the audit log, and `automexia agent audit verify` passes.
+Stop the board and repeat: with `on-error = "defer"` each agent asks in its own
+prompt as before. On Windows the hook is answered by `amx.exe` without the
+desktop program starting; confirm in the process list that no second
+`automexia.exe` appears per gated call, and that the delay before an answer
+feels immediate.
+
+### AGENT-02 — agent in WSL, board on Windows
+
+Run the board on Windows and an agent inside WSL, with its hooks installed using
+the explicit settings file and `--shell posix` form from the
+[agent workspace guide](user-guide/agent-workspace.md#windows-and-wsl).
+
+Expected result: the WSL agent's calls appear on the Windows board and are
+answered, because both sides share the spool directory. Run
+`automexia agent doctor` from each side; it names anything missing and the
+command that fixes it.
+
+### AGENT-03 — doctor, worktrees, managed policy and audit export
+
+Run `automexia agent doctor`, create two worktrees for two tasks, verify a signed
+managed policy and then a tampered copy, and export the audit log, once without
+filters and once with `--since` and `--until`.
+
+Expected result: the doctor reports each check, the worktrees do not share
+uncommitted changes, and a policy that cannot be trusted makes every call ask
+rather than allow. The unfiltered JSON export verifies again with
+`automexia agent audit verify --path`; the filtered export contains exactly the
+records inside the window (`--since` included, `--until` excluded) and says it is
+a selection that cannot be verified as a chain.
+
+### NOTIFY-01 — program notifications
+
+On an installed copy, run a command that prints an OSC 9 or OSC 777
+notification while the window is focused, then while it is not, then with
+`notifications.from-output = false`, then print more than three in five seconds.
+
+Expected result: nothing appears while the window is focused; one appears while
+it is not, under Automexia's name rather than a generic one; none appear with
+the setting off; at most three appear in any five-second window. A body that
+contains markup shows as plain text.
+
+### PERF-01 — idle window
+
+Open a window with one idle pane that has about ten thousand lines of
+scrollback. Leave it unfocused for ten minutes and watch CPU and wakeups in
+Task Manager or Performance Monitor.
+
+Expected result: CPU stays near zero, the window does not redraw on a timer, and
+the session recovery file's modification time does not change while the pane is
+untouched. Typing one command updates it within the checkpoint interval. Run the
+application benchmark campaign described in [Testing](TESTING.md) on the same
+host to record the `idle_frames` and idle CPU metrics.
+
 ## Contributor verification
 
 For documentation-only changes, run the documentation hygiene, link,
