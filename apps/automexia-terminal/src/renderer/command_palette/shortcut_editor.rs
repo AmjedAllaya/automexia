@@ -528,7 +528,7 @@ mod tests {
         let mut p = palette();
         key(
             &mut p,
-            NamedKey::F9,
+            NamedKey::F10,
             ModifiersState::CONTROL | ModifiersState::SHIFT,
         );
         key_enter(&mut p);
@@ -586,7 +586,7 @@ mod tests {
                 assert!(p.begin_shortcut_edit());
                 key(
                     &mut p,
-                    NamedKey::F9,
+                    NamedKey::F10,
                     black_box(ModifiersState::CONTROL | ModifiersState::SHIFT),
                 );
                 assert!(p.shortcut_editor.as_ref().unwrap().error.is_none());
@@ -607,7 +607,7 @@ mod tests {
         assert!(p.get_selected_action().is_none());
         key(
             &mut p,
-            NamedKey::F9,
+            NamedKey::F10,
             ModifiersState::CONTROL | ModifiersState::SHIFT,
         );
         assert!(p.take_shortcut_change().is_none());
@@ -620,7 +620,7 @@ mod tests {
         key(&mut p, NamedKey::Enter, ModifiersState::empty());
         let change = p.take_shortcut_change().unwrap();
         assert_eq!(change.action, PaletteAction::CloneSplitRight);
-        assert_eq!(change.trigger.unwrap().to_string(), "ctrl+shift+f9");
+        assert_eq!(change.trigger.unwrap().to_string(), "ctrl+shift+f10");
         key(&mut p, NamedKey::Enter, ModifiersState::empty());
         assert!(p.take_shortcut_change().is_none());
         p.shortcut_save_started(5);
@@ -663,7 +663,7 @@ mod tests {
         let mut keyboard = palette();
         key(
             &mut keyboard,
-            NamedKey::F9,
+            NamedKey::F10,
             ModifiersState::CONTROL | ModifiersState::SHIFT,
         );
         key(&mut keyboard, NamedKey::Tab, ModifiersState::empty());
@@ -694,7 +694,7 @@ mod tests {
                 let mut p = palette();
                 key(
                     &mut p,
-                    NamedKey::F9,
+                    NamedKey::F10,
                     ModifiersState::CONTROL | ModifiersState::SHIFT,
                 );
                 for _ in 0..focus {
@@ -733,7 +733,7 @@ mod tests {
         let mut p = palette();
         key(
             &mut p,
-            NamedKey::F9,
+            NamedKey::F10,
             ModifiersState::CONTROL | ModifiersState::SHIFT,
         );
         assert!(!p.scroll_line_delta(-100.0));
@@ -743,7 +743,7 @@ mod tests {
         assert!(p.take_shortcut_change().is_none());
         key(
             &mut p,
-            NamedKey::F9,
+            NamedKey::F10,
             ModifiersState::CONTROL | ModifiersState::SHIFT,
         );
         p.set_effective_bindings(

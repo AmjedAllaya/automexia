@@ -10,6 +10,7 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
     [uint64]$script:AutomexiaPromptGeneration = 0
     $script:AutomexiaCommandAwaitingCompletion = $false
     $script:AutomexiaWslInputOption = ''
+    $script:AutomexiaWslShutdownOption = ''
     $script:AutomexiaCachedPromptPath = $null
     $script:AutomexiaCachedStyledPromptPath = ''
     $script:AutomexiaWrappedNativeExitCode = $null
@@ -311,6 +312,12 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
                             [string]::Equals($command, 'wsl.exe', [StringComparison]::OrdinalIgnoreCase)) {
                             $acceptedWsl = $script:AutomexiaWslInputOption
                         }
+                        elseif ($command -match '^wsl(\.exe)?[ \t]+--shutdown$') {
+                            # Exactly this command and nothing chained to it. It
+                            # lets Automexia release what keeps WSL running
+                            # before WSL stops, so none of it slows the stop.
+                            $acceptedWsl = $script:AutomexiaWslShutdownOption
+                        }
                     }
                     # A resize can leave obsolete PSReadLine repaint cells below
                     # the accepted line. At this point the editor has returned
@@ -326,6 +333,7 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
                 return $line
             }
             $script:AutomexiaWslInputOption = ';amx-wsl=1'
+            $script:AutomexiaWslShutdownOption = ';amx-wsl=shutdown'
         }
     }
 

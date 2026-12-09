@@ -3052,6 +3052,7 @@ impl Screen<'_> {
                     Act::OpenConnectionHub => self.open_connection_hub(),
                     Act::OpenSshPicker => self.open_ssh_picker(),
                     Act::ViewTableOutput => self.open_table_view(),
+                    Act::CopyTableOutput => self.copy_table_output(clipboard),
                     Act::LastCommandActions => self.open_last_command_actions(),
                     Act::OpenActionCenter => self.open_action_center(),
                     Act::OpenExtensionMarketplace => self.open_extension_marketplace(),
@@ -6564,6 +6565,7 @@ impl Screen<'_> {
                 self.preview_selected_image();
             }
             PaletteAction::ViewTableOutput => self.open_table_view(),
+            PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),
             PaletteAction::ClearScreen => {
                 let mut terminal = self.context_manager.current_mut().terminal.lock();
@@ -6595,6 +6597,21 @@ impl Screen<'_> {
         self.table_view.open(current.route_id, table);
         self.fit_table_view();
         self.mark_dirty();
+    }
+
+    /// Copy the selected or most recent table as the terminal's original
+    /// text, without opening the viewer. When nothing can be copied the viewer
+    /// opens instead, because it states why (no table, or over the limits).
+    fn copy_table_output(&mut self, clipboard: &mut Clipboard) {
+        let copied = {
+            let current = self.context_manager.current();
+            let terminal = current.terminal.lock();
+            crate::automexia::table_output::capture_plain_text(&*terminal)
+        };
+        match copied {
+            Ok(text) => clipboard.set(ClipboardType::Clipboard, text),
+            Err(_) => self.open_table_view(),
+        }
     }
 
     fn fit_table_view(&mut self) {

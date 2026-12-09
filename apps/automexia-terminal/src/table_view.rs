@@ -151,7 +151,7 @@ impl TableView {
     }
     pub(crate) fn copy_text(&self) -> Option<String> {
         let table = self.content.as_ref()?.1.as_ref().ok()?;
-        Some(table.source().join("\n"))
+        Some(crate::automexia::table_output::plain_text(table))
     }
     pub(crate) fn fit(&mut self, width: f32, height: f32, font: f32, cell: f32) {
         self.layout = Layout::new(width, height, font, cell);

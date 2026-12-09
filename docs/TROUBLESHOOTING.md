@@ -130,6 +130,28 @@ right after sign-in or right after the first Automexia launch, waits only for
 the rest of that start. `automexia shell-integration doctor --wsl --startup`
 shows how long that start takes and which services slow it down.
 
+**`wsl --shutdown` takes longer with Automexia open.** With keep-warm on, the
+default, Automexia keeps a distro running, so `wsl --shutdown` has a running
+distro to stop: its init system stops the services, then WSL stops the VM. In a
+terminal that keeps nothing running, WSL has usually stopped on its own after a
+minute or so without use, and the command returns at once. When you type exactly
+`wsl --shutdown`, or `wsl.exe --shutdown`, at an integrated PowerShell prompt,
+Automexia lets go of its own hold on WSL before the command runs: it ends the
+hidden `cat` process and the background helper, so neither is among what WSL has
+to stop. It does not warm WSL again after the stop. The next use of WSL in Automexia does: opening a WSL tab or pane,
+or running a plain `wsl` at an integrated prompt. Turning keep-warm off and on
+again also warms it. The stop itself takes as long as the distro needs.
+Other ways to run the command, such as in Command Prompt, from a script, or
+chained to another command, are not recognized; Automexia's hold then ends when
+WSL stops it, as before. `wsl --terminate` stops one distro, which ends
+Automexia's hold only if it is that distro, and is not recognized either.
+
+To time the stop, run `Measure-Command { wsl --shutdown }` in PowerShell. To get
+the same time as a terminal that keeps nothing running, set `keep-warm = false`
+under `[wsl]` in the [configuration](CONFIGURATION.md#wsl), close Automexia, and
+wait a minute before timing it; WSL then stops idle distros again, and the
+first `wsl` after a pause waits for a boot, as it did before keep-warm.
+
 The changes below are optional, and you make them yourself. Automexia never
 edits WSL, systemd or shell configuration for you.
 

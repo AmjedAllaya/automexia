@@ -331,6 +331,7 @@ impl From<String> for Action {
             "openfontbrowser" => Some(Action::OpenFontBrowser),
             "previewselectedimage" => Some(Action::PreviewSelectedImage),
             "viewtableoutput" => Some(Action::ViewTableOutput),
+            "copytableoutput" => Some(Action::CopyTableOutput),
             "lastcommandactions" => Some(Action::LastCommandActions),
             "none" => Some(Action::None),
             _ => None,
@@ -657,6 +658,9 @@ pub enum Action {
     /// Preview the selected or pointer-targeted local raster image.
     PreviewSelectedImage,
     ViewTableOutput,
+    /// Copy the selected or most recent table as its original plain text,
+    /// without opening the viewer.
+    CopyTableOutput,
     LastCommandActions,
 
     /// Toggle the command palette overlay.
@@ -814,6 +818,7 @@ fn key_bindings_with_platform(
         Key::Named(Copy);  Action::Copy;
         Key::Named(F7), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         Key::Named(F8), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::LastCommandActions;
+        Key::Named(F9), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::CopyTableOutput;
         Key::Named(Copy),  +BindingMode::VI; Action::ClearSelection;
         Key::Named(Paste), ~BindingMode::VI; Action::Paste;
         Key::Named(ArrowLeft),  ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; SelectionMotion::Left;
@@ -2245,6 +2250,40 @@ mod tests {
                 Action::from(name.to_string()),
                 Action::ExtendSelection(motion)
             );
+        }
+    }
+
+    #[test]
+    fn copy_table_output_is_configurable_and_its_default_is_collision_free_and_mode_safe()
+    {
+        assert_eq!(
+            Action::from("CopyTableOutput".to_string()),
+            Action::CopyTableOutput
+        );
+        let bindings = default_key_bindings(&rio_backend::config::Config::default());
+        let copy: Vec<_> = bindings
+            .iter()
+            .filter(|binding| binding.action == Action::CopyTableOutput)
+            .collect();
+        assert_eq!(copy.len(), 1);
+        assert_eq!(
+            copy[0].mods,
+            ModifiersState::CONTROL | ModifiersState::SHIFT
+        );
+        assert!(copy[0]
+            .notmode
+            .contains(BindingMode::VI | BindingMode::SEARCH));
+        for (index, binding) in bindings.iter().enumerate() {
+            for candidate in bindings.iter().skip(index + 1) {
+                if binding.action == Action::CopyTableOutput
+                    || candidate.action == Action::CopyTableOutput
+                {
+                    assert!(
+                        !binding.triggers_match(candidate),
+                        "Copy Table Output collides: {binding:?} overlaps {candidate:?}"
+                    );
+                }
+            }
         }
     }
 

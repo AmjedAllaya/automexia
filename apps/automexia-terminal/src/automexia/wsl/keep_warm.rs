@@ -13,8 +13,10 @@
 //! starts it at Windows sign-in for people who opened Automexia with keep-warm
 //! on in the last two weeks, and a later use switches it to the distribution
 //! used. It ends at sign-out, after `wsl --shutdown`, or when keep-warm is
-//! turned off. See [`background`]. When it cannot start, Automexia keeps WSL
-//! warm itself while it runs.
+//! turned off. A `wsl --shutdown` typed at an integrated PowerShell prompt ends
+//! it, and Automexia's own anchor, before the command runs, and nothing warms
+//! WSL again until its next use in Automexia. See [`background`]. When it
+//! cannot start, Automexia keeps WSL warm itself while it runs.
 //!
 //! Two small records are persisted in Automexia's private state directory: the
 //! last WSL use (a format line, a time and a distribution name) and the last
@@ -35,7 +37,9 @@ mod background;
 #[cfg(windows)]
 pub use background::dispatch as dispatch_warm_up;
 #[cfg(windows)]
-pub use service::{finish_shutdown, note_used, request_shutdown, set_enabled, start};
+pub use service::{
+    finish_shutdown, note_used, release_for_stop, request_shutdown, set_enabled, start,
+};
 
 /// The argument that starts the background warm-up in `automexia.exe`.
 pub const WARM_UP_FLAG: &str = "--automexia-wsl-warm-up";
@@ -257,6 +261,11 @@ mod service {
         background: Background,
         enabled: AtomicBool,
         stopping: AtomicBool,
+        /// The person is stopping WSL, for example with `wsl --shutdown`. While
+        /// set, no anchor and no background warm-up holds WSL running, and
+        /// nothing starts one, until the next use or until keep-warm is turned
+        /// back on.
+        released: AtomicBool,
         prewarm: AtomicBool,
         /// This process has tried to record that Automexia opened with
         /// keep-warm on.
@@ -281,6 +290,7 @@ mod service {
                 background,
                 enabled: AtomicBool::new(enabled),
                 stopping: AtomicBool::new(false),
+                released: AtomicBool::new(false),
                 prewarm: AtomicBool::new(true),
                 opened: AtomicBool::new(false),
                 open_recorded: AtomicBool::new(false),
@@ -291,6 +301,41 @@ mod service {
 
         fn active(&self) -> bool {
             self.enabled.load(Ordering::Acquire) && !self.stopping.load(Ordering::Acquire)
+        }
+
+        /// WSL is about to be stopped on purpose. The worker lets go of every
+        /// process that keeps it running, so none of them is still among the
+        /// clients WSL tears down, and starts none until the next use.
+        fn release_for_stop(&self) {
+            self.released.store(true, Ordering::Release);
+        }
+
+        /// Applies the setting; true when it changed and the worker must run.
+        fn set_enabled(&self, enabled: bool) -> bool {
+            if self.enabled.swap(enabled, Ordering::AcqRel) == enabled {
+                return false;
+            }
+            if enabled {
+                // Turning keep-warm on warms WSL as opening Automexia does, even
+                // after a stop.
+                self.released.store(false, Ordering::Release);
+                self.prewarm.store(true, Ordering::Release);
+            }
+            true
+        }
+
+        /// A use of WSL in Automexia: false when keep-warm is off or Automexia
+        /// is closing. A use after a stop warms WSL again, because WSL is
+        /// running once more.
+        fn record_use(&self, target: Target) -> bool {
+            if !self.active() {
+                return false;
+            }
+            self.released.store(false, Ordering::Release);
+            if let Ok(mut used) = self.used.lock() {
+                *used = Some(target);
+            }
+            true
         }
     }
 
@@ -370,6 +415,19 @@ mod service {
             (shared.background.stop)();
             return;
         }
+        if shared.released.load(Ordering::Acquire) {
+            // The person is stopping WSL. A use that raced with that is still
+            // recorded, so the next start warms the right distribution, but
+            // nothing launches and the background warm-up ends too: none of
+            // Automexia's processes is then among the clients WSL stops, and a
+            // stopped WSL does not get warmed again on its own.
+            if let Some(target) = used {
+                anchor.record(&shared.root, &target);
+            }
+            anchor.release();
+            (shared.background.stop)();
+            return;
+        }
         // Before the background warm-up starts: it runs only after a recent
         // open with keep-warm on.
         if !shared.opened.swap(true, Ordering::AcqRel) {
@@ -405,7 +463,10 @@ mod service {
     }
 
     #[cfg(windows)]
-    pub use process::{finish_shutdown, note_used, request_shutdown, set_enabled, start};
+    pub use process::{
+        finish_shutdown, note_used, release_for_stop, request_shutdown, set_enabled,
+        start,
+    };
 
     #[cfg(windows)]
     pub(super) mod process {
@@ -515,11 +576,7 @@ mod service {
         /// when the setting changes.
         pub fn set_enabled(enabled: bool) {
             if let Some(service) = SERVICE.get() {
-                if service.shared.enabled.swap(enabled, Ordering::AcqRel) != enabled {
-                    if enabled {
-                        // Turning keep-warm on warms WSL as opening Automexia does.
-                        service.shared.prewarm.store(true, Ordering::Release);
-                    }
+                if service.shared.set_enabled(enabled) {
                     wake(service);
                 }
             }
@@ -529,13 +586,21 @@ mod service {
             let Some(service) = SERVICE.get() else {
                 return;
             };
-            if !service.shared.active() {
-                return;
+            if service.shared.record_use(target) {
+                wake(service);
             }
-            if let Ok(mut used) = service.shared.used.lock() {
-                *used = Some(target);
+        }
+
+        /// A `wsl --shutdown` is about to run in a pane. Lets go of Automexia's
+        /// anchor and of the background warm-up now, off the caller's thread,
+        /// so they are not among the processes WSL has to stop. Nothing warms
+        /// WSL again until its next use in Automexia, or until keep-warm is
+        /// turned off and on: a stopped WSL stays stopped.
+        pub fn release_for_stop() {
+            if let Some(service) = SERVICE.get() {
+                service.shared.release_for_stop();
+                wake(service);
             }
-            wake(service);
         }
 
         pub fn request_shutdown() {
@@ -568,6 +633,7 @@ mod service {
             // Tests never start the process-wide service.
             set_enabled(true);
             note_used(Target::Default);
+            release_for_stop();
             request_shutdown();
             assert!(finish_shutdown());
             assert!(SERVICE.get().is_none());
@@ -835,6 +901,118 @@ mod service {
             assert!(disabled_log.opened_first.load(Ordering::Acquire));
             assert!(read_opened(fresh.path()));
             stop(&disabled);
+        }
+
+        #[test]
+        fn a_stop_releases_the_anchor_and_only_a_later_use_warms_again() {
+            let (_root, log, shared) = fixture(Program::WaitsForEof);
+            use_wsl(&shared, Target::Default);
+            assert_eq!(warm(&shared), Some(Target::Default));
+
+            shared.release_for_stop();
+            run(&shared);
+            assert!(idle(&shared));
+            assert_eq!(Log::count(&log.background_stops), 1);
+
+            // However often the worker wakes, nothing starts WSL on its own.
+            run(&shared);
+            run(&shared);
+            assert!(idle(&shared));
+            assert_eq!(log.launched(), [Target::Default]);
+            assert_eq!(Log::count(&log.background_starts), 1);
+
+            // WSL is running again because it was used.
+            assert!(shared.record_use(Target::Default));
+            run(&shared);
+            assert_eq!(warm(&shared), Some(Target::Default));
+            assert_eq!(log.launched(), [Target::Default, Target::Default]);
+        }
+
+        #[test]
+        fn a_stop_ends_the_background_warm_up_and_a_later_use_starts_it_again() {
+            let root = tempfile::tempdir().unwrap();
+            let log = Log::with_background();
+            let shared = shared_at(root.path(), true, Program::WaitsForEof, &log);
+            run(&shared);
+            assert_eq!(Log::count(&log.background_starts), 1);
+            assert_eq!(Log::count(&log.background_stops), 0);
+
+            shared.release_for_stop();
+            run(&shared);
+            assert_eq!(Log::count(&log.background_stops), 1);
+            run(&shared);
+            assert_eq!(Log::count(&log.background_starts), 1);
+            assert!(log.launched().is_empty());
+            assert!(idle(&shared));
+
+            let named = Target::Named("Fixture-1.0".into());
+            assert!(shared.record_use(named.clone()));
+            run(&shared);
+            assert_eq!(Log::count(&log.background_starts), 2);
+            assert_eq!(read_recent(root.path()), Some(named));
+            assert!(log.launched().is_empty());
+            let stops = Log::count(&log.background_stops);
+            stop(&shared);
+            // Closing Automexia still leaves the background warm-up running.
+            assert_eq!(Log::count(&log.background_stops), stops);
+        }
+
+        #[test]
+        fn a_use_that_races_with_a_stop_is_recorded_but_launches_nothing() {
+            let (root, log, shared) = fixture(Program::WaitsForEof);
+            let named = Target::Named("Fixture-1.0".into());
+            assert!(shared.record_use(named.clone()));
+            shared.release_for_stop();
+            run(&shared);
+            assert!(idle(&shared));
+            assert!(log.launched().is_empty());
+            assert_eq!(Log::count(&log.background_starts), 0);
+            assert_eq!(Log::count(&log.background_stops), 1);
+            assert_eq!(read_recent(root.path()), Some(named));
+        }
+
+        #[test]
+        fn turning_keep_warm_off_and_on_warms_again_after_a_stop() {
+            let (_root, log, shared) = fixture(Program::WaitsForEof);
+            use_wsl(&shared, Target::Default);
+            shared.release_for_stop();
+            run(&shared);
+            assert!(idle(&shared));
+
+            assert!(
+                !shared.set_enabled(true),
+                "no change must not wake the worker"
+            );
+            assert!(shared.set_enabled(false));
+            run(&shared);
+            assert!(idle(&shared));
+            // Off records and starts nothing, and a use is refused.
+            assert!(!shared.record_use(Target::Default));
+
+            assert!(shared.set_enabled(true));
+            run(&shared);
+            assert_eq!(warm(&shared), Some(Target::Default));
+            assert_eq!(log.launched().len(), 2);
+        }
+
+        #[test]
+        fn a_stop_while_keep_warm_is_off_or_closing_changes_nothing_else() {
+            let (_root, log, shared) = fixture(Program::WaitsForEof);
+            shared.enabled.store(false, Ordering::Release);
+            shared.release_for_stop();
+            run(&shared);
+            assert!(idle(&shared));
+            assert!(log.launched().is_empty());
+            // The off path ended the background warm-up exactly as before.
+            assert_eq!(Log::count(&log.background_stops), 1);
+
+            let log = Log::with_background();
+            let root = tempfile::tempdir().unwrap();
+            let closing = shared_at(root.path(), true, Program::WaitsForEof, &log);
+            closing.release_for_stop();
+            stop(&closing);
+            // Closing Automexia leaves the background warm-up to its own end.
+            assert_eq!(Log::count(&log.background_stops), 0);
         }
 
         #[test]

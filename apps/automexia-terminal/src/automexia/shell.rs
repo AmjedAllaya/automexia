@@ -968,6 +968,15 @@ try {
         @{ Line = '"wsl"'; Option = '' },
         @{ Line = '& "wsl"'; Option = '' },
         @{ Line = "wsl`nGet-Date"; Option = '' },
+        @{ Line = 'wsl --shutdown'; Option = ';amx-wsl=shutdown' },
+        @{ Line = "  WSL.EXE  --SHUTDOWN`t"; Option = ';amx-wsl=shutdown' },
+        @{ Line = 'wsl --shutdown; wsl'; Option = '' },
+        @{ Line = "wsl --shutdown`nGet-Date"; Option = '' },
+        @{ Line = 'wsl --shutdown --force'; Option = '' },
+        @{ Line = 'wsl --shutdownx'; Option = '' },
+        @{ Line = 'wsl --terminate Fixture'; Option = '' },
+        @{ Line = 'echo wsl --shutdown'; Option = '' },
+        @{ Line = '& wsl --shutdown'; Option = '' },
         @{ Line = ''; Option = '' }
     )) {
         $global:AutomexiaScopeProbeLine = $case.Line

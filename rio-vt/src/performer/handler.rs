@@ -164,6 +164,13 @@ pub trait Handler {
     /// OSC 133 `C`: the command associated with the latest prompt started.
     fn semantic_command_start(&mut self, _accepted_bare_wsl: bool) {}
 
+    /// OSC 133 `C` naming the accepted line as `wsl --shutdown`. The command
+    /// starts like any other; a handler that does not act on the name needs
+    /// nothing more.
+    fn semantic_command_start_wsl_shutdown(&mut self) {
+        self.semantic_command_start(false);
+    }
+
     /// OSC 133 `D`: the command associated with the latest prompt completed.
     fn semantic_command_end(&mut self, _exit_code: Option<i32>) {}
 
@@ -1286,6 +1293,9 @@ impl<U: Handler> Perform for Performer<'_, U> {
                         }
                         osc::SemanticCommand::Start { accepted_bare_wsl } => {
                             self.handler.semantic_command_start(accepted_bare_wsl);
+                        }
+                        osc::SemanticCommand::StartWslShutdown => {
+                            self.handler.semantic_command_start_wsl_shutdown();
                         }
                         osc::SemanticCommand::End { exit_code } => {
                             self.handler.semantic_command_end(exit_code);
@@ -3017,11 +3027,20 @@ mod tests {
                 accepted_bare_wsl: true
             })
         );
+        assert_eq!(
+            parse(&[b"133", b"C", b"amx-wsl=shutdown"]),
+            Some(SemanticCommand::StartWslShutdown)
+        );
         for params in [
             &[b"133".as_slice(), b"C"][..],
             &[b"133", b"C", b"amx-wsl=11"],
             &[b"133", b"C", b"amx-wsl=1", b"extra"],
             &[b"133", b"CA", b"amx-wsl=1"],
+            // The shutdown option is exact, and only the start marker takes it.
+            &[b"133", b"C", b"amx-wsl=shutdown", b"extra"],
+            &[b"133", b"C", b"amx-wsl=Shutdown"],
+            &[b"133", b"C", b"amx-wsl=shutdown2"],
+            &[b"133", b"CA", b"amx-wsl=shutdown"],
         ] {
             assert_eq!(
                 parse(params),

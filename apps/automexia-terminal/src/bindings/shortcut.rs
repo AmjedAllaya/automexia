@@ -44,6 +44,7 @@ pub(crate) fn palette_binding_target(
         | ToggleAppearanceTheme
         | PreviewSelectedImage
         | ViewTableOutput
+        | CopyTableOutput
         | LastCommandActions
         | OpenSettings
         | OpenCustomizations
@@ -108,6 +109,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         SearchGlobalBackward => Action::SearchGlobalBackward,
         PreviewSelectedImage => Action::PreviewSelectedImage,
         ViewTableOutput => Action::ViewTableOutput,
+        CopyTableOutput => Action::CopyTableOutput,
         LastCommandActions => Action::LastCommandActions,
         ClearScreen => Action::ClearScreen,
         OpenMarket => Action::OpenExtensionMarketplace,

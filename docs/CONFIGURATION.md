@@ -16,11 +16,11 @@ Automexia uses one writable product root:
 
 The root contains `config.toml`, `themes/`, `extensions/`, `logs/`, and
 application-owned `state/`. Runtime font, appearance, shortcut and supported
-Settings choices use the private, versioned `state/user-preferences-v16.toml`
+Settings choices use the private, versioned `state/user-preferences-v17.toml`
 overlay. It contains explicit UI overrides, not a second general configuration.
 Version-12 preferences import only when both version-13 snapshots are absent;
 older versions import only when every newer snapshot pair is absent.
-Version 16 adds typed, sparse core Settings overrides and imports version 15 without rewriting it. Version 15 adds bounded shared/per-tag information-bar styles and imports version 14 without rewriting it. Version 14 adds header height and imports version 13 without rewriting it. Version 13 added bounded terminal interface overrides. Version 12 added up to 16 shared color favorites. Version 11 added independent window-control style profiles. Version 10 added the
+Version 17 adds the table overflow and value-color choices and imports version 16 without rewriting it. Version 16 adds typed, sparse core Settings overrides and imports version 15 without rewriting it. Version 15 adds bounded shared/per-tag information-bar styles and imports version 14 without rewriting it. Version 14 adds header height and imports version 13 without rewriting it. Version 13 added bounded terminal interface overrides. Version 12 added up to 16 shared color favorites. Version 11 added independent window-control style profiles. Version 10 added the
 selected theme name and validated palette. Version 9 added font and terminal palette overrides. Version 8 added command
 timestamp appearance; version 7 added inline table appearance.
 Version 6 added connected tag shapes. Older files remain unchanged
@@ -382,8 +382,8 @@ oversized, linked, permission-denied, or contended file never replaces live
 configuration; Automexia reports a warning and uses the recovered snapshot or
 `config.toml` values. Invalid or newer current-version data is never replaced by an
 automatic predecessor import. To clear individual choices, use Reset. To clear all
-runtime overrides, close Automexia and move `user-preferences-v16.toml` and
-`user-preferences-v16.previous.toml` from the configuration root's `state/`
+runtime overrides, close Automexia and move `user-preferences-v17.toml` and
+`user-preferences-v17.previous.toml` from the configuration root's `state/`
 directory to a backup, together with any retained older version pairs; leaving
 older files would import their choices again. These files never store credentials, terminal contents,
 history, paths, tabs, panes, sessions, or provider state.
@@ -595,8 +595,8 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 | `column-lines` | `true` | Draw separators between columns. |
 | `header-separator` | `true` | Draw the line beneath the header. |
 | `header-bold` | `false` | Use bold header text. |
-| `overflow` | `"smart"` | How a value that does not fit its column is shown. `"smart"` keeps whole words, gives every column room by priority and ends a clipped value with `…`; `"wrap"` wraps every value onto as many lines as it needs; `"truncate"` keeps one line per value. |
-| `semantic-colors` | `true` | Tint a status cell and color identifiers, numbers, times and addresses by their shape. Set `false` for plain text. Explicit terminal colors and selection always win. |
+| `overflow` | `"smart"` | How a value that does not fit its column is shown. `"smart"` keeps whole words, gives every column room by priority and ends a clipped value with `…`; `"wrap"` wraps every value onto as many lines as it needs; `"truncate"` keeps one line per value. Also under Customizations → Inline tables → Long values. |
+| `semantic-colors` | `true` | Tint a status cell and color identifiers, numbers, times and addresses by their shape. Set `false` for plain text. Explicit terminal colors and selection always win. Also under Customizations → Inline tables → Value colors. |
 | `banding` | `"none"` | `"none"`, `"rows"`, `"columns"`, `"checkerboard"`. |
 | `border-color` | Theme outline | `#RRGGBBAA`; alpha controls border opacity. |
 | `header-foreground` | Terminal foreground | `#RRGGBB`. |
@@ -911,6 +911,9 @@ the first time and after you close and reopen Automexia:
   distribution running after Automexia closes. It runs at low priority, waits
   without polling, and ends when you sign out, run `wsl --shutdown`, or turn
   keep-warm off. It closes for Automexia upgrades and starts again afterwards.
+  A `wsl --shutdown` typed at an integrated PowerShell prompt ends it, and the
+  hidden `wsl.exe` process it keeps, before the command runs, and nothing warms
+  WSL again until you next use WSL in Automexia.
 - The installed version also starts the helper when you sign in to Windows, if
   you opened Automexia with keep-warm on in the last 14 days.
 
