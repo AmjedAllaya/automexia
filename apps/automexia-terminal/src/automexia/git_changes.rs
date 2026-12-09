@@ -849,9 +849,11 @@ mod tests {
         assert!(!path.join(".git").join("index.lock").exists());
     }
 
+    // The fixture is a shell script made executable with Unix permissions.
+    #[cfg(unix)]
     #[test]
     fn real_git_does_not_run_a_program_named_by_the_repository() {
-        if !git_installed() || cfg!(windows) {
+        if !git_installed() {
             return;
         }
         let repo = repository();
