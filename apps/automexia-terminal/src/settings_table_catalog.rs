@@ -61,7 +61,7 @@ pub(super) fn descriptors(
         "tables.overflow",
         "Long values",
         TableOverflow,
-        "Compact rows keep words whole and end a clipped value with an ellipsis. Copying and selecting always use the original text."
+        "Compact rows clip with an ellipsis. Copied text is always the original."
     );
     choice!(
         banding,
