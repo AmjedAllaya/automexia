@@ -3,10 +3,11 @@
 //! Providers inspect bounded local configuration and shell metadata. They have
 //! no network-client dependency and return versioned generic contributions.
 mod context;
+pub mod guest;
 pub mod kubernetes;
 mod locations;
 mod model;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 #[doc(hidden)]
 pub mod prompt_helper;
 #[cfg(any(windows, test))]
@@ -18,9 +19,9 @@ use automexia_extension_api::{
     SessionFacts, SessionId, StatusSegment,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use context::attach_kubernetes_context;
 pub use context::sanitize_label;
+#[cfg(not(target_arch = "wasm32"))]
+pub use context::{attach_guest_docker, attach_kubernetes_context};
 pub use locations::{sync_location_hints, SHELL_SELECTOR_HINTS};
 pub use model::{CloudContext, DevOpsSnapshot, KubernetesContext, WslContext};
 

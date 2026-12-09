@@ -29,6 +29,8 @@ fn helper_executable(current: &std::path::Path) -> std::path::PathBuf {
     }
 }
 
+/// `include_kubernetes` is the broader DevOps scope: it admits every guest read
+/// other than Git (the kubeconfig and the Docker client configuration).
 pub(super) fn refresh(
     session: &SessionFacts,
     include_git: bool,
@@ -56,6 +58,7 @@ pub(super) fn refresh(
     wire["environment"] = serde_json::to_value(hints).ok()?;
     let request = serde_json::to_string(&serde_json::json!({
         "session": wire, "git": include_git, "kubernetes": include_kubernetes,
+        "docker": include_kubernetes,
     }))
     .ok()?;
     if request.len() > MAX_REQUEST {
@@ -71,6 +74,7 @@ pub(super) fn refresh(
     }
     if !include_kubernetes {
         result.kubernetes = None;
+        result.docker = None;
     }
     valid_context(&result).then_some(result)
 }
@@ -79,6 +83,7 @@ fn valid_context(context: &Context) -> bool {
     context
         .git_branch
         .iter()
+        .chain(context.docker.iter())
         .chain(
             context
                 .kubernetes
@@ -213,6 +218,20 @@ mod tests {
             r#"{"git_branch":null,"kubernetes":null,"extra":1}"#
         )
         .is_err());
+    }
+
+    #[test]
+    fn docker_label_is_validated_like_every_other_helper_label() {
+        for label in ["", "bad\nlabel", &"x".repeat(97)] {
+            assert!(!valid_context(&Context {
+                docker: Some(label.into()),
+                ..Context::default()
+            }));
+        }
+        assert!(valid_context(&Context {
+            docker: Some("fixture-context".into()),
+            ..Context::default()
+        }));
     }
 
     #[test]
