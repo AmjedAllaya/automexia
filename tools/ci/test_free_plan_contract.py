@@ -583,7 +583,7 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 
-    def test_only_the_release_coverage_job_may_use_a_hosted_windows_runner(self) -> None:
+    def test_only_the_release_coverage_and_compile_jobs_may_use_a_hosted_windows_runner(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEST_TEMP_PARENT) as temporary:
             root = Path(temporary)
             shutil.copytree(ROOT / ".github", root / ".github")
@@ -602,7 +602,43 @@ class FreePlanContractTests(unittest.TestCase):
                 check=False,
             )
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("only release-candidate-coverage", completed.stderr)
+        self.assertIn("only release-candidate-coverage and windows-compile", completed.stderr)
+
+    def test_windows_compile_job_cannot_lose_its_native_bounded_contract(self) -> None:
+        cases = (
+            ("    name: Windows compile check\n", "    name: Windows compile\n", "required check name"),
+            (
+                "    runs-on: windows-2025\n    timeout-minutes: 75\n",
+                "    runs-on: ubuntu-24.04\n    timeout-minutes: 75\n",
+                "standard hosted Windows runner",
+            ),
+            ("    timeout-minutes: 75\n", "    timeout-minutes: 360\n", "75-minute timeout"),
+            (
+                "          cargo check --workspace --all-targets --locked\n",
+                "          cargo check --workspace --all-targets\n",
+                "locked native workspace compile",
+            ),
+            (
+                "    timeout-minutes: 75\n",
+                "    timeout-minutes: 75\n    if: github.event_name == 'push'\n",
+                "unconditionally",
+            ),
+            (
+                "    timeout-minutes: 75\n",
+                "    timeout-minutes: 75\n    needs: quality\n",
+                "independently of other jobs",
+            ),
+            (
+                "    timeout-minutes: 75\n",
+                "    timeout-minutes: 75\n    continue-on-error: true\n",
+                "must not ignore failure",
+            ),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected):
+                completed = self.run_checker_with_replacement(old, new)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
 
     def test_required_hosted_assurance_scanners_cannot_be_removed(self) -> None:
         completed = self.run_checker(

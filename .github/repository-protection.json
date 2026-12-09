@@ -4,15 +4,17 @@
   "server_side_paid_controls_required": false,
   "ordinary_ci": {
     "hosted_os": [
-      "ubuntu-24.04"
+      "ubuntu-24.04",
+      "windows-2025"
     ],
     "required_checks": [
       "Repository and workflow policy",
       "Rust quality and tests",
+      "Windows compile check",
       "Dependency security"
     ],
     "release_branch_extra_check": "Release candidate gate",
-    "reason": "Routine pull requests stay on Linux; Windows coverage and native platform minutes are reserved for internal release work."
+    "reason": "Routine pull requests run on Linux, plus one native Windows compile check so Windows-only build breaks cannot merge; Windows coverage and other native platform minutes are reserved for internal release work."
   },
   "release": {
     "trigger": "merged internal release/X.Y.Z pull request into main",

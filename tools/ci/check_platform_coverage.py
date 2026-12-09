@@ -141,6 +141,7 @@ def validate_ci(workflow: dict[str, Any]) -> None:
     dependency_security = job(workflow, "dependency-security", "ci.yml")
     release_candidate = job(workflow, "release-candidate", "ci.yml")
     release_coverage = job(workflow, "release-candidate-coverage", "ci.yml")
+    windows_compile = job(workflow, "windows-compile", "ci.yml")
 
     for name, value, timeout in (
         ("policy", policy, 30),
@@ -161,6 +162,27 @@ def validate_ci(workflow: dict[str, Any]) -> None:
             f"CI {name} must be read-only",
         )
 
+    require(
+        windows_compile.get("runs-on") == "windows-2025",
+        "CI windows-compile must compile natively on the standard hosted Windows runner",
+    )
+    require(
+        windows_compile.get("timeout-minutes") == 75,
+        "CI windows-compile must retain its 75-minute timeout",
+    )
+    require(
+        windows_compile.get("permissions") == {"contents": "read"},
+        "CI windows-compile must be read-only",
+    )
+    require(
+        not {"if", "needs", "continue-on-error"} & set(windows_compile),
+        "CI windows-compile must run on every pull request and push, independently of other jobs, "
+        "and must not ignore failure",
+    )
+    require(
+        "cargo check --workspace --all-targets --locked" in commands(windows_compile),
+        "CI windows-compile must compile every workspace target with the locked dependency graph",
+    )
     require(
         release_coverage.get("runs-on") == "windows-2025",
         "CI release-candidate-coverage must use the Windows coverage runner that matches the baseline",

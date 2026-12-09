@@ -353,8 +353,11 @@ else:
                 'image-rendering rio-backend contract requires '
                 f'{backend} to forward into rio-vt and optional rio-window'
             )
-# Ordinary PR CI stays on Linux. The sole standard-hosted Windows exception is
-# release-only coverage because the recorded non-regression baseline is MSVC.
+# Ordinary PR CI stays on Linux apart from two standard-hosted Windows jobs:
+# release-only coverage, because the recorded non-regression baseline is MSVC,
+# and the native compile check, because only a Windows compiler sees the code
+# behind cfg(windows) and the dependencies scoped to Windows.
+HOSTED_WINDOWS_JOBS = {'release-candidate-coverage', 'windows-compile'}
 ci_jobs = {
     match.group('name'): match.group('body')
     for match in re.finditer(
@@ -364,11 +367,27 @@ ci_jobs = {
 }
 for job_name, body in ci_jobs.items():
     runner = re.search(r'^    runs-on:\s*((?:windows|macos)-[^\s#]+)', body, re.MULTILINE)
-    if runner and not (job_name == 'release-candidate-coverage' and runner.group(1) == 'windows-2025'):
+    if runner and not (job_name in HOSTED_WINDOWS_JOBS and runner.group(1) == 'windows-2025'):
         errors.append(
-            'only release-candidate-coverage may use the standard hosted Windows runner; '
+            'only release-candidate-coverage and windows-compile may use the standard hosted Windows runner; '
             f'{job_name} uses {runner.group(1)}'
         )
+
+# The compile check is the only pull-request proof that Windows-only code and
+# Windows-scoped dependencies build. Keep it native, unconditional and bounded.
+windows_compile = ci_jobs.get('windows-compile', '')
+for required, boundary in (
+    ('    name: Windows compile check\n', 'the required check name'),
+    ('    runs-on: windows-2025\n', 'the standard hosted Windows runner'),
+    ('    timeout-minutes: 75\n', 'its 75-minute timeout'),
+    ('      contents: read\n', 'read-only permissions'),
+    ('          persist-credentials: false\n', 'disabled credential persistence'),
+    ('          cargo check --workspace --all-targets --locked\n', 'a locked native workspace compile'),
+):
+    if required not in windows_compile:
+        errors.append(f'ci.yml windows-compile is missing {boundary}')
+if re.search(r'(?m)^    (?:if|needs|continue-on-error):', windows_compile):
+    errors.append('ci.yml windows-compile must run unconditionally, independently of other jobs, and must not ignore failure')
 
 nightly = (wf/'nightly.yml').read_text(encoding='utf-8')
 if re.search(r'^\s*schedule:\s*$', nightly, re.MULTILINE):

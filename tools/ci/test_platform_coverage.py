@@ -99,6 +99,41 @@ class PlatformCoverageTests(unittest.TestCase):
                 ):
                     PLATFORM.validate_ci(altered)
 
+    def test_windows_compile_is_a_native_unconditional_pull_request_check(self) -> None:
+        compile_job = self.ci["jobs"]["windows-compile"]
+        self.assertEqual(compile_job["runs-on"], "windows-2025")
+        self.assertEqual(compile_job["name"], "Windows compile check")
+        self.assertNotIn("if", compile_job)
+        self.assertNotIn("needs", compile_job)
+
+    def test_windows_compile_cannot_drift_from_its_native_contract(self) -> None:
+        altered = copy.deepcopy(self.ci)
+        del altered["jobs"]["windows-compile"]
+        with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, "missing the 'windows-compile' job"):
+            PLATFORM.validate_ci(altered)
+
+        cases = (
+            ("runs-on", "ubuntu-24.04", "compile natively on the standard hosted Windows runner"),
+            ("timeout-minutes", 360, "75-minute timeout"),
+            ("permissions", {"contents": "write"}, "read-only"),
+            ("if", "github.event_name == 'push'", "every pull request and push"),
+            ("needs", ["quality"], "every pull request and push"),
+            ("continue-on-error", True, "every pull request and push"),
+        )
+        for key, value, expected in cases:
+            with self.subTest(key=key):
+                altered = copy.deepcopy(self.ci)
+                altered["jobs"]["windows-compile"][key] = value
+                with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, expected):
+                    PLATFORM.validate_ci(altered)
+
+        altered = copy.deepcopy(self.ci)
+        step = PLATFORM.step_for_command(altered["jobs"]["windows-compile"], "cargo check")
+        self.assertIsNotNone(step)
+        step["run"] = str(step["run"]).replace(" --locked", "")
+        with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, "locked dependency graph"):
+            PLATFORM.validate_ci(altered)
+
     def test_ci_cannot_drop_its_read_only_default_or_release_candidate_gate(self) -> None:
         altered = copy.deepcopy(self.ci)
         altered["permissions"] = {}
