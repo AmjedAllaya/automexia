@@ -791,11 +791,12 @@ fn process_refresh(mut request: RefreshRequest) {
                     snapshot.git_branch = context.git_branch;
                 }
                 if request.scope.devops {
+                    let providers = context.guest_providers();
                     devops::attach_kubernetes_context(&mut snapshot, context.kubernetes);
-                    devops::attach_guest_docker(
+                    devops::attach_guest_providers(
                         &mut snapshot,
                         &request.session,
-                        context.docker,
+                        providers,
                     );
                 }
             }

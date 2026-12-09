@@ -99,9 +99,21 @@ of the selected `currentContext`. It never contacts the Docker daemon: it proves
 a configured client, not a running engine. An exported `DOCKER_CONTEXT` or
 `DOCKER_HOST` still takes precedence, as it does for the Docker command line.
 A WSL distribution without `~/.docker`, or where it is a symbolic link, shows no
-Docker badge, and a custom `DOCKER_CONFIG` directory is not read. Cloud and
-Terraform selections can come from shell metadata; their unexported Linux
-configuration defaults are not yet read by the Windows app.
+Docker badge, and a custom `DOCKER_CONFIG` directory is not read.
+
+The cloud and Terraform badges use the same rules as native sessions, read from
+the WSL home through the same helper:
+
+| Badge | Read from the distribution | Explicit selectors that win |
+|---|---|---|
+| AWS | `~/.aws/config` (profile `default` and its region) | `AWS_PROFILE`, `AWS_DEFAULT_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION` |
+| Azure | `~/.azure/azureProfile.json` and `~/.azure/config` (default subscription of the active cloud) | `AZURE_CLOUD_NAME` |
+| GCP | `~/.config/gcloud` (active configuration, project and region) | `CLOUDSDK_ACTIVE_CONFIG_NAME`, `CLOUDSDK_CORE_PROJECT`, `CLOUDSDK_COMPUTE_REGION` |
+| Terraform | `.terraform/environment` of the current directory | `TF_WORKSPACE` |
+
+A distribution without these tools shows no such badge. Custom locations
+(`AWS_CONFIG_FILE`, `AZURE_CONFIG_DIR`, `CLOUDSDK_CONFIG`, `TF_DATA_DIR`) are not
+read in a WSL session. Nothing contacts a provider, and no CLI is started.
 
 ## Safety and troubleshooting
 

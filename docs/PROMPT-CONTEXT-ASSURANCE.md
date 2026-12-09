@@ -73,6 +73,24 @@ presence bit published by the shell hooks keep their precedence in native
 discovery, and the guest value is never used when either selector is present.
 The helper's Docker scope follows the DevOps feature switch, is absent from
 requests of older application builds (no read), and a reply without it is accepted.
+
+The same helper resolves the guest's AWS, Azure and GCP selections and the
+Terraform workspace with the selection code native sessions use
+(`automexia_devops::providers`); only the filesystem differs. Reads are limited to
+`~/.aws/config`, `~/.azure/{config,azureProfile.json}`,
+`~/.config/gcloud/{active_config,configurations/config_<name>}` and
+`<cwd>/.terraform/environment` (each at most 1 MiB, links rejected, no ancestor
+search for Terraform). The request carries only the public selector names in
+`guest::SELECTORS` besides `HOME` and `KUBECONFIG`; no credential, endpoint or
+profile secret is forwarded or read into a reply. A selector value above
+512 bytes, or a request that would exceed the 8 KiB ceiling with them, is never
+truncated: the cloud and Terraform scopes are dropped for that request while Git,
+Kubernetes and Docker still run. A reply above the 4 KiB ceiling (long multibyte
+labels) sheds the cloud, then Terraform, then Docker fields before it would lose
+the Git branch or Kubernetes context. Explicit selectors keep their precedence in
+the merge: a guest cloud entry only supplies a missing provider or adds the
+configured region to an entry naming the same profile, and the Terraform file
+only fills a missing workspace.
 No daemon, socket, `docker` command or network client is touched, and
 `DOCKER_CONFIG` is not published by the shell hooks, so a custom client directory
 is not visible to a WSL session.
