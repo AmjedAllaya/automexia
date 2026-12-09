@@ -1,7 +1,10 @@
-//! Display-only OS branding shared by chrome and prompt tags.
+//! Display-only OS and cloud-provider branding shared by chrome and prompt tags.
 //!
-//! Font Logos codepoints from the bundled Nerd Font; no system font required.
-//! This bounded inventory cannot select executables, credentials or WSL targets.
+//! Font Logos and Material Design codepoints from the bundled Nerd Font; no
+//! system font required. These bounded inventories cannot select executables,
+//! credentials or WSL targets.
+
+use automexia_extension_api::SegmentRole;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OsBrand {
@@ -54,6 +57,41 @@ brands! {
     RASPBERRY, "Raspberry Pi OS", "\u{f315}", [0xc5, 0x1a, 0x4a], ["Raspbian GNU/Linux", "raspbian"];
     FREEBSD, "FreeBSD", "\u{f30c}", [0xe0, 0x50, 0x50], [];
     OPENBSD, "OpenBSD", "\u{f328}", [0xf2, 0xca, 0x30], [];
+}
+
+// Cloud-provider logos reuse the display record but stay out of `ALL`: an
+// operating system is never inferred from a provider name, and tab chrome never
+// shows a cloud logo as a machine identity. Each color is the provider's role
+// anchor, so a tag keeps its hue whether or not the logo is shown.
+pub const AZURE: OsBrand = OsBrand {
+    name: "Azure",
+    glyph: "\u{f0805}",
+    color: [0x14, 0x7d, 0xdb],
+    aliases: &["Azure", "Microsoft Azure"],
+};
+pub const AWS: OsBrand = OsBrand {
+    name: "AWS",
+    glyph: "\u{f0e0f}",
+    color: [0xff, 0xb0, 0x20],
+    aliases: &["AWS", "Amazon Web Services"],
+};
+pub const GOOGLE_CLOUD: OsBrand = OsBrand {
+    name: "Google Cloud",
+    glyph: "\u{f11f6}",
+    color: [0xf4, 0x6f, 0x61],
+    aliases: &["Google Cloud", "GCP"],
+};
+pub const CLOUD_BRANDS: &[OsBrand] = &[AZURE, AWS, GOOGLE_CLOUD];
+
+/// The provider logo for a cloud role. Roles without a provider of their own,
+/// such as `UnknownCloud`, keep the generic cloud icon rather than a guessed logo.
+pub fn cloud_brand(role: SegmentRole) -> Option<OsBrand> {
+    match role {
+        SegmentRole::Azure => Some(AZURE),
+        SegmentRole::Aws => Some(AWS),
+        SegmentRole::Gcp => Some(GOOGLE_CLOUD),
+        _ => None,
+    }
 }
 
 impl OsBrand {
@@ -143,5 +181,42 @@ mod tests {
             assert_eq!(OsBrand::from_name(brand.name), *brand);
             assert_eq!(brand.glyph.chars().count(), 1);
         }
+    }
+
+    #[test]
+    fn cloud_logos_map_one_provider_role_each_and_never_pose_as_an_os() {
+        for (role, brand) in [
+            (SegmentRole::Azure, AZURE),
+            (SegmentRole::Aws, AWS),
+            (SegmentRole::Gcp, GOOGLE_CLOUD),
+        ] {
+            assert_eq!(cloud_brand(role), Some(brand));
+            assert_eq!(brand.glyph.chars().count(), 1);
+            assert!(CLOUD_BRANDS.contains(&brand));
+            // A provider name must never be mistaken for a distribution.
+            assert!(!ALL.contains(&brand));
+            assert_eq!(OsBrand::from_name(brand.name), LINUX, "{}", brand.name);
+        }
+        assert_eq!(CLOUD_BRANDS.len(), 3);
+        assert_eq!(cloud_brand(SegmentRole::UnknownCloud), None);
+        for role in [
+            SegmentRole::Production,
+            SegmentRole::UbuntuWsl,
+            SegmentRole::Windows,
+            SegmentRole::Git,
+            SegmentRole::Kubernetes,
+            SegmentRole::Docker,
+            SegmentRole::Terraform,
+            SegmentRole::Environment,
+            SegmentRole::User,
+        ] {
+            assert_eq!(cloud_brand(role), None, "{role:?}");
+        }
+        let glyphs: std::collections::BTreeSet<_> = CLOUD_BRANDS
+            .iter()
+            .chain(ALL)
+            .map(|brand| brand.glyph)
+            .collect();
+        assert_eq!(glyphs.len(), CLOUD_BRANDS.len() + ALL.len());
     }
 }

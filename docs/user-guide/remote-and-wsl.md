@@ -120,7 +120,8 @@ the WSL home through the same helper:
 | GCP | `~/.config/gcloud` (active configuration, project and region) | `CLOUDSDK_ACTIVE_CONFIG_NAME`, `CLOUDSDK_CORE_PROJECT`, `CLOUDSDK_COMPUTE_REGION` |
 | Terraform | `.terraform/environment` of the current directory | `TF_WORKSPACE` |
 
-A distribution without these tools shows no such badge. Custom locations
+The AWS, Azure and GCP badges show the provider's logo, in WSL and native
+sessions alike. A distribution without these tools shows no such badge. Custom locations
 (`AWS_CONFIG_FILE`, `AZURE_CONFIG_DIR`, `CLOUDSDK_CONFIG`, `TF_DATA_DIR`) are not
 read in a WSL session. Nothing contacts a provider, and no CLI is started.
 

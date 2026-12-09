@@ -61,7 +61,8 @@ pub fn prompt_context_top_inset(
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Segment {
-    /// Core-owned display identity; never serialized to extensions.
+    /// Core-owned display logo, an operating-system or cloud-provider brand;
+    /// never serialized to extensions.
     pub os_brand: Option<os_brand::OsBrand>,
     pub value: String,
     pub accessibility_label: String,
@@ -140,7 +141,8 @@ fn project_with_identity(
                     || !matches!(s.role, SegmentRole::Windows | SegmentRole::UbuntuWsl)
             })
             .map(|segment| Segment {
-                os_brand: None,
+                // The logo follows the typed provider role, not the label text.
+                os_brand: os_brand::cloud_brand(segment.role),
                 value: segment.label.as_str().to_owned(),
                 accessibility_label: segment.accessibility_label.as_str().to_owned(),
                 role: segment.role,
@@ -313,9 +315,9 @@ pub fn segment_anchor_rgb(role: SegmentRole) -> [u8; 3] {
         SegmentRole::Git => [0xdc, 0x78, 0xff],
         SegmentRole::Kubernetes => [0x50, 0xd5, 0xff],
         SegmentRole::Docker => [0x24, 0x96, 0xed],
-        SegmentRole::Azure => [0x14, 0x7d, 0xdb],
-        SegmentRole::Aws => [0xff, 0xb0, 0x20],
-        SegmentRole::Gcp => [0xf4, 0x6f, 0x61],
+        SegmentRole::Azure => os_brand::AZURE.color,
+        SegmentRole::Aws => os_brand::AWS.color,
+        SegmentRole::Gcp => os_brand::GOOGLE_CLOUD.color,
         SegmentRole::UnknownCloud => [0xff, 0xd1, 0x66],
         SegmentRole::Terraform => [0xa7, 0x8b, 0xfa],
         SegmentRole::Environment => [0x2d, 0xd4, 0xbf],
@@ -1291,6 +1293,79 @@ mod tests {
             1
         );
         assert_eq!(projected[1].role, SegmentRole::Docker);
+    }
+
+    #[test]
+    fn cloud_tags_show_their_provider_logo_and_a_fixed_icon_opts_out() {
+        use information_bar::*;
+        for (id, label, role, brand) in [
+            (
+                "cloud-0",
+                "fixture-subscription",
+                SegmentRole::Azure,
+                Some(os_brand::AZURE),
+            ),
+            (
+                "cloud-1",
+                "fixture-profile",
+                SegmentRole::Aws,
+                Some(os_brand::AWS),
+            ),
+            (
+                "cloud-2",
+                "fixture-project",
+                SegmentRole::Gcp,
+                Some(os_brand::GOOGLE_CLOUD),
+            ),
+            ("cloud-3", "fixture-cloud", SegmentRole::UnknownCloud, None),
+        ] {
+            let segment = StatusSegment::new(
+                id,
+                label,
+                label,
+                role,
+                IconKind::Cloud,
+                40,
+                Freshness::Current,
+            )
+            .unwrap();
+            let projected = project_context_contribution(&contribution(vec![segment]));
+            assert_eq!(projected.len(), 1);
+            assert_eq!(projected[0].os_brand, brand, "{role:?}");
+            assert_eq!(projected[0].icon, IconKind::Cloud);
+            if let Some(brand) = brand {
+                // The logo keeps the provider hue the tag already had.
+                assert_eq!(segment_anchor_rgb(role), brand.color);
+            }
+
+            let mut recipe = preset_recipe(InformationBarPreset::default());
+            let expected_glyph =
+                brand.map_or_else(|| icon_glyph(IconKind::Cloud), |brand| brand.glyph);
+            let items = resolve_recipe(&recipe, &projected).unwrap();
+            let item = items
+                .iter()
+                .find(|item| item.source_role == Some(role))
+                .unwrap();
+            assert_eq!(item.value, label);
+            assert_eq!(item.icon, Some(IconKind::Cloud));
+            assert_eq!(item.icon_brand, brand);
+            assert_eq!(item.icon_glyph(), Some(expected_glyph));
+
+            // A slot can pin the generic cloud icon instead of the logo.
+            let slot = recipe
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == role_id(role))
+                .unwrap();
+            slot.icon = BarIconSource::Fixed(IconKind::Cloud);
+            let items = resolve_recipe(&recipe, &projected).unwrap();
+            let item = items
+                .iter()
+                .find(|item| item.source_role == Some(role))
+                .unwrap();
+            assert_eq!(item.icon_brand, None);
+            assert_eq!(item.icon_glyph(), Some(icon_glyph(IconKind::Cloud)));
+        }
     }
 
     #[test]
