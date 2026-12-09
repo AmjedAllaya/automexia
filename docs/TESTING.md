@@ -2167,6 +2167,34 @@ D0 is governed by ADR 0012. Tests preserve system OpenSSH ownership, exact
 argument boundaries, no implicit Enter, route/session isolation, cancellation,
 descendant cleanup, and ordinary manual SSH fallback.
 
+## Audit log open
+
+`FileAuditLog::open` used to verify every record of the active file, up to 32 MiB, each
+time a board started. It now reads a `<log>.checkpoint` hint saved by the previous clean
+stop and verifies only what the hint cannot vouch for: the 256 KiB before the
+checkpointed length and everything after it. The hint is accepted only when the file is
+not shorter, an equal length comes with an equal modification time, and the record the
+hint names ends exactly at the checkpointed length. Chain state always comes from the
+file's own records. Anything else, including a hostile or damaged hint, falls back to the
+full verification and its exact line number.
+
+The unit tests in `audit.rs` build logs larger than two tail windows and cover a clean
+close, records appended after the checkpoint (with a stale checkpoint, as after a crash),
+damage near the end with the old length and time, an early edit that changes the time,
+every kind of unusable hint, truncation at and inside a record, a torn final record,
+twelve sessions of mixed sizes against `verify_log`, and rotation. A counter proves which
+path each open took. Removing the anchor check or the time check each fails a test.
+`the_documented_gap_is_closed_by_the_full_verification_command` pins the one change an
+open does not read, an early edit that keeps both length and time, and shows that
+`verify_log` still reports it.
+
+`cargo bench -p automexia-agent-workspace --bench agent_tools --locked -- audit_open --noplot`
+times an open of a 10,000 and an 80,000 record log with and without the checkpoint, next
+to the `agent audit verify` path. The record hash also no longer clones each record or
+formats each digest byte with `format!`, which made every full verification (the
+`verify`, `doctor` and verified-export paths too) about 1.8 times faster on one runner.
+Treat the numbers as ratio evidence on one machine.
+
 ## Agent hook latency
 
 Every gated agent tool call waits for the board, so the board's pause between looks

@@ -11,8 +11,9 @@
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -60,16 +61,58 @@ pub struct AuditRecord {
 
 impl AuditRecord {
     fn compute_hash(&self) -> String {
-        let mut unsealed = self.clone();
-        unsealed.hash.clear();
+        // The record as it was sealed: every field in order with an empty
+        // `hash`. Borrowing keeps verification from cloning each record.
+        let unsealed = Unsealed {
+            v: self.v,
+            seq: self.seq,
+            ts_ms: self.ts_ms,
+            prev: &self.prev,
+            event: &self.event,
+            pane: self.pane.as_deref(),
+            agent: &self.agent,
+            session: self.session.as_deref(),
+            tool: self.tool.as_deref(),
+            command: self.command.as_deref(),
+            paths: &self.paths,
+            decision: self.decision.as_deref(),
+            source: self.source.as_deref(),
+            hash: "",
+        };
         // Serialization of a struct of strings and integers cannot fail.
         let bytes = serde_json::to_vec(&unsealed).unwrap_or_default();
         hex(&Sha256::digest(bytes))
     }
 }
 
+/// [`AuditRecord`] with its hash cleared, borrowed. The fields and their order
+/// must match the record exactly, because the bytes are what gets hashed.
+#[derive(Serialize)]
+struct Unsealed<'a> {
+    v: u32,
+    seq: u64,
+    ts_ms: u64,
+    prev: &'a str,
+    event: &'a str,
+    pane: Option<&'a str>,
+    agent: &'a str,
+    session: Option<&'a str>,
+    tool: Option<&'a str>,
+    command: Option<&'a str>,
+    paths: &'a [String],
+    decision: Option<&'a str>,
+    source: Option<&'a str>,
+    hash: &'a str,
+}
+
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        text.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
+    text
 }
 
 /// The running state needed to seal the next record.
@@ -180,6 +223,15 @@ pub struct Verified {
 /// The first record may continue an earlier file, so its `prev` is returned in
 /// [`Verified::first_prev`] for the caller to compare with that file's tail.
 pub fn verify(reader: impl BufRead) -> Result<Verified, AuditError> {
+    verify_observed(reader, &mut |_, _| {})
+}
+
+/// [`verify`], calling `observe` with each record and the number of bytes read
+/// through the end of its line, which lets a caller check where a record ends.
+fn verify_observed(
+    reader: impl BufRead,
+    observe: &mut dyn FnMut(&AuditRecord, u64),
+) -> Result<Verified, AuditError> {
     let mut expected: Option<(u64, String)> = None;
     let mut verified = Verified {
         records: 0,
@@ -187,8 +239,9 @@ pub fn verify(reader: impl BufRead) -> Result<Verified, AuditError> {
         last_seq: 0,
         last_hash: GENESIS.to_owned(),
     };
-    for (index, line) in reader.take_lines(MAX_LINE_BYTES).enumerate() {
-        let line_no = index as u64 + 1;
+    let mut lines = reader.take_lines(MAX_LINE_BYTES);
+    while let Some(line) = lines.next() {
+        let line_no = verified.records + 1;
         let corrupt = |reason: &str| AuditError::Corrupt {
             line: line_no,
             reason: reason.to_owned(),
@@ -218,6 +271,7 @@ pub fn verify(reader: impl BufRead) -> Result<Verified, AuditError> {
         if record.compute_hash() != record.hash {
             return Err(corrupt("record hash does not match its content"));
         }
+        observe(&record, lines.consumed);
         expected = Some((record.seq + 1, record.hash.clone()));
         verified.records += 1;
         verified.last_seq = record.seq;
@@ -284,7 +338,11 @@ pub fn verify_log(path: &Path) -> Result<LogReport, AuditError> {
 /// Lines no longer than a bound, without reading an unbounded line into memory.
 trait TakeLines: BufRead + Sized {
     fn take_lines(self, max: usize) -> BoundedLines<Self> {
-        BoundedLines { reader: self, max }
+        BoundedLines {
+            reader: self,
+            max,
+            consumed: 0,
+        }
     }
 }
 
@@ -293,6 +351,8 @@ impl<R: BufRead> TakeLines for R {}
 struct BoundedLines<R> {
     reader: R,
     max: usize,
+    /// Bytes read so far, line terminators included.
+    consumed: u64,
 }
 
 impl<R: BufRead> Iterator for BoundedLines<R> {
@@ -327,6 +387,7 @@ impl<R: BufRead> Iterator for BoundedLines<R> {
         if line.is_empty() {
             return None;
         }
+        self.consumed += line.len() as u64;
         if line.last() == Some(&b'\n') {
             line.pop();
             if line.last() == Some(&b'\r') {
@@ -407,20 +468,61 @@ impl FileAuditLog {
             fs::TryLockError::WouldBlock => AuditError::Locked,
             fs::TryLockError::Error(error) => AuditError::Io(error),
         })?;
-        let bytes = file.metadata()?.len();
-        let verified = verify(BufReader::new(&file))?;
-        let chain = if verified.records == 0 {
-            Chain::genesis()
-        } else {
-            Chain::continuing(verified.last_seq, verified.last_hash)
+        let metadata = file.metadata()?;
+        let bytes = metadata.len();
+        let checkpoint = read_checkpoint(&path);
+        let chain = match checkpoint
+            .as_ref()
+            .and_then(|checkpoint| continue_from(&file, &metadata, checkpoint))
+        {
+            Some(chain) => chain,
+            None => {
+                #[cfg(test)]
+                FULL_VERIFICATIONS.with(|count| count.set(count.get() + 1));
+                (&file).seek(SeekFrom::Start(0))?;
+                let verified = verify(BufReader::new(&file))?;
+                if verified.records == 0 {
+                    Chain::genesis()
+                } else {
+                    Chain::continuing(verified.last_seq, verified.last_hash)
+                }
+            }
         };
-        Ok(Self {
+        let log = Self {
             path,
             file,
             chain,
             bytes,
             limits,
-        })
+        };
+        log.save_checkpoint(checkpoint.as_ref());
+        Ok(log)
+    }
+
+    /// Remember how far the log has been verified so the next open can skip
+    /// the part that has not changed. Failing to write it only costs that
+    /// open a full verification, so errors are ignored.
+    fn save_checkpoint(&self, current: Option<&Checkpoint>) {
+        let Ok(metadata) = self.file.metadata() else {
+            return;
+        };
+        let Some(mtime_ns) = modified_ns(&metadata) else {
+            return;
+        };
+        if self.chain.next_seq() < 2 {
+            return;
+        }
+        let checkpoint = Checkpoint {
+            v: CHECKPOINT_VERSION,
+            len: metadata.len(),
+            mtime_ns,
+            last_seq: self.chain.next_seq() - 1,
+            last_hash: self.chain.last_hash().to_owned(),
+        };
+        if current == Some(&checkpoint) {
+            return;
+        }
+        let _ = write_checkpoint(&self.path, &checkpoint);
     }
 
     pub fn path(&self) -> &Path {
@@ -479,6 +581,145 @@ impl FileAuditLog {
             })?;
         Ok(record.seq)
     }
+}
+
+impl Drop for FileAuditLog {
+    fn drop(&mut self) {
+        // A clean stop leaves the checkpoint at the final length, so the next
+        // open verifies only the tail.
+        self.save_checkpoint(None);
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Opens on this thread that had to verify the whole file.
+    static FULL_VERIFICATIONS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// How much of the end of the log is verified again on every open, however
+/// far a checkpoint reaches.
+const TAIL_WINDOW_BYTES: u64 = 256 * 1024;
+const CHECKPOINT_SUFFIX: &str = ".checkpoint";
+const CHECKPOINT_VERSION: u32 = 1;
+const MAX_CHECKPOINT_BYTES: u64 = 4096;
+
+/// What a verification of the active file proved, saved next to it.
+///
+/// It is a hint, never an authority: an open that finds it unusable verifies
+/// the whole file as before, and the chain state always comes from the file's
+/// own records. It holds no secret, so anyone who can edit it can edit the log.
+#[derive(Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Checkpoint {
+    v: u32,
+    /// Length of the file when its last record was `last_seq`.
+    len: u64,
+    /// Modification time at that moment, in nanoseconds since the epoch.
+    mtime_ns: u64,
+    last_seq: u64,
+    last_hash: String,
+}
+
+fn modified_ns(metadata: &fs::Metadata) -> Option<u64> {
+    let since = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_nanos()).ok()
+}
+
+fn checkpoint_path(log: &Path) -> PathBuf {
+    sibling(log, CHECKPOINT_SUFFIX)
+}
+
+fn read_checkpoint(log: &Path) -> Option<Checkpoint> {
+    let mut bytes = Vec::new();
+    File::open(checkpoint_path(log))
+        .ok()?
+        .take(MAX_CHECKPOINT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_CHECKPOINT_BYTES {
+        return None;
+    }
+    let checkpoint: Checkpoint = serde_json::from_slice(&bytes).ok()?;
+    let sane_hash = checkpoint.last_hash.len() == 64
+        && checkpoint
+            .last_hash
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    (checkpoint.v == CHECKPOINT_VERSION && checkpoint.last_seq > 0 && sane_hash)
+        .then_some(checkpoint)
+}
+
+fn write_checkpoint(log: &Path, checkpoint: &Checkpoint) -> io::Result<()> {
+    let target = checkpoint_path(log);
+    let temporary = sibling(&target, ".tmp");
+    // Exclusive creation never follows a link someone planted at the name.
+    let _ = fs::remove_file(&temporary);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    file.write_all(&serde_json::to_vec(checkpoint).map_err(io::Error::other)?)?;
+    drop(file);
+    fs::rename(&temporary, &target).inspect_err(|_| {
+        let _ = fs::remove_file(&temporary);
+    })
+}
+
+/// The chain state of `file` when a checkpoint lets the middle of it go
+/// unchecked, or `None` when the whole file must be verified.
+///
+/// The file is accepted only when nothing but appends can have happened since
+/// the checkpoint: it is not shorter, it has the same modification time if it
+/// has the same length, and the record the checkpoint names ends exactly at the
+/// checkpointed length. Everything from a window before that point to the end
+/// of the file is verified in full, so a torn write, an edit near the end or
+/// anything appended since is still caught on open. Older records are covered
+/// by `agent audit verify`.
+fn continue_from(
+    file: &File,
+    metadata: &fs::Metadata,
+    checkpoint: &Checkpoint,
+) -> Option<Chain> {
+    let len = metadata.len();
+    if len == 0 || len < checkpoint.len {
+        return None;
+    }
+    if len == checkpoint.len && modified_ns(metadata) != Some(checkpoint.mtime_ns) {
+        return None;
+    }
+    let start =
+        line_start_at_or_after(file, checkpoint.len.saturating_sub(TAIL_WINDOW_BYTES))?;
+    let mut handle = file;
+    handle.seek(SeekFrom::Start(start)).ok()?;
+    let mut anchored = false;
+    let verified = verify_observed(
+        BufReader::new(handle.take(len - start)),
+        &mut |record, end| {
+            anchored |= record.seq == checkpoint.last_seq
+                && record.hash == checkpoint.last_hash
+                && start + end == checkpoint.len;
+        },
+    )
+    .ok()?;
+    (anchored && verified.records > 0)
+        .then(|| Chain::continuing(verified.last_seq, verified.last_hash))
+}
+
+/// The offset of the first line that begins at or after `offset`.
+fn line_start_at_or_after(file: &File, offset: u64) -> Option<u64> {
+    if offset == 0 {
+        return Some(0);
+    }
+    let mut handle = file;
+    handle.seek(SeekFrom::Start(offset - 1)).ok()?;
+    let mut bytes = Vec::new();
+    handle
+        .take(MAX_LINE_BYTES as u64 + 2)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let newline = bytes.iter().position(|byte| *byte == b'\n')?;
+    Some(offset - 1 + newline as u64 + 1)
 }
 
 impl AuditSink for FileAuditLog {
@@ -809,5 +1050,336 @@ mod tests {
         .unwrap();
         let log = FileAuditLog::open(&path, AuditLimits::default()).unwrap();
         assert_eq!(log.chain.next_seq(), 2);
+    }
+
+    // -- checkpointed open ----------------------------------------------
+
+    fn full_verifications() -> u32 {
+        FULL_VERIFICATIONS.with(std::cell::Cell::get)
+    }
+
+    fn big_limits() -> AuditLimits {
+        AuditLimits {
+            max_file_bytes: u64::MAX,
+            keep_rotated: 1,
+        }
+    }
+
+    /// Open, append `count` records, close cleanly.
+    fn session(path: &Path, first: u64, count: u64) {
+        let mut log = FileAuditLog::open(path, big_limits()).unwrap();
+        for n in first..first + count {
+            log.append(entry("tool.requested", &format!("command number {n}")), n)
+                .unwrap();
+        }
+    }
+
+    /// Enough records that the early ones lie outside the verified tail.
+    const LONG_RECORDS: u64 = 1_700;
+
+    /// A log long enough that its middle lies outside the verified tail.
+    fn long_log(path: &Path) -> u64 {
+        session(path, 0, LONG_RECORDS);
+        let len = fs::metadata(path).unwrap().len();
+        assert!(len > 2 * TAIL_WINDOW_BYTES, "{len} bytes is too short");
+        len
+    }
+
+    fn damage_early_record(path: &Path, keep_mtime: bool) {
+        let before = fs::metadata(path).unwrap().modified().unwrap();
+        let text = fs::read_to_string(path).unwrap();
+        let damaged = text.replacen("command number 3\"", "command number 4\"", 1);
+        assert_eq!(damaged.len(), text.len());
+        assert_ne!(damaged, text);
+        fs::write(path, damaged).unwrap();
+        let mtime = if keep_mtime {
+            before
+        } else {
+            before + std::time::Duration::from_secs(5)
+        };
+        File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+    }
+
+    fn assert_chain_continues(path: &Path) {
+        let mut log = FileAuditLog::open(path, big_limits()).unwrap();
+        let next = log.chain.next_seq();
+        log.append(entry("tool.requested", "after"), 9_999).unwrap();
+        drop(log);
+        let verified = verify(BufReader::new(File::open(path).unwrap())).unwrap();
+        assert_eq!(
+            verified.last_seq, next,
+            "the chain continued where it ended"
+        );
+    }
+
+    #[test]
+    fn a_clean_close_lets_the_next_open_skip_the_full_verification() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        let len = long_log(&path);
+        let checkpoint =
+            read_checkpoint(&path).expect("a clean close saves a checkpoint");
+        assert_eq!(checkpoint.len, len);
+        assert_eq!(checkpoint.last_seq, LONG_RECORDS);
+        let before = full_verifications();
+        let log = FileAuditLog::open(&path, big_limits()).unwrap();
+        assert_eq!(log.chain.next_seq(), LONG_RECORDS + 1);
+        drop(log);
+        assert_eq!(full_verifications(), before, "the checkpoint was used");
+        assert_chain_continues(&path);
+        assert_eq!(full_verifications(), before);
+    }
+
+    #[test]
+    fn records_added_after_the_checkpoint_are_verified_and_never_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        long_log(&path);
+        let stale = fs::read(checkpoint_path(&path)).unwrap();
+        session(&path, LONG_RECORDS, 40);
+        // A crash after the appends leaves the older checkpoint behind.
+        fs::write(checkpoint_path(&path), &stale).unwrap();
+        let before = full_verifications();
+        let log = FileAuditLog::open(&path, big_limits()).unwrap();
+        assert_eq!(log.chain.next_seq(), LONG_RECORDS + 41);
+        drop(log);
+        assert_eq!(
+            full_verifications(),
+            before,
+            "only the new records were read"
+        );
+        assert_chain_continues(&path);
+        // A damaged record among the new ones is caught, with its line number.
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(
+            &path,
+            text.replacen("command number 1720\"", "command number 1721\"", 1),
+        )
+        .unwrap();
+        fs::write(checkpoint_path(&path), &stale).unwrap();
+        match FileAuditLog::open(&path, big_limits()) {
+            Err(AuditError::Corrupt { line, .. }) => assert_eq!(line, 1721),
+            other => panic!("expected corruption, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn damage_near_the_end_is_always_caught_even_with_the_old_length_and_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        long_log(&path);
+        let before = fs::metadata(&path).unwrap().modified().unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let damaged = text.replacen("command number 1699\"", "command number 1698\"", 1);
+        assert_ne!(damaged, text);
+        fs::write(&path, damaged).unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(before)
+            .unwrap();
+        match FileAuditLog::open(&path, big_limits()) {
+            Err(AuditError::Corrupt { line, .. }) => assert_eq!(line, LONG_RECORDS),
+            other => panic!("expected corruption, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_early_edit_that_changes_the_modification_time_is_caught_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        long_log(&path);
+        damage_early_record(&path, false);
+        let before = full_verifications();
+        match FileAuditLog::open(&path, big_limits()) {
+            Err(AuditError::Corrupt { line, .. }) => assert!((1..=10).contains(&line)),
+            other => panic!("expected corruption, got {other:?}"),
+        }
+        assert_eq!(full_verifications(), before + 1, "the whole file was read");
+    }
+
+    #[test]
+    fn the_documented_gap_is_closed_by_the_full_verification_command() {
+        // An edit far from the end that keeps the length and the time is the
+        // one case an open does not read; `verify_log` always does.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        long_log(&path);
+        damage_early_record(&path, true);
+        assert!(FileAuditLog::open(&path, big_limits()).is_ok());
+        let error = verify_log(&path).unwrap_err();
+        assert!(matches!(error, AuditError::Corrupt { .. }), "{error}");
+    }
+
+    #[test]
+    fn a_missing_or_unusable_checkpoint_falls_back_to_the_full_verification() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        long_log(&path);
+        let good = fs::read_to_string(checkpoint_path(&path)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&good).unwrap();
+        let altered = |key: &str, new: serde_json::Value| {
+            let mut copy = value.clone();
+            copy[key] = new;
+            copy.to_string()
+        };
+        let hostile = [
+            String::new(),
+            "not json".to_owned(),
+            "[]".to_owned(),
+            "x".repeat(MAX_CHECKPOINT_BYTES as usize + 10),
+            good.replace('}', ",\"extra\":1}"),
+            altered("v", 2.into()),
+            altered("last_seq", 0.into()),
+            altered("last_seq", (LONG_RECORDS - 1).into()),
+            altered("len", (fs::metadata(&path).unwrap().len() - 1).into()),
+            altered("len", (fs::metadata(&path).unwrap().len() + 7).into()),
+            altered("last_hash", "ab".into()),
+            altered("last_hash", "G".repeat(64).into()),
+            altered("last_hash", GENESIS.into()),
+        ];
+        for (index, text) in hostile.iter().enumerate() {
+            fs::write(checkpoint_path(&path), text).unwrap();
+            let before = full_verifications();
+            let log = FileAuditLog::open(&path, big_limits())
+                .unwrap_or_else(|error| panic!("case {index}: {error}"));
+            assert_eq!(log.chain.next_seq(), LONG_RECORDS + 1, "case {index}");
+            drop(log);
+            assert_eq!(full_verifications(), before + 1, "case {index} was trusted");
+            assert!(
+                read_checkpoint(&path).is_some(),
+                "case {index} was repaired"
+            );
+        }
+        fs::remove_file(checkpoint_path(&path)).unwrap();
+        let before = full_verifications();
+        drop(FileAuditLog::open(&path, big_limits()).unwrap());
+        assert_eq!(full_verifications(), before + 1);
+        // The checkpoint is a plain sibling that rotation and export ignore.
+        assert!(rotated_files(&path).is_empty());
+        assert!(!checkpoint_path(&path).as_os_str().is_empty());
+    }
+
+    #[test]
+    fn a_truncated_log_is_read_in_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        long_log(&path);
+        let text = fs::read_to_string(&path).unwrap();
+        // Cut at a record boundary: still a valid, shorter chain.
+        let kept: String = text
+            .lines()
+            .take(500)
+            .map(|line| format!("{line}\n"))
+            .collect();
+        fs::write(&path, &kept).unwrap();
+        let before = full_verifications();
+        let log = FileAuditLog::open(&path, big_limits()).unwrap();
+        assert_eq!(log.chain.next_seq(), 501);
+        drop(log);
+        assert_eq!(full_verifications(), before + 1);
+        // Cut in the middle of a record: damaged, not appended to.
+        fs::write(&path, &kept[..kept.len() - 30]).unwrap();
+        assert!(matches!(
+            FileAuditLog::open(&path, big_limits()),
+            Err(AuditError::Corrupt { .. })
+        ));
+    }
+
+    #[test]
+    fn a_torn_final_record_is_never_trusted_through_a_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        long_log(&path);
+        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(b"{\"v\":1,\"seq\":1701,\"ts_ms\":").unwrap();
+        drop(file);
+        assert!(matches!(
+            FileAuditLog::open(&path, big_limits()),
+            Err(AuditError::Corrupt { line, .. }) if line == LONG_RECORDS + 1
+        ));
+    }
+
+    #[test]
+    fn many_sessions_of_every_size_keep_the_chain_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        let mut next = 0;
+        let mut sizes = [0u64, 1, 2, 37, 1, 300, 5, 0, 450, 3, 1, 90]
+            .into_iter()
+            .cycle();
+        for round in 0..24 {
+            let count = sizes.next().unwrap();
+            session(&path, next, count);
+            next += count;
+            if round % 5 == 4 {
+                // Now and then the process died before it could save.
+                let _ = fs::remove_file(checkpoint_path(&path));
+            }
+            let report = verify_log(&path).unwrap();
+            assert_eq!(report.records, next, "round {round}");
+        }
+        let log = FileAuditLog::open(&path, big_limits()).unwrap();
+        assert_eq!(log.chain.next_seq(), next + 1);
+    }
+
+    #[test]
+    fn a_log_that_rotates_gets_a_checkpoint_for_the_new_active_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        let limits = AuditLimits {
+            max_file_bytes: 2_000,
+            keep_rotated: 100,
+        };
+        for round in 0..4 {
+            let mut log = FileAuditLog::open(&path, limits).unwrap();
+            for n in 0..30 {
+                log.append(
+                    entry("tool.requested", &format!("round {round} number {n}")),
+                    n,
+                )
+                .unwrap();
+            }
+        }
+        assert!(rotated_files(&path).len() >= 3);
+        let report = verify_log(&path).unwrap();
+        assert_eq!(report.records, 120 + rotated_files(&path).len() as u64);
+        let checkpoint = read_checkpoint(&path).unwrap();
+        assert_eq!(checkpoint.len, fs::metadata(&path).unwrap().len());
+    }
+
+    #[test]
+    fn a_hash_is_the_same_as_hashing_the_cloned_record() {
+        let mut log = MemoryAuditLog::default();
+        let mut full =
+            entry("tool.requested", "quote \" \\ and \u{1F600} and \n newline");
+        full.session = Some("s".into());
+        full.tool = Some("Bash".into());
+        full.paths = vec!["a b".into(), "ü".into()];
+        log.append(full, 7).unwrap();
+        log.append(
+            AuditEntry {
+                event: "bare",
+                agent: "x".into(),
+                ..AuditEntry::default()
+            },
+            8,
+        )
+        .unwrap();
+        for record in &log.records {
+            let mut unsealed = record.clone();
+            unsealed.hash.clear();
+            let reference = hex(&Sha256::digest(serde_json::to_vec(&unsealed).unwrap()));
+            assert_eq!(record.compute_hash(), reference);
+            assert_eq!(record.hash, reference);
+        }
+        assert_eq!(hex(&[0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
+        assert_eq!(hex(&[]), "");
     }
 }
