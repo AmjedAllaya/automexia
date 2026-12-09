@@ -242,8 +242,10 @@ class ShellLocationHintTests(unittest.TestCase):
     def test_login_name_identifies_the_user_when_user_is_unset(self):
         # Containers, su and cron often leave USER empty but keep LOGNAME.
         for shell in self.shells():
-            if shell in ("powershell", "pwsh"):
-                continue  # Windows shells publish the account name, not these variables.
+            if shell in ("powershell", "pwsh", "fish"):
+                # Windows shells publish the account name, and fish always defines
+                # USER from the account database, so neither depends on LOGNAME.
+                continue
             for environment, expected in (
                 ({"USER": "", "LOGNAME": "bob"}, "bob"),
                 ({"LOGNAME": "bob"}, "alice"),  # USER keeps precedence.

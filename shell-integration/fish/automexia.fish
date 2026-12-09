@@ -213,10 +213,7 @@ function __automexia_initialize
         end
     end
     set -g __automexia_fish_distro (__automexia_hint_encode "$WSL_DISTRO_NAME")
-    # Containers, su and cron often leave USER unset but keep LOGNAME.
-    set -l automexia_user "$USER"
-    test -n "$automexia_user"; or set automexia_user "$LOGNAME"
-    set -g __automexia_fish_user (__automexia_hint_encode "$automexia_user")
+    set -g __automexia_fish_user (__automexia_hint_encode "$USER")
     set -g __automexia_fish_shell (__automexia_hint_encode (status fish-path))
 
     function __automexia_fish_prompt --on-event fish_prompt
