@@ -728,6 +728,39 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn("a locked native workspace compile", completed.stderr)
 
+    def test_pull_request_policy_job_cannot_lose_its_boundaries(self) -> None:
+        head = (
+            "    name: Pull request policy\n"
+            "    if: ${{ github.event_name == 'pull_request' }}\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    timeout-minutes: 10\n"
+            "    permissions:\n"
+            "      contents: read\n"
+            "      pull-requests: read\n"
+        )
+        cases = (
+            (head, head.replace("Pull request policy", "PR policy"), "required check name"),
+            (head, head.replace("    if: ${{ github.event_name == 'pull_request' }}\n", ""), "pull-request-only trigger"),
+            (head, head.replace("ubuntu-24.04", "ubuntu-latest"), "GitHub-Free Ubuntu runner"),
+            (head, head.replace("timeout-minutes: 10", "timeout-minutes: 120"), "10-minute timeout"),
+            (head, head.replace("pull-requests: read", "pull-requests: write"), "read-only contents and pull-request permissions"),
+            (head, head + "    needs: quality\n", "independently of other jobs"),
+            (head, head + "    continue-on-error: true\n", "must not ignore failure"),
+            ("          fetch-depth: 0\n          persist-credentials: false\n\n      - name: Enforce title",
+             "          persist-credentials: false\n\n      - name: Enforce title", "full history"),
+            ("python3 tools/ci/check_pr_policy.py --format-approvals",
+             "python3 tools/ci/check_pr_policy.py --count-approvals", "exact-head approval collection"),
+            ("vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'report'", "vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'enforce'",
+             "review-mode repository variable"),
+            ("vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '2'", "vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '0'",
+             "approval-count repository variable"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected):
+                completed = self.run_checker_with_replacement(old, new)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
     def test_required_hosted_assurance_scanners_cannot_be_removed(self) -> None:
         completed = self.run_checker(
             (

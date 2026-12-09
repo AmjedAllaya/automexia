@@ -147,6 +147,58 @@ class PlatformCoverageTests(unittest.TestCase):
             ):
                 PLATFORM.validate_ci(altered)
 
+    def test_pull_request_policy_job_is_bound_to_reviews_and_the_exact_head(self) -> None:
+        self.assertEqual(self.ci["jobs"]["pr-policy"]["name"], "Pull request policy")
+
+        altered = copy.deepcopy(self.ci)
+        del altered["jobs"]["pr-policy"]
+        with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, "missing the 'pr-policy' job"):
+            PLATFORM.validate_ci(altered)
+
+        cases = (
+            ("runs-on", "ubuntu-latest", "10-minute timeout"),
+            ("timeout-minutes", 120, "10-minute timeout"),
+            ("permissions", {"contents": "read"}, "pull-request permissions"),
+            ("permissions", {"contents": "read", "pull-requests": "write"}, "pull-request permissions"),
+            ("if", "github.event_name == 'push'", "every pull request"),
+            ("needs", ["quality"], "every pull request"),
+            ("continue-on-error", True, "every pull request"),
+        )
+        for key, value, expected in cases:
+            with self.subTest(key=key, value=value):
+                altered = copy.deepcopy(self.ci)
+                altered["jobs"]["pr-policy"][key] = value
+                with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, expected):
+                    PLATFORM.validate_ci(altered)
+
+        for mutation, expected in (
+            (lambda env: env.update(HEAD_SHA="${{ github.sha }}"), "exact head commit"),
+            (lambda env: env.update(PROTECTED_REVIEW_MODE="enforce"), "documented repository variables"),
+            (lambda env: env.update(PROTECTED_MIN_APPROVALS="1"), "documented repository variables"),
+        ):
+            with self.subTest(expected=expected):
+                altered = copy.deepcopy(self.ci)
+                step = next(item for item in altered["jobs"]["pr-policy"]["steps"] if "env" in item)
+                mutation(step["env"])
+                with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, expected):
+                    PLATFORM.validate_ci(altered)
+
+        altered = copy.deepcopy(self.ci)
+        step = PLATFORM.step_for_command(altered["jobs"]["pr-policy"], "check_pr_policy.py")
+        self.assertIsNotNone(step)
+        step["run"] = str(step["run"]).replace("--format-approvals", "--count-approvals")
+        with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, "exact-head approvals"):
+            PLATFORM.validate_ci(altered)
+
+        altered = copy.deepcopy(self.ci)
+        checkout = next(
+            item for item in altered["jobs"]["pr-policy"]["steps"]
+            if str(item.get("uses", "")).startswith("actions/checkout@")
+        )
+        checkout["with"]["fetch-depth"] = 1
+        with self.assertRaisesRegex(PLATFORM.PlatformCoverageError, "full history"):
+            PLATFORM.validate_ci(altered)
+
     def test_ci_cannot_drop_its_read_only_default_or_release_candidate_gate(self) -> None:
         altered = copy.deepcopy(self.ci)
         altered["permissions"] = {}

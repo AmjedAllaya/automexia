@@ -143,6 +143,7 @@ def validate_ci(workflow: dict[str, Any]) -> None:
     release_coverage = job(workflow, "release-candidate-coverage", "ci.yml")
     windows_compile = job(workflow, "windows-compile", "ci.yml")
     macos_compile = job(workflow, "macos-compile", "ci.yml")
+    pr_policy = job(workflow, "pr-policy", "ci.yml")
 
     for name, value, timeout in (
         ("policy", policy, 30),
@@ -162,6 +163,55 @@ def validate_ci(workflow: dict[str, Any]) -> None:
             value.get("permissions") == {"contents": "read"},
             f"CI {name} must be read-only",
         )
+
+    require(
+        pr_policy.get("runs-on") == "ubuntu-24.04"
+        and pr_policy.get("timeout-minutes") == 10,
+        "CI pr-policy must stay on the GitHub-Free Ubuntu runner with its 10-minute timeout",
+    )
+    require(
+        pr_policy.get("permissions") == {"contents": "read", "pull-requests": "read"},
+        "CI pr-policy must be limited to read-only contents and pull-request permissions",
+    )
+    require(
+        pr_policy.get("if") == "${{ github.event_name == 'pull_request' }}"
+        and not {"needs", "continue-on-error"} & set(pr_policy),
+        "CI pr-policy must run on every pull request, independently of other jobs, "
+        "and must not ignore failure",
+    )
+    pr_policy_commands = commands(pr_policy)
+    require(
+        "python3 tools/ci/check_pr_policy.py --format-approvals" in pr_policy_commands
+        and "--slurp" in pr_policy_commands
+        and any(
+            line.strip() == "python3 tools/ci/check_pr_policy.py"
+            for line in pr_policy_commands.splitlines()
+        ),
+        "CI pr-policy must collect exact-head approvals and run the pull request policy",
+    )
+    pr_policy_env = {
+        key: str(value)
+        for step in steps(pr_policy)
+        for key, value in (step.get("env") or {}).items()
+    }
+    require(
+        pr_policy_env.get("PROTECTED_REVIEW_MODE")
+        == "${{ vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'report' }}"
+        and pr_policy_env.get("PROTECTED_MIN_APPROVALS")
+        == "${{ vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '2' }}"
+        and pr_policy_env.get("HEAD_SHA") == "${{ github.event.pull_request.head.sha }}",
+        "CI pr-policy must read its review mode and approval count from the documented "
+        "repository variables and bind approvals to the exact head commit",
+    )
+    require(
+        any(
+            str(step.get("uses", "")).startswith("actions/checkout@")
+            and step.get("with", {}).get("fetch-depth") == 0
+            and step.get("with", {}).get("persist-credentials") is False
+            for step in steps(pr_policy)
+        ),
+        "CI pr-policy must check out full history without persisting credentials",
+    )
 
     for name, compile_job, runner, platform in (
         ("windows-compile", windows_compile, "windows-2025", "Windows"),

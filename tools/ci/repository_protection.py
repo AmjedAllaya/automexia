@@ -439,6 +439,7 @@ def validate_github_free_private_policy(policy: dict[str, Any]) -> dict[str, int
     )
     expected_checks = {
         "Repository and workflow policy",
+        "Pull request policy",
         "Rust quality and tests",
         "Windows compile check",
         "macOS compile check",

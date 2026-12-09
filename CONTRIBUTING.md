@@ -20,7 +20,11 @@ commit/push sequence without replacing this human contributor policy.
 7. Open a pull request using the repository template.
 
 All PR policy jobs run for every pull request. Path filters may add expensive
-domain checks but never remove the base policy suite.
+domain checks but never remove the base policy suite. The `Pull request policy`
+check enforces the title, sign-off, changelog, documentation and engine-test
+rules below and reports protected-path review status; after you edit the title,
+add a label or receive an approval, re-run just that check. See
+[CI assurance](docs/CI-ASSURANCE.md#pull-request-policy).
 
 ## Change requirements
 
