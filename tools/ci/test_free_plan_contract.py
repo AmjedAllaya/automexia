@@ -654,62 +654,79 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 
-    def test_only_the_release_coverage_and_compile_jobs_may_use_a_hosted_windows_runner(self) -> None:
-        with tempfile.TemporaryDirectory(dir=TEST_TEMP_PARENT) as temporary:
-            root = Path(temporary)
-            shutil.copytree(ROOT / ".github", root / ".github")
-            workflow = root / ".github" / "workflows" / "ci.yml"
-            source = workflow.read_text(encoding="utf-8")
-            source = source.replace(
-                "  quality:\n", "  unexpected-windows:\n    runs-on: windows-2025\n  quality:\n", 1
-            )
-            workflow.write_text(source, encoding="utf-8")
-            completed = subprocess.run(
-                [sys.executable, str(CHECKER)],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("only release-candidate-coverage and windows-compile", completed.stderr)
-
-    def test_windows_compile_job_cannot_lose_its_native_bounded_contract(self) -> None:
+    def test_only_the_release_coverage_and_compile_jobs_may_use_a_hosted_native_runner(self) -> None:
         cases = (
-            ("    name: Windows compile check\n", "    name: Windows compile\n", "required check name"),
-            (
-                "    runs-on: windows-2025\n    timeout-minutes: 75\n",
-                "    runs-on: ubuntu-24.04\n    timeout-minutes: 75\n",
-                "standard hosted Windows runner",
-            ),
-            ("    timeout-minutes: 75\n", "    timeout-minutes: 360\n", "75-minute timeout"),
-            (
-                "          cargo check --workspace --all-targets --locked\n",
-                "          cargo check --workspace --all-targets\n",
-                "locked native workspace compile",
-            ),
-            (
-                "    timeout-minutes: 75\n",
-                "    timeout-minutes: 75\n    if: github.event_name == 'push'\n",
-                "unconditionally",
-            ),
-            (
-                "    timeout-minutes: 75\n",
-                "    timeout-minutes: 75\n    needs: quality\n",
-                "independently of other jobs",
-            ),
-            (
-                "    timeout-minutes: 75\n",
-                "    timeout-minutes: 75\n    continue-on-error: true\n",
-                "must not ignore failure",
-            ),
+            ("unexpected-windows", "windows-2025", "unexpected-windows uses windows-2025"),
+            ("unexpected-macos", "macos-26", "unexpected-macos uses macos-26"),
+            ("unexpected-intel-macos", "macos-26-intel", "unexpected-intel-macos uses macos-26-intel"),
         )
-        for old, new, expected in cases:
+        for job, runner, expected in cases:
+            with self.subTest(job=job), tempfile.TemporaryDirectory(dir=TEST_TEMP_PARENT) as temporary:
+                root = Path(temporary)
+                shutil.copytree(ROOT / ".github", root / ".github")
+                workflow = root / ".github" / "workflows" / "ci.yml"
+                source = workflow.read_text(encoding="utf-8")
+                source = source.replace(
+                    "  quality:\n", f"  {job}:\n    runs-on: {runner}\n  quality:\n", 1
+                )
+                workflow.write_text(source, encoding="utf-8")
+                completed = subprocess.run(
+                    [sys.executable, str(CHECKER)],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("only release-candidate-coverage, windows-compile and macos-compile", completed.stderr)
+            self.assertIn(expected, completed.stderr)
+
+    def test_compile_jobs_cannot_move_to_another_native_runner(self) -> None:
+        for old, new, expected in (
+            ("    runs-on: windows-2025\n    timeout-minutes: 75\n",
+             "    runs-on: macos-26\n    timeout-minutes: 75\n",
+             "windows-compile uses macos-26"),
+            ("    runs-on: macos-26\n    timeout-minutes: 75\n",
+             "    runs-on: macos-26-intel\n    timeout-minutes: 75\n",
+             "macos-compile uses macos-26-intel"),
+        ):
             with self.subTest(expected=expected):
                 completed = self.run_checker_with_replacement(old, new)
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
+
+    def test_compile_jobs_cannot_lose_their_native_bounded_contract(self) -> None:
+        for job, check, runner in (
+            ("windows-compile", "Windows compile check", "windows-2025"),
+            ("macos-compile", "macOS compile check", "macos-26"),
+        ):
+            anchor = f"    name: {check}\n    runs-on: {runner}\n    timeout-minutes: 75\n"
+            cases = (
+                (anchor, anchor.replace(check, check.replace(" check", "")), "required check name"),
+                (anchor, anchor.replace(f"runs-on: {runner}", "runs-on: ubuntu-24.04"), "standard hosted"),
+                (anchor, anchor.replace("75", "360"), "75-minute timeout"),
+                (anchor, anchor + "    if: github.event_name == 'push'\n", "unconditionally"),
+                (anchor, anchor + "    needs: quality\n", "independently of other jobs"),
+                (anchor, anchor + "    continue-on-error: true\n", "must not ignore failure"),
+            )
+            for old, new, expected in cases:
+                with self.subTest(job=job, expected=expected):
+                    completed = self.run_checker_with_replacement(old, new)
+                    self.assertNotEqual(completed.returncode, 0)
+                    self.assertIn(expected, completed.stderr)
+                    self.assertIn(job, completed.stderr)
+        for source_fragment in (
+            "          cargo check --workspace --all-targets --locked\n",
+            "        run: cargo check --workspace --all-targets --locked\n",
+        ):
+            with self.subTest(command=source_fragment.strip()):
+                completed = self.run_checker_with_replacement(
+                    source_fragment,
+                    source_fragment.replace(" --locked", ""),
+                )
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn("a locked native workspace compile", completed.stderr)
 
     def test_required_hosted_assurance_scanners_cannot_be_removed(self) -> None:
         completed = self.run_checker(

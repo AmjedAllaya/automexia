@@ -142,6 +142,7 @@ def validate_ci(workflow: dict[str, Any]) -> None:
     release_candidate = job(workflow, "release-candidate", "ci.yml")
     release_coverage = job(workflow, "release-candidate-coverage", "ci.yml")
     windows_compile = job(workflow, "windows-compile", "ci.yml")
+    macos_compile = job(workflow, "macos-compile", "ci.yml")
 
     for name, value, timeout in (
         ("policy", policy, 30),
@@ -162,27 +163,31 @@ def validate_ci(workflow: dict[str, Any]) -> None:
             f"CI {name} must be read-only",
         )
 
-    require(
-        windows_compile.get("runs-on") == "windows-2025",
-        "CI windows-compile must compile natively on the standard hosted Windows runner",
-    )
-    require(
-        windows_compile.get("timeout-minutes") == 75,
-        "CI windows-compile must retain its 75-minute timeout",
-    )
-    require(
-        windows_compile.get("permissions") == {"contents": "read"},
-        "CI windows-compile must be read-only",
-    )
-    require(
-        not {"if", "needs", "continue-on-error"} & set(windows_compile),
-        "CI windows-compile must run on every pull request and push, independently of other jobs, "
-        "and must not ignore failure",
-    )
-    require(
-        "cargo check --workspace --all-targets --locked" in commands(windows_compile),
-        "CI windows-compile must compile every workspace target with the locked dependency graph",
-    )
+    for name, compile_job, runner, platform in (
+        ("windows-compile", windows_compile, "windows-2025", "Windows"),
+        ("macos-compile", macos_compile, "macos-26", "macOS"),
+    ):
+        require(
+            compile_job.get("runs-on") == runner,
+            f"CI {name} must compile natively on the standard hosted {platform} runner",
+        )
+        require(
+            compile_job.get("timeout-minutes") == 75,
+            f"CI {name} must retain its 75-minute timeout",
+        )
+        require(
+            compile_job.get("permissions") == {"contents": "read"},
+            f"CI {name} must be read-only",
+        )
+        require(
+            not {"if", "needs", "continue-on-error"} & set(compile_job),
+            f"CI {name} must run on every pull request and push, independently of other jobs, "
+            "and must not ignore failure",
+        )
+        require(
+            "cargo check --workspace --all-targets --locked" in commands(compile_job),
+            f"CI {name} must compile every workspace target with the locked dependency graph",
+        )
     require(
         release_coverage.get("runs-on") == "windows-2025",
         "CI release-candidate-coverage must use the Windows coverage runner that matches the baseline",
