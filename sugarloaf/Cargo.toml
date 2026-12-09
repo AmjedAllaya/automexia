@@ -62,10 +62,10 @@ rustc-hash = { workspace = true }
 raw-window-handle = { workspace = true }
 parking_lot = { workspace = true }
 dashmap = { workspace = true }
-approx = "0.5.1"
+approx = "0.7.0"
 smallvec = { workspace = true }
 # Match Swash's font parser generation instead of shipping two parser stacks.
-skrifa = "=0.44.0"
+skrifa = "=0.50.0"
 halfbrown = "0.4.0"
 half = "2.6.0"
 num-traits = "0.2.19"
@@ -139,7 +139,7 @@ rio-window = { workspace = true, features = ["x11", "wayland"] }
 png = "0.18.1"
 deflate = "1.0.0"
 criterion = { workspace = true }
-naga = { version = "30.0.0", features = ["wgsl-in"] }
+naga = { version = "31.0.1", features = ["wgsl-in"] }
 
 [features]
 default = ["scale", "render"]
