@@ -219,7 +219,9 @@ __automexia_publish_static_metadata() {
   __automexia_identity_frame+=$__automexia_frame
   __automexia_user_var_frame automexia_os_version "$os_version"
   __automexia_identity_frame+=$__automexia_frame
-  __automexia_user_var_frame automexia_shell_user "${USER:-}"
+  # Containers, su and cron often leave USER unset but keep LOGNAME; both are
+  # plain variables, so the fallback starts no process.
+  __automexia_user_var_frame automexia_shell_user "${USER:-${LOGNAME:-}}"
   __automexia_identity_frame+=$__automexia_frame
   # $BASH is always set; the lookup only guards a shell that unset it.
   __automexia_user_var_frame automexia_shell_path "${BASH:-$(command -v bash 2>/dev/null)}"

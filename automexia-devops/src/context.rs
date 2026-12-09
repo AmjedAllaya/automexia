@@ -729,12 +729,20 @@ fn git_dir_pointer(base: &Path, value: &str, mounted_drives: bool) -> PathBuf {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+/// The display label of a `HEAD` file: the branch name, or the abbreviated object
+/// name of a detached `HEAD`. Anything else (a symbolic ref outside
+/// `refs/heads`, garbage, or the `.invalid` stub that the reftable ref backend
+/// leaves in `HEAD`, which cannot name a branch without reading the reftable
+/// itself) has no label rather than a misleading one.
 pub(crate) fn git_head_label(head: &str) -> Option<String> {
     let head = head.trim();
-    if let Some(branch) = head.strip_prefix("ref: refs/heads/") {
-        return Some(branch.to_owned());
+    if let Some(reference) = head.strip_prefix("ref:") {
+        let branch = reference.trim_start().strip_prefix("refs/heads/")?;
+        return (!branch.is_empty() && branch != ".invalid").then(|| branch.to_owned());
     }
-    (!head.is_empty()).then(|| head.chars().take(8).collect())
+    // SHA-1 and SHA-256 object names are the only detached forms.
+    (matches!(head.len(), 40 | 64) && head.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| head[..8].to_owned())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1222,6 +1230,34 @@ mod tests {
             Some("default")
         );
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn head_labels_name_branches_and_abbreviated_commits_only() {
+        let sha1 = "0123456789abcdef0123456789abcdef01234567";
+        let sha256 = format!("{sha1}{}", "89abcdef".repeat(3));
+        for (head, expected) in [
+            ("ref: refs/heads/main\n", Some("main")),
+            (
+                "ref: refs/heads/feature/login-form",
+                Some("feature/login-form"),
+            ),
+            ("ref:refs/heads/no-space", Some("no-space")),
+            (&format!("{sha1}\n"), Some("01234567")),
+            (sha256.as_str(), Some("01234567")),
+            ("ref: refs/heads/", None),
+            ("ref: refs/heads/.invalid", None),
+            ("ref: refs/tags/v1.0", None),
+            ("ref: refs/remotes/origin/main", None),
+            ("ref: HEAD", None),
+            ("", None),
+            ("not a head", None),
+            ("0123", None),
+            (&format!("{sha1}0"), None),
+            (&format!("z{}", &sha1[1..]), None),
+        ] {
+            assert_eq!(git_head_label(head).as_deref(), expected, "{head:?}");
+        }
     }
 
     #[test]

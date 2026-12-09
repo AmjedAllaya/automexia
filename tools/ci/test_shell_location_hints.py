@@ -87,7 +87,7 @@ def run_prompt_fixture(shell, changes, repeat=1, no_encoder=False, unexport=Fals
                    AUTOMEXIA_HINT_SOURCE=str(integration_root / f"{adapter}/automexia.{suffix}"),
                    USER="alice", HOSTNAME="devbox", WSL_DISTRO_NAME="Fixture-Distro", LC_ALL="C.UTF-8")
         if identity_environment is not None:
-            if set(identity_environment) - {"WSL_DISTRO_NAME", "USER"}:
+            if set(identity_environment) - {"WSL_DISTRO_NAME", "USER", "LOGNAME"}:
                 raise ValueError("unsupported identity fixture key")
             env.update(identity_environment)
         if powershell:
@@ -238,6 +238,26 @@ class ShellLocationHintTests(unittest.TestCase):
                     for frame in frames:
                         self.assertEqual(frame["automexia_distro"], "",
                                          f"{shell}: an empty identity must clear previous metadata")
+
+    def test_login_name_identifies_the_user_when_user_is_unset(self):
+        # Containers, su and cron often leave USER empty but keep LOGNAME.
+        for shell in self.shells():
+            if shell in ("powershell", "pwsh", "fish"):
+                # Windows shells publish the account name, and fish always defines
+                # USER from the account database, so neither depends on LOGNAME.
+                continue
+            for environment, expected in (
+                ({"USER": "", "LOGNAME": "bob"}, "bob"),
+                ({"LOGNAME": "bob"}, "alice"),  # USER keeps precedence.
+                ({"USER": "", "LOGNAME": ""}, ""),  # Neither: explicitly no user.
+            ):
+                with self.subTest(shell=shell, environment=environment):
+                    groups, _ = run_prompt_fixture(shell, [CONFIG_FIXTURE], repeat=2,
+                        no_encoder=True, inspect_identity=True, identity_environment=environment)
+                    for frames in groups:
+                        for frame in frames:
+                            self.assertEqual(frame["automexia_shell_user"], expected,
+                                             f"{shell}: published user")
 
     @unittest.skipUnless(os.name == "nt", "native CMD is Windows-only")
     def test_cmd_startup_and_cached_prompt_commit_after_interrupted_metadata(self):

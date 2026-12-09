@@ -67,6 +67,23 @@ pub fn detect_git_only(session: &SessionFacts) -> DevOpsSnapshot {
     context::detect_git_only(session)
 }
 
+/// The text of the Docker information tag for a configured context.
+///
+/// The `default` context (and a blank or `docker` one) reads as plain `docker`;
+/// any other context shows its name, shortened to `max_chars`. Local and remote
+/// sessions share this so the same Docker client never shows two spellings.
+pub fn docker_tag_label(context: &str, max_chars: usize) -> String {
+    let context = context.trim();
+    if context.is_empty()
+        || context.eq_ignore_ascii_case("default")
+        || context.eq_ignore_ascii_case("docker")
+    {
+        "docker".to_owned()
+    } else {
+        compact_label(context, max_chars)
+    }
+}
+
 pub fn contribution(
     snapshot: &DevOpsSnapshot,
     session: &SessionFacts,
@@ -211,15 +228,7 @@ pub fn contribution(
         )?;
     }
     if let Some(context) = &snapshot.docker {
-        let context = context.trim();
-        let value = if context.is_empty()
-            || context.eq_ignore_ascii_case("default")
-            || context.eq_ignore_ascii_case("docker")
-        {
-            "docker".to_string()
-        } else {
-            compact_label(context, MAX_CONTEXT_CHARS)
-        };
+        let value = docker_tag_label(context, MAX_CONTEXT_CHARS);
         push(
             "docker",
             value.clone(),
@@ -300,6 +309,24 @@ pub fn cloud_role(provider: &str) -> SegmentRole {
 
 #[cfg(test)]
 mod projection_tests {
+
+    #[test]
+    fn docker_tag_reads_the_same_for_every_spelling_of_the_default_context() {
+        for context in [
+            "default",
+            "DEFAULT",
+            " default ",
+            "",
+            "   ",
+            "docker",
+            "Docker",
+        ] {
+            assert_eq!(docker_tag_label(context, 22), "docker", "{context:?}");
+        }
+        assert_eq!(docker_tag_label("desktop-linux", 22), "desktop-linux");
+        assert_eq!(docker_tag_label(" colima ", 22), "colima");
+        assert!(docker_tag_label(&"x".repeat(60), 22).chars().count() <= 22);
+    }
     use super::*;
 
     fn session() -> SessionFacts {
