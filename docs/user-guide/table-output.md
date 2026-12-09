@@ -73,6 +73,18 @@ to the original terminal cells; copying does not include decorative borders or
 insert the presentation's extra line breaks. This presentation does not run
 commands, change clipboard contents, or intercept normal shell input.
 
+## Copy a table as plain text
+
+Select a table and press **Ctrl+Shift+F9**, or choose **Ctrl+Shift+P → Tools →
+Copy Table Output**. Without a selection, Automexia copies the most
+recent supported table at or above the current scroll position. The clipboard
+receives the terminal's own text, one row per line: no borders, colors, `…`
+markers or presentation line breaks, so it is safe to paste into a script,
+spreadsheet or issue. The configurable action is `CopyTableOutput`. If there is
+no table or it exceeds the capture limits, nothing is copied and the focused
+viewer opens to explain why. Selecting text with the pointer and copying keeps
+working as usual and never includes decoration either.
+
 ## Focused table viewer
 
 Open **Ctrl+Shift+P → Tools → View Table Output**, or use **Ctrl+Shift+F7**

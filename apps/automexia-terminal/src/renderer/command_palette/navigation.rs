@@ -95,8 +95,8 @@ impl Category {
             OpenSettings | OpenCustomizations | OpenTerminalAppearance => {
                 Self::Customizations
             }
-            ConfigEditor | PreviewSelectedImage | ViewTableOutput | OpenMarket
-            | OpenConnections | OpenSshPicker | OpenActions => Self::Tools,
+            ConfigEditor | PreviewSelectedImage | ViewTableOutput | CopyTableOutput
+            | OpenMarket | OpenConnections | OpenSshPicker | OpenActions => Self::Tools,
         }
     }
 }

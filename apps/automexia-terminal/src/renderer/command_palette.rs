@@ -305,6 +305,7 @@ enum CommandIcon {
     CommandActions,
     ClearScreen,
     Table,
+    CopyTable,
     QuickActions,
     Connections,
     SshConnect,
@@ -496,6 +497,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
         },
         ViewTableOutput => RowPresentation {
             icon: CommandIcon::Table,
+            accent: UiAccent::Cyan,
+        },
+        CopyTableOutput => RowPresentation {
+            icon: CommandIcon::CopyTable,
             accent: UiAccent::Cyan,
         },
         PreviewSelectedImage => RowPresentation {
@@ -773,6 +778,11 @@ const COMMANDS: &[Command] = &[
         title: "View Table Output",
         shortcut: "Ctrl+Shift+F7",
         action: PaletteAction::ViewTableOutput,
+    },
+    Command {
+        title: "Copy Table Output",
+        shortcut: "Ctrl+Shift+F9",
+        action: PaletteAction::CopyTableOutput,
     },
     Command {
         title: "Last-command actions",
@@ -1530,6 +1540,15 @@ fn draw_command_icon(
             canvas.line(2.5, 14.0, 19.5, 14.0);
             canvas.line(9.0, 8.5, 9.0, 19.0);
             canvas.line(15.0, 8.5, 15.0, 19.0);
+        }
+        CommandIcon::CopyTable => {
+            canvas.outline(2.0, 2.5, 18.0, 11.0, 2.0);
+            canvas.line(2.5, 7.0, 19.5, 7.0);
+            canvas.line(9.0, 7.5, 9.0, 12.5);
+            canvas.line(15.0, 7.5, 15.0, 12.5);
+            canvas.line(11.0, 15.0, 11.0, 20.0);
+            canvas.line(7.5, 17.0, 11.0, 20.0);
+            canvas.line(14.5, 17.0, 11.0, 20.0);
         }
         CommandIcon::QuickActions => {
             canvas.line(12.0, 2.0, 5.0, 12.0);

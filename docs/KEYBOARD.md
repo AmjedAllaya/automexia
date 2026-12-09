@@ -28,6 +28,12 @@ with the Automexia profile on all platforms, including macOS. The configurable
 action is `ViewTableOutput`; Escape returns to the terminal. The command is
 also available under the command palette's Tools category.
 
+**Ctrl+Shift+F9** copies the selected table, or the most recent one, straight to
+the clipboard as the terminal's original plain text, without opening the view.
+The configurable action is `CopyTableOutput`; it is also under **Tools** as
+**Copy Table Output**. If nothing can be copied, the table view opens and
+says why.
+
 ### Windows, tabs, and panes
 
 | Shortcut | Action |
