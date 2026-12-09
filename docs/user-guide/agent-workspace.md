@@ -155,6 +155,16 @@ and edits to part of the log. Someone who can rewrite every file consistently
 can still do so, so keep the log somewhere only you can write if you need more.
 Pass `--no-audit` to the board to run a session without one.
 
+Starting the board does not re-read the whole log. A stopped board leaves a small
+`audit.jsonl.checkpoint` file beside the log that says how far the log was verified. The
+next start checks everything added since then and the last 256 KiB before that point, and
+skips the older middle. A missing, outdated or unreadable checkpoint, a log that got
+shorter, or a log with the same length but a different modification time is read in full,
+exactly as before. An edit to an old record that keeps both the length and the time is the
+one change a start does not look at, so run `automexia agent audit verify` when you need
+the whole log checked; it always reads everything. Delete the checkpoint file at any time;
+the next start rebuilds it.
+
 ## Export the audit log
 
 `automexia agent audit export` hands the log to other tools. It checks the
