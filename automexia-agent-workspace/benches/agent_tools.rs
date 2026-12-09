@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use automexia_agent_workspace::agent::AgentKind;
 use automexia_agent_workspace::audit::{
-    AuditEntry, AuditLimits, AuditSink, FileAuditLog, LogReport,
+    verify_log, AuditEntry, AuditLimits, AuditSink, FileAuditLog, LogReport,
 };
 use automexia_agent_workspace::doctor::{
     diagnose, AgentFacts, AuditFact, BoardFact, Facts, GitFact, RulesFact, SettingsFact,
@@ -192,6 +192,47 @@ fn exporting(criterion: &mut Criterion) {
     });
 }
 
+/// What a board pays to start: open the active log, then close it. `full` is
+/// every open verifying the whole file, which is what a log without a usable
+/// checkpoint costs (after a crash, or from an older version); `checkpointed`
+/// is the usual open after a clean stop. The sizes bracket a month of use and
+/// the 32 MiB rotation limit.
+fn auditing(criterion: &mut Criterion) {
+    for records in [10_000_u64, 80_000] {
+        let (dir, path) = audit_log(records);
+        let checkpoint = {
+            let mut name = path.file_name().unwrap().to_os_string();
+            name.push(".checkpoint");
+            path.with_file_name(name)
+        };
+        let limits = AuditLimits {
+            max_file_bytes: u64::MAX,
+            keep_rotated: 1,
+        };
+        let mut group =
+            criterion.benchmark_group(format!("audit_open_{records}_records"));
+        group.sample_size(if records > 20_000 { 10 } else { 30 });
+        group.bench_function("full_verification", |bencher| {
+            bencher.iter_batched(
+                || {
+                    let _ = std::fs::remove_file(&checkpoint);
+                },
+                |()| FileAuditLog::open(black_box(&path), limits).unwrap(),
+                criterion::BatchSize::PerIteration,
+            )
+        });
+        group.bench_function("checkpointed", |bencher| {
+            drop(FileAuditLog::open(&path, limits).unwrap());
+            bencher.iter(|| FileAuditLog::open(black_box(&path), limits).unwrap())
+        });
+        group.bench_function("agent_audit_verify_command", |bencher| {
+            bencher.iter(|| verify_log(black_box(&path)).unwrap())
+        });
+        group.finish();
+        drop(dir);
+    }
+}
+
 fn worktrees(criterion: &mut Criterion) {
     let mut text = String::new();
     for index in 0..1_000 {
@@ -243,5 +284,5 @@ fn doctor(criterion: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, layering, signing, exporting, worktrees, doctor);
+criterion_group!(benches, layering, signing, exporting, auditing, worktrees, doctor);
 criterion_main!(benches);
