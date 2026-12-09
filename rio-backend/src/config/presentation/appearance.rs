@@ -170,6 +170,49 @@ pub enum TagStyle {
     Plain,
 }
 
+macro_rules! tag_label_choices {
+    ($(#[$doc:meta])* $name:ident, $default:ident,
+     $( $variant:ident => ($id:literal, $label:literal) ),+ $(,)?) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+        #[serde(rename_all = "kebab-case")]
+        pub enum $name { $( $variant ),+ }
+        impl Default for $name {
+            fn default() -> Self { Self::$default }
+        }
+        impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+            pub const fn id(self) -> &'static str { match self { $(Self::$variant => $id),+ } }
+            pub const fn label(self) -> &'static str { match self { $(Self::$variant => $label),+ } }
+            pub fn from_id(id: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|value| value.id() == id)
+            }
+        }
+    };
+}
+
+tag_label_choices!(
+    /// What the Kubernetes information tag shows of the configured selection.
+    /// The accessible name always carries both parts.
+    KubernetesTagLabel, Namespace,
+    Namespace => ("namespace", "Namespace"),
+    Context => ("context", "Context"),
+    ContextAndNamespace => ("context-and-namespace", "Context and namespace"),
+);
+
+tag_label_choices!(
+    /// What a cloud information tag shows: the AWS profile, Azure subscription
+    /// or Google Cloud project, its region, or both.
+    CloudTagLabel, AccountAndRegion,
+    AccountAndRegion => ("account-and-region", "Account and region"),
+    Account => ("account", "Account"),
+    Region => ("region", "Region"),
+);
+
+fn is_default_label<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HighlightStyle {
@@ -259,6 +302,10 @@ pub struct TagAppearance {
     pub style: TagStyle,
     pub opacity: OpacityPercent,
     pub colors: TagColors,
+    #[serde(skip_serializing_if = "is_default_label")]
+    pub kubernetes_label: KubernetesTagLabel,
+    #[serde(skip_serializing_if = "is_default_label")]
+    pub cloud_label: CloudTagLabel,
 }
 
 impl Default for TagAppearance {
@@ -268,6 +315,8 @@ impl Default for TagAppearance {
             style: TagStyle::default(),
             opacity: OpacityPercent::default(),
             colors: TagColors::default(),
+            kubernetes_label: KubernetesTagLabel::default(),
+            cloud_label: CloudTagLabel::default(),
         }
     }
 }

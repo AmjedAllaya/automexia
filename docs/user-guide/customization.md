@@ -381,6 +381,14 @@ runs in the background; unavailable fonts and cancelled previews preserve the
 last working choice. Installed-font availability depends on the machine running
 the renderer, including when its terminal connects to WSL or SSH.
 
+Cloud and Kubernetes tags carry two parts. **Cloud tags show** chooses the
+account (AWS profile, Azure subscription or Google Cloud project), the region or
+both, and **Kubernetes tag shows** chooses the namespace, the context or both.
+A long name is shortened on its own, so it never hides the other part, a
+provider's `default` account is left out beside a region, and the accessible
+name always keeps both parts. The choice applies to local and SSH sessions, and
+the live preview shows it.
+
 Turning Information tags off hides their prompt badges while retaining
 context detection and the saved tag colors. The **Layout** control
 offers twelve layouts; changing the format updates open terminal

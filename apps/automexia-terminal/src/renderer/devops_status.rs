@@ -842,6 +842,15 @@ fn remote_segments(
     ] {
         let selection = discovered(profile).or_else(|| value(legacy));
         let region = discovered(region);
+        // The same two-part label the local producer builds, so the recipe's
+        // label-detail choice applies to remote and local tags alike.
+        let tag = automexia_devops::cloud_tag_label(
+            selection.unwrap_or_default(),
+            region.unwrap_or_default(),
+        );
+        if tag.is_empty() {
+            continue;
+        }
         let label = match (selection, region) {
             (Some(selection), Some(region)) => format!("{selection} · {region}"),
             (Some(selection), None) => selection.to_owned(),
@@ -850,7 +859,7 @@ fn remote_segments(
         };
         push(
             id,
-            automexia_ui_model::compact_label(&label, 24),
+            tag,
             format!("Remote {id} {label}"),
             role,
             IconKind::Cloud,
@@ -869,9 +878,9 @@ fn remote_segments(
     }
     if let Some(context) = value(Field::KubernetesContext) {
         let namespace = value(Field::KubernetesNamespace);
-        let combined = namespace.map_or_else(
-            || context.to_owned(),
-            |namespace| format!("{context} · {namespace}"),
+        let combined = automexia_devops::kubernetes_tag_label(
+            context,
+            namespace.unwrap_or_default(),
         );
         let accessible = namespace.map_or_else(
             || format!("Remote Kubernetes context {context}"),
@@ -881,7 +890,7 @@ fn remote_segments(
         );
         push(
             "kubernetes",
-            automexia_ui_model::compact_label(&combined, 27),
+            combined,
             format!(
                 "{accessible}; remote configured selection, cluster existence unverified"
             ),
@@ -1927,6 +1936,8 @@ mod tests {
                 .collect();
             assert_eq!(matching.len(), 1);
             assert!(matching[0].accessibility_label.ends_with(label));
+            // The tag carries both parts so the recipe can choose which to show.
+            assert_eq!(matching[0].value, label);
         }
         assert_eq!(
             segments
@@ -1943,6 +1954,58 @@ mod tests {
         let cleared = remote_segments(1, &remote);
         assert_eq!(cleared.len(), 1);
         assert_eq!(cleared[0].role, SegmentRole::Environment);
+    }
+
+    #[test]
+    fn ssh_cloud_tags_share_the_local_label_rules() {
+        use automexia_ssh_integration::{
+            helper::{ContextField, ContextUpdate},
+            GenerationKey,
+        };
+        let key = GenerationKey::new(1, 2).unwrap();
+        let mut discovered = ContextUpdate::new(key, 3).unwrap();
+        for (field, value) in [
+            // A provider's own `default` account name adds width, not information.
+            (ContextField::AwsProfile, "default"),
+            (ContextField::AwsRegion, "region-b"),
+            // A long account cannot hide the region, and the label keeps both.
+            (
+                ContextField::GcpProject,
+                "an-extremely-long-project-name-for-a-tag",
+            ),
+            (ContextField::GcpRegion, "region-c"),
+        ] {
+            discovered.set(field, value).unwrap();
+        }
+        let remote = super::super::remote_session_metadata::RemotePresentation {
+            key,
+            shell: "bash".into(),
+            ready: true,
+            directory: None,
+            user: None,
+            context: Some(discovered.base_context()),
+            discovered: Some(discovered),
+        };
+        let segments = remote_segments(1, &remote);
+        let value = |role| {
+            segments
+                .iter()
+                .find(|segment| segment.role == role)
+                .map(|segment| segment.value.as_str())
+        };
+        assert_eq!(value(SegmentRole::Aws), Some("region-b"));
+        let gcp = value(SegmentRole::Gcp).unwrap();
+        assert_eq!(
+            automexia_extension_api::last_label_part(gcp),
+            "region-c",
+            "{gcp}"
+        );
+        assert!(automexia_extension_api::first_label_part(gcp).ends_with('…'));
+        assert_eq!(
+            gcp.matches(automexia_extension_api::LABEL_PART_SEPARATOR)
+                .count(),
+            1
+        );
     }
 
     #[test]

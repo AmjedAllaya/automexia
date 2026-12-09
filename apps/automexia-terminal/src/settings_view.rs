@@ -13,8 +13,8 @@ use crate::settings_catalog::{
 #[cfg(test)]
 use automexia_ui_model::information_bar::tag_surface_geometry;
 use automexia_ui_model::information_bar::{
-    bar_layout_hints, prompt_tag_metrics, resolve_recipe, tag_surface_paint_layers,
-    BarArrangement, BarVisualStyle, TagSurfaceGeometry,
+    bar_layout_hints, prompt_tag_metrics, resolve_recipe_with_detail,
+    tag_surface_paint_layers, BarArrangement, BarVisualStyle, TagSurfaceGeometry,
 };
 use automexia_ui_model::settings::{
     Catalog, Change, ChangeScope, Edit, FocusMove, Section, SettingDescriptor, SettingId,
@@ -5258,8 +5258,7 @@ impl SettingsView {
         let metrics = prompt_tag_metrics(row_height);
         // Fictional context uses the same visibility projection as terminal
         // bands; toggling discovery never changes the saved recipe.
-        let segments = preview_segments();
-        let mut items = resolve_recipe(&recipe, &segments).unwrap_or_default();
+        let mut items = preview_items(&recipe, &appearance);
         if matches!(
             recipe.arrangement,
             BarArrangement::Split | BarArrangement::TwoLine
@@ -6385,6 +6384,21 @@ fn preview_rounded_outline(
     }
 }
 
+/// The resolved items of the live sample. It applies the same Kubernetes and
+/// cloud label choices as the terminal's prompt bands, so the preview shows
+/// what the next prompt will.
+fn preview_items(
+    recipe: &automexia_ui_model::information_bar::BarRecipe,
+    appearance: &rio_backend::config::presentation::TagAppearance,
+) -> Vec<automexia_ui_model::information_bar::ResolvedBarItem> {
+    resolve_recipe_with_detail(
+        recipe,
+        &preview_segments(),
+        crate::automexia::presentation::tag_label_detail(appearance),
+    )
+    .unwrap_or_default()
+}
+
 fn preview_role_value(role: automexia_extension_api::SegmentRole) -> &'static str {
     use automexia_extension_api::SegmentRole;
     match role {
@@ -6392,11 +6406,13 @@ fn preview_role_value(role: automexia_extension_api::SegmentRole) -> &'static st
         SegmentRole::UbuntuWsl => "WSL",
         SegmentRole::Windows => "Windows",
         SegmentRole::Git => "main",
-        SegmentRole::Kubernetes => "demo",
+        // Two-part samples (context and namespace, account and region) show
+        // the effect of the Kubernetes and cloud label choices.
+        SegmentRole::Kubernetes => "cluster \u{b7} demo",
         SegmentRole::Docker => "Docker",
-        SegmentRole::Azure => "Azure",
-        SegmentRole::Aws => "AWS",
-        SegmentRole::Gcp => "GCP",
+        SegmentRole::Azure => "Azure \u{b7} westeurope",
+        SegmentRole::Aws => "AWS \u{b7} eu-west-1",
+        SegmentRole::Gcp => "GCP \u{b7} europe-west1",
         SegmentRole::UnknownCloud => "Cloud",
         SegmentRole::Terraform => "Terraform",
         SegmentRole::Environment => "dev",
