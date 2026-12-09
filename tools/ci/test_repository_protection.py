@@ -31,7 +31,7 @@ class RepositoryProtectionTests(unittest.TestCase):
         counts = PROTECTION.validate_repository(self.policy)
 
         self.assertEqual(counts["rulesets"], 0)
-        self.assertEqual(counts["required_checks"], 4)
+        self.assertEqual(counts["required_checks"], 5)
         self.assertEqual(counts["action_patterns"], 5)
         self.assertGreaterEqual(counts["codeowners"], 1)
 
@@ -99,7 +99,9 @@ class RepositoryProtectionTests(unittest.TestCase):
         for runners in (
             ["windows-2025"],
             ["ubuntu-24.04"],
-            ["ubuntu-24.04", "windows-2025", "macos-26"],
+            ["ubuntu-24.04", "windows-2025"],
+            ["ubuntu-24.04", "windows-2025", "macos-26", "macos-26-intel"],
+            ["ubuntu-24.04", "windows-2025", "macos-26-intel"],
         ):
             with self.subTest(runners=runners):
                 altered = copy.deepcopy(self.policy)
@@ -110,12 +112,14 @@ class RepositoryProtectionTests(unittest.TestCase):
                 ):
                     PROTECTION.validate_policy(altered)
 
-    def test_windows_compile_check_is_a_required_pull_request_check(self) -> None:
-        altered = copy.deepcopy(self.policy)
-        altered["ordinary_ci"]["required_checks"].remove("Windows compile check")
+    def test_native_compile_checks_are_required_pull_request_checks(self) -> None:
+        for check in ("Windows compile check", "macOS compile check"):
+            with self.subTest(check=check):
+                altered = copy.deepcopy(self.policy)
+                altered["ordinary_ci"]["required_checks"].remove(check)
 
-        with self.assertRaisesRegex(PROTECTION.ProtectionPolicyError, "required checks"):
-            PROTECTION.validate_policy(altered)
+                with self.assertRaisesRegex(PROTECTION.ProtectionPolicyError, "required checks"):
+                    PROTECTION.validate_policy(altered)
 
     def test_s1_controlled_workflow_is_registered_without_claiming_default_branch_evidence(self) -> None:
         self.assertEqual(

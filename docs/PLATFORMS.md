@@ -78,16 +78,16 @@ plain `[dependencies]` table whenever any code that every platform compiles uses
 it. Use `[target.'cfg(...)'.dependencies]` only for crates whose every use sits
 behind the same `cfg`. `getrandom` was once declared for Unix while a shared
 command called it, which built on Linux and macOS and failed on Windows with an
-unresolved crate. Every pull request now runs a native Windows compile check
-(`cargo check --workspace --all-targets --locked`) that catches this class of
-error for Windows. macOS builds run in the release-candidate gates and the
-manually started native workflows, so on macOS run
-`cargo check --locked -p automexia-terminal` before you propose a change.
+unresolved crate. Every pull request now runs a native Windows and a native
+macOS compile check (`cargo check --workspace --all-targets --locked`) that
+catch this class of error on both platforms. The macOS check compiles for
+arm64; the Intel architecture is compiled in the release-candidate gates and the
+manually started native workflows.
 
 ## Evidence levels
 
-- **PR:** deterministic GitHub-Free Ubuntu checks, plus a native Windows compile
-  check.
+- **PR:** deterministic GitHub-Free Ubuntu checks, plus a native Windows and a
+  native macOS compile check.
 - **Nightly:** longer fuzz, sanitizer, benchmark, and unsigned package work.
 - **Controlled:** real display/hardware, elevated instrumentation, credentials,
   or manual assistive-technology evidence.

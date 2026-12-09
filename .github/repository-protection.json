@@ -5,16 +5,18 @@
   "ordinary_ci": {
     "hosted_os": [
       "ubuntu-24.04",
-      "windows-2025"
+      "windows-2025",
+      "macos-26"
     ],
     "required_checks": [
       "Repository and workflow policy",
       "Rust quality and tests",
       "Windows compile check",
+      "macOS compile check",
       "Dependency security"
     ],
     "release_branch_extra_check": "Release candidate gate",
-    "reason": "Routine pull requests run on Linux, plus one native Windows compile check so Windows-only build breaks cannot merge; Windows coverage and other native platform minutes are reserved for internal release work."
+    "reason": "Routine pull requests run on Linux, plus one native Windows and one native macOS compile check so platform-only build breaks cannot merge; Windows coverage and other native platform minutes are reserved for internal release work."
   },
   "release": {
     "trigger": "merged internal release/X.Y.Z pull request into main",
