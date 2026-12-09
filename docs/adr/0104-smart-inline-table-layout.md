@@ -61,7 +61,10 @@ benchmark (`smart_layout_checked_*`) covers a small and a 256-row table.
 
 ## Follow-ups
 
-A command to view or copy the raw table text without borders from the palette,
-and settings-screen controls for the new options. The settings screen needs a
-preferences schema bump with a migration, so it is deferred; until then the
-options are configured in the configuration file.
+Both follow-ups are done. **Copy Table Output** (`CopyTableOutput`) copies the
+selected or most recent table as the terminal's original text. **Long values**
+and **Value colors** are in Customizations → Inline tables. Storing them needed
+preferences schema 17: a v16 file that already carries either key is rejected,
+every older schema rejects them as well, a v16 snapshot imports into v17 without
+being rewritten, and an invalid v16 snapshot blocks publication like any other
+predecessor, so rolling back to an app that reads v16 keeps working.

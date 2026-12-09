@@ -29,10 +29,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SCHEMA_VERSION: u16 = 16;
+const SCHEMA_VERSION: u16 = 17;
 pub const MAX_COLOR_FAVORITES: usize = 16;
 const STATE_DIRECTORY: &str = "state";
-const PRIMARY_FILE: &str = "user-preferences-v16.toml";
+const PRIMARY_FILE: &str = "user-preferences-v17.toml";
+const VERSION16_PRIMARY_FILE: &str = "user-preferences-v16.toml";
 const VERSION15_PRIMARY_FILE: &str = "user-preferences-v15.toml";
 const VERSION14_PRIMARY_FILE: &str = "user-preferences-v14.toml";
 const VERSION13_PRIMARY_FILE: &str = "user-preferences-v13.toml";
@@ -48,7 +49,8 @@ const VERSION4_PRIMARY_FILE: &str = "user-preferences-v4.toml";
 const VERSION3_PRIMARY_FILE: &str = "user-preferences-v3.toml";
 const PREDECESSOR_PRIMARY_FILE: &str = "user-preferences-v2.toml";
 const LEGACY_PRIMARY_FILE: &str = "user-preferences-v1.toml";
-const PREVIOUS_FILE: &str = "user-preferences-v16.previous.toml";
+const PREVIOUS_FILE: &str = "user-preferences-v17.previous.toml";
+const VERSION16_PREVIOUS_FILE: &str = "user-preferences-v16.previous.toml";
 const VERSION15_PREVIOUS_FILE: &str = "user-preferences-v15.previous.toml";
 const VERSION14_PREVIOUS_FILE: &str = "user-preferences-v14.previous.toml";
 const VERSION13_PREVIOUS_FILE: &str = "user-preferences-v13.previous.toml";
@@ -64,7 +66,7 @@ const VERSION4_PREVIOUS_FILE: &str = "user-preferences-v4.previous.toml";
 const VERSION3_PREVIOUS_FILE: &str = "user-preferences-v3.previous.toml";
 const PREDECESSOR_PREVIOUS_FILE: &str = "user-preferences-v2.previous.toml";
 const LEGACY_PREVIOUS_FILE: &str = "user-preferences-v1.previous.toml";
-const LOCK_FILE: &str = "user-preferences-v16.lock";
+const LOCK_FILE: &str = "user-preferences-v17.lock";
 const STAGING_PREFIX: &str = ".user-preferences-";
 pub const MAX_PREFERENCE_BYTES: usize = 16 * 1024;
 pub const MAX_PACKAGE_PREFERENCE_BYTES: usize = 8 * 1024 * 1024;
@@ -889,6 +891,8 @@ pub enum PreferenceSource {
     Defaults,
     Primary,
     Previous,
+    Version16,
+    Version16Previous,
     Version15,
     Version15Previous,
     Version14,
@@ -1009,6 +1013,8 @@ fn reject_interface_predecessor(value: &toml::Value) -> Result<(), PreferenceErr
     Ok(())
 }
 
+/// Reject fields added after version 15: `general` (version 16) and the table
+/// layout options (version 17). Every older schema shares this guard.
 fn reject_general_predecessor(bytes: &[u8]) -> Result<(), PreferenceError> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
@@ -1017,8 +1023,52 @@ fn reject_general_predecessor(bytes: &[u8]) -> Result<(), PreferenceError> {
     if value.get("general").is_some() {
         return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
     }
+    reject_table_layout_predecessor(&value)
+}
+
+/// Version 16 predates the table layout options, so a v16 file that carries
+/// them is not a v16 file and must not be read as one.
+fn reject_table_layout_predecessor(value: &toml::Value) -> Result<(), PreferenceError> {
+    if value
+        .get("visual")
+        .and_then(|visual| visual.get("tables"))
+        .is_some_and(|tables| {
+            tables.get("overflow").is_some() || tables.get("semantic-colors").is_some()
+        })
+    {
+        return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+    }
     Ok(())
 }
+
+fn parse_version16_snapshot(bytes: &[u8]) -> Result<UserPreferences, PreferenceError> {
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
+    let value: toml::Value = toml::from_str(text)
+        .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
+    reject_table_layout_predecessor(&value)?;
+    let mut stored: StoredPreferences = value
+        .try_into()
+        .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
+    if stored.schema_version != 16 {
+        return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+    }
+    stored.schema_version = SCHEMA_VERSION;
+    stored.try_into()
+}
+
+fn read_version16_snapshot(
+    path: &Path,
+) -> Result<Option<UserPreferences>, PreferenceError> {
+    private_fs::read_bounded_regular(path, MAX_PREFERENCE_BYTES)
+        .map_err(Into::into)
+        .and_then(|bytes| {
+            bytes
+                .map(|bytes| parse_version16_snapshot(&bytes))
+                .transpose()
+        })
+}
+
 fn parse_version15_snapshot(bytes: &[u8]) -> Result<UserPreferences, PreferenceError> {
     reject_general_predecessor(bytes)?;
     let text = std::str::from_utf8(bytes)
@@ -1531,6 +1581,15 @@ pub fn load_from_root(root: &Path) -> LoadOutcome {
     )
     .or_else(|| {
         load_pair(
+            &state_root(root).join(VERSION16_PRIMARY_FILE),
+            &state_root(root).join(VERSION16_PREVIOUS_FILE),
+            read_version16_snapshot,
+            PreferenceSource::Version16,
+            PreferenceSource::Version16Previous,
+        )
+    })
+    .or_else(|| {
+        load_pair(
             &state_root(root).join(VERSION15_PRIMARY_FILE),
             &state_root(root).join(VERSION15_PREVIOUS_FILE),
             read_version15_snapshot,
@@ -1825,107 +1884,129 @@ fn write_to_root_with_package(
     // Present invalid/future current data cannot be hidden by a predecessor.
     let previous = read_snapshot(&previous_path(root))?;
     if current.is_none() && previous.is_none() {
-        let version15 = read_version15_snapshot(&state.join(VERSION15_PRIMARY_FILE))?;
-        let version15_previous =
-            read_version15_snapshot(&state.join(VERSION15_PREVIOUS_FILE))?;
-        if version15.is_none() && version15_previous.is_none() {
-            let version14 = read_version14_snapshot(&state.join(VERSION14_PRIMARY_FILE))?;
-            let version14_previous =
-                read_version14_snapshot(&state.join(VERSION14_PREVIOUS_FILE))?;
-            if version14.is_none() && version14_previous.is_none() {
-                let version13 =
-                    read_version13_snapshot(&state.join(VERSION13_PRIMARY_FILE))?;
-                let version13_previous =
-                    read_version13_snapshot(&state.join(VERSION13_PREVIOUS_FILE))?;
-                if version13.is_none() && version13_previous.is_none() {
-                    let version12 =
-                        read_version12_snapshot(&state.join(VERSION12_PRIMARY_FILE))?;
-                    let version12_previous =
-                        read_version12_snapshot(&state.join(VERSION12_PREVIOUS_FILE))?;
-                    if version12.is_none() && version12_previous.is_none() {
-                        let version11 =
-                            read_version11_snapshot(&state.join(VERSION11_PRIMARY_FILE))?;
-                        let version11_previous = read_version11_snapshot(
-                            &state.join(VERSION11_PREVIOUS_FILE),
+        let version16 = read_version16_snapshot(&state.join(VERSION16_PRIMARY_FILE))?;
+        let version16_previous =
+            read_version16_snapshot(&state.join(VERSION16_PREVIOUS_FILE))?;
+        if version16.is_none() && version16_previous.is_none() {
+            let version15 = read_version15_snapshot(&state.join(VERSION15_PRIMARY_FILE))?;
+            let version15_previous =
+                read_version15_snapshot(&state.join(VERSION15_PREVIOUS_FILE))?;
+            if version15.is_none() && version15_previous.is_none() {
+                let version14 =
+                    read_version14_snapshot(&state.join(VERSION14_PRIMARY_FILE))?;
+                let version14_previous =
+                    read_version14_snapshot(&state.join(VERSION14_PREVIOUS_FILE))?;
+                if version14.is_none() && version14_previous.is_none() {
+                    let version13 =
+                        read_version13_snapshot(&state.join(VERSION13_PRIMARY_FILE))?;
+                    let version13_previous =
+                        read_version13_snapshot(&state.join(VERSION13_PREVIOUS_FILE))?;
+                    if version13.is_none() && version13_previous.is_none() {
+                        let version12 =
+                            read_version12_snapshot(&state.join(VERSION12_PRIMARY_FILE))?;
+                        let version12_previous = read_version12_snapshot(
+                            &state.join(VERSION12_PREVIOUS_FILE),
                         )?;
-                        if version11.is_none() && version11_previous.is_none() {
-                            let version10 = read_version10_snapshot(
-                                &state.join(VERSION10_PRIMARY_FILE),
+                        if version12.is_none() && version12_previous.is_none() {
+                            let version11 = read_version11_snapshot(
+                                &state.join(VERSION11_PRIMARY_FILE),
                             )?;
-                            let version10_previous = read_version10_snapshot(
-                                &state.join(VERSION10_PREVIOUS_FILE),
+                            let version11_previous = read_version11_snapshot(
+                                &state.join(VERSION11_PREVIOUS_FILE),
                             )?;
-                            if version10.is_none() && version10_previous.is_none() {
-                                let version9 = read_version9_snapshot(
-                                    &state.join(VERSION9_PRIMARY_FILE),
+                            if version11.is_none() && version11_previous.is_none() {
+                                let version10 = read_version10_snapshot(
+                                    &state.join(VERSION10_PRIMARY_FILE),
                                 )?;
-                                let version9_previous = read_version9_snapshot(
-                                    &state.join(VERSION9_PREVIOUS_FILE),
+                                let version10_previous = read_version10_snapshot(
+                                    &state.join(VERSION10_PREVIOUS_FILE),
                                 )?;
-                                if version9.is_none() && version9_previous.is_none() {
-                                    let version8 = read_version8_snapshot(
-                                        &state.join(VERSION8_PRIMARY_FILE),
+                                if version10.is_none() && version10_previous.is_none() {
+                                    let version9 = read_version9_snapshot(
+                                        &state.join(VERSION9_PRIMARY_FILE),
                                     )?;
-                                    let version8_previous = read_version8_snapshot(
-                                        &state.join(VERSION8_PREVIOUS_FILE),
+                                    let version9_previous = read_version9_snapshot(
+                                        &state.join(VERSION9_PREVIOUS_FILE),
                                     )?;
-                                    if version8.is_none() && version8_previous.is_none() {
-                                        let version7 = read_version7_snapshot(
-                                            &state.join(VERSION7_PRIMARY_FILE),
+                                    if version9.is_none() && version9_previous.is_none() {
+                                        let version8 = read_version8_snapshot(
+                                            &state.join(VERSION8_PRIMARY_FILE),
                                         )?;
-                                        let version7_previous = read_version7_snapshot(
-                                            &state.join(VERSION7_PREVIOUS_FILE),
+                                        let version8_previous = read_version8_snapshot(
+                                            &state.join(VERSION8_PREVIOUS_FILE),
                                         )?;
-                                        if version7.is_none()
-                                            && version7_previous.is_none()
+                                        if version8.is_none()
+                                            && version8_previous.is_none()
                                         {
-                                            let version6 = read_version6_snapshot(
-                                                &state.join(VERSION6_PRIMARY_FILE),
+                                            let version7 = read_version7_snapshot(
+                                                &state.join(VERSION7_PRIMARY_FILE),
                                             )?;
-                                            let version6_previous =
-                                                read_version6_snapshot(
-                                                    &state.join(VERSION6_PREVIOUS_FILE),
+                                            let version7_previous =
+                                                read_version7_snapshot(
+                                                    &state.join(VERSION7_PREVIOUS_FILE),
                                                 )?;
-                                            if version6.is_none()
-                                                && version6_previous.is_none()
+                                            if version7.is_none()
+                                                && version7_previous.is_none()
                                             {
-                                                let version5 = read_version5_snapshot(
-                                                    &state.join(VERSION5_PRIMARY_FILE),
+                                                let version6 = read_version6_snapshot(
+                                                    &state.join(VERSION6_PRIMARY_FILE),
                                                 )?;
-                                                let version5_previous =
-                                                    read_version5_snapshot(
+                                                let version6_previous =
+                                                    read_version6_snapshot(
                                                         &state
-                                                            .join(VERSION5_PREVIOUS_FILE),
+                                                            .join(VERSION6_PREVIOUS_FILE),
                                                     )?;
-                                                if version5.is_none()
-                                                    && version5_previous.is_none()
+                                                if version6.is_none()
+                                                    && version6_previous.is_none()
                                                 {
-                                                    // Only an absent current pair permits migration. Preserve strict v4,
-                                                    // v3 and v2 rollback bytes, including failed transactions.
-                                                    read_version4_snapshot(
-                                                        &state
-                                                            .join(VERSION4_PRIMARY_FILE),
-                                                    )?;
-                                                    read_version4_snapshot(
-                                                        &state
-                                                            .join(VERSION4_PREVIOUS_FILE),
-                                                    )?;
-                                                    read_version3_snapshot(
-                                                        &state
-                                                            .join(VERSION3_PRIMARY_FILE),
-                                                    )?;
-                                                    read_version3_snapshot(
-                                                        &state
-                                                            .join(VERSION3_PREVIOUS_FILE),
-                                                    )?;
-                                                    read_version2_snapshot(
-                                                        &state.join(
-                                                            PREDECESSOR_PRIMARY_FILE,
-                                                        ),
-                                                    )?;
-                                                    read_version2_snapshot(&state.join(
-                                                        PREDECESSOR_PREVIOUS_FILE,
-                                                    ))?;
+                                                    let version5 =
+                                                        read_version5_snapshot(
+                                                            &state.join(
+                                                                VERSION5_PRIMARY_FILE,
+                                                            ),
+                                                        )?;
+                                                    let version5_previous =
+                                                        read_version5_snapshot(
+                                                            &state.join(
+                                                                VERSION5_PREVIOUS_FILE,
+                                                            ),
+                                                        )?;
+                                                    if version5.is_none()
+                                                        && version5_previous.is_none()
+                                                    {
+                                                        // Only an absent current pair permits migration. Preserve strict v4,
+                                                        // v3 and v2 rollback bytes, including failed transactions.
+                                                        read_version4_snapshot(
+                                                            &state.join(
+                                                                VERSION4_PRIMARY_FILE,
+                                                            ),
+                                                        )?;
+                                                        read_version4_snapshot(
+                                                            &state.join(
+                                                                VERSION4_PREVIOUS_FILE,
+                                                            ),
+                                                        )?;
+                                                        read_version3_snapshot(
+                                                            &state.join(
+                                                                VERSION3_PRIMARY_FILE,
+                                                            ),
+                                                        )?;
+                                                        read_version3_snapshot(
+                                                            &state.join(
+                                                                VERSION3_PREVIOUS_FILE,
+                                                            ),
+                                                        )?;
+                                                        read_version2_snapshot(
+                                                            &state.join(
+                                                                PREDECESSOR_PRIMARY_FILE,
+                                                            ),
+                                                        )?;
+                                                        read_version2_snapshot(
+                                                            &state.join(
+                                                                PREDECESSOR_PREVIOUS_FILE,
+                                                            ),
+                                                        )?;
+                                                    }
                                                 }
                                             }
                                         }
@@ -2960,7 +3041,7 @@ mod general_migration_tests {
             "unknown=true",
         ] {
             assert!(parse_snapshot(
-                format!("schema-version=16\n[general]\n{malformed}").as_bytes()
+                format!("schema-version=17\n[general]\n{malformed}").as_bytes()
             )
             .is_err());
         }
@@ -2974,5 +3055,102 @@ mod general_migration_tests {
         .unwrap();
         assert!(write_to_root(second.path(), &UserPreferences::default()).is_err());
         assert!(!primary_path(second.path()).exists());
+    }
+}
+
+#[cfg(test)]
+mod table_layout_migration_tests {
+    use super::*;
+    use rio_backend::config::presentation::TableOverflow;
+
+    #[test]
+    fn v17_import_preserves_v16_and_stores_the_table_layout_choices() {
+        let root = tempfile::tempdir().unwrap();
+        let state = ensure_state_root(root.path()).unwrap();
+        let original =
+            b"schema-version=16\nfont-size=18.0\n[general]\ncopy-on-select=true\n";
+        persist_bytes(&state, &state.join(VERSION16_PRIMARY_FILE), original).unwrap();
+        let loaded = load_from_root(root.path());
+        assert_eq!(loaded.source, PreferenceSource::Version16);
+        assert_eq!(loaded.preferences.font_size, Some(18.0));
+        assert_eq!(loaded.preferences.general.copy_on_select, Some(true));
+        let mut candidate = loaded.preferences;
+        candidate.visual.tables.overflow = Some(TableOverflow::Truncate);
+        candidate.visual.tables.semantic_colors = Some(false);
+        write_to_root(root.path(), &candidate).unwrap();
+        let reloaded = load_from_root(root.path());
+        assert_eq!(reloaded.source, PreferenceSource::Primary);
+        assert_eq!(reloaded.preferences, candidate);
+        // The predecessor stays byte-for-byte available for a rollback.
+        assert_eq!(
+            std::fs::read(state.join(VERSION16_PRIMARY_FILE)).unwrap(),
+            original
+        );
+        let saved = std::fs::read_to_string(primary_path(root.path())).unwrap();
+        assert!(saved.contains("schema-version = 17"), "{saved}");
+        assert!(saved.contains("overflow = \"truncate\""), "{saved}");
+        assert!(saved.contains("semantic-colors = false"), "{saved}");
+    }
+
+    #[test]
+    fn older_schemas_cannot_carry_the_table_layout_choices() {
+        let with = |version: u16, fields: &str| {
+            format!("schema-version={version}\n[visual.tables]\n{fields}\n")
+        };
+        for fields in ["overflow=\"wrap\"", "semantic-colors=false"] {
+            assert!(
+                parse_version16_snapshot(with(16, fields).as_bytes()).is_err(),
+                "{fields}"
+            );
+            assert!(parse_version15_snapshot(with(15, fields).as_bytes()).is_err());
+            assert!(parse_version14_snapshot(with(14, fields).as_bytes()).is_err());
+            assert!(parse_version7_snapshot(with(7, fields).as_bytes()).is_err());
+            assert!(
+                parse_snapshot(with(17, fields).as_bytes()).is_ok(),
+                "{fields}"
+            );
+        }
+        // The same tables without the new choices remain valid in v16.
+        assert!(parse_version16_snapshot(
+            b"schema-version=16\n[visual.tables]\nbanding=\"rows\"\n"
+        )
+        .is_ok());
+        for malformed in [
+            "overflow=\"bogus\"",
+            "overflow=1",
+            "semantic-colors=\"yes\"",
+            "unknown=true",
+        ] {
+            assert!(parse_snapshot(with(17, malformed).as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn an_invalid_v16_snapshot_blocks_publication_and_v17_outranks_v16() {
+        let invalid = tempfile::tempdir().unwrap();
+        let state = ensure_state_root(invalid.path()).unwrap();
+        persist_bytes(
+            &state,
+            &state.join(VERSION16_PREVIOUS_FILE),
+            b"schema-version=99",
+        )
+        .unwrap();
+        assert!(write_to_root(invalid.path(), &UserPreferences::default()).is_err());
+        assert!(!primary_path(invalid.path()).exists());
+
+        let both = tempfile::tempdir().unwrap();
+        let state = ensure_state_root(both.path()).unwrap();
+        persist_bytes(
+            &state,
+            &state.join(VERSION16_PRIMARY_FILE),
+            b"schema-version=16\nfont-size=11.0\n",
+        )
+        .unwrap();
+        let requested = UserPreferences {
+            font_size: Some(19.0),
+            ..Default::default()
+        };
+        write_to_root(both.path(), &requested).unwrap();
+        assert_eq!(load_from_root(both.path()).preferences, requested);
     }
 }

@@ -178,7 +178,11 @@ neutral, and resources without health evidence are informational. Custom output
 needs recognizable headers, resource prefixes or condition fields; arbitrary
 JSON/YAML and custom-resource semantics are not inferred.
 **Inline tables** has separate controls for border style (solid, dashed, dotted,
-double or none), thickness, outer frame and row/column/header separators. Choose
+double or none), thickness, outer frame and row/column/header separators.
+**Long values** chooses compact rows that clip with an ellipsis (the default),
+wrapping everything, or one line per row, and **Value colors** turns the
+per-value colors on or off; copying and selecting always use the original text.
+See [table output](table-output.md). Choose
 **Alternating backgrounds → Alternating rows** for zebra stripes like a file
 listing, or select alternating columns or a checkerboard. Header, cell and
 alternate text/background colors are independent; border and background opacity
@@ -672,8 +676,8 @@ press Escape instead of Apply.
 For manual recovery when the UI is unavailable, first close every Automexia instance. Back up
 and move only these snapshots out of the configuration root's `state/` directory:
 
-- `user-preferences-v16.toml` and `user-preferences-v16.previous.toml`;
-- any retained `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
+- `user-preferences-v17.toml` and `user-preferences-v17.previous.toml`;
+- any retained `user-preferences-v16.toml`, `user-preferences-v15.toml`, `user-preferences-v14.toml`, `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
   `user-preferences-v1.toml`, and their matching `.previous.toml` files.
 
 Moving both current and older snapshots prevents recovery or migration from
