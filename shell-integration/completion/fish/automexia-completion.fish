@@ -7,12 +7,18 @@ function __automexia_completion_initialize
     set -g __automexia_completion_root ''
     if set -q AUTOMEXIA_CONFIG_HOME; and test -n "$AUTOMEXIA_CONFIG_HOME"
         set __automexia_completion_root "$AUTOMEXIA_CONFIG_HOME"
-    else if test (command uname -s) = Darwin
-        set __automexia_completion_root "$HOME/Library/Application Support/io.github.AmjedAllaya.AutomexiaTerminal"
-    else if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
-        set __automexia_completion_root "$XDG_CONFIG_HOME/automexia"
     else
-        set __automexia_completion_root "$HOME/.config/automexia"
+        # The integration names the kernel without a process; asked on its own,
+        # the adapter starts `uname` as before.
+        set -l kernel "$__automexia_fish_kernel"
+        test -n "$kernel"; or set kernel (command uname -s)
+        if test "$kernel" = Darwin
+            set __automexia_completion_root "$HOME/Library/Application Support/io.github.AmjedAllaya.AutomexiaTerminal"
+        else if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
+            set __automexia_completion_root "$XDG_CONFIG_HOME/automexia"
+        else
+            set __automexia_completion_root "$HOME/.config/automexia"
+        end
     end
     set -g __automexia_completion_config_root "$__automexia_completion_root"
     set __automexia_completion_root "$__automexia_completion_root/generated/completion"

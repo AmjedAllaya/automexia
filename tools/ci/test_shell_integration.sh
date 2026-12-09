@@ -82,10 +82,10 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
             adapter.write_text('printf x >> ' + shlex.quote(str(calls)) + '\nexec sh ' + shlex.quote(str(helper)) + ' ' + shlex.quote(str(release)) + ' Linux\n')
             env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_AMX="0")
             env.pop("WSL_DISTRO_NAME", None)
-            # Bash and Zsh on Linux parse the file in their own process; the
+            # Every shell on Linux parses the usual file in its own process; the
             # fixture takes the place of the system file, as the helper's first
             # argument does.
-            in_process = shell in ("bash", "zsh") and sys.platform.startswith("linux")
+            in_process = sys.platform.startswith("linux")
             if in_process:
                 env["AUTOMEXIA_OS_RELEASE_FILE"] = str(release)
             argv = [shell, "--no-config", "-c", source, str(script)] if shell == "fish" else [shell, "-c", source, "os-test", str(script)]
@@ -104,11 +104,14 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
     print("PASS: OS parser fixtures and cached Bash/Zsh/Fish publishers")
 PY_OS_IDENTITY
 
-# The in-process Bash and Zsh parsers must give the helper's answer for every
-# file, since the awk helper remains the reference for Fish and for every shell
-# on other systems. Compare them on the structural limits, quoting rules, key
-# matching and a seeded generated corpus, and prove that a file the shell cannot
-# read this way is handed to the helper.
+# The in-process Bash, Zsh and Fish parsers must give the helper's answer for
+# every file they answer for, since the awk helper remains the reference for
+# every shell on other systems. Compare them on the structural limits, quoting
+# rules, key matching and a seeded generated corpus, and prove that a file the
+# shell cannot read this way is handed to the helper. Fish has no byte-level
+# strings, so it answers only for printable ASCII well inside the limits and
+# hands every other file to the helper; the test pins exactly which files those
+# are, so a parser that quietly declined everything would fail.
 python3 - "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" "$BASH" <<'PY_OS_PARITY'
 import os
 import random
@@ -125,17 +128,35 @@ helper = root / "shell-integration/posix/automexia-os.sh"
 # first argument for every file it is given: Zsh's prompt hooks also write to
 # standard output) and the one-line program that prints the startup identity
 # frames.
+def fish_answers(data):
+    """The files Fish's in-process parser answers for: printable ASCII and newlines,
+    at most 60,000 bytes and 2,000 lines. Bytes that are not valid UTF-8 are kept
+    by the read and sent to the helper like every other non-ASCII byte."""
+    lines = data.split(b"\n")
+    if data.endswith(b"\n") or not data:
+        lines.pop()
+    return (all(0x20 <= byte <= 0x7e or byte == 0x0a for byte in data)
+            and len(data) <= 60000 and len(lines) <= 2000)
+
 shells = [("bash", "bash/automexia.bash", [bash, "--noprofile", "--norc"],
            'out=$1; . "$2" >/dev/null 2>&1\nshift 2\nfor f in "$@"; do __automexia_os_identity "$f"; '
            'printf "%s\\0%s\\0%s\\0" "$?" "$__automexia_os_name" "$__automexia_os_version" >> "$out"; done\n',
-           '. "$1"; printf "%s" "$__automexia_identity_frame"')]
+           '. "$1"; printf "%s" "$__automexia_identity_frame"', None)]
 if zsh := shutil.which("zsh"):
     shells.append(("zsh", "zsh/automexia.zsh", [zsh, "-f"],
                    'out=$1; source "$2" >/dev/null 2>&1\nshift 2\nfor f in "$@"; do __automexia_os_identity "$f"; '
                    'printf "%s\\0%s\\0%s\\0" "$?" "$__automexia_os_name" "$__automexia_os_version" >> "$out"; done\n',
-                   'source "$1"; printf "%s" "$__automexia_identity_frame"'))
+                   'source "$1"; printf "%s" "$__automexia_identity_frame"', None))
 else:
     print("EXTERNAL: Zsh os-release parity test needs zsh")
+if fish := shutil.which("fish"):
+    shells.append(("fish", "fish/automexia.fish", [fish, "--no-config"],
+                   'set out $argv[1]\nsource $argv[2] >/dev/null 2>&1\nfor f in $argv[3..-1]\n'
+                   '__automexia_os_identity $f\nset -l rc $status\n'
+                   'printf "%s\\0%s\\0%s\\0" $rc "$__automexia_os_name" "$__automexia_os_version" >> $out\nend\n',
+                   'source $argv[2]; __automexia_fish_prompt', fish_answers))
+else:
+    print("EXTERNAL: Fish os-release parity test needs fish")
 rng = random.Random(20260209)
 values = [
     b'"Linux Mint"', b"'Single Quoted'", b'bare', b'bare-word_1.2', b'""', b"''", b'', b'   ',
@@ -174,6 +195,21 @@ for total in (65534, 65535, 65536, 65537, 65538):
     corpus += [body + b'#' * pad + b'\n', body + b'#' * (pad + 1)]
 for count in (2046, 2047, 2048, 2049, 2050):
     corpus += [b'NAME="Many"\n' + b'#\n' * (count - 1), b'NAME="Many"' + b'\n#' * (count - 1)]
+# Files as distributions ship them, which every in-process parser must answer.
+real_world = [
+    b'PRETTY_NAME="Ubuntu 24.04 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nVERSION="24.04 LTS (Noble Numbat)"\n'
+    b'VERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\nHOME_URL="https://www.ubuntu.com/"\n'
+    b'SUPPORT_URL="https://help.ubuntu.com/"\nUBUNTU_CODENAME=noble\nLOGO=ubuntu-logo\n',
+    b'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nNAME="Debian GNU/Linux"\nVERSION_ID="12"\nVERSION_CODENAME=bookworm\nID=debian\n',
+    b'NAME="Fedora Linux"\nVERSION="40 (Workstation Edition)"\nID=fedora\nVERSION_ID=40\nPRETTY_NAME="Fedora Linux 40 (Workstation Edition)"\n'
+    b'ANSI_COLOR="0;38;2;60;110;180"\nLOGO=fedora-logo-icon\n',
+    b'NAME="Arch Linux"\nPRETTY_NAME="Arch Linux"\nID=arch\nBUILD_ID=rolling\nANSI_COLOR="38;2;23;147;209"\n',
+    b'NAME="Alpine Linux"\nID=alpine\nVERSION_ID=3.20.3\nPRETTY_NAME="Alpine Linux v3.20"\n',
+    b'NAME="Linux Mint"\nVERSION="22 (Wilma)"\nID=linuxmint\nID_LIKE="ubuntu debian"\nVERSION_ID="22"\n',
+    b'NAME="openSUSE Tumbleweed"\n# VERSION="20240901"\nID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\n',
+    b'NAME="Red Hat Enterprise Linux"\nVERSION="9.4 (Plow)"\nID="rhel"\nID_LIKE="fedora"\nVERSION_ID="9.4"\n',
+]
+corpus += real_world
 corpus += [b'\n', b'\n\n', b'NAME=A', b'NAME=A\n\n\nID=b\n', b'NAME=Old\nNAME="New Edition"\n',
            b'NAME=Old\nNAME="broken\nID=valid-id\n', b'ID=UPPER\n', b'ID=ok\nVERSION_ID="1"\n',
            b'ID=\nVERSION_ID=9\n', b'VERSION_ID=9\n', b'']
@@ -196,7 +232,8 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-parity-") as temporary:
     adapter = temp / "posix" / "automexia-os.sh"
     adapter.parent.mkdir()
     adapter.write_text('printf x >> ' + str(calls) + '\nprintf "From helper\\n9\\n"\n')
-    for shell, relative, invocation, driver_text, startup in shells:
+    answered = {}
+    for shell, relative, invocation, driver_text, startup, fast_path in shells:
         integration = root / "shell-integration" / relative
         driver = temp / f"driver-{shell}"
         driver.write_text(driver_text)
@@ -210,10 +247,16 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-parity-") as temporary:
         assert len(found) == len(files) + 1, (shell, len(found), len(files))
         mismatches = []
         for path, answer, expected in zip(files, found, references):
-            if answer != expected:
-                mismatches.append((shell, path.name, answer, expected, path.read_bytes()[:80]))
+            if fast_path is None or fast_path(path.read_bytes()):
+                if answer != expected:
+                    mismatches.append((shell, path.name, answer, expected, path.read_bytes()[:80]))
+            elif answer[0] != b"1":
+                mismatches.append((shell, path.name, answer, "must go to the helper", path.read_bytes()[:80]))
         assert not mismatches, mismatches[:5]
-        named = {name for _, name, _ in found[:-1]}
+        if fast_path is not None:
+            assert all(fast_path(data) for data in real_world), "the in-process parser must answer shipped files"
+        answered[shell] = sum(1 for path in files if fast_path is None or fast_path(path.read_bytes()))
+        named = {name for (status, name, _), expected in zip(found[:-1], references) if status == b"0"}
         assert len(named) > 20, (shell, "the corpus must reach many distinct answers")
         assert found[-1][0] == b"1", (shell, "a NUL byte must send the caller to the helper")
         # The publisher then asks the helper, exactly once.
@@ -227,11 +270,11 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-parity-") as temporary:
                              env=env, capture_output=True, check=True, timeout=10)
         assert calls.read_text() == "x", (shell, run.stderr)
         assert b"SetUserVar=automexia_os_name=RnJvbSBoZWxwZXI=" in run.stdout, (shell, run.stdout)
-        print("PASS:", shell, "os-release parser matches the awk helper on", len(corpus),
+        print("PASS:", shell, "os-release parser matches the awk helper on", answered[shell], "of", len(corpus),
               "files and defers NUL files to it")
 PY_OS_PARITY
 
-# A new Bash or Zsh shell on Linux must start nothing to learn the system
+# A new Bash, Zsh or Fish shell on Linux must start nothing to learn the system
 # identity or attach its prompt hooks: with no command on PATH at all the
 # integration still publishes the right identity and prints no error, and where
 # strace exists it makes no subshell or program start beyond the shell itself.
@@ -262,6 +305,12 @@ if zsh := shutil.which("zsh"):
                    'source "$1"; printf "%s" "$__automexia_identity_frame"', None))
 else:
     print("EXTERNAL: process-free Zsh startup test needs zsh")
+if fish := shutil.which("fish"):
+    # Fish publishes its identity frames from its prompt event handler.
+    shells.append(("Fish", root / "shell-integration/fish/automexia.fish", [fish, "--no-config"],
+                   'source $argv[2]; __automexia_fish_prompt', None))
+else:
+    print("EXTERNAL: process-free Fish startup test needs fish")
 with tempfile.TemporaryDirectory(prefix="automexia-noproc-") as temporary:
     temp = Path(temporary)
     release = temp / "os-release"
@@ -296,13 +345,16 @@ with tempfile.TemporaryDirectory(prefix="automexia-noproc-") as temporary:
         run_env.pop("WSL_DISTRO_NAME", None)
         trace = temp / f"trace-{name}"
         probe = subprocess.run([strace, "-f", "-o", str(trace), "-e", "trace=execve,clone,clone3,fork,vfork",
-                                *invocation, "-c", '. "$1"' if name == "Bash" else 'source "$1"', "x", str(integration)],
+                                *invocation, "-c", {"Bash": '. "$1"', "Zsh": 'source "$1"', "Fish": 'source $argv[2]'}[name],
+                                "x", str(integration)],
                                env=run_env, capture_output=True, timeout=30)
         if probe.returncode != 0 and not trace.exists():
             print("EXTERNAL: strace could not trace this environment:", probe.stderr[:120])
         else:
+            # Fish starts a thread of its own at launch; a thread is not a process.
             events = [line for line in trace.read_text().splitlines()
-                      if re.search(r'\b(execve|clone3?|fork|vfork)\(', line) and 'ENOENT' not in line]
+                      if re.search(r'\b(execve|clone3?|fork|vfork)\(', line) and 'ENOENT' not in line
+                      and 'CLONE_THREAD' not in line]
             starts = [line for line in events if 'execve(' in line]
             spawns = [line for line in events if 'execve(' not in line]
             assert len(starts) == 1 and not spawns, (f"{name} startup spawned processes", events)
