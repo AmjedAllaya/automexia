@@ -291,8 +291,7 @@ impl StartupReport {
         &self.distro
     }
 
-    /// The report a person reads. `keep_warm` is whether Automexia has a recent
-    /// WSL use on record.
+    /// The report a person reads. `keep_warm` is the `[wsl] keep-warm` setting.
     pub fn render(&self, launch: Option<Launch>, keep_warm: bool) -> String {
         let mut out = format!(
             "WSL startup check: {} ({})\n",
@@ -448,9 +447,9 @@ impl StartupReport {
 
         out.push_str("\nKeep-warm\n");
         out.push_str(if keep_warm {
-            "  You used WSL in Automexia recently, so Automexia starts it with the app and keeps it running while it's open, unless keep-warm = false is set under [wsl].\n"
+            "  Automexia starts WSL in the background as soon as it opens, and the installed version also when you sign in to Windows. WSL then keeps running after Automexia closes, until you sign out or run `wsl --shutdown`, so `wsl` skips this start. Set keep-warm = false under [wsl] to turn this off.\n"
         } else {
-            "  After you open WSL in Automexia, Automexia keeps it running while it's open, unless keep-warm = false is set under [wsl].\n"
+            "  Keep-warm is off (keep-warm = false under [wsl]), so each `wsl` after WSL has stopped waits for this whole start.\n"
         });
 
         out.push_str("\nWhat would help most\n");
@@ -611,9 +610,11 @@ mod process {
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(report.distro()))
         });
-        let keep_warm =
-            super::super::keep_warm::recorded(&rio_backend::config::config_dir_path())
-                .is_some();
+        // Automexia falls back to defaults, where keep-warm is on, when its
+        // configuration cannot be read.
+        let keep_warm = rio_backend::config::Config::try_load()
+            .ok()
+            .is_none_or(|config| config.wsl.keep_warm);
         println!(
             "\n{}",
             report.render(
@@ -799,7 +800,7 @@ mod tests {
             "Bash starts in 921 ms.",
             "Slowest startup lines: ~/.bashrc:122 pyenv (323 ms), ~/.bashrc:130 command pyenv (303 ms).",
             "17 of 26 PATH folders are Windows folders. Looking up a command that isn't installed takes 64 ms.",
-            "You used WSL in Automexia recently",
+            "WSL then keeps running after Automexia closes",
             "- A cold start waits for systemd.",
             "takes longer than WSL waits for it (10.0 s, set by initTimeout under [boot] in /etc/wsl.conf)",
             "- Your shell startup files take 921 ms.",
@@ -828,7 +829,7 @@ mod tests {
             "systemd is off in this distribution",
             "Zsh starts in 84 ms.",
             "Windows folders aren't added to PATH (appendWindowsPath=false).",
-            "After you open WSL in Automexia",
+            "Keep-warm is off (keep-warm = false under [wsl])",
             "Nothing in this check is slowing WSL down.",
         ] {
             assert!(text.contains(expected), "missing {expected:?} in\n{text}");

@@ -315,6 +315,18 @@ impl Lease {
         leader_exited(self.child.inner.as_ref()).map(|exited| !exited)
     }
 
+    /// The leader's process handle, valid while this lease lives, for waiting
+    /// on its exit without polling.
+    #[cfg(windows)]
+    pub(crate) fn process_handle(&self) -> io::Result<std::os::windows::io::RawHandle> {
+        use std::os::windows::io::AsRawHandle;
+        self.child
+            .inner
+            .process_handle()
+            .map(|handle| handle.as_raw_handle())
+            .ok_or_else(cleanup_error)
+    }
+
     /// An error keeps the exact owner for `retry_retirement`.
     pub(crate) fn release(mut self) -> io::Result<()> {
         if self.child.cleanup().is_err() {

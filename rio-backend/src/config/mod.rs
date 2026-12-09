@@ -154,11 +154,13 @@ impl Default for SessionRecovery {
     }
 }
 
-/// Windows WSL policy. The record of recent WSL use is state, not configuration.
+/// Windows WSL policy. The records of WSL use and of Automexia opening are
+/// state, not configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub struct Wsl {
-    /// Keep the most recently used distribution running while Automexia is open.
+    /// Keep a WSL distribution running in the background while Automexia is
+    /// open and, with the installed version, from Windows sign-in.
     pub keep_warm: bool,
 }
 

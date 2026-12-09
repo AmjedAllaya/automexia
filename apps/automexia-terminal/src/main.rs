@@ -591,6 +591,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(code) = automexia::prompt_discovery::dispatch_helper() {
         std::process::exit(code);
     }
+    // The background WSL warm-up runs before any console, window or renderer setup.
+    #[cfg(windows)]
+    if let Some(code) = automexia::wsl::keep_warm::dispatch_warm_up(|| {
+        context::launch_broker::windows_system_directory()
+            .map(|directory| directory.join("wsl.exe"))
+    }) {
+        std::process::exit(code);
+    }
     #[cfg(windows)]
     panic::attach_handler();
 
