@@ -82,6 +82,11 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
             adapter.write_text('printf x >> ' + shlex.quote(str(calls)) + '\nexec sh ' + shlex.quote(str(helper)) + ' ' + shlex.quote(str(release)) + ' Linux\n')
             env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_AMX="0")
             env.pop("WSL_DISTRO_NAME", None)
+            # Bash on Linux parses the file in its own process; the fixture takes
+            # the place of the system file, as the helper's first argument does.
+            in_process = shell == "bash" and sys.platform.startswith("linux")
+            if in_process:
+                env["AUTOMEXIA_OS_RELEASE_FILE"] = str(release)
             argv = [shell, "--no-config", "-c", source, str(script)] if shell == "fish" else [shell, "-c", source, "os-test", str(script)]
             # Flattened installs may be sourced by a bare relative filename.
             if flattened:
@@ -92,10 +97,183 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
             # then this probe replays two cached frames. Fish emits only on prompts.
             expected_publications = 2 if shell == 'fish' else 3
             assert len(values) == expected_publications and all(base64.b64decode(v) == b'Linux Mint' for v in values), (shell, flattened, result.stderr, values)
-            assert calls.read_text() == 'x', "OS files reread on each prompt"
+            expected_calls = '' if in_process else 'x'
+            assert (calls.read_text() if calls.exists() else '') == expected_calls, "OS files reread on each prompt"
             assert b'SetUserVar=automexia_distro=\x07' in result.stdout, "native distro leaked into WSL launch identity"
     print("PASS: OS parser fixtures and cached Bash/Zsh/Fish publishers")
 PY_OS_IDENTITY
+
+# The in-process Bash parser must give the helper's answer for every file, since
+# the awk helper remains the reference for every other shell and for Bash on
+# other systems. Compare them on the structural limits, quoting rules, key
+# matching and a seeded generated corpus, and prove that a file Bash cannot read
+# this way is handed to the helper.
+python3 - "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" "$BASH" <<'PY_OS_PARITY'
+import os
+import random
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+root, bash = Path(sys.argv[1]), sys.argv[2]
+helper = root / "shell-integration/posix/automexia-os.sh"
+integration = root / "shell-integration/bash/automexia.bash"
+rng = random.Random(20260209)
+values = [
+    b'"Linux Mint"', b"'Single Quoted'", b'bare', b'bare-word_1.2', b'""', b"''", b'', b'   ',
+    b'"  padded  "', b'  "lead"', b'"trail"  \t', b'"a\\"b"', b'"a\\\\b"', b'"a\\$b"', b'"a\\`b"',
+    b'"a\\nb"', b"'a\\\"b'", b'"a\'b"', b"'a\"b'", b'"a""b"', b"'a''b'", b'"unterminated',
+    b'unterminated"', b'"end\\"', b'"\\', b'"', b"'", b'a b', b'a\tb', b'a"b', b"a'b", b'a\\b',
+    b'"bad\x1bname"', b'"tab\there"', b'"del\x7f"', b'bare\r', b'"cr"\r',
+    b'"' + b'x' * 256 + b'"', b'"' + b'x' * 257 + b'"', b'x' * 256, b'x' * 257,
+    b'"' + b'y' * 1022 + b'"', b'"' + b'y' * 1023 + b'"', '"发行版"'.encode(), b'"caf\xc3\xa9"',
+    b'"bad\xff\xfeutf"', b'22.04', b'7', b'"22.2"', b'$(touch x)', b'"$(touch x)"', b'`id`',
+    b'"a\\\\\\"b"', b'"\\\\"', b'"\\a"', b'"\\\\\\\\"', b"'\\'", b'"x\\', b'"\\"', b'"a b" ',
+    b'Mixed-Case', b'with.dots_and-dashes0',
+]
+keys = [b'NAME', b'PRETTY_NAME', b'ID', b'VERSION_ID', b'ID_LIKE', b'VERSION', b'VERSION_CODENAME',
+        b'name', b' NAME', b'NAME ', b'NAME =', b'export NAME', b'NAME', b'ID', b'NAME', b'VERSION_ID']
+fillers = [b'', b'# comment', b'#NAME=commented', b'HOME_URL="https://example.invalid/"', b'   ',
+           b'\t', b'ANSI_COLOR="0;32"', b'=', b'NAME', b'ID']
+
+def line():
+    if rng.random() < 0.12:
+        return rng.choice(fillers)
+    return rng.choice(keys) + b'=' + rng.choice(values)
+
+corpus = []
+for _ in range(500):
+    lines = [line() for _ in range(rng.choice([0, 1, 2, 3, 4, 5, 8, 12, 30]))]
+    eol = rng.choice([b'\n', b'\n', b'\n', b'\r\n'])
+    data = eol.join(lines)
+    if lines and rng.random() < 0.8:
+        data += eol
+    corpus.append(data)
+corpus += [b'NAME="Mint"\n' + b'#' * 65536, b'NAME="Mint"\n' + b'#' * 65520 + b'\n']
+for total in (65534, 65535, 65536, 65537, 65538):
+    body = b'NAME="Edge"\nVERSION_ID=1\n'
+    pad = total - len(body) - 1
+    corpus += [body + b'#' * pad + b'\n', body + b'#' * (pad + 1)]
+for count in (2046, 2047, 2048, 2049, 2050):
+    corpus += [b'NAME="Many"\n' + b'#\n' * (count - 1), b'NAME="Many"' + b'\n#' * (count - 1)]
+corpus += [b'\n', b'\n\n', b'NAME=A', b'NAME=A\n\n\nID=b\n', b'NAME=Old\nNAME="New Edition"\n',
+           b'NAME=Old\nNAME="broken\nID=valid-id\n', b'ID=UPPER\n', b'ID=ok\nVERSION_ID="1"\n',
+           b'ID=\nVERSION_ID=9\n', b'VERSION_ID=9\n', b'']
+
+with tempfile.TemporaryDirectory(prefix="automexia-os-parity-") as temporary:
+    temp = Path(temporary)
+    files = []
+    for index, data in enumerate(corpus):
+        path = temp / f"case-{index}"
+        path.write_bytes(data)
+        files.append(path)
+    nul = temp / "nul"
+    nul.write_bytes(b'NAME="A"\n\x00NAME="B"\n')
+    driver = temp / "driver.sh"
+    driver.write_text('. "$1" >/dev/null 2>&1\nshift\nfor f in "$@"; do __automexia_os_identity "$f"; '
+                      'printf "%s\\0%s\\0%s\\0" "$?" "$__automexia_os_name" "$__automexia_os_version"; done\n')
+    env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_AMX="0")
+    env.pop("AUTOMEXIA_OS_RELEASE_FILE", None)
+    result = subprocess.run([bash, "--noprofile", "--norc", str(driver), str(integration),
+                             *map(str, files), str(nul)], env=env, capture_output=True, check=True, timeout=60)
+    parts = result.stdout.split(b"\0")[:-1]
+    found = [tuple(parts[index:index + 3]) for index in range(0, len(parts), 3)]
+    assert len(found) == len(files) + 1, (len(found), len(files))
+    mismatches = []
+    for path, (status, name, version) in zip(files, found):
+        reference = subprocess.run(["sh", str(helper), str(path), "Linux"], capture_output=True,
+                                   check=True, timeout=10).stdout.split(b"\n")
+        if (status, name, version) != (b"0", reference[0], reference[1]):
+            mismatches.append((path.name, status, name, version, reference[:2], path.read_bytes()[:80]))
+    assert not mismatches, mismatches[:5]
+    named = {name for _, name, _ in found[:-1]}
+    assert len(named) > 20, "the corpus must reach many distinct answers"
+    assert found[-1][0] == b"1", "a NUL byte must send the caller to the helper"
+    # The publisher then asks the helper, exactly once.
+    calls = temp / "calls"
+    adapter = temp / "posix" / "automexia-os.sh"
+    adapter.parent.mkdir()
+    shutil_copy = temp / "bash"
+    shutil_copy.mkdir()
+    (shutil_copy / "automexia.bash").write_bytes(integration.read_bytes())
+    adapter.write_text('printf x >> ' + str(calls) + '\nprintf "From helper\\n9\\n"\n')
+    env["AUTOMEXIA_OS_RELEASE_FILE"] = str(nul)
+    run = subprocess.run([bash, "--noprofile", "--norc", "-c",
+                          '. "$1"; printf "%s" "$__automexia_identity_frame"', "x",
+                          str(shutil_copy / "automexia.bash")],
+                         env=env, capture_output=True, check=True, timeout=10)
+    assert calls.read_text() == "x", run.stderr
+    assert b"SetUserVar=automexia_os_name=RnJvbSBoZWxwZXI=" in run.stdout, run.stdout
+print("PASS: Bash os-release parser matches the awk helper on", len(corpus), "files and defers NUL files to it")
+PY_OS_PARITY
+
+# A new Bash shell on Linux must start nothing to learn the system identity or
+# attach its prompt hooks: with no command on PATH at all the integration still
+# publishes the right identity and prints no error, and where strace exists it
+# makes no subshell or program start beyond the shell itself.
+python3 - "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" "$BASH" <<'PY_NO_PROCESS_STARTUP'
+import base64
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+root, bash = Path(sys.argv[1]), sys.argv[2]
+integration = root / "shell-integration/bash/automexia.bash"
+if not sys.platform.startswith("linux"):
+    print("EXTERNAL: process-free Bash startup test needs Linux")
+    raise SystemExit(0)
+version = subprocess.run([bash, "-c", 'printf "%s.%s" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"'],
+                         capture_output=True, check=True, text=True).stdout
+major, minor = map(int, version.split("."))
+with tempfile.TemporaryDirectory(prefix="automexia-noproc-") as temporary:
+    temp = Path(temporary)
+    release = temp / "os-release"
+    release.write_text('NAME="Linux Mint"\nVERSION_ID="22.2"\n')
+    empty = temp / "empty-path"
+    empty.mkdir()
+    env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_AMX="0",
+               AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_OS_RELEASE_FILE=str(release), PATH=str(empty))
+    env.pop("WSL_DISTRO_NAME", None)
+    for prompt_command in (None, "true", "echo one; echo two;"):
+        run_env = dict(env)
+        run_env.pop("PROMPT_COMMAND", None)
+        if prompt_command is not None:
+            run_env["PROMPT_COMMAND"] = prompt_command
+        result = subprocess.run([bash, "--noprofile", "--norc", "-c",
+                                 '. "$1"; printf "%s" "$__automexia_identity_frame"', "x", str(integration)],
+                                env=run_env, capture_output=True, timeout=10)
+        assert result.returncode == 0 and result.stderr == b"", (prompt_command, result.returncode, result.stderr)
+        names = re.findall(rb'SetUserVar=automexia_os_name=([^\x07]*)\x07', result.stdout)
+        versions = re.findall(rb'SetUserVar=automexia_os_version=([^\x07]*)\x07', result.stdout)
+        # The integration prints the frame once at startup; the probe prints it again.
+        assert names and {base64.b64decode(v) for v in names} == {b"Linux Mint"}, (prompt_command, result.stdout)
+        assert versions and {base64.b64decode(v) for v in versions} == {b"22.2"}, (prompt_command, result.stdout)
+    strace = shutil.which("strace")
+    if not strace or (major, minor) < (4, 4):
+        print("EXTERNAL: Bash fork counting needs strace and Bash 4.4 or newer")
+    else:
+        run_env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_AMX="0",
+                       AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_OS_RELEASE_FILE=str(release))
+        run_env.pop("WSL_DISTRO_NAME", None)
+        trace = temp / "trace"
+        probe = subprocess.run([strace, "-f", "-o", str(trace), "-e", "trace=execve,clone,clone3,fork,vfork",
+                                bash, "--noprofile", "--norc", "-c", '. "$1"', "x", str(integration)],
+                               env=run_env, capture_output=True, timeout=30)
+        if probe.returncode != 0 and not trace.exists():
+            print("EXTERNAL: strace could not trace this environment:", probe.stderr[:120])
+        else:
+            events = [line for line in trace.read_text().splitlines()
+                      if re.search(r'\b(execve|clone3?|fork|vfork)\(', line) and 'ENOENT' not in line]
+            starts = [line for line in events if 'execve(' in line]
+            spawns = [line for line in events if 'execve(' not in line]
+            assert len(starts) == 1 and not spawns, ("Bash startup spawned processes", events)
+print("PASS: Bash startup identity and prompt hooks start no process or subshell on Linux")
+PY_NO_PROCESS_STARTUP
 
 # Bash, Zsh and Fish encode SetUserVar values in-process: every new WSL shell
 # used to pay for one base64|tr pipeline per value. Compare each encoder with
