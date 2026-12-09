@@ -1542,24 +1542,28 @@ Supported-shell tests verify session-local provisioning, prompt boundaries,
 status/duration/path/Git metadata, object-preserving listings, disable/remove
 behavior, missing-resource fallback, quoting, Unicode, and startup cleanup.
 
-Bash on Linux reads the `os-release` identity in its own process
-(`__automexia_os_identity`), where it used to start a subshell and then `sh`, `dd` and
-`awk`, which is slow under WSL, and it attaches its prompt hooks without a subshell on
-Bash 4.4 and newer. The `tools/ci/test_shell_integration.sh` parity test compares that
-parser with the awk helper, which stays the reference for Zsh, Fish and other systems, on
-533 files: the structural limits (64 KiB and 2048 lines, with exact boundary sizes), every
-quoting and escape rule, key matching, carriage returns, control characters, invalid
-UTF-8, over-long values and a seeded generated corpus. A file with a NUL byte is
-deliberately sent to the helper, and the test proves the helper is then asked exactly once.
-A second test runs the integration with an empty `PATH`, so any program it tried to
-start would print an error, and checks the published identity for three `PROMPT_COMMAND`
-shapes; where `strace` exists it also asserts that sourcing starts no process and no
-subshell beyond the shell itself. Run `bash tools/ci/test_shell_integration.sh` to repeat
-both. Sourcing the integration in a fresh `bash --noprofile --norc` took a median of
-about 10.2 ms before and 6.6 ms after on a four-core Linux container, with `sh`, `dd`
-and `awk` and five forks removed; WSL pays more for each. The test seam
-`AUTOMEXIA_OS_RELEASE_FILE` replaces the system file the way the helper's first argument
-does and is not a user setting.
+Bash and Zsh on Linux read the `os-release` identity in their own process
+(`__automexia_os_identity`), where each used to start a subshell and then `sh`, `dd` and
+`awk`, which is slow under WSL, and they attach their prompt hooks and publish the identity
+frames without a subshell (Bash 4.4 and newer for the `PROMPT_COMMAND` probe; Zsh looks its
+own path with a bounded scan of `PATH` instead of capturing `whence -p`; the `commands` table
+would read every `PATH` directory). The
+`tools/ci/test_shell_integration.sh` parity test compares each parser with the awk helper,
+which stays the reference for Fish and other systems, on 533 files: the structural limits
+(64 KiB and 2048 lines, with exact boundary sizes), every quoting and escape rule, key
+matching, carriage returns, control characters, invalid UTF-8, over-long values and a
+seeded generated corpus. A file with a NUL byte is deliberately sent to the helper, and the
+test proves the helper is then asked exactly once. A second test runs each integration with
+an empty `PATH`, so any program it tried to start would print an error, and checks the
+published identity (for three `PROMPT_COMMAND` shapes in Bash); where `strace` exists it
+also asserts that sourcing starts no process and no subshell beyond the shell itself. Run
+`bash tools/ci/test_shell_integration.sh` to repeat both. Sourcing the integration in a
+fresh `bash --noprofile --norc` took a median of about 10.2 ms before and 6.6 ms after on a
+four-core Linux container, with `sh`, `dd` and `awk` and five forks removed; in a fresh
+`zsh -f` it took about 14.3 ms before and 10.4 ms after, with the same three programs and
+five forks removed. WSL pays more for each start. The test seam `AUTOMEXIA_OS_RELEASE_FILE`
+replaces the system file the way the helper's first argument does and is not a user
+setting.
 
 The PowerShell test wrapper captures the real shell-identity stream from an
 isolated child, asserts its user and path fields internally, and then discards

@@ -82,9 +82,10 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
             adapter.write_text('printf x >> ' + shlex.quote(str(calls)) + '\nexec sh ' + shlex.quote(str(helper)) + ' ' + shlex.quote(str(release)) + ' Linux\n')
             env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_AMX="0")
             env.pop("WSL_DISTRO_NAME", None)
-            # Bash on Linux parses the file in its own process; the fixture takes
-            # the place of the system file, as the helper's first argument does.
-            in_process = shell == "bash" and sys.platform.startswith("linux")
+            # Bash and Zsh on Linux parse the file in their own process; the
+            # fixture takes the place of the system file, as the helper's first
+            # argument does.
+            in_process = shell in ("bash", "zsh") and sys.platform.startswith("linux")
             if in_process:
                 env["AUTOMEXIA_OS_RELEASE_FILE"] = str(release)
             argv = [shell, "--no-config", "-c", source, str(script)] if shell == "fish" else [shell, "-c", source, "os-test", str(script)]
@@ -103,14 +104,15 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-") as temporary:
     print("PASS: OS parser fixtures and cached Bash/Zsh/Fish publishers")
 PY_OS_IDENTITY
 
-# The in-process Bash parser must give the helper's answer for every file, since
-# the awk helper remains the reference for every other shell and for Bash on
-# other systems. Compare them on the structural limits, quoting rules, key
-# matching and a seeded generated corpus, and prove that a file Bash cannot read
-# this way is handed to the helper.
+# The in-process Bash and Zsh parsers must give the helper's answer for every
+# file, since the awk helper remains the reference for Fish and for every shell
+# on other systems. Compare them on the structural limits, quoting rules, key
+# matching and a seeded generated corpus, and prove that a file the shell cannot
+# read this way is handed to the helper.
 python3 - "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" "$BASH" <<'PY_OS_PARITY'
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -118,7 +120,22 @@ from pathlib import Path
 
 root, bash = Path(sys.argv[1]), sys.argv[2]
 helper = root / "shell-integration/posix/automexia-os.sh"
-integration = root / "shell-integration/bash/automexia.bash"
+# Each shell's argument vector for a driver script, the driver text (which
+# appends status, name and version, NUL-separated, to the file named by its
+# first argument for every file it is given: Zsh's prompt hooks also write to
+# standard output) and the one-line program that prints the startup identity
+# frames.
+shells = [("bash", "bash/automexia.bash", [bash, "--noprofile", "--norc"],
+           'out=$1; . "$2" >/dev/null 2>&1\nshift 2\nfor f in "$@"; do __automexia_os_identity "$f"; '
+           'printf "%s\\0%s\\0%s\\0" "$?" "$__automexia_os_name" "$__automexia_os_version" >> "$out"; done\n',
+           '. "$1"; printf "%s" "$__automexia_identity_frame"')]
+if zsh := shutil.which("zsh"):
+    shells.append(("zsh", "zsh/automexia.zsh", [zsh, "-f"],
+                   'out=$1; source "$2" >/dev/null 2>&1\nshift 2\nfor f in "$@"; do __automexia_os_identity "$f"; '
+                   'printf "%s\\0%s\\0%s\\0" "$?" "$__automexia_os_name" "$__automexia_os_version" >> "$out"; done\n',
+                   'source "$1"; printf "%s" "$__automexia_identity_frame"'))
+else:
+    print("EXTERNAL: Zsh os-release parity test needs zsh")
 rng = random.Random(20260209)
 values = [
     b'"Linux Mint"', b"'Single Quoted'", b'bare', b'bare-word_1.2', b'""', b"''", b'', b'   ',
@@ -170,48 +187,54 @@ with tempfile.TemporaryDirectory(prefix="automexia-os-parity-") as temporary:
         files.append(path)
     nul = temp / "nul"
     nul.write_bytes(b'NAME="A"\n\x00NAME="B"\n')
-    driver = temp / "driver.sh"
-    driver.write_text('. "$1" >/dev/null 2>&1\nshift\nfor f in "$@"; do __automexia_os_identity "$f"; '
-                      'printf "%s\\0%s\\0%s\\0" "$?" "$__automexia_os_name" "$__automexia_os_version"; done\n')
-    env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_AMX="0")
-    env.pop("AUTOMEXIA_OS_RELEASE_FILE", None)
-    result = subprocess.run([bash, "--noprofile", "--norc", str(driver), str(integration),
-                             *map(str, files), str(nul)], env=env, capture_output=True, check=True, timeout=60)
-    parts = result.stdout.split(b"\0")[:-1]
-    found = [tuple(parts[index:index + 3]) for index in range(0, len(parts), 3)]
-    assert len(found) == len(files) + 1, (len(found), len(files))
-    mismatches = []
-    for path, (status, name, version) in zip(files, found):
+    references = []
+    for path in files:
         reference = subprocess.run(["sh", str(helper), str(path), "Linux"], capture_output=True,
                                    check=True, timeout=10).stdout.split(b"\n")
-        if (status, name, version) != (b"0", reference[0], reference[1]):
-            mismatches.append((path.name, status, name, version, reference[:2], path.read_bytes()[:80]))
-    assert not mismatches, mismatches[:5]
-    named = {name for _, name, _ in found[:-1]}
-    assert len(named) > 20, "the corpus must reach many distinct answers"
-    assert found[-1][0] == b"1", "a NUL byte must send the caller to the helper"
-    # The publisher then asks the helper, exactly once.
+        references.append((b"0", reference[0], reference[1]))
     calls = temp / "calls"
     adapter = temp / "posix" / "automexia-os.sh"
     adapter.parent.mkdir()
-    shutil_copy = temp / "bash"
-    shutil_copy.mkdir()
-    (shutil_copy / "automexia.bash").write_bytes(integration.read_bytes())
     adapter.write_text('printf x >> ' + str(calls) + '\nprintf "From helper\\n9\\n"\n')
-    env["AUTOMEXIA_OS_RELEASE_FILE"] = str(nul)
-    run = subprocess.run([bash, "--noprofile", "--norc", "-c",
-                          '. "$1"; printf "%s" "$__automexia_identity_frame"', "x",
-                          str(shutil_copy / "automexia.bash")],
-                         env=env, capture_output=True, check=True, timeout=10)
-    assert calls.read_text() == "x", run.stderr
-    assert b"SetUserVar=automexia_os_name=RnJvbSBoZWxwZXI=" in run.stdout, run.stdout
-print("PASS: Bash os-release parser matches the awk helper on", len(corpus), "files and defers NUL files to it")
+    for shell, relative, invocation, driver_text, startup in shells:
+        integration = root / "shell-integration" / relative
+        driver = temp / f"driver-{shell}"
+        driver.write_text(driver_text)
+        env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_AMX="0")
+        env.pop("AUTOMEXIA_OS_RELEASE_FILE", None)
+        answers = temp / f"answers-{shell}"
+        subprocess.run([*invocation, str(driver), str(answers), str(integration), *map(str, files), str(nul)],
+                       env=env, capture_output=True, check=True, timeout=60)
+        parts = answers.read_bytes().split(b"\0")[:-1]
+        found = [tuple(parts[index:index + 3]) for index in range(0, len(parts), 3)]
+        assert len(found) == len(files) + 1, (shell, len(found), len(files))
+        mismatches = []
+        for path, answer, expected in zip(files, found, references):
+            if answer != expected:
+                mismatches.append((shell, path.name, answer, expected, path.read_bytes()[:80]))
+        assert not mismatches, mismatches[:5]
+        named = {name for _, name, _ in found[:-1]}
+        assert len(named) > 20, (shell, "the corpus must reach many distinct answers")
+        assert found[-1][0] == b"1", (shell, "a NUL byte must send the caller to the helper")
+        # The publisher then asks the helper, exactly once.
+        calls.unlink(missing_ok=True)
+        copy = temp / shell
+        copy.mkdir()
+        script = copy / Path(relative).name
+        script.write_bytes(integration.read_bytes())
+        env["AUTOMEXIA_OS_RELEASE_FILE"] = str(nul)
+        run = subprocess.run([*invocation, "-c", startup, "x", str(script)],
+                             env=env, capture_output=True, check=True, timeout=10)
+        assert calls.read_text() == "x", (shell, run.stderr)
+        assert b"SetUserVar=automexia_os_name=RnJvbSBoZWxwZXI=" in run.stdout, (shell, run.stdout)
+        print("PASS:", shell, "os-release parser matches the awk helper on", len(corpus),
+              "files and defers NUL files to it")
 PY_OS_PARITY
 
-# A new Bash shell on Linux must start nothing to learn the system identity or
-# attach its prompt hooks: with no command on PATH at all the integration still
-# publishes the right identity and prints no error, and where strace exists it
-# makes no subshell or program start beyond the shell itself.
+# A new Bash or Zsh shell on Linux must start nothing to learn the system
+# identity or attach its prompt hooks: with no command on PATH at all the
+# integration still publishes the right identity and prints no error, and where
+# strace exists it makes no subshell or program start beyond the shell itself.
 python3 - "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" "$BASH" <<'PY_NO_PROCESS_STARTUP'
 import base64
 import os
@@ -223,13 +246,22 @@ import tempfile
 from pathlib import Path
 
 root, bash = Path(sys.argv[1]), sys.argv[2]
-integration = root / "shell-integration/bash/automexia.bash"
 if not sys.platform.startswith("linux"):
-    print("EXTERNAL: process-free Bash startup test needs Linux")
+    print("EXTERNAL: process-free shell startup test needs Linux")
     raise SystemExit(0)
 version = subprocess.run([bash, "-c", 'printf "%s.%s" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"'],
                          capture_output=True, check=True, text=True).stdout
 major, minor = map(int, version.split("."))
+# Name, integration, argument vector, the program that sources it and prints the
+# startup frames, and a reason when fork counting cannot apply.
+shells = [("Bash", root / "shell-integration/bash/automexia.bash", [bash, "--noprofile", "--norc"],
+           '. "$1"; printf "%s" "$__automexia_identity_frame"',
+           None if (major, minor) >= (4, 4) else "needs Bash 4.4 or newer")]
+if zsh := shutil.which("zsh"):
+    shells.append(("Zsh", root / "shell-integration/zsh/automexia.zsh", [zsh, "-f"],
+                   'source "$1"; printf "%s" "$__automexia_identity_frame"', None))
+else:
+    print("EXTERNAL: process-free Zsh startup test needs zsh")
 with tempfile.TemporaryDirectory(prefix="automexia-noproc-") as temporary:
     temp = Path(temporary)
     release = temp / "os-release"
@@ -239,30 +271,32 @@ with tempfile.TemporaryDirectory(prefix="automexia-noproc-") as temporary:
     env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_AMX="0",
                AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_OS_RELEASE_FILE=str(release), PATH=str(empty))
     env.pop("WSL_DISTRO_NAME", None)
-    for prompt_command in (None, "true", "echo one; echo two;"):
-        run_env = dict(env)
-        run_env.pop("PROMPT_COMMAND", None)
-        if prompt_command is not None:
-            run_env["PROMPT_COMMAND"] = prompt_command
-        result = subprocess.run([bash, "--noprofile", "--norc", "-c",
-                                 '. "$1"; printf "%s" "$__automexia_identity_frame"', "x", str(integration)],
-                                env=run_env, capture_output=True, timeout=10)
-        assert result.returncode == 0 and result.stderr == b"", (prompt_command, result.returncode, result.stderr)
-        names = re.findall(rb'SetUserVar=automexia_os_name=([^\x07]*)\x07', result.stdout)
-        versions = re.findall(rb'SetUserVar=automexia_os_version=([^\x07]*)\x07', result.stdout)
-        # The integration prints the frame once at startup; the probe prints it again.
-        assert names and {base64.b64decode(v) for v in names} == {b"Linux Mint"}, (prompt_command, result.stdout)
-        assert versions and {base64.b64decode(v) for v in versions} == {b"22.2"}, (prompt_command, result.stdout)
-    strace = shutil.which("strace")
-    if not strace or (major, minor) < (4, 4):
-        print("EXTERNAL: Bash fork counting needs strace and Bash 4.4 or newer")
-    else:
+    for name, integration, invocation, program, unsupported in shells:
+        # Bash alone takes a PROMPT_COMMAND; the other shells have one shape.
+        prompt_commands = (None, "true", "echo one; echo two;") if name == "Bash" else (None,)
+        for prompt_command in prompt_commands:
+            run_env = dict(env)
+            run_env.pop("PROMPT_COMMAND", None)
+            if prompt_command is not None:
+                run_env["PROMPT_COMMAND"] = prompt_command
+            result = subprocess.run([*invocation, "-c", program, "x", str(integration)],
+                                    env=run_env, capture_output=True, timeout=10)
+            assert result.returncode == 0 and result.stderr == b"", (name, prompt_command, result.returncode, result.stderr)
+            names = re.findall(rb'SetUserVar=automexia_os_name=([^\x07]*)\x07', result.stdout)
+            versions = re.findall(rb'SetUserVar=automexia_os_version=([^\x07]*)\x07', result.stdout)
+            # The integration prints the frame once at startup; the probe prints it again.
+            assert names and {base64.b64decode(v) for v in names} == {b"Linux Mint"}, (name, prompt_command, result.stdout)
+            assert versions and {base64.b64decode(v) for v in versions} == {b"22.2"}, (name, prompt_command, result.stdout)
+        strace = shutil.which("strace")
+        if not strace or unsupported:
+            print(f"EXTERNAL: {name} fork counting needs strace" + (f" and {unsupported[6:]}" if unsupported else ""))
+            continue
         run_env = dict(os.environ, TERM_PROGRAM="Automexia", AUTOMEXIA_SHELL_INTEGRATION="1", AUTOMEXIA_AMX="0",
                        AUTOMEXIA_PLAIN_LS="1", AUTOMEXIA_OS_RELEASE_FILE=str(release))
         run_env.pop("WSL_DISTRO_NAME", None)
-        trace = temp / "trace"
+        trace = temp / f"trace-{name}"
         probe = subprocess.run([strace, "-f", "-o", str(trace), "-e", "trace=execve,clone,clone3,fork,vfork",
-                                bash, "--noprofile", "--norc", "-c", '. "$1"', "x", str(integration)],
+                                *invocation, "-c", '. "$1"' if name == "Bash" else 'source "$1"', "x", str(integration)],
                                env=run_env, capture_output=True, timeout=30)
         if probe.returncode != 0 and not trace.exists():
             print("EXTERNAL: strace could not trace this environment:", probe.stderr[:120])
@@ -271,8 +305,36 @@ with tempfile.TemporaryDirectory(prefix="automexia-noproc-") as temporary:
                       if re.search(r'\b(execve|clone3?|fork|vfork)\(', line) and 'ENOENT' not in line]
             starts = [line for line in events if 'execve(' in line]
             spawns = [line for line in events if 'execve(' not in line]
-            assert len(starts) == 1 and not spawns, ("Bash startup spawned processes", events)
-print("PASS: Bash startup identity and prompt hooks start no process or subshell on Linux")
+            assert len(starts) == 1 and not spawns, (f"{name} startup spawned processes", events)
+        print(f"PASS: {name} startup identity and prompt hooks start no process or subshell on Linux")
+    if zsh:
+        # Zsh finds its own path by looking through PATH up to the first match,
+        # as `whence -p zsh` did: relative and empty entries, a file that is not
+        # executable and a directory called zsh are all passed over, and with no
+        # match the published path is $SHELL.
+        def published_path(search, shell_variable="/fixture/login-shell"):
+            shell_env = dict(env, PATH=search, SHELL=shell_variable)
+            output = subprocess.run([zsh, "-f", "-c", 'source "$1"; printf "%s" "$__automexia_identity_frame"', "x",
+                                     str(root / "shell-integration/zsh/automexia.zsh")],
+                                    env=shell_env, capture_output=True, check=True, timeout=10).stdout
+            paths = re.findall(rb'SetUserVar=automexia_shell_path=([^\x07]*)\x07', output)
+            assert paths and len(set(paths)) == 1, output
+            return base64.b64decode(paths[0]).decode()
+        locations = temp / "locations"
+        plain, folder, good, later = (locations / part for part in ("plain", "folder", "good", "later"))
+        for directory in (plain, folder / "zsh", good, later):
+            directory.mkdir(parents=True)
+        (plain / "zsh").write_text("not executable\n")
+        for fixture in (good, later):
+            (fixture / "zsh").write_text("#!/bin/sh\n")
+            (fixture / "zsh").chmod(0o755)
+        search = ":".join(["relative", "", str(plain), str(folder), str(good), str(later)])
+        assert published_path(search) == str(good / "zsh"), published_path(search)
+        reference = subprocess.run([zsh, "-f", "-c", "builtin whence -p zsh"], env=dict(env, PATH=search),
+                                   capture_output=True, timeout=10).stdout.decode().strip()
+        assert reference == str(good / "zsh"), ("whence disagrees about the fixture", reference)
+        assert published_path(f"{plain}:{folder}") == "/fixture/login-shell"
+        print("PASS: Zsh publishes the first executable zsh on PATH and falls back to SHELL")
 PY_NO_PROCESS_STARTUP
 
 # Bash, Zsh and Fish encode SetUserVar values in-process: every new WSL shell
