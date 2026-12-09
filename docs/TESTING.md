@@ -621,7 +621,8 @@ environment; without it, cold starts and the warm-up check are reported as not
 run. The check refuses to run while another Automexia warm-up runs in the same
 Windows session. The report keeps timings, counts and fixed labels only, never
 distro, unit or user names, paths or guest output. The manual deep-assurance
-workflow runs it in the x64 Windows package job of both scopes, against the
+workflow runs it in the x64 Windows package job of the `all` and
+`windows-packaging` scopes, against the
 packaged executable and a pinned WSL 1 root file system, and on the self-hosted
 WSL runner against the configured distro.
 `test_native_wsl_startup_benchmark.py` checks the parsing, the report and every
@@ -1109,9 +1110,11 @@ read as a pass.
   --previous A --current B` reports the change between two trend files (a
   benchmark more than 25% slower is marked; informational only).
 - The manual "Deep assurance" workflow has a hosted Linux `performance-trend`
-  job that runs everything and uploads `trend.json` for 30 days. Dispatch it on
-  any branch to evaluate a change. It is not an ordinary pull-request check,
-  because ordinary CI is limited to the four required checks.
+  job that runs everything and uploads `trend.json` for 30 days. Dispatch it with
+  the `performance` scope on any branch to run only that job, without fuzzing,
+  Miri, sanitizers or packaging (the default `all` scope runs it among the rest).
+  It is not an ordinary pull-request check, because ordinary CI runs only its
+  required checks.
 - `tools/ci/test_perf_trend.py` runs in every pull request through the policy
   job. Besides the checker's own behavior, it asserts that every benchmark a rule
   names is still declared in its bench source, so renaming a benchmark without

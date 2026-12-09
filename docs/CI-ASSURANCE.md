@@ -46,10 +46,23 @@ evidence does not change the separate private-plan branch-protection limit.
 | `.github/workflows/s2-assurance.yml` | Manual independently reviewed performance-baseline activation |
 | `.github/workflows/release.yml` | Merged internal release PR authorization through signed immutable publication |
 
-The manual deep workflow defaults to all checks. Select `windows-packaging` to
-build and verify only x64 and ARM64 MSI/ZIP candidates on hosted Windows runners.
-This scoped rehearsal checks CRT imports and compiled installer branding and
-retains Actions artifacts; it does not publish a release or prove clean-OS startup.
+The manual deep workflow defaults to all checks. Its `scope` input selects one
+of three promises, and `test_free_plan_contract.py` freezes exactly which jobs
+each one runs:
+
+| Scope | Jobs |
+|---|---|
+| `all` (default) | Every job: fuzzing, Miri, sanitizers, benchmark compilation, the performance jobs, packaging and the opt-in self-hosted native checks |
+| `windows-packaging` | Only the x64 and ARM64 MSI/ZIP candidates on hosted Windows runners |
+| `performance` | Only the hosted Linux `performance-trend` job, plus the self-hosted `benchmarks-controlled`, `performance-controlled-windows` and `application-windows` jobs when their runner variables are set; no fuzzing, Miri, sanitizers or packaging |
+
+The `windows-packaging` rehearsal checks CRT imports and compiled installer
+branding and retains Actions artifacts; it does not publish a release or prove
+clean-OS startup. The `performance` scope is the quick way to run the same-run
+speedup rules and collect `trend.json` on any branch; the self-hosted jobs it
+includes stay skipped, exactly as in `all`, until their
+`AUTOMEXIA_*_RUNNER` repository variables are set. Every job must be assigned to
+a scope on purpose, so a new job cannot silently join the cheap scopes.
 
 All workflows default to read-only contents. External Actions must use a
 reviewed repository and a full lowercase 40-character commit. Only the final
