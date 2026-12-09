@@ -209,6 +209,11 @@ incremental = true
 [profile.dev.package."*"]
 debug = false
 
+# `cargo dev` and `cargo automexia` raise dependencies and engine crates to opt-level 2
+# for that one build through `--config` (see AUTOMEXIA_LAUNCH_OPT_LEVEL in
+# CONTRIBUTING.md). Keeping the profile itself at opt-level 0 leaves
+# `cargo check`, `cargo test` and the CI gates untouched.
+
 # Shell line editors can repaint the active prompt several times for one
 # history-navigation key. Keep the VT parser/reflow hot path representative of
 # shipped builds without slowing incremental compilation for every crate.
