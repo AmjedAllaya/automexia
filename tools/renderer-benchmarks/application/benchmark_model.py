@@ -44,6 +44,7 @@ METRICS = {
     "startup_terminal_frame": Metric("ns"),
     "idle_rss": Metric("bytes", regression_percent=10),
     "idle_cpu": Metric("percent-one-core", absolute_budget=1),
+    "idle_frames": Metric("frames", regression_percent=10, absolute_budget=1),
     "idle_gpu": Metric("percent-device", absolute_budget=1),
     "input_present": Metric("ns", minimum_samples=50),
     "output_1m": Metric("lines/s", higher_is_better=True),
@@ -150,7 +151,7 @@ def validate_evidence(value):
                     raise BenchmarkError("sample must be numeric")
                 if sample < 0 or sample > 2 ** 50 or not math.isfinite(sample):
                     raise BenchmarkError("sample outside finite nonnegative bounds")
-                if sample == 0 and name not in {"idle_cpu", "idle_gpu", "image_rss_delta"}:
+                if sample == 0 and name not in {"idle_cpu", "idle_frames", "idle_gpu", "image_rss_delta"}:
                     raise BenchmarkError("zero duration, rate or resident memory is invalid")
                 if name == "idle_cpu" and sample > 100 * profile["logical_cpus"]:
                     raise BenchmarkError("CPU counter exceeds one-core normalization")

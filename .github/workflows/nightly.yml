@@ -117,9 +117,9 @@ jobs:
     - name: Measure cold and warm WSL starts and the background warm-up
       shell: pwsh
       run: |
-        cargo build --locked -p automexia-terminal --bin automexia
+        cargo build --release --locked -p automexia-terminal --bin automexia
         if ($LASTEXITCODE -ne 0) { throw 'application build failed' }
-        python tools/ci/native_wsl_startup_benchmark.py --distro $env:AUTOMEXIA_TEST_WSL_DISTRO --binary target/debug/automexia.exe --allow-terminate --report target/wsl-startup-benchmark.json
+        python tools/ci/native_wsl_startup_benchmark.py --distro $env:AUTOMEXIA_TEST_WSL_DISTRO --binary target/release/automexia.exe --allow-terminate --report target/wsl-startup-benchmark.json
         if ($LASTEXITCODE -ne 0) { throw 'WSL startup benchmark or background warm-up check failed' }
     - name: Retain WSL version and shell evidence
       if: always()
@@ -290,6 +290,36 @@ jobs:
       run: cargo bench -p automexia-renderer-benchmarks --no-run --locked
     - name: Compile application observation hooks without GUI polling
       run: cargo check --locked -p automexia-terminal --bin automexia --features application-benchmarks
+  performance-trend:
+    if: inputs.scope != 'windows-packaging'
+    name: Performance trend and same-run speedup checks on hosted Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Select Python for compiler-policy bootstrap
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - name: Verify effective Rust compiler and Cargo
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        python tools/ci/rust_toolchain.py verify --kind development
+    - name: Install benchmark build dependencies
+      run: sudo apt-get update && sudo apt-get install -y glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-xcb-dev
+    - name: Run the performance fixes' benchmarks and check each against the behavior it replaced
+      run: python tools/ci/perf_trend.py run --output target/performance/trend.json --summary "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: always()
+      with:
+        name: performance-trend
+        path: target/performance/trend.json
+        if-no-files-found: ignore
+        retention-days: 30
   benchmarks-controlled:
     name: Execute latency benchmarks on named controlled Linux hardware
     if: inputs.scope != 'windows-packaging' && (vars.AUTOMEXIA_BENCHMARK_RUNNER == '1')

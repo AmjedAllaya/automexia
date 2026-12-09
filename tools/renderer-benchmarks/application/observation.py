@@ -67,6 +67,23 @@ def startup(trace, launch_wall_ns):
     return result
 
 
+def frames_between(trace, start_wall_ns, end_wall_ns):
+    """Frames the application submitted with a terminal pane inside one wall-clock window.
+
+    This counts work the application chose to do while nothing was asked of it,
+    so it does not depend on how fast any frame was drawn. The window must lie
+    inside the observed trace; a window the observer never saw is a failed
+    measurement, not zero frames.
+    """
+    start = integer(start_wall_ns, 1, 2**64)
+    end = integer(end_wall_ns, start, 2**64)
+    first, last = trace['wall_start_ns'], trace['wall_end_ns']
+    if not first <= start <= end <= last:
+        raise BenchmarkError('frame window lies outside the application observation')
+    return sum(1 for e in trace['events']
+               if e['kind'] == 'present' and e['a'] > 0 and start <= first + e['at_ns'] <= end)
+
+
 def durations(trace, kind, *, panes=1):
     begin = 'search-begin' if kind == 'search' else kind
     end = 'search-end' if kind == 'search' else 'present'
