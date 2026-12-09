@@ -119,6 +119,10 @@ process-wrap = { version = "10.0.0", default-features = false, features = ["std"
 serde = { workspace = true }
 serde_json = "1.0"
 flate2 = { workspace = true }
+# Operating-system randomness for key and nonce generation. Declare it for every
+# native platform: its callers compile everywhere, and a Unix-only declaration
+# left the crate unresolved on Windows while Linux and macOS built.
+getrandom = "0.4.3"
 zeroize = "1.8.2"
 sha2 = "0.11.0"
 toml = "1.1.4"
@@ -148,7 +152,6 @@ security-framework-sys = "2.17.0"
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = { version = "0.4.4", default-features = false }
-getrandom = "0.4.3"
 # The AEAD's zeroize feature does not enable wiping its Poly1305 state.
 poly1305 = { version = "0.9.1", features = ["zeroize"] }
 

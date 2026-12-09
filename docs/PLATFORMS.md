@@ -70,6 +70,19 @@ required CI runner or release artifact and is not included in the machine-declar
 supported platform set. A future support claim requires a native job, package
 ownership, shell tests, and release policy rather than an inferred Linux pass.
 
+## Platform-conditional dependencies
+
+Pull-request checks compile on Linux only, so a dependency scoped to one
+platform can pass there and still break another. Declare a crate in the plain
+`[dependencies]` table whenever any code that every platform compiles uses it.
+Use `[target.'cfg(...)'.dependencies]` only for crates whose every use sits
+behind the same `cfg`. `getrandom` was once declared for Unix while a shared
+command called it, which built on Linux and macOS and failed on Windows with an
+unresolved crate. Native Windows and macOS builds run in the release-candidate
+gates and the manually started native workflows. When you work on Windows or
+macOS, `cargo check --locked -p automexia-terminal` catches this class of error
+before you propose a change.
+
 ## Evidence levels
 
 - **PR:** deterministic GitHub-Free Ubuntu checks.
