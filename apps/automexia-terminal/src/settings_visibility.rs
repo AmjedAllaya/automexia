@@ -295,6 +295,11 @@ impl<'a> Visibility<'a> {
             | "timestamps.colors.time" => time,
             "timestamps.timezone" | "timestamps.zone-label" => date || time,
             "timestamps.duration-format" => duration,
+            // Only meaningful while a result shows and the code is not always shown.
+            "timestamps.failure-exit-code" => {
+                !self.boolean("timestamps.show-exit-code", false)
+                    && (duration || self.boolean("timestamps.show-status", true))
+            }
             "timestamps.result-position" | "timestamps.colors.result" => result,
             "timestamps.order" => shared,
             "timestamps.date-time-separator" => {
@@ -555,6 +560,35 @@ mod tests {
                             date_shown || time_shown || duration
                         );
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn failure_exit_code_control_needs_a_visible_result_and_no_always_on_code() {
+        let base = Config::default();
+        for status in [false, true] {
+            for duration in [false, true] {
+                for exit_code in [false, true] {
+                    let mut prefs = UserPreferences::default();
+                    prefs.visual.timestamps.show_status = Some(status);
+                    prefs.visual.timestamps.show_duration = Some(duration);
+                    prefs.visual.timestamps.show_exit_code = Some(exit_code);
+                    let full = catalog(1, &base, &prefs, &[]).unwrap();
+                    let snapshot = slot_page_snapshot_with_config(
+                        &prefs,
+                        &prefs.apply_to(&base),
+                        &base,
+                        &crate::settings_catalog::test_installed_extensions(),
+                    );
+                    let raw = timestamp_page_catalog(&full, &snapshot).unwrap();
+                    let page = visible_controls(raw, &full).unwrap();
+                    assert_eq!(
+                        present(&page, "timestamps.failure-exit-code"),
+                        !exit_code && (status || duration),
+                        "status {status} duration {duration} exit code {exit_code}"
+                    );
                 }
             }
         }

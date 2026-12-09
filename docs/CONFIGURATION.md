@@ -561,7 +561,8 @@ Optional overrides under `[presentation.timestamps]`:
 | `separator` | `"dot"` | `"dot"`, `"space"`, `"pipe"`, `"dash"` between result and clock components sharing a position. |
 | `date-time-separator` | `"space"` | The same choices, between adjacent date and time. |
 | `show-status`, `show-duration` | `true` | Independent visibility; unknown status uses a neutral symbol and missing duration reads `done`. |
-| `show-exit-code` | `false` | Show the shell's reported numeric exit code; `?` means unavailable. |
+| `show-exit-code` | `false` | Show the shell's reported numeric exit code for every command; `?` means unavailable. |
+| `failure-exit-code` | `true` | Name the exit code of a failed command (`×  exit 127`) even while `show-exit-code` is off. It adds the code to a visible result and never shows one that `show-status` and `show-duration` hide; set `false` for the symbol alone. |
 | `duration-format` | `"auto"` | `"auto"`, `"milliseconds"`, `"seconds"`, `"clock"` (hours:minutes:seconds.milliseconds). |
 | `size` | `"normal"` | `"small"`, `"normal"`, `"large"`, relative to information-tag text. |
 | `bold` | `false` | Emphasize completion text. |
