@@ -433,12 +433,13 @@ def validate_github_free_private_policy(policy: dict[str, Any]) -> dict[str, int
         "ordinary_ci keys drifted",
     )
     require(
-        ordinary.get("hosted_os") == ["ubuntu-24.04"],
-        "ordinary CI must use only the GitHub-Free Ubuntu runner",
+        ordinary.get("hosted_os") == ["ubuntu-24.04", "windows-2025"],
+        "ordinary CI must use only the GitHub-Free Ubuntu runner and the standard hosted Windows compile runner",
     )
     expected_checks = {
         "Repository and workflow policy",
         "Rust quality and tests",
+        "Windows compile check",
         "Dependency security",
     }
     required_checks = ordinary.get("required_checks")

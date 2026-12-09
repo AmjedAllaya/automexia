@@ -17,6 +17,7 @@ it does not waive any test or signing requirement for either channel.
 | Area | Source/local status | Remaining external evidence |
 |---|---|---|
 | Ordinary PR policy, Rust quality, dependency security | Implemented, mutation-tested, and passed in exact-commit run `33593759776` | Repeat on every changed commit; native and controlled evidence remains separate |
+| Native Windows compile check | Implemented and mutation-tested: every PR and push to `main` runs `cargo check --workspace --all-targets --locked` on the standard Windows runner | The first hosted run, its cache behavior, and the Actions minutes it uses are observed on GitHub, not claimed here |
 | Internal release validation | Implemented and mutation-tested | A real internal `release/X.Y.Z` PR must run it |
 | Windows/MSVC coverage ratchet | Implemented with exact commit, platform, path, size, and changed-owned-line binding | The standard Windows runner must execute successfully within available Actions quota |
 | Manual deep, S1, S2, and native OpenSSH workflows | Implemented as bounded opt-in/controlled workflow contracts | Their declared self-hosted runners, hardware, evidence manifests, and independent review remain required |
@@ -38,7 +39,7 @@ evidence does not change the separate private-plan branch-protection limit.
 
 | Workflow | Trigger and owner |
 |---|---|
-| `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, Linux release validation, and release-only Windows coverage |
+| `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, the native Windows compile check, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
@@ -137,7 +138,9 @@ twice: 38m20s with 474 hits and 1,681 misses, then 13m44s with 2,153 hits and
   `tools/ci/test_action_pins.py` mutates every branch.
 - `.github/scripts/check_free_plan_contract.py` freezes the seven-workflow
   inventory, excludes paid-only private features, and permits a standard hosted
-  Windows runner only for `release-candidate-coverage`. It also freezes the
+  Windows runner only for `release-candidate-coverage` and `windows-compile`,
+  whose runner, timeout, permissions, locked native command and unconditional
+  trigger it freezes. It also freezes the
   checksum-pinned ShellCheck installation and explicit actionlint integration so
   workflow shell diagnostics cannot disappear on a contributor platform.
 - `tools/ci/check_platform_coverage.py` parses workflow YAML and validates job
@@ -370,9 +373,17 @@ assistive-technology, or human governance evidence declared there.
 
 ## Free-plan design and recovery
 
-Routine PR jobs use Linux only. Internal release coverage uses standard Windows
+Routine PR jobs use Linux, plus one native Windows compile check. That check
+exists because Linux never compiles code behind `cfg(windows)` or dependencies
+scoped to Windows: a `getrandom` dependency declared for Unix only merged with
+all Linux checks green and then failed to build on Windows. It runs
+`cargo check --workspace --all-targets --locked`, which compiles every workspace
+target with the default features, without linking or running tests. Internal release coverage also uses standard Windows
 hosted time because platform-matched coverage is more trustworthy than comparing
-different compiler/OS reports. GitHub documents full Action SHAs as the only
+different compiler/OS reports. On a private repository the Windows compile check
+spends included Actions minutes at the Windows rate; if quota runs out, hosted
+evidence is blocked and must be rerun rather than treated as passing. macOS
+still compiles only in release gates and manual native workflows. GitHub documents full Action SHAs as the only
 immutable third-party Action reference and applies included-minute/storage limits
 to private repositories. Keep paid overage disabled for a hard zero-cost ceiling:
 quota exhaustion then blocks hosted evidence rather than charging.

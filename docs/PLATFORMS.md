@@ -72,20 +72,22 @@ ownership, shell tests, and release policy rather than an inferred Linux pass.
 
 ## Platform-conditional dependencies
 
-Pull-request checks compile on Linux only, so a dependency scoped to one
-platform can pass there and still break another. Declare a crate in the plain
-`[dependencies]` table whenever any code that every platform compiles uses it.
-Use `[target.'cfg(...)'.dependencies]` only for crates whose every use sits
+Linux alone cannot see a dependency scoped to another platform, so such a
+dependency can pass there and still break that platform. Declare a crate in the
+plain `[dependencies]` table whenever any code that every platform compiles uses
+it. Use `[target.'cfg(...)'.dependencies]` only for crates whose every use sits
 behind the same `cfg`. `getrandom` was once declared for Unix while a shared
 command called it, which built on Linux and macOS and failed on Windows with an
-unresolved crate. Native Windows and macOS builds run in the release-candidate
-gates and the manually started native workflows. When you work on Windows or
-macOS, `cargo check --locked -p automexia-terminal` catches this class of error
-before you propose a change.
+unresolved crate. Every pull request now runs a native Windows compile check
+(`cargo check --workspace --all-targets --locked`) that catches this class of
+error for Windows. macOS builds run in the release-candidate gates and the
+manually started native workflows, so on macOS run
+`cargo check --locked -p automexia-terminal` before you propose a change.
 
 ## Evidence levels
 
-- **PR:** deterministic GitHub-Free Ubuntu checks.
+- **PR:** deterministic GitHub-Free Ubuntu checks, plus a native Windows compile
+  check.
 - **Nightly:** longer fuzz, sanitizer, benchmark, and unsigned package work.
 - **Controlled:** real display/hardware, elevated instrumentation, credentials,
   or manual assistive-technology evidence.
