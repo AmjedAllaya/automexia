@@ -21,6 +21,35 @@ pub const MAX_CELLS: usize = 2_000_000;
 pub const MAX_COLUMNS: usize = 1024;
 const CELL_MASK: u64 = 0x0000_ffff_007f_ffff;
 
+/// Process-unique terminal identities. Never reused, so a stamp from a closed
+/// terminal can never equal a stamp from a later one.
+static NEXT_INSTANCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+pub(super) fn next_instance_id() -> u64 {
+    NEXT_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Identity of one terminal's archived display at one instant.
+///
+/// Equal stamps from the same process prove that [`Crosswords::capture_display`]
+/// would archive identical rows, because the terminal advances its generation
+/// on every parsed batch and on every public operation that edits rows, history,
+/// screen size or the active screen. The converse does not hold: a differing
+/// stamp only means content may have changed, so a consumer must capture again.
+/// Stamps are not persisted and carry no content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ContentStamp {
+    instance: u64,
+    generation: u64,
+}
+impl ContentStamp {
+    pub(super) fn new(instance: u64, generation: u64) -> Self {
+        Self {
+            instance,
+            generation,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DisplayArchive {
@@ -255,6 +284,7 @@ impl<T: EventListener> Crosswords<T> {
         if !archive.validate() {
             return false;
         }
+        self.touch_display();
         // Handles refer to the live grid generation, never recovered display rows.
         self.invalidate_command_actions();
         let lines = self.grid.screen_lines();
@@ -449,6 +479,131 @@ mod tests {
         assert_eq!(bounded.rows.len(), 17);
         assert!(bounded.validate());
         assert!(serde_json::to_vec(&archive).unwrap().len() < 4 * 1024 * 1024);
+    }
+    /// Deterministic generator so a failing sequence replays exactly.
+    fn next_random(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+    const STAMP_TOKENS: &[&[u8]] = &[
+        b"hello ",
+        b"world\r\n",
+        b"\r\n",
+        b"\n",
+        b"\t",
+        b"\x1b[31;1m",
+        b"\x1b[0m",
+        b"\x1b[2J",
+        b"\x1b[3J",
+        b"\x1b[H",
+        b"\x1b[K",
+        b"\x1b[5;10H",
+        b"\x1b[?1049h",
+        b"\x1b[?1049l",
+        b"\x1b[2L",
+        b"\x1b[2M",
+        b"\x1b[3S",
+        b"\x1b[2T",
+        b"\x1b[10@",
+        b"\x1b[1;5r",
+        b"\x1b[r",
+        b"\x1bM",
+        b"\x1b]133;A\x07",
+        b"\x1b]133;B\x07",
+        b"\x1b]133;C\x07",
+        b"\x1b]133;D;0\x07",
+        "\u{754c}".as_bytes(),
+        b"e\xcc\x81",
+        b"\x1b[?2026h",
+        b"\x1b[?2026l",
+    ];
+    #[test]
+    fn content_stamp_changes_whenever_the_archived_display_changes() {
+        // Soundness oracle: the full capture is the independent truth. A
+        // skipped checkpoint is only safe if no archive change ever hides
+        // behind an unchanged stamp, whatever mix of parser input and direct
+        // operations produced it.
+        for seed in 1..=24u64 {
+            let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let mut source = terminal();
+            let mut parser = crate::performer::handler::Processor::default();
+            let mut archive = source.archive_display(MAX_CELLS);
+            let mut stamp = source.content_stamp();
+            for step in 0..400 {
+                let choice = next_random(&mut state) % 40;
+                match choice {
+                    0 => {
+                        let columns = 20 + (next_random(&mut state) % 90) as usize;
+                        let rows = 4 + (next_random(&mut state) % 30) as usize;
+                        source.resize(super::super::CrosswordsSize::new(columns, rows));
+                    }
+                    1 => source.clear_visible_screen(),
+                    2 => source.clear_saved_history(),
+                    3 => source.clear_screen_and_history(),
+                    4 => {
+                        let _ = source.clear_window_preserving_input();
+                    }
+                    _ => {
+                        let count = 1 + next_random(&mut state) % 4;
+                        let mut bytes = Vec::new();
+                        for _ in 0..count {
+                            let token = STAMP_TOKENS
+                                [(next_random(&mut state) as usize) % STAMP_TOKENS.len()];
+                            bytes.extend_from_slice(token);
+                        }
+                        parser.advance(&mut source, &bytes);
+                    }
+                }
+                let next_archive = source.archive_display(MAX_CELLS);
+                let next_stamp = source.content_stamp();
+                if next_archive != archive {
+                    assert_ne!(
+                        stamp, next_stamp,
+                        "seed {seed} step {step}: archive changed behind an unchanged stamp"
+                    );
+                }
+                archive = next_archive;
+                stamp = next_stamp;
+            }
+        }
+    }
+    #[test]
+    fn content_stamp_ignores_viewport_and_damage_bookkeeping() {
+        let mut source = terminal();
+        let mut parser = crate::performer::handler::Processor::default();
+        for line in 0..200 {
+            parser.advance(&mut source, format!("line-{line}\r\n").as_bytes());
+        }
+        let stamp = source.content_stamp();
+        // Cursor-blink frames and scrolling the view only touch bookkeeping.
+        let _ = source.damage();
+        source.reset_damage();
+        source.mark_fully_damaged();
+        source.scroll_display(super::super::Scroll::Top);
+        source.scroll_display(super::super::Scroll::Bottom);
+        assert_eq!(stamp, source.content_stamp());
+        parser.advance(&mut source, b"x");
+        assert_ne!(stamp, source.content_stamp());
+    }
+    #[test]
+    fn content_stamps_are_unique_per_terminal_and_survive_copying() {
+        let first = terminal();
+        let second = terminal();
+        assert_ne!(first.content_stamp(), second.content_stamp());
+        let copied = first.content_stamp();
+        assert_eq!(copied, first.content_stamp());
+    }
+    #[test]
+    fn restoring_display_history_advances_the_stamp() {
+        let mut source = terminal();
+        let mut parser = crate::performer::handler::Processor::default();
+        parser.advance(&mut source, b"example");
+        let archive = source.archive_display(MAX_CELLS);
+        let before = source.content_stamp();
+        assert!(source.restore_display(&archive));
+        assert_ne!(before, source.content_stamp());
     }
     #[test]
     fn restored_unicode_history_reflows_into_a_narrow_fresh_terminal() {

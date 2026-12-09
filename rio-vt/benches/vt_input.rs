@@ -1109,9 +1109,73 @@ criterion_group!(
     table_resize_roundtrip,
     native_seam_roundtrip,
     extreme_resize_roundtrip,
-    pane_close_repaint
+    pane_close_repaint,
+    display_capture
 );
 criterion_main!(benches);
+
+/// Session-recovery checkpoint costs for a full 10,000-line pane. The stamp
+/// read is what an unchanged pane pays per cycle; the capture and archive steps
+/// are what a changed pane pays under and outside the terminal lock.
+fn display_capture(c: &mut Criterion) {
+    use criterion::BatchSize;
+    use rio_vt::crosswords::archive::{MAX_CELLS, MAX_LINES};
+    use std::hint::black_box;
+    let mut source = Crosswords::new(
+        CrosswordsSize::new(COLS, ROWS),
+        CursorShape::Block,
+        VoidListener {},
+        WindowId::from(0),
+        0,
+        MAX_LINES + ROWS,
+    );
+    let mut parser = Processor::default();
+    for line in 0..(MAX_LINES + 200) {
+        let text = format!(
+            "\x1b[3{}mline-{line:05}\x1b[0m the quick brown fox jumps over the lazy dog 0123456789 \x1b[1;4{}mlorem ipsum\x1b[0m\r\n",
+            line % 8,
+            line % 7
+        );
+        parser.advance(&mut source, text.as_bytes());
+    }
+    let archive = source.archive_display(MAX_CELLS);
+    assert_eq!(
+        archive.rows.len(),
+        MAX_LINES,
+        "the fixture must fill the budget"
+    );
+    let mut group = c.benchmark_group("display_capture");
+    group
+        .sample_size(20)
+        .warm_up_time(std::time::Duration::from_secs(1))
+        .measurement_time(std::time::Duration::from_secs(3));
+    group.bench_function("capture_under_lock_10k_rows", |b| {
+        b.iter(|| {
+            let capture = source.capture_display(black_box(MAX_CELLS));
+            black_box(capture)
+        })
+    });
+    group.bench_function("into_archive_10k_rows", |b| {
+        b.iter_batched(
+            || source.capture_display(MAX_CELLS),
+            |capture| {
+                let archive = capture.into_archive();
+                assert_eq!(archive.rows.len(), MAX_LINES);
+                black_box(archive)
+            },
+            BatchSize::LargeInput,
+        )
+    });
+    group.bench_function("content_stamp_idle_pane", |b| {
+        let before = source.content_stamp();
+        b.iter(|| {
+            let stamp = black_box(&source).content_stamp();
+            assert_eq!(stamp, before);
+            black_box(stamp)
+        })
+    });
+    group.finish();
+}
 
 fn color_setup(c: &mut Criterion) {
     use rio_vt::config::colors::{hex_to_color_arr, Colors};

@@ -62,6 +62,8 @@ Snapshots live separately from preferences in `state/session-v1`. Version-1 layo
 migrate to an encrypted version-2 envelope; unsupported newer versions are preserved.
 Only one Automexia process owns this store. Saves coalesce and occur at most every
 10 seconds, plus a final close checkpoint. A sudden crash may lose the latest interval.
+A terminal whose output, size and screen have not changed since the last save costs
+no capture, compression or disk work in an interval, so an idle workspace stays idle.
 Disk or protection failures preserve prior data rather than promising a new save.
 
 Bounds are eight windows, 64 terminals, 28 top-level tabs per window, 1,024 columns,

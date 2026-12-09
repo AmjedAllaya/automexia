@@ -183,9 +183,11 @@
           "evidence": [
             "apps/automexia-terminal/src/application/recovery.rs",
             "apps/automexia-terminal/src/automexia/session_recovery/store.rs",
+            "rio-vt/benches/vt_input.rs",
+            "apps/automexia-terminal/benches/automexia_services.rs",
             "tests/integration/session-recovery-native-windows.ps1"
           ],
-          "rationale": "Bounded capture, coalescing and paced native restore; broader startup latency remains external."
+          "rationale": "Bounded capture, coalescing and paced native restore; unchanged terminals cost no capture or save, proven by the content-stamp oracle and capture benchmarks. Broader startup latency remains external."
         },
         "resource_lifetime": {
           "level": "controlled",
