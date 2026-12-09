@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use automexia_devops::kubernetes;
 pub use automexia_devops::prompt_helper::dispatch_helper;
-use automexia_devops::prompt_helper::{Context, HELPER_FLAG, MAX_REQUEST, MAX_RESPONSE};
+use automexia_devops::prompt_helper::{
+    build_request, Context, HELPER_FLAG, MAX_RESPONSE,
+};
 use automexia_extension_api::SessionFacts;
 use automexia_extension_runtime::CancellationToken;
 use windows_sys::Win32::System::Pipes::PeekNamedPipe;
@@ -30,71 +32,26 @@ fn helper_executable(current: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// `include_kubernetes` is the broader DevOps scope: it admits every guest read
-/// other than Git (the kubeconfig and the Docker client configuration).
+/// other than Git (the kubeconfig, the Docker client configuration, the cloud
+/// CLI profiles and the Terraform workspace).
 pub(super) fn refresh(
     session: &SessionFacts,
     include_git: bool,
     include_kubernetes: bool,
     cancellation: &CancellationToken,
 ) -> Option<Context> {
-    if cancellation.is_cancelled()
-        || !kubernetes::is_wsl_session(session)
-        || !(include_git || include_kubernetes)
-    {
+    if cancellation.is_cancelled() || !kubernetes::is_wsl_session(session) {
         return None;
     }
-    let mut request = session.clone();
-    request.title.clear();
-    // Generic SessionFacts serialization excludes local hints. Only this
-    // application-owned, non-persistent transport opts in to the two names.
-    let mut wire = serde_json::to_value(&request).ok()?;
-    let hints = request
-        .environment
-        .iter()
-        .filter(|(name, _)| {
-            include_kubernetes && matches!(name.as_str(), "HOME" | "KUBECONFIG")
-        })
-        .collect::<std::collections::BTreeMap<_, _>>();
-    wire["environment"] = serde_json::to_value(hints).ok()?;
-    let request = serde_json::to_string(&serde_json::json!({
-        "session": wire, "git": include_git, "kubernetes": include_kubernetes,
-        "docker": include_kubernetes,
-    }))
-    .ok()?;
-    if request.len() > MAX_REQUEST {
-        return None;
-    }
+    // The request carries only the names the helper needs and is bounded there.
+    let request = build_request(session, include_git, include_kubernetes)?;
     let executable = helper_executable(&std::env::current_exe().ok()?);
     let mut command = Command::new(executable);
     command.args([HELPER_FLAG, &request]);
     let bytes = run_child(&mut command, cancellation, DEADLINE).ok()?;
     let mut result: Context = serde_json::from_slice(&bytes).ok()?;
-    if !include_git {
-        result.git_branch = None;
-    }
-    if !include_kubernetes {
-        result.kubernetes = None;
-        result.docker = None;
-    }
-    valid_context(&result).then_some(result)
-}
-
-fn valid_context(context: &Context) -> bool {
-    context
-        .git_branch
-        .iter()
-        .chain(context.docker.iter())
-        .chain(
-            context
-                .kubernetes
-                .iter()
-                .flat_map(|context| [&context.context, &context.namespace]),
-        )
-        .all(|label| {
-            !label.is_empty()
-                && label.chars().count() <= 96
-                && automexia_devops::sanitize_label(label) == *label
-        })
+    result.retain_scopes(include_git, include_kubernetes);
+    result.is_well_formed().then_some(result)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -205,15 +162,17 @@ mod tests {
     #[test]
     fn helper_scope_and_projection_are_explicit_and_bounded() {
         for label in ["", "bad\nlabel", &"x".repeat(97)] {
-            assert!(!valid_context(&Context {
+            assert!(!Context {
                 git_branch: Some(label.into()),
                 ..Context::default()
-            }));
+            }
+            .is_well_formed());
         }
-        assert!(valid_context(&Context {
+        assert!(Context {
             git_branch: Some("fixture-branch".into()),
             ..Context::default()
-        }));
+        }
+        .is_well_formed());
         assert!(serde_json::from_str::<Context>(
             r#"{"git_branch":null,"kubernetes":null,"extra":1}"#
         )
@@ -223,15 +182,17 @@ mod tests {
     #[test]
     fn docker_label_is_validated_like_every_other_helper_label() {
         for label in ["", "bad\nlabel", &"x".repeat(97)] {
-            assert!(!valid_context(&Context {
+            assert!(!Context {
                 docker: Some(label.into()),
                 ..Context::default()
-            }));
+            }
+            .is_well_formed());
         }
-        assert!(valid_context(&Context {
+        assert!(Context {
             docker: Some("fixture-context".into()),
             ..Context::default()
-        }));
+        }
+        .is_well_formed());
     }
 
     #[test]

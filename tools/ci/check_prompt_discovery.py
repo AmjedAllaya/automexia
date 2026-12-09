@@ -14,6 +14,7 @@ OWNERS = {
     "context": "automexia-devops/src/context.rs",
     "git": "automexia-devops/src/wsl_git.rs",
     "guest": "automexia-devops/src/guest.rs",
+    "providers": "automexia-devops/src/providers.rs",
     "renderer": "apps/automexia-terminal/src/renderer/devops_status.rs",
 }
 
@@ -35,10 +36,16 @@ def validate(sources: dict[str, str]) -> None:
     if any(token not in helper for token in ["helper_executable(&std::env::current_exe().ok()?)",
                                              "metadata.is_file()", "metadata.file_attributes() & 0x400 == 0"]):
         raise ValueError("prompt helper lost package-owned entrypoint selection")
+    if any(token not in helper for token in ["build_request(session, include_git, include_kubernetes)",
+                                             "retain_scopes(include_git, include_kubernetes)",
+                                             "result.is_well_formed()"]):
+        raise ValueError("prompt helper lost its bounded request builder or reply validation")
     protocol = sources["protocol"].split("#[cfg(test)]", 1)[0]
     if any(token not in protocol for token in ["pub const MAX_REQUEST: usize = 8192;",
                                                "pub const MAX_RESPONSE: usize = 4096;",
-                                               "request.len() > MAX_REQUEST", "bytes.len() <= MAX_RESPONSE"]):
+                                               "request.len() > MAX_REQUEST", "request.len() <= MAX_REQUEST",
+                                               "bytes.len() <= MAX_RESPONSE", "guest::MAX_SELECTOR_BYTES",
+                                               "guest::SELECTORS.contains("]):
         raise ValueError("prompt helper protocol limits changed")
     if any(token in protocol for token in ("println!", "eprintln!", "tracing::")):
         raise ValueError("prompt helper protocol gained unreviewed diagnostics")
@@ -79,7 +86,7 @@ def validate(sources: dict[str, str]) -> None:
     context = sources["context"].split("#[cfg(all(test", 1)[0]
     if "let kubernetes = if view.wsl.is_some()" not in context or "kubernetes_context(host_home" in context:
         raise ValueError("guest context can select the host cluster")
-    for name in ["parser", "context", "git", "protocol", "guest"]:
+    for name in ["parser", "context", "git", "protocol", "guest", "providers"]:
         production = sources[name].split("#[cfg(test)]", 1)[0].split("#[cfg(all(test", 1)[0]
         if any(token in production for token in ["std::process", "Command::new", "std::net", ".spawn("]):
             raise ValueError("passive extension gained launch or network authority")
@@ -90,11 +97,14 @@ def validate(sources: dict[str, str]) -> None:
             raise ValueError("WSL Git discovery lost its bounded guest filesystem boundary")
     compact_helper = re.sub(r"\s+", "", protocol)
     if any(token not in compact_helper for token in ["request.git.then(", "request.kubernetes.then(", "crate::wsl_git::from_wsl_session(",
-                                                     "request.docker.then(", "crate::guest::docker_from_wsl_session("]):
+                                                     "docker:request.docker", "clouds:request.clouds", "terraform:request.terraform",
+                                                     "scopes.any()", "crate::guest::from_wsl_session("]):
         raise ValueError("WSL prompt discovery lost independent feature scopes")
     guest = sources["guest"].split("#[cfg(test)]", 1)[0]
     for token in ["pub const MAX_CONFIG_BYTES: usize = 1024 * 1024;", "kubernetes::wsl_path(",
                   "kubernetes::wsl_guest_entry(", "kubernetes::read_wsl_guest_text(",
+                  "pub const MAX_SELECTOR_BYTES: usize = 512;", "providers::docker_default(", "providers::aws_select(",
+                  "providers::azure_select(", "providers::gcp_select(", "providers::terraform_select(",
                   "kubernetes::guest_home(session)", "kubernetes::is_wsl_session(session)"]:
         if token not in guest:
             raise ValueError("WSL guest provider discovery lost its bounded guest filesystem boundary")
@@ -103,8 +113,8 @@ def validate(sources: dict[str, str]) -> None:
     if any(token not in reader for token in ["wsl_guest_entry(path)", "metadata.len() > limit as u64",
                                              "reparse_point(&metadata)", "0x0020_0000", "limit + 1"]):
         raise ValueError("WSL guest text reader lost its link, handle or size checks")
-    if "devops::attach_guest_docker(" not in runtime.split("if request.scope.devops {", 1)[-1].split("snapshot\n", 1)[0]:
-        raise ValueError("guest Docker discovery escaped the DevOps scope")
+    if "devops::attach_guest_providers(" not in runtime.split("if request.scope.devops {", 1)[-1].split("snapshot\n", 1)[0]:
+        raise ValueError("guest provider discovery escaped the DevOps scope")
     parser = sources["parser"]
     for token in ["pub const MAX_BYTES: usize = 1024 * 1024;", "pub const MAX_FILES: usize = 16;",
                   "const MAX_CONTEXTS: usize = 256;", "max_depth: 32,", "max_documents: 1,",
