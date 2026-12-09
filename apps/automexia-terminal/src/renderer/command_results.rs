@@ -863,17 +863,29 @@ fn fitting_command_result_label<T>(
         .find_map(|label| fits(label).map(|measurement| (label.as_str(), measurement)))
 }
 
+/// Compact elapsed time: `18ms`, `1.2s`, `1m 02s`, `2h 05m`.
+///
+/// One decimal of seconds would print 59.95 s and above as `60.0s`; that range
+/// reads as a full minute instead, so a label never shows a value another unit
+/// would have rolled over.
 pub(super) fn format_duration(elapsed_ms: u64) -> String {
+    const ROLLOVER_MS: u64 = 59_950;
     if elapsed_ms < 1_000 {
         format!("{elapsed_ms}ms")
-    } else if elapsed_ms < 60_000 {
+    } else if elapsed_ms < ROLLOVER_MS {
         format!("{:.1}s", elapsed_ms as f64 / 1_000.0)
     } else {
-        format!(
-            "{}m {:02}s",
-            elapsed_ms / 60_000,
-            (elapsed_ms % 60_000) / 1_000
-        )
+        let elapsed_ms = if elapsed_ms < 60_000 {
+            60_000
+        } else {
+            elapsed_ms
+        };
+        let minutes = elapsed_ms / 60_000;
+        if minutes < 60 {
+            format!("{minutes}m {:02}s", (elapsed_ms % 60_000) / 1_000)
+        } else {
+            format!("{}h {:02}m", minutes / 60, minutes % 60)
+        }
     }
 }
 
@@ -1014,6 +1026,19 @@ mod tests {
         assert_eq!(format_duration(18), "18ms");
         assert_eq!(format_duration(1_250), "1.2s");
         assert_eq!(format_duration(62_000), "1m 02s");
+        // Boundaries: no label shows a value the next unit would roll over.
+        assert_eq!(format_duration(0), "0ms");
+        assert_eq!(format_duration(999), "999ms");
+        assert_eq!(format_duration(1_000), "1.0s");
+        assert_eq!(format_duration(59_949), "59.9s");
+        assert_eq!(format_duration(59_950), "1m 00s");
+        assert_eq!(format_duration(59_999), "1m 00s");
+        assert_eq!(format_duration(60_000), "1m 00s");
+        assert_eq!(format_duration(3_599_999), "59m 59s");
+        assert_eq!(format_duration(3_600_000), "1h 00m");
+        assert_eq!(format_duration(7_500_000), "2h 05m");
+        assert_eq!(format_duration(90_061_000), "25h 01m");
+        assert_eq!(format_duration(u64::MAX), "5124095576030h 25m");
     }
 
     #[test]
