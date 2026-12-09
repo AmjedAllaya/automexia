@@ -85,32 +85,165 @@ __automexia_set_user_var() {
   printf '%s' "$__automexia_frame"
 }
 
-typeset -g __automexia_identity_dir=${${(%):-%N}:A:h}
-__automexia_publish_static_metadata() {
-  local os_name='' os_version='' identity='' shell_path helper
-  helper="$__automexia_identity_dir/../posix/automexia-os.sh"
-  [[ -r $helper ]] || helper="$__automexia_identity_dir/automexia-os.sh"
-  if [[ -f $helper && -r $helper ]]; then
-    # Naming the kernel Zsh was built for saves the helper a `uname` process.
-    case ${OSTYPE:-} in
-      linux*) identity=$(command sh "$helper" '' Linux 2>/dev/null) ;;
-      *) identity=$(command sh "$helper" 2>/dev/null) ;;
+# Parse one os-release value held in $1 into __automexia_os_value: a bare
+# word, or text in single or double quotes, never evaluated. A value that is
+# too long, holds a control character, or is malformed becomes empty. Same
+# contract as the Bash parser and shell-integration/posix/automexia-os.sh.
+__automexia_os_value_parse() {
+  emulate -L zsh
+  # Count and index bytes, not characters, as the helper does.
+  setopt no_multibyte
+  local LC_ALL=C raw=$1 lead trail quote char next out=''
+  integer length index
+  __automexia_os_value=
+  lead=${raw%%[![:blank:]]*}
+  raw=${raw#"$lead"}
+  trail=${raw##*[![:blank:]]}
+  raw=${raw%"$trail"}
+  length=${#raw}
+  (( length > 1024 )) && return 0
+  [[ $raw == *[[:cntrl:]]* ]] && return 0
+  quote=${raw[1]}
+  if [[ $quote == \' || $quote == \" ]]; then
+    (( length >= 2 )) && [[ ${raw[length]} == "$quote" ]] || return 0
+    for (( index = 2; index < length; index++ )); do
+      char=${raw[index]}
+      [[ $char == "$quote" ]] && return 0
+      if [[ $quote == \" && $char == \\ ]]; then
+        (( ++index > length - 1 )) && return 0
+        next=${raw[index]}
+        # Only these four characters may be escaped; any other keeps its slash.
+        case $next in
+          \\|\"|\$|\`) ;;
+          *) out+=$char ;;
+        esac
+        char=$next
+      fi
+      out+=$char
+    done
+  else
+    case $raw in
+      *' '*|*$'\t'*|*\'*|*\"*|*\\*) return 0 ;;
     esac
-    os_name=${identity%%$'\n'*}
-    [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
+    out=$raw
   fi
-  __automexia_set_user_var automexia_os_name "$os_name"
-  __automexia_set_user_var automexia_distro "${WSL_DISTRO_NAME:-}"
-  __automexia_set_user_var automexia_os_version "$os_version"
+  (( ${#out} > 256 )) && return 0
+  __automexia_os_value=$out
+}
+
+# Display name and version of the Linux distribution, read in this shell.
+# This is the same contract as shell-integration/posix/automexia-os.sh, whose
+# `sh`, `dd` and `awk` processes (a subshell and three program starts, each
+# costly under WSL) it replaces on every new shell: at most 64 KiB and 2048
+# lines are considered, only NAME, PRETTY_NAME, ID and VERSION_ID are read, and
+# the file is never sourced. Sets __automexia_os_name and
+# __automexia_os_version. Returns 1 when the file cannot be read this way (a NUL
+# byte), so the caller can use the helper instead. A path in $1 replaces the
+# system files, as the helper's first argument does.
+__automexia_os_identity() {
+  emulate -L zsh
+  setopt no_multibyte
+  local LC_ALL=C file=${1:-} data='' line key name='' pretty='' id='' version=''
+  local -a lines
+  integer bytes=0 records=0
+  __automexia_os_name=Linux __automexia_os_version=
+  if [[ -z $file ]]; then
+    file=/etc/os-release
+    [[ -e $file ]] || file=/usr/lib/os-release
+  fi
+  [[ -f $file && -r $file ]] || return 0
+  # One byte past the limit shows that the file is longer than the limit. -u 0
+  # reads the redirected file; without it read -k wants a terminal. A
+  # file that cannot be read leaves no data, which the helper answers the same.
+  IFS= read -r -k 65537 -u 0 data < "$file" 2>/dev/null
+  [[ $data == *$'\0'* ]] && return 1
+  (( ${#data} > 65536 )) && return 0
+  # Splitting at newlines leaves an empty element after a final newline, which
+  # is not a record.
+  if [[ -n $data ]]; then
+    lines=("${(@f)data}")
+    [[ $data == *$'\n' ]] && lines[-1]=()
+  fi
+  for line in "${lines[@]}"; do
+    records+=1
+    bytes+=$(( ${#line} + 1 ))
+    (( bytes > 65536 || records > 2048 )) && return 0
+    case $line in
+      NAME=*|PRETTY_NAME=*|ID=*|VERSION_ID=*) ;;
+      *) continue ;;
+    esac
+    key=${line%%=*}
+    __automexia_os_value_parse "${line#*=}"
+    case $key in
+      NAME) name=$__automexia_os_value ;;
+      PRETTY_NAME) pretty=$__automexia_os_value ;;
+      ID) id=$__automexia_os_value ;;
+      VERSION_ID) version=$__automexia_os_value ;;
+    esac
+  done
+  if [[ -n $name ]]; then
+    __automexia_os_name=$name
+  elif [[ -n $pretty ]]; then
+    __automexia_os_name=$pretty
+  else
+    case $id in
+      ''|*[!a-z0-9._-]*) ;;
+      *) __automexia_os_name=$id ;;
+    esac
+  fi
+  __automexia_os_version=$version
+}
+
+# Collect the one-time identity frames in __automexia_identity_frame. Nothing
+# here starts a process or a subshell on Linux; other systems ask the helper.
+typeset -g __automexia_identity_dir=${${(%):-%N}:A:h}
+typeset -g __automexia_identity_frame=
+__automexia_publish_static_metadata() {
+  local os_name='' os_version='' identity='' shell_path helper directory
+  local __automexia_frame
+  __automexia_identity_frame=
+  if [[ ${OSTYPE:-} == linux* ]] &&
+    __automexia_os_identity "${AUTOMEXIA_OS_RELEASE_FILE:-}"; then
+    os_name=$__automexia_os_name os_version=$__automexia_os_version
+  else
+    helper="$__automexia_identity_dir/../posix/automexia-os.sh"
+    [[ -r $helper ]] || helper="$__automexia_identity_dir/automexia-os.sh"
+    if [[ -f $helper && -r $helper ]]; then
+      # Naming the kernel Zsh was built for saves the helper a `uname` process.
+      case ${OSTYPE:-} in
+        linux*) identity=$(command sh "$helper" '' Linux 2>/dev/null) ;;
+        *) identity=$(command sh "$helper" 2>/dev/null) ;;
+      esac
+      os_name=${identity%%$'\n'*}
+      [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
+    fi
+  fi
+  __automexia_user_var_frame automexia_os_name "$os_name"
+  __automexia_identity_frame+=$__automexia_frame
+  __automexia_user_var_frame automexia_distro "${WSL_DISTRO_NAME:-}"
+  __automexia_identity_frame+=$__automexia_frame
+  __automexia_user_var_frame automexia_os_version "$os_version"
+  __automexia_identity_frame+=$__automexia_frame
   # Containers, su and cron often leave USER unset but keep LOGNAME; both are
   # plain variables, so the fallback starts no process.
-  __automexia_set_user_var automexia_shell_user "${USER:-${LOGNAME:-}}"
-  shell_path=$(builtin whence -p zsh 2>/dev/null)
-  __automexia_set_user_var automexia_shell_path "${shell_path:-${SHELL:-}}"
-  printf '\e]1337;SetUserVar=automexia_shell=MQ==\a'
-  printf '\e]1337;SetUserVar=automexia_shell_name=enNo\a'
+  __automexia_user_var_frame automexia_shell_user "${USER:-${LOGNAME:-}}"
+  __automexia_identity_frame+=$__automexia_frame
+  # The first executable `zsh` on PATH, as `whence -p zsh` found it, without the
+  # subshell it needed to capture the answer. Only the directories up to the
+  # match are looked at: the `commands` table would read every PATH directory.
+  shell_path=
+  for directory in ${(s.:.)PATH}; do
+    [[ $directory == /* && -f $directory/zsh && -x $directory/zsh ]] || continue
+    shell_path=$directory/zsh
+    break
+  done
+  __automexia_user_var_frame automexia_shell_path "${shell_path:-${SHELL:-}}"
+  __automexia_identity_frame+=$__automexia_frame
+  # base64("1") and base64("zsh") are constant.
+  __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell=MQ==\a'
+  __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell_name=enNo\a'
 }
-typeset -g __automexia_identity_frame=$(__automexia_publish_static_metadata)
+__automexia_publish_static_metadata
 unfunction __automexia_publish_static_metadata 2>/dev/null || true
 unset __automexia_identity_dir
 

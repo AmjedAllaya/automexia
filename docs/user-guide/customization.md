@@ -329,7 +329,7 @@ The **Operating system** tag detects native Linux distributions (including
 Linux Mint and LMDE), macOS and other Unix hosts. Linux uses the distribution's
 `os-release` name, with a generic OS label when that metadata is unavailable.
 Windows keeps its separate tag customization. Detection is cached when each shell
-starts, and is independent of the optional DevOps extension. Bash on Linux reads the
+starts, and is independent of the optional DevOps extension. Bash and Zsh on Linux read the
 file inside the shell without starting any helper program, so a new shell opens
 faster, most noticeably in WSL. Existing OS-tag
 colors, visibility and layouts are preserved. Reopen a shell after a distribution
