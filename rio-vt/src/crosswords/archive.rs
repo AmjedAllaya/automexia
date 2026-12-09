@@ -134,21 +134,41 @@ fn valid_result(result: SemanticCommandResult) -> bool {
     })
 }
 /// Short-lived immutable copy; conversion runs after releasing the terminal lock.
+///
+/// Every captured row's cells live in one buffer, so taking the capture under
+/// the terminal lock is one allocation and a few block copies however many
+/// lines the pane holds, instead of one allocation per line. The per-row facts
+/// that the archive keeps sit beside it in `rows`, in the same order.
 pub struct DisplayCapture {
     columns: usize,
-    rows: Vec<Row<Square>>,
+    cells: Vec<Square>,
+    rows: Vec<CapturedRow>,
     styles: Vec<Style>,
     combining: rustc_hash::FxHashMap<u16, Vec<char>>,
     truncated: bool,
+}
+/// What the archive keeps of one grid row besides its cells.
+struct CapturedRow {
+    /// Number of cells this row owns in [`DisplayCapture::cells`].
+    len: usize,
+    prompt: SemanticPrompt,
+    result: Option<SemanticCommandResult>,
+    boundary: Option<SemanticCommandBoundary>,
+    input: Option<SemanticInput>,
 }
 impl DisplayCapture {
     pub fn into_archive(self) -> DisplayArchive {
         let mut style_set = super::style::StyleSet::new();
         let mut rows = Vec::with_capacity(self.rows.len());
+        let mut remaining = self.cells.as_slice();
         for row in &self.rows {
+            // Captured lengths sum to the buffer length; the clamp keeps even a
+            // hand-built capture from slicing out of range.
+            let (row_cells, rest) = remaining.split_at(row.len.min(remaining.len()));
+            remaining = rest;
             let mut cells = Vec::with_capacity(self.columns);
             let mut combining = Vec::new();
-            for (col, cell) in row.inner.iter().take(self.columns).enumerate() {
+            for (col, cell) in row_cells.iter().take(self.columns).enumerate() {
                 let style = if cell.content_tag() == ContentTag::Codepoint {
                     self.styles
                         .get(cell.style_id() as usize)
@@ -200,13 +220,11 @@ impl DisplayCapture {
             rows.push(ArchiveRow {
                 cells,
                 combining,
-                wrap: row.inner.last().is_some_and(|c| c.wrapline()),
-                prompt: row.semantic_prompt,
-                result: row.semantic_command_result,
-                boundary: row.semantic_command_boundary,
-                input: row
-                    .semantic_input
-                    .filter(|input| input.column < self.columns),
+                wrap: row_cells.last().is_some_and(|c| c.wrapline()),
+                prompt: row.prompt,
+                result: row.result,
+                boundary: row.boundary,
+                input: row.input.filter(|input| input.column < self.columns),
             });
         }
         DisplayArchive {
@@ -247,27 +265,37 @@ impl<T: EventListener> Crosswords<T> {
         let count = available
             .min(MAX_LINES)
             .min(cell_budget.min(MAX_CELLS) / columns.max(1));
-        let rows: Vec<_> = ((end as i32 - count as i32)..end as i32)
-            .map(|line| {
-                let mut row = grid[Line(line)].clone();
-                row.inner.truncate(columns);
-                row
-            })
-            .collect();
+        // One buffer for every row: the copy is a block move per line and the
+        // allocator is touched twice, not once per line.
+        let mut cells = Vec::with_capacity(count.saturating_mul(columns));
+        let mut rows = Vec::with_capacity(count);
         let mut combining = rustc_hash::FxHashMap::default();
-        for row in rows.iter().filter(|row| row.has_extras) {
-            for cell in &row.inner {
-                if let Some(id) = cell.extras_id() {
-                    if let Some(extras) = grid.extras_table.get(id) {
-                        combining.entry(id).or_insert_with(|| {
-                            extras.zerowidth.iter().copied().take(16).collect()
-                        });
+        for line in (end as i32 - count as i32)..end as i32 {
+            let row = &grid[Line(line)];
+            let kept = &row.inner[..row.inner.len().min(columns)];
+            cells.extend_from_slice(kept);
+            if row.has_extras {
+                for cell in kept {
+                    if let Some(id) = cell.extras_id() {
+                        if let Some(extras) = grid.extras_table.get(id) {
+                            combining.entry(id).or_insert_with(|| {
+                                extras.zerowidth.iter().copied().take(16).collect()
+                            });
+                        }
                     }
                 }
             }
+            rows.push(CapturedRow {
+                len: kept.len(),
+                prompt: row.semantic_prompt,
+                result: row.semantic_command_result,
+                boundary: row.semantic_command_boundary,
+                input: row.semantic_input,
+            });
         }
         DisplayCapture {
             columns,
+            cells,
             rows,
             styles: grid.style_set.styles().to_vec(),
             combining,
