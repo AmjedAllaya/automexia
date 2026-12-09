@@ -792,6 +792,11 @@ fn process_refresh(mut request: RefreshRequest) {
                 }
                 if request.scope.devops {
                     devops::attach_kubernetes_context(&mut snapshot, context.kubernetes);
+                    devops::attach_guest_docker(
+                        &mut snapshot,
+                        &request.session,
+                        context.docker,
+                    );
                 }
             }
             snapshot
