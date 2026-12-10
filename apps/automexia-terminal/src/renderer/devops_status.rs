@@ -503,11 +503,7 @@ impl DevOpsStatus {
                 / (metrics.icon_slot + metrics.icon_gap);
             let icon = metrics.icon_size.min(slot);
             if let Some(kind) = item.icon {
-                let kind = if item.icon_brand.is_some() {
-                    IconKind::Wsl
-                } else {
-                    kind
-                };
+                let kind = brand_icon_kind(kind, item.icon_brand.is_some());
                 draw_icon_in_slot(
                     sugarloaf,
                     (kind, item.icon_glyph().unwrap_or_else(|| icon_glyph(kind))),
@@ -948,6 +944,17 @@ fn same_prompt_identity(
 /// Symbols from the Nerd Font vocabulary used by the reference project.
 fn icon_glyph(icon: IconKind) -> &'static str {
     automexia_ui_model::icon_glyph(icon)
+}
+
+/// Brand logos are drawn with neutral optics, except cloud-provider logos: they
+/// share the generic cloud glyph's width and centerline, so they keep its optics
+/// and a tag does not change size when the logo replaces the generic icon.
+fn brand_icon_kind(kind: IconKind, branded: bool) -> IconKind {
+    if branded && kind != IconKind::Cloud {
+        IconKind::Wsl
+    } else {
+        kind
+    }
 }
 
 /// Optical corrections measured against the bundled Symbols Nerd Font.
@@ -2320,6 +2327,22 @@ mod tests {
     }
 
     #[test]
+    fn only_cloud_provider_logos_keep_the_cloud_icon_geometry() {
+        for kind in [
+            IconKind::Wsl,
+            IconKind::Windows,
+            IconKind::Environment,
+            IconKind::Cloud,
+        ] {
+            assert_eq!(brand_icon_kind(kind, false), kind);
+        }
+        assert_eq!(brand_icon_kind(IconKind::Cloud, true), IconKind::Cloud);
+        for kind in [IconKind::Wsl, IconKind::Windows, IconKind::Environment] {
+            assert_eq!(brand_icon_kind(kind, true), IconKind::Wsl);
+        }
+    }
+
+    #[test]
     fn all_os_brand_logos_rasterize_inside_tag_slots_at_supported_scales() {
         use rio_backend::sugarloaf::{
             font::{FontData, FontLibrary, FontLibraryData},
@@ -2332,7 +2355,13 @@ mod tests {
             inner: Arc::new(parking_lot::RwLock::new(data)),
         };
         let face = rio_backend::sugarloaf::swash::FontRef::from_index(include_bytes!("../../../../rio-fonts/resources/SymbolsNerdFontMono/SymbolsNerdFontMono-Regular.ttf"), 0).unwrap();
-        for brand in automexia_ui_model::os_brand::ALL {
+        let os_logos = automexia_ui_model::os_brand::ALL
+            .iter()
+            .map(|brand| (brand, brand_icon_kind(IconKind::Wsl, true)));
+        let cloud_logos = automexia_ui_model::os_brand::CLOUD_BRANDS
+            .iter()
+            .map(|brand| (brand, brand_icon_kind(IconKind::Cloud, true)));
+        for (brand, kind) in os_logos.chain(cloud_logos) {
             assert_ne!(
                 face.charmap().map(brand.glyph.chars().next().unwrap()),
                 0,
@@ -2346,7 +2375,7 @@ mod tests {
                 text.init_cpu();
                 draw_icon_text_in_slot(
                     &mut text,
-                    (IconKind::Wsl, brand.glyph),
+                    (kind, brand.glyph),
                     12.0,
                     12.0,
                     metrics.icon_slot,
