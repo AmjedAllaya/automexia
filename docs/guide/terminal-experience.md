@@ -56,6 +56,19 @@ and duration information. It never changes the command or pipeline output.
 Completed output cues remain passive and redundant with terminal text. Reduced
 motion removes nonessential transitions without removing status.
 
+## Soft reset
+
+A program or script can send the soft terminal reset (DECSTR, `CSI ! p`, for
+example `printf '\033[!p'`) to undo what a previous program left behind without
+wiping the screen. It restores insert/replace, origin and autowrap modes, the
+visible cursor and its shape, normal cursor keys and keypad, the full-screen
+scrolling region, the text style, the character sets and the saved cursor, and it
+turns modifyOtherKeys off. It does not clear the screen or scrollback, move the
+cursor, change tab stops, the title or the colour palette, leave the alternate
+screen, or touch prompt marks and keyboard-protocol settings. Cursor blinking
+keeps its current setting. The full reset (RIS, `ESC c`) is unchanged and still
+clears everything.
+
 ## Accessibility and privacy
 
 Every public surface is keyboard reachable and supports visible focus, semantic

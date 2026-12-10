@@ -4915,6 +4915,45 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.mark_fully_damaged();
     }
 
+    /// DECSTR: undo the modes, margins and pen a program may have left behind
+    /// without touching what is on screen, the cursor position, the tab stops,
+    /// the title, the palette or Automexia's own prompt tracking.
+    #[inline]
+    fn soft_reset(&mut self) {
+        // Reuse the handlers behind `CSI ... h/l` so damage and repaint
+        // bookkeeping stay in one place. The reset values are the defaults:
+        // replace (IRM), visible cursor (DECTCEM), absolute origin (DECOM),
+        // autowrap on (DECAWM, as xterm does), normal cursor keys (DECCKM)
+        // and numeric keypad (DECNKM). None of these moves the cursor.
+        self.unset_mode(AnsiMode::Named(NamedMode::Insert));
+        self.set_private_mode(PrivateMode::Named(NamedPrivateMode::ShowCursor));
+        self.unset_private_mode(PrivateMode::Named(NamedPrivateMode::Origin));
+        self.set_private_mode(PrivateMode::Named(NamedPrivateMode::LineWrap));
+        self.unset_private_mode(PrivateMode::Named(NamedPrivateMode::CursorKeys));
+        self.unset_keypad_application_mode();
+
+        // Full-screen scrolling region.
+        self.scroll_region = Line(0)..Line(self.grid.screen_lines() as i32);
+
+        // Pen (SGR) back to the default, and the character sets with it.
+        // Hyperlink state belongs to OSC 8, not to DECSTR.
+        self.grid
+            .set_template_style(crate::crosswords::style::Style::default());
+        self.active_charset = Default::default();
+        self.grid.cursor.charsets = Default::default();
+
+        // A saved cursor now restores to the home position with the defaults.
+        self.grid.saved_cursor = Cursor::default();
+
+        // xterm also clears modifyOtherKeys and the cursor style. Only the
+        // shape has a stored default here; DECSCUSR 0 keeps the blink state.
+        self.modify_other_keys = 0;
+        self.cursor_shape = self.default_cursor_shape;
+        self.event_proxy
+            .send_event(RioEvent::CursorBlinkingChange, self.window_id);
+        self.damage_cursor();
+    }
+
     #[inline]
     fn terminal_attribute(&mut self, attr: Attr) {
         trace!("Setting attribute: {:?}", attr);
@@ -7852,6 +7891,9 @@ mod input_color_tests;
 
 #[cfg(test)]
 mod command_actions_tests;
+
+#[cfg(test)]
+mod soft_reset_tests;
 
 #[cfg(test)]
 mod tests {
