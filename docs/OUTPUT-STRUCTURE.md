@@ -3,7 +3,7 @@
 Automexia colors ordinary command output by *shape*, not by command. This page
 is the rule reference for contributors. The user-facing description is
 [Readable output](user-guide/readable-output.md); the decision record is
-[ADR 0105](adr/0105-general-output-structure-engine.md).
+[ADR 0106](adr/0106-general-output-structure-engine.md).
 
 ## Ownership and eligibility
 

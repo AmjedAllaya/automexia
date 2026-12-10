@@ -1,4 +1,4 @@
-# ADR 0105: General output structure engine
+# ADR 0106: General output structure engine
 
 Status: Implemented in source; real-window verification on Windows, WSL and
 other platforms is reported separately.

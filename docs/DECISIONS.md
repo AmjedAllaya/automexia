@@ -99,3 +99,10 @@ copy/insertion, exact-launch and connection-hook authority remain separate.
 extension, run one bounded, read-only `git status` for a repository that passive
 discovery found, only after the user turns the marker on. Passive discovery and
 extensions keep no process authority.
+
+## General output structure
+
+[ADR 0106](adr/0106-general-output-structure-engine.md) gives ordinary command
+output one tool-agnostic structure engine: it classifies the shape of plain
+output rows and paints only default-styled cells with a theme-aware palette. It
+never rewrites, reflows or changes copied text, and it can be turned off.
