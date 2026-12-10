@@ -7936,15 +7936,16 @@ impl<U: EventListener> Crosswords<U> {
 }
 
 #[cfg(test)]
+mod color_scheme_tests;
+
+#[cfg(test)]
 mod input_color_tests;
 
 #[cfg(test)]
-mod command_actions_tests;
+mod device_status_tests;
 
 #[cfg(test)]
-mod color_scheme_tests;
-#[cfg(test)]
-mod device_status_tests;
+mod command_actions_tests;
 
 #[cfg(test)]
 mod tests {
