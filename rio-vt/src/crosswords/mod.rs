@@ -721,6 +721,12 @@ pub struct SessionActivity {
     pub remote_used: bool,
 }
 
+/// Most combining marks one cell keeps; later ones are dropped. Every mark is
+/// stored in the cell's extras slot, so an unbounded run (`e` U+0301 repeated
+/// with `ESC[65535b`) would grow one cell, and the work to shape and copy it,
+/// without limit. No script stacks anywhere near this many marks on one base.
+const MAX_ZEROWIDTH_PER_CELL: usize = 64;
+
 #[derive(Debug)]
 pub struct Crosswords<U>
 where
@@ -5537,21 +5543,35 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 }
             }
 
-            let cell = &mut self.grid[row][column];
-            let existing_id = cell.extras_id();
-            if let Some(id) = existing_id {
-                if let Some(extras) = self.grid.extras_table.get_mut(id) {
-                    extras.zerowidth.push(c);
-                }
-            } else {
-                let mut extras = crate::crosswords::square::Extras::default();
-                extras.zerowidth.push(c);
-                let id = self.grid.alloc_extras(extras);
-                let cell = &mut self.grid[row][column];
-                cell.set_extras_id(Some(id));
-                cell.insert_cell_flag(CellFlags::GRAPHEME);
-                self.grid[row].has_extras = true;
+            // Extras slots are not reference-counted: every cell written under
+            // one OSC 8 hyperlink shares the cursor template's slot. Pushing a
+            // mark into that slot would attach it to the whole link, and to
+            // every later cell written under the template. Copy the slot
+            // instead, so the marked cell gets its own (marks + hyperlink)
+            // slot and its neighbors keep theirs.
+            //
+            // Adapted from raphamorim/rio aec5eb7 (MIT): a cell keeps a bounded
+            // number of marks and drops the rest, so a run such as `e`, U+0301
+            // and `ESC[65535b` cannot grow one cell without limit.
+            let existing = self.grid[row][column]
+                .extras_id()
+                .and_then(|id| self.grid.extras_table.get(id));
+            if existing
+                .is_some_and(|extras| extras.zerowidth.len() >= MAX_ZEROWIDTH_PER_CELL)
+            {
+                return;
             }
+            let mut extras = existing.cloned().unwrap_or_default();
+            extras.zerowidth.push(c);
+            let id = self.grid.alloc_extras(extras);
+            if id == 0 {
+                // The slot table is full; keep the previous content.
+                return;
+            }
+            let cell = &mut self.grid[row][column];
+            cell.set_extras_id(Some(id));
+            cell.insert_cell_flag(CellFlags::GRAPHEME);
+            self.grid[row].has_extras = true;
             // This mutates a previously painted cell and returns before
             // the ordinary write-path damage bookkeeping. Repaint the
             // row immediately so late combining marks never stay stale.
@@ -12940,6 +12960,77 @@ mod tests {
         assert_eq!(
             cw.grid.extras_table.get(extras_id).unwrap().zerowidth,
             ['\u{0301}']
+        );
+    }
+
+    /// A mark on one hyperlinked cell must not spread to the rest of the link:
+    /// every cell written under an OSC 8 hyperlink shares the cursor template's
+    /// extras slot, so the mark has to go into a copy.
+    #[test]
+    fn combining_mark_keeps_the_rest_of_a_hyperlink_unmarked() {
+        use crate::crosswords::square::Hyperlink;
+        use crate::performer::handler::Handler;
+        let mut cw = new_term(10, 3);
+        cw.set_hyperlink(Some(Hyperlink::new(Some("link"), "https://example.test/")));
+        cw.input('a');
+        cw.input('b');
+        cw.input('\u{0301}');
+        cw.input('c');
+
+        let extras = |col: usize| {
+            cw.grid[Line(0)][Column(col)]
+                .extras_id()
+                .and_then(|id| cw.grid.extras_table.get(id))
+                .cloned()
+                .expect("a hyperlinked cell keeps its extras")
+        };
+        let (a, b, c) = (extras(0), extras(1), extras(2));
+        assert!(a.zerowidth.is_empty());
+        assert_eq!(b.zerowidth, ['\u{0301}']);
+        assert!(c.zerowidth.is_empty());
+        for cell in [&a, &b, &c] {
+            assert_eq!(
+                cell.hyperlink.as_ref().map(Hyperlink::uri),
+                Some("https://example.test/")
+            );
+        }
+    }
+
+    /// A flood of marks on one base (`e`, U+0301 and `ESC[65535b`) keeps the
+    /// first marks and drops the rest instead of growing the cell.
+    #[test]
+    fn combining_marks_are_capped_per_cell() {
+        use crate::performer::handler::Handler;
+        let mut cw = new_term(10, 3);
+        cw.input('e');
+        for _ in 0..MAX_ZEROWIDTH_PER_CELL * 4 {
+            cw.input('\u{0301}');
+        }
+
+        let id = cw.grid[Line(0)][Column(0)].extras_id().unwrap();
+        let marks = &cw.grid.extras_table.get(id).unwrap().zerowidth;
+        assert_eq!(marks.len(), MAX_ZEROWIDTH_PER_CELL);
+
+        // The next character still lands in the next cell, without marks.
+        cw.input('x');
+        assert_eq!(cw.grid[Line(0)][Column(1)].c(), 'x');
+        assert!(cw.grid[Line(0)][Column(1)].extras_id().is_none());
+    }
+
+    /// Marks below the cap keep arriving in order.
+    #[test]
+    fn combining_marks_below_the_cap_are_all_kept() {
+        use crate::performer::handler::Handler;
+        let mut cw = new_term(10, 3);
+        cw.input('a');
+        cw.input('\u{0301}');
+        cw.input('\u{0302}');
+        cw.input('\u{0303}');
+
+        let id = cw.grid[Line(0)][Column(0)].extras_id().unwrap();
+        assert_eq!(
+            cw.grid.extras_table.get(id).unwrap().zerowidth,
+            ['\u{0301}', '\u{0302}', '\u{0303}']
         );
     }
 
