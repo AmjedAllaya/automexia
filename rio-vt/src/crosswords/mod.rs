@@ -33,7 +33,6 @@ mod user_var_chronology_tests;
 #[cfg(test)]
 mod user_vars_tests;
 
-use crate::ansi::checksum::{self, ChecksumFlags};
 use crate::ansi::graphics::Graphics;
 use crate::ansi::graphics::KittyPlacement;
 use crate::ansi::graphics::UpdateQueues;
@@ -827,8 +826,8 @@ where
     /// checksumming one cell at a time reads the screen back to the program.
     checksum_reports: bool,
     /// The checksum flags a full reset restores, and the ones in effect.
-    checksum_default: ChecksumFlags,
-    checksum_flags: ChecksumFlags,
+    checksum_default: crate::ansi::checksum::ChecksumFlags,
+    checksum_flags: crate::ansi::checksum::ChecksumFlags,
 
     // The stack for the keyboard modes.
     modify_other_keys: u8,
@@ -942,8 +941,8 @@ impl<U: EventListener> Crosswords<U> {
             damage_event_in_flight: false,
             last_bell: None,
             checksum_reports: false,
-            checksum_default: ChecksumFlags::empty(),
-            checksum_flags: ChecksumFlags::empty(),
+            checksum_default: crate::ansi::checksum::ChecksumFlags::empty(),
+            checksum_flags: crate::ansi::checksum::ChecksumFlags::empty(),
             modify_other_keys: 0,
             keyboard_mode_stack: Default::default(),
             keyboard_mode_idx: 0,
@@ -2990,7 +2989,10 @@ impl<U: EventListener> Crosswords<U> {
     /// text they did not write, so the terminal ignores both until the host calls
     /// this. It exists for conformance suites; an application should not enable
     /// it for the programs a user runs.
-    pub fn enable_checksum_reports(&mut self, default_flags: ChecksumFlags) {
+    pub fn enable_checksum_reports(
+        &mut self,
+        default_flags: crate::ansi::checksum::ChecksumFlags,
+    ) {
         self.checksum_reports = true;
         self.checksum_default = default_flags;
         self.checksum_flags = default_flags;
@@ -3001,6 +3003,7 @@ impl<U: EventListener> Crosswords<U> {
     /// top margin. They are clamped to the screen, and an empty rectangle sums
     /// to zero.
     fn rectangle_checksum(&self, top: u16, left: u16, bottom: u16, right: u16) -> u16 {
+        use crate::ansi::checksum::Checksum;
         use crate::crosswords::style::StyleFlags;
 
         let rows = self.grid.screen_lines();
@@ -3030,7 +3033,7 @@ impl<U: EventListener> Crosswords<U> {
             return 0;
         }
 
-        let mut sum = checksum::Checksum::new(self.checksum_flags);
+        let mut sum = Checksum::new(self.checksum_flags);
         for line in top - 1..bottom {
             let row = &self.grid[Line(line as i32)];
             for column in left - 1..right {
@@ -6634,7 +6637,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         }
         let sum = self.rectangle_checksum(top, left, bottom, right);
         self.event_proxy.send_event(
-            RioEvent::PtyWrite(self.route_id, checksum::report(id, sum)),
+            RioEvent::PtyWrite(self.route_id, crate::ansi::checksum::report(id, sum)),
             self.window_id,
         );
     }
@@ -6642,7 +6645,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     #[inline]
     fn set_checksum_flags(&mut self, flags: u16) {
         if self.checksum_reports {
-            self.checksum_flags = ChecksumFlags::from_param(flags);
+            self.checksum_flags = crate::ansi::checksum::ChecksumFlags::from_param(flags);
         }
     }
 

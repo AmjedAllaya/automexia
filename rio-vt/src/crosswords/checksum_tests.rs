@@ -2,6 +2,7 @@
 //! then reports xterm's checksum of a rectangle of the screen.
 
 use super::*;
+use crate::ansi::checksum::ChecksumFlags;
 use crate::performer::handler::Processor;
 use std::cell::RefCell;
 use std::rc::Rc;
