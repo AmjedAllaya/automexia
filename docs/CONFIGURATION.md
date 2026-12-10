@@ -987,8 +987,12 @@ retained input. Decoded images retain their separate storage limits.
 
 Desktop notifications requested by output (OSC 9 and OSC 777) appear only
 while the window that received the output is unfocused. Output in the focused
-window never raises one, whichever tab or pane it comes from. To turn them off,
-use Settings > Terminal > Program notifications, or:
+window never raises one, whichever tab or pane it comes from. An OSC 9 notification
+body is everything after `9;`, semicolons included. ConEmu's numbered OSC 9
+forms are not notifications: `9;4` is a progress report, and the others (for
+example the `9;9` working-directory report some prompts send) are ignored
+rather than shown as a notification whose text is a number. To turn
+notifications off, use Settings > Terminal > Program notifications, or:
 
 ```toml
 [notifications]
