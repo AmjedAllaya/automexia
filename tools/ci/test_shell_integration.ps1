@@ -115,6 +115,30 @@ if ($integrationSource -notmatch '\$continuation\s*\+\s*\$pathPrompt\s*\+\s*"`r`
 if ($integrationSource -notmatch 'return\s+\$lambda\s*\+\s*\$input' -or $integrationSource -match 'return\s+\$pathPrompt') { throw 'PowerShell does not limit PSReadLine ownership to the editable lambda row' }
 if ($integrationSource -match '\.\.\.[\\/]') { throw 'PowerShell prompt still truncates the current path' }
 if ($global:LASTEXITCODE -ne 73) { throw 'PowerShell prompt changed LASTEXITCODE' }
+# A directory name is attacker-controlled on Unix-like hosts. It must never end
+# an OSC sequence early, so the location report is percent-encoded and control
+# characters never reach the window title or the prompt path row.
+$escapeCharacter = [char]27
+$bellCharacter = [char]7
+$hostileDirectory = "C:/x$escapeCharacter]52;c;SGVsbG8=${bellCharacter}y;a?b#c%20 Z$([char]0x00EB)"
+$expectedOsc7Path = 'C:/x%1B%5D52%3Bc%3BSGVsbG8%3D%07y%3Ba%3Fb%23c%2520%20Z%C3%AB'
+if ((ConvertTo-AutomexiaOsc7Path -Path $hostileDirectory) -cne $expectedOsc7Path) {
+    throw 'PowerShell does not percent-encode a hostile directory name in OSC 7'
+}
+if ((ConvertTo-AutomexiaOsc7Path -Path 'C:/Users/plain-name_1/src.d') -cne 'C:/Users/plain-name_1/src.d') {
+    throw 'PowerShell changed a directory name that needs no encoding'
+}
+if ((Remove-AutomexiaControlCharacters -Text "a${escapeCharacter}b$([char]0x0085)c$bellCharacter") -cne 'abc') {
+    throw 'PowerShell does not remove control characters from window-title text'
+}
+if ((Remove-AutomexiaControlCharacters -Text "a${escapeCharacter}b$bellCharacter" -Replacement '?') -cne 'a?b?') {
+    throw 'PowerShell does not replace control characters in the prompt path'
+}
+$styledHostilePath = Format-AutomexiaPromptPath -Path "C:/x${escapeCharacter}]52;c;y${bellCharacter}z/leaf"
+if ($styledHostilePath -match "${bellCharacter}" -or
+    ($styledHostilePath -replace "$escapeCharacter\[[0-9;]*m", '').Contains([string]$escapeCharacter)) {
+    throw 'PowerShell prompt path row still carries a raw control character from the directory name'
+}
 $previousConsoleOut = [Console]::Out
 $redrawConsoleOut = New-Object System.IO.StringWriter
 try {

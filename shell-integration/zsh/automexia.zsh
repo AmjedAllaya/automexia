@@ -400,8 +400,60 @@ elif [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 && $- == *i* && -t 2 &&
 fi
 unfunction __automexia_find_eza 2>/dev/null || true
 
+# A directory name is attacker-controlled: a cloned repository or an unpacked
+# archive can contain one with an ESC or BEL byte, which would end an OSC
+# sequence early and let the rest run as terminal output. Everything below
+# therefore encodes or removes control bytes before a path, host or user name
+# reaches the terminal. Builtins only, and plain text costs one pattern test.
+
+# Percent-encode every byte of $1 that RFC 3986 does not keep literal and store
+# the result in REPLY. `/` stays literal, so the path keeps its shape, and `;`,
+# `?`, `#` and `%` can no longer truncate or misread it.
+__automexia_osc7_encode() {
+  emulate -L zsh
+  # Count and index bytes, not characters, so UTF-8 encodes like a URL library.
+  setopt no_multibyte
+  local value=$1 encoded='' character
+  integer index length=${#value} code
+  if [[ $value != *[^A-Za-z0-9/._~:-]* ]]; then
+    REPLY=$value
+    return 0
+  fi
+  for (( index = 1; index <= length; index++ )); do
+    character=${value[index]}
+    case $character in
+      [A-Za-z0-9/._~:-]) encoded+=$character ;;
+      *)
+        # #character is the code of its first byte; [##16] prints it as bare
+        # hexadecimal digits, which the left pad widens to two.
+        code=$(( #character & 255 ))
+        character=$(( [##16] code ))
+        encoded+="%${(l:2::0:)character}"
+        ;;
+    esac
+  done
+  REPLY=$encoded
+}
+
+# Store $1 in REPLY with every control character replaced by $2. `print -r`
+# and `printf %s` never expand escapes, but a raw ESC or BEL byte in the value
+# is still a control character.
+__automexia_sanitize_text() {
+  emulate -L zsh
+  local value=$1
+  if [[ $value == *[[:cntrl:]]* ]]; then
+    value=${value//[[:cntrl:]]/$2}
+  fi
+  REPLY=$value
+}
+
 __automexia_print_colored_path() {
-  local remaining=$1 component separators color parent_index=0
+  # The path is printed into the prompt as text, so a control character in a
+  # directory name would otherwise run as a terminal sequence at every prompt.
+  # Show it as `?` instead, the way shells render unprintable prompt bytes.
+  local REPLY
+  __automexia_sanitize_text "$1" '?'
+  local remaining=$REPLY component separators color parent_index=0
   local first_component=1
   local root_color=$'\e[38;2;98;176;255m'
   local parent_cyan=$'\e[38;2;80;213;255m'
@@ -453,8 +505,21 @@ __automexia_precmd() {
   __automexia_publish_selector_hints
   printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
   printf '\e[0m\e]133;D;%s\a' "$exit_status"
-  printf '\e]7;file://%s%s\a' "${HOST:-localhost}" "${PWD// /%20}"
-  printf '\e]2;%s@%s: %s\a' "${USER:-user}" "${HOST:-host}" "$PWD"
+  local REPLY osc7_host osc7_path title_user title_host title_directory
+  # A host name never holds a control byte or a slash; dropping them keeps a
+  # damaged value from shifting where the path begins.
+  __automexia_sanitize_text "${HOST:-localhost}" ''
+  osc7_host=${REPLY//\//}
+  __automexia_osc7_encode "$PWD"
+  osc7_path=$REPLY
+  printf '\e]7;file://%s%s\a' "${osc7_host:-localhost}" "$osc7_path"
+  __automexia_sanitize_text "${USER:-user}" ''
+  title_user=$REPLY
+  __automexia_sanitize_text "${HOST:-host}" ''
+  title_host=$REPLY
+  __automexia_sanitize_text "$PWD" ''
+  title_directory=$REPLY
+  printf '\e]2;%s@%s: %s\a' "$title_user" "$title_host" "$title_directory"
   ((__automexia_prompt_generation += 1))
   __automexia_prompt_is_active=1
   # Automexia owns the stable context spacer and complete path rows. ZLE owns
