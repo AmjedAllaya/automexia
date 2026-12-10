@@ -1,0 +1,75 @@
+# Readable output
+
+Most command output is plain text with no markup, yet nearly every tool lays it
+out the same few ways: headings, `Label: value` facts, lists of names, status
+lines such as `Compiling serde v1.0`, log lines, diagnostics and prompts, with
+sizes, versions, paths and durations inside them. Automexia recognizes those
+*shapes*, never a particular command, and colors them so a screen of output can
+be scanned instead of read word by word.
+
+It works the same for `apt`, `git`, `docker`, `cargo`, `npm`, `pip`, `kubectl`,
+build and test logs, and for any tool Automexia has never heard of.
+
+## What you see
+
+| Shape | Look |
+|---|---|
+| Section headings (`Summary:`, `==> Installing`, `# Notes`, an underlined title) | Bold accent color |
+| Names listed under a heading | Soft green |
+| `Label: value` facts and `key=value` pairs | Quiet label, then the values |
+| Leading action word (`Compiling`, `Unpacking`, `Get:1`) | Bold accent color |
+| The thing acted on, beside its version (`tar (1.35)`, `serde v1.0`) | Blue name, purple version |
+| Sizes, durations, counts, percentages, numbers | Blue |
+| Zero (`0 failed`, `Removing: 0`) | Dimmed, so non-zero stands out |
+| Paths, `file:line:col`, URLs | Path or accent color |
+| Addresses, ports, hashes and ids | Purple or muted |
+| Timestamps and separators | Muted |
+| `error`, `warning`, `ok`, `✓`, `✗` | Bold red, amber, green |
+| Unified diffs | Green added lines, red removed lines, accent hunk headers |
+| Compiler diagnostics (`-->`, gutters, `^^^`) | Muted gutter, colored caret and locator |
+| Confirmation prompts (`[Y/n]`) | Accent choice group |
+
+Colors come from your active theme, so light and dark themes both stay
+readable, and emphasis never relies on color alone: headings, actions and
+statuses are also bold.
+
+## What it never does
+
+* It never changes text. Selecting, copying, searching, scrollback and piped
+  data always see exactly what the program printed.
+* It never overrides a program's own colors, bold or dim, and selection and
+  search highlights always win. Only text drawn in the default color is
+  recolored.
+* It never touches full-screen programs (editors, `htop`, `less`, `tmux`) or
+  anything that captures the mouse, and it never colors your prompt or what you
+  type.
+* It does not guess: rows that are over budget, contain control characters, or
+  are only partly on screen stay plain, and ordinary sentences are left alone.
+
+## Turning it down or off
+
+Everything is optional and lives in the configuration file:
+
+```toml
+[presentation]
+output-structure = true   # false: no structural recoloring at all
+
+[presentation.structure]
+headings = true   # headings, list items, labels, action words, prompts
+values = true     # sizes, versions, paths, URLs, addresses, numbers
+status = true     # error / warning / success / info words and symbols
+diffs = true      # added, removed and hunk lines of a diff
+emphasis = true   # bold for headings, actions and statuses
+dim-zero = true   # quiet zeroes so counts that matter stand out
+```
+
+`presentation.output-highlighting = false` also turns structural recoloring off,
+because it is the master switch for coloring detected output. The package
+progress colors that existed before keep their own look and switches.
+
+## If something looks wrong
+
+Tell us the command and paste the row. Because rules are shape-based, a wrong
+color is a rule to improve, not a command to special-case. The rule reference
+([Output structure](../OUTPUT-STRUCTURE.md)) explains each rule and how to add
+a regression fixture for it.

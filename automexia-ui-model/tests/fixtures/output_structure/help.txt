@@ -1,0 +1,11 @@
+Usage:
+  tool <command> [flags]
+
+Available Commands:
+  build       Build the project
+  test        Run the tests
+  help        Help about any command
+
+Flags:
+  -h, --help   help for tool
+  -v, --verbose    Verbose output

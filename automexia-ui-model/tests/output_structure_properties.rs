@@ -1,0 +1,285 @@
+//! Property tests: whatever the terminal prints, the engine returns bounded,
+//! well-formed, deterministic fields and never panics.
+
+use automexia_ui_model::output_structure::{
+    Analyzer, Field, LineKind, MAX_FIELDS_PER_ROW, MAX_ROWS, MAX_ROW_BYTES,
+};
+use proptest::prelude::*;
+
+const SOUP: &[&str] = &[
+    "2707",
+    "kB",
+    "MB",
+    "/usr/local/bin",
+    "./relative/path.rs:12:5",
+    "C:\\Users\\x\\f.txt",
+    "https://example.invalid/a?b=c",
+    "--flag",
+    "-v",
+    "1.2.3",
+    "v1.0.0",
+    "2:24.1.10-1ubuntu0.1",
+    "ERROR",
+    "WARN",
+    "warning:",
+    "error:",
+    "note:",
+    "[Y/n]",
+    "(y/n)",
+    "Get:1",
+    "12:30:45",
+    "2026-12-10",
+    "2026-12-10T09:36:35Z",
+    "10.0.0.1:80",
+    "fe80::1",
+    "key=value",
+    "level=warn",
+    "Label:",
+    "\"quoted text\"",
+    "'single'",
+    "`code`",
+    "(1.2)",
+    "[241 kB]",
+    "->",
+    "==>",
+    "#",
+    "...",
+    "\u{2026}",
+    "中文",
+    "caf\u{e9}",
+    "0",
+    "3.5s",
+    "40%",
+    "1/5",
+    "@@",
+    "+",
+    "-",
+    "|",
+    "^",
+    "=",
+    "*",
+    "x",
+    "the",
+    "and",
+    "Compiling",
+    "Downloading",
+    "tar",
+    "amd64",
+    "3af0e3249391",
+    "0xdeadbeef",
+    "user@host",
+    "a/b",
+    "---",
+    "====",
+    "\u{2713}",
+    "\u{2717}",
+    "[",
+    "]",
+    "(",
+    ")",
+];
+
+fn soup() -> impl Strategy<Value = String> {
+    (
+        0usize..6,
+        prop::collection::vec((prop::sample::select(SOUP), 1usize..4), 0..28),
+    )
+        .prop_map(|(indent, words)| {
+            let mut row = " ".repeat(indent);
+            for (word, gap) in words {
+                row.push_str(word);
+                row.push_str(&" ".repeat(gap));
+            }
+            row
+        })
+}
+
+fn any_row() -> impl Strategy<Value = String> {
+    prop_oneof![
+        3 => soup(),
+        2 => "[ -~\t]{0,160}",
+        2 => "\\PC{0,80}",
+        1 => any::<String>(),
+    ]
+}
+
+fn check(text: &str, fields: &[Field]) -> Result<(), TestCaseError> {
+    prop_assert!(fields.len() <= MAX_FIELDS_PER_ROW);
+    let mut previous_end = 0usize;
+    for field in fields {
+        let (start, end) = (field.start as usize, field.end as usize);
+        prop_assert!(start < end, "empty field {:?} in {:?}", field, text);
+        prop_assert!(start >= previous_end, "overlap in {:?}", text);
+        prop_assert!(end <= text.len(), "bounds in {:?}", text);
+        prop_assert!(
+            text.is_char_boundary(start) && text.is_char_boundary(end),
+            "char boundary in {:?}",
+            text
+        );
+        // Fields never swallow surrounding whitespace.
+        let inner = &text[start..end];
+        prop_assert!(
+            !inner.starts_with(char::is_whitespace),
+            "{:?} in {:?}",
+            inner,
+            text
+        );
+        prop_assert!(
+            !inner.ends_with(char::is_whitespace),
+            "{:?} in {:?}",
+            inner,
+            text
+        );
+        previous_end = end;
+    }
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn fields_are_sorted_disjoint_bounded_and_on_character_boundaries(
+        rows in prop::collection::vec(any_row(), 1..40),
+    ) {
+        let mut analyzer = Analyzer::new();
+        for row in &rows {
+            analyzer.push_row(row);
+        }
+        analyzer.finish();
+        for (index, row) in rows.iter().enumerate() {
+            check(row, analyzer.fields(index))?;
+        }
+    }
+
+    #[test]
+    fn analysis_is_deterministic_and_reusable(
+        rows in prop::collection::vec(any_row(), 1..30),
+    ) {
+        let run = |analyzer: &mut Analyzer| {
+            analyzer.clear();
+            for row in &rows {
+                analyzer.push_row(row);
+            }
+            analyzer.finish();
+            (0..rows.len())
+                .map(|index| (analyzer.kind(index), analyzer.fields(index).to_vec()))
+                .collect::<Vec<_>>()
+        };
+        let mut reused = Analyzer::new();
+        let first = run(&mut reused);
+        let second = run(&mut reused);
+        let fresh = run(&mut Analyzer::new());
+        prop_assert_eq!(&first, &second);
+        prop_assert_eq!(&first, &fresh);
+    }
+
+    #[test]
+    fn terminal_padding_never_changes_the_analysis(
+        rows in prop::collection::vec(soup(), 1..20),
+        padding in 1usize..300,
+    ) {
+        let padded: Vec<String> = rows
+            .iter()
+            .map(|row| format!("{row}{}", " ".repeat(padding)))
+            .collect();
+        let mut plain = Analyzer::new();
+        let mut wide = Analyzer::new();
+        for (row, padded) in rows.iter().zip(&padded) {
+            plain.push_row(row);
+            wide.push_row(padded);
+        }
+        plain.finish();
+        wide.finish();
+        for (index, row) in rows.iter().enumerate() {
+            prop_assert_eq!(plain.fields(index), wide.fields(index), "{:?}", row);
+            prop_assert_eq!(plain.kind(index), wide.kind(index));
+        }
+    }
+
+    #[test]
+    fn control_characters_make_a_row_opaque(
+        prefix in soup(),
+        control in prop::sample::select(vec!['\u{1b}', '\u{7}', '\u{8}', '\u{0}', '\u{7f}', '\r']),
+        suffix in soup(),
+    ) {
+        let row = format!("{prefix}{control}{suffix}");
+        let mut analyzer = Analyzer::new();
+        analyzer.push_row(&row);
+        analyzer.finish();
+        prop_assert!(analyzer.fields(0).is_empty(), "{:?}", row);
+        prop_assert!(matches!(analyzer.kind(0), LineKind::Opaque | LineKind::Blank));
+    }
+
+    #[test]
+    fn rows_are_independent_of_unrelated_rows_that_follow(
+        head in soup(),
+        tail in prop::collection::vec(soup(), 0..10),
+    ) {
+        // Token-level facts about a row never depend on later output, except
+        // the documented block promotions, which only add fields to the row
+        // *before* deeper-indented text or an underline. A row followed by a
+        // blank line is therefore stable.
+        let mut alone = Analyzer::new();
+        alone.push_row(&head);
+        alone.push_row("");
+        alone.finish();
+        let mut followed = Analyzer::new();
+        followed.push_row(&head);
+        followed.push_row("");
+        for row in &tail {
+            followed.push_row(row);
+        }
+        followed.finish();
+        prop_assert_eq!(alone.fields(0), followed.fields(0), "{:?}", head);
+    }
+}
+
+#[test]
+fn oversized_rows_are_never_analyzed() {
+    let mut analyzer = Analyzer::new();
+    let huge = format!("{} 2707 kB", "x".repeat(MAX_ROW_BYTES + 1));
+    analyzer.push_row(&huge);
+    analyzer.push_row("Download size: 2707 kB");
+    analyzer.finish();
+    assert!(analyzer.fields(0).is_empty());
+    assert_eq!(analyzer.kind(0), LineKind::Opaque);
+    assert!(!analyzer.fields(1).is_empty());
+}
+
+#[test]
+fn row_count_is_bounded_but_indices_stay_aligned() {
+    let mut analyzer = Analyzer::new();
+    for index in 0..MAX_ROWS + 50 {
+        assert_eq!(analyzer.push_row("Total: 3 kB"), index);
+    }
+    analyzer.finish();
+    assert!(!analyzer.fields(MAX_ROWS - 1).is_empty());
+    assert!(analyzer.fields(MAX_ROWS).is_empty());
+    assert_eq!(analyzer.kind(MAX_ROWS + 49), LineKind::Opaque);
+    // Out-of-range reads are safe.
+    assert!(analyzer.fields(usize::MAX).is_empty());
+    assert_eq!(analyzer.kind(usize::MAX), LineKind::Opaque);
+}
+
+#[test]
+fn a_boundary_stops_diff_and_diagnostic_state() {
+    let mut analyzer = Analyzer::new();
+    analyzer.push_row("diff --git a/x b/x");
+    analyzer.push_row("@@ -1,2 +1,2 @@");
+    analyzer.boundary();
+    analyzer.push_row("-not a removal any more");
+    analyzer.finish();
+    assert_eq!(analyzer.kind(0), LineKind::Diff);
+    assert_ne!(analyzer.kind(2), LineKind::Diff);
+}
+
+#[test]
+fn every_field_budget_holds_for_pathological_rows() {
+    let numbers = (0..2000)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut analyzer = Analyzer::new();
+    analyzer.push_row(&numbers);
+    analyzer.finish();
+    assert!(analyzer.fields(0).len() <= MAX_FIELDS_PER_ROW);
+}

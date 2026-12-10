@@ -7303,7 +7303,7 @@ impl Screen<'_> {
                 inline_tables: crate::automexia::inline_tables::InlineTables,
                 output_classifications:
                     Vec<Option<crate::automexia::output_semantics::OutputClassification>>,
-                output_accents: Vec<crate::grid_emit::OutputAccentRow>,
+                output_accents: crate::output_structure::OutputAccents,
                 input_accents:
                     Vec<Vec<Option<crate::renderer::command_input::CommandSpanKind>>>,
                 cursor_visible: bool,
@@ -7569,6 +7569,9 @@ impl Screen<'_> {
             let row_scratch = &mut self.row_render_scratch;
             let renderer_ref = &self.renderer;
             let command_theme = std::cell::OnceCell::new();
+            // Resolved once per frame, only if a visible row carries
+            // structure spans.
+            let structure_ink = std::cell::OnceCell::new();
             for (route_id, grid) in self.grids.iter_mut() {
                 let Some(p) = panels.iter_mut().find(|p| p.route_id == *route_id) else {
                     continue;
@@ -7719,7 +7722,18 @@ impl Screen<'_> {
                             &mut row_scratch.foregrounds,
                             classification,
                             input_accents,
-                            crate::grid_emit::output_accents_at(&p.output_accents, source_y),
+                            crate::grid_emit::output_accents_at(&p.output_accents, source_y)
+                                .map(|spans| crate::grid_emit::OutputPaint {
+                                    spans,
+                                    ink: structure_ink.get_or_init(|| {
+                                        crate::output_structure::StructureInk::new(
+                                            command_theme.get_or_init(|| {
+                                                crate::renderer::ui_theme::UiTheme::from_colors(&renderer_ref.named_colors)
+                                            }),
+                                            &renderer_ref.presentation.structure,
+                                        )
+                                    }),
+                                }),
                         );
                         grid.write_row(
                             y as u32,

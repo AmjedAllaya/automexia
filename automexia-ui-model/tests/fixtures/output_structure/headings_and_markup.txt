@@ -1,0 +1,9 @@
+==> Installing wget
+==> Downloading https://example.com/wget-1.21.tar.gz
+# Release notes
+## Changes
+=== Setup ===
+[general]
+Section Title
+-------------
+Usage: tool [OPTIONS] <FILE>

@@ -1,0 +1,15 @@
+Action	   [phase|Compiling] [subject|serde] [version|v1.0.200]
+Action	   [phase|Compiling] [subject|tokio] [version|v1.38.0] ([path|/srv/work/tokio])
+Action	   [phase|Compiling] [subject|my-app] [version|v0.1.0] ([path|/srv/work/my-app])
+KeyValue	[warning|warning:] unused variable: [quoted|`x`]
+Diagnostic	 [marker|-->] [path|src/main.rs]:[number|4]:[number|9]
+Diagnostic	  [muted||]
+Diagnostic	[muted|4 |]     let x = 5;
+Diagnostic	  [muted||]         [warning|^] help: if this is intentional, prefix it with an underscore: `_x`
+Diagnostic	  [muted||]
+KeyValue	  [marker|=] [info|note:] [quoted|`#[warn(unused_variables)]`] on by default
+Blank	
+KeyValue	[error|error[E0308]:] mismatched types
+Action	    [phase|Finished] [quoted|`dev`] profile [unoptimized + debuginfo] target(s) in [duration|4.21s]
+Action	     [phase|Running] [path|`target/debug/my-app`]
+Plain	test result: ok. [number|12] passed; [zero|0] failed; [number|1] ignored; [zero|0] measured; [zero|0] filtered out; finished in [duration|0.31s]

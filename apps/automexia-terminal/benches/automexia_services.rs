@@ -311,6 +311,7 @@ criterion_group!(
     core_table_view,
     inline_pipeline,
     session_recovery_checkpoint,
+    output_structure,
     command_information
 );
 criterion_main!(benches);
@@ -874,5 +875,127 @@ fn session_recovery_checkpoint(c: &mut Criterion) {
             black_box(bytes)
         })
     });
+    group.finish();
+}
+
+/// General output structure engine over a screen of logical rows, padded to the
+/// terminal width exactly as the classification pass hands them over.
+fn output_structure(c: &mut Criterion) {
+    use automexia_ui_model::output_structure::{
+        Analyzer, FieldRole, MAX_FIELDS_PER_ROW, MAX_ROWS,
+    };
+
+    const FIXTURES: &str = "../../automexia-ui-model/tests/fixtures/output_structure";
+    macro_rules! corpus {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../../automexia-ui-model/tests/fixtures/output_structure/",
+                $name,
+                ".txt"
+            ))
+        };
+    }
+    let _ = FIXTURES;
+    let screen = |sources: &[&str], rows: usize, columns: usize| -> Vec<String> {
+        sources
+            .iter()
+            .flat_map(|source| source.lines())
+            .cycle()
+            .take(rows)
+            .map(|line| {
+                let mut row = line.to_owned();
+                let width = row.chars().count();
+                row.push_str(&" ".repeat(columns.saturating_sub(width)));
+                row
+            })
+            .collect()
+    };
+    let analyze = |analyzer: &mut Analyzer, rows: &[String]| {
+        analyzer.clear();
+        for row in rows {
+            analyzer.push_row(black_box(row));
+        }
+        analyzer.finish();
+        (0..rows.len())
+            .map(|index| analyzer.fields(index).len())
+            .sum::<usize>()
+    };
+
+    let mut group = c.benchmark_group("output_structure");
+    let corpora: [(&str, Vec<String>, bool); 5] = [
+        ("package_manager", screen(&[corpus!("apt")], 50, 120), true),
+        ("logs", screen(&[corpus!("logs")], 50, 120), true),
+        ("prose", screen(&[corpus!("prose")], 50, 120), false),
+        (
+            "mixed",
+            screen(
+                &[
+                    corpus!("apt"),
+                    corpus!("cargo"),
+                    corpus!("docker"),
+                    corpus!("git"),
+                    corpus!("git_diff"),
+                    corpus!("logs"),
+                    corpus!("help"),
+                ],
+                50,
+                120,
+            ),
+            true,
+        ),
+        (
+            "mixed_maximum_viewport",
+            screen(
+                &[corpus!("apt"), corpus!("cargo"), corpus!("logs")],
+                MAX_ROWS,
+                200,
+            ),
+            true,
+        ),
+    ];
+    for (name, rows, expects_fields) in &corpora {
+        let mut analyzer = Analyzer::new();
+        // Correctness first: a fast path that finds nothing is not a result.
+        let found = analyze(&mut analyzer, rows);
+        assert_eq!(found > 0, *expects_fields, "{name}: {found} fields");
+        group.bench_function(format!("analyze_screen/{name}"), |b| {
+            b.iter(|| black_box(analyze(&mut analyzer, rows)))
+        });
+    }
+
+    // Hostile rows stay inside their budgets whatever they contain.
+    let numbers = (0..4000)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let oversized = format!("{} 2707 kB", "x".repeat(40 * 1024));
+    let control = format!("{}\x1b[31m 2707 kB", "word ".repeat(200));
+    let pathological = [numbers, oversized, control];
+    let mut analyzer = Analyzer::new();
+    for row in &pathological {
+        analyzer.clear();
+        analyzer.push_row(row);
+        analyzer.finish();
+        assert!(analyzer.fields(0).len() <= MAX_FIELDS_PER_ROW);
+    }
+    group.bench_function("analyze_row/hostile_bounded", |b| {
+        b.iter(|| {
+            let mut fields = 0;
+            for row in &pathological {
+                analyzer.clear();
+                analyzer.push_row(black_box(row));
+                analyzer.finish();
+                fields += analyzer.fields(0).len();
+            }
+            black_box(fields)
+        })
+    });
+    // The common idle case: a screen of blank rows.
+    let blank = vec![" ".repeat(200); 50];
+    group.bench_function("analyze_screen/blank_rows", |b| {
+        b.iter(|| black_box(analyze(&mut analyzer, &blank)))
+    });
+    assert_eq!(analyze(&mut analyzer, &blank), 0);
+    let _ = FieldRole::Muted;
     group.finish();
 }

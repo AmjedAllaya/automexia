@@ -1,0 +1,11 @@
+Diff	[heading|diff --git a/src/main.rs b/src/main.rs]
+Diff	[muted|index 3af0e32..9391c01 100644]
+Diff	[muted|--- a/src/main.rs]
+Diff	[muted|+++ b/src/main.rs]
+Diff	[hunk|@@ -10,7 +10,8 @@] fn main() {
+Diff	     let x = 1;
+Diff	[removed|-    let y = 2;]
+Diff	[added|+    let y = 3;]
+Diff	[added|+    let z = 4;]
+Diff	     println!("{x}");
+Plain	done
