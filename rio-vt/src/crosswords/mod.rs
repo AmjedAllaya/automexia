@@ -5544,34 +5544,46 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
 
             // Extras slots are not reference-counted: every cell written under
-            // one OSC 8 hyperlink shares the cursor template's slot. Pushing a
-            // mark into that slot would attach it to the whole link, and to
-            // every later cell written under the template. Copy the slot
-            // instead, so the marked cell gets its own (marks + hyperlink)
-            // slot and its neighbors keep theirs.
+            // one OSC 8 hyperlink shares the cursor template's slot, which holds
+            // the link and no marks. Pushing a mark into that slot would attach
+            // it to the whole link, and to every later cell written under the
+            // template. Copy such a slot instead, so the marked cell gets its own
+            // (marks + hyperlink) slot and its neighbors keep theirs. Any other
+            // slot belongs to this cell alone and is extended in place.
             //
             // Adapted from raphamorim/rio aec5eb7 (MIT): a cell keeps a bounded
             // number of marks and drops the rest, so a run such as `e`, U+0301
             // and `ESC[65535b` cannot grow one cell without limit.
-            let existing = self.grid[row][column]
-                .extras_id()
-                .and_then(|id| self.grid.extras_table.get(id));
+            let existing_id = self.grid[row][column].extras_id();
+            let existing = existing_id.and_then(|id| self.grid.extras_table.get(id));
             if existing
                 .is_some_and(|extras| extras.zerowidth.len() >= MAX_ZEROWIDTH_PER_CELL)
             {
                 return;
             }
-            let mut extras = existing.cloned().unwrap_or_default();
-            extras.zerowidth.push(c);
-            let id = self.grid.alloc_extras(extras);
-            if id == 0 {
-                // The slot table is full; keep the previous content.
-                return;
+            let shared_link_slot = existing.is_some_and(|extras| {
+                extras.hyperlink.is_some() && extras.zerowidth.is_empty()
+            });
+            match existing_id {
+                Some(id) if !shared_link_slot => {
+                    if let Some(extras) = self.grid.extras_table.get_mut(id) {
+                        extras.zerowidth.push(c);
+                    }
+                }
+                _ => {
+                    let mut extras = existing.cloned().unwrap_or_default();
+                    extras.zerowidth.push(c);
+                    let id = self.grid.alloc_extras(extras);
+                    if id == 0 {
+                        // The slot table is full; keep the previous content.
+                        return;
+                    }
+                    let cell = &mut self.grid[row][column];
+                    cell.set_extras_id(Some(id));
+                    cell.insert_cell_flag(CellFlags::GRAPHEME);
+                    self.grid[row].has_extras = true;
+                }
             }
-            let cell = &mut self.grid[row][column];
-            cell.set_extras_id(Some(id));
-            cell.insert_cell_flag(CellFlags::GRAPHEME);
-            self.grid[row].has_extras = true;
             // This mutates a previously painted cell and returns before
             // the ordinary write-path damage bookkeeping. Repaint the
             // row immediately so late combining marks never stay stale.
@@ -12975,6 +12987,8 @@ mod tests {
         cw.input('a');
         cw.input('b');
         cw.input('\u{0301}');
+        // A second mark extends the marked cell's own slot, not the link's.
+        cw.input('\u{0302}');
         cw.input('c');
 
         let extras = |col: usize| {
@@ -12986,7 +13000,7 @@ mod tests {
         };
         let (a, b, c) = (extras(0), extras(1), extras(2));
         assert!(a.zerowidth.is_empty());
-        assert_eq!(b.zerowidth, ['\u{0301}']);
+        assert_eq!(b.zerowidth, ['\u{0301}', '\u{0302}']);
         assert!(c.zerowidth.is_empty());
         for cell in [&a, &b, &c] {
             assert_eq!(
