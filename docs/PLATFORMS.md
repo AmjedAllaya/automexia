@@ -54,6 +54,12 @@ libraries and desktop/AppStream/URL/terminfo metadata. This proves the supported
 interfaces and package families; it does not claim manual certification of
 every distribution, compositor, GPU, or driver combination.
 
+The installed terminfo entries (`automexia` and `xterm-automexia`) extend
+`xterm-256color` with synchronized updates and the 24-bit colour capabilities
+`Tc`, `setrgbf` and `setrgbb`, so programs that read terminfo, such as tmux and
+Neovim, detect truecolor even when `COLORTERM` was not passed down to them (for
+example through `sudo`).
+
 ## macOS
 
 macOS owns native window behavior, Metal/WGPU integration, universal binary

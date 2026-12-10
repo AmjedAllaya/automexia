@@ -4587,8 +4587,11 @@ fn package_check() -> TaskResult {
     require(
         terminfo.contains("automexia|")
             && terminfo.contains("xterm-automexia|")
-            && terminfo.contains(r"Sync=\E[?2026%?%p1%{1}%-%tl%eh%;"),
-        "terminfo must define both Automexia names and advertise synchronized updates",
+            && terminfo.contains(r"Sync=\E[?2026%?%p1%{1}%-%tl%eh%;")
+            && terminfo.contains("Tc,")
+            && terminfo.contains("setrgbf=")
+            && terminfo.contains("setrgbb="),
+        "terminfo must define both Automexia names and advertise synchronized updates and truecolor",
     )?;
     let linux_package = read(&root.join("packaging/linux/nfpm.yaml"))?;
     let linux_smoke = read(&root.join("tools/ci/test_linux_package.sh"))?;
