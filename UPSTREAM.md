@@ -77,3 +77,54 @@ complete embedded mouse input, and the independent extras interning regression.
 It did not import Rio version metadata or incomplete slices of renderer/Unicode
 architectures. Future audits start after `926a398` and must reevaluate deferred
 series against Automexia's then-current ADRs and test evidence.
+
+## Upstream audit: 2026-08-15 through 2026-12-08
+
+On 2026-12-10, maintainers compared Automexia `main` with `rio-upstream/main` at
+`353efbccb8e19ac38a340d295027ab119c9163f9` (2026-12-08). The range started after
+the previous audit's head `926a398` and holds 146 upstream commits. Each commit
+was classified: 26 relevant fixes, 11 relevant features, 11 performance changes
+and 98 not applicable (release preparation, Nix and packaging, the `librio` C
+embedder API, Rio's own chrome, and behavior Automexia already has). Only
+behavior that was checked against Automexia's own code was ported or proposed, by behavior
+and not by cherry-pick, with the upstream commit IDs in each pull request. The
+Rio licence is MIT; inherited headers and the notice are untouched, and
+third-party co-authors of an adapted commit are credited in its pull request.
+
+### Ported
+
+| Upstream commits | Automexia adaptation | Regression evidence |
+|---|---|---|
+| `0cfe201`, `21082c0` | The Unix PTY launcher sets a nonzero line speed on the child's terminal before it starts, so BSD-derived kernels do not size the output queue for a zero baud rate. A refusal logs a warning and the launch continues. | A `teletypewriter` termios test reads the speed back on Linux CI. macOS throughput was not measured. |
+| `aec5eb7` (combining-mark cap only) | A cell keeps at most 64 combining marks. Found while porting: a mark on a cell under an OSC 8 hyperlink was added to the extras slot that every cell of the link shares, so it spread to the whole link; the mark now goes into a copy of the slot. The rest of the upstream commit (APC/OSC buffer caps, kitty chunked uploads) is already covered by Automexia's own limits. | `rio-vt` grid regressions for the cap, for marks below it and for the hyperlink case. |
+| `3e22341` (with Mitchell Hashimoto) | Glyph Protocol outlines are limited to 64 KiB decoded (5,461 points) per outline and per registration, refused with `reason=outline_too_large` before point storage is allocated. The protocol specification documents the code and the budget. | `rio-graphics` decoder tests and `rio-vt` registration tests, including the container aggregate and the exact budget. |
+| `57c49d0` (in part) | The parser keeps the text payloads of OSC 7, OSC 8 (the URI), OSC 9 (the body) and OSC 777 notify whole instead of splitting them at `;`. ConEmu's numbered OSC 9 forms no longer raise a notification whose body is a number. | Parser and handler tests with every read split, including payloads past the parameter limit and an oversized payload that is still rejected. |
+| `7ae0875` | The installed terminfo entries carry `Tc`, `setrgbf` and `setrgbb`, in the semicolon form every terminal parses. | The packaging check requires the capabilities; the Linux package smoke runs `infocmp` on both names. |
+
+### Deferred, with the prerequisite
+
+| Upstream commits | Why it is not ported yet | Prerequisite |
+|---|---|---|
+| `ea52606` | macOS keypad Enter: AppKit reports it as the ETX control character, which the terminal sends to the shell as Ctrl+C. The fix is written, with unit tests, in a pull request that hosted CI passes but that is left open: CI only compiles it for macOS. | A native macOS check of keypad Enter. |
+| `e3f6b53`, `5af31b9` | Windows PTY pipes: dropping the writer can hang on a blocked write to a full ConPTY pipe, and the input ring splits a message that straddles its wrap. Verified in Automexia's code. The module is Windows-only and hosted pull request CI only compiles it for Windows. | A native Windows test run before a concurrency change merges. |
+| `4db0478` | Synchronized output: when the begin marker is not at the start of a read, the rest of that read reaches the grid before buffering starts. Verified. The fix belongs in Automexia's own parser (stop at the marker), not in Rio's presentation-hold redesign. | A measured benchmark of the parser hot path; pull request CI has no performance gate. |
+| `e19a206` | Focus reports follow the active pane (today `CSI I`/`CSI O` follow window focus only). | A change to the context manager's focus ownership with pane and tab switch tests. |
+| `2f0f660`, `59203cc`, `7c4774e` | macOS variable fonts can render the wrong face, and per-size CoreText sharing speeds shaping. | A native macOS run; hosted CI only compiles macOS. |
+| `49ad037` | Pin the Metal layer gravity to avoid a stretched frame after resize or sleep. | Native macOS visual verification. |
+| `d449cc2` | `working-dir` resolution (`~`, `home`, `inherit`, validation). It touches the Unix, Windows and flatpak spawn paths. | A design that keeps the spawn path transactional (ADR 0069). |
+| `f34722e`, the `9;9` part of `510897a` | OSC 7 bare absolute paths and OSC 9;9 as a working-directory source. OSC 9;9 names no host, so a remote shell's report cannot be told from a local one, unlike Automexia's OSC 7 path. | A decision on the remote-session trust model for the working directory. |
+| `7baad0a` | Restrict Glyph Protocol registrations to U+100000..U+1003FF. It breaks clients that register at U+E000. | A compatibility decision. |
+| `260bf95`, `284f9a9`, `a3b0819`, `99143d6` | The input and wakeup latency series. Automexia already caps locked reads at 64 KiB. | Measure first with the `pty_latency` example from `7c2ee76`. |
+| `af4a330`, `d7b2d51`, `4ddaa22`, `1106bb8`, `761f5a5` | The style-table saturation redesign. Automexia saturates at 65,535 styles per grid and then uses the default style. | An ADR. |
+| `cd64f8b` | Inline IME composition. The Windows `ISC_SHOWUICOMPOSITIONWINDOW` mask fix must ship with inline preedit rendering. | An ADR and native IME evidence. |
+| `aaa6dc1` | OSC 7501 program status. | Evidence that agent CLIs emit it; adoption was not confirmed. |
+| `93983b7` | Notify when a command finishes. Automexia already receives OSC 133 C and D and can build this on its own events. | A product decision. |
+| `a04054b`, `0156493`, `04bea19`, `96698f8`, `51e234f`, `9aff5b8`, `64e441e`, `0f274e8` | The code has diverged, so each needs checking. | Port upstream's tests first and see what fails. |
+
+Not applicable or already covered: the partial-UTF-8 fix `4c41e1c` (Automexia
+fixed it independently), PTY close and SIGHUP lifecycle, close-on-exec, the
+bundled ConPTY and its loader, paste handling, notification escaping, hover link
+scanning, bounded OSC, APC and XTGETTCAP input, and kitty shared-memory media
+(Automexia rejects every non-direct transmission). The mode-2027 and `rio-grid`
+architecture stays deferred as recorded in the earlier audits. Future audits
+start after `353efbc`.
