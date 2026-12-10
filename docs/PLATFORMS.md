@@ -62,6 +62,13 @@ Cross-compiling an Apple target from another host is not accepted as native
 evidence because the SDK, window server, GPU stack, and signing policy are
 host-provided.
 
+On macOS and other BSD-derived kernels the pseudo-terminal sizes its output
+queue from the line speed, and a new pty reports a speed of zero. The Unix PTY
+launcher therefore sets a nonzero speed on the child's terminal before the
+shell starts so the queue is not left at its minimum size. A pty has no physical
+line, so the value does not limit throughput; if the system refuses it, the
+launch continues with a warning.
+
 ## BSD and other Unix systems
 
 Unix PTY, shell, and X11 code paths may compile on BSD and documentation uses
