@@ -306,6 +306,9 @@ fn detect_native(session: &SessionFacts, include_git: bool) -> DevOpsSnapshot {
         clouds,
         terraform: terraform.map(|value| sanitize_label(&value)),
         git_branch: git_branch.map(|value| sanitize_label(&value)),
+        // Local discovery reads files only; the changes marker is attached by an
+        // application-owned, opt-in adapter.
+        git_dirty: None,
         environment: environment.map(|value| sanitize_label(&value)),
         user,
         production,

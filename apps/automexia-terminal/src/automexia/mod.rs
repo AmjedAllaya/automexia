@@ -25,6 +25,7 @@ pub mod font_preferences;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod general_preferences;
 pub mod ghostty_migration;
+mod git_changes;
 pub mod google;
 #[doc(hidden)]
 pub mod inline_tables;

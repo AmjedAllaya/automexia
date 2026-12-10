@@ -396,6 +396,14 @@ provider's `default` account is left out beside a region, and the accessible
 name always keeps both parts. The choice applies to local and SSH sessions, and
 the live preview shows it.
 
+**Git tag marks changes** is off by default because it runs `git status`.
+Choose **Tracked files** (fast, ignores untracked files) or **Tracked and new
+files** and the Git tag shows `*` after the branch when the repository has
+uncommitted changes. The accessible name says so in words. If Git is not
+installed, cannot read the repository or takes longer than 1.5 seconds, the tag
+shows the plain branch. It checks repositories on this machine, not one
+inside a WSL distribution, and turning the Git tag off stops the check.
+
 Turning Information tags off hides their prompt badges while retaining
 context detection and the saved tag colors. The **Layout** control
 offers twelve layouts; changing the format updates open terminal

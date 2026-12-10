@@ -28,8 +28,8 @@ use automexia_ui_model::settings::{
 use rio_backend::config::{
     colors::Colors,
     presentation::{
-        CloudTagLabel, HighlightStyle, KubernetesTagLabel, OpacityPercent, Rgb, Rgba,
-        TagAppearance, TagStyle,
+        CloudTagLabel, GitChangesMarker, HighlightStyle, KubernetesTagLabel,
+        OpacityPercent, Rgb, Rgba, TagAppearance, TagStyle,
     },
     Config,
 };
@@ -794,6 +794,7 @@ pub(crate) fn customization_groups(catalog: &Catalog) -> Vec<CustomizationGroup>
                 || id == "tags.opacity"
                 || id == crate::automexia::presentation::TAG_KUBERNETES_LABEL
                 || id == crate::automexia::presentation::TAG_CLOUD_LABEL
+                || id == crate::automexia::presentation::TAG_GIT_CHANGES
         },
         &[
             "Production Operating system WSL Windows Git",
@@ -2559,6 +2560,27 @@ fn visual_descriptors(
     cloud_label.keywords =
         vec!["cloud aws azure gcp profile region account tag label".into()];
     rows.push(cloud_label);
+    let git_changes_choices: Vec<_> = GitChangesMarker::ALL
+        .iter()
+        .map(|choice| (choice.id(), choice.label()))
+        .collect();
+    let mut git_changes = visual_row(
+        presentation::TAG_GIT_CHANGES,
+        "Git tag marks changes".into(),
+        choice_kind(&git_changes_choices),
+        SettingValue::Choice(effective.presentation.tags.git_changes.id().into()),
+        SettingValue::Choice(base.presentation.tags.git_changes.id().into()),
+        setting_origin(
+            &base.setting_sources,
+            "presentation.tags.git-changes",
+            preferences.visual.tags.git_changes.is_some(),
+        ),
+    )?;
+    git_changes.description =
+        "Runs git status to mark uncommitted changes. Off by default.".into();
+    git_changes.keywords =
+        vec!["git dirty uncommitted modified status asterisk branch tag".into()];
+    rows.push(git_changes);
     for binding in &TAG_COLOR_BINDINGS {
         let current =
             presentation::tag_anchor(&effective.presentation.tags, binding.role);
@@ -2993,6 +3015,17 @@ fn apply_visual_edit(
                 Change::Reset => None,
                 Change::Set(SettingValue::Choice(value)) => Some(
                     CloudTagLabel::from_id(value).ok_or(SettingsError::InvalidValue)?,
+                ),
+                _ => return Err(SettingsError::InvalidValue),
+            };
+            return Ok(true);
+        }
+        presentation::TAG_GIT_CHANGES => {
+            candidate.visual.tags.git_changes = match &edit.change {
+                Change::Reset => None,
+                Change::Set(SettingValue::Choice(value)) => Some(
+                    GitChangesMarker::from_id(value)
+                        .ok_or(SettingsError::InvalidValue)?,
                 ),
                 _ => return Err(SettingsError::InvalidValue),
             };
@@ -4836,7 +4869,7 @@ mod tests {
             groups[0].members[1].as_str(),
             settings_extensions::DEVOPS_CONTEXT_STATUS_ID
         );
-        assert_eq!(groups[0].members.len(), 11);
+        assert_eq!(groups[0].members.len(), 12);
         assert!(groups[0]
             .members
             .iter()
@@ -7243,5 +7276,119 @@ mod tag_label_detail_setting_tests {
             SettingValue::Choice("account-and-region".into())
         );
         assert_ne!(entry.origin, ValueOrigin::Default);
+    }
+}
+
+#[cfg(test)]
+mod git_changes_setting_tests {
+    use super::*;
+    use settings::SettingId;
+
+    fn edit(change: Change) -> Edit {
+        Edit {
+            revision: 1,
+            id: SettingId::new("tags.git-changes").unwrap(),
+            change,
+        }
+    }
+
+    fn row(catalog: &Catalog) -> &settings::SettingDescriptor {
+        catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.id.as_str() == "tags.git-changes")
+            .expect("the Git changes marker has a setting")
+    }
+
+    #[test]
+    fn it_is_off_by_default_and_offers_every_choice() {
+        let base = Config::default();
+        let catalog = catalog(1, &base, &UserPreferences::default(), &[]).unwrap();
+        let entry = row(&catalog);
+        assert_eq!(entry.value, SettingValue::Choice("off".into()));
+        let settings::SettingKind::Choice { options } = &entry.kind else {
+            panic!("the marker must be a choice");
+        };
+        assert_eq!(options.len(), GitChangesMarker::ALL.len());
+        assert!(
+            entry.description.contains("git status"),
+            "the row must say that it runs git: {}",
+            entry.description
+        );
+    }
+
+    #[test]
+    fn every_choice_applies_resets_and_leaves_other_tag_settings_alone() {
+        let base = Config::default();
+        for marker in GitChangesMarker::ALL {
+            let saved = apply_edit(
+                1,
+                &base,
+                &UserPreferences::default(),
+                &[],
+                &edit(Change::Set(SettingValue::Choice(marker.id().into()))),
+            )
+            .unwrap();
+            let effective = saved.apply_to(&base);
+            assert_eq!(effective.presentation.tags.git_changes, *marker);
+            assert_eq!(
+                effective.presentation.tags.style,
+                base.presentation.tags.style
+            );
+            let reset = apply_edit(1, &base, &saved, &[], &edit(Change::Reset)).unwrap();
+            assert_eq!(reset.visual.tags.git_changes, None);
+            assert_eq!(
+                reset.apply_to(&base).presentation.tags.git_changes,
+                GitChangesMarker::Off
+            );
+        }
+    }
+
+    #[test]
+    fn a_configuration_file_choice_is_the_default_that_reset_returns_to() {
+        let base = Config::parse("[presentation.tags]\ngit-changes = \"all\"").unwrap();
+        let catalog = catalog(1, &base, &UserPreferences::default(), &[]).unwrap();
+        assert_eq!(row(&catalog).value, SettingValue::Choice("all".into()));
+        let tracked = apply_edit(
+            1,
+            &base,
+            &UserPreferences::default(),
+            &[],
+            &edit(Change::Set(SettingValue::Choice("tracked".into()))),
+        )
+        .unwrap();
+        let reset = apply_edit(1, &base, &tracked, &[], &edit(Change::Reset)).unwrap();
+        assert_eq!(
+            reset.apply_to(&base).presentation.tags.git_changes,
+            GitChangesMarker::All
+        );
+    }
+
+    #[test]
+    fn an_unknown_choice_or_kind_is_refused_without_changing_anything() {
+        let base = Config::default();
+        let before = UserPreferences::default();
+        for change in [
+            Change::Set(SettingValue::Choice("sometimes".into())),
+            Change::Set(SettingValue::Boolean(true)),
+            Change::Set(SettingValue::Number(1.0)),
+        ] {
+            assert!(
+                apply_edit(1, &base, &before, &[], &edit(change.clone())).is_err(),
+                "{change:?}"
+            );
+        }
+        assert_eq!(before.visual.tags.git_changes, None);
+    }
+
+    #[test]
+    fn it_belongs_to_the_information_tags_group() {
+        let base = Config::default();
+        let catalog = catalog(1, &base, &UserPreferences::default(), &[]).unwrap();
+        let groups = customization_groups(&catalog);
+        assert!(groups[0]
+            .members
+            .iter()
+            .any(|member| member.as_str() == "tags.git-changes"));
     }
 }

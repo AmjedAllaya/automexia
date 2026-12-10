@@ -470,6 +470,7 @@ impl Application<'_> {
             &mut config,
         );
         self.config = config;
+        self.publish_git_changes_marker();
         self.router.set_information_bar_recipe(
             self.user_preferences.visual.information_bar.recipe(),
         );
@@ -1354,6 +1355,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
                 self.base_config = base_config;
                 self.config = config;
+                self.publish_git_changes_marker();
 
                 for route in self.router.routes.values_mut() {
                     route.update_config(
