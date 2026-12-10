@@ -34,7 +34,24 @@ pub enum DecodeError {
     /// Payload ended before the decoder expected, or a structural
     /// invariant was violated.
     Malformed,
+    /// The outline declares more points than the decoded-size budget
+    /// ([`MAX_DECODED_POINTS`]) allows. `glyf` flags can repeat, so a small
+    /// wire payload may otherwise expand into a very large point list.
+    TooLarge,
 }
+
+/// Approximate in-memory size of one decoded [`Point`] (two `i32` plus the
+/// on-curve flag, padded), used to turn the decoded-size budget into a
+/// point count.
+const DECODED_POINT_BYTES: usize = 12;
+
+/// Budget for the decoded (in-memory) size of one outline, in bytes.
+const MAX_DECODED_BYTES: usize = 64 * 1024;
+
+/// Most points one decoded outline may hold. The wire payload is already
+/// capped, but REPEAT flags and one-byte deltas let a small payload declare
+/// tens of thousands of points, so the decoded size is bounded separately.
+pub const MAX_DECODED_POINTS: usize = MAX_DECODED_BYTES / DECODED_POINT_BYTES;
 
 /// A single decoded point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +71,30 @@ pub struct Outline {
     pub y_min: i32,
     pub x_max: i32,
     pub y_max: i32,
+}
+
+/// Number of points a simple-glyph record declares, read from the header
+/// alone (`endPtsOfContours`), without expanding the flag or coordinate
+/// streams. Lets a caller budget a whole container of glyphs before decoding
+/// any of them. A composite record is rejected like [`decode`] does.
+pub fn peek_point_count(data: &[u8]) -> Result<usize, DecodeError> {
+    if data.len() < 10 {
+        return Err(DecodeError::Malformed);
+    }
+    let num_contours = i16::from_be_bytes([data[0], data[1]]);
+    if num_contours < 0 {
+        return Err(DecodeError::Composite);
+    }
+    if num_contours == 0 {
+        return Ok(0);
+    }
+    // endPtsOfContours starts after the 10-byte header; the last entry
+    // holds the index of the final point.
+    let last = 10usize
+        .checked_add(2 * (num_contours as usize - 1))
+        .ok_or(DecodeError::Malformed)?;
+    let bytes = data.get(last..last + 2).ok_or(DecodeError::Malformed)?;
+    Ok(usize::from(u16::from_be_bytes([bytes[0], bytes[1]])) + 1)
 }
 
 /// Decode a simple-glyph record.
@@ -103,6 +144,10 @@ pub fn decode(data: &[u8]) -> Result<Outline, DecodeError> {
         }
     }
     let num_points = end_pts[end_pts.len() - 1] + 1;
+    // Reject before expanding the flag stream into a point list.
+    if num_points > MAX_DECODED_POINTS {
+        return Err(DecodeError::TooLarge);
+    }
 
     let pts: Vec<CurvePoint> = glyph.points().collect();
     if pts.len() != num_points {
@@ -380,6 +425,91 @@ mod tests {
         assert_eq!(out.contours[0].len(), 4);
         assert_eq!(out.contours[0][3].x, 40);
         assert_eq!(out.contours[0][3].y, 0);
+    }
+
+    // x/y "same as previous" flags: with the short-vector bits clear they
+    // mean a zero delta and consume no coordinate bytes, so a record can
+    // declare many points in a handful of bytes.
+    const FLAG_X_SAME: u8 = 0x10;
+    const FLAG_Y_SAME: u8 = 0x20;
+
+    /// One-contour record declaring `n` points, encoded with REPEAT runs so
+    /// it stays tiny on the wire however large `n` is. Runs are at most 255
+    /// points (repeat byte 254): `read-fonts` keeps the running repeat count
+    /// in a `u8`, so a repeat byte of 255 overflows it in debug builds.
+    fn dense_bytes(n: usize) -> Vec<u8> {
+        assert!((1..=usize::from(u16::MAX) + 1).contains(&n));
+        let mut v = Vec::new();
+        v.extend_from_slice(&1i16.to_be_bytes()); // numberOfContours
+        v.extend_from_slice(&[0u8; 8]); // bounding box
+        v.extend_from_slice(&((n - 1) as u16).to_be_bytes()); // endPtsOfContours
+        v.extend_from_slice(&0u16.to_be_bytes()); // instructionLength
+        let flag = FLAG_ON_CURVE | FLAG_X_SAME | FLAG_Y_SAME;
+        let mut left = n;
+        while left > 0 {
+            let run = left.min(255);
+            if run == 1 {
+                v.push(flag);
+            } else {
+                v.push(flag | FLAG_REPEAT);
+                v.push((run - 1) as u8);
+            }
+            left -= run;
+        }
+        v
+    }
+
+    #[test]
+    fn accepts_outline_at_decoded_budget() {
+        let v = dense_bytes(MAX_DECODED_POINTS);
+        // The point of the cap: the wire form is far smaller than the
+        // decoded form it would expand to.
+        assert!(v.len() < MAX_DECODED_POINTS / 8);
+        let out = decode(&v).expect("an outline at the budget decodes");
+        assert_eq!(out.contours.len(), 1);
+        assert_eq!(out.contours[0].len(), MAX_DECODED_POINTS);
+    }
+
+    #[test]
+    fn rejects_outline_over_decoded_budget() {
+        assert_eq!(
+            decode(&dense_bytes(MAX_DECODED_POINTS + 1)),
+            Err(DecodeError::TooLarge)
+        );
+        // The largest outline `endPtsOfContours` can express.
+        assert_eq!(
+            decode(&dense_bytes(usize::from(u16::MAX) + 1)),
+            Err(DecodeError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn peek_point_count_reads_the_header_only() {
+        assert_eq!(peek_point_count(&triangle_bytes()), Ok(3));
+        assert_eq!(peek_point_count(&dense_bytes(5000)), Ok(5000));
+        // Truncating everything after endPtsOfContours does not matter.
+        let v = dense_bytes(MAX_DECODED_POINTS + 1);
+        assert_eq!(peek_point_count(&v[..12]), Ok(MAX_DECODED_POINTS + 1));
+    }
+
+    #[test]
+    fn peek_point_count_rejects_bad_headers() {
+        assert_eq!(peek_point_count(&[]), Err(DecodeError::Malformed));
+        let mut composite = Vec::new();
+        composite.extend_from_slice(&(-1i16).to_be_bytes());
+        composite.extend_from_slice(&[0u8; 8]);
+        assert_eq!(peek_point_count(&composite), Err(DecodeError::Composite));
+        // Declares 5 contours but ends inside endPtsOfContours.
+        let mut short = Vec::new();
+        short.extend_from_slice(&5i16.to_be_bytes());
+        short.extend_from_slice(&[0u8; 8]);
+        short.extend_from_slice(&0u16.to_be_bytes());
+        assert_eq!(peek_point_count(&short), Err(DecodeError::Malformed));
+        // Zero contours means zero points.
+        let mut empty = Vec::new();
+        empty.extend_from_slice(&0i16.to_be_bytes());
+        empty.extend_from_slice(&[0u8; 8]);
+        assert_eq!(peek_point_count(&empty), Ok(0));
     }
 
     #[test]

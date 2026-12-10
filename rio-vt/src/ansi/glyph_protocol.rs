@@ -213,6 +213,9 @@ pub enum RegisterError {
     HintingUnsupported,
     MalformedPayload,
     PayloadTooLarge,
+    /// An outline, or a colour container's outlines in aggregate, would
+    /// decode past the spec §8.2 decoded-size budget.
+    OutlineTooLarge,
 }
 
 impl RegisterError {
@@ -223,6 +226,7 @@ impl RegisterError {
             RegisterError::HintingUnsupported => "hinting_unsupported",
             RegisterError::MalformedPayload => "malformed_payload",
             RegisterError::PayloadTooLarge => "payload_too_large",
+            RegisterError::OutlineTooLarge => "outline_too_large",
         }
     }
 }
