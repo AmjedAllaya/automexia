@@ -15,4 +15,4 @@ Added
 - Add `presentation.output-structure` and `[presentation.structure]`
   (`headings`, `values`, `status`, `diffs`, `emphasis`, `dim-zero`) to turn the
   feature or any group off. `output-highlighting = false` also turns it off. See
-  [Readable output](docs/user-guide/readable-output.md).
+  [Readable output](../docs/user-guide/readable-output.md).
