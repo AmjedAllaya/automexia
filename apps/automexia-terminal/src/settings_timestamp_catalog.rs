@@ -174,6 +174,13 @@ pub(super) fn descriptors(
         "Show the reported exit code; ? means unavailable."
     );
     boolean!(
+        failure_exit_code,
+        "timestamps.failure-exit-code",
+        "Exit code on failure",
+        true,
+        "Name the exit code of a failed command even when Exit code is off."
+    );
+    boolean!(
         show_duration,
         "timestamps.show-duration",
         "Duration",
@@ -300,6 +307,7 @@ pub(super) fn apply(
         "timestamps.show-status" => boolean!(show_status),
         "timestamps.show-duration" => boolean!(show_duration),
         "timestamps.show-exit-code" => boolean!(show_exit_code),
+        "timestamps.failure-exit-code" => boolean!(failure_exit_code),
         "timestamps.bold" => boolean!(bold),
         "timestamps.status-colors" => boolean!(status_colors),
         _ => {}
@@ -346,7 +354,7 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_eq!(page.entries().len(), 26);
+        assert_eq!(page.entries().len(), 27);
         let mut prefs = original.clone();
         for row in page
             .entries()
@@ -415,6 +423,64 @@ mod tests {
             )
             .unwrap(),
             expected
+        );
+    }
+
+    #[test]
+    fn failure_exit_code_defaults_on_and_opts_out_and_resets_through_settings() {
+        let base = Config::default();
+        let original = UserPreferences::default();
+        let id = settings::SettingId::new("timestamps.failure-exit-code").unwrap();
+        let row = |prefs: &UserPreferences| {
+            timestamp_settings_catalog(1, &base, prefs, &base.colors)
+                .unwrap()
+                .get(&id)
+                .unwrap()
+                .clone()
+        };
+        let default = row(&original);
+        assert_eq!(default.value, SettingValue::Boolean(true));
+        assert_eq!(default.label, "Exit code on failure");
+        assert_eq!(default.origin, ValueOrigin::Default);
+        let quiet = apply_edit(
+            1,
+            &base,
+            &original,
+            &[],
+            &Edit {
+                revision: 1,
+                id: id.clone(),
+                change: Change::Set(SettingValue::Boolean(false)),
+            },
+        )
+        .unwrap();
+        assert_eq!(quiet.visual.timestamps.failure_exit_code, Some(false));
+        assert_eq!(row(&quiet).value, SettingValue::Boolean(false));
+        let restored = apply_edit(
+            1,
+            &base,
+            &quiet,
+            &[],
+            &Edit {
+                revision: 1,
+                id,
+                change: Change::Reset,
+            },
+        )
+        .unwrap();
+        assert_eq!(restored, original);
+        // A configuration file can opt out too, and Settings shows that origin.
+        let mut configured = Config::default();
+        configured.presentation.timestamps.failure_exit_code = Some(false);
+        let from_config =
+            timestamp_settings_catalog(1, &configured, &original, &configured.colors)
+                .unwrap();
+        assert_eq!(
+            from_config
+                .get(&settings::SettingId::new("timestamps.failure-exit-code").unwrap())
+                .unwrap()
+                .value,
+            SettingValue::Boolean(false)
         );
     }
 

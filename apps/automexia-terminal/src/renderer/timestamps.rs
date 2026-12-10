@@ -209,7 +209,14 @@ fn result_text(
             .into(),
         );
     }
-    if appearance.show_exit_code.unwrap_or(false) {
+    // A failed command names its exit code by default, so the symbol alone never
+    // hides which failure it was. That enriches a visible result; it never makes
+    // one appear when the status and duration are both turned off.
+    let named_failure = matches!(exit_code, Some(code) if code != 0)
+        && appearance.failure_exit_code.unwrap_or(true)
+        && (appearance.show_status.unwrap_or(true)
+            || appearance.show_duration.unwrap_or(true));
+    if appearance.show_exit_code.unwrap_or(false) || named_failure {
         parts.push(
             exit_code.map_or_else(|| "exit ?".into(), |code| format!("exit {code}")),
         );

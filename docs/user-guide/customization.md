@@ -231,6 +231,9 @@ precision, weekday and time-zone labels. Choose where the date, time and result
 appear independently: left/right of the tags, or above/below them. Change their
 order and separators when they share a position. Status, duration and exit-code
 visibility are separate choices, with automatic or fixed duration formats.
+A failed command also names its exit code beside the failure symbol, for example
+`×  exit 127`; turn **Exit code on failure** off for the symbol alone, or **Exit
+code** on to see the code of every command.
 Text size, bold, individual colors and a label background with opacity update the
 live sample. **Use status colors** follows success/failure accents unless an
 individual color overrides it. These settings do not alter output highlighting.

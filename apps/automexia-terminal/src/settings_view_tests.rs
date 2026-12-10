@@ -4193,7 +4193,7 @@ fn timestamp_menu_edits_refresh_preview_keep_focus_and_confirm_resets() {
         view.focus = Focus::List;
         named(&mut view, NamedKey::Enter);
         assert_eq!(view.title(), "Command timestamps");
-        assert_eq!(view.catalog.as_ref().unwrap().entries().len(), 23);
+        assert_eq!(view.catalog.as_ref().unwrap().entries().len(), 24);
         // All three parts occupy different rows: joining controls have no effect.
         for hidden in [
             "timestamps.order",
