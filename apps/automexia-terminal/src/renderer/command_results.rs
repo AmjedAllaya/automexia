@@ -972,7 +972,7 @@ mod tests {
             text.chars().count() as f32 * 6.0
         })
         .unwrap();
-        assert_eq!(label.text, "×  18ms  ·  26 Aug 2026 07:05:42 PM");
+        assert_eq!(label.text, "×  exit 2  18ms  ·  26 Aug 2026 07:05:42 PM");
         assert!(label.fragments.iter().all(|f| f.row == 0));
         let narrow = CommandResultAnchor {
             width: 160.0,
@@ -982,7 +982,7 @@ mod tests {
             text.chars().count() as f32 * 6.0
         })
         .unwrap();
-        assert_eq!(compact.text, "×  18ms");
+        assert_eq!(compact.text, "×  exit 2  18ms");
         assert!(fallback_completion(
             &anchor,
             false,
@@ -1016,7 +1016,7 @@ mod tests {
         let hidden = complete_result_label(&anchor, false);
         assert!(!hidden.contains("2026-08-26"));
         assert!(!hidden.contains("19:05:42"));
-        assert_eq!(hidden, "×  18ms");
+        assert_eq!(hidden, "×  exit 2  18ms");
         assert_eq!(anchor, before);
     }
 

@@ -31,7 +31,11 @@ also after you close it, and the installed version also from when you sign in
 to Windows, so `wsl` launches skip the distro's boot, the first one included. Set `keep-warm = false` under
 [`[wsl]`](../CONFIGURATION.md#wsl) to let WSL stop it when idle. If `wsl`
 still takes a long time to open, see
-[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open).
+[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open). Typing
+exactly `wsl --shutdown` at an integrated PowerShell prompt first ends
+Automexia's own hold on WSL, and nothing warms WSL again until you next use it
+in Automexia; the stop takes longer while a distro runs, which the same page
+explains.
 
 With one registered distro, enter `wsl` or `wsl.exe` at an integrated Windows
 PowerShell or CMD prompt to check its prerequisites on launch. The warning
@@ -120,7 +124,8 @@ the WSL home through the same helper:
 | GCP | `~/.config/gcloud` (active configuration, project and region) | `CLOUDSDK_ACTIVE_CONFIG_NAME`, `CLOUDSDK_CORE_PROJECT`, `CLOUDSDK_COMPUTE_REGION` |
 | Terraform | `.terraform/environment` of the current directory | `TF_WORKSPACE` |
 
-A distribution without these tools shows no such badge. Custom locations
+The AWS, Azure and GCP badges show the provider's logo, in WSL and native
+sessions alike. A distribution without these tools shows no such badge. Custom locations
 (`AWS_CONFIG_FILE`, `AZURE_CONFIG_DIR`, `CLOUDSDK_CONFIG`, `TF_DATA_DIR`) are not
 read in a WSL session. Nothing contacts a provider, and no CLI is started.
 

@@ -769,7 +769,7 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                         restart()
                         assert_body("reset-restart", 1.0)
                     # Config remains the test-owned source; no UI save rewrites it.
-                    saved = config / "state/user-preferences-v16.toml"
+                    saved = config / "state/user-preferences-v17.toml"
                     if saved.exists():
                         preferences = tomllib.loads(saved.read_text(encoding="utf-8"))
                         check("opacity" not in preferences.get("visual", {}).get("interface", {}),
@@ -920,7 +920,7 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                      sample_tag(shared_style, "tags.slot.user.page")[3]),
                      "inherit did not restore shared geometry and complete its save")
                 tag_search("")
-                saved_tags = tomllib.loads((config / "state/user-preferences-v16.toml").read_text(encoding="utf-8"))["visual"]["information-bar"]["styles"]
+                saved_tags = tomllib.loads((config / "state/user-preferences-v17.toml").read_text(encoding="utf-8"))["visual"]["information-bar"]["styles"]
                 check(saved_tags["shared"]["size"] == 125 and "user" not in saved_tags.get("tags", {}),
                       "tag styles did not persist through their existing preference owner")
                 for _ in range(3):

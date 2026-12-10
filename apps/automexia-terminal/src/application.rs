@@ -1060,6 +1060,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 self.start_wsl_setup(window_id, route, None, Some(receipt), false);
             }
             #[cfg(windows)]
+            RioEventType::Rio(RioEvent::WslShutdown) => {
+                // `wsl --shutdown` accepted at an integrated Windows prompt:
+                // let go of what keeps WSL running before the command stops it.
+                crate::automexia::wsl::keep_warm::release_for_stop();
+            }
+            #[cfg(windows)]
             RioEventType::Rio(RioEvent::WslSetupResponse { route, choice }) => {
                 self.handle_wsl_setup_response(window_id, route, choice);
             }

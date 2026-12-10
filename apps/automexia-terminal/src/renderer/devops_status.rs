@@ -503,11 +503,7 @@ impl DevOpsStatus {
                 / (metrics.icon_slot + metrics.icon_gap);
             let icon = metrics.icon_size.min(slot);
             if let Some(kind) = item.icon {
-                let kind = if item.icon_brand.is_some() {
-                    IconKind::Wsl
-                } else {
-                    kind
-                };
+                let kind = brand_icon_kind(kind, item.icon_brand.is_some());
                 draw_icon_in_slot(
                     sugarloaf,
                     (kind, item.icon_glyph().unwrap_or_else(|| icon_glyph(kind))),
@@ -842,6 +838,15 @@ fn remote_segments(
     ] {
         let selection = discovered(profile).or_else(|| value(legacy));
         let region = discovered(region);
+        // The same two-part label the local producer builds, so the recipe's
+        // label-detail choice applies to remote and local tags alike.
+        let tag = automexia_devops::cloud_tag_label(
+            selection.unwrap_or_default(),
+            region.unwrap_or_default(),
+        );
+        if tag.is_empty() {
+            continue;
+        }
         let label = match (selection, region) {
             (Some(selection), Some(region)) => format!("{selection} · {region}"),
             (Some(selection), None) => selection.to_owned(),
@@ -850,7 +855,7 @@ fn remote_segments(
         };
         push(
             id,
-            automexia_ui_model::compact_label(&label, 24),
+            tag,
             format!("Remote {id} {label}"),
             role,
             IconKind::Cloud,
@@ -869,9 +874,9 @@ fn remote_segments(
     }
     if let Some(context) = value(Field::KubernetesContext) {
         let namespace = value(Field::KubernetesNamespace);
-        let combined = namespace.map_or_else(
-            || context.to_owned(),
-            |namespace| format!("{context} · {namespace}"),
+        let combined = automexia_devops::kubernetes_tag_label(
+            context,
+            namespace.unwrap_or_default(),
         );
         let accessible = namespace.map_or_else(
             || format!("Remote Kubernetes context {context}"),
@@ -881,7 +886,7 @@ fn remote_segments(
         );
         push(
             "kubernetes",
-            automexia_ui_model::compact_label(&combined, 27),
+            combined,
             format!(
                 "{accessible}; remote configured selection, cluster existence unverified"
             ),
@@ -948,6 +953,17 @@ fn same_prompt_identity(
 /// Symbols from the Nerd Font vocabulary used by the reference project.
 fn icon_glyph(icon: IconKind) -> &'static str {
     automexia_ui_model::icon_glyph(icon)
+}
+
+/// Brand logos are drawn with neutral optics, except cloud-provider logos: they
+/// share the generic cloud glyph's width and centerline, so they keep its optics
+/// and a tag does not change size when the logo replaces the generic icon.
+fn brand_icon_kind(kind: IconKind, branded: bool) -> IconKind {
+    if branded && kind != IconKind::Cloud {
+        IconKind::Wsl
+    } else {
+        kind
+    }
 }
 
 /// Optical corrections measured against the bundled Symbols Nerd Font.
@@ -1927,6 +1943,8 @@ mod tests {
                 .collect();
             assert_eq!(matching.len(), 1);
             assert!(matching[0].accessibility_label.ends_with(label));
+            // The tag carries both parts so the recipe can choose which to show.
+            assert_eq!(matching[0].value, label);
         }
         assert_eq!(
             segments
@@ -1943,6 +1961,58 @@ mod tests {
         let cleared = remote_segments(1, &remote);
         assert_eq!(cleared.len(), 1);
         assert_eq!(cleared[0].role, SegmentRole::Environment);
+    }
+
+    #[test]
+    fn ssh_cloud_tags_share_the_local_label_rules() {
+        use automexia_ssh_integration::{
+            helper::{ContextField, ContextUpdate},
+            GenerationKey,
+        };
+        let key = GenerationKey::new(1, 2).unwrap();
+        let mut discovered = ContextUpdate::new(key, 3).unwrap();
+        for (field, value) in [
+            // A provider's own `default` account name adds width, not information.
+            (ContextField::AwsProfile, "default"),
+            (ContextField::AwsRegion, "region-b"),
+            // A long account cannot hide the region, and the label keeps both.
+            (
+                ContextField::GcpProject,
+                "an-extremely-long-project-name-for-a-tag",
+            ),
+            (ContextField::GcpRegion, "region-c"),
+        ] {
+            discovered.set(field, value).unwrap();
+        }
+        let remote = super::super::remote_session_metadata::RemotePresentation {
+            key,
+            shell: "bash".into(),
+            ready: true,
+            directory: None,
+            user: None,
+            context: Some(discovered.base_context()),
+            discovered: Some(discovered),
+        };
+        let segments = remote_segments(1, &remote);
+        let value = |role| {
+            segments
+                .iter()
+                .find(|segment| segment.role == role)
+                .map(|segment| segment.value.as_str())
+        };
+        assert_eq!(value(SegmentRole::Aws), Some("region-b"));
+        let gcp = value(SegmentRole::Gcp).unwrap();
+        assert_eq!(
+            automexia_extension_api::last_label_part(gcp),
+            "region-c",
+            "{gcp}"
+        );
+        assert!(automexia_extension_api::first_label_part(gcp).ends_with('…'));
+        assert_eq!(
+            gcp.matches(automexia_extension_api::LABEL_PART_SEPARATOR)
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -2320,6 +2390,22 @@ mod tests {
     }
 
     #[test]
+    fn only_cloud_provider_logos_keep_the_cloud_icon_geometry() {
+        for kind in [
+            IconKind::Wsl,
+            IconKind::Windows,
+            IconKind::Environment,
+            IconKind::Cloud,
+        ] {
+            assert_eq!(brand_icon_kind(kind, false), kind);
+        }
+        assert_eq!(brand_icon_kind(IconKind::Cloud, true), IconKind::Cloud);
+        for kind in [IconKind::Wsl, IconKind::Windows, IconKind::Environment] {
+            assert_eq!(brand_icon_kind(kind, true), IconKind::Wsl);
+        }
+    }
+
+    #[test]
     fn all_os_brand_logos_rasterize_inside_tag_slots_at_supported_scales() {
         use rio_backend::sugarloaf::{
             font::{FontData, FontLibrary, FontLibraryData},
@@ -2332,7 +2418,13 @@ mod tests {
             inner: Arc::new(parking_lot::RwLock::new(data)),
         };
         let face = rio_backend::sugarloaf::swash::FontRef::from_index(include_bytes!("../../../../rio-fonts/resources/SymbolsNerdFontMono/SymbolsNerdFontMono-Regular.ttf"), 0).unwrap();
-        for brand in automexia_ui_model::os_brand::ALL {
+        let os_logos = automexia_ui_model::os_brand::ALL
+            .iter()
+            .map(|brand| (brand, brand_icon_kind(IconKind::Wsl, true)));
+        let cloud_logos = automexia_ui_model::os_brand::CLOUD_BRANDS
+            .iter()
+            .map(|brand| (brand, brand_icon_kind(IconKind::Cloud, true)));
+        for (brand, kind) in os_logos.chain(cloud_logos) {
             assert_ne!(
                 face.charmap().map(brand.glyph.chars().next().unwrap()),
                 0,
@@ -2346,7 +2438,7 @@ mod tests {
                 text.init_cpu();
                 draw_icon_text_in_slot(
                     &mut text,
-                    (IconKind::Wsl, brand.glyph),
+                    (kind, brand.glyph),
                     12.0,
                     12.0,
                     metrics.icon_slot,

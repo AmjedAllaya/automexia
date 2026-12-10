@@ -28,8 +28,8 @@ use automexia_ui_model::settings::{
 use rio_backend::config::{
     colors::Colors,
     presentation::{
-        GitChangesMarker, HighlightStyle, OpacityPercent, Rgb, Rgba, TagAppearance,
-        TagStyle,
+        CloudTagLabel, GitChangesMarker, HighlightStyle, KubernetesTagLabel,
+        OpacityPercent, Rgb, Rgba, TagAppearance, TagStyle,
     },
     Config,
 };
@@ -792,6 +792,8 @@ pub(crate) fn customization_groups(catalog: &Catalog) -> Vec<CustomizationGroup>
                 || id == "tags.spacing"
                 || id == "tags.style"
                 || id == "tags.opacity"
+                || id == crate::automexia::presentation::TAG_KUBERNETES_LABEL
+                || id == crate::automexia::presentation::TAG_CLOUD_LABEL
                 || id == crate::automexia::presentation::TAG_GIT_CHANGES
         },
         &[
@@ -2516,6 +2518,48 @@ fn visual_descriptors(
     )?;
     opacity.description = "Tint opacity, 0-100%.".into();
     rows.push(opacity);
+    let kubernetes_choices: Vec<_> = KubernetesTagLabel::ALL
+        .iter()
+        .map(|choice| (choice.id(), choice.label()))
+        .collect();
+    let mut kubernetes_label = visual_row(
+        presentation::TAG_KUBERNETES_LABEL,
+        "Kubernetes tag shows".into(),
+        choice_kind(&kubernetes_choices),
+        SettingValue::Choice(effective.presentation.tags.kubernetes_label.id().into()),
+        SettingValue::Choice(base.presentation.tags.kubernetes_label.id().into()),
+        setting_origin(
+            &base.setting_sources,
+            "presentation.tags.kubernetes-label",
+            preferences.visual.tags.kubernetes_label.is_some(),
+        ),
+    )?;
+    kubernetes_label.description =
+        "Namespace, context, or both. The accessible name keeps both.".into();
+    kubernetes_label.keywords =
+        vec!["kubernetes context namespace cluster tag label".into()];
+    rows.push(kubernetes_label);
+    let cloud_choices: Vec<_> = CloudTagLabel::ALL
+        .iter()
+        .map(|choice| (choice.id(), choice.label()))
+        .collect();
+    let mut cloud_label = visual_row(
+        presentation::TAG_CLOUD_LABEL,
+        "Cloud tags show".into(),
+        choice_kind(&cloud_choices),
+        SettingValue::Choice(effective.presentation.tags.cloud_label.id().into()),
+        SettingValue::Choice(base.presentation.tags.cloud_label.id().into()),
+        setting_origin(
+            &base.setting_sources,
+            "presentation.tags.cloud-label",
+            preferences.visual.tags.cloud_label.is_some(),
+        ),
+    )?;
+    cloud_label.description =
+        "Account, region, or both. The accessible name keeps both.".into();
+    cloud_label.keywords =
+        vec!["cloud aws azure gcp profile region account tag label".into()];
+    rows.push(cloud_label);
     let git_changes_choices: Vec<_> = GitChangesMarker::ALL
         .iter()
         .map(|choice| (choice.id(), choice.label()))
@@ -2951,6 +2995,27 @@ fn apply_visual_edit(
                     "plain" => TagStyle::Plain,
                     _ => return Err(SettingsError::InvalidValue),
                 }),
+                _ => return Err(SettingsError::InvalidValue),
+            };
+            return Ok(true);
+        }
+        presentation::TAG_KUBERNETES_LABEL => {
+            candidate.visual.tags.kubernetes_label = match &edit.change {
+                Change::Reset => None,
+                Change::Set(SettingValue::Choice(value)) => Some(
+                    KubernetesTagLabel::from_id(value)
+                        .ok_or(SettingsError::InvalidValue)?,
+                ),
+                _ => return Err(SettingsError::InvalidValue),
+            };
+            return Ok(true);
+        }
+        presentation::TAG_CLOUD_LABEL => {
+            candidate.visual.tags.cloud_label = match &edit.change {
+                Change::Reset => None,
+                Change::Set(SettingValue::Choice(value)) => Some(
+                    CloudTagLabel::from_id(value).ok_or(SettingsError::InvalidValue)?,
+                ),
                 _ => return Err(SettingsError::InvalidValue),
             };
             return Ok(true);
@@ -4804,7 +4869,7 @@ mod tests {
             groups[0].members[1].as_str(),
             settings_extensions::DEVOPS_CONTEXT_STATUS_ID
         );
-        assert_eq!(groups[0].members.len(), 10);
+        assert_eq!(groups[0].members.len(), 12);
         assert!(groups[0]
             .members
             .iter()
@@ -7052,6 +7117,165 @@ mod full_coverage_tests {
             reset_customizations(&prefs, &CustomizationResetScope::All, None).unwrap();
         assert_eq!(reset.general, prefs.general);
         assert_eq!(reset.font_size, None);
+    }
+}
+
+#[cfg(test)]
+mod tag_label_detail_setting_tests {
+    use super::*;
+    use settings::SettingId;
+
+    fn edit(id: &str, change: Change) -> Edit {
+        Edit {
+            revision: 1,
+            id: SettingId::new(id).unwrap(),
+            change,
+        }
+    }
+
+    fn choice(catalog: &Catalog, id: &str) -> String {
+        match &catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.id.as_str() == id)
+            .unwrap_or_else(|| panic!("{id} is missing from the catalog"))
+            .value
+        {
+            SettingValue::Choice(value) => value.clone(),
+            other => panic!("{id} is not a choice: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn defaults_keep_the_namespace_and_show_both_cloud_parts() {
+        let base = Config::default();
+        let catalog = catalog(1, &base, &UserPreferences::default(), &[]).unwrap();
+        assert_eq!(choice(&catalog, "tags.kubernetes-label"), "namespace");
+        assert_eq!(choice(&catalog, "tags.cloud-label"), "account-and-region");
+    }
+
+    #[test]
+    fn every_choice_is_offered_applied_and_reset_by_its_own_setting() {
+        let base = Config::default();
+        for (id, choices) in [
+            ("tags.kubernetes-label", KubernetesTagLabel::ALL.len()),
+            ("tags.cloud-label", CloudTagLabel::ALL.len()),
+        ] {
+            let full = catalog(1, &base, &UserPreferences::default(), &[]).unwrap();
+            let entry = full
+                .entries()
+                .iter()
+                .find(|entry| entry.id.as_str() == id)
+                .unwrap();
+            let settings::SettingKind::Choice { options: offered } = &entry.kind else {
+                panic!("{id} must be a choice");
+            };
+            assert_eq!(offered.len(), choices, "{id}");
+        }
+        for choice_id in KubernetesTagLabel::ALL.iter().map(|c| c.id()) {
+            let prefs = apply_edit(
+                1,
+                &base,
+                &UserPreferences::default(),
+                &[],
+                &edit(
+                    "tags.kubernetes-label",
+                    Change::Set(SettingValue::Choice(choice_id.into())),
+                ),
+            )
+            .unwrap();
+            let effective = prefs.apply_to(&base);
+            assert_eq!(effective.presentation.tags.kubernetes_label.id(), choice_id);
+            assert_eq!(
+                effective.presentation.tags.cloud_label,
+                CloudTagLabel::default(),
+                "an edit changes only its own setting"
+            );
+            let reset = apply_edit(
+                1,
+                &base,
+                &prefs,
+                &[],
+                &edit("tags.kubernetes-label", Change::Reset),
+            )
+            .unwrap();
+            assert_eq!(reset.visual.tags.kubernetes_label, None);
+        }
+        for choice_id in CloudTagLabel::ALL.iter().map(|c| c.id()) {
+            let prefs = apply_edit(
+                1,
+                &base,
+                &UserPreferences::default(),
+                &[],
+                &edit(
+                    "tags.cloud-label",
+                    Change::Set(SettingValue::Choice(choice_id.into())),
+                ),
+            )
+            .unwrap();
+            let effective = prefs.apply_to(&base);
+            assert_eq!(effective.presentation.tags.cloud_label.id(), choice_id);
+            assert_eq!(
+                effective.presentation.tags.kubernetes_label,
+                KubernetesTagLabel::default()
+            );
+            let reset = apply_edit(
+                1,
+                &base,
+                &prefs,
+                &[],
+                &edit("tags.cloud-label", Change::Reset),
+            )
+            .unwrap();
+            assert_eq!(reset.visual.tags.cloud_label, None);
+        }
+    }
+
+    #[test]
+    fn an_unknown_choice_or_value_kind_is_rejected_without_changing_preferences() {
+        let base = Config::default();
+        let prefs = UserPreferences::default();
+        for id in ["tags.kubernetes-label", "tags.cloud-label"] {
+            for change in [
+                Change::Set(SettingValue::Choice("everything".into())),
+                Change::Set(SettingValue::Boolean(true)),
+                Change::Set(SettingValue::Number(1.0)),
+            ] {
+                assert!(
+                    apply_edit(1, &base, &prefs, &[], &edit(id, change)).is_err(),
+                    "{id}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_choice_made_in_preferences_is_reported_as_the_users_own() {
+        let base = Config::default();
+        let prefs = apply_edit(
+            1,
+            &base,
+            &UserPreferences::default(),
+            &[],
+            &edit(
+                "tags.cloud-label",
+                Change::Set(SettingValue::Choice("region".into())),
+            ),
+        )
+        .unwrap();
+        let catalog = catalog(1, &base, &prefs, &[]).unwrap();
+        assert_eq!(choice(&catalog, "tags.cloud-label"), "region");
+        assert_eq!(choice(&catalog, "tags.kubernetes-label"), "namespace");
+        let entry = catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.id.as_str() == "tags.cloud-label")
+            .unwrap();
+        assert_eq!(
+            entry.default,
+            SettingValue::Choice("account-and-region".into())
+        );
+        assert_ne!(entry.origin, ValueOrigin::Default);
     }
 }
 

@@ -178,7 +178,11 @@ neutral, and resources without health evidence are informational. Custom output
 needs recognizable headers, resource prefixes or condition fields; arbitrary
 JSON/YAML and custom-resource semantics are not inferred.
 **Inline tables** has separate controls for border style (solid, dashed, dotted,
-double or none), thickness, outer frame and row/column/header separators. Choose
+double or none), thickness, outer frame and row/column/header separators.
+**Long values** chooses compact rows that clip with an ellipsis (the default),
+wrapping everything, or one line per row, and **Value colors** turns the
+per-value colors on or off; copying and selecting always use the original text.
+See [table output](table-output.md). Choose
 **Alternating backgrounds → Alternating rows** for zebra stripes like a file
 listing, or select alternating columns or a checkerboard. Header, cell and
 alternate text/background colors are independent; border and background opacity
@@ -227,6 +231,9 @@ precision, weekday and time-zone labels. Choose where the date, time and result
 appear independently: left/right of the tags, or above/below them. Change their
 order and separators when they share a position. Status, duration and exit-code
 visibility are separate choices, with automatic or fixed duration formats.
+A failed command also names its exit code beside the failure symbol, for example
+`×  exit 127`; turn **Exit code on failure** off for the symbol alone, or **Exit
+code** on to see the code of every command.
 Text size, bold, individual colors and a label background with opacity update the
 live sample. **Use status colors** follows success/failure accents unless an
 individual color overrides it. These settings do not alter output highlighting.
@@ -381,6 +388,14 @@ runs in the background; unavailable fonts and cancelled previews preserve the
 last working choice. Installed-font availability depends on the machine running
 the renderer, including when its terminal connects to WSL or SSH.
 
+Cloud and Kubernetes tags carry two parts. **Cloud tags show** chooses the
+account (AWS profile, Azure subscription or Google Cloud project), the region or
+both, and **Kubernetes tag shows** chooses the namespace, the context or both.
+A long name is shortened on its own, so it never hides the other part, a
+provider's `default` account is left out beside a region, and the accessible
+name always keeps both parts. The choice applies to local and SSH sessions, and
+the live preview shows it.
+
 **Git tag marks changes** is off by default because it runs `git status`.
 Choose **Tracked files** (fast, ignores untracked files) or **Tracked and new
 files** and the Git tag shows `*` after the branch when the repository has
@@ -421,6 +436,11 @@ example, choose **User** as the Windows slot's text source and **Windows** as
 its fixed icon. Switching source modes retains the previous literal, context,
 and fixed-icon choices so they can be selected again. Custom text is display-only
 and never runs a command or provider.
+The Azure, AWS and Google Cloud tags show their provider's logo, so a
+subscription, profile or project name is never mistaken for a host name; any other
+cloud keeps the generic cloud icon. The logo keeps the tag's provider color. To
+keep the generic cloud icon on a provider's tag, open its **Tag slot** page and
+choose the fixed **Cloud** icon.
 Select a text row to open its bounded editor; it accepts keyboard, mouse,
 clipboard, and IME input, with Apply, Cancel, and Reset controls.
 Each recognized output status has its own text and translucent background color.
@@ -680,8 +700,8 @@ press Escape instead of Apply.
 For manual recovery when the UI is unavailable, first close every Automexia instance. Back up
 and move only these snapshots out of the configuration root's `state/` directory:
 
-- `user-preferences-v16.toml` and `user-preferences-v16.previous.toml`;
-- any retained `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
+- `user-preferences-v17.toml` and `user-preferences-v17.previous.toml`;
+- any retained `user-preferences-v16.toml`, `user-preferences-v15.toml`, `user-preferences-v14.toml`, `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
   `user-preferences-v1.toml`, and their matching `.previous.toml` files.
 
 Moving both current and older snapshots prevents recovery or migration from

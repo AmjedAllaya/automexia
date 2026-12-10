@@ -183,6 +183,116 @@ fn wsl_host_enter_receipt_matches_only_the_current_capable_prompt() {
     );
 }
 
+/// Counts the shutdown announcements a terminal sends.
+#[derive(Clone, Default)]
+struct RecordedEvents(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl crate::event::EventListener for RecordedEvents {
+    fn send_event(&self, event: crate::event::RioEvent, _: WindowId) {
+        if matches!(event, crate::event::RioEvent::WslShutdown) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+impl RecordedEvents {
+    fn shutdowns(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+fn recording_terminal() -> (Crosswords<RecordedEvents>, RecordedEvents) {
+    let events = RecordedEvents::default();
+    let terminal = Crosswords::new(
+        CrosswordsSize::new(40, 8),
+        CursorShape::Block,
+        events.clone(),
+        WindowId::from(0),
+        0,
+        256,
+    );
+    (terminal, events)
+}
+
+/// A capable PowerShell prompt after a real host Enter, before the integration
+/// reports the accepted line.
+fn capable_prompt_after_enter(t: &mut Crosswords<RecordedEvents>) {
+    for (key, value) in [
+        ("automexia_shell", "1"),
+        ("automexia_shell_name", "PowerShell"),
+        ("automexia_prompt_active", "1"),
+    ] {
+        t.user_vars.insert(key.into(), value.into());
+    }
+    Processor::default().advance(t, b"\x1b]133;A;aid=1\x07> \x1b]133;B;amx-wsl=1\x07");
+    assert_eq!(t.note_wsl_host_enter(std::time::Instant::now()), None);
+}
+
+#[test]
+fn wsl_shutdown_is_announced_once_for_a_host_enter_at_a_capable_prompt() {
+    let (mut t, events) = recording_terminal();
+    capable_prompt_after_enter(&mut t);
+    Processor::default().advance(&mut t, b"\x1b]133;C;amx-wsl=shutdown\x07");
+    assert_eq!(events.shutdowns(), 1);
+    // The Enter was spent: the same marker again, or after the command ends,
+    // announces nothing.
+    Processor::default().advance(&mut t, b"\x1b]133;C;amx-wsl=shutdown\x07");
+    Processor::default().advance(&mut t, b"\x1b]133;D;0\x07");
+    Processor::default().advance(&mut t, b"\x1b]133;C;amx-wsl=shutdown\x07");
+    assert_eq!(events.shutdowns(), 1);
+}
+
+#[test]
+fn wsl_shutdown_needs_a_host_enter_and_a_current_capable_windows_prompt() {
+    let marker = b"\x1b]133;C;amx-wsl=shutdown\x07";
+
+    // Output alone, with no Enter at a capable prompt, announces nothing.
+    let (mut t, events) = recording_terminal();
+    Processor::default().advance(&mut t, marker);
+    assert_eq!(events.shutdowns(), 0);
+
+    // An Enter whose accepted line the integration did not name as the command
+    // announces nothing.
+    let (mut t, events) = recording_terminal();
+    capable_prompt_after_enter(&mut t);
+    Processor::default().advance(&mut t, b"\x1b]133;C\x07");
+    Processor::default().advance(&mut t, marker);
+    assert_eq!(events.shutdowns(), 0);
+
+    // A nested or remote shell took over the prompt after the Enter.
+    let (mut t, events) = recording_terminal();
+    capable_prompt_after_enter(&mut t);
+    t.apply_integration_scope("AMXSCOPE1|begin|66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925|1|2|bash");
+    Processor::default().advance(&mut t, marker);
+    assert_eq!(events.shutdowns(), 0);
+
+    // The prompt of a different shell announces nothing: only the Windows
+    // PowerShell integration names this command.
+    let (mut t, events) = recording_terminal();
+    capable_prompt_after_enter(&mut t);
+    t.user_vars
+        .insert("automexia_shell_name".into(), "bash".into());
+    Processor::default().advance(&mut t, marker);
+    assert_eq!(events.shutdowns(), 0);
+}
+
+#[test]
+fn wsl_shutdown_starts_the_command_like_any_other() {
+    let (mut named, _) = recording_terminal();
+    let mut plain = terminal();
+    let start = b"\x1b]133;A;aid=1\x07> \x1b]133;B\x07echo hi\r\n";
+    Processor::default().advance(&mut named, start);
+    Processor::default().advance(&mut plain, start);
+    Processor::default().advance(&mut named, b"\x1b]133;C;amx-wsl=shutdown\x07");
+    Processor::default().advance(&mut plain, b"\x1b]133;C\x07");
+    assert_eq!(
+        named.semantic_command_started.map(|(prompt, _)| prompt),
+        plain.semantic_command_started.map(|(prompt, _)| prompt)
+    );
+    assert!(named.semantic_command_started.is_some());
+    assert!(named.active_semantic_prompt.is_none());
+}
+
 #[test]
 fn wsl_host_enter_receipt_does_not_survive_remote_scope_rollover() {
     let now = std::time::Instant::now();
