@@ -54,6 +54,12 @@ libraries and desktop/AppStream/URL/terminfo metadata. This proves the supported
 interfaces and package families; it does not claim manual certification of
 every distribution, compositor, GPU, or driver combination.
 
+The installed terminfo entries (`automexia` and `xterm-automexia`) extend
+`xterm-256color` with synchronized updates and the 24-bit colour capabilities
+`Tc`, `setrgbf` and `setrgbb`, so programs that read terminfo, such as tmux and
+Neovim, detect truecolor even when `COLORTERM` was not passed down to them (for
+example through `sudo`).
+
 ## macOS
 
 macOS owns native window behavior, Metal/WGPU integration, universal binary
@@ -61,6 +67,13 @@ assembly, Developer ID signing, notarization, Gatekeeper, and VoiceOver checks.
 Cross-compiling an Apple target from another host is not accepted as native
 evidence because the SDK, window server, GPU stack, and signing policy are
 host-provided.
+
+On macOS and other BSD-derived kernels the pseudo-terminal sizes its output
+queue from the line speed, and a new pty reports a speed of zero. The Unix PTY
+launcher therefore sets a nonzero speed on the child's terminal before the
+shell starts so the queue is not left at its minimum size. A pty has no physical
+line, so the value does not limit throughput; if the system refuses it, the
+launch continues with a warning.
 
 ## BSD and other Unix systems
 

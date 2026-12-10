@@ -659,6 +659,33 @@ leaves context detection and command metadata intact. Tinted tags use an integer
 colors take precedence over configured colors and built-in anchors. The sheet
 checks text contrast against the rendered tag surface.
 
+**Kubernetes tag shows** and **Cloud tags show** (Information tags) choose how
+much of a two-part selection an information tag displays. A cloud tag has an
+account (AWS profile, Azure subscription or Google Cloud project) and a region;
+a Kubernetes tag has a context and a namespace. The default shows the
+namespace for Kubernetes and both parts for a cloud tag. A provider's `default`
+account is left out whenever a region is available. Each part is shortened on
+its own, so a long account or context name never hides the region or namespace
+beside it. The accessible name always keeps both parts, whichever the tag
+shows, and the choice applies to local and SSH sessions alike. A selection with
+only one part shows that part under every choice.
+
+**Git tag marks changes** (Information tags) is off by default. Choose **Tracked
+files** or **Tracked and new files** and Automexia runs `git status` for the
+session's repository, in the background, and appends `*` to the branch when the
+working tree has uncommitted changes. **Tracked files** ignores untracked files,
+which keeps the check quick in a large repository. The accessible name always
+says `uncommitted changes` or `no uncommitted changes`, so the tag never relies
+on the symbol. The check starts only for a repository Automexia already found
+and only while the Git branch tag is on. It runs Git read-only (it never writes
+the index, never asks for a password and never starts a repository-configured
+file-system monitor), is stopped after 1.5 seconds, and is reused for at least
+a second, longer for a slow repository. If Git is missing or cannot answer, the
+tag shows the plain branch. A WSL distribution's repository shows the plain
+branch. Git is found in the absolute folders of `PATH`; Git's own refusal to
+read a repository owned by someone else is respected. Design and limits are in
+[ADR 0105](adr/0105-opt-in-git-changes-marker.md).
+
 Open **Terminal output colors** in Customizations to enable command backgrounds
 and the optional completion pulse. Select a successful, failed, or unknown-exit
 sample to edit its RGBA background, including opacity. The separate recognized-output
@@ -711,6 +738,9 @@ older choices once and leaves predecessor files unchanged for rollback.
 enabled = true
 style = "tinted"
 opacity = 12
+kubernetes-label = "namespace"       # "context" or "context-and-namespace"
+cloud-label = "account-and-region"   # "account" or "region"
+git-changes = "off"   # "tracked" or "all" runs `git status` (ADR 0105)
 [presentation.tags.colors]
 kubernetes = "#48c7ef"
 
@@ -998,8 +1028,12 @@ retained input. Decoded images retain their separate storage limits.
 
 Desktop notifications requested by output (OSC 9 and OSC 777) appear only
 while the window that received the output is unfocused. Output in the focused
-window never raises one, whichever tab or pane it comes from. To turn them off,
-use Settings > Terminal > Program notifications, or:
+window never raises one, whichever tab or pane it comes from. An OSC 9 notification
+body is everything after `9;`, semicolons included. ConEmu's numbered OSC 9
+forms are not notifications: `9;4` is a progress report, and the others (for
+example the `9;9` working-directory report some prompts send) are ignored
+rather than shown as a notification whose text is a number. To turn
+notifications off, use Settings > Terminal > Program notifications, or:
 
 ```toml
 [notifications]

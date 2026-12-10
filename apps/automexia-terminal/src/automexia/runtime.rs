@@ -18,6 +18,8 @@ use automexia_extension_runtime::{
     CompletionWake, Generation, PassiveManifestAdmission,
 };
 
+use rio_backend::config::presentation::GitChangesMarker;
+
 use super::builtins::devops::{self, DevOpsSnapshot};
 use super::kubernetes_probe::ProbeBroker;
 use super::marketplace::{self, MarketItem};
@@ -87,6 +89,9 @@ struct CapsuleState {
 struct DiscoveryScope {
     devops: bool,
     git: bool,
+    /// The opt-in changes marker. Never enabled unless `git` is, so turning the
+    /// branch tag off also stops the `git status` check.
+    git_changes: GitChangesMarker,
 }
 
 impl DiscoveryScope {
@@ -100,6 +105,7 @@ struct RuntimeState {
     installed: BTreeSet<String>,
     context_status_preference: bool,
     git_status_preference: bool,
+    git_changes_preference: GitChangesMarker,
     context_revision: u64,
     inventory_status: InventoryStatus,
     inventory_revision: u64,
@@ -119,6 +125,7 @@ impl RuntimeState {
             installed: BTreeSet::new(),
             context_status_preference: true,
             git_status_preference: true,
+            git_changes_preference: GitChangesMarker::Off,
             context_revision: 1,
             inventory_status: InventoryStatus::Uninitialized,
             inventory_revision: 0,
@@ -142,6 +149,7 @@ impl RuntimeState {
         let Some(revision) = self.context_revision.checked_add(1) else {
             self.context_status_preference = false;
             self.git_status_preference = false;
+            self.git_changes_preference = GitChangesMarker::Off;
             self.clear_context();
             return Err(ContextStatusError::RevisionExhausted);
         };
@@ -166,6 +174,28 @@ impl RuntimeState {
         };
         self.context_revision = revision;
         self.git_status_preference = enabled;
+        self.clear_context();
+        Ok(true)
+    }
+
+    fn set_git_changes_marker(
+        &mut self,
+        marker: GitChangesMarker,
+    ) -> Result<bool, ContextStatusError> {
+        if self.git_changes_preference == marker {
+            return Ok(false);
+        }
+        let Some(revision) = self.context_revision.checked_add(1) else {
+            self.context_status_preference = false;
+            self.git_status_preference = false;
+            self.git_changes_preference = GitChangesMarker::Off;
+            self.clear_context();
+            return Err(ContextStatusError::RevisionExhausted);
+        };
+        // Cached snapshots were made under the old choice, so none may be reused
+        // and no in-flight result under it may be published.
+        self.context_revision = revision;
+        self.git_changes_preference = marker;
         self.clear_context();
         Ok(true)
     }
@@ -227,6 +257,7 @@ impl RuntimeState {
         let Some(revision) = self.context_revision.checked_add(1) else {
             self.context_status_preference = false;
             self.git_status_preference = false;
+            self.git_changes_preference = GitChangesMarker::Off;
             return Err(ContextStatusError::RevisionExhausted);
         };
         self.context_revision = revision;
@@ -238,9 +269,15 @@ impl RuntimeState {
             && self.inventory_status == InventoryStatus::Ready
             && self.installed.contains(devops::ID)
             && passive_discovery_manifest(&devops::MANIFEST);
+        let git = admitted && self.git_status_preference;
         DiscoveryScope {
             devops: admitted && self.context_status_preference,
-            git: admitted && self.git_status_preference,
+            git,
+            git_changes: if git {
+                self.git_changes_preference
+            } else {
+                GitChangesMarker::Off
+            },
         }
     }
 
@@ -619,6 +656,20 @@ pub fn git_status_enabled() -> bool {
     read_runtime().git_status_enabled()
 }
 
+/// The opt-in marker for uncommitted changes on the Git branch tag. Anything but
+/// `Off` lets discovery run `git status` for a repository it has already found.
+/// It applies only while the Git branch tag itself is enabled.
+pub fn set_git_changes_marker(
+    marker: GitChangesMarker,
+) -> Result<bool, ContextStatusError> {
+    let result = write_runtime().set_git_changes_marker(marker);
+    if !matches!(result, Ok(false)) {
+        DEVOPS_GENERATION.advance();
+        ACTIVATION_GENERATION.advance();
+    }
+    result
+}
+
 /// One coherent lifecycle snapshot. The revision changes even if removal and
 /// reinstallation happen between two rendered frames with identical switches.
 pub fn context_activation() -> (u64, bool, bool) {
@@ -760,6 +811,38 @@ struct RefreshRequest {
     completion: Option<DevOpsRefreshCompletion>,
 }
 
+/// Mark the branch tag when the user asked for it and discovery found a
+/// repository on this machine. Everything else leaves `git_dirty` unknown, so
+/// no `git` process starts for a folder outside a repository, for a WSL guest
+/// (which reaches its repository through its own helper) or when the marker is
+/// off.
+fn attach_git_changes(request: &RefreshRequest, snapshot: &mut DevOpsSnapshot) {
+    attach_git_changes_with(super::git_changes::system(), request, snapshot);
+}
+
+fn attach_git_changes_with<R: super::git_changes::StatusRunner>(
+    checker: &super::git_changes::Checker<R>,
+    request: &RefreshRequest,
+    snapshot: &mut DevOpsSnapshot,
+) {
+    if !request.scope.git
+        || !request.scope.git_changes.is_enabled()
+        || snapshot.git_branch.is_none()
+        || automexia_devops::kubernetes::is_wsl_session(&request.session)
+    {
+        return;
+    }
+    let Some(directory) = request.session.cwd.as_deref() else {
+        return;
+    };
+    snapshot.git_dirty = checker.changes(
+        directory,
+        request.scope.git_changes,
+        &request.cancellation,
+        std::time::Instant::now(),
+    );
+}
+
 fn process_refresh(mut request: RefreshRequest) {
     if request.cancellation.is_cancelled() || !read_runtime().accepts_refresh(&request) {
         return;
@@ -770,11 +853,12 @@ fn process_refresh(mut request: RefreshRequest) {
         if let Some(snapshot) = super::visual_test_hooks::visual_test_snapshot() {
             return snapshot;
         }
-        let snapshot = if request.scope.devops {
+        let mut snapshot = if request.scope.devops {
             devops::detect_with_git(&request.session, request.scope.git)
         } else {
             devops::detect_git_only(&request.session)
         };
+        attach_git_changes(&request, &mut snapshot);
         #[cfg(target_os = "windows")]
         let snapshot = {
             let mut snapshot = snapshot;
@@ -1117,6 +1201,7 @@ mod tests {
             installed: BTreeSet::from([devops::ID.to_owned()]),
             context_status_preference: true,
             git_status_preference: true,
+            git_changes_preference: GitChangesMarker::Off,
             context_revision: 1,
             inventory_status: InventoryStatus::Ready,
             inventory_revision: 1,

@@ -1268,19 +1268,28 @@ impl<U: Handler> Perform for Performer<'_, U> {
                     .set_hyperlink(osc::parse_hyperlink(params[1], params[2]));
             }
 
-            // OSC 9;4 progress; OSC 9 desktop notification fallback.
-            b"9" => {
-                if let Some(report) = osc::parse_progress_report(params) {
-                    self.handler.set_progress_report(report);
-                } else if params.len() >= 2 {
-                    let body = std::str::from_utf8(params[1])
-                        .unwrap_or_default()
-                        .to_string();
-                    self.handler.desktop_notification(String::new(), body);
-                } else {
-                    unhandled(params);
+            // OSC 9 is a ConEmu sub-command or an iTerm2 notification. A
+            // sub-command only counts when a `;` follows it (`9;4` alone is a
+            // notification reading "4"). 9;4 progress is consumed even when its
+            // payload is invalid, and the other ConEmu sub-commands, which
+            // Automexia does not implement, are dropped: a malformed or
+            // unsupported sub-command must not pop a notification whose body is
+            // its number or a path. Anything else is a notification.
+            b"9" => match params.get(1).copied() {
+                Some(b"4") if params.len() > 2 => {
+                    if let Some(report) = osc::parse_progress_report(params) {
+                        self.handler.set_progress_report(report);
+                    }
                 }
-            }
+                Some(sub) if params.len() > 2 && osc::is_conemu_subcommand(sub) => {
+                    unhandled(params)
+                }
+                Some(_) => self.handler.desktop_notification(
+                    String::new(),
+                    osc::parse_notification_body(params),
+                ),
+                None => unhandled(params),
+            },
 
             // OSC 133 - semantic prompt zones (shell integration).
             b"133" => {
@@ -3711,5 +3720,138 @@ mod tests {
 
         // Buffer should maintain capacity
         assert!(state.buffer.capacity() >= first_len);
+    }
+
+    /// Records what the OSC handlers whose payloads may contain `;` dispatch.
+    #[derive(Default)]
+    struct OscPayloadHandler {
+        notifications: Vec<(String, String)>,
+        progress: Vec<crate::event::ProgressReport>,
+        directories: Vec<std::path::PathBuf>,
+        links: Vec<Option<String>>,
+    }
+
+    impl Handler for OscPayloadHandler {
+        fn desktop_notification(&mut self, title: String, body: String) {
+            self.notifications.push((title, body));
+        }
+
+        fn set_progress_report(&mut self, report: crate::event::ProgressReport) {
+            self.progress.push(report);
+        }
+
+        fn set_current_directory(&mut self, path: std::path::PathBuf) {
+            self.directories.push(path);
+        }
+
+        fn set_hyperlink(&mut self, link: Option<Hyperlink>) {
+            self.links.push(link.map(|link| link.uri().to_owned()));
+        }
+    }
+
+    /// Feed `input` split at every byte, so a `;` is seen both as the end of a
+    /// read and as the start of one.
+    fn osc_payload_run(input: &[u8]) -> Vec<OscPayloadHandler> {
+        (0..=input.len())
+            .map(|split| {
+                let mut handler = OscPayloadHandler::default();
+                let mut processor = Processor::default();
+                processor.advance(&mut handler, &input[..split]);
+                processor.advance(&mut handler, &input[split..]);
+                handler
+            })
+            .collect()
+    }
+
+    #[test]
+    fn osc8_uri_with_semicolons_is_kept_whole() {
+        let uri = "https://example.com/a;b;c?x=1;y=2";
+        let input = format!("\x1b]8;id=1;{uri}\x07text\x1b]8;;\x07");
+        for handler in osc_payload_run(input.as_bytes()) {
+            assert_eq!(handler.links, [Some(uri.to_owned()), None]);
+        }
+    }
+
+    #[test]
+    fn osc7_directory_with_semicolons_is_kept_whole() {
+        let input = b"\x1b]7;file:///home/user/a;b%20c;d\x07";
+        for handler in osc_payload_run(input) {
+            assert_eq!(
+                handler.directories,
+                [std::path::PathBuf::from("/home/user/a;b c;d")]
+            );
+        }
+    }
+
+    #[test]
+    fn osc9_notification_body_with_semicolons_is_kept_whole() {
+        for (input, body) in [
+            (&b"\x1b]9;build finished\x07"[..], "build finished"),
+            (&b"\x1b]9;a;b;c\x07"[..], "a;b;c"),
+            (&b"\x1b]9;one; two ;three\x1b\\"[..], "one; two ;three"),
+            // A leading digit that is not a ConEmu sub-command is body text.
+            (&b"\x1b]9;13;x\x07"[..], "13;x"),
+            (&b"\x1b]9;4\x07"[..], "4"),
+            (&b"\x1b]9;9\x07"[..], "9"),
+        ] {
+            for handler in osc_payload_run(input) {
+                assert_eq!(
+                    handler.notifications,
+                    [(String::new(), body.to_owned())],
+                    "{:?}",
+                    String::from_utf8_lossy(input)
+                );
+                assert!(handler.progress.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn osc9_conemu_subcommands_are_not_notifications() {
+        // Working directory (9;9), the other ConEmu sub-commands Automexia
+        // does not implement, and progress with a payload it rejects.
+        for input in [
+            &b"\x1b]9;9;C:\\Users\\someone\x07"[..],
+            b"\x1b]9;9;\"C:\\Users\\someone\"\x07",
+            b"\x1b]9;9;/home/user/a;b\x07",
+            b"\x1b]9;1;500\x07",
+            b"\x1b]9;2;message\x07",
+            b"\x1b]9;3;tab title\x07",
+            b"\x1b]9;12;\x07",
+            b"\x1b]9;4;9;50\x07",
+        ] {
+            for handler in osc_payload_run(input) {
+                assert!(
+                    handler.notifications.is_empty(),
+                    "{:?}",
+                    String::from_utf8_lossy(input)
+                );
+                assert!(handler.progress.is_empty());
+                // Nothing here reports a working directory: OSC 9;9 carries no
+                // host, so unlike OSC 7 it cannot be told from a remote shell's.
+                assert!(handler.directories.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn osc9_progress_still_reports() {
+        for handler in osc_payload_run(b"\x1b]9;4;1;42\x07\x1b]9;4;0\x07") {
+            assert_eq!(handler.progress.len(), 2);
+            assert_eq!(handler.progress[0].progress, Some(42));
+            assert!(handler.notifications.is_empty());
+        }
+    }
+
+    #[test]
+    fn osc777_notification_body_with_semicolons_is_kept_whole() {
+        for handler in
+            osc_payload_run(b"\x1b]777;notify;Build;done; 3 failed;1 skipped\x07")
+        {
+            assert_eq!(
+                handler.notifications,
+                [("Build".to_owned(), "done; 3 failed;1 skipped".to_owned())]
+            );
+        }
     }
 }

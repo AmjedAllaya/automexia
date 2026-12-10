@@ -274,6 +274,79 @@ fn visual_config_all_five_backgrounds_roundtrip_without_changing_absent_defaults
 }
 
 #[test]
+fn tag_label_detail_defaults_parse_roundtrip_and_stay_out_of_default_documents() {
+    use super::presentation::{CloudTagLabel, KubernetesTagLabel};
+    // A configuration that never mentions them keeps the shipped behavior and
+    // does not write the keys back, so older files and builds stay compatible.
+    let default = Config::default();
+    assert_eq!(
+        default.presentation.tags.kubernetes_label,
+        KubernetesTagLabel::Namespace
+    );
+    assert_eq!(
+        default.presentation.tags.cloud_label,
+        CloudTagLabel::AccountAndRegion
+    );
+    let document = presentation_document(&default);
+    assert!(!document.contains("kubernetes-label"), "{document}");
+    assert!(!document.contains("cloud-label"), "{document}");
+
+    for kubernetes in KubernetesTagLabel::ALL {
+        for cloud in CloudTagLabel::ALL {
+            let source = format!(
+                "[presentation.tags]\nkubernetes-label = '{}'\ncloud-label = '{}'\n",
+                kubernetes.id(),
+                cloud.id()
+            );
+            let config: Config = toml::from_str(&source).unwrap();
+            assert_eq!(config.presentation.tags.kubernetes_label, *kubernetes);
+            assert_eq!(config.presentation.tags.cloud_label, *cloud);
+            let restored: Config =
+                toml::from_str(&presentation_document(&config)).unwrap();
+            assert_eq!(restored.presentation.tags, config.presentation.tags);
+        }
+    }
+}
+
+#[test]
+fn tag_label_detail_ids_are_unique_stable_and_resolve_back() {
+    use super::presentation::{CloudTagLabel, KubernetesTagLabel};
+    let kubernetes: Vec<_> = KubernetesTagLabel::ALL.iter().map(|c| c.id()).collect();
+    assert_eq!(
+        kubernetes,
+        ["namespace", "context", "context-and-namespace"],
+        "ids are persisted; changing one breaks saved settings"
+    );
+    let cloud: Vec<_> = CloudTagLabel::ALL.iter().map(|c| c.id()).collect();
+    assert_eq!(cloud, ["account-and-region", "account", "region"]);
+    for choice in KubernetesTagLabel::ALL {
+        assert_eq!(KubernetesTagLabel::from_id(choice.id()), Some(*choice));
+        assert!(!choice.label().is_empty());
+    }
+    for choice in CloudTagLabel::ALL {
+        assert_eq!(CloudTagLabel::from_id(choice.id()), Some(*choice));
+        assert!(!choice.label().is_empty());
+    }
+    assert_eq!(KubernetesTagLabel::from_id("Namespace"), None);
+    assert_eq!(CloudTagLabel::from_id(""), None);
+}
+
+#[test]
+fn tag_label_detail_rejects_unknown_values_instead_of_guessing() {
+    for invalid in ["'everything'", "''", "1", "true", "[]"] {
+        for key in ["kubernetes-label", "cloud-label"] {
+            assert!(
+                toml::from_str::<Config>(&format!(
+                    "[presentation.tags]\n{key} = {invalid}\n"
+                ))
+                .is_err(),
+                "{key} = {invalid}"
+            );
+        }
+    }
+}
+
+#[test]
 fn visual_config_opacity_has_integer_percent_units_and_checked_boundaries() {
     use super::presentation::{AppearanceValueError, OpacityPercent};
     assert_eq!(OpacityPercent::default().as_alpha(), 0.12);
@@ -392,4 +465,44 @@ fn inline_table_appearance_rejects_invalid_fields_types_and_colors() {
         let source = format!("[presentation.tables]\n{value}\n");
         assert!(toml::from_str::<super::Config>(&source).is_err(), "{value}");
     }
+}
+
+#[test]
+fn git_changes_marker_is_off_by_default_and_every_choice_roundtrips() {
+    use super::presentation::GitChangesMarker;
+
+    let default: Config = toml::from_str("").unwrap();
+    assert_eq!(default.presentation.tags.git_changes, GitChangesMarker::Off);
+    assert!(!default.presentation.tags.git_changes.is_enabled());
+    assert!(
+        !presentation_document(&default).contains("git-changes"),
+        "an unchanged default must not add a key to saved settings"
+    );
+
+    for marker in GitChangesMarker::ALL {
+        let config: Config = toml::from_str(&format!(
+            "[presentation.tags]\ngit-changes = '{}'\n",
+            marker.id()
+        ))
+        .unwrap();
+        assert_eq!(config.presentation.tags.git_changes, *marker);
+        let restored: Config = toml::from_str(&presentation_document(&config)).unwrap();
+        assert_eq!(restored.presentation.tags, config.presentation.tags);
+        assert_eq!(GitChangesMarker::from_id(marker.id()), Some(*marker));
+        assert_eq!(marker.is_enabled(), *marker != GitChangesMarker::Off);
+        assert!(!marker.label().is_empty());
+    }
+
+    // A typo must not silently start (or stop) running a process.
+    for invalid in ["'sometimes'", "'Tracked'", "true", "1", "[]"] {
+        assert!(
+            toml::from_str::<Config>(&format!(
+                "[presentation.tags]\ngit-changes = {invalid}\n"
+            ))
+            .is_err(),
+            "{invalid}"
+        );
+    }
+    assert_eq!(GitChangesMarker::from_id(""), None);
+    assert_eq!(GitChangesMarker::from_id("on"), None);
 }

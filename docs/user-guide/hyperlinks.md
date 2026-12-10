@@ -34,7 +34,8 @@ own input; this feature does not rewrite terminal cells or selection.
 
 ## Safety and limits
 
-Explicit OSC 8 destinations retain their punctuation exactly. The default opener
+Explicit OSC 8 destinations retain their punctuation exactly, including any `;`
+in the URI, which the terminal keeps whole instead of cutting at the first one. The default opener
 accepts recognized URL schemes and local-looking paths, rejects controls, bidi
 formatting, credential-bearing URLs, unrecognized schemes, option-like targets
 and nonlocal `file://` authorities. Rejected destinations are marked copy-only.

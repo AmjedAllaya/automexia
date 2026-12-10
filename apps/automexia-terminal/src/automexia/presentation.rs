@@ -14,6 +14,9 @@ pub const TAG_ENABLED: &str = "tags.enabled";
 pub const TAG_FORMAT: &str = "tags.format";
 pub const TAG_STYLE: &str = "tags.style";
 pub const TAG_OPACITY: &str = "tags.opacity";
+pub const TAG_KUBERNETES_LABEL: &str = "tags.kubernetes-label";
+pub const TAG_CLOUD_LABEL: &str = "tags.cloud-label";
+pub const TAG_GIT_CHANGES: &str = "tags.git-changes";
 pub const OUTPUT_STYLE: &str = "output.style";
 pub const KUBERNETES_STYLE: &str = "kubernetes.style";
 pub const COMMAND_OUTPUT_PULSE: &str = "command_output.pulse";
@@ -286,6 +289,27 @@ pub fn normalized_to_u8(color: [f32; 4]) -> [u8; 4] {
     color.map(|channel| (channel.clamp(0.0, 1.0) * 255.0) as u8)
 }
 
+/// The renderer-neutral label detail for the configured Kubernetes and cloud
+/// tag choices. This one mapping serves the terminal and the live preview.
+pub fn tag_label_detail(
+    appearance: &TagAppearance,
+) -> automexia_ui_model::information_bar::TagLabelDetail {
+    use automexia_ui_model::information_bar::{LabelPart, TagLabelDetail};
+    use rio_backend::config::presentation::{CloudTagLabel, KubernetesTagLabel};
+    TagLabelDetail {
+        kubernetes: match appearance.kubernetes_label {
+            KubernetesTagLabel::Namespace => LabelPart::Last,
+            KubernetesTagLabel::Context => LabelPart::First,
+            KubernetesTagLabel::ContextAndNamespace => LabelPart::All,
+        },
+        cloud: match appearance.cloud_label {
+            CloudTagLabel::AccountAndRegion => LabelPart::All,
+            CloudTagLabel::Account => LabelPart::First,
+            CloudTagLabel::Region => LabelPart::Last,
+        },
+    }
+}
+
 pub fn tag_anchor(appearance: &TagAppearance, role: SegmentRole) -> [u8; 3] {
     tag_anchor_with_brand(appearance, role, None)
 }
@@ -372,6 +396,58 @@ pub fn tag_text_options(
         italic,
         preferred_font_id: engine.ui_font_id(style.family.as_deref(), bold, italic),
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tag_label_detail_mapping_tests {
+    use super::*;
+    use automexia_ui_model::information_bar::LabelPart;
+    use rio_backend::config::presentation::{CloudTagLabel, KubernetesTagLabel};
+
+    #[test]
+    fn defaults_show_the_namespace_and_both_cloud_parts() {
+        let detail = tag_label_detail(&TagAppearance::default());
+        assert_eq!(
+            detail,
+            automexia_ui_model::information_bar::TagLabelDetail::default()
+        );
+        assert_eq!(detail.kubernetes, LabelPart::Last);
+        assert_eq!(detail.cloud, LabelPart::All);
+    }
+
+    #[test]
+    fn every_choice_maps_to_one_part_and_covers_both_ends_of_a_label() {
+        for (choice, expected) in [
+            (KubernetesTagLabel::Namespace, LabelPart::Last),
+            (KubernetesTagLabel::Context, LabelPart::First),
+            (KubernetesTagLabel::ContextAndNamespace, LabelPart::All),
+        ] {
+            let appearance = TagAppearance {
+                kubernetes_label: choice,
+                ..TagAppearance::default()
+            };
+            let detail = tag_label_detail(&appearance);
+            assert_eq!(detail.kubernetes, expected);
+            assert_eq!(detail.cloud, LabelPart::All, "cloud is unaffected");
+        }
+        for (choice, expected) in [
+            (CloudTagLabel::AccountAndRegion, LabelPart::All),
+            (CloudTagLabel::Account, LabelPart::First),
+            (CloudTagLabel::Region, LabelPart::Last),
+        ] {
+            let appearance = TagAppearance {
+                cloud_label: choice,
+                ..TagAppearance::default()
+            };
+            let detail = tag_label_detail(&appearance);
+            assert_eq!(detail.cloud, expected);
+            assert_eq!(
+                detail.kubernetes,
+                LabelPart::Last,
+                "kubernetes is unaffected"
+            );
+        }
     }
 }
 

@@ -8,8 +8,9 @@ mod tables;
 mod timestamps;
 mod window_controls;
 pub use appearance::{
-    AppearanceValueError, CommandOutputAppearance, HighlightAppearance, HighlightColors,
-    HighlightStyle, OpacityPercent, Rgb, Rgba, TagAppearance, TagColors, TagStyle,
+    AppearanceValueError, CloudTagLabel, CommandOutputAppearance, GitChangesMarker,
+    HighlightAppearance, HighlightColors, HighlightStyle, KubernetesTagLabel,
+    OpacityPercent, Rgb, Rgba, TagAppearance, TagColors, TagStyle,
 };
 pub use structure::StructureAppearance;
 pub use tables::{

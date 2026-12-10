@@ -433,6 +433,41 @@ pub(super) fn parse_hyperlink(link_params: &[u8], uri_param: &[u8]) -> Option<Hy
     Some(Hyperlink::new(parse_hyperlink_id(link_params), uri))
 }
 
+/// Whether an OSC 9 sub-command (the text before the second `;`) is one of the
+/// ConEmu extensions: 1 sleep, 2 message box, 3 tab title, 4 progress, 5-7
+/// GuiMacro, 8 environment variable, 9 working directory, 10-12 xterm
+/// emulation. Anything else is an iTerm2 notification body.
+pub(super) fn is_conemu_subcommand(sub: &[u8]) -> bool {
+    matches!(
+        sub,
+        b"1" | b"2"
+            | b"3"
+            | b"4"
+            | b"5"
+            | b"6"
+            | b"7"
+            | b"8"
+            | b"9"
+            | b"10"
+            | b"11"
+            | b"12"
+    )
+}
+
+/// OSC 9 notification body: everything after `9;`. The parser keeps the
+/// payload whole only from the second `;` on (it must see the sub-command to
+/// tell 9;4 apart), so a body with a `;` of its own arrives as two params and
+/// is joined back here. A part that is not valid UTF-8 reads as empty.
+pub(super) fn parse_notification_body(params: &[&[u8]]) -> String {
+    params
+        .get(1..)
+        .unwrap_or_default()
+        .iter()
+        .map(|part| simd_utf8::from_utf8_fast(part).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
 /// OSC 9;4 — ConEmu/Windows-Terminal progress reporting.
 /// Format: `9;4;<state>;<progress>` (progress optional).
 pub(super) fn parse_progress_report(params: &[&[u8]]) -> Option<ProgressReport> {
