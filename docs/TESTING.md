@@ -1320,7 +1320,8 @@ external gates and are never reported as passing.
 Terminal tests cover:
 
 - CSI, OSC, DCS, APC, hyperlinks, titles, and alternate-screen behavior;
-- UTF-8, Unicode widths, combining marks, emoji, CJK, bidi, and controls;
+- UTF-8, Unicode widths, combining marks (at most 64 per cell, and never shared
+  between the cells of one OSC 8 hyperlink), emoji, CJK, bidi, and controls;
 - zero, boundary, maximum, oversized, fragmented, malformed, and repeated input;
 - scrollback, reflow, selection, search, cursor, and viewport state;
 - Sixel, Kitty, and iTerm2 image limits and lifecycle; and
