@@ -962,6 +962,9 @@ pub struct Screen<'screen> {
     wsl_setup: Option<wsl_setup::WslSetupPopup>,
     profile_base_config: rio_backend::config::Config,
     profile_theme_route: Option<usize>,
+    /// The scheme last reported to programs, so a palette change that keeps it
+    /// (dark to another dark) sends nothing.
+    reported_color_scheme: rio_backend::ansi::color_scheme::ColorScheme,
     overlay_key_releases: Vec<PhysicalKey>,
     overlay_back_key: Option<PhysicalKey>,
     action_surface: action_surface::Controller,
@@ -1113,6 +1116,7 @@ impl Screen<'_> {
         sugarloaf.update_filters(config.renderer.filters.as_slice());
 
         let mut renderer = Renderer::new(config);
+        let reported_color_scheme = renderer.color_scheme();
 
         let bindings = crate::bindings::default_key_bindings(config);
         let binding_registry = crate::bindings::registry::build(config)?;
@@ -1242,6 +1246,7 @@ impl Screen<'_> {
             wsl_setup: None,
             profile_base_config: config.clone(),
             profile_theme_route: None,
+            reported_color_scheme,
             overlay_key_releases: Vec::new(),
             overlay_back_key: None,
             action_surface,
@@ -1851,6 +1856,7 @@ impl Screen<'_> {
         // quit confirmation, scrollbar animation, VI mode, etc.) whenever the
         // filesystem watcher reloaded configuration.
         self.renderer.update_config(config);
+        self.sync_color_scheme();
         #[cfg(target_os = "macos")]
         {
             self.allow_manual_dragging = config.navigation.is_enabled();

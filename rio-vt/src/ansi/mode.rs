@@ -70,6 +70,7 @@ impl PrivateMode {
             1049 => Self::Named(NamedPrivateMode::SwapScreenAndSetRestoreCursor),
             2004 => Self::Named(NamedPrivateMode::BracketedPaste),
             2026 => Self::Named(NamedPrivateMode::SyncUpdate),
+            2031 => Self::Named(NamedPrivateMode::ReportColorScheme),
             9001 => Self::Named(NamedPrivateMode::Win32Input),
             _ => Self::Unknown(mode),
         }
@@ -128,6 +129,8 @@ pub enum NamedPrivateMode {
     BracketedPaste = 2004,
     /// The mode is handled automatically by [`Processor`].
     SyncUpdate = 2026,
+    /// Report the colour scheme (`CSI ? 997 ; Ps n`) whenever it changes.
+    ReportColorScheme = 2031,
     /// Microsoft ConPTY lossless `KEY_EVENT_RECORD` transport.
     Win32Input = 9001,
 }
