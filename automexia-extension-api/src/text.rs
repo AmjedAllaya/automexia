@@ -72,6 +72,46 @@ pub fn compact_middle(value: &str, max_graphemes: usize) -> String {
     format!("{prefix}…{}", &value[suffix_start..])
 }
 
+/// Joins the parts of a multi-part information label, such as a cloud account
+/// and its region or a Kubernetes context and namespace.
+pub const LABEL_PART_SEPARATOR: &str = " \u{b7} ";
+
+/// Join the non-empty parts of one information label with [`LABEL_PART_SEPARATOR`].
+///
+/// Each part is trimmed and compacted to `max_graphemes` on its own, so a long
+/// first part never hides the second. A part that itself contains the separator
+/// has it replaced by a space, which keeps [`first_label_part`] and
+/// [`last_label_part`] exact for any input, including hostile remote text.
+pub fn join_label_parts(parts: &[&str], max_graphemes: usize) -> String {
+    let mut label = String::new();
+    for part in parts {
+        let part = part.replace(LABEL_PART_SEPARATOR, " ");
+        let part = compact_label(&part, max_graphemes);
+        if part.is_empty() {
+            continue;
+        }
+        if !label.is_empty() {
+            label.push_str(LABEL_PART_SEPARATOR);
+        }
+        label.push_str(&part);
+    }
+    label
+}
+
+/// The text before the first separator, or the whole label when it has none.
+pub fn first_label_part(label: &str) -> &str {
+    label
+        .split_once(LABEL_PART_SEPARATOR)
+        .map_or(label, |(first, _)| first)
+}
+
+/// The text after the last separator, or the whole label when it has none.
+pub fn last_label_part(label: &str) -> &str {
+    label
+        .rsplit_once(LABEL_PART_SEPARATOR)
+        .map_or(label, |(_, last)| last)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +132,44 @@ mod tests {
             compact_middle("ab\u{1f468}\u{200d}\u{1f4bb}cdef", 5),
             "ab…ef"
         );
+    }
+
+    #[test]
+    fn label_parts_join_compact_independently_and_split_back_exactly() {
+        assert_eq!(
+            join_label_parts(&["prod", "eu-west-1"], 22),
+            "prod \u{b7} eu-west-1"
+        );
+        assert_eq!(join_label_parts(&["prod", ""], 22), "prod");
+        assert_eq!(join_label_parts(&["  ", "eu-west-1"], 22), "eu-west-1");
+        assert_eq!(join_label_parts(&["", " "], 22), "");
+        assert_eq!(join_label_parts(&[], 22), "");
+        // A long first part cannot crowd out the second.
+        assert_eq!(
+            join_label_parts(&["abcdefghijkl", "eu-west-1"], 6),
+            "abcde\u{2026} \u{b7} eu-we\u{2026}"
+        );
+        let label = join_label_parts(&["account", "region"], 22);
+        assert_eq!(first_label_part(&label), "account");
+        assert_eq!(last_label_part(&label), "region");
+        // One part reads the same through either accessor.
+        assert_eq!(first_label_part("solo"), "solo");
+        assert_eq!(last_label_part("solo"), "solo");
+        assert_eq!(first_label_part(""), "");
+        assert_eq!(last_label_part(""), "");
+    }
+
+    #[test]
+    fn a_part_containing_the_separator_cannot_forge_another_part() {
+        let hostile = "evil \u{b7} forged";
+        let label = join_label_parts(&[hostile, "real"], 40);
+        assert_eq!(label, "evil forged \u{b7} real");
+        assert_eq!(first_label_part(&label), "evil forged");
+        assert_eq!(last_label_part(&label), "real");
+        assert_eq!(label.matches(LABEL_PART_SEPARATOR).count(), 1);
+        let only = join_label_parts(&[hostile], 40);
+        assert_eq!(first_label_part(&only), only);
+        assert_eq!(last_label_part(&only), only);
     }
 
     #[test]

@@ -2047,6 +2047,63 @@ fn plain_tag_color_draft_uses_an_outline_in_both_current_and_draft_samples() {
 }
 
 #[test]
+fn live_sample_shows_the_chosen_kubernetes_and_cloud_label_detail() {
+    use automexia_extension_api::SegmentRole;
+    use rio_backend::config::presentation::{CloudTagLabel, KubernetesTagLabel};
+    let base = rio_backend::config::Config::default();
+    let sample = |kubernetes: KubernetesTagLabel, cloud: CloudTagLabel| {
+        let mut preferences = crate::automexia::preferences::UserPreferences::default();
+        preferences.visual.tags.kubernetes_label = Some(kubernetes);
+        preferences.visual.tags.cloud_label = Some(cloud);
+        let snapshot = crate::settings_catalog::slot_page_snapshot(
+            &preferences,
+            &preferences.apply_to(&base),
+        );
+        let configured = snapshot.preview_recipe();
+        let recipe = configured.with_context(snapshot.preview_context());
+        let items = super::preview_items(&recipe, &snapshot.preview_appearance());
+        let value = |role: SegmentRole| {
+            items
+                .iter()
+                .find(|item| item.source_role == Some(role))
+                .map(|item| (item.value.clone(), item.accessibility_label.clone()))
+        };
+        (value(SegmentRole::Kubernetes), value(SegmentRole::Aws))
+    };
+    let (kubernetes, aws) = sample(
+        KubernetesTagLabel::Namespace,
+        CloudTagLabel::AccountAndRegion,
+    );
+    let (kubernetes, aws) = (kubernetes.unwrap(), aws.unwrap());
+    assert_eq!(kubernetes.0, "demo");
+    assert_eq!(aws.0, "AWS \u{b7} eu-west-1");
+    for (kubernetes_choice, expected) in [
+        (KubernetesTagLabel::Namespace, "demo"),
+        (KubernetesTagLabel::Context, "cluster"),
+        (
+            KubernetesTagLabel::ContextAndNamespace,
+            "cluster \u{b7} demo",
+        ),
+    ] {
+        let (kubernetes_item, _) = sample(kubernetes_choice, CloudTagLabel::default());
+        let (value, accessible) = kubernetes_item.unwrap();
+        assert_eq!(value, expected);
+        // The accessible name never depends on the visual choice.
+        assert_eq!(accessible, kubernetes.1);
+    }
+    for (cloud_choice, expected) in [
+        (CloudTagLabel::AccountAndRegion, "AWS \u{b7} eu-west-1"),
+        (CloudTagLabel::Account, "AWS"),
+        (CloudTagLabel::Region, "eu-west-1"),
+    ] {
+        let (_, aws_item) = sample(KubernetesTagLabel::default(), cloud_choice);
+        let (value, accessible) = aws_item.unwrap();
+        assert_eq!(value, expected);
+        assert_eq!(accessible, aws.1);
+    }
+}
+
+#[test]
 fn every_information_bar_preset_has_a_bounded_live_sample_and_shared_arrangement() {
     use automexia_ui_model::information_bar::InformationBarPreset;
     let base = rio_backend::config::Config::default();

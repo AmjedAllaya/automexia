@@ -635,6 +635,17 @@ leaves context detection and command metadata intact. Tinted tags use an integer
 colors take precedence over configured colors and built-in anchors. The sheet
 checks text contrast against the rendered tag surface.
 
+**Kubernetes tag shows** and **Cloud tags show** (Information tags) choose how
+much of a two-part selection an information tag displays. A cloud tag has an
+account (AWS profile, Azure subscription or Google Cloud project) and a region;
+a Kubernetes tag has a context and a namespace. The default shows the
+namespace for Kubernetes and both parts for a cloud tag. A provider's `default`
+account is left out whenever a region is available. Each part is shortened on
+its own, so a long account or context name never hides the region or namespace
+beside it. The accessible name always keeps both parts, whichever the tag
+shows, and the choice applies to local and SSH sessions alike. A selection with
+only one part shows that part under every choice.
+
 Open **Terminal output colors** in Customizations to enable command backgrounds
 and the optional completion pulse. Select a successful, failed, or unknown-exit
 sample to edit its RGBA background, including opacity. The separate recognized-output
@@ -687,6 +698,8 @@ older choices once and leaves predecessor files unchanged for rollback.
 enabled = true
 style = "tinted"
 opacity = 12
+kubernetes-label = "namespace"       # "context" or "context-and-namespace"
+cloud-label = "account-and-region"   # "account" or "region"
 [presentation.tags.colors]
 kubernetes = "#48c7ef"
 

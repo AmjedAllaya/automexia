@@ -3,7 +3,9 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use automexia_extension_api::{DetailsAction, Freshness, IconKind, SegmentRole};
+use automexia_extension_api::{
+    first_label_part, last_label_part, DetailsAction, Freshness, IconKind, SegmentRole,
+};
 use serde::{Deserialize, Serialize};
 
 mod shapes;
@@ -930,11 +932,75 @@ fn untouched_canonical_slot(
         && slot.suffix.is_empty()
 }
 
+/// Which part of a two-part label a tag shows: an account and its region, or a
+/// context and its namespace. A label with a single part reads the same in
+/// every mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabelPart {
+    All,
+    First,
+    Last,
+}
+
+/// Host-derived choice of how much of the Kubernetes and cloud labels to show.
+/// It is presentation only: the accessible name, freshness and details action
+/// of a tag never change with it, and it is never stored in a recipe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TagLabelDetail {
+    /// Namespace by default; the context is the first part.
+    pub kubernetes: LabelPart,
+    /// Account and region by default.
+    pub cloud: LabelPart,
+}
+
+impl Default for TagLabelDetail {
+    fn default() -> Self {
+        Self {
+            kubernetes: LabelPart::Last,
+            cloud: LabelPart::All,
+        }
+    }
+}
+
+impl TagLabelDetail {
+    /// The text a tag of `role` shows for its projected `label`.
+    pub fn apply(self, role: SegmentRole, label: &str) -> &str {
+        let part = match role {
+            SegmentRole::Kubernetes => self.kubernetes,
+            SegmentRole::Azure
+            | SegmentRole::Aws
+            | SegmentRole::Gcp
+            | SegmentRole::UnknownCloud => self.cloud,
+            _ => LabelPart::All,
+        };
+        let shown = match part {
+            LabelPart::All => label,
+            LabelPart::First => first_label_part(label),
+            LabelPart::Last => last_label_part(label),
+        };
+        // A label that is only separators must still show something.
+        if shown.trim().is_empty() {
+            label
+        } else {
+            shown
+        }
+    }
+}
+
 /// Resolve only values already projected for this prompt/session. Unknown roles
 /// are omitted; a missing optional icon never silently substitutes a fake one.
 pub fn resolve_recipe(
     recipe: &BarRecipe,
     segments: &[Segment],
+) -> Result<Vec<ResolvedBarItem>, BarRecipeError> {
+    resolve_recipe_with_detail(recipe, segments, TagLabelDetail::default())
+}
+
+/// [`resolve_recipe`] with the host's choice of Kubernetes and cloud label detail.
+pub fn resolve_recipe_with_detail(
+    recipe: &BarRecipe,
+    segments: &[Segment],
+    detail: TagLabelDetail,
 ) -> Result<Vec<ResolvedBarItem>, BarRecipeError> {
     validate_recipe(recipe)?;
     let mut resolved = Vec::with_capacity(recipe.slots.len());
@@ -967,7 +1033,12 @@ pub fn resolve_recipe(
                     continue;
                 };
                 (
-                    format!("{}{}{}", slot.prefix, segment.value, slot.suffix),
+                    format!(
+                        "{}{}{}",
+                        slot.prefix,
+                        detail.apply(segment.role, &segment.value),
+                        slot.suffix
+                    ),
                     format!(
                         "{}{}{}",
                         slot.prefix, segment.accessibility_label, slot.suffix
@@ -1086,6 +1157,174 @@ mod tests {
             prefix: String::new(),
             suffix: String::new(),
         }
+    }
+
+    #[test]
+    fn label_detail_chooses_parts_for_kubernetes_and_cloud_tags_only() {
+        let default = TagLabelDetail::default();
+        assert_eq!(default.kubernetes, LabelPart::Last, "namespace by default");
+        assert_eq!(
+            default.cloud,
+            LabelPart::All,
+            "account and region by default"
+        );
+        let detail = |kubernetes, cloud| TagLabelDetail { kubernetes, cloud };
+        for (role, label, all, first, last) in [
+            (
+                SegmentRole::Kubernetes,
+                "fixture-cluster \u{b7} demo",
+                "fixture-cluster \u{b7} demo",
+                "fixture-cluster",
+                "demo",
+            ),
+            (
+                SegmentRole::Aws,
+                "prod \u{b7} eu-west-1",
+                "prod \u{b7} eu-west-1",
+                "prod",
+                "eu-west-1",
+            ),
+            (
+                SegmentRole::Azure,
+                "fixture-subscription \u{b7} westeurope",
+                "fixture-subscription \u{b7} westeurope",
+                "fixture-subscription",
+                "westeurope",
+            ),
+            (
+                SegmentRole::Gcp,
+                "fixture-project \u{b7} europe-west1",
+                "fixture-project \u{b7} europe-west1",
+                "fixture-project",
+                "europe-west1",
+            ),
+            (
+                SegmentRole::UnknownCloud,
+                "account \u{b7} region",
+                "account \u{b7} region",
+                "account",
+                "region",
+            ),
+        ] {
+            let cloud = role != SegmentRole::Kubernetes;
+            for (part, expected) in [
+                (LabelPart::All, all),
+                (LabelPart::First, first),
+                (LabelPart::Last, last),
+            ] {
+                let chosen = if cloud {
+                    detail(LabelPart::All, part)
+                } else {
+                    detail(part, LabelPart::All)
+                };
+                assert_eq!(chosen.apply(role, label), expected, "{role:?} {part:?}");
+                // The other family's choice never leaks into this role.
+                let other = if cloud {
+                    detail(LabelPart::First, part)
+                } else {
+                    detail(part, LabelPart::First)
+                };
+                assert_eq!(other.apply(role, label), expected, "{role:?} {part:?}");
+            }
+        }
+        let every = detail(LabelPart::First, LabelPart::Last);
+        for role in [
+            SegmentRole::Git,
+            SegmentRole::Docker,
+            SegmentRole::Terraform,
+            SegmentRole::Environment,
+            SegmentRole::User,
+            SegmentRole::Production,
+        ] {
+            assert_eq!(every.apply(role, "a \u{b7} b"), "a \u{b7} b", "{role:?}");
+        }
+        // One part reads the same in every mode, and separators alone never blank a tag.
+        for part in [LabelPart::All, LabelPart::First, LabelPart::Last] {
+            assert_eq!(
+                detail(part, part).apply(SegmentRole::Aws, "default"),
+                "default"
+            );
+            assert_eq!(
+                detail(part, part).apply(SegmentRole::Aws, " \u{b7} "),
+                " \u{b7} "
+            );
+        }
+    }
+
+    #[test]
+    fn recipes_resolve_label_detail_without_changing_the_accessible_name() {
+        let segments = [
+            segment(
+                SegmentRole::Kubernetes,
+                "fixture-cluster \u{b7} demo",
+                IconKind::Kubernetes,
+            ),
+            segment(SegmentRole::Aws, "prod \u{b7} eu-west-1", IconKind::Cloud),
+            segment(SegmentRole::Git, "main \u{b7} topic", IconKind::Git),
+        ];
+        let recipe = preset_recipe(InformationBarPreset::default());
+        let text = |items: &[ResolvedBarItem], role| {
+            let item = items
+                .iter()
+                .find(|item| item.source_role == Some(role))
+                .unwrap();
+            (item.value.clone(), item.accessibility_label.clone())
+        };
+        // Built-in resolution keeps the namespace and the full cloud label.
+        let default = resolve_recipe(&recipe, &segments).unwrap();
+        assert_eq!(
+            default,
+            resolve_recipe_with_detail(&recipe, &segments, TagLabelDetail::default())
+                .unwrap()
+        );
+        assert_eq!(text(&default, SegmentRole::Kubernetes).0, "demo");
+        assert_eq!(text(&default, SegmentRole::Aws).0, "prod \u{b7} eu-west-1");
+        assert_eq!(text(&default, SegmentRole::Git).0, "main \u{b7} topic");
+
+        let chosen = resolve_recipe_with_detail(
+            &recipe,
+            &segments,
+            TagLabelDetail {
+                kubernetes: LabelPart::All,
+                cloud: LabelPart::Last,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            text(&chosen, SegmentRole::Kubernetes).0,
+            "fixture-cluster \u{b7} demo"
+        );
+        assert_eq!(text(&chosen, SegmentRole::Aws).0, "eu-west-1");
+        for role in [SegmentRole::Kubernetes, SegmentRole::Aws, SegmentRole::Git] {
+            assert_eq!(
+                text(&chosen, role).1,
+                text(&default, role).1,
+                "the accessible name is independent of the detail"
+            );
+        }
+
+        // Custom text is applied around the chosen part, not the whole label.
+        let mut decorated = recipe.clone();
+        let slot = decorated
+            .slots
+            .iter_mut()
+            .find(|slot| slot.id == "kubernetes")
+            .unwrap();
+        slot.prefix = "ns:".into();
+        slot.suffix = "!".into();
+        let items = resolve_recipe_with_detail(
+            &decorated,
+            &segments,
+            TagLabelDetail {
+                kubernetes: LabelPart::First,
+                cloud: LabelPart::All,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            text(&items, SegmentRole::Kubernetes).0,
+            "ns:fixture-cluster!"
+        );
     }
 
     #[test]

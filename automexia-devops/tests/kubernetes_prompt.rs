@@ -122,7 +122,17 @@ fn namespace_remains_visible_and_accessible_with_a_long_context_name() {
         .find(|segment| segment.id.as_str() == "kubernetes")
         .unwrap();
     assert_eq!(kube.freshness, Freshness::Stale);
-    assert_eq!(kube.label.as_str(), "sandbox");
+    // The label carries both parts, bounded independently, so the namespace is
+    // never crowded out by the long context. The default tag detail shows the
+    // last part; a recipe may show the whole label.
+    assert_eq!(
+        kube.label.as_str(),
+        "fixture-co\u{2026}iptive-name \u{b7} sandbox"
+    );
+    assert_eq!(
+        automexia_extension_api::last_label_part(kube.label.as_str()),
+        "sandbox"
+    );
     assert!(kube
         .accessibility_label
         .as_str()
@@ -134,7 +144,10 @@ fn namespace_remains_visible_and_accessible_with_a_long_context_name() {
         .iter()
         .find(|segment| segment["id"] == "kubernetes")
         .unwrap();
-    assert_eq!(segment["label"], "sandbox");
+    assert_eq!(
+        segment["label"],
+        "fixture-co\u{2026}iptive-name \u{b7} sandbox"
+    );
     assert_eq!(segment["freshness"], "stale");
     let text = segment.to_string();
     assert!(text.contains("fixture-context-with-a-long-descriptive-name"));
@@ -154,7 +167,10 @@ fn namespace_label_preserves_context_and_freshness_without_decorations() {
         Freshness::Unavailable,
         Freshness::Error,
     ] {
-        for (namespace, label) in [("sandbox", "sandbox"), ("", "default")] {
+        for (namespace, label) in [
+            ("sandbox", "fixture-cluster \u{b7} sandbox"),
+            ("", "fixture-cluster \u{b7} default"),
+        ] {
             let snapshot = DevOpsSnapshot {
                 kubernetes: Some(KubernetesContext {
                     context: "fixture-cluster".into(),
@@ -188,10 +204,10 @@ fn namespace_label_preserves_context_and_freshness_without_decorations() {
                 .accessibility_label
                 .as_str()
                 .contains("context fixture-cluster"));
-            assert!(kube
-                .accessibility_label
-                .as_str()
-                .contains(&format!("namespace {label}")));
+            assert!(kube.accessibility_label.as_str().contains(&format!(
+                "namespace {}",
+                automexia_extension_api::last_label_part(label)
+            )));
             assert!(kube
                 .accessibility_label
                 .as_str()

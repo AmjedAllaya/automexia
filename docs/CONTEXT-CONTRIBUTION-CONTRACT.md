@@ -20,6 +20,18 @@ the same 64-entry ceiling. Raw shell metadata is not authenticated authority, an
 this decoder does not create a live provider connection or a context permission.
 Labels can contain private information: do not log, persist or publish payloads.
 
+## Multi-part labels
+
+A segment's label may carry two parts, such as a cloud account and its region or
+a Kubernetes context and its namespace, joined by ` · ` (space, U+00B7, space).
+`join_label_parts` in `automexia-extension-api` builds such a label: it bounds
+each part on its own, skips an empty part, and replaces a separator inside a part
+with a space, so remote or hostile text cannot forge a part. The information bar
+may then show the first part, the last part or the whole label for the
+`kubernetes` and cloud roles, while the accessibility label is never affected.
+A label with one part reads the same under every choice, and a role without
+this convention is always shown whole.
+
 ## Verification
 
 `cargo test -p automexia-extension-api --test context_contributions` exercises

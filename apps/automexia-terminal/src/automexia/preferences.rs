@@ -12,9 +12,10 @@ use automexia_ui_model::information_bar::{
 };
 use rio_backend::config::{
     presentation::{
-        CommandOutputAppearance, HighlightAppearance, HighlightColors, HighlightStyle,
-        OpacityPercent, Rgba, TableAppearance, TagAppearance, TagColors, TagStyle,
-        TimestampAppearance, WindowControlsAppearance,
+        CloudTagLabel, CommandOutputAppearance, HighlightAppearance, HighlightColors,
+        HighlightStyle, KubernetesTagLabel, OpacityPercent, Rgba, TableAppearance,
+        TagAppearance, TagColors, TagStyle, TimestampAppearance,
+        WindowControlsAppearance,
     },
     theme::AppearanceTheme,
     Config,
@@ -241,6 +242,10 @@ pub struct TagAppearancePreferences {
     pub opacity: Option<OpacityPercent>,
     #[serde(skip_serializing_if = "TagColors::is_empty")]
     pub colors: TagColors,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kubernetes_label: Option<KubernetesTagLabel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud_label: Option<CloudTagLabel>,
 }
 
 impl TagAppearancePreferences {
@@ -249,6 +254,8 @@ impl TagAppearancePreferences {
             && self.style.is_none()
             && self.opacity.is_none()
             && self.colors.is_empty()
+            && self.kubernetes_label.is_none()
+            && self.cloud_label.is_none()
     }
 
     fn apply_to(&self, base: &mut TagAppearance) {
@@ -260,6 +267,12 @@ impl TagAppearancePreferences {
         }
         if let Some(opacity) = self.opacity {
             base.opacity = opacity;
+        }
+        if let Some(label) = self.kubernetes_label {
+            base.kubernetes_label = label;
+        }
+        if let Some(label) = self.cloud_label {
+            base.cloud_label = label;
         }
         self.colors.overlay(&mut base.colors);
     }
@@ -3055,6 +3068,92 @@ mod general_migration_tests {
         .unwrap();
         assert!(write_to_root(second.path(), &UserPreferences::default()).is_err());
         assert!(!primary_path(second.path()).exists());
+    }
+}
+
+#[cfg(test)]
+mod tag_label_detail_persistence_tests {
+    use super::*;
+
+    fn text(preferences: &UserPreferences) -> String {
+        String::from_utf8(serialize(preferences).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn unchosen_label_detail_adds_nothing_to_the_saved_file() {
+        let saved = text(&UserPreferences::default());
+        assert!(!saved.contains("kubernetes-label"), "{saved}");
+        assert!(!saved.contains("cloud-label"), "{saved}");
+        // Another tag choice alone does not write them either.
+        let mut prefs = UserPreferences::default();
+        prefs.visual.tags.style = Some(TagStyle::Plain);
+        let saved = text(&prefs);
+        assert!(!saved.contains("kubernetes-label") && !saved.contains("cloud-label"));
+        assert!(!prefs.visual.tags.is_empty());
+    }
+
+    #[test]
+    fn chosen_label_detail_round_trips_and_resetting_removes_the_keys() {
+        let root = tempfile::tempdir().unwrap();
+        let mut prefs = UserPreferences::default();
+        prefs.visual.tags.kubernetes_label =
+            Some(KubernetesTagLabel::ContextAndNamespace);
+        prefs.visual.tags.cloud_label = Some(CloudTagLabel::Region);
+        let saved = text(&prefs);
+        assert!(saved.contains("kubernetes-label = \"context-and-namespace\""));
+        assert!(saved.contains("cloud-label = \"region\""));
+        write_to_root(root.path(), &prefs).unwrap();
+        let loaded = load_from_root(root.path());
+        assert_eq!(loaded.preferences, prefs);
+        assert_eq!(loaded.source, PreferenceSource::Primary);
+        // A choice that equals the default is still the user's own and persists.
+        prefs.visual.tags.kubernetes_label = Some(KubernetesTagLabel::Namespace);
+        write_to_root(root.path(), &prefs).unwrap();
+        assert_eq!(load_from_root(root.path()).preferences, prefs);
+        prefs.visual.tags.kubernetes_label = None;
+        prefs.visual.tags.cloud_label = None;
+        assert!(prefs.visual.tags.is_empty());
+        write_to_root(root.path(), &prefs).unwrap();
+        let reset = text(&load_from_root(root.path()).preferences);
+        assert!(!reset.contains("kubernetes-label") && !reset.contains("cloud-label"));
+    }
+
+    #[test]
+    fn an_unknown_label_detail_value_is_rejected_not_silently_defaulted() {
+        for bad in [
+            "kubernetes-label = \"everything\"",
+            "cloud-label = \"\"",
+            "cloud-label = 1",
+            "unknown-label = \"region\"",
+        ] {
+            let snapshot =
+                format!("schema-version = {SCHEMA_VERSION}\n[visual.tags]\n{bad}\n");
+            assert!(parse_snapshot(snapshot.as_bytes()).is_err(), "{bad}");
+        }
+        let good = format!(
+            "schema-version = {SCHEMA_VERSION}\n[visual.tags]\nkubernetes-label = \"context\"\ncloud-label = \"account\"\n"
+        );
+        let parsed = parse_snapshot(good.as_bytes()).unwrap();
+        assert_eq!(
+            parsed.visual.tags.kubernetes_label,
+            Some(KubernetesTagLabel::Context)
+        );
+        assert_eq!(parsed.visual.tags.cloud_label, Some(CloudTagLabel::Account));
+    }
+
+    #[test]
+    fn preferences_overlay_only_the_chosen_detail_onto_configuration() {
+        let mut base = Config::default();
+        base.presentation.tags.cloud_label = CloudTagLabel::Account;
+        let mut prefs = UserPreferences::default();
+        prefs.visual.tags.kubernetes_label = Some(KubernetesTagLabel::Context);
+        let effective = prefs.apply_to(&base).presentation.tags;
+        assert_eq!(effective.kubernetes_label, KubernetesTagLabel::Context);
+        assert_eq!(
+            effective.cloud_label,
+            CloudTagLabel::Account,
+            "an unchosen setting keeps the configured value"
+        );
     }
 }
 
