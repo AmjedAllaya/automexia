@@ -525,6 +525,7 @@ shortcut still open the external editor.
 [presentation]
 inline-tables = true
 output-highlighting = true
+output-structure = true
 command-output-highlighting = true
 kubernetes-highlighting = true
 command-timestamps = true
@@ -535,8 +536,31 @@ command-timestamps = true
 | `presentation.inline-tables` | `true` | Add borders and compact, readable cells to recognized header tables. Disabled output uses the original terminal grid. |
 | `presentation.command-output-highlighting` | `true` | Tint ordinary completed-command output by exit status in Customizations → Terminal output colors. |
 | `presentation.output-highlighting` | `true` | Color detected logs, package progress and general statuses, independently of command backgrounds and Kubernetes. |
+| `presentation.output-structure` | `true` | Color the shape of ordinary output (headings, facts, lists, action words, sizes, versions, paths, URLs, diffs, diagnostics, prompts) without changing any text. Requires `output-highlighting`. See [Readable output](user-guide/readable-output.md). |
 | `presentation.kubernetes-highlighting` | `true` | Color recognized Kubernetes readiness and status rows in Customizations → Kubernetes status colors. |
 | `presentation.command-timestamps` | `true` | Show completion timestamps. Disabling this keeps exit status, duration and terminal-owned command metadata. |
+
+**Output structure groups.** `output-structure` can be tuned by group; every
+key defaults to `true`, and unknown keys are rejected.
+
+```toml
+[presentation.structure]
+headings = true
+values = true
+status = true
+diffs = true
+emphasis = true
+dim-zero = true
+```
+
+| Key | Effect |
+|---|---|
+| `presentation.structure.headings` | Headings, list items, labels, action words, subjects and confirmation prompts. |
+| `presentation.structure.values` | Sizes, durations, versions, paths, URLs, addresses, identifiers, numbers and timestamps. |
+| `presentation.structure.status` | `error`, `warning`, `ok`, `✓` and `✗` style status words and symbols. |
+| `presentation.structure.diffs` | Added, removed and hunk lines of a unified diff. |
+| `presentation.structure.emphasis` | Bold for headings, action words and statuses (never on cells a program already styled). |
+| `presentation.structure.dim-zero` | Quiet zero counts (`0 failed`) so counts that matter stand out. |
 
 **Command timestamps** customizes the date, time and result independently. Each
 can appear before/after the tags or on a row above/below them, aligned left or

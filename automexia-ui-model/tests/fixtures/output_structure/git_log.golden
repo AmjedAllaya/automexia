@@ -1,0 +1,8 @@
+Plain	commit [identifier|3af0e3249391c0ffee5bd2a4f1a9d6b7e8c9d0a1] (HEAD -> main, origin/main)
+KeyValue	[label|Author:] Example Person <person@example.invalid>
+KeyValue	[label|Date:]   [timestamp|Wed Dec 9 14:03:11 2026 +0000]
+Blank	
+Plain	    Fix the widget cache invalidation
+Blank	
+Plain	 [path|src/cache.rs] [muted||] [number|12] ++++++------
+Plain	 [number|1] file changed, [number|6] insertions(+), [number|6] deletions(-)

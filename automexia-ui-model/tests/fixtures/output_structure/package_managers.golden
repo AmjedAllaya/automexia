@@ -1,0 +1,11 @@
+Plain	added [number|142] packages, and audited [number|143] packages in [duration|4s]
+Blank	
+Plain	[number|23] packages are looking for funding
+Plain	  run [quoted|`npm fund`] for details
+Blank	
+Plain	found [zero|0] vulnerabilities
+Plain	npm warn deprecated [subject|inflight]@[version|1.0.6]: This module is not supported
+Plain	npm error code E404
+Action	[phase|Collecting] [subject|requests]==[version|2.31.0]
+Action	  [phase|Downloading] [subject|requests]-[version|2.31.0-py3-none-any.whl] ([size|62 kB])
+Plain	Successfully installed [subject|requests]-[version|2.31.0] [subject|urllib3]-[version|2.0.7]

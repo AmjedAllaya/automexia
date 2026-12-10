@@ -1,0 +1,29 @@
+Get more security updates through Ubuntu Pro with 'esm-apps' enabled:
+  node-postcss node-lodash-packages node-babel7 node-shell-quote
+  libgegl-common libopenexr-3-1-30 node-lodash libcfitsio10t64 node-tar
+Learn more about Ubuntu Pro at https://ubuntu.com/pro
+Upgrading:
+  cloud-init cloud-init-base heif-gdk-pixbuf
+
+Not upgrading yet due to phasing:
+  apt                gir1.2-mutter-18      gnome-control-center-data
+
+Summary:
+  Upgrading: 12, Installing: 0, Removing: 0, Not Upgrading: 12
+11 standard LTS security updates
+  Download size: 2707 kB / 3319 kB
+  Space needed: 21.5 kB / 968 GB available
+
+Continue? [Y/n] y
+Get:1 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 xwayland amd64 2:24.1.10-1ubuntu0.1 [1007 kB]
+Fetched 2707 kB in 2s (1365 kB/s)
+Preconfiguring packages ...
+(Reading database ... 137479 files and directories currently installed.)
+Preparing to unpack .../tar_1.35+dfsg-4ubuntu0.5_amd64.deb ...
+Unpacking tar (1.35+dfsg-4ubuntu0.5) over (1.35+dfsg-4ubuntu0.4) ...
+Setting up tar (1.35+dfsg-4ubuntu0.5) ...
+The following packages will be REMOVED:
+  libfoo1 libbar2
+0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.
+After this operation, 4096 B disk space will be freed.
+Do you want to continue? [Y/n]

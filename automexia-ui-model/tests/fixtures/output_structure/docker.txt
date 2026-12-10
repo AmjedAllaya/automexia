@@ -1,0 +1,7 @@
+CONTAINER ID   IMAGE          COMMAND                  CREATED        STATUS        PORTS                    NAMES
+3af0e3249391   nginx:1.25     "/docker-entrypoint.…"   2 hours ago    Up 2 hours    0.0.0.0:8080->80/tcp     web
+[+] Building 12.3s (8/8) FINISHED
+ => [internal] load build definition from Dockerfile                        0.0s
+ => [2/5] RUN apt-get update && apt-get install -y curl                     9.8s
+ => exporting to image                                                      0.4s
+Successfully built 3af0e3249391

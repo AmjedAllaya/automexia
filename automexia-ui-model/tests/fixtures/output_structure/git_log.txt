@@ -1,0 +1,8 @@
+commit 3af0e3249391c0ffee5bd2a4f1a9d6b7e8c9d0a1 (HEAD -> main, origin/main)
+Author: Example Person <person@example.invalid>
+Date:   Wed Dec 9 14:03:11 2026 +0000
+
+    Fix the widget cache invalidation
+
+ src/cache.rs | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)

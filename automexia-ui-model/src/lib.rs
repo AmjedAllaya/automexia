@@ -15,6 +15,7 @@ pub mod accessibility;
 pub mod connection_hub;
 pub mod information_bar;
 pub mod os_brand;
+pub mod output_structure;
 pub mod quick_actions;
 pub mod semantic_table;
 pub mod settings;

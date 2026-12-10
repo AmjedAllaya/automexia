@@ -1,0 +1,5 @@
+Plain	NAME                       READY   STATUS    RESTARTS   AGE
+Plain	api-7d9f8c6b5d-x2x9z       [counter|1/1]     Running   [zero|0]          [duration|3d]
+Plain	Filesystem      Size  Used Avail Use% Mounted on
+Plain	[path|/dev/sda1]       [size|100G]   [size|40G]   [size|60G]  [percent|40%] /
+Plain	-rw-r--r-- [number|1] user user [number|4096] [timestamp|Dec 10 09:36] notes.txt

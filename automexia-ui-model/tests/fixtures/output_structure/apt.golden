@@ -1,0 +1,29 @@
+Heading	[heading|Get more security updates through Ubuntu Pro with 'esm-apps' enabled:]
+Items	  [item|node-postcss] [item|node-lodash-packages] [item|node-babel7] [item|node-shell-quote]
+Items	  [item|libgegl-common] [item|libopenexr-3-1-30] [item|node-lodash] [item|libcfitsio10t64] [item|node-tar]
+Plain	Learn more about Ubuntu Pro at [url|https://ubuntu.com/pro]
+Heading	[heading|Upgrading:]
+Items	  [item|cloud-init] [item|cloud-init-base] [item|heif-gdk-pixbuf]
+Blank	
+Heading	[heading|Not upgrading yet due to phasing:]
+Items	  [item|apt]                [item|gir1.2-mutter-18]      [item|gnome-control-center-data]
+Blank	
+Heading	[heading|Summary:]
+KeyValue	  [label|Upgrading:] [number|12], [label|Installing:] [zero|0], [label|Removing:] [zero|0], [label|Not Upgrading:] [number|12]
+Plain	[number|11] standard LTS security updates
+KeyValue	  [label|Download size:] [size|2707 kB] / [size|3319 kB]
+KeyValue	  [label|Space needed:] [size|21.5 kB] / [size|968 GB] available
+Blank	
+Prompt	[phase|Continue?] [prompt|[Y/n]] y
+Action	[phase|Get:1] [url|http://archive.ubuntu.com/ubuntu] [path|resolute-updates/main] [muted|amd64] [subject|xwayland] [muted|amd64] [version|2:24.1.10-1ubuntu0.1] [[size|1007 kB]]
+Action	[phase|Fetched] [size|2707 kB] in [duration|2s] ([size|1365 kB/s])
+Plain	Preconfiguring packages [muted|...]
+Action	([phase|Reading] database [muted|...] [number|137479] files and directories currently installed.)
+Action	[phase|Preparing to] unpack [path|.../tar_1.35+dfsg-4ubuntu0.5_amd64.deb] [muted|...]
+Action	[phase|Unpacking] [subject|tar] ([version|1.35+dfsg-4ubuntu0.5]) over ([version|1.35+dfsg-4ubuntu0.4]) [muted|...]
+Action	[phase|Setting up] [subject|tar] ([version|1.35+dfsg-4ubuntu0.5]) [muted|...]
+Heading	[heading|The following packages will be REMOVED:]
+Items	  [item|libfoo1] [item|libbar2]
+Plain	[zero|0] upgraded, [zero|0] newly installed, [number|2] to remove and [zero|0] not upgraded.
+Plain	After this operation, [size|4096 B] disk space will be freed.
+Prompt	[phase|Do you want to continue?] [prompt|[Y/n]]

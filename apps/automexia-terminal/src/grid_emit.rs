@@ -38,7 +38,9 @@ use crate::automexia::output_semantics::{
     operational_progress, OperationalPart, OperationalSpan, OutputClassification,
     OutputDomain, MAX_OPERATIONAL_SPANS,
 };
+use crate::output_structure::StructureInk;
 use crate::renderer::{command_input::CommandSpanKind, ui_theme::UiTheme};
+use automexia_ui_model::output_structure::{Field, FieldRole};
 
 /// Snapshot's per-frame extras map. Keyed by the cell's `extras_id`,
 /// populated by `Crosswords::snapshot_visible` from a walk of visible
@@ -341,6 +343,10 @@ fn cell_fg_hinted(tag: HintTag, renderer: &Renderer) -> [u8; 4] {
     }
 }
 
+pub(crate) use crate::output_structure::{
+    output_accents_at, OutputAccent, OutputAccents, OutputStructure,
+};
+
 #[cfg(test)]
 pub(crate) fn classify_visible_output(
     rows: &[Row<Square>],
@@ -354,46 +360,49 @@ pub(crate) fn classify_visible_output(
         cols,
         first_row_continues,
         output,
-        &mut Vec::new(),
+        &mut OutputAccents::default(),
         scratch,
     );
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct OutputAccent {
-    pub start: usize,
-    pub end: usize,
-    pub role: OperationalPart,
-}
-
-pub(crate) type OutputAccentSpans = [Option<OutputAccent>; MAX_OPERATIONAL_SPANS];
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct OutputAccentRow {
-    pub(crate) row: usize,
-    spans: OutputAccentSpans,
-}
-
-pub(crate) fn output_accents_at(
-    accents: &[OutputAccentRow],
-    row: usize,
-) -> Option<&OutputAccentSpans> {
-    let index = accents
-        .binary_search_by_key(&row, |accent| accent.row)
-        .ok()?;
-    Some(&accents[index].spans)
-}
-
-/// Classify complete, proven soft-wrapped logical rows in the existing visible
-/// snapshot. No history lookbehind or guessing across CR/LF boundaries. A
-/// clipped prefix/suffix and an over-budget row remain neutral.
+/// Classification plus the package-progress accents only; the structure
+/// engine stays off. Production uses [`classify_visible_output_structured`].
+#[cfg(test)]
 pub(crate) fn classify_visible_output_with_accents(
     rows: &[Row<Square>],
     cols: usize,
     first_row_continues: bool,
     output: &mut Vec<Option<OutputClassification>>,
-    accents: &mut Vec<OutputAccentRow>,
+    accents: &mut OutputAccents,
     scratch: &mut String,
+) {
+    classify_visible_output_structured(
+        rows,
+        cols,
+        first_row_continues,
+        output,
+        accents,
+        scratch,
+        &mut OutputStructure::default(),
+    );
+}
+
+/// Classify complete, proven soft-wrapped logical rows in the existing visible
+/// snapshot. No history lookbehind or guessing across CR/LF boundaries. A
+/// clipped prefix/suffix and an over-budget row remain neutral.
+///
+/// Row ownership is ordered: the package-progress recognizer, then the
+/// severity/domain classifier, then (only for rows neither claimed) the
+/// general structure engine in `structure`. The engine never changes a
+/// classification and never sees an incomplete row.
+pub(crate) fn classify_visible_output_structured(
+    rows: &[Row<Square>],
+    cols: usize,
+    first_row_continues: bool,
+    output: &mut Vec<Option<OutputClassification>>,
+    accents: &mut OutputAccents,
+    scratch: &mut String,
+    structure: &mut OutputStructure,
 ) {
     let uncertain = Some(OutputClassification {
         domain: OutputDomain::Uncertain,
@@ -405,6 +414,7 @@ pub(crate) fn classify_visible_output_with_accents(
     output.resize(rows.len().min(MAX_ROWS), None);
     accents.clear();
     scratch.clear();
+    structure.begin();
     let mut first = 0;
     let mut cells = 0usize;
     let mut incomplete = first_row_continues;
@@ -422,6 +432,7 @@ pub(crate) fn classify_visible_output_with_accents(
             first = index + 1;
             scratch.clear();
             classifier.reset();
+            structure.boundary();
             incomplete = false;
             continue;
         }
@@ -435,19 +446,29 @@ pub(crate) fn classify_visible_output_with_accents(
         if !wraps {
             let classification = if incomplete {
                 classifier.reset();
+                structure.skip();
                 uncertain
             } else if let Some(operational) = operational_progress(scratch) {
                 classifier.reset();
+                structure.skip();
+                let (fields, count) = operational_fields(&operational.spans);
                 project_output_accents(
                     &rows[first..=index],
                     first,
                     cols,
-                    &operational.spans,
+                    &fields[..count],
+                    false,
                     accents,
                 );
                 Some(operational.classification())
             } else {
-                classifier.classify_after_operational_check(scratch)
+                let classification = classifier.classify_after_operational_check(scratch);
+                if classification.is_none() {
+                    structure.push(first, index, scratch);
+                } else {
+                    structure.skip();
+                }
+                classification
             };
             output[first..=index].fill(classification);
             first = index + 1;
@@ -460,6 +481,13 @@ pub(crate) fn classify_visible_output_with_accents(
         output[first..].fill(uncertain);
     }
     scratch.clear();
+    // Block context (headings over item lists, repeated actions) resolves
+    // once every logical row is known; then fields are projected onto columns.
+    structure.finish();
+    structure.for_each(|first, last, fields| {
+        project_output_accents(&rows[first..=last], first, cols, fields, true, accents);
+    });
+    accents.sort_rows();
 }
 
 fn semantic_cell_character(square: Square) -> Option<char> {
@@ -497,48 +525,103 @@ fn append_semantic_row(row: &Row<Square>, cols: usize, scratch: &mut String) -> 
     true
 }
 
+/// The package-progress recognizer's spans in the engine's vocabulary. Its
+/// measurement field is a plain number to the structure engine; the paint path
+/// keeps the established colors for spans that are not `structure` spans.
+fn operational_fields(
+    spans: &[Option<OperationalSpan>; MAX_OPERATIONAL_SPANS],
+) -> ([Field; MAX_OPERATIONAL_SPANS], usize) {
+    let mut fields = [Field {
+        start: 0,
+        end: 0,
+        role: FieldRole::Muted,
+    }; MAX_OPERATIONAL_SPANS];
+    let mut count = 0;
+    for span in spans.iter().flatten() {
+        fields[count] = Field {
+            start: u32::try_from(span.start).unwrap_or(u32::MAX),
+            end: u32::try_from(span.end).unwrap_or(u32::MAX),
+            role: match span.role {
+                OperationalPart::Phase => FieldRole::Phase,
+                OperationalPart::Subject => FieldRole::Subject,
+                OperationalPart::Version => FieldRole::Version,
+                OperationalPart::Detail => FieldRole::Detail,
+                OperationalPart::Measurement => FieldRole::Number,
+            },
+        };
+        count += 1;
+    }
+    (fields, count)
+}
+
+/// Project byte-range fields of one logical row onto the columns of the
+/// physical rows that hold it. A field that crosses a soft wrap becomes one
+/// span per physical row. `fields` are sorted and disjoint.
+///
+/// `structure` rows only get an entry when at least one span lands on them.
+/// A package-progress row always gets one, even when empty, because its
+/// remaining text keeps its ordinary foreground rather than a severity tint.
 fn project_output_accents(
     rows: &[Row<Square>],
     first_row: usize,
     cols: usize,
-    fields: &[Option<OperationalSpan>; MAX_OPERATIONAL_SPANS],
-    accents: &mut Vec<OutputAccentRow>,
+    fields: &[Field],
+    structure: bool,
+    accents: &mut OutputAccents,
 ) {
-    // Fields are disjoint and sorted by byte offset in the logical row.
-    let mut fields = fields
-        .iter()
-        .enumerate()
-        .filter_map(|(index, field)| field.as_ref().map(|field| (index, field)))
-        .peekable();
-    let mut byte = 0;
-    for (row_offset, row) in rows.iter().enumerate() {
-        let mut spans: OutputAccentSpans = [None; MAX_OPERATIONAL_SPANS];
-        for (column, square) in row.inner.iter().copied().take(cols).enumerate() {
-            while fields.peek().is_some_and(|(_, field)| byte >= field.end) {
-                fields.next();
-            }
-            let Some(&(index, field)) = fields.peek() else {
-                break;
-            };
-            let Some(character) = semantic_cell_character(square) else {
-                continue;
-            };
-            if byte >= field.start {
-                let span = spans[index].get_or_insert(OutputAccent {
-                    start: column,
-                    end: column + 1,
-                    role: field.role,
-                });
-                span.end = column + 1;
-            }
-            byte += character.len_utf8();
+    fn close(
+        accents: &mut OutputAccents,
+        fields: &[Field],
+        open: Option<(usize, u16, u16)>,
+        structure: bool,
+    ) {
+        if let Some((index, start, end)) = open {
+            accents.push_span(OutputAccent {
+                start,
+                end,
+                role: fields[index].role,
+                structure,
+            });
         }
-        // Fragments without a field still belong to the structured row.
-        // Their raw text keeps its ordinary foreground.
-        accents.push(OutputAccentRow {
-            row: first_row + row_offset,
-            spans,
-        });
+    }
+
+    let mut next = 0;
+    let mut byte = 0usize;
+    for (row_offset, row) in rows.iter().enumerate() {
+        let mark = accents.mark();
+        let mut open: Option<(usize, u16, u16)> = None;
+        if next < fields.len() {
+            for (column, square) in row.inner.iter().copied().take(cols).enumerate() {
+                while next < fields.len() && byte >= fields[next].end as usize {
+                    next += 1;
+                }
+                let Some(field) = fields.get(next) else {
+                    break;
+                };
+                let Some(character) = semantic_cell_character(square) else {
+                    continue;
+                };
+                let Ok(column) = u16::try_from(column) else {
+                    break;
+                };
+                if byte >= field.start as usize {
+                    match &mut open {
+                        Some((index, _, end)) if *index == next => *end = column + 1,
+                        _ => {
+                            close(accents, fields, open.take(), structure);
+                            open = Some((next, column, column + 1));
+                        }
+                    }
+                } else {
+                    close(accents, fields, open.take(), structure);
+                }
+                byte += character.len_utf8();
+            }
+            close(accents, fields, open.take(), structure);
+        }
+        if !structure || accents.mark() > mark {
+            accents.finish_row(first_row + row_offset, mark);
+        }
     }
 }
 
@@ -663,48 +746,93 @@ fn semantic_or_cell_fg(
 
 pub(crate) type InputColorRow<'a> = (&'a [Option<CommandSpanKind>], &'a UiTheme);
 
-fn output_accent_colors(
-    spans: Option<&OutputAccentSpans>,
+/// Spans of one row plus the ink that paints structure-engine roles.
+#[derive(Clone, Copy)]
+pub(crate) struct OutputPaint<'a> {
+    pub(crate) spans: &'a [OutputAccent],
+    pub(crate) ink: &'a StructureInk,
+}
+
+/// One recolored column range with its resolved color and weight.
+#[derive(Clone, Copy)]
+struct AccentInk {
+    start: u16,
+    end: u16,
+    color: [u8; 4],
+    bold: bool,
+}
+
+/// Inline capacity for a row's inks; busier rows spill to the heap once.
+const INLINE_INKS: usize = 16;
+
+fn output_accent_inks(
+    paint: Option<OutputPaint<'_>>,
     classification: Option<OutputClassification>,
     renderer: &Renderer,
-) -> [Option<(OutputAccent, [u8; 4])>; MAX_OPERATIONAL_SPANS] {
+) -> SmallVec<[AccentInk; INLINE_INKS]> {
     use crate::automexia::api::SemanticSeverity;
     use crate::automexia::output_semantics::appearance_for;
     use crate::automexia::presentation::output_foreground;
     use rio_backend::config::presentation::HighlightStyle;
 
-    let (Some(spans), Some(classification)) = (spans, classification) else {
-        return [None; MAX_OPERATIONAL_SPANS];
+    let mut inks = SmallVec::new();
+    let Some(paint) = paint else {
+        return inks;
     };
-    let Some(appearance) = appearance_for(&renderer.presentation, classification) else {
-        return [None; MAX_OPERATIONAL_SPANS];
-    };
-    if appearance.style == HighlightStyle::Background {
-        return [None; MAX_OPERATIONAL_SPANS];
-    }
-    spans.map(|span| {
-        let span = span?;
-        let colors = &renderer.named_colors;
-        let color = match span.role {
-            OperationalPart::Phase => {
-                output_foreground(appearance, colors, classification.severity?)
-            }
-            OperationalPart::Subject => normalized_to_u8(colors.light_blue),
-            OperationalPart::Version => normalized_to_u8(colors.light_magenta),
-            OperationalPart::Detail => normalized_to_u8(std::array::from_fn(|channel| {
-                0.75 * colors.foreground[channel] + 0.25 * colors.light_cyan[channel]
-            })),
-            OperationalPart::Measurement => {
-                output_foreground(appearance, colors, SemanticSeverity::Debug)
-            }
+    // The package-progress look keeps its established, severity-aware colors.
+    let legacy = classification.and_then(|classification| {
+        let appearance = appearance_for(&renderer.presentation, classification)?;
+        (appearance.style != HighlightStyle::Background)
+            .then_some((classification, appearance))
+    });
+    for span in paint.spans {
+        let (color, bold) = if span.structure {
+            let Some(color) = paint.ink.color(span.role) else {
+                continue;
+            };
+            (color, paint.ink.bold(span.role))
+        } else {
+            let Some((classification, appearance)) = legacy else {
+                continue;
+            };
+            let colors = &renderer.named_colors;
+            let color = match span.role {
+                FieldRole::Phase => {
+                    let Some(severity) = classification.severity else {
+                        continue;
+                    };
+                    output_foreground(appearance, colors, severity)
+                }
+                FieldRole::Subject => normalized_to_u8(colors.light_blue),
+                FieldRole::Version => normalized_to_u8(colors.light_magenta),
+                FieldRole::Detail => normalized_to_u8(std::array::from_fn(|channel| {
+                    0.75 * colors.foreground[channel] + 0.25 * colors.light_cyan[channel]
+                })),
+                _ => output_foreground(appearance, colors, SemanticSeverity::Debug),
+            };
+            (color, false)
         };
-        Some((span, color))
-    })
+        inks.push(AccentInk {
+            start: span.start,
+            end: span.end,
+            color,
+            bold,
+        });
+    }
+    inks
+}
+
+/// Spans are sorted and disjoint, so a partition point finds the candidate.
+#[inline]
+fn ink_at(inks: &[AccentInk], column: usize) -> Option<&AccentInk> {
+    let index = inks.partition_point(|ink| usize::from(ink.end) <= column);
+    inks.get(index)
+        .filter(|ink| usize::from(ink.start) <= column)
 }
 
 #[inline]
 fn structured_output_fg(
-    accents: &[Option<(OutputAccent, [u8; 4])>; MAX_OPERATIONAL_SPANS],
+    inks: &[AccentInk],
     column: usize,
     sq: Square,
     style: Style,
@@ -712,9 +840,25 @@ fn structured_output_fg(
     if !has_plain_field_style(sq, style) {
         return None;
     }
-    accents.iter().flatten().find_map(|(span, color)| {
-        (span.start..span.end).contains(&column).then_some(*color)
-    })
+    ink_at(inks, column).map(|ink| ink.color)
+}
+
+/// Extra shaping flags a structure span asks for (`BOLD`), only on plain cells
+/// so an application's own weight is never overridden.
+#[inline]
+fn structured_output_weight(
+    inks: &[AccentInk],
+    column: usize,
+    sq: Square,
+    style: Style,
+) -> u8 {
+    if !has_plain_field_style(sq, style) {
+        return 0;
+    }
+    match ink_at(inks, column) {
+        Some(ink) if ink.bold => StyleFlags::BOLD.bits() as u8,
+        _ => 0,
+    }
 }
 
 fn has_plain_field_style(square: Square, style: Style) -> bool {
@@ -2201,7 +2345,7 @@ pub(crate) fn build_row_fg_classified(
     fg_scratch: &mut Vec<CellText>,
     classification: Option<OutputClassification>,
     input_accents: Option<InputColorRow<'_>>,
-    output_accents: Option<&OutputAccentSpans>,
+    output_accents: Option<OutputPaint<'_>>,
 ) {
     fg_scratch.clear();
 
@@ -2223,8 +2367,9 @@ pub(crate) fn build_row_fg_classified(
     } else {
         semantic_classification_fg(classification, renderer)
     };
-    let output_colors = output_accent_colors(output_accents, classification, renderer);
-    let has_output_colors = output_colors.iter().any(Option::is_some);
+    let output_inks = output_accent_inks(output_accents, classification, renderer);
+    let has_output_colors = !output_inks.is_empty();
+    let has_output_weight = output_inks.iter().any(|ink| ink.bold);
     let needs_per_cell_check = has_sel
         || has_color_hints
         || semantic_fg.is_some()
@@ -2246,7 +2391,7 @@ pub(crate) fn build_row_fg_classified(
         });
         let accent = command_color.or_else(|| {
             if has_output_colors {
-                structured_output_fg(&output_colors, column, square, style)
+                structured_output_fg(&output_inks, column, square, style)
             } else {
                 semantic_fg
             }
@@ -2318,7 +2463,14 @@ pub(crate) fn build_row_fg_classified(
         }
         let ch = sq.c();
         let run_start_style_id = sq.style_id();
-        let run_style_flags = (run_style.flags.bits() & SHAPING_FLAG_MASK) as u8;
+        // Structure emphasis (headings, statuses) asks for the bold face of
+        // plain cells; it is part of the run key so a weight change breaks runs.
+        let run_style_flags = (run_style.flags.bits() & SHAPING_FLAG_MASK) as u8
+            | if has_output_weight {
+                structured_output_weight(&output_inks, x, sq, run_style)
+            } else {
+                0
+            };
         let (font_id, is_emoji) =
             rasterizer.resolve_font(ch, run_style_flags, font_library, route_id);
 
@@ -2545,9 +2697,14 @@ pub(crate) fn build_row_fg_classified(
                 }
             }
             let style2_id = sq2.style_id();
-            if style2_id != prev_style_id {
+            if style2_id != prev_style_id || has_output_weight {
                 let next_style = resolve_style(style_table, sq2);
-                let f = (next_style.flags.bits() & SHAPING_FLAG_MASK) as u8;
+                let f = (next_style.flags.bits() & SHAPING_FLAG_MASK) as u8
+                    | if has_output_weight {
+                        structured_output_weight(&output_inks, end, sq2, next_style)
+                    } else {
+                        0
+                    };
                 if f != run_style_flags || next_style.flags.contains(StyleFlags::HIDDEN) {
                     break;
                 }

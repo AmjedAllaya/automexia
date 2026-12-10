@@ -1,0 +1,9 @@
+Plain	{[quoted|"level"]:[quoted|"info"],[quoted|"msg"]:[quoted|"started"],[quoted|"port"]:8080}
+KeyValue	[label|name:] web
+KeyValue	  [label|replicas:] [number|3]
+KeyValue	  [label|image:] nginx:1.25
+ListItem	[marker||] Name [muted||] Size [muted||]
+Plain	|------|------|
+ListItem	[marker||] a    [muted||] [number|12]   [muted||]
+Plain	a,b,c,12,13.5,[quoted|"quoted text"]
+Plain	SGVsbG8gd29ybGQhIFRoaXMgaXMgYmFzZTY0IGVuY29kZWQgdGV4dA==

@@ -23,6 +23,7 @@ mod ime;
 mod layout;
 mod messenger;
 mod mouse;
+mod output_structure;
 #[cfg(windows)]
 mod panic;
 mod platform;

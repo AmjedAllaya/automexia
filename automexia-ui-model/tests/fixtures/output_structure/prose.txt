@@ -1,0 +1,7 @@
+Hello, world!
+The quick brown fox jumps over the lazy dog.
+This tool reads input and output streams. See the documentation, it is easy.
+Reading package lists... Done
+Building dependency tree... Done
+Please wait while the system gets ready for you.
+Nothing to see here, move along.
