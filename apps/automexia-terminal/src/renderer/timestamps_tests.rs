@@ -47,6 +47,90 @@ fn timestamp_defaults_preserve_existing_label_and_missing_metadata_is_not_invent
 }
 
 #[test]
+fn failed_commands_name_their_exit_code_by_default_and_every_opt_out_holds() {
+    let text = |appearance: TimestampAppearance, exit_code: Option<i32>| {
+        TimestampText::new(appearance, false, None, exit_code, Some(104)).text
+    };
+    // Failure names its code; success and an unknown outcome never invent one.
+    assert_eq!(text(Default::default(), Some(127)), "×  exit 127  104ms");
+    assert_eq!(text(Default::default(), Some(-1)), "×  exit -1  104ms");
+    assert_eq!(text(Default::default(), Some(0)), "✓  104ms");
+    assert_eq!(text(Default::default(), None), "•  104ms");
+
+    // Opting out restores the symbol-only result.
+    let quiet = TimestampAppearance {
+        failure_exit_code: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(text(quiet, Some(127)), "×  104ms");
+
+    // The code is added to a visible result and never revives a hidden one.
+    let status_only = TimestampAppearance {
+        show_duration: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(text(status_only, Some(2)), "×  exit 2");
+    let duration_only = TimestampAppearance {
+        show_status: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(text(duration_only, Some(2)), "exit 2  104ms");
+    let hidden = TimestampAppearance {
+        show_status: Some(false),
+        show_duration: Some(false),
+        ..Default::default()
+    };
+    assert!(text(hidden, Some(2)).is_empty());
+
+    // The always-on Exit code switch is unchanged and is not repeated.
+    let always = TimestampAppearance {
+        show_exit_code: Some(true),
+        ..Default::default()
+    };
+    assert_eq!(text(always, Some(0)), "✓  exit 0  104ms");
+    assert_eq!(text(always, Some(127)), "×  exit 127  104ms");
+    assert_eq!(text(always, None), "•  exit ?  104ms");
+    let always_without_failure_name = TimestampAppearance {
+        failure_exit_code: Some(false),
+        ..always
+    };
+    assert_eq!(
+        text(always_without_failure_name, Some(127)),
+        "×  exit 127  104ms"
+    );
+    let hidden_status = TimestampAppearance {
+        show_status: Some(false),
+        show_duration: Some(false),
+        show_exit_code: Some(true),
+        ..Default::default()
+    };
+    assert_eq!(text(hidden_status, Some(127)), "exit 127");
+}
+
+#[test]
+fn failure_exit_code_is_sparse_config_that_overlays_and_roundtrips() {
+    let mut base = TimestampAppearance::default();
+    assert!(base.is_empty());
+    let user = TimestampAppearance {
+        failure_exit_code: Some(false),
+        ..Default::default()
+    };
+    assert!(!user.is_empty());
+    user.overlay(&mut base);
+    assert_eq!(base.failure_exit_code, Some(false));
+    TimestampAppearance::default().overlay(&mut base);
+    assert_eq!(base.failure_exit_code, Some(false), "unset keeps the base");
+    let text = toml::to_string(&user).unwrap();
+    assert_eq!(text.trim(), "failure-exit-code = false");
+    assert_eq!(toml::from_str::<TimestampAppearance>(&text).unwrap(), user);
+    assert_eq!(
+        toml::to_string(&TimestampAppearance::default()).unwrap(),
+        "",
+        "an unset default writes no key"
+    );
+}
+
+#[test]
 fn timestamp_formats_precision_order_and_separators_are_independent() {
     let appearance = TimestampAppearance {
         date_format: Some(TimestampDateFormat::DayMonthYear),

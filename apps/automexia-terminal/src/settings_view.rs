@@ -6143,7 +6143,8 @@ fn preview_segments() -> Vec<automexia_ui_model::Segment> {
         .map(|role| {
             let value = preview_role_value(role).to_owned();
             automexia_ui_model::Segment {
-                os_brand: None,
+                // The sample shows the same provider logo a live tag shows.
+                os_brand: automexia_ui_model::os_brand::cloud_brand(role),
                 accessibility_label: value.clone(),
                 value,
                 role,

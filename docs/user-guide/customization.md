@@ -231,6 +231,9 @@ precision, weekday and time-zone labels. Choose where the date, time and result
 appear independently: left/right of the tags, or above/below them. Change their
 order and separators when they share a position. Status, duration and exit-code
 visibility are separate choices, with automatic or fixed duration formats.
+A failed command also names its exit code beside the failure symbol, for example
+`×  exit 127`; turn **Exit code on failure** off for the symbol alone, or **Exit
+code** on to see the code of every command.
 Text size, bold, individual colors and a label background with opacity update the
 live sample. **Use status colors** follows success/failure accents unless an
 individual color overrides it. These settings do not alter output highlighting.
@@ -425,6 +428,11 @@ example, choose **User** as the Windows slot's text source and **Windows** as
 its fixed icon. Switching source modes retains the previous literal, context,
 and fixed-icon choices so they can be selected again. Custom text is display-only
 and never runs a command or provider.
+The Azure, AWS and Google Cloud tags show their provider's logo, so a
+subscription, profile or project name is never mistaken for a host name; any other
+cloud keeps the generic cloud icon. The logo keeps the tag's provider color. To
+keep the generic cloud icon on a provider's tag, open its **Tag slot** page and
+choose the fixed **Cloud** icon.
 Select a text row to open its bounded editor; it accepts keyboard, mouse,
 clipboard, and IME input, with Apply, Cancel, and Reset controls.
 Each recognized output status has its own text and translucent background color.
