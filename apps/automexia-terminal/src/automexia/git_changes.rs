@@ -63,8 +63,20 @@ pub(super) trait StatusRunner {
     ) -> (Outcome, Duration);
 }
 
-/// Runs the real `git` program.
-pub(super) struct SystemGit;
+/// Runs the real `git` program, with the time it may take and the time its
+/// output reader may take to finish after it exits.
+pub(super) struct SystemGit {
+    deadline: Duration,
+    reader_grace: Duration,
+}
+
+impl SystemGit {
+    /// The limits used by the application.
+    pub(super) const PRODUCTION: Self = Self {
+        deadline: DEADLINE,
+        reader_grace: READER_GRACE,
+    };
+}
 
 impl StatusRunner for SystemGit {
     fn run(
@@ -74,7 +86,7 @@ impl StatusRunner for SystemGit {
         cancellation: &CancellationToken,
     ) -> (Outcome, Duration) {
         let started = Instant::now();
-        let outcome = run_git(directory, marker, cancellation);
+        let outcome = run_git(directory, marker, cancellation, self);
         (outcome, started.elapsed())
     }
 }
@@ -161,6 +173,7 @@ fn run_git(
     directory: &Path,
     marker: GitChangesMarker,
     cancellation: &CancellationToken,
+    limits: &SystemGit,
 ) -> Outcome {
     let Some(arguments) = status_arguments(marker) else {
         return Outcome::Failed;
@@ -208,7 +221,7 @@ fn run_git(
         let _ = std::io::copy(&mut stdout, &mut std::io::sink());
         let _ = sender.send(!kept.is_empty());
     });
-    let deadline = Instant::now() + DEADLINE;
+    let deadline = Instant::now() + limits.deadline;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -228,7 +241,7 @@ fn run_git(
     if !status.success() {
         return Outcome::Failed;
     }
-    match receiver.recv_timeout(READER_GRACE) {
+    match receiver.recv_timeout(limits.reader_grace) {
         Ok(true) => Outcome::Dirty,
         Ok(false) => Outcome::Clean,
         Err(_) => Outcome::Failed,
@@ -354,7 +367,7 @@ impl<R: StatusRunner> Checker<R> {
 /// The process-wide checker used by discovery.
 pub(super) fn system() -> &'static Checker<SystemGit> {
     static CHECKER: OnceLock<Checker<SystemGit>> = OnceLock::new();
-    CHECKER.get_or_init(|| Checker::new(SystemGit))
+    CHECKER.get_or_init(|| Checker::new(SystemGit::PRODUCTION))
 }
 
 #[cfg(test)]
@@ -780,8 +793,15 @@ mod tests {
         directory
     }
 
+    /// Generous limits: these tests check what Git answers, not how fast the
+    /// machine is, so a busy test run must not turn an answer into a timeout.
+    const PATIENT: SystemGit = SystemGit {
+        deadline: Duration::from_secs(60),
+        reader_grace: Duration::from_secs(10),
+    };
+
     fn real(directory: &Path, marker: GitChangesMarker) -> Outcome {
-        SystemGit.run(directory, marker, &token()).0
+        PATIENT.run(directory, marker, &token()).0
     }
 
     #[test]
@@ -939,9 +959,9 @@ mod tests {
         cancelled.cancel();
         let started = Instant::now();
         let (outcome, _) =
-            SystemGit.run(repo.path(), GitChangesMarker::Tracked, &cancelled);
+            PATIENT.run(repo.path(), GitChangesMarker::Tracked, &cancelled);
         // A request already cancelled may finish first on a fast machine; what
         // must never happen is waiting out the deadline.
-        assert!(started.elapsed() < DEADLINE, "{outcome:?}");
+        assert!(started.elapsed() < PATIENT.deadline, "{outcome:?}");
     }
 }
