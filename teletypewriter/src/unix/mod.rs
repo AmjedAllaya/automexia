@@ -321,6 +321,21 @@ pub fn create_termp(utf8: bool) -> libc::termios {
         term.c_cc[libc::VSTATUS] = 20;
     }
 
+    // The BSD/XNU tty layer sizes the output-queue water marks from the baud
+    // rate, so a zero speed clamps the queue to its ~100-byte floor and caps
+    // PTY drain throughput at a fraction of what the kernel can move. Linux
+    // sizes its PTY buffers independently, where the speed only fixes `stty`
+    // reporting "0 baud". Set it on every Unix so no platform depends on that
+    // difference. B230400 is the largest speed every supported Unix defines.
+    // Adapted from raphamorim/rio 0cfe201 and 21082c0.
+    // SAFETY: `term` is a valid, initialized termios that `cfsetspeed` only
+    // writes through for the duration of the call.
+    if unsafe { libc::cfsetspeed(&mut term, libc::B230400) } != 0 {
+        tracing::warn!(
+            "cfsetspeed(B230400) failed; the PTY output queue keeps its minimum size"
+        );
+    }
+
     term
 }
 
@@ -1390,5 +1405,25 @@ mod login_argv_tests {
     fn quotes_in_shell_path_are_escaped() {
         let argv = login_argv(false, "alice", "/tmp/it's a shell", &[]);
         assert_eq!(argv.last().unwrap(), "exec -l '/tmp/it'\\''s a shell'");
+    }
+}
+
+#[cfg(test)]
+mod termp_tests {
+    use super::*;
+
+    /// The BSD/XNU output-queue size comes from the PTY's baud rate; zero
+    /// clamps it to a ~100-byte floor and throttles drain throughput. The
+    /// accessors are portable, so Linux CI exercises this too.
+    #[test]
+    fn create_termp_sets_a_nonzero_pty_speed() {
+        for utf8 in [true, false] {
+            let term = create_termp(utf8);
+            // SAFETY: `term` is a valid termios owned by this test.
+            let (output, input) =
+                unsafe { (libc::cfgetospeed(&term), libc::cfgetispeed(&term)) };
+            assert_eq!(output, libc::B230400, "utf8={utf8}");
+            assert_eq!(input, libc::B230400, "utf8={utf8}");
+        }
     }
 }
