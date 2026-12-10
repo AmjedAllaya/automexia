@@ -1330,6 +1330,42 @@ Terminal tests cover:
 Independent oracles compare exact bytes, cells, cursor state, modes, visible
 rows, semantic events, and final images where appropriate.
 
+### esctest conformance report
+
+The `Terminal conformance (esctest, report only)` job of the manual `Deep
+assurance` workflow (scope `all`) runs the
+[esctest2](https://github.com/ThomasDickey/esctest2) suite against `rio-vt` and
+publishes its tally and the failing tests by class in the job summary, with the
+full log as an artifact. It never fails a build for a failing test: the list is a
+ranked set of gaps to read, and a drop in the passed count after a change to
+`rio-vt` is worth a look. A full run takes well under a minute.
+
+esctest cannot see a screen, so the runner gives it one without a window. It
+starts esctest on a pty and connects the pty to `esctest_terminal`, a headless
+example in `rio-vt` that feeds what esctest writes to the terminal core and writes
+the replies back. The same two programs run in any disposable environment:
+
+```
+cargo build -p rio-vt --example esctest_terminal
+git clone https://github.com/ThomasDickey/esctest2 <directory>
+git -C <directory> checkout <ESCTEST2_COMMIT from .github/workflows/nightly.yml>
+python3 tools/ci/esctest_report.py --esctest-directory <directory>/esctest \
+  --terminal target/debug/examples/esctest_terminal --log esctest.log
+```
+
+Arguments after `--` go to esctest, for example `-- --include=DECSTR`.
+
+esctest2 is GPL-2.0. The workflow fetches it at a pinned commit and starts it as a
+separate program; it is never copied into the repository, built into Automexia,
+or linked with it, so the Automexia licence is unaffected. Move the pin by
+changing `ESCTEST2_COMMIT` on that job.
+
+esctest reads the screen back through DECRQCRA, which asks the terminal for a
+checksum of a rectangle of cells. Asked one cell at a time, that reads out text a
+program did not write, so `rio-vt` ignores DECRQCRA and XTCHECKSUM unless its host
+calls `Crosswords::enable_checksum_reports`. Only `esctest_terminal` does; the
+application never does, and a program in a user's terminal gets no reply.
+
 ## PTY and process lifecycle
 
 Run `cargo test --locked -p corcovado --lib` and
