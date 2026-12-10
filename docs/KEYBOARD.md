@@ -184,6 +184,10 @@ adds Enter to an unfinished command.
 | `Cmd+,` | Open the configuration file. |
 | `Cmd+Q`, `Cmd+H`, `Cmd+Alt+H`, `Cmd+M` | Quit, hide, hide others, minimize. |
 
+The keypad Enter key types a carriage return, the same as the main Return key.
+macOS reports it with the ETX control character (`Ctrl+C`) as its text, so
+Automexia substitutes Return for that key before it reaches the shell.
+
 Keyboard selection (`Shift+Arrow`, with `Ctrl` for horizontal word motion)
 remains platform-neutral. A pointer click without a drag is never reused as
 the keyboard anchor. Once a selection exists, an unmodified Arrow key or any
