@@ -59,6 +59,7 @@ impl PrivateMode {
             9 => Self::Named(NamedPrivateMode::ReportX10MouseClicks),
             12 => Self::Named(NamedPrivateMode::BlinkingCursor),
             25 => Self::Named(NamedPrivateMode::ShowCursor),
+            47 => Self::Named(NamedPrivateMode::SwapScreenLegacy),
             1000 => Self::Named(NamedPrivateMode::ReportMouseClicks),
             1002 => Self::Named(NamedPrivateMode::ReportCellMouseMotion),
             1003 => Self::Named(NamedPrivateMode::ReportAllMouseMotion),
@@ -67,6 +68,8 @@ impl PrivateMode {
             1006 => Self::Named(NamedPrivateMode::SgrMouse),
             1007 => Self::Named(NamedPrivateMode::AlternateScroll),
             1042 => Self::Named(NamedPrivateMode::UrgencyHints),
+            1047 => Self::Named(NamedPrivateMode::SwapScreenClearOnExit),
+            1048 => Self::Named(NamedPrivateMode::SetRestoreCursor),
             1049 => Self::Named(NamedPrivateMode::SwapScreenAndSetRestoreCursor),
             2004 => Self::Named(NamedPrivateMode::BracketedPaste),
             2026 => Self::Named(NamedPrivateMode::SyncUpdate),
@@ -117,6 +120,9 @@ pub enum NamedPrivateMode {
     ReportX10MouseClicks = 9,
     BlinkingCursor = 12,
     ShowCursor = 25,
+    /// Legacy alternate screen (xterm `47`): swap screens, keep what the
+    /// alternate screen held, and carry the cursor across in both directions.
+    SwapScreenLegacy = 47,
     ReportMouseClicks = 1000,
     ReportCellMouseMotion = 1002,
     ReportAllMouseMotion = 1003,
@@ -125,6 +131,12 @@ pub enum NamedPrivateMode {
     SgrMouse = 1006,
     AlternateScroll = 1007,
     UrgencyHints = 1042,
+    /// Alternate screen that is cleared when it is left (xterm `1047`). It is
+    /// otherwise the legacy mode: no clear on entry and no cursor save.
+    SwapScreenClearOnExit = 1047,
+    /// Save the cursor when set and restore it when reset (xterm `1048`), as
+    /// `DECSC` and `DECRC` do. It touches no screen.
+    SetRestoreCursor = 1048,
     SwapScreenAndSetRestoreCursor = 1049,
     BracketedPaste = 2004,
     /// The mode is handled automatically by [`Processor`].
