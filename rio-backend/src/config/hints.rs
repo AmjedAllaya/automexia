@@ -475,7 +475,8 @@ mod tests {
     /// Upstream's own case table for `src/config/url.zig` (MIT, Copyright (c)
     /// 2024 Mitchell Hashimoto, Ghostty contributors), as of Ghostty
     /// `2f1c682`. Each pair is the input and the text of its first match.
-    /// Keeping the table identical makes the next synchronisation a diff.
+    /// Keeping the table identical makes the next synchronisation a diff; the
+    /// one deliberate difference is a placeholder home directory name.
     #[test]
     fn test_default_regex_matches_ghostty_cases() {
         let cases: &[(&str, &str)] = &[
@@ -519,7 +520,7 @@ mod tests {
         ("../example.py", "../example.py"),
         ("../example.py ", "../example.py"),
         ("first time ../example.py contributor ", "../example.py"),
-        ("[link](/home/user/ghostty.user/example)", "/home/user/ghostty.user/example"),
+        ("[link](/home/someone/ghostty.user/example)", "/home/someone/ghostty.user/example"),
         // IPv6 URL tests - Basic tests
         ("Serving HTTP on :: port 8000 (http://[::]:8000/)", "http://[::]:8000/"),
         ("IPv6 address https://[2001:db8::1]:8080/path", "https://[2001:db8::1]:8080/path"),
