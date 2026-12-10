@@ -36,6 +36,19 @@ Selection respects wrapped lines, wide characters, grapheme clusters, and
 scrollback. Copy and paste are explicit and route-scoped. Paste never appends
 Enter.
 
+## Full-screen programs
+
+Editors, pagers and other full-screen programs draw on the alternate screen and
+hand the ordinary screen back untouched when they exit. Automexia supports the
+three ways programs ask for it. Mode 1049 (`CSI ? 1049 h`), used by current
+terminfo entries, starts the alternate screen blank and returns to the cursor the
+program left. The older modes 47 and 1047, used by `rxvt`, `xterm-r6` and other
+legacy entries and by programs written for them, swap screens without blanking the
+alternate one and carry the cursor with the switch, and mode 1047 blanks the
+alternate screen when the program leaves. Mode 1048 saves and restores the cursor
+alone, as `ESC 7` and `ESC 8` do, so a program that asks for 1048 and 1047
+separately gets the same result as 1049.
+
 ## Appearance
 
 Themes, fonts, cursor, opacity, line spacing, tab appearance, active-pane
