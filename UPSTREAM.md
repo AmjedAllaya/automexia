@@ -86,7 +86,7 @@ the previous audit's head `926a398` and holds 146 upstream commits. Each commit
 was classified: 26 relevant fixes, 11 relevant features, 11 performance changes
 and 98 not applicable (release preparation, Nix and packaging, the `librio` C
 embedder API, Rio's own chrome, and behavior Automexia already has). Only
-behavior that was checked against Automexia's own code was ported, by behavior
+behavior that was checked against Automexia's own code was ported or proposed, by behavior
 and not by cherry-pick, with the upstream commit IDs in each pull request. The
 Rio licence is MIT; inherited headers and the notice are untouched, and
 third-party co-authors of an adapted commit are credited in its pull request.
@@ -96,7 +96,6 @@ third-party co-authors of an adapted commit are credited in its pull request.
 | Upstream commits | Automexia adaptation | Regression evidence |
 |---|---|---|
 | `0cfe201`, `21082c0` | The Unix PTY launcher sets a nonzero line speed on the child's terminal before it starts, so BSD-derived kernels do not size the output queue for a zero baud rate. A refusal logs a warning and the launch continues. | A `teletypewriter` termios test reads the speed back on Linux CI. macOS throughput was not measured. |
-| `ea52606` | macOS keypad Enter types a carriage return instead of the ETX control character AppKit reports for it. Other keys are untouched. | Unit tests in `rio-window`; hosted CI compiles them for macOS but does not run them. |
 | `aec5eb7` (combining-mark cap only) | A cell keeps at most 64 combining marks. Found while porting: a mark on a cell under an OSC 8 hyperlink was added to the extras slot that every cell of the link shares, so it spread to the whole link; the mark now goes into a copy of the slot. The rest of the upstream commit (APC/OSC buffer caps, kitty chunked uploads) is already covered by Automexia's own limits. | `rio-vt` grid regressions for the cap, for marks below it and for the hyperlink case. |
 | `3e22341` (with Mitchell Hashimoto) | Glyph Protocol outlines are limited to 64 KiB decoded (5,461 points) per outline and per registration, refused with `reason=outline_too_large` before point storage is allocated. The protocol specification documents the code and the budget. | `rio-graphics` decoder tests and `rio-vt` registration tests, including the container aggregate and the exact budget. |
 | `57c49d0` (in part) | The parser keeps the text payloads of OSC 7, OSC 8 (the URI), OSC 9 (the body) and OSC 777 notify whole instead of splitting them at `;`. ConEmu's numbered OSC 9 forms no longer raise a notification whose body is a number. | Parser and handler tests with every read split, including payloads past the parameter limit and an oversized payload that is still rejected. |
@@ -106,6 +105,7 @@ third-party co-authors of an adapted commit are credited in its pull request.
 
 | Upstream commits | Why it is not ported yet | Prerequisite |
 |---|---|---|
+| `ea52606` | macOS keypad Enter: AppKit reports it as the ETX control character, which the terminal sends to the shell as Ctrl+C. The fix is written, with unit tests, in a pull request that hosted CI passes but that is left open: CI only compiles it for macOS. | A native macOS check of keypad Enter. |
 | `e3f6b53`, `5af31b9` | Windows PTY pipes: dropping the writer can hang on a blocked write to a full ConPTY pipe, and the input ring splits a message that straddles its wrap. Verified in Automexia's code. The module is Windows-only and hosted pull request CI only compiles it for Windows. | A native Windows test run before a concurrency change merges. |
 | `4db0478` | Synchronized output: when the begin marker is not at the start of a read, the rest of that read reaches the grid before buffering starts. Verified. The fix belongs in Automexia's own parser (stop at the marker), not in Rio's presentation-hold redesign. | A measured benchmark of the parser hot path; pull request CI has no performance gate. |
 | `e19a206` | Focus reports follow the active pane (today `CSI I`/`CSI O` follow window focus only). | A change to the context manager's focus ownership with pane and tab switch tests. |
