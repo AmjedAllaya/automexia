@@ -1845,6 +1845,32 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         &mut self.contexts
     }
 
+    /// Tell every pane that asked for colour scheme notifications
+    /// (`CSI ? 2031 h`) which scheme is now in effect, across every tab and
+    /// split. A pane that did not ask hears nothing. Returns how many were told.
+    pub fn notify_color_scheme(
+        &mut self,
+        scheme: rio_backend::ansi::color_scheme::ColorScheme,
+    ) -> usize {
+        let mut notified = 0;
+        for grid in self.contexts.iter_mut() {
+            for item in grid.contexts_mut().values_mut() {
+                for context in item.contexts_mut() {
+                    let subscribed = context
+                        .terminal
+                        .lock()
+                        .mode()
+                        .contains(rio_backend::crosswords::Mode::REPORT_COLOR_SCHEME);
+                    if subscribed {
+                        context.messenger.send_write(scheme.report().as_bytes());
+                        notified += 1;
+                    }
+                }
+            }
+        }
+        notified
+    }
+
     #[inline]
     pub fn current_grid_len(&self) -> usize {
         self.contexts[self.current_index].len()
@@ -3439,6 +3465,132 @@ pub mod test {
         assert!(!manager.can_undo_topology());
         assert!(!manager.can_redo_topology());
         assert_eq!(manager.clear_parked_topologies(), 0);
+    }
+
+    /// A manager with `extra` more panes stacked in the first pane's tab set,
+    /// each wired to a real channel so what reaches its PTY can be read back.
+    fn manager_with_observed_panes(
+        extra: usize,
+    ) -> (
+        ContextManager<VoidListener>,
+        Vec<(usize, corcovado::channel::Receiver<Msg>)>,
+    ) {
+        let window_id = WindowId::from(91);
+        let mut manager =
+            ContextManager::start_with_capacity(4, VoidListener {}, window_id).unwrap();
+        manager.add_context(true, 0);
+        for _ in 0..extra {
+            let context = create_mock_context(
+                VoidListener {},
+                window_id,
+                0,
+                ContextDimension::default(),
+            );
+            manager
+                .current_grid_mut()
+                .contexts_mut()
+                .values_mut()
+                .next()
+                .unwrap()
+                .push_tab_core(context);
+        }
+        let mut receivers = Vec::new();
+        for grid in manager.contexts_mut().iter_mut() {
+            for item in grid.contexts_mut().values_mut() {
+                for context in item.contexts_mut() {
+                    let (sender, receiver) = corcovado::channel::channel();
+                    context.messenger = Messenger::new(sender);
+                    receivers.push((context.route_id, receiver));
+                }
+            }
+        }
+        (manager, receivers)
+    }
+
+    fn subscribe_color_scheme(
+        manager: &mut ContextManager<VoidListener>,
+        route_id: usize,
+        enable: bool,
+    ) {
+        use rio_backend::performer::handler::Processor;
+        let context = manager.get_by_route_id(route_id).unwrap();
+        let mut terminal = context.terminal.lock();
+        let bytes: &[u8] = if enable {
+            b"\x1b[?2031h"
+        } else {
+            b"\x1b[?2031l"
+        };
+        Processor::default().advance(&mut *terminal, bytes);
+    }
+
+    fn drained_input(receiver: &corcovado::channel::Receiver<Msg>) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        while let Ok(message) = receiver.try_recv() {
+            match message {
+                Msg::Input(bytes) => out.push(bytes.into_owned()),
+                other => panic!("unexpected message {other:?}"),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn color_scheme_changes_reach_only_the_panes_that_asked() {
+        use rio_backend::ansi::color_scheme::ColorScheme;
+        let (mut manager, receivers) = manager_with_observed_panes(2);
+        assert!(receivers.len() >= 3, "the fixture needs several panes");
+        let asked = receivers[1].0;
+        subscribe_color_scheme(&mut manager, asked, true);
+
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Light), 1);
+
+        for (route_id, receiver) in &receivers {
+            let heard = drained_input(receiver);
+            if *route_id == asked {
+                assert_eq!(heard, vec![b"\x1b[?997;2n".to_vec()]);
+            } else {
+                assert!(heard.is_empty(), "pane {route_id} did not ask");
+            }
+        }
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Dark), 1);
+        let (_, receiver) = receivers.iter().find(|(id, _)| *id == asked).unwrap();
+        assert_eq!(drained_input(receiver), vec![b"\x1b[?997;1n".to_vec()]);
+    }
+
+    #[test]
+    fn color_scheme_changes_reach_every_asking_pane_and_stop_when_they_opt_out() {
+        use rio_backend::ansi::color_scheme::ColorScheme;
+        let (mut manager, receivers) = manager_with_observed_panes(2);
+        for (route_id, _) in &receivers {
+            subscribe_color_scheme(&mut manager, *route_id, true);
+        }
+        let panes = receivers.len();
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Dark), panes);
+        for (_, receiver) in &receivers {
+            assert_eq!(drained_input(receiver), vec![b"\x1b[?997;1n".to_vec()]);
+        }
+
+        let opted_out = receivers[0].0;
+        subscribe_color_scheme(&mut manager, opted_out, false);
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Light), panes - 1);
+        for (route_id, receiver) in &receivers {
+            let heard = drained_input(receiver);
+            if *route_id == opted_out {
+                assert!(heard.is_empty());
+            } else {
+                assert_eq!(heard, vec![b"\x1b[?997;2n".to_vec()]);
+            }
+        }
+    }
+
+    #[test]
+    fn color_scheme_notification_with_no_subscribers_sends_nothing() {
+        use rio_backend::ansi::color_scheme::ColorScheme;
+        let (mut manager, receivers) = manager_with_observed_panes(1);
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Light), 0);
+        for (_, receiver) in &receivers {
+            assert!(drained_input(receiver).is_empty());
+        }
     }
 
     #[test]

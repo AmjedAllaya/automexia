@@ -252,6 +252,10 @@ pub trait Handler {
     /// Report device status.
     fn device_status(&mut self, _: usize) {}
 
+    /// `CSI ? 996 n`: a program asks which colour scheme the terminal uses.
+    /// Answer with `ColorScheme::report` on the same PTY.
+    fn color_scheme_request(&mut self) {}
+
     /// Move cursor forward `cols`.
     fn move_forward(&mut self, _: Column) {}
 
@@ -1581,6 +1585,11 @@ impl<U: Handler> Perform for Performer<'_, U> {
                 }
             }
             ('n', []) => handler.device_status(next_param_or(0) as usize),
+            ('n', [b'?']) => match next_param_or(0) {
+                // Color scheme query (contour/Ghostty); answered with CSI ? 997 ; Ps n.
+                996 => handler.color_scheme_request(),
+                _ => csi_unhandled!(),
+            },
             ('P', []) => handler.delete_chars(next_param_or(1) as usize),
             ('p', [b'$']) => {
                 let mode = next_param_or(0);

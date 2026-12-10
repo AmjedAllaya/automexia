@@ -262,6 +262,7 @@ bitflags! {
         const REPORT_ASSOCIATED_TEXT  = 1 << 22;
         const MOUSE_REPORT_X10        = 1 << 23;
         const WIN32_INPUT             = 1 << 24;
+        const REPORT_COLOR_SCHEME     = 1 << 25;
         const MOUSE_MODE = Self::MOUSE_REPORT_CLICK.bits() | Self::MOUSE_MOTION.bits() | Self::MOUSE_DRAG.bits() | Self::MOUSE_REPORT_X10.bits();
         const KITTY_KEYBOARD_PROTOCOL = Self::DISAMBIGUATE_ESC_CODES.bits()
                                       | Self::REPORT_EVENT_TYPES.bits()
@@ -4422,6 +4423,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::SyncUpdate => (),
             NamedPrivateMode::Win32Input => self.mode.insert(Mode::WIN32_INPUT),
+            NamedPrivateMode::ReportColorScheme => {
+                self.mode.insert(Mode::REPORT_COLOR_SCHEME)
+            }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             // Presentation eligibility belongs to this terminal, including an
@@ -4503,6 +4507,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::SyncUpdate => (),
             NamedPrivateMode::Win32Input => self.mode.remove(Mode::WIN32_INPUT),
+            NamedPrivateMode::ReportColorScheme => {
+                self.mode.remove(Mode::REPORT_COLOR_SCHEME)
+            }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             self.mark_fully_damaged();
@@ -4557,6 +4564,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 NamedPrivateMode::SyncUpdate => ModeState::Reset,
                 NamedPrivateMode::Win32Input => {
                     self.mode.contains(Mode::WIN32_INPUT).into()
+                }
+                NamedPrivateMode::ReportColorScheme => {
+                    self.mode.contains(Mode::REPORT_COLOR_SCHEME).into()
                 }
                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
             },
@@ -5999,6 +6009,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             _ => debug!("unknown device status query: {}", arg),
         };
+    }
+
+    #[inline]
+    fn color_scheme_request(&mut self) {
+        self.event_proxy
+            .send_event(RioEvent::ColorSchemeRequest(self.route_id), self.window_id);
     }
 
     #[inline]
@@ -7884,6 +7900,9 @@ mod input_color_tests;
 
 #[cfg(test)]
 mod command_actions_tests;
+
+#[cfg(test)]
+mod color_scheme_tests;
 
 #[cfg(test)]
 mod tests {

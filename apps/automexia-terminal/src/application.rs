@@ -1664,6 +1664,20 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     }
                 }
             }
+            RioEventType::Rio(RioEvent::ColorSchemeRequest(route_id)) => {
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    let scheme = route.window.screen.color_scheme();
+                    // Answer on the PTY that asked, not the focused one.
+                    if let Some(context) = route
+                        .window
+                        .screen
+                        .context_manager
+                        .get_by_route_id(route_id)
+                    {
+                        context.messenger.send_write(scheme.report().as_bytes());
+                    }
+                }
+            }
             RioEventType::Rio(RioEvent::ColorRequest(route_id, index, format)) => {
                 if let Some(route) = self.router.routes.get_mut(&window_id) {
                     // Read the originating panel's terminal colors and
