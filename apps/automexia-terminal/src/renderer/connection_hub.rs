@@ -2022,15 +2022,24 @@ fn render_provider_surface(
             "Providers",
             label,
         );
-        sugarloaf.text_mut().draw(
-            geometry.panel.x + 14.0,
-            geometry.panel.y + 32.0,
-            "Cached public contexts only · P",
-            small,
-        );
         let Some(catalog) = presentation.provider_catalog.as_ref() else {
             return;
         };
+        let nothing_published = catalog.rows.len() == catalog.total_providers
+            && !catalog.rows.iter().any(|row| row.configured);
+        sugarloaf.text_mut().draw(
+            geometry.panel.x + 14.0,
+            geometry.panel.y + 32.0,
+            &truncated(
+                if nothing_published {
+                    "No public contexts published yet · sign in with each provider's own tool in a terminal"
+                } else {
+                    "Cached public contexts only"
+                },
+                (((geometry.panel.width - 28.0) / 7.0).floor() as usize).max(8),
+            ),
+            small,
+        );
         for (row, &rect) in catalog
             .rows
             .iter()
@@ -2053,13 +2062,17 @@ fn render_provider_surface(
                 &format!("{}  {}", row.semantic_icon, row.provider_label),
                 label,
             );
-            let detail = format!(
-                "{} · {} · {} · {} risk",
-                row.public_identity,
-                row.scope_summary,
-                row.freshness_label,
-                row.risk_label
-            );
+            let detail = if row.configured {
+                format!(
+                    "{} · {} · {} · {} risk",
+                    row.public_identity,
+                    row.scope_summary,
+                    row.freshness_label,
+                    row.risk_label
+                )
+            } else {
+                format!("{} · {}", row.public_identity, row.freshness_label)
+            };
             sugarloaf.text_mut().draw(
                 rect.x + 12.0,
                 rect.y + if layout.compact { 30.0 } else { 34.0 },
@@ -2916,10 +2929,45 @@ fn render_status_footer(
     );
 }
 
+/// Footer status for the sections that are not the connection list. The
+/// connection counters below describe the SSH inventory and would be wrong, and
+/// at worst mislead, under Workspaces and Providers.
+fn route_status_summary(presentation: &HubControllerPresentation) -> Option<String> {
+    match presentation.view.route {
+        HubRoute::Workspaces => Some(
+            match presentation
+                .workspace_catalog
+                .as_ref()
+                .map_or(0, |catalog| catalog.total_workspaces)
+            {
+                0 => "No saved workspaces yet · review only".into(),
+                total => format!("{total} saved workspace(s) · review only"),
+            },
+        ),
+        HubRoute::WorkspaceReview => Some(
+            "Review only · restoring is disabled pending protected activation".into(),
+        ),
+        HubRoute::Providers => Some(format!(
+            "{} provider tool(s) · review only · nothing is contacted",
+            presentation
+                .provider_catalog
+                .as_ref()
+                .map_or(0, |catalog| catalog.total_providers)
+        )),
+        HubRoute::ProviderReview => {
+            Some("Review only · no provider process or network request runs".into())
+        }
+        _ => None,
+    }
+}
+
 fn status_summary(
     presentation: &HubControllerPresentation,
     operation_status: &str,
 ) -> String {
+    if let Some(summary) = route_status_summary(presentation) {
+        return summary;
+    }
     if presentation.literal_destination.is_some() {
         return presentation
             .literal_destination_diagnostic
@@ -4685,6 +4733,38 @@ mod tests {
                 accessibility_tree: Vec::new(),
             });
         presentation
+    }
+
+    #[test]
+    fn footer_status_describes_workspaces_and_providers_not_the_ssh_inventory() {
+        let mut p = presentation();
+        assert_eq!(route_status_summary(&p), None);
+        p.view.content_state = HubContentState::Ready;
+        assert!(status_summary(&p, "").contains("connection(s) shown"));
+
+        let mut workspaces = workspace_presentation();
+        workspaces.view.content_state = HubContentState::Ready;
+        let summary = status_summary(&workspaces, "");
+        assert_eq!(summary, "1 saved workspace(s) · review only");
+        workspaces
+            .workspace_catalog
+            .as_mut()
+            .unwrap()
+            .total_workspaces = 0;
+        assert_eq!(
+            status_summary(&workspaces, ""),
+            "No saved workspaces yet · review only"
+        );
+        workspaces.view.route = HubRoute::WorkspaceReview;
+        assert!(status_summary(&workspaces, "").starts_with("Review only"));
+
+        let mut providers = provider_presentation();
+        providers.view.content_state = HubContentState::Ready;
+        let summary = status_summary(&providers, "");
+        assert!(summary.starts_with("1 provider tool(s) · review only"));
+        assert!(!summary.contains("connection(s)"));
+        providers.view.route = HubRoute::ProviderReview;
+        assert!(status_summary(&providers, "").contains("no provider process"));
     }
 
     #[test]
