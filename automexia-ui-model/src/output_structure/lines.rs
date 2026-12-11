@@ -6,9 +6,11 @@
 //! of words that are still unstyled.
 
 use super::{
+    credentials,
     lexer::{self, Word},
-    shapes, Analyzer, Field, FieldRole, LineKind, Row, FLAG_HEADING_CANDIDATE,
-    FLAG_ITEM_CANDIDATE, FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
+    prompts, shapes, Analyzer, Field, FieldRole, LineKind, Row, FLAG_HEADING_CANDIDATE,
+    FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT, FLAG_RULE_UNDERLINE,
+    MAX_FIELDS_PER_ROW,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -24,7 +26,7 @@ pub(super) struct Tok {
 }
 
 impl Tok {
-    fn plain(&self) -> bool {
+    pub(super) fn plain(&self) -> bool {
         self.role.is_none() && !self.quoted
     }
 }
@@ -66,7 +68,7 @@ fn rule_line(text: &str, words: &[Word]) -> Option<char> {
     (count >= 3 && words.len() <= 3).then_some(lead)
 }
 
-fn push_field(out: &mut Vec<Field>, start: u32, end: u32, role: FieldRole) {
+pub(super) fn push_field(out: &mut Vec<Field>, start: u32, end: u32, role: FieldRole) {
     if end > start && out.len() < MAX_FIELDS_PER_ROW {
         out.push(Field { start, end, role });
     }
@@ -164,26 +166,6 @@ fn diff_row(
     }
     a.diff_active = false;
     None
-}
-
-/// `Proceed (y/n)?` and `Overwrite [y/N]:` end their choice group with
-/// punctuation that is not part of it.
-fn trim_prompt_tail(raw: &str) -> &str {
-    raw.trim_end_matches(['?', ':', '.'])
-}
-
-fn is_choice_group(raw: &str) -> bool {
-    let mut buffer = [0u8; 12];
-    if raw.len() > buffer.len() || !raw.is_ascii() {
-        return false;
-    }
-    for (slot, byte) in buffer.iter_mut().zip(raw.bytes()) {
-        *slot = byte.to_ascii_lowercase();
-    }
-    matches!(
-        &buffer[..raw.len()],
-        b"[y/n]" | b"(y/n)" | b"[yes/no]" | b"(yes/no)" | b"[y/n/q]" | b"[y/n/a]"
-    )
 }
 
 fn is_bullet(raw: &str) -> bool {
@@ -427,7 +409,7 @@ fn split_word(word: &Word, core: &str, comma: bool, toks: &mut Vec<Tok>) -> bool
     false
 }
 
-fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
+pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
     toks.clear();
     let mut w = 0;
     while w < words.len() {
@@ -644,7 +626,13 @@ fn has_structure(toks: &[Tok]) -> bool {
 }
 
 /// Merge toks `first..=last` into one token with `role`, ending at `end`.
-fn merge(toks: &mut Vec<Tok>, first: usize, last: usize, role: FieldRole, end: u32) {
+pub(super) fn merge(
+    toks: &mut Vec<Tok>,
+    first: usize,
+    last: usize,
+    role: FieldRole,
+    end: u32,
+) {
     if first > last || last >= toks.len() {
         return;
     }
@@ -655,6 +643,32 @@ fn merge(toks: &mut Vec<Tok>, first: usize, last: usize, role: FieldRole, end: u
     toks[first].comma = tail.comma;
     toks[first].quoted = false;
     toks.drain(first + 1..=last);
+}
+
+/// Replace whatever tokens overlap `start..end` with one token of `role`, and
+/// return its index. Tokens are kept sorted by position.
+fn cover(toks: &mut Vec<Tok>, start: u32, end: u32, role: FieldRole) -> usize {
+    let first = toks
+        .iter()
+        .position(|t| t.end > start)
+        .unwrap_or(toks.len());
+    let mut last = first;
+    while last < toks.len() && toks[last].start < end {
+        last += 1;
+    }
+    toks.drain(first..last);
+    toks.insert(
+        first,
+        Tok {
+            start,
+            end,
+            role: Some(role),
+            colon: false,
+            comma: false,
+            quoted: false,
+        },
+    );
+    first
 }
 
 /// `Label: value` facts and comma lists of them. Returns whether any label was
@@ -849,10 +863,28 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     }
 
     let mut toks = std::mem::take(&mut a.toks);
+
+    // 3. Credential prompts. Only the label is read; see `credentials`.
+    if let Some(found) = credentials::credential_prompt(text, &a.words, &mut toks) {
+        out.clear();
+        for tok in &toks {
+            if let Some(role) = tok.role {
+                push_field(&mut out, tok.start, tok.end, role);
+            }
+        }
+        row.kind = LineKind::Credential;
+        row.credential = Some(found.prompt);
+        a.gutter = false;
+        a.diag = None;
+        finish_with(a, &mut row, &out);
+        a.toks = toks;
+        return row;
+    }
+
     build_toks(text, &a.words, &mut toks);
     let words_len = a.words.len();
 
-    // 3. Confirmation prompts: `Proceed? [Y/n]`.
+    // 4. Confirmation prompts: `Proceed? [Y/n]`.
     let mut kind = LineKind::Plain;
     let choice = a
         .words
@@ -860,7 +892,9 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         .enumerate()
         .rev()
         .take(2)
-        .find(|(_, word)| is_choice_group(trim_prompt_tail(word.raw(text))))
+        .find(|(_, word)| {
+            prompts::is_choice_group(prompts::trim_prompt_tail(word.raw(text)))
+        })
         .map(|(index, _)| index);
     if let Some(choice) = choice {
         let word = a.words[choice];
@@ -871,7 +905,8 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         if (1..=14).contains(&choice) {
             push_field(&mut out, first.start, question_end, FieldRole::Phase);
         }
-        let group_end = word.start + trim_prompt_tail(word.raw(text)).len() as u32;
+        let group_end =
+            word.start + prompts::trim_prompt_tail(word.raw(text)).len() as u32;
         push_field(&mut out, word.start, group_end, FieldRole::Prompt);
         row.kind = LineKind::Prompt;
         finish_with(a, &mut row, &out);
@@ -879,7 +914,16 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         return row;
     }
 
-    // 4. Diagnostics: `--> path:line:col`, gutters, carets.
+    // 4b. Other prompts: requests, key presses, questions, `? question`.
+    if prompts::prompt_row(text, &a.words, &mut out) {
+        row.kind = LineKind::Prompt;
+        a.gutter = false;
+        finish_with(a, &mut row, &out);
+        a.toks = toks;
+        return row;
+    }
+
+    // 5. Diagnostics: `--> path:line:col`, gutters, carets.
     let raw_first = first.raw(text);
     let numbered_gutter = words_len >= 2
         && raw_first.bytes().all(|b| b.is_ascii_digit())
@@ -913,7 +957,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     let locator = raw_first == "-->" && words_len >= 2;
     a.gutter = locator;
 
-    // 5. Leading markers: bullets, arrows, numbered steps, `=>`, `-->`.
+    // 6. Leading markers: bullets, arrows, numbered steps, `=>`, `-->`.
     let mut lead = 0;
     let mut marker_row = false;
     // The first word may have an empty core (`(`); only a token that starts
@@ -936,7 +980,46 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         }
     }
 
-    // 6. Heading markers: `# Title`, `==> Title`, `=== Title ===`, `[section]`.
+    // A checkbox or radio marker, alone or after a bullet: `[x] done`,
+    // `- [ ] todo`, `( ) other`.
+    let box_at = usize::from(marker_row);
+    if let Some((mark, last_word)) = prompts::checkbox(text, &a.words, box_at) {
+        let (start, end) = (a.words[box_at].start, a.words[last_word].end);
+        let role = match mark {
+            prompts::Mark::On => FieldRole::Success,
+            prompts::Mark::Off => FieldRole::Muted,
+        };
+        lead = cover(&mut toks, start, end, role) + 1;
+        marker_row = true;
+    }
+
+    // A highlighted menu entry (`❯ React`). Whether it really is one depends on
+    // its neighbours; `Analyzer::finish` decides. See `promote_menus`.
+    let mut menu = false;
+    if let Some(need) = prompts::selection_marker(first.raw(text)) {
+        if words_len >= 2 && a.alt.len() + 2 <= u32::MAX as usize {
+            let start = a.alt.len() as u32;
+            let rest = a.words[1];
+            a.alt.push(Field {
+                start: first.start,
+                end: first.end,
+                role: FieldRole::Prompt,
+            });
+            a.alt.push(Field {
+                start: rest.start,
+                end: last.end,
+                role: FieldRole::Prompt,
+            });
+            row.alt = (start, a.alt.len() as u32);
+            row.flags |= FLAG_MENU_SELECTED;
+            if need > 1 {
+                row.flags |= FLAG_MENU_STRICT;
+            }
+            menu = true;
+        }
+    }
+
+    // 7. Heading markers: `# Title`, `==> Title`, `=== Title ===`, `[section]`.
     let mut heading_row = false;
     {
         let raw = first.raw(text);
@@ -1002,7 +1085,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         }
     }
 
-    // 7. `Label: value` facts.
+    // 8. `Label: value` facts.
     let facts = key_values(text, &mut toks, lead);
     if facts {
         kind = LineKind::KeyValue;
@@ -1017,7 +1100,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         kind = LineKind::KeyValue;
     }
 
-    // 8. Leading action verb, then subjects beside versions.
+    // 9. Leading action verb, then subjects beside versions.
     let mut action = false;
     if !facts && !heading_row {
         if let Some(tok) = toks.get(lead).copied() {
@@ -1120,6 +1203,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         }
     }
     if all_plain
+        && !menu
         && row.indent > 0
         && kind == LineKind::Plain
         && !prose_like(text, &toks)

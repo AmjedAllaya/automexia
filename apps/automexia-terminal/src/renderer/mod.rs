@@ -153,7 +153,9 @@ fn refresh_output_classifications(
             // logical row's status or move fields on retained source fragments.
             for (index, row) in content.visible_rows.iter_mut().enumerate() {
                 let accents_changed = content.output_accents.row(index)
-                    != content.output_accents_pending.row(index);
+                    != content.output_accents_pending.row(index)
+                    || content.output_accents.icon(index)
+                        != content.output_accents_pending.icon(index);
                 if content.output_classifications.get(index)
                     != content.output_classification_pending.get(index)
                     || accents_changed

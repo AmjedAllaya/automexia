@@ -14,7 +14,8 @@ use automexia_command_productivity::actions::{
     ShellKind, MAX_QUERY_BYTES, MAX_STRING_BYTES,
 };
 use automexia_ui_model::quick_actions::{
-    QuickActionListItem, QuickActionMode, QuickActionReviewView, QuickActionRisk,
+    empty_list_notice, EmptyListReason, QuickActionListItem, QuickActionMode,
+    QuickActionReviewView, QuickActionRisk,
 };
 use rio_backend::clipboard::{Clipboard, ClipboardType};
 
@@ -77,6 +78,7 @@ struct State {
 
 impl Screen<'_> {
     pub fn open_action_center(&mut self) {
+        self.action_surface.editor.clear_starter();
         self.close_settings_view();
         self.search_state.dfas = None;
         self.exit_search();
@@ -327,16 +329,14 @@ impl Screen<'_> {
                 known && remote_action_available(&hit.action, hit.provider.is_some())
             });
         }
+        let empty_reason = self.empty_list_reason();
         let notice = self
             .action_surface
             .state
             .provider_publication_notice
             .clone()
             .unwrap_or_else(|| {
-                action_notice(
-                    self.action_surface.state.runtime_status,
-                    self.action_surface.state.hits.is_empty(),
-                )
+                action_notice(self.action_surface.state.runtime_status, empty_reason)
             });
         self.renderer.command_palette.update_action_items(
             list_items(
@@ -345,6 +345,42 @@ impl Screen<'_> {
             ),
             notice,
         );
+    }
+
+    /// Why the list is empty, so the notice can teach instead of only reporting.
+    /// Cheap: it reads the immutable published snapshot and does no I/O.
+    fn empty_list_reason(&self) -> Option<EmptyListReason<'static>> {
+        let state = &self.action_surface.state;
+        if !state.hits.is_empty() {
+            return None;
+        }
+        if !state.search_query.is_empty() {
+            return Some(EmptyListReason::NoMatches);
+        }
+        let shell = self.current_action_context().shell;
+        let (saved, for_shell) = self
+            .action_surface
+            .runtime
+            .service()
+            .map(|service| {
+                let snapshot = service.snapshot();
+                let actions = &snapshot.actions().document().actions;
+                (
+                    actions.len(),
+                    actions.iter().filter(|a| a.shells.contains(&shell)).count(),
+                )
+            })
+            .unwrap_or((0, 0));
+        Some(if saved == 0 {
+            EmptyListReason::NothingSaved
+        } else if for_shell == 0 {
+            EmptyListReason::OtherShells {
+                saved,
+                shell: editor::shell_label(shell),
+            }
+        } else {
+            EmptyListReason::NoMatches
+        })
     }
 
     fn submit_action_search(&mut self, query: String) {
@@ -780,7 +816,7 @@ fn action_health(
 
 fn action_notice(
     status: Option<crate::automexia::quick_actions::QuickActionRuntimeStatus>,
-    empty: bool,
+    empty: Option<EmptyListReason<'_>>,
 ) -> String {
     use crate::automexia::quick_actions::QuickActionRuntimeStatus;
     match status {
@@ -793,10 +829,9 @@ fn action_notice(
         Some(QuickActionRuntimeStatus::Disabled { error }) => {
             format!("Quick Actions unavailable ({error})")
         }
-        Some(QuickActionRuntimeStatus::Ready { .. }) | None if empty => {
-            "No matching Quick Actions".into()
+        Some(QuickActionRuntimeStatus::Ready { .. }) | None => {
+            empty.map(empty_list_notice).unwrap_or_default()
         }
-        Some(QuickActionRuntimeStatus::Ready { .. }) | None => String::new(),
     }
 }
 
@@ -1158,12 +1193,16 @@ mod tests {
         };
         assert_eq!(action_health(Some(stale)), Some("Last-known-good"));
         assert_eq!(
-            action_notice(Some(stale), true),
+            action_notice(Some(stale), Some(EmptyListReason::NoMatches)),
             "Using last-known-good Quick Actions (model-rejected)"
         );
+        let ready = Some(QuickActionRuntimeStatus::Ready { revision: 5 });
         assert_eq!(
-            action_notice(Some(QuickActionRuntimeStatus::Ready { revision: 5 }), true),
+            action_notice(ready, Some(EmptyListReason::NoMatches)),
             "No matching Quick Actions"
         );
+        assert_eq!(action_notice(ready, None), "");
+        let first_run = action_notice(ready, Some(EmptyListReason::NothingSaved));
+        assert!(first_run.contains("New Quick Action"), "{first_run}");
     }
 }

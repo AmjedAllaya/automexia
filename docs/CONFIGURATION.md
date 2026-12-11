@@ -551,16 +551,18 @@ status = true
 diffs = true
 emphasis = true
 dim-zero = true
+icons = true
 ```
 
 | Key | Effect |
 |---|---|
-| `presentation.structure.headings` | Headings, list items, labels, action words, subjects and confirmation prompts. |
+| `presentation.structure.headings` | Headings, list items, labels, action words, subjects, confirmation prompts and the secret or account word of password and login prompts. |
 | `presentation.structure.values` | Sizes, durations, versions, paths, URLs, addresses, identifiers, numbers and timestamps. |
 | `presentation.structure.status` | `error`, `warning`, `ok`, `✓` and `✗` style status words and symbols. |
 | `presentation.structure.diffs` | Added, removed and hunk lines of a unified diff. |
 | `presentation.structure.emphasis` | Bold for headings, action words and statuses (never on cells a program already styled). |
 | `presentation.structure.dim-zero` | Quiet zero counts (`0 failed`) so counts that matter stand out. |
+| `presentation.structure.icons` | A lock, shield or person icon after a password, code or username prompt. Drawn over an empty cell, never part of the terminal's text. Needs `headings`. |
 
 **Command timestamps** customizes the date, time and result independently. Each
 can appear before/after the tags or on a row above/below them, aligned left or
@@ -616,13 +618,13 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 | `border-style` | `"solid"` | `"none"`, `"solid"`, `"dashed"`, `"dotted"`, `"double"`. |
 | `border-weight` | `"thin"` | `"thin"`, `"medium"`, `"thick"`. |
 | `outer-border` | `true` | Draw the table frame. |
-| `row-lines` | `true` | Draw separators between data rows. |
-| `column-lines` | `true` | Draw separators between columns. |
+| `row-lines` | Follows `banding` | Draw hairlines between data rows. Unset, they are drawn only when `banding` is `"none"`, because alternating rows already separate the rows. |
+| `column-lines` | `false` | Draw separators between columns. |
 | `header-separator` | `true` | Draw the line beneath the header. |
-| `header-bold` | `false` | Use bold header text. |
+| `header-bold` | `true` | Use bold header text. |
 | `overflow` | `"smart"` | How a value that does not fit its column is shown. `"smart"` shows every value in full: words stay whole, a long word breaks at its natural separators (`/`, `,`, `:`, `-` and similar), and column widths keep the table short; `"wrap"` wraps every value between any two characters; `"truncate"` keeps one line per value and ends a clipped value with `…`. Also under Customizations → Inline tables → Long values. |
-| `semantic-colors` | `true` | Tint a status cell and color identifiers, numbers, times and addresses by their shape. Set `false` for plain text. Explicit terminal colors and selection always win. Also under Customizations → Inline tables → Value colors. |
-| `banding` | `"none"` | `"none"`, `"rows"`, `"columns"`, `"checkerboard"`. |
+| `semantic-colors` | `true` | Tint a status cell and color identifiers, numbers, times, addresses and file paths by their shape. Set `false` for plain text. Explicit terminal colors and selection always win. Also under Customizations → Inline tables → Value colors. |
+| `banding` | `"rows"` | `"none"`, `"rows"`, `"columns"`, `"checkerboard"`. |
 | `border-color` | Theme outline | `#RRGGBBAA`; alpha controls border opacity. |
 | `header-foreground` | Terminal foreground | `#RRGGBB`. |
 | `header-background` | Theme raised surface | `#RRGGBBAA`. |
@@ -636,7 +638,20 @@ grid, copy, selection and scrollback keep the original text, so copied values
 are never shortened or recolored. Set `overflow = "truncate"` for one compact line
 per row, or `"wrap"` for the earlier layout that wraps between any two characters.
 
-For a striped table without internal rules:
+The default look is a bold header on a soft band with a clear rule beneath it,
+softly alternating rows, a faint frame and no column rules. The rules and stripes
+are derived from the active theme, so they stay quiet in light and dark themes.
+For the earlier look, which has no alternating rows but draws every rule:
+
+```toml
+[presentation.tables]
+banding = "none"
+row-lines = true
+column-lines = true
+header-bold = false
+```
+
+For a striped table with a dotted frame and your own colors:
 
 ```toml
 [presentation.tables]

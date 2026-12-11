@@ -89,6 +89,7 @@ pub enum ConnectionHubHit {
     SelectRow { visible_index: usize },
     ToggleFavorite { visible_index: usize },
     CopyCommand,
+    InsertCommand,
     ApproveOnce,
     ApproveSession,
     DenyManagedLaunch,
@@ -122,6 +123,7 @@ struct Layout {
     connection_review_panel: Option<Rect>,
     connection_review_cards: Vec<Rect>,
     connection_review_back: Option<Rect>,
+    connection_review_insert: Option<Rect>,
     connection_review_copy: Option<Rect>,
     connection_review_primary: Option<Rect>,
     connection_review_session: Option<Rect>,
@@ -422,6 +424,13 @@ impl ConnectionHub {
             .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
         {
             return Some(ConnectionHubHit::BackToResults);
+        }
+        if presentation.direct_openssh_review.is_some()
+            && layout
+                .connection_review_insert
+                .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
+        {
+            return Some(ConnectionHubHit::InsertCommand);
         }
         if presentation.direct_openssh_review.is_some()
             && layout
@@ -1653,22 +1662,34 @@ impl ConnectionHub {
                 card,
             )
         });
-        // One action row of four equal targets: copying the reviewed command is
-        // the action that always works, so it leads; the managed decisions
-        // follow and Cancel stays last.
-        let connection_review_copy = connection_review_panel.map(|panel| {
+        // One action row of five equal targets. Putting the reviewed command at
+        // your own prompt and copying it are the actions that always work, so
+        // they lead; the managed decisions follow and Cancel stays last.
+        let connection_review_insert = connection_review_panel.map(|panel| {
             let tiny = panel.height < 180.0;
             let action_gap = if tiny { 4.0 } else { 8.0 };
             bounded_to(
                 Rect {
                     x: panel.x + 14.0,
                     y: panel.y + panel.height - if tiny { 34.0 } else { 48.0 },
-                    width: ((panel.width - 28.0 - action_gap * 3.0) / 4.0).max(1.0),
+                    width: ((panel.width - 28.0 - action_gap * 4.0) / 5.0).max(1.0),
                     height: if tiny { 28.0 } else { 34.0 },
                 },
                 panel,
             )
         });
+        let connection_review_copy = connection_review_panel
+            .zip(connection_review_insert)
+            .map(|(panel, insert)| {
+                let action_gap = if panel.height < 180.0 { 4.0 } else { 8.0 };
+                bounded_to(
+                    Rect {
+                        x: insert.x + insert.width + action_gap,
+                        ..insert
+                    },
+                    panel,
+                )
+            });
         let connection_review_primary = connection_review_panel
             .zip(connection_review_copy)
             .map(|(panel, copy)| {
@@ -1766,6 +1787,7 @@ impl ConnectionHub {
             connection_review_panel,
             connection_review_cards,
             connection_review_back,
+            connection_review_insert,
             connection_review_copy,
             connection_review_primary,
             connection_review_session,
@@ -2563,7 +2585,7 @@ fn render_connection_review(
     if panel.height >= 200.0 {
         if let Some(diagnostic) = presentation.direct_openssh_diagnostic {
             let status = format!("⚠ {}", managed_launch_recovery(diagnostic));
-            if let Some(copy) = layout.connection_review_copy {
+            if let Some(copy) = layout.connection_review_insert {
                 sugarloaf.text_mut().draw(
                     copy.x,
                     copy.y - 19.0,
@@ -2572,6 +2594,16 @@ fn render_connection_review(
                 );
             }
         }
+    }
+    if let Some(insert) = layout.connection_review_insert {
+        let ready = presentation.direct_openssh_review.is_some();
+        let caption = fitted_caption(
+            sugarloaf,
+            insert.width,
+            &label,
+            &["Insert command  I", "Insert  I", "Insert"],
+        );
+        button(sugarloaf, insert, caption, !ready, &label, theme);
     }
     if let Some(copy) = layout.connection_review_copy {
         let ready = presentation.direct_openssh_review.is_some();
@@ -2656,6 +2688,12 @@ fn managed_launch_recovery(diagnostic: &str) -> &'static str {
             "Command copied; paste and review it in your terminal"
         }
         "connection-trust-copy-failed" => "Clipboard unavailable; nothing was copied",
+        "connection-insert-terminal-busy" => {
+            "A full-screen program owns the terminal; nothing was inserted"
+        }
+        "connection-insert-failed" => {
+            "The terminal is no longer available; nothing was inserted"
+        }
         "connection-launch-review-checking" => {
             "Checking the current connection; no connection has started"
         }
@@ -2669,7 +2707,7 @@ fn managed_launch_recovery(diagnostic: &str) -> &'static str {
             "The terminal session could not be created; try again"
         }
         "connection-launch-protected-review-pending" => {
-            "Managed launch is pending security review · use Copy command"
+            "Managed launch is pending security review · use Insert or Copy command"
         }
         "connection-launch-package-attestation-unavailable" => {
             "Package verification is unavailable"
@@ -2898,23 +2936,13 @@ fn render_status_footer(
         theme.raised,
     );
     let summary = status_summary(presentation, operation_status);
+    let hint_width = (footer.width - 20.0).max(0.0);
+    let hint =
+        fitted_footer_hint(sugarloaf, footer_hint_candidates(presentation), hint_width);
     super::ui_theme::draw_shortcut_hint(
         sugarloaf.text_mut(),
-        [
-            footer.x + 10.0,
-            footer.y + 29.0,
-            (footer.width - 20.0).max(0.0),
-            16.0,
-        ],
-        if presentation.view.route == HubRoute::Review
-            && presentation.direct_openssh_review.is_some()
-        {
-            "C: copy command · Esc / Backspace / Alt+Left: back"
-        } else if presentation.ssh_picker {
-            "Uses system OpenSSH · Enter: preview · Esc: back"
-        } else {
-            "Esc / Backspace / Alt+Left: back"
-        },
+        [footer.x + 10.0, footer.y + 29.0, hint_width, 16.0],
+        hint,
         10.0,
         *theme,
     );
@@ -2927,6 +2955,103 @@ fn render_status_footer(
         ),
         options,
     );
+}
+
+/// Keys that work in the current view, ordered from the most to the least
+/// detailed wording. The last entry is always short enough for any card, and
+/// every entry follows the `Key: action | Key: action` form that
+/// `draw_shortcut_hint` colours and wraps. Order mirrors the key routing in
+/// `Screen::dispatch_connection_hub_key`, so a hint is only shown for keys the
+/// view currently accepts.
+fn footer_hint_candidates(
+    presentation: &HubControllerPresentation,
+) -> &'static [&'static str] {
+    const BACK: &[&str] = &["Esc / Backspace / Alt+Left: back", "Esc: back"];
+    if presentation.metadata_review.is_some() {
+        return &[
+            "Enter: apply this change | Esc: cancel",
+            "Enter: apply | Esc: cancel",
+        ];
+    }
+    if presentation.tag_editor.is_some() {
+        return &[
+            "Comma-separated tags | Enter: review change | Esc: cancel",
+            "Enter: review | Esc: cancel",
+        ];
+    }
+    if matches!(presentation.grant_review, GrantReviewState::Ready { .. }) {
+        return &[
+            "Up / Down / PgUp / PgDn: scroll | Enter: scan these files | Esc: cancel",
+            "Enter: scan files | Esc: cancel",
+        ];
+    }
+    if presentation.literal_destination.is_some() {
+        return &[
+            "Tab: next field | Enter: review command | Esc: cancel",
+            "Enter: review | Esc: cancel",
+        ];
+    }
+    if presentation.ssh_picker {
+        return &[
+            "Uses system OpenSSH | Enter: preview | Esc: back",
+            "Enter: preview | Esc: back",
+        ];
+    }
+    match presentation.view.route {
+        HubRoute::Review => match presentation.direct_openssh_review.as_ref() {
+            Some(review) if review.approval_action_enabled => &[
+                "Enter: allow once | S: allow session | I: insert command | C: copy command | D: deny | Esc: back",
+                "Enter: allow | I: insert | C: copy | Esc: back",
+                "I: insert | C: copy | Esc: back",
+            ],
+            Some(_) => &[
+                "I: insert command | C: copy command | Esc / Backspace / Alt+Left: back",
+                "I: insert | C: copy | Esc: back",
+            ],
+            None => BACK,
+        },
+        HubRoute::Workspaces | HubRoute::Providers => &[
+            "Up / Down: move | Enter: review | Esc / Backspace / Alt+Left: back",
+            "Enter: review | Esc: back",
+        ],
+        HubRoute::Results
+            if hub_catalog_controls_visible(presentation.view.content_state) =>
+        {
+            if presentation.view.focus == HubFocus::Search {
+                &[
+                    "Type to filter | Enter: review | Esc / Alt+Left: back",
+                    "Type to filter | Esc: back",
+                ]
+            } else {
+                &[
+                    "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | X: clear | Esc: back",
+                    "Enter: review | /: search | G V R S: filters | T: tags | Esc: back",
+                    "Enter: review | /: search | Esc: back",
+                    "Esc: back",
+                ]
+            }
+        }
+        _ => BACK,
+    }
+}
+
+/// First candidate that fits `width` on one line; the shortest otherwise.
+fn fitted_footer_hint(
+    sugarloaf: &mut Sugarloaf,
+    candidates: &'static [&'static str],
+    width: f32,
+) -> &'static str {
+    let options = DrawOpts {
+        font_size: 10.0,
+        bold: true,
+        ..DrawOpts::default()
+    };
+    candidates
+        .iter()
+        .copied()
+        .find(|candidate| sugarloaf.text_mut().measure(candidate, &options) <= width)
+        .or_else(|| candidates.last().copied())
+        .unwrap_or("Esc: back")
 }
 
 /// Footer status for the sections that are not the connection list. The
@@ -2983,7 +3108,7 @@ fn status_summary(
                 if managed_launch_available {
                     "Choose an approval · protected checks run before launch".into()
                 } else {
-                    "Managed launch is unavailable · copy the command and run it in your terminal".into()
+                    "Managed launch is unavailable · insert or copy the command and run it in your terminal".into()
                 }
             },
             |diagnostic| managed_launch_recovery(diagnostic).into(),
@@ -4264,6 +4389,7 @@ mod tests {
             let layout = ConnectionHub::layout(&presentation, dimensions);
             let panel = layout.connection_review_panel.unwrap();
             let back = layout.connection_review_back.unwrap();
+            let insert = layout.connection_review_insert.unwrap();
             let copy = layout.connection_review_copy.unwrap();
             let primary = layout.connection_review_primary.unwrap();
             let session = layout.connection_review_session.unwrap();
@@ -4286,15 +4412,20 @@ mod tests {
                 .connection_review_cards
                 .iter()
                 .copied()
-                .chain([panel, back, copy, primary, session, deny])
+                .chain([panel, back, insert, copy, primary, session, deny])
             {
                 assert!(rect.x >= layout.card.x);
                 assert!(rect.y >= layout.card.y);
                 assert!(rect.x + rect.width <= layout.card.x + layout.card.width);
                 assert!(rect.y + rect.height <= layout.card.y + layout.card.height);
             }
-            // The four action targets share one row and never overlap.
-            for (left, right) in [(copy, primary), (primary, session), (session, deny)] {
+            // The five action targets share one row and never overlap.
+            for (left, right) in [
+                (insert, copy),
+                (copy, primary),
+                (primary, session),
+                (session, deny),
+            ] {
                 assert!(left.x + left.width <= right.x);
                 assert!(left.width >= 1.0 && right.width >= 1.0);
             }
@@ -4303,6 +4434,10 @@ mod tests {
             assert_eq!(
                 hub.hit_test(back.x + 1.0, back.y + 1.0, dimensions),
                 Some(ConnectionHubHit::BackToResults)
+            );
+            assert_eq!(
+                hub.hit_test(insert.x + 1.0, insert.y + 1.0, dimensions),
+                Some(ConnectionHubHit::InsertCommand)
             );
             assert_eq!(
                 hub.hit_test(copy.x + 1.0, copy.y + 1.0, dimensions),
@@ -4323,6 +4458,110 @@ mod tests {
         }
     }
 
+    fn assert_hint_ladder(candidates: &[&str]) {
+        assert!(!candidates.is_empty());
+        assert!(
+            candidates
+                .windows(2)
+                .all(|pair| pair[0].chars().count() >= pair[1].chars().count()),
+            "candidates must run from most to least detailed: {candidates:?}"
+        );
+        assert!(
+            candidates
+                .last()
+                .is_some_and(|last| last.contains("Esc") && last.chars().count() <= 40),
+            "the shortest candidate must always leave a way out: {candidates:?}"
+        );
+    }
+
+    #[test]
+    fn footer_hint_lists_only_keys_the_current_view_accepts() {
+        let mut p = presentation();
+        let setup = footer_hint_candidates(&p);
+        assert_hint_ladder(setup);
+        assert_eq!(setup[0], "Esc / Backspace / Alt+Left: back");
+        assert!(
+            setup.iter().all(|hint| !hint.contains("G: group")),
+            "filter keys are inert until there is a catalog"
+        );
+
+        p.view.content_state = HubContentState::Ready;
+        let ready = footer_hint_candidates(&p);
+        assert_hint_ladder(ready);
+        for key in [
+            "Enter: review",
+            "Space: favorite",
+            "/: search",
+            "G: group",
+            "V: favorites",
+            "R: recent",
+            "S: source",
+            "T: tags",
+            "X: clear",
+        ] {
+            assert!(ready[0].contains(key), "missing {key} in {:?}", ready[0]);
+        }
+
+        p.view.focus = HubFocus::Search;
+        let searching = footer_hint_candidates(&p);
+        assert_hint_ladder(searching);
+        assert!(searching[0].starts_with("Type to filter"));
+        assert!(
+            searching.iter().all(|hint| !hint.contains("G: group")),
+            "letters type into the search field instead of filtering"
+        );
+
+        p.view.focus = HubFocus::Results;
+        for route in [HubRoute::Workspaces, HubRoute::Providers] {
+            p.view.route = route;
+            let hints = footer_hint_candidates(&p);
+            assert_hint_ladder(hints);
+            assert!(hints[0].starts_with("Up / Down: move | Enter: review"));
+        }
+
+        let mut p = presentation();
+        p.literal_destination = Some(String::new());
+        let literal = footer_hint_candidates(&p);
+        assert_hint_ladder(literal);
+        assert!(literal[0].starts_with("Tab: next field | Enter: review command"));
+
+        let mut p = presentation();
+        p.tag_editor = Some(String::new());
+        let tags = footer_hint_candidates(&p);
+        assert_hint_ladder(tags);
+        assert!(tags[0].contains("Comma-separated tags"));
+
+        let mut p = presentation();
+        p.ssh_picker = true;
+        let picker = footer_hint_candidates(&p);
+        assert_hint_ladder(picker);
+        assert!(picker[0].starts_with("Uses system OpenSSH | Enter: preview"));
+    }
+
+    #[test]
+    fn review_footer_hint_never_advertises_a_disabled_approval() {
+        let mut p = review_presentation();
+        let enabled = footer_hint_candidates(&p);
+        assert_hint_ladder(enabled);
+        assert!(enabled[0].contains("Enter: allow once"));
+        assert!(enabled[0].contains("I: insert command"));
+        assert!(enabled[0].contains("C: copy command"));
+        assert!(enabled[0].contains("D: deny"));
+
+        let review = p.direct_openssh_review.as_mut().unwrap();
+        review.approval_action_enabled = false;
+        review.allow_session_enabled = false;
+        let disabled = footer_hint_candidates(&p);
+        assert_hint_ladder(disabled);
+        assert!(disabled[0].starts_with("I: insert command | C: copy command"));
+        assert!(disabled
+            .iter()
+            .all(|hint| !hint.contains("allow") && !hint.contains("D: deny")));
+
+        p.direct_openssh_review = None;
+        assert_hint_ladder(footer_hint_candidates(&p));
+    }
+
     #[test]
     fn unavailable_connection_still_allows_cancel_and_reports_copy_truthfully() {
         let mut presentation = review_presentation();
@@ -4331,17 +4570,22 @@ mod tests {
         review.allow_session_enabled = false;
         let dimensions = (1280.0, 720.0, 1.0);
         let layout = ConnectionHub::layout(&presentation, dimensions);
+        let insert = layout.connection_review_insert.unwrap();
         let copy = layout.connection_review_copy.unwrap();
         let primary = layout.connection_review_primary.unwrap();
         let deny = layout.connection_review_deny.unwrap();
         assert_eq!(
             status_summary(&presentation, "ignored"),
-            "Managed launch is unavailable · copy the command and run it in your terminal"
+            "Managed launch is unavailable · insert or copy the command and run it in your terminal"
         );
         let mut hub = ConnectionHub::default();
         hub.set_presentation(Some(presentation));
         // Managed approval is unavailable, but the reviewed command can still
-        // be copied with the pointer, exactly as with the C key.
+        // be inserted or copied with the pointer, exactly as with the I and C keys.
+        assert_eq!(
+            hub.hit_test(insert.x + 1.0, insert.y + 1.0, dimensions),
+            Some(ConnectionHubHit::InsertCommand)
+        );
         assert_eq!(
             hub.hit_test(copy.x + 1.0, copy.y + 1.0, dimensions),
             Some(ConnectionHubHit::CopyCommand)
@@ -4362,28 +4606,39 @@ mod tests {
             managed_launch_recovery("connection-trust-copy-failed"),
             "Clipboard unavailable; nothing was copied"
         );
+        assert_eq!(
+            managed_launch_recovery("connection-insert-terminal-busy"),
+            "A full-screen program owns the terminal; nothing was inserted"
+        );
+        assert_eq!(
+            managed_launch_recovery("connection-insert-failed"),
+            "The terminal is no longer available; nothing was inserted"
+        );
     }
 
     #[test]
-    fn copy_command_is_inert_while_no_connection_is_prepared() {
+    fn insert_and_copy_are_inert_while_no_connection_is_prepared() {
         let mut presentation = review_presentation();
         presentation.direct_openssh_review = None;
         let dimensions = (1280.0, 720.0, 1.0);
         let layout = ConnectionHub::layout(&presentation, dimensions);
+        let insert = layout.connection_review_insert.unwrap();
         let copy = layout.connection_review_copy.unwrap();
         let mut hub = ConnectionHub::default();
         hub.set_presentation(Some(presentation));
-        assert_eq!(
-            hub.hit_test(copy.x + 1.0, copy.y + 1.0, dimensions),
-            Some(ConnectionHubHit::Inert)
-        );
+        for target in [insert, copy] {
+            assert_eq!(
+                hub.hit_test(target.x + 1.0, target.y + 1.0, dimensions),
+                Some(ConnectionHubHit::Inert)
+            );
+        }
     }
 
     #[test]
     fn pending_security_review_points_to_the_copy_action() {
         assert_eq!(
             managed_launch_recovery("connection-launch-protected-review-pending"),
-            "Managed launch is pending security review · use Copy command"
+            "Managed launch is pending security review · use Insert or Copy command"
         );
     }
 

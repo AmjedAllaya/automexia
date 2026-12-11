@@ -46,31 +46,52 @@ pub entries: Vec<String>,
         # Keep this reviewed inventory explicit: the coverage checker proves that
         # every registered command is documented, while this assertion catches a
         # parser regression that could otherwise make both sides silently shrink.
-        self.assertEqual(
-            COVERAGE.application_cli_commands(),
-            {
-                "+ssh",
-                "actions",
-                "agent",
-                "aliases",
-                "docs",
-                "edit",
-                "explain",
-                "find",
-                "google",
-                "migrate",
-                "open",
-                "packs",
-                "repo",
-                "search",
-                "shell-integration",
-                "ssh",
-                "ssh-integration",
-                "workspaces",
-            },
-        )
-        self.assertEqual(counts["cli_commands"], 18)
+        reviewed_commands = {
+            "+ssh",
+            "+ssh-cache",
+            "actions",
+            "agent",
+            "aliases",
+            "cd",
+            "docs",
+            "edit",
+            "explain",
+            "find",
+            "google",
+            "migrate",
+            "open",
+            "packs",
+            "repo",
+            "search",
+            "shell-integration",
+            "ssh",
+            "ssh-integration",
+            "workspaces",
+        }
+        self.assertEqual(COVERAGE.application_cli_commands(), reviewed_commands)
+        self.assertEqual(counts["cli_commands"], len(reviewed_commands))
         self.assertGreaterEqual(counts["xtask_commands"], 20)
+
+    def test_extension_commands_are_part_of_the_documented_inventory(self) -> None:
+        self.assertIn("agent", COVERAGE.extension_cli_commands())
+        self.assertTrue(
+            COVERAGE.extension_cli_commands() <= COVERAGE.application_cli_commands()
+        )
+
+    def test_an_extension_command_without_a_name_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / "extensions" / "example" / "src" / "integration"
+            module.mkdir(parents=True)
+            (module / "command.rs").write_text("pub struct Command;\n", encoding="utf-8")
+            with self.assertRaisesRegex(
+                COVERAGE.DocumentationCoverageError, "declares no command NAME"
+            ):
+                COVERAGE.extension_cli_commands(root)
+            (module / "command.rs").write_text(
+                'pub(super) const NAME: &str = "example";\n', encoding="utf-8"
+            )
+            self.assertEqual(COVERAGE.extension_cli_commands(root), {"example"})
 
     def test_missing_config_key_is_rejected(self) -> None:
         with self.assertRaisesRegex(
