@@ -59,11 +59,11 @@ mod window_controls_preview;
 use theme_gallery::{Gallery, GalleryTarget};
 pub(crate) use theme_gallery::{ThemeContext, ThemeIntent};
 use ui::{
-    action_button, centered_label, color_swatch, control, control_column, hint_accent,
-    label, layout_row, numeric_zones, paint_caption, paint_row_text, paint_scroll_cue,
-    paint_select_chevrons, paint_stepper_frame, paint_toggle, rect, rounded_fill,
-    rounded_surface, shortcut_hint, wrapped, Canvas, ControlStyle, Metrics, Rect, Row,
-    RowInput,
+    abbreviated, action_button, centered_label, color_swatch, control, control_column,
+    hint_accent, label, layout_row, numeric_zones, paint_caption, paint_empty_state,
+    paint_row_text, paint_scroll_cue, paint_search_icon, paint_select_chevrons,
+    paint_stepper_frame, paint_toggle, rect, rounded_fill, rounded_surface,
+    shortcut_hint, wrapped, Canvas, ControlStyle, Metrics, Rect, Row, RowInput,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -3961,6 +3961,24 @@ impl SettingsView {
         let font = self.font.max(10.0);
         let pad = 12.0_f32.min(g.card.width * 0.1);
         control(canvas, g.search, self.focus == Focus::Search, theme, g.card);
+        // The magnifier says what the field is for; the text starts after it.
+        let icon = (font * 0.9).min(g.search.height);
+        paint_search_icon(
+            canvas,
+            Rect {
+                x: g.search.x + pad,
+                y: g.search.y + (g.search.height - icon) * 0.5,
+                width: icon,
+                height: icon,
+            },
+            if self.focus == Focus::Search {
+                theme.text
+            } else {
+                theme.muted_text
+            },
+            g.search,
+        );
+        let inset = pad + icon + pad * 0.5;
         let query = self.query();
         let display = if query.is_empty() && self.preedit.is_empty() {
             placeholder.into()
@@ -3982,7 +4000,7 @@ impl SettingsView {
             ..DrawOpts::default()
         };
         let caret_width = canvas.text().measure(&query[..self.caret], &opts);
-        let shift = (caret_width - (g.search.width - pad * 3.0)).max(0.0);
+        let shift = (caret_width - (g.search.width - inset - pad * 2.0)).max(0.0);
         let selection =
             self.anchor
                 .filter(|anchor| *anchor != self.caret)
@@ -3992,14 +4010,14 @@ impl SettingsView {
                     let left = canvas.text().measure(&query[..start], &opts);
                     let right = canvas.text().measure(&query[..end], &opts);
                     Rect {
-                        x: g.search.x + pad + left - shift,
+                        x: g.search.x + inset + left - shift,
                         y: g.search.y + 3.0,
                         width: (right - left).max(0.0),
                         height: (g.search.height - 6.0).max(0.0),
                     }
                 });
         self.caret_rect = Rect {
-            x: g.search.x + pad + caret_width - shift,
+            x: g.search.x + inset + caret_width - shift,
             y: g.search.y + 3.0,
             width: 1.0,
             height: (g.search.height - 6.0).max(0.0),
@@ -4010,7 +4028,7 @@ impl SettingsView {
 
         if let Some(clip) = g.search.intersect(g.card) {
             canvas.text().draw_clipped(
-                g.search.x + pad - shift,
+                g.search.x + inset - shift,
                 g.search.y + font.min(g.search.height) * 0.15,
                 &display,
                 &opts,
@@ -4107,7 +4125,15 @@ impl SettingsView {
                 g.card,
             );
         }
-        label(canvas, title, self.title(), font, theme.text, true, g.card);
+        label(
+            canvas,
+            title,
+            self.title(),
+            font * 1.1,
+            theme.text,
+            true,
+            g.card,
+        );
         let placeholder = if self.is_category_root() {
             "Search customizations"
         } else if self.is_category_detail() {
@@ -4374,13 +4400,26 @@ impl SettingsView {
         }
         paint_scroll_cue(canvas, theme, g.body, self.scroll, self.content_height);
         if self.rows.is_empty() {
-            label(
+            let query = self.query().trim();
+            let headline = if query.is_empty() {
+                "No settings to show".to_string()
+            } else {
+                format!(
+                    "No settings match \u{201c}{}\u{201d}",
+                    abbreviated(query, 28)
+                )
+            };
+            paint_empty_state(
                 canvas,
+                theme,
+                &metrics,
                 g.body,
-                "No settings match this search.",
-                font,
-                theme.muted_text,
-                false,
+                &headline,
+                if query.is_empty() {
+                    "Go back to choose another page."
+                } else {
+                    "Clear the search to see every setting on this page."
+                },
                 g.body,
             );
         }

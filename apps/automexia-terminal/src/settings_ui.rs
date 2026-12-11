@@ -886,6 +886,118 @@ pub(super) fn paint_chevron(
     canvas.line((tip, center.1), (tail, center.1 + half), 1.6, color);
 }
 
+/// `value` cut to at most `max_chars` characters with an ellipsis, on a
+/// character boundary, so a long query never stretches a message.
+pub(super) fn abbreviated(value: &str, max_chars: usize) -> String {
+    if value.chars().count() <= max_chars {
+        return value.to_string();
+    }
+    let mut cut: String = value.chars().take(max_chars.saturating_sub(1)).collect();
+    cut.push('\u{2026}');
+    cut
+}
+
+/// A magnifier drawn from strokes, so the search field needs no icon glyph.
+pub(super) fn paint_search_icon(
+    canvas: &mut impl Canvas,
+    bounds: Rect,
+    color: [f32; 4],
+    clip: Rect,
+) {
+    // Strokes have no scissor, so draw the icon only when it is fully visible.
+    if bounds.width <= 0.0
+        || bounds.height <= 0.0
+        || bounds.x < clip.x
+        || bounds.y < clip.y
+        || bounds.x + bounds.width > clip.x + clip.width
+        || bounds.y + bounds.height > clip.y + clip.height
+    {
+        return;
+    }
+    let size = bounds.width.min(bounds.height);
+    let radius = size * 0.3;
+    let center = (
+        bounds.x + bounds.width * 0.5 - size * 0.1,
+        bounds.y + bounds.height * 0.5 - size * 0.1,
+    );
+    const SEGMENTS: usize = 12;
+    let point = |step: usize| {
+        let angle = step as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+        (
+            center.0 + radius * angle.cos(),
+            center.1 + radius * angle.sin(),
+        )
+    };
+    for step in 0..SEGMENTS {
+        canvas.line(point(step), point(step + 1), 1.4, color);
+    }
+    let edge = radius * std::f32::consts::FRAC_1_SQRT_2;
+    let handle = size * 0.28;
+    canvas.line(
+        (center.0 + edge, center.1 + edge),
+        (center.0 + edge + handle, center.1 + edge + handle),
+        1.8,
+        color,
+    );
+}
+
+/// A calm message for a list with nothing to show: a headline and one line
+/// that says what to do next, centred in the list area and wrapped to fit.
+pub(super) fn paint_empty_state(
+    canvas: &mut impl Canvas,
+    theme: UiTheme,
+    m: &Metrics,
+    body: Rect,
+    headline: &str,
+    detail: &str,
+    clip: Rect,
+) {
+    let width = (body.width - 2.0 * m.pad).max(0.0);
+    let headline_opts = DrawOpts {
+        color: color_u8(theme.text),
+        bold: true,
+        ..m.text_options()
+    };
+    let detail_opts = DrawOpts {
+        color: color_u8(theme.muted_text),
+        ..m.help_options()
+    };
+    let mut lines: Vec<(String, bool)> =
+        wrapped(headline, width, canvas.text(), &headline_opts)
+            .into_iter()
+            .map(|line| (line, true))
+            .collect();
+    lines.extend(
+        wrapped(detail, width, canvas.text(), &detail_opts)
+            .into_iter()
+            .map(|line| (line, false)),
+    );
+    let height: f32 = lines
+        .iter()
+        .map(|(_, primary)| if *primary { m.line } else { m.help_line })
+        .sum();
+    let mut y = body.y + ((body.height - height) * 0.35).max(0.0);
+    let Some(visible) = body.intersect(clip) else {
+        return;
+    };
+    for (line, primary) in lines {
+        let opts = if primary {
+            &headline_opts
+        } else {
+            &detail_opts
+        };
+        let line_width = canvas.text().measure(&line, opts);
+        canvas.text().draw_clipped(
+            body.x + ((body.width - line_width) * 0.5).max(m.pad * 0.5),
+            y,
+            &line,
+            opts,
+            visible.array(),
+        );
+        y += if primary { m.line } else { m.help_line };
+    }
+}
+
 /// Caption text inside a control, optionally centered between two insets.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_caption(
@@ -1140,6 +1252,19 @@ pub(super) fn paint_scroll_cue(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn abbreviated_cuts_on_character_boundaries_and_keeps_short_values() {
+        assert_eq!(abbreviated("kube", 8), "kube");
+        assert_eq!(abbreviated("exactly8", 8), "exactly8");
+        assert_eq!(abbreviated("longer than eight", 8), "longer \u{2026}");
+        // Multi-byte characters are never split.
+        assert_eq!(
+            abbreviated("\u{754c}\u{754c}\u{754c}\u{754c}", 3),
+            "\u{754c}\u{754c}\u{2026}"
+        );
+        assert_eq!(abbreviated("anything", 0), "\u{2026}");
+    }
+
     use super::*;
 
     fn line() -> Rect {

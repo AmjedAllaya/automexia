@@ -10398,3 +10398,34 @@ fn scroll_cue_marks_exactly_the_lists_that_scroll() {
     }
     assert!(scrolled > 0 && fitted > 0, "both cases were exercised");
 }
+
+#[test]
+fn an_empty_search_names_the_query_and_a_very_long_one_stays_inside_the_card() {
+    let base = rio_backend::config::Config::default();
+    let mut view = SettingsView::default();
+    view.fit(480.0, 420.0, 16.0);
+    view.open_with_section(
+        crate::settings_catalog::catalog(1, &base, &Default::default(), &[]).unwrap(),
+        Some(Section::Customizations),
+    );
+    assert!(view.paste("zzzz"));
+    let mut first = Raster::new(1.0);
+    view.paint(&mut first, theme());
+    assert!(view.rows.is_empty(), "nothing should match the query");
+    let first = first.pixels(480, 420, true);
+    assert!(view.paste("y"));
+    let mut second = Raster::new(1.0);
+    view.paint(&mut second, theme());
+    assert!(
+        first != second.pixels(480, 420, true),
+        "the empty state must show the query that matched nothing"
+    );
+    // The search box bounds its own input, so a very long paste may be
+    // refused; either way the empty state must still paint inside the card.
+    let _ = view.paste(&"q".repeat(300));
+    let mut long = Raster::new(1.0);
+    view.paint(&mut long, theme());
+    assert!(view.rows.is_empty());
+    // Painting must not have moved the card: the geometry is still bounded.
+    assert!(view.geometry.card.width <= 480.0 && view.geometry.card.height <= 420.0);
+}

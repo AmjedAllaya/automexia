@@ -234,7 +234,10 @@ fn settings_golden_page(page: &str, name: &str) {
                         environment: Vec::new(),
                     };
                     let document = ProfileDocument {
-                        profiles: vec![profile("work", "Work"), profile("personal", "Personal")],
+                        profiles: vec![
+                            profile("work", "Work"),
+                            profile("personal", "Personal"),
+                        ],
                         ..ProfileDocument::default()
                     };
                     let mut view = SettingsView::default();
