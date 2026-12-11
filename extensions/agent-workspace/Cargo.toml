@@ -1,6 +1,6 @@
 [package]
 name = "automexia-agent-workspace"
-description = "Private AI coding agent workspace library for Automexia: agent adapters, approval policy, state tracking and a hash-chained audit log."
+description = "Private AI coding agent workspace extension for Automexia: agent adapters, approval policy, state tracking and a hash-chained audit log."
 publish = false
 version.workspace = true
 authors.workspace = true
@@ -10,6 +10,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+automexia-extension-api = { workspace = true }
 ed25519-dalek = { workspace = true }
 glob = { workspace = true }
 serde = { workspace = true }
