@@ -532,8 +532,13 @@ pub(super) fn level_word(text: &str) -> Option<FieldRole> {
     match text {
         "ERROR" | "FATAL" | "CRITICAL" | "PANIC" | "FAILED" | "FAIL" | "ERR"
         | "SEVERE" => Some(FieldRole::Error),
-        "WARN" | "WARNING" | "WRN" => Some(FieldRole::Warning),
-        "OK" | "PASS" | "PASSED" | "SUCCESS" | "DONE" => Some(FieldRole::Success),
+        "FAILURE" => Some(FieldRole::Error),
+        "WARN" | "WARNING" | "WRN" | "SKIP" | "SKIPPED" | "XFAIL" | "XPASS" => {
+            Some(FieldRole::Warning)
+        }
+        "OK" | "PASS" | "PASSED" | "SUCCESS" | "SUCCESSFUL" | "SUCCEEDED" | "DONE" => {
+            Some(FieldRole::Success)
+        }
         "INFO" | "NOTICE" | "INF" => Some(FieldRole::Info),
         "DEBUG" | "TRACE" | "DBG" | "TRC" if upper => Some(FieldRole::Debug),
         _ => None,

@@ -30,6 +30,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | Confirmation prompts (`Continue? [Y/n]`, `[y/d/N]`, `Do you want to continue?`) | Bold question, accent choice group |
 | Requests and key presses (`Enter a value (default: 8080):`, `Press any key to continue`) | Bold verb, accent keys and choices, muted hints |
 | Progress bars, spinners, rates (`[=====>    ] 45%`, `⠋ Installing…`, `3.2MB/s`, `[1/4] Resolving…`) | Colored bar fill with quiet brackets, accent action word, blue rates |
+| Test and build results (`5 passed, 1 failed`, `..F.s..`, `ok 1 - adds`, `--- PASS: TestAdd`, `Failures: 1`) | Green passes, red failures, amber skips, dim zeros, one color per test in a progress run |
 | Stack traces and how a program ended (`at handler (index.js:14:22)`, `File "app.py", line 12`, `ValueError:`, `exit status 2`, `Killed`) | Quiet markers, blue function names, path colors, red error types and non-zero exit codes |
 | Checkboxes and selection menus (`[x]`, `[ ]`, `❯ npm` with its options) | Green ticks, quiet empty boxes, accent highlighted entry |
 | Password, passphrase, PIN, code and username prompts (`[sudo] password for alice:`) | Bold amber secret word, blue account name, and a lock, shield or person icon after the prompt |
@@ -84,6 +85,18 @@ column you can scan. The error type that opens a report (`ValueError:`,
 that was stopped (`Segmentation fault (core dumped)`, `Killed`) is picked out.
 Rows that are not shaped like these, including ordinary sentences, are left
 alone.
+
+## Test and build results
+
+Test and build summaries color each count by what it counts: `5 passed` is green,
+`1 failed` and `2 errors` are red, `3 skipped` and `1 warning` are amber, and a
+zero (`0 failed`) is dimmed because nothing happened. The same goes for a banner
+such as `=== 1 failed, 10 passed in 0.5s ===`, for a counted label (`Failures: 1`,
+`errors=2`), and for a progress run like `..F.s...x`, where each dot, `F` and `s`
+gets its own color. A test line that ends in `... ok`, a TAP `ok 3 - adds` or
+`not ok`, a `--- PASS:` marker and a `test result: ok.` summary are picked out the
+same way. Words that only look like a result in an ordinary sentence, and text
+such as `x.x.x`, are left alone.
 
 ## What it never does
 

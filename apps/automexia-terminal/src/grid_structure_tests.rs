@@ -630,7 +630,14 @@ mod preview {
     const CELL: [u32; 2] = [10, 24];
     const GAP: u32 = 12;
 
-    const SCENES: [(&str, &[&str]); 7] = [
+    const SCENES: [(&str, &[&str]); 8] = [
+        (
+            "results",
+            &[include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../automexia-ui-model/tests/fixtures/output_structure/results.txt"
+            ))],
+        ),
         (
             "traces",
             &[include_str!(concat!(

@@ -147,6 +147,27 @@ const SOUP: &[&str] = &[
     "panicked",
     "goroutine",
     "[running]:",
+    "passed,",
+    "failed;",
+    "3",
+    "..F.s...x..",
+    "ok",
+    "not",
+    "...",
+    "===",
+    "---",
+    "RUN",
+    "PASS:",
+    "SKIPPED",
+    "Failures:",
+    "errors=1,",
+    "(cached)",
+    "[no",
+    "test",
+    "files]",
+    "result:",
+    "?",
+    "Warning(s)",
 ];
 
 fn soup() -> impl Strategy<Value = String> {
@@ -244,6 +265,13 @@ const PROMPT_OPENERS: &[&str] = &[
     "make: ***",
     "Segmentation fault",
     "Caused by:",
+    "ok",
+    "not ok",
+    "=== RUN",
+    "--- PASS:",
+    "test result:",
+    "?   ",
+    "..F.",
 ];
 
 proptest! {

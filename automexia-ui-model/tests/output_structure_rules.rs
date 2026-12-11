@@ -178,7 +178,7 @@ fn subject_sits_beside_its_version_even_past_an_architecture() {
 
 #[test]
 fn zero_counts_are_quiet_and_other_counts_are_numbers() {
-    let s = screen(&["Total: 0", "Total: 7", "0 failed, 3 passed"]);
+    let s = screen(&["Total: 0", "Total: 7", "0 files, 3 files"]);
     assert!(s.has(0, "0", FieldRole::Zero));
     assert!(s.has(1, "7", FieldRole::Number));
     assert!(s.has(2, "0", FieldRole::Zero));
@@ -1065,4 +1065,207 @@ fn a_goroutine_header_and_a_backtrace_index_open_a_frame() {
     assert!(s.has(1, "app::main", FieldRole::Subject));
     // Without a `::` symbol it is an ordinary numbered fact.
     assert_ne!(s.kind(2), LineKind::Diagnostic);
+}
+
+#[test]
+fn a_count_beside_a_result_word_is_colored_by_what_it_counts() {
+    let s = screen(&[
+        "5 passed, 1 failed, 2 skipped in 0.42s",
+        "  12 passing (34ms)",
+        "3 examples, 1 failure, 1 pending",
+        "1 error generated.",
+        "2 Warning(s)",
+        "0 failed, 0 errors",
+    ]);
+    assert!(s.has(0, "5 passed", FieldRole::Success));
+    assert!(s.has(0, "1 failed", FieldRole::Error));
+    assert!(s.has(0, "2 skipped", FieldRole::Warning));
+    assert!(s.has(1, "12 passing", FieldRole::Success));
+    assert!(s.has(2, "1 failure", FieldRole::Error));
+    assert!(s.has(2, "1 pending", FieldRole::Warning));
+    assert!(s.has(3, "1 error", FieldRole::Error));
+    assert!(s.has(4, "2 Warning(s)", FieldRole::Warning));
+    // Nothing happened: dim, not red.
+    assert!(s.has(5, "0 failed", FieldRole::Zero));
+    assert!(s.has(5, "0 errors", FieldRole::Zero));
+}
+
+#[test]
+fn a_count_pair_is_not_made_across_a_comma_a_colon_or_a_decimal() {
+    let s = screen(&[
+        "Tests run: 5, Failures: 1, Errors: 0",
+        "1.5 failed",
+        "3 failed: see the log",
+        "Error 3 happened",
+    ]);
+    // `5, Failures` is two labels: the number stays a number.
+    assert_eq!(s.role_of(0, "5"), Some(FieldRole::Number));
+    assert!(s.fields(0).iter().all(|(text, _)| !text.contains(',')));
+    assert_eq!(s.role_of(1, "1.5 failed"), None);
+    assert_eq!(s.role_of(2, "3 failed"), None);
+    assert_eq!(s.role_of(3, "Error 3"), None);
+}
+
+#[test]
+fn a_counted_label_takes_the_color_of_its_outcome() {
+    let s = screen(&[
+        "Tests run: 5, Failures: 1, Errors: 0, Skipped: 0",
+        "[WARNING] Tests run: 5, Failures: 0, Errors: 0, Skipped: 2",
+        "FAILED (errors=1, failures=2)",
+        "OK (skipped=3)",
+    ]);
+    assert_eq!(s.role_of(0, "1"), Some(FieldRole::Error));
+    assert_eq!(s.role_of(0, "0"), Some(FieldRole::Zero));
+    assert_eq!(s.role_of(1, "2"), Some(FieldRole::Warning));
+    assert_eq!(s.role_of(2, "1"), Some(FieldRole::Error));
+    assert_eq!(s.role_of(2, "2"), Some(FieldRole::Error));
+    assert_eq!(s.role_of(3, "3"), Some(FieldRole::Warning));
+}
+
+#[test]
+fn a_summary_banner_keeps_its_counts_in_their_own_colors() {
+    let s = screen(&[
+        "=================== 1 failed, 10 passed in 0.52s ===================",
+        "=================== no tests ran ===================",
+    ]);
+    assert_eq!(s.kind(0), LineKind::Heading);
+    assert!(s.has(0, "1 failed", FieldRole::Error));
+    assert!(s.has(0, "10 passed", FieldRole::Success));
+    assert!(s.has(0, "0.52s", FieldRole::Duration));
+    assert!(s
+        .fields(0)
+        .iter()
+        .any(|(text, role)| *role == FieldRole::Heading && text.contains(", ")));
+    // Without counts the whole banner text is the heading, as before.
+    assert!(s.has(1, "no tests ran", FieldRole::Heading));
+}
+
+#[test]
+fn a_run_of_test_progress_is_colored_one_outcome_at_a_time() {
+    let s = screen(&[
+        "tests/test_app.py ..F.s...x...   [100%]",
+        "....F..E.....",
+        ".F.",
+    ]);
+    assert!(s.has(0, "..", FieldRole::Success));
+    assert!(s.has(0, "F", FieldRole::Error));
+    assert!(s.has(0, "s", FieldRole::Warning));
+    assert!(s.has(0, "x", FieldRole::Warning));
+    assert!(s.has(1, "E", FieldRole::Error));
+    assert!(s.has(2, "F", FieldRole::Error));
+    // The text itself is untouched: the fields only add color.
+    assert_eq!(s.rows[0], "tests/test_app.py ..F.s...x...   [100%]");
+}
+
+#[test]
+fn text_that_only_looks_like_test_progress_is_left_alone() {
+    let s = screen(&[
+        "x.x.x",
+        "S.S. Minnow",
+        "s.s.s.s",
+        "....",
+        "Wait...",
+        "E.g. this",
+    ]);
+    for row in 0..6 {
+        assert!(
+            s.fields(row).iter().all(|(_, role)| !matches!(
+                role,
+                FieldRole::Success | FieldRole::Error | FieldRole::Warning
+            )),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn a_very_long_progress_word_never_overspends_the_field_budget() {
+    let long = ".F".repeat(150);
+    let row = format!("tests/test_app.py {long} [100%]");
+    let s = screen(&[row.as_str()]);
+    assert!(
+        s.fields(0).len() <= automexia_ui_model::output_structure::MAX_FIELDS_PER_ROW
+    );
+    assert!(s.has(0, "F", FieldRole::Error));
+}
+
+#[test]
+fn a_test_row_says_how_it_ended() {
+    let s = screen(&[
+        "test tests::it_works ... ok",
+        "test tests::slow ... ignored",
+        "test result: ok. 12 passed; 0 failed",
+        "ok 1 - adds two numbers",
+        "not ok 2 - subtracts",
+        "ok  \texample.invalid/app\t0.004s",
+        "ok  \texample.invalid/cache\t(cached)",
+        "?   \texample.invalid/cmd\t[no test files]",
+    ]);
+    assert!(s.has(0, "ok", FieldRole::Success));
+    assert!(s.has(1, "ignored", FieldRole::Warning));
+    assert!(s.has(2, "ok", FieldRole::Success));
+    assert!(s.has(3, "ok", FieldRole::Success));
+    assert!(s.has(4, "not ok", FieldRole::Error));
+    assert!(s.has(5, "ok", FieldRole::Success));
+    assert!(s.has(6, "ok", FieldRole::Success));
+    assert!(s.has(7, "?", FieldRole::Muted));
+    assert!(s.has(7, "no test files", FieldRole::Muted));
+}
+
+#[test]
+fn ok_is_only_a_result_where_the_shape_says_so() {
+    let s = screen(&[
+        "ok then",
+        "ok 1 second later",
+        "not ok at all",
+        "test result is fine",
+        "the check was ok",
+        "Loading ... done",
+    ]);
+    for row in 0..6 {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| !matches!(role, FieldRole::Success | FieldRole::Error)),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn start_and_outcome_markers_keep_their_names_readable() {
+    let s = screen(&[
+        "=== RUN   TestAdd",
+        "=== PAUSE TestAdd",
+        "--- PASS: TestAdd (0.00s)",
+        "--- SKIP: TestSub (0.00s)",
+        "--- FAIL: TestMul (0.00s)",
+        "--- text that is not an outcome",
+    ]);
+    assert!(s.has(0, "===", FieldRole::Muted));
+    assert!(s.has(0, "RUN", FieldRole::Phase));
+    assert!(s.has(1, "PAUSE", FieldRole::Phase));
+    assert!(s.has(2, "---", FieldRole::Muted));
+    assert!(s.has(2, "PASS:", FieldRole::Success));
+    assert!(s.has(3, "SKIP:", FieldRole::Warning));
+    assert!(s.has(4, "FAIL:", FieldRole::Error));
+    assert_eq!(s.role_of(5, "---"), None);
+}
+
+#[test]
+fn result_words_in_capitals_are_levels() {
+    let s = screen(&[
+        "tests/test_a.py::test_two SKIPPED (not on this platform)",
+        "tests/test_a.py::test_three XFAIL",
+        "BUILD SUCCESSFUL in 3s",
+        "[ERROR] BUILD FAILURE",
+        "FAILURE: Build failed with an exception.",
+    ]);
+    assert!(s.has(0, "SKIPPED", FieldRole::Warning));
+    assert!(s.has(1, "XFAIL", FieldRole::Warning));
+    assert!(s.has(2, "SUCCESSFUL", FieldRole::Success));
+    assert!(s.has(3, "FAILURE", FieldRole::Error));
+    assert!(s.has(4, "FAILURE:", FieldRole::Error));
 }

@@ -45,6 +45,7 @@ mod lexer;
 mod lines;
 mod progress;
 mod prompts;
+mod results;
 mod shapes;
 mod traces;
 
