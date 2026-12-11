@@ -107,6 +107,14 @@ table layout show every value: it breaks a long word at its natural separators
 and chooses column widths that keep the table short. Clipping with `…` is the
 opt-in **One line, clipped** choice, and copied text is always the original.
 
+## Table copy formats and interactive tables
+
+[ADR 0108](adr/0108-table-copy-formats-and-interactive-tables.md) keeps inline
+tables as they are and puts interaction in the focused viewer. The viewer can
+copy a table as plain text (the default), TSV, CSV, Markdown or JSON, always
+from the terminal's own cell text. A sortable, filterable explorer is the planned
+next step and is not shipped.
+
 ## General output structure
 
 [ADR 0106](adr/0106-general-output-structure-engine.md) gives ordinary command
