@@ -1,0 +1,56 @@
+Heading	[heading|The following NEW packages will be installed:]
+Items	  [item|libwidget1] [item|widget-tools]
+Plain	[zero|0] upgraded, [number|2] newly installed, [zero|0] to remove and [zero|0] not upgraded.
+Plain	Need to get [size|1,204 kB] of archives.
+Prompt	[phase|Do you want to continue?] [prompt|[Y/n]]
+Prompt	[phase|Proceed with installation] [prompt|(y/n)]?
+Prompt	[phase|Overwrite existing file?] [prompt|(yes/no)]
+Prompt	[phase|Continue?] [prompt|(y/N)]
+Prompt	[phase|Is this ok] [prompt|[y/d/N]]:
+Prompt	[phase|Are you sure you want to delete 3 files? This cannot be undone.] [prompt|[y/N]]
+Prompt	[phase|(1/2) Stage this hunk] [prompt|[y,n,q,a,d,j,J,g,/,e,?]]?
+Prompt	[phase|Do you accept the license terms?]
+Prompt	[phase|Would you like to install the plugin?]
+Prompt	[phase|Continue anyway?]
+Prompt	[phase|Proceed?]
+Prompt	[phase|Press] [prompt|any key] to continue...
+Prompt	[phase|Press] [prompt|Enter] to continue or [prompt|Ctrl-C] to abort.
+Prompt	[phase|Press] [prompt|<Enter>] to accept the default, or [prompt|^C] to cancel
+Prompt	[phase|Press] [prompt|q] to quit
+Prompt	[phase|Select] an option [prompt|[1-4]]:
+Prompt	[phase|Enter] a value [muted|(default: 8080)]:
+Prompt	[phase|Enter] selection [muted|(default=1)]:
+Prompt	[phase|Type] [prompt|'yes'] to confirm:
+Prompt	[phase|Please enter] a project name:
+Prompt	[phase|Enter] the directory to use [muted|(empty for current)]:
+Plain	Terraform will perform the actions described above.
+Plain	Only [quoted|'yes'] will be accepted to approve.
+KeyValue	[label|Enter a value:] yes
+Prompt	[prompt|?] [phase|What is your project name?] [muted|(my-app)]
+Prompt	[prompt|?] [phase|Choose a template:] [muted|(Use arrow keys)]
+Prompt	[prompt|>] [prompt|React]
+Items	  [item|Vue]
+Items	  [item|Svelte]
+Prompt	[prompt|?] [phase|Pick the features you need:] [muted|(Press <space> to select)]
+Prompt	[prompt|❯] [prompt|npm]
+Items	  [item|yarn]
+Items	  [item|pnpm]
+ListItem	 [success|(*)] Linting
+ListItem	 [muted|( )] Testing
+ListItem	 [muted|( )] Type checking
+ListItem	[success|[x]] build step
+ListItem	[muted|[ ]] deploy step
+ListItem	[marker|-] [success|[x]] write the parser
+ListItem	[marker|-] [muted|[ ]] write the docs
+Prompt	[prompt|?] [phase|What is your name?] Bob
+Plain	Press release notes are published on the first Monday.
+Plain	Press the button on the left to start.
+Plain	Press ENTER or type command to continue
+Plain	Why does this happen?
+Plain	Do you have any questions?
+Plain	Can I help you with something?
+Plain	Type checking passed.
+Plain	Enter the matrix.
+KeyValue	[label|Select:] failed
+Plain	> quoted reply line
+Plain	  with a continuation

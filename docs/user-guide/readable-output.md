@@ -27,16 +27,47 @@ build and test logs, and for any tool Automexia has never heard of.
 | `error`, `warning`, `ok`, `✓`, `✗` | Bold red, amber, green |
 | Unified diffs | Green added lines, red removed lines, accent hunk headers |
 | Compiler diagnostics (`-->`, gutters, `^^^`) | Muted gutter, colored caret and locator |
-| Confirmation prompts (`[Y/n]`) | Accent choice group |
+| Confirmation prompts (`Continue? [Y/n]`, `[y/d/N]`, `Do you want to continue?`) | Bold question, accent choice group |
+| Requests and key presses (`Enter a value (default: 8080):`, `Press any key to continue`) | Bold verb, accent keys and choices, muted hints |
+| Checkboxes and selection menus (`[x]`, `[ ]`, `❯ npm` with its options) | Green ticks, quiet empty boxes, accent highlighted entry |
+| Password, passphrase, PIN, code and username prompts (`[sudo] password for alice:`) | Bold amber secret word, blue account name, and a lock, shield or person icon after the prompt |
 
 Colors come from your active theme, so light and dark themes both stay
 readable, and emphasis never relies on color alone: headings, actions and
 statuses are also bold.
 
+## Password and login prompts
+
+When a program asks for a password, a passphrase, a PIN, a verification code or a
+username (`sudo`, `ssh`, `git`, cloud and database tools), Automexia marks the
+prompt so it stands out: the word it asks for is bold, the account it is for is
+colored, and one small icon (a lock, a shield or a person) appears after it.
+
+What you type is never touched. Automexia only looks at the prompt a program
+printed, never at the answer, so a password you type is not read, recolored,
+stored or logged by this feature, whether the program hides it or echoes it. The
+icon is drawn over an empty cell in the picture Automexia paints; it is not part
+of the terminal's text, so copying, searching and scrollback are unchanged. It
+works the same inside `ssh`, containers and WSL, because it goes by the prompt's
+wording. Turn the icon off with `icons = false` below.
+
+## Prompts, confirmations and menus
+
+Questions a program asks you get the same treatment: the question is bold, the
+answers it offers (`[Y/n]`, `[1-4]`, `Ctrl-C`, `'yes'`) are in the accent color,
+and hints such as `(default: 8080)` are quiet. Checkboxes show a green tick when
+selected and a quiet box when not, and the highlighted entry of a selection menu
+is picked out against its options.
+
+Automexia only does this when the wording is plainly a request. A sentence that
+happens to start with `Press` or `Enter`, a log line, or a reply you are reading
+stays as it is. Answers you type are never recolored by this feature.
+
 ## What it never does
 
 * It never changes text. Selecting, copying, searching, scrollback and piped
   data always see exactly what the program printed.
+* It never styles, stores or logs what you type at a password or login prompt.
 * It never overrides a program's own colors, bold or dim, and selection and
   search highlights always win. Only text drawn in the default color is
   recolored.
@@ -61,6 +92,7 @@ status = true     # error / warning / success / info words and symbols
 diffs = true      # added, removed and hunk lines of a diff
 emphasis = true   # bold for headings, actions and statuses
 dim-zero = true   # quiet zeroes so counts that matter stand out
+icons = true      # lock, shield or person icon after password and login prompts
 ```
 
 `presentation.output-highlighting = false` also turns structural recoloring off,

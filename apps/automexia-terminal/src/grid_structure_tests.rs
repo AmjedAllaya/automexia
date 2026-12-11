@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::output_structure::{OutputStructure, StructureInk};
-use automexia_ui_model::output_structure::{Analyzer, FieldRole};
+use automexia_ui_model::output_structure::{Analyzer, CredentialKind, FieldRole};
 use rio_backend::config::presentation::StructureAppearance;
 use rio_backend::crosswords::grid::Scroll;
 
@@ -222,6 +222,174 @@ fn rows_over_the_byte_budget_stay_plain() {
     assert!(accents.is_empty(), "{} rows colored", accents.len());
 }
 
+fn classify_with(
+    rows: &[Row<Square>],
+    cols: usize,
+    setting: StructureAppearance,
+) -> OutputAccents {
+    let mut accents = OutputAccents::default();
+    let mut scratch = OutputStructure::default();
+    scratch.setting = Some(setting);
+    classify_visible_output_structured(
+        rows,
+        cols,
+        false,
+        &mut Vec::new(),
+        &mut accents,
+        &mut String::new(),
+        &mut scratch,
+    );
+    accents
+}
+
+#[test]
+fn a_credential_prompt_gets_one_icon_over_an_empty_cell_after_its_label() {
+    let label = "[sudo] password for alice:";
+    let mut term = terminal(&format!("{label} \r\nplain words only here\r\n"));
+    let (rows, styles, extras) = snapshot(&mut term);
+    let (_, accents) = classify(&rows, 80, false);
+
+    let icon = accents.icon(0).expect("a prompt that asks is marked");
+    assert_eq!(icon.kind, CredentialKind::Secret);
+    let column = usize::from(icon.column);
+    assert_eq!(column, label.len() - 1 + CREDENTIAL_ICON_GAP);
+    assert_eq!(accents.icon(1), None, "prose never gets an icon");
+
+    // The secret word and the icon cell take the same ink.
+    let spans = accents.row(0).unwrap();
+    let word = label.find("password").unwrap() as u16;
+    assert!(spans.iter().any(|span| {
+        span.role == FieldRole::Credential && span.start == word && span.end == word + 8
+    }));
+    assert_eq!(
+        spans.last().map(|span| (span.start, span.end, span.role)),
+        Some((icon.column, icon.column + 1, FieldRole::Credential))
+    );
+
+    // Painting uses a copy of the row. The terminal's own row never gets the
+    // glyph, and no other cell of the copy differs.
+    let painted = overlay_output_icon(&rows[0], Some(icon)).expect("empty cell");
+    assert_eq!(painted[Column(column)].c(), icon.glyph());
+    assert!(rows[0][Column(column)].is_default());
+    for other in (0..80).filter(|other| *other != column) {
+        assert_eq!(painted[Column(other)].raw(), rows[0][Column(other)].raw());
+    }
+
+    let renderer = fixture_renderer(true);
+    let ink = ink_for(&renderer, &StructureAppearance::default());
+    let paint = || Some(OutputPaint { spans, ink: &ink });
+    let with_icon = glyph_colors(&painted, &styles, &extras, &renderer, None, paint());
+    let without = glyph_colors(&rows[0], &styles, &extras, &renderer, None, paint());
+    assert_eq!(
+        with_icon.len(),
+        without.len() + 1,
+        "exactly one glyph is added"
+    );
+    let color_at = |glyphs: &[CellText], column: u16| {
+        glyphs
+            .iter()
+            .find(|glyph| glyph.grid_pos[0] == column)
+            .map(|glyph| glyph.color)
+    };
+    let secret = ink.color(FieldRole::Credential).unwrap();
+    assert_eq!(color_at(&with_icon, icon.column), Some(secret));
+    assert_eq!(color_at(&with_icon, word), Some(secret));
+    assert_eq!(color_at(&without, icon.column), None);
+}
+
+#[test]
+fn an_echoed_answer_is_never_colored_and_the_icon_never_lands_on_text() {
+    for (text, icon) in [
+        ("Password: hunter2", false),
+        ("Authentication code: 482913", false),
+        ("Username for 'https://git.example.invalid': alice", true),
+    ] {
+        let mut term = terminal(&format!("{text}\r\n"));
+        let (rows, _, _) = snapshot(&mut term);
+        let (_, accents) = classify(&rows, 80, false);
+        let label_end = text.find(": ").unwrap() + 1;
+        let icon_column = accents.icon(0).map(|icon| usize::from(icon.column));
+        for span in accents.row(0).unwrap() {
+            let in_label = usize::from(span.end) <= label_end;
+            let is_icon = Some(usize::from(span.start)) == icon_column
+                && span.end == span.start + 1;
+            assert!(in_label || is_icon, "{text}: {span:?}");
+        }
+        assert_eq!(icon_column.is_some(), icon, "{text}");
+        if let Some(column) = icon_column {
+            assert!(column >= text.len() + 2, "{text}");
+        }
+    }
+}
+
+#[test]
+fn the_icons_switch_and_the_headings_group_control_the_icon() {
+    let mut term = terminal("Password: \r\n");
+    let (rows, _, _) = snapshot(&mut term);
+    let on = StructureAppearance::default();
+    assert!(classify_with(&rows, 80, on).icon(0).is_some());
+    for off in [
+        StructureAppearance { icons: false, ..on },
+        StructureAppearance {
+            headings: false,
+            ..on
+        },
+    ] {
+        let accents = classify_with(&rows, 80, off);
+        assert_eq!(accents.icon(0), None);
+    }
+}
+
+#[test]
+fn no_icon_is_drawn_where_it_does_not_fit_or_the_cell_is_taken() {
+    let mut term = terminal("Password: \r\n");
+    for (width, expected) in [(12, Some(11)), (11, None)] {
+        term.resize(CrosswordsSize::new(width, 12));
+        term.scroll_display(Scroll::Top);
+        let (rows, _, _) = snapshot(&mut term);
+        let (_, accents) = classify(&rows, width, false);
+        assert_eq!(accents.icon(0).map(|icon| icon.column), expected, "{width}");
+    }
+
+    // A program that painted the cell (a background, a character) keeps it.
+    let mut term = terminal("Password:\x1b[12G\x1b[41m \x1b[0m\r\n");
+    let (rows, _, _) = snapshot(&mut term);
+    let (_, accents) = classify(&rows, 80, false);
+    assert_eq!(accents.icon(0), None);
+    let spans = accents.row(0).unwrap();
+    assert!(spans.iter().all(|span| span.end <= 9), "{spans:?}");
+
+    let mut term = terminal("Password: \r\n");
+    let (rows, _, _) = snapshot(&mut term);
+    let taken = OutputIcon {
+        column: 0,
+        kind: CredentialKind::Secret,
+    };
+    assert!(overlay_output_icon(&rows[0], Some(taken)).is_none());
+    let outside = OutputIcon {
+        column: 200,
+        ..taken
+    };
+    assert!(overlay_output_icon(&rows[0], Some(outside)).is_none());
+    assert!(overlay_output_icon(&rows[0], None).is_none());
+}
+
+#[test]
+fn a_wrapped_credential_prompt_puts_its_icon_on_the_last_row() {
+    let label = "[sudo] password for alice:";
+    let mut term = terminal(&format!("{label} \r\n"));
+    term.resize(CrosswordsSize::new(20, 12));
+    term.scroll_display(Scroll::Top);
+    let (rows, _, _) = snapshot(&mut term);
+    let (_, accents) = classify(&rows, 20, false);
+    assert_eq!(accents.icon(0), None);
+    assert_eq!(accents.icon(1).map(|icon| icon.column), Some(5 + 3));
+    let first = accents.row(0).unwrap();
+    assert!(first.iter().any(|span| span.role == FieldRole::Credential));
+    let last = accents.row(1).unwrap();
+    assert!(last.iter().any(|span| span.role == FieldRole::Subject));
+}
+
 fn glyph_colors(
     row: &Row<Square>,
     styles: &[Style],
@@ -346,6 +514,7 @@ fn switches_remove_ink_without_touching_other_groups() {
         diffs: false,
         emphasis: false,
         dim_zero: false,
+        icons: false,
     };
     let plain = paint_for(&none, 1);
     let original = glyph_colors(&rows[1], &styles, &extras, &renderer, None, None);
@@ -461,7 +630,21 @@ mod preview {
     const CELL: [u32; 2] = [10, 24];
     const GAP: u32 = 12;
 
-    const SCENES: [(&str, &[&str]); 3] = [
+    const SCENES: [(&str, &[&str]); 5] = [
+        (
+            "interactive-prompts",
+            &[include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../automexia-ui-model/tests/fixtures/output_structure/prompts.txt"
+            ))],
+        ),
+        (
+            "login-prompts",
+            &[include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../automexia-ui-model/tests/fixtures/output_structure/credentials.txt"
+            ))],
+        ),
         ("apt", &[include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../automexia-ui-model/tests/fixtures/output_structure/apt.txt"
@@ -509,7 +692,10 @@ mod preview {
     struct Frame {
         pixels: Vec<u32>,
         size: [u32; 2],
+        /// Glyphs of the terminal's own text, as `(cell, color)`.
         glyphs: Vec<([u16; 2], [u8; 4])>,
+        /// Cells that carry an icon the renderer added.
+        icons: Vec<[u16; 2]>,
     }
 
     fn render(
@@ -563,7 +749,17 @@ mod preview {
         let mut backgrounds = Vec::new();
         let mut glyphs = Vec::new();
         let mut recorded = Vec::new();
+        let mut icons = Vec::new();
         for (y, row) in rows.iter().enumerate() {
+            // A credential prompt's icon is painted into a copy of its row.
+            let icon = accents.icon(y);
+            let painted = overlay_output_icon(row, icon);
+            let icon_cell = painted
+                .as_ref()
+                .and(icon)
+                .map(|icon| [icon.column, y as u16]);
+            icons.extend(icon_cell);
+            let row = painted.as_ref().unwrap_or(row);
             let classification = classes.get(y).copied().flatten();
             build_row_bg_classified(
                 row,
@@ -601,7 +797,12 @@ mod preview {
                 None,
                 paint,
             );
-            recorded.extend(glyphs.iter().map(|glyph| (glyph.grid_pos, glyph.color)));
+            recorded.extend(
+                glyphs
+                    .iter()
+                    .filter(|glyph| Some(glyph.grid_pos) != icon_cell)
+                    .map(|glyph| (glyph.grid_pos, glyph.color)),
+            );
             grid.write_row(y as u32, &backgrounds, &glyphs);
         }
         let size = [COLUMNS as u32 * CELL[0], rows_wanted as u32 * CELL[1]];
@@ -630,6 +831,7 @@ mod preview {
             pixels,
             size,
             glyphs: recorded,
+            icons,
         }
     }
 
@@ -680,7 +882,15 @@ mod preview {
                 let before = render(&text, colors, false);
                 let after = render(&text, colors, true);
 
-                // Layout never changes: same glyphs in the same cells.
+                // Layout never changes: same glyphs in the same cells. The only
+                // addition is an icon over an empty cell after a credential
+                // prompt, and only with the engine on.
+                assert!(before.icons.is_empty(), "{scene} in {wanted}");
+                assert_eq!(
+                    !after.icons.is_empty(),
+                    scene == "login-prompts",
+                    "{scene} in {wanted}"
+                );
                 let cells =
                     |frame: &Frame| frame.glyphs.iter().map(|g| g.0).collect::<Vec<_>>();
                 assert_eq!(cells(&before), cells(&after), "{scene} in {wanted}");

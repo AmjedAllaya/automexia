@@ -173,7 +173,7 @@ fn table_view_ime_and_file_drop_cannot_reach_the_shell() {
         Effect::Consumed
     );
     view.dragging = true;
-    view.pressed = Some(true);
+    view.pressed = Some(Press::Copy);
     view.event(&WindowEvent::Focused(false), ModifiersState::empty(), 1.0);
     assert!(!view.dragging);
     assert_eq!(view.pressed, None);
@@ -189,6 +189,194 @@ fn table_view_scroll_track_reaches_both_edges() {
     view.pointer = (track.x, track.y);
     view.pan_track();
     assert_eq!(view.viewport.column(), 0);
+}
+
+fn headed_view() -> TableView {
+    let mut view = TableView::default();
+    let table = Table::detect(
+        [
+            "NAME      STATUS     NOTE",
+            "api       Ready      said \"hi\", then left",
+            "batch     NotReady   <none>",
+        ]
+        .map(String::from)
+        .to_vec(),
+        cell_width,
+    )
+    .unwrap();
+    view.open(7, Ok(table));
+    view.fit(900.0, 400.0, 14.0, 9.0);
+    view
+}
+
+fn press(view: &mut TableView, key: &str, mods: ModifiersState) -> Effect {
+    view.key(&Key::Character(key.into()), mods, true)
+}
+
+#[test]
+fn table_view_copy_format_cycles_only_through_what_the_table_supports() {
+    // Rows with no header evidence can only be copied as the terminal's text.
+    let mut bare = view();
+    assert!(!bare.can_format());
+    let original = bare.copy_text().unwrap();
+    assert_eq!(
+        press(&mut bare, "f", ModifiersState::empty()),
+        Effect::Consumed
+    );
+    assert_eq!(bare.format, ExportFormat::Plain);
+    assert_eq!(bare.copy_text().unwrap(), original);
+    assert_eq!(
+        bare.accessibility_summary(),
+        "Table viewer. Arrow keys navigate. Escape closes."
+    );
+
+    let mut view = headed_view();
+    assert!(view.can_format());
+    let plain = view.copy_text().unwrap();
+    assert_eq!(plain, view.table().unwrap().source().join("\n"));
+    let mut seen = vec![view.format];
+    for _ in 0..5 {
+        press(&mut view, "f", ModifiersState::empty());
+        seen.push(view.format);
+    }
+    assert_eq!(
+        seen,
+        [
+            ExportFormat::Plain,
+            ExportFormat::Tsv,
+            ExportFormat::Csv,
+            ExportFormat::Markdown,
+            ExportFormat::Json,
+            ExportFormat::Plain,
+        ]
+    );
+    // Shift reverses, and a control chord is never a format change.
+    press(&mut view, "F", ModifiersState::SHIFT);
+    assert_eq!(view.format, ExportFormat::Json);
+    press(&mut view, "f", ModifiersState::CONTROL);
+    press(&mut view, "f", ModifiersState::ALT);
+    assert_eq!(view.format, ExportFormat::Json);
+    press(&mut view, "F", ModifiersState::SHIFT);
+    assert_eq!(view.format, ExportFormat::Markdown);
+}
+
+#[test]
+fn table_view_copies_in_the_chosen_format_and_returns_to_plain_text_on_reopen() {
+    let mut view = headed_view();
+    press(&mut view, "f", ModifiersState::empty());
+    assert_eq!(
+        view.copy_text().unwrap(),
+        "NAME\tSTATUS\tNOTE\napi\tReady\tsaid \"hi\", then left\nbatch\tNotReady\t<none>"
+    );
+    press(&mut view, "f", ModifiersState::empty());
+    assert_eq!(
+        view.copy_text().unwrap(),
+        "NAME,STATUS,NOTE\napi,Ready,\"said \"\"hi\"\", then left\"\nbatch,NotReady,<none>"
+    );
+    press(&mut view, "f", ModifiersState::empty());
+    assert!(view
+        .copy_text()
+        .unwrap()
+        .contains("| batch | NotReady | \\<none> |"));
+    assert!(view
+        .accessibility_summary()
+        .contains("Copy format Markdown"));
+    // Ctrl+C and Enter on Copy still copy, in whatever format is chosen.
+    assert_eq!(
+        view.key(&Key::Character("c".into()), ModifiersState::CONTROL, true),
+        Effect::Copy
+    );
+    // A fresh capture always starts as the terminal's own text.
+    let table = Table::detect(
+        ["NAME   READY", "api    1/1", "db     0/1"]
+            .map(String::from)
+            .to_vec(),
+        cell_width,
+    )
+    .unwrap();
+    view.open(7, Ok(table));
+    assert_eq!(view.format, ExportFormat::Plain);
+    assert_eq!(
+        view.copy_text().unwrap(),
+        "NAME   READY\napi    1/1\ndb     0/1"
+    );
+}
+
+#[test]
+fn table_view_format_button_cycles_by_pointer_and_never_copies() {
+    let mut view = headed_view();
+    let format = view.layout.format;
+    assert!(format.w > 0.0, "a wide card shows the format button");
+    // It sits between Back and Copy and inside the card.
+    assert!(view.layout.back.x + view.layout.back.w <= format.x);
+    assert!(format.x + format.w <= view.layout.copy.x);
+    let device = unsafe { rio_window::event::DeviceId::dummy() };
+    let mouse = |state| WindowEvent::MouseInput {
+        device_id: device,
+        state,
+        button: MouseButton::Left,
+    };
+    view.pointer = (format.x + 2.0, format.y + 2.0);
+    assert_eq!(
+        view.event(&mouse(ElementState::Pressed), ModifiersState::empty(), 1.0),
+        Effect::Consumed
+    );
+    assert_eq!(view.pressed, Some(Press::Format));
+    assert_eq!(
+        view.event(&mouse(ElementState::Released), ModifiersState::empty(), 1.0),
+        Effect::Consumed,
+        "changing the format never copies"
+    );
+    assert_eq!(view.format, ExportFormat::Tsv);
+    // Releasing elsewhere cancels the press.
+    view.pointer = (format.x + 2.0, format.y + 2.0);
+    view.event(&mouse(ElementState::Pressed), ModifiersState::empty(), 1.0);
+    view.pointer = (view.layout.body.x, view.layout.body.y + 1.0);
+    view.event(&mouse(ElementState::Released), ModifiersState::empty(), 1.0);
+    assert_eq!(view.format, ExportFormat::Tsv);
+    assert_eq!(view.pressed, None);
+}
+
+#[test]
+fn table_view_format_button_stays_inside_the_card_and_hides_when_cramped() {
+    let mut view = headed_view();
+    for scale in [1.0, 1.25, 2.0, 3.0] {
+        for (w, h) in [
+            (0.0, 0.0),
+            (100.0, 80.0),
+            (240.0, 120.0),
+            (479.0, 300.0),
+            (800.0, 600.0),
+            (7680.0, 4320.0),
+        ] {
+            view.fit(w / scale, h / scale, 14.0, 9.0);
+            let l = view.layout;
+            for r in [l.format, l.back, l.copy] {
+                assert!(r.x + r.w <= w / scale + 0.01);
+                assert!(r.y + r.h <= h / scale + 0.01);
+            }
+            if l.format.w > 0.0 {
+                assert!(l.back.x + l.back.w <= l.format.x);
+                assert!(l.format.x + l.format.w <= l.copy.x);
+            }
+            if l.card.w < FORMAT_MIN_CARD_WIDTH {
+                assert_eq!(l.format.w, 0.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn table_view_format_is_not_offered_after_a_capture_error() {
+    for error in [TableError::NotTable, TableError::Capacity] {
+        let mut view = TableView::default();
+        view.open(7, Err(error));
+        view.fit(900.0, 400.0, 14.0, 9.0);
+        assert!(!view.can_format());
+        press(&mut view, "f", ModifiersState::empty());
+        assert_eq!(view.format, ExportFormat::Plain);
+        assert!(view.copy_text().is_none());
+    }
 }
 
 struct Canvas {
