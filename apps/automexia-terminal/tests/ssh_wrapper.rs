@@ -27,7 +27,7 @@ fn explicit_ssh_preserves_all_arguments_after_the_separator() {
 #[test]
 fn explicit_ssh_shell_and_mode_are_separate_from_native_options() {
     for shell in ["auto", "bash", "zsh", "fish", "powershell", "pwsh"] {
-        for integration in ["auto", "off", "required"] {
+        for integration in ["auto", "off", "required", "terminal"] {
             let parsed = Cli::try_parse_from([
                 "automexia",
                 "+ssh",
@@ -267,6 +267,10 @@ fn explicit_ssh_native_signal_termination_is_preserved() {
     assert_eq!(status.signal(), Some(15));
 }
 
+/// The options `--forward-env` puts in front of the native arguments.
+#[cfg(unix)]
+const FORWARDING: &[u8] = b"-o\0SendEnv=COLORTERM\0-o\0SendEnv=TERM_PROGRAM\0-o\0SendEnv=TERM_PROGRAM_VERSION\0";
+
 #[cfg(unix)]
 fn enhanced_fake(directory: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
@@ -291,6 +295,7 @@ if [ "$1" = -G ]; then
  exit 0
 fi
 printf '%s\0' "$@" > "$AMX_SSH_FIXTURE_RECORD"
+if [ -n "$AMX_SSH_FIXTURE_TERM" ]; then printf '%s' "${TERM-unset}" > "$AMX_SSH_FIXTURE_TERM"; fi
 if [ "$AMX_SSH_FIXTURE_WAIT" = 1 ]; then exec /bin/sleep 30; fi
 if [ "$AMX_SSH_FIXTURE_WAIT" = brief ]; then /bin/sleep 1; fi
 exit 37
@@ -335,12 +340,23 @@ fn explicit_ssh_force_tty_executes_bounded_adapter_and_closes_local_scope() {
         .filter(|value| !value.is_empty())
         .collect::<Vec<_>>();
     assert_eq!(
-        &fields[..4],
+        &fields[..6],
+        [
+            b"-o".as_slice(),
+            b"SendEnv=COLORTERM",
+            b"-o",
+            b"SendEnv=TERM_PROGRAM",
+            b"-o",
+            b"SendEnv=TERM_PROGRAM_VERSION"
+        ]
+    );
+    assert_eq!(
+        &fields[6..10],
         [b"-tt".as_slice(), b"-p", b"2222", b"fixture"]
     );
-    assert_eq!(fields.len(), 5);
-    assert!(fields[4].starts_with(b"amx_plain()"));
-    assert!(fields[4].len() <= automexia_ssh_integration::MAX_BOOTSTRAP_BYTES);
+    assert_eq!(fields.len(), 11);
+    assert!(fields[10].starts_with(b"amx_plain()"));
+    assert!(fields[10].len() <= automexia_ssh_integration::MAX_BOOTSTRAP_BYTES);
     assert_eq!(
         String::from_utf8_lossy(&output.stderr)
             .matches("terminal_scope_v1=")
@@ -568,7 +584,10 @@ fn explicit_ssh_native_interactive_fallback_preserves_argv_in_unknown_scope() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(37));
-        assert_eq!(std::fs::read(record).unwrap(), b"-p\x002222\x00fixture\x00");
+        // Terminal compatibility goes in front; the native arguments are exact.
+        let mut expected = FORWARDING.to_vec();
+        expected.extend_from_slice(b"-p\x002222\x00fixture\x00");
+        assert_eq!(std::fs::read(record).unwrap(), expected);
         let stderr = String::from_utf8(output.stderr).unwrap();
         let frames: Vec<_> = stderr
             .split("terminal_scope_v1=")
@@ -680,6 +699,7 @@ fn explicit_ssh_classifies_the_effective_configuration_of_openssh_before_8_7() {
             "{shell}: {stderr}"
         );
         let argv = std::fs::read(record).unwrap();
+        let argv = argv.strip_prefix(FORWARDING).expect("forwarding options");
         if enhanced {
             // The adapter is appended after the exact native arguments.
             assert!(argv.starts_with(b"-tt\x00-p\x002222\x00fixture\x00amx_plain()"));
@@ -687,4 +707,228 @@ fn explicit_ssh_classifies_the_effective_configuration_of_openssh_before_8_7() {
             assert_eq!(argv, b"-p\x002222\x00fixture\x00");
         }
     }
+}
+
+#[cfg(unix)]
+struct FakeRun {
+    code: Option<i32>,
+    argv: Vec<u8>,
+    term: String,
+    stderr: String,
+}
+
+/// Run the wrapper against the fake client with `TERM` set as given.
+#[cfg(unix)]
+fn run_fake(arguments: &[&str], term: Option<&str>, config: &str) -> FakeRun {
+    let directory = tempfile::tempdir().unwrap();
+    enhanced_fake(directory.path());
+    let record = directory.path().join("argv");
+    let recorded_term = directory.path().join("term");
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_automexia"));
+    command
+        .arg("+ssh")
+        .args(arguments)
+        .env("PATH", directory.path())
+        .env("AMX_SSH_FIXTURE_RECORD", &record)
+        .env("AMX_SSH_FIXTURE_TERM", &recorded_term)
+        .env("AMX_SSH_FIXTURE_CONFIG", config)
+        .stdin(std::process::Stdio::null());
+    match term {
+        Some(term) => command.env("TERM", term),
+        None => command.env_remove("TERM"),
+    };
+    let output = command.output().unwrap();
+    FakeRun {
+        code: output.status.code(),
+        argv: std::fs::read(record).unwrap_or_default(),
+        term: std::fs::read_to_string(recorded_term).unwrap_or_default(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_ssh_never_sends_the_private_terminal_name_to_a_remote_host() {
+    // Every route that reaches the system client: the automatic native
+    // fallback, a command that asks for a terminal, the terminal mode and the
+    // enhanced remote shell session.
+    for (label, arguments) in [
+        ("auto", vec!["--force-tty", "--", "fixture"]),
+        ("command", vec!["--force-tty", "--", "-t", "fixture", "vim"]),
+        (
+            "terminal",
+            vec!["--integration", "terminal", "--force-tty", "--", "fixture"],
+        ),
+        (
+            "enhanced",
+            vec!["--shell", "bash", "--force-tty", "--", "fixture"],
+        ),
+    ] {
+        for private in ["xterm-automexia", "automexia"] {
+            let run = run_fake(&arguments, Some(private), "default");
+            assert_eq!(run.code, Some(37), "{label}: {}", run.stderr);
+            assert_eq!(run.term, "xterm-256color", "{label} from {private}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_ssh_leaves_a_terminal_type_it_did_not_choose_alone() {
+    for term in [
+        Some("tmux-256color"),
+        Some("xterm-256color"),
+        Some(""),
+        None,
+    ] {
+        let run = run_fake(
+            &["--integration", "terminal", "--force-tty", "--", "fixture"],
+            term,
+            "default",
+        );
+        assert_eq!(run.code, Some(37), "{}", run.stderr);
+        assert_eq!(run.term, term.unwrap_or("unset"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_ssh_terminal_mode_is_native_ssh_with_compatibility_only() {
+    // The configuration probe fails here; terminal mode must neither run it nor
+    // refuse to connect, and it adds no remote shell adapter or metadata scope.
+    for config in ["failed", "malformed", "command", "persistent"] {
+        let run = run_fake(
+            &[
+                "--integration",
+                "terminal",
+                "--force-tty",
+                "--",
+                "-p",
+                "2222",
+                "fixture",
+            ],
+            Some("xterm-automexia"),
+            config,
+        );
+        assert_eq!(run.code, Some(37), "{config}: {}", run.stderr);
+        let mut expected = FORWARDING.to_vec();
+        expected.extend_from_slice(b"-p\x002222\x00fixture\x00");
+        assert_eq!(run.argv, expected, "{config}");
+        assert!(!run.stderr.contains("terminal_scope_v1="), "{config}");
+        assert_eq!(run.term, "xterm-256color", "{config}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_ssh_forwarding_options_are_only_added_when_a_terminal_can_open() {
+    let forwarding = |arguments: &[&str]| {
+        let run = run_fake(arguments, Some("xterm-automexia"), "default");
+        assert_eq!(run.code, Some(37), "{}", run.stderr);
+        // TERM is replaced whenever it would be inherited; only the argument
+        // list depends on whether a remote terminal can be requested.
+        assert_eq!(run.term, "xterm-256color");
+        run.argv.starts_with(FORWARDING)
+    };
+    let terminal = ["--integration", "terminal", "--force-tty", "--"];
+    for (arguments, expected) in [
+        (vec!["fixture"], true),
+        (vec!["-t", "fixture", "vim"], true),
+        (vec!["fixture", "-t", "vim"], true),
+        (vec!["-p", "2222", "fixture"], true),
+        // No remote terminal: plain commands, tunnels, control operations.
+        (vec!["fixture", "uptime"], false),
+        (vec!["-t", "-T", "fixture", "vim"], false),
+        (vec!["-N", "-L", "8080:localhost:80", "fixture"], false),
+        (vec!["-W", "target:22", "fixture"], false),
+        (vec!["-O", "check", "fixture"], false),
+    ] {
+        let arguments: Vec<&str> = terminal
+            .iter()
+            .copied()
+            .chain(arguments.iter().copied())
+            .collect();
+        assert_eq!(forwarding(&arguments), expected, "{arguments:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_ssh_native_passthrough_stays_exact_unless_compatibility_is_requested() {
+    let exact = |arguments: &[&str]| {
+        let run = run_fake(arguments, Some("xterm-automexia"), "default");
+        assert_eq!(run.code, Some(37), "{}", run.stderr);
+        run
+    };
+    // Off keeps both the argument list and the environment as they were.
+    let off = exact(&[
+        "--integration",
+        "off",
+        "--force-tty",
+        "--",
+        "-p",
+        "2222",
+        "fixture",
+    ]);
+    assert_eq!(off.argv, b"-p\x002222\x00fixture\x00");
+    assert_eq!(off.term, "xterm-automexia");
+    assert!(off.stderr.is_empty(), "{}", off.stderr);
+    // Switching forwarding off keeps them in the other modes too.
+    for integration in ["auto", "terminal"] {
+        let run = exact(&[
+            "--integration",
+            integration,
+            "--forward-env=false",
+            "--force-tty",
+            "--",
+            "-p",
+            "2222",
+            "fixture",
+        ]);
+        assert_eq!(run.argv, b"-p\x002222\x00fixture\x00", "{integration}");
+        assert_eq!(run.term, "xterm-automexia", "{integration}");
+        // Terminal mode is native SSH; automatic mode keeps its metadata scope.
+        assert_eq!(
+            run.stderr.contains("terminal_scope_v1="),
+            integration == "auto",
+            "{integration}"
+        );
+    }
+    // An explicit request applies the compatibility to an otherwise native run.
+    for flag in ["--forward-env", "--forward-env=true"] {
+        let run = exact(&["--integration", "off", flag, "--force-tty", "--", "fixture"]);
+        let mut expected = FORWARDING.to_vec();
+        expected.extend_from_slice(b"fixture\0");
+        assert_eq!(run.argv, expected, "{flag}");
+        assert_eq!(run.term, "xterm-256color", "{flag}");
+    }
+}
+
+#[test]
+fn explicit_ssh_terminal_options_reject_unknown_values_and_helper_upload_combinations() {
+    for rejected in [
+        vec!["+ssh", "--forward-env=maybe", "--", "fixture"],
+        vec!["+ssh", "--forward-env", "false", "--", "fixture"],
+        vec!["+ssh", "--integration", "compat", "--", "fixture"],
+    ] {
+        assert!(Cli::try_parse_from(["automexia"].into_iter().chain(rejected)).is_err());
+    }
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_automexia"))
+        .args([
+            "+ssh",
+            "--shell",
+            "bash",
+            "--integration",
+            "terminal",
+            "--helper-upload",
+            "private-fixture",
+            "--",
+            "fixture",
+        ])
+        .env("PATH", "")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("private-fixture"));
 }
