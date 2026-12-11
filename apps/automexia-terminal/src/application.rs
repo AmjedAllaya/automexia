@@ -2197,6 +2197,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                 == crate::renderer::connection_hub::ConnectionHubHit::ReviewFiles
                             {
                                 route.choose_connection_hub_files();
+                            } else if hit
+                                == crate::renderer::connection_hub::ConnectionHubHit::CopyCommand
+                            {
+                                route.window.screen.copy_reviewed_openssh_command(
+                                    &mut self.router.clipboard,
+                                );
                             } else {
                                 route.window.screen.handle_connection_hub_hit(hit);
                             }

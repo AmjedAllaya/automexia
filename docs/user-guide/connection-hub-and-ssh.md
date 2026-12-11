@@ -64,9 +64,11 @@ Shift+Tab move between fields and actions. Paste works with `Ctrl+V`,
 characters and overlong text are rejected as a whole. Paste never submits a form
 or sends terminal input.
 
-From a connection review, `C` copies the prepared SSH command. Return to a
-terminal, paste it, review it, and press Enter yourself. A failed clipboard write
-is reported as a failure. OpenSSH still owns host-key verification, authentication
+From a connection review, choose **Copy command** or press `C` to copy the
+prepared SSH command; the same button works with the pointer and the key.
+Return to a terminal, paste it, review it, and press Enter yourself. A failed
+clipboard write is reported as a failure. While managed launch is unavailable,
+the Allow buttons are shown disabled and Copy command is the action that works. OpenSSH still owns host-key verification, authentication
 and any configured helper commands; reviewing inventory does not approve them.
 
 ## What is available

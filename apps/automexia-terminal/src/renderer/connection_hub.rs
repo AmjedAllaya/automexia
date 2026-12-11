@@ -88,6 +88,7 @@ pub enum ConnectionHubHit {
     CancelOverlay,
     SelectRow { visible_index: usize },
     ToggleFavorite { visible_index: usize },
+    CopyCommand,
     ApproveOnce,
     ApproveSession,
     DenyManagedLaunch,
@@ -121,6 +122,7 @@ struct Layout {
     connection_review_panel: Option<Rect>,
     connection_review_cards: Vec<Rect>,
     connection_review_back: Option<Rect>,
+    connection_review_copy: Option<Rect>,
     connection_review_primary: Option<Rect>,
     connection_review_session: Option<Rect>,
     connection_review_deny: Option<Rect>,
@@ -420,6 +422,13 @@ impl ConnectionHub {
             .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
         {
             return Some(ConnectionHubHit::BackToResults);
+        }
+        if presentation.direct_openssh_review.is_some()
+            && layout
+                .connection_review_copy
+                .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
+        {
+            return Some(ConnectionHubHit::CopyCommand);
         }
         let (approval_enabled, allow_session_enabled) = presentation
             .direct_openssh_review
@@ -1644,19 +1653,34 @@ impl ConnectionHub {
                 card,
             )
         });
-        let connection_review_primary = connection_review_panel.map(|panel| {
+        // One action row of four equal targets: copying the reviewed command is
+        // the action that always works, so it leads; the managed decisions
+        // follow and Cancel stays last.
+        let connection_review_copy = connection_review_panel.map(|panel| {
             let tiny = panel.height < 180.0;
             let action_gap = if tiny { 4.0 } else { 8.0 };
             bounded_to(
                 Rect {
                     x: panel.x + 14.0,
                     y: panel.y + panel.height - if tiny { 34.0 } else { 48.0 },
-                    width: ((panel.width - 28.0 - action_gap * 2.0) / 3.0).max(1.0),
+                    width: ((panel.width - 28.0 - action_gap * 3.0) / 4.0).max(1.0),
                     height: if tiny { 28.0 } else { 34.0 },
                 },
                 panel,
             )
         });
+        let connection_review_primary = connection_review_panel
+            .zip(connection_review_copy)
+            .map(|(panel, copy)| {
+                let action_gap = if panel.height < 180.0 { 4.0 } else { 8.0 };
+                bounded_to(
+                    Rect {
+                        x: copy.x + copy.width + action_gap,
+                        ..copy
+                    },
+                    panel,
+                )
+            });
         let connection_review_session = connection_review_panel
             .zip(connection_review_primary)
             .map(|(panel, primary)| {
@@ -1683,7 +1707,7 @@ impl ConnectionHub {
             });
         let mut connection_review_cards = Vec::new();
         if let (Some(panel), Some(primary)) =
-            (connection_review_panel, connection_review_primary)
+            (connection_review_panel, connection_review_copy)
         {
             let tiny = panel.height < 180.0;
             let review_gap = if tiny { 4.0 } else { gap };
@@ -1742,6 +1766,7 @@ impl ConnectionHub {
             connection_review_panel,
             connection_review_cards,
             connection_review_back,
+            connection_review_copy,
             connection_review_primary,
             connection_review_session,
             connection_review_deny,
@@ -2525,26 +2550,40 @@ fn render_connection_review(
     if panel.height >= 200.0 {
         if let Some(diagnostic) = presentation.direct_openssh_diagnostic {
             let status = format!("⚠ {}", managed_launch_recovery(diagnostic));
-            if let Some(primary) = layout.connection_review_primary {
+            if let Some(copy) = layout.connection_review_copy {
                 sugarloaf.text_mut().draw(
-                    primary.x,
-                    primary.y - 19.0,
+                    copy.x,
+                    copy.y - 19.0,
                     &truncated(&status, 72),
                     &text(10.0, color_u8(theme.warning), true),
                 );
             }
         }
     }
+    if let Some(copy) = layout.connection_review_copy {
+        let ready = presentation.direct_openssh_review.is_some();
+        let caption = fitted_caption(
+            sugarloaf,
+            copy.width,
+            &label,
+            &["Copy command  C", "Copy  C", "Copy"],
+        );
+        button(sugarloaf, copy, caption, !ready, &label, theme);
+    }
     if let Some(primary) = layout.connection_review_primary {
-        let caption = if !approval_enabled {
-            "Unavailable"
-        } else if primary.width < 220.0 {
-            "Allow once  A"
+        let reviewed_label = presentation
+            .direct_openssh_review
+            .as_ref()
+            .map_or("Allow once", |review| review.primary_label);
+        let caption = if approval_enabled {
+            fitted_caption(
+                sugarloaf,
+                primary.width,
+                &label,
+                &[reviewed_label, "Allow once  A", "Once  A", "A"],
+            )
         } else {
-            presentation
-                .direct_openssh_review
-                .as_ref()
-                .map_or("Allow once", |review| review.primary_label)
+            fitted_caption(sugarloaf, primary.width, &label, &["Unavailable", "N/A"])
         };
         button(
             sugarloaf,
@@ -2556,26 +2595,46 @@ fn render_connection_review(
         );
     }
     if let Some(session) = layout.connection_review_session {
+        let candidates: &[&str] = if !approval_enabled {
+            &["Session unavailable", "Session", "N/A"]
+        } else if !allow_session_enabled {
+            &["Allow once required", "Once only", "N/A"]
+        } else {
+            &["Allow for session  S", "Session  S", "S"]
+        };
+        let caption = fitted_caption(sugarloaf, session.width, &label, candidates);
         button(
             sugarloaf,
             session,
-            if !approval_enabled {
-                "Session unavailable"
-            } else if !allow_session_enabled {
-                "Allow once required"
-            } else if session.width < 130.0 {
-                "Session  S"
-            } else {
-                "Allow for session  S"
-            },
+            caption,
             !(approval_enabled && allow_session_enabled),
             &label,
             theme,
         );
     }
     if let Some(deny) = layout.connection_review_deny {
-        button(sugarloaf, deny, "Cancel  D", false, &label, theme);
+        let caption =
+            fitted_caption(sugarloaf, deny.width, &label, &["Cancel  D", "Cancel", "D"]);
+        button(sugarloaf, deny, caption, false, &label, theme);
     }
+}
+
+/// Pick the first caption that fits the control, falling back to the last,
+/// shortest one, so a narrow window or large text scale never lets a label
+/// spill into its neighbor.
+fn fitted_caption<'a>(
+    sugarloaf: &mut Sugarloaf,
+    width: f32,
+    options: &DrawOpts,
+    candidates: &[&'a str],
+) -> &'a str {
+    let available = (width - 12.0).max(1.0);
+    for candidate in candidates.iter().copied() {
+        if sugarloaf.text_mut().measure(candidate, options) <= available {
+            return candidate;
+        }
+    }
+    candidates.last().copied().unwrap_or("")
 }
 
 fn managed_launch_recovery(diagnostic: &str) -> &'static str {
@@ -2597,7 +2656,7 @@ fn managed_launch_recovery(diagnostic: &str) -> &'static str {
             "The terminal session could not be created; try again"
         }
         "connection-launch-protected-review-pending" => {
-            "Protected security review is still pending"
+            "Managed launch is pending security review · use Copy command"
         }
         "connection-launch-package-attestation-unavailable" => {
             "Package verification is unavailable"
@@ -2834,7 +2893,11 @@ fn render_status_footer(
             (footer.width - 20.0).max(0.0),
             16.0,
         ],
-        if presentation.ssh_picker {
+        if presentation.view.route == HubRoute::Review
+            && presentation.direct_openssh_review.is_some()
+        {
+            "C: copy command · Esc / Backspace / Alt+Left: back"
+        } else if presentation.ssh_picker {
             "Uses system OpenSSH · Enter: preview · Esc: back"
         } else {
             "Esc / Backspace / Alt+Left: back"
@@ -2863,8 +2926,18 @@ fn status_summary(
             .map_or_else(|| "Enter one host · preparation only".into(), str::to_owned);
     }
     if presentation.view.route == HubRoute::Review {
+        let managed_launch_available = presentation
+            .direct_openssh_review
+            .as_ref()
+            .is_some_and(|review| review.approval_action_enabled);
         return presentation.direct_openssh_diagnostic.map_or_else(
-            || "Choose an approval · protected checks run before launch".into(),
+            || {
+                if managed_launch_available {
+                    "Choose an approval · protected checks run before launch".into()
+                } else {
+                    "Managed launch is unavailable · copy the command and run it in your terminal".into()
+                }
+            },
             |diagnostic| managed_launch_recovery(diagnostic).into(),
         );
     }
@@ -4143,6 +4216,7 @@ mod tests {
             let layout = ConnectionHub::layout(&presentation, dimensions);
             let panel = layout.connection_review_panel.unwrap();
             let back = layout.connection_review_back.unwrap();
+            let copy = layout.connection_review_copy.unwrap();
             let primary = layout.connection_review_primary.unwrap();
             let session = layout.connection_review_session.unwrap();
             let deny = layout.connection_review_deny.unwrap();
@@ -4164,18 +4238,27 @@ mod tests {
                 .connection_review_cards
                 .iter()
                 .copied()
-                .chain([panel, back, primary, session, deny])
+                .chain([panel, back, copy, primary, session, deny])
             {
                 assert!(rect.x >= layout.card.x);
                 assert!(rect.y >= layout.card.y);
                 assert!(rect.x + rect.width <= layout.card.x + layout.card.width);
                 assert!(rect.y + rect.height <= layout.card.y + layout.card.height);
             }
+            // The four action targets share one row and never overlap.
+            for (left, right) in [(copy, primary), (primary, session), (session, deny)] {
+                assert!(left.x + left.width <= right.x);
+                assert!(left.width >= 1.0 && right.width >= 1.0);
+            }
             let mut hub = ConnectionHub::default();
             hub.set_presentation(Some(presentation));
             assert_eq!(
                 hub.hit_test(back.x + 1.0, back.y + 1.0, dimensions),
                 Some(ConnectionHubHit::BackToResults)
+            );
+            assert_eq!(
+                hub.hit_test(copy.x + 1.0, copy.y + 1.0, dimensions),
+                Some(ConnectionHubHit::CopyCommand)
             );
             assert_eq!(
                 hub.hit_test(primary.x + 1.0, primary.y + 1.0, dimensions),
@@ -4200,10 +4283,21 @@ mod tests {
         review.allow_session_enabled = false;
         let dimensions = (1280.0, 720.0, 1.0);
         let layout = ConnectionHub::layout(&presentation, dimensions);
+        let copy = layout.connection_review_copy.unwrap();
         let primary = layout.connection_review_primary.unwrap();
         let deny = layout.connection_review_deny.unwrap();
+        assert_eq!(
+            status_summary(&presentation, "ignored"),
+            "Managed launch is unavailable · copy the command and run it in your terminal"
+        );
         let mut hub = ConnectionHub::default();
         hub.set_presentation(Some(presentation));
+        // Managed approval is unavailable, but the reviewed command can still
+        // be copied with the pointer, exactly as with the C key.
+        assert_eq!(
+            hub.hit_test(copy.x + 1.0, copy.y + 1.0, dimensions),
+            Some(ConnectionHubHit::CopyCommand)
+        );
         assert_eq!(
             hub.hit_test(primary.x + 1.0, primary.y + 1.0, dimensions),
             Some(ConnectionHubHit::Inert)
@@ -4219,6 +4313,29 @@ mod tests {
         assert_eq!(
             managed_launch_recovery("connection-trust-copy-failed"),
             "Clipboard unavailable; nothing was copied"
+        );
+    }
+
+    #[test]
+    fn copy_command_is_inert_while_no_connection_is_prepared() {
+        let mut presentation = review_presentation();
+        presentation.direct_openssh_review = None;
+        let dimensions = (1280.0, 720.0, 1.0);
+        let layout = ConnectionHub::layout(&presentation, dimensions);
+        let copy = layout.connection_review_copy.unwrap();
+        let mut hub = ConnectionHub::default();
+        hub.set_presentation(Some(presentation));
+        assert_eq!(
+            hub.hit_test(copy.x + 1.0, copy.y + 1.0, dimensions),
+            Some(ConnectionHubHit::Inert)
+        );
+    }
+
+    #[test]
+    fn pending_security_review_points_to_the_copy_action() {
+        assert_eq!(
+            managed_launch_recovery("connection-launch-protected-review-pending"),
+            "Managed launch is pending security review · use Copy command"
         );
     }
 
