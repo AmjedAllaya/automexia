@@ -46,6 +46,21 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
                     }
                 }
             }
+            # Only the shell can change its own directory. `amx cd <place>` asks the
+            # helper for the folder, then enters it here; listing, --print and
+            # every other shape go to the helper unchanged.
+            if ($args.Count -eq 2 -and $args[0] -ceq 'cd' -and "$($args[1])".Length -gt 0 -and
+                -not "$($args[1])".StartsWith('-')) {
+                $destination = @(& $program cd --print "$($args[1])" | ForEach-Object { $_ })
+                $exitCode = $LASTEXITCODE
+                if ($exitCode -ne 0 -or $destination.Count -ne 1 -or -not $destination[0]) {
+                    # Windows PowerShell 5.1 may leave the caller's status at 0 here.
+                    $global:LASTEXITCODE = if ($exitCode) { $exitCode } else { 1 }
+                    return
+                }
+                Set-Location -LiteralPath $destination[0]
+                return
+            }
             if ($consoleLauncher) {
                 # A console executable waits synchronously and inherits the real
                 # stdout handle, including PowerShell redirects and pipelines.
