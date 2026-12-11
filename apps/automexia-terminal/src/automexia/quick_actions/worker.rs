@@ -1408,6 +1408,7 @@ mod tests {
             provenance: ActionProvenance::User,
             enabled: true,
             alias_projection: None,
+            table_row: None,
         };
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join("actions");
