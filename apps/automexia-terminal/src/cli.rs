@@ -103,6 +103,14 @@ pub struct Cli {
 impl Cli {
     fn command_for_display(interactive: bool) -> clap::Command {
         let command = Self::command();
+        // Commands served by extensions are parsed by the extension before this
+        // parser runs. They are listed here only so root help shows them.
+        #[cfg(not(target_arch = "wasm32"))]
+        let command = command.subcommands(
+            crate::automexia::extension_host::host()
+                .commands()
+                .map(|surface| clap::Command::new(surface.name).about(surface.about)),
+        );
         if interactive {
             command.before_help(branding::compact_wordmark())
         } else {
