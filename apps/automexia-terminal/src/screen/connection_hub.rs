@@ -8,6 +8,7 @@ use automexia_ui_model::connection_hub::{
     HubFocus, HubKey, HubRoute, HubVisualPreferences, Viewport,
 };
 use rio_backend::clipboard::{Clipboard, ClipboardType};
+use rio_backend::crosswords::Mode;
 use rio_window::{
     event::{ElementState, KeyEvent},
     keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
@@ -130,6 +131,7 @@ fn hub_section_shortcut(
 
 enum ManagedApprovalAction {
     Allow(Decision),
+    InsertReviewedCommand,
     CopyReviewedCommand,
     Deny,
 }
@@ -154,6 +156,9 @@ fn managed_approval_action(
         Key::Character(value) if value.eq_ignore_ascii_case("s") => {
             Some(ManagedApprovalAction::Allow(Decision::AllowSession))
         }
+        Key::Character(value) if value.eq_ignore_ascii_case("i") => {
+            Some(ManagedApprovalAction::InsertReviewedCommand)
+        }
         Key::Character(value) if value.eq_ignore_ascii_case("c") => {
             Some(ManagedApprovalAction::CopyReviewedCommand)
         }
@@ -162,6 +167,12 @@ fn managed_approval_action(
         }
         _ => None,
     }
+}
+
+/// A full-screen program or terminal Vi mode reads keys itself, so text
+/// inserted as if at a shell prompt would go to the wrong place.
+fn terminal_owns_keyboard(mode: Mode) -> bool {
+    mode.intersects(Mode::ALT_SCREEN | Mode::VI)
 }
 
 fn hub_paste_shortcut(key: &Key, modifiers: ModifiersState) -> bool {
@@ -429,6 +440,63 @@ impl Screen<'_> {
                 .report_direct_openssh_diagnostic(managed_publish_diagnostic(error)),
         }
     }
+    /// Copy the exact reviewed command for the user to run in a terminal of
+    /// their choice. Keyboard `C` and the Copy command button share this one
+    /// path, so both report a failed clipboard write instead of a success.
+    pub fn copy_reviewed_openssh_command(&mut self, clipboard: &mut Clipboard) {
+        if let Some(preparation) = self.connection_hub.direct_openssh_preparation() {
+            let copied = clipboard
+                .try_set(ClipboardType::Clipboard, preparation.user_owned_command())
+                .is_ok();
+            self.connection_hub
+                .report_direct_openssh_diagnostic(if copied {
+                    "connection-trust-command-copied"
+                } else {
+                    "connection-trust-copy-failed"
+                });
+        }
+        self.sync_connection_hub();
+        self.mark_dirty();
+    }
+
+    /// Put the exact reviewed command at the prompt of the terminal under the
+    /// Hub, then close the Hub so the person can read it, edit it and press
+    /// Enter themselves. This is the route-owned reviewed-command insertion
+    /// (`deliver_action_insert`): one bounded, single-line paste to one
+    /// route-pinned terminal that is never submitted. A full-screen program or
+    /// terminal Vi mode owns the keyboard in a way a prompt insertion would
+    /// corrupt, so those keep the Hub open and point to Copy instead.
+    pub fn insert_reviewed_openssh_command(&mut self) {
+        let Some(command) = self
+            .connection_hub
+            .direct_openssh_preparation()
+            .map(|preparation| preparation.user_owned_command())
+        else {
+            return;
+        };
+        let context = self.context_manager.current();
+        let target = context.paste_target();
+        let owns_keyboard = terminal_owns_keyboard(context.terminal.lock().mode());
+        let diagnostic = if owns_keyboard {
+            "connection-insert-terminal-busy"
+        } else {
+            match self.context_manager.deliver_action_insert(target, &command) {
+                Ok(_) => {
+                    let _ = self.connection_hub.close();
+                    self.renderer.command_palette.remember_menu_origin(None);
+                    self.renderer.connection_hub.set_presentation(None);
+                    self.mark_dirty();
+                    return;
+                }
+                Err(_) => "connection-insert-failed",
+            }
+        };
+        self.connection_hub
+            .report_direct_openssh_diagnostic(diagnostic);
+        self.sync_connection_hub();
+        self.mark_dirty();
+    }
+
     pub fn connection_hub_is_active(&self) -> bool {
         self.connection_hub.is_active()
     }
@@ -850,25 +918,12 @@ impl Screen<'_> {
                     self.mark_dirty();
                     return true;
                 }
+                Some(ManagedApprovalAction::InsertReviewedCommand) => {
+                    self.insert_reviewed_openssh_command();
+                    return true;
+                }
                 Some(ManagedApprovalAction::CopyReviewedCommand) => {
-                    if let Some(preparation) =
-                        self.connection_hub.direct_openssh_preparation()
-                    {
-                        let copied = clipboard
-                            .try_set(
-                                ClipboardType::Clipboard,
-                                preparation.user_owned_command(),
-                            )
-                            .is_ok();
-                        self.connection_hub
-                            .report_direct_openssh_diagnostic(if copied {
-                                "connection-trust-command-copied"
-                            } else {
-                                "connection-trust-copy-failed"
-                            });
-                    }
-                    self.sync_connection_hub();
-                    self.mark_dirty();
+                    self.copy_reviewed_openssh_command(clipboard);
                     return true;
                 }
                 Some(ManagedApprovalAction::Deny) => {
@@ -1152,6 +1207,10 @@ impl Screen<'_> {
             ConnectionHubHit::CancelReviewedScan => {
                 self.connection_hub.cancel_grant_review();
             }
+            // Copying needs the clipboard, so the pointer handler routes it
+            // through `copy_reviewed_openssh_command` before reaching here.
+            ConnectionHubHit::CopyCommand => {}
+            ConnectionHubHit::InsertCommand => self.insert_reviewed_openssh_command(),
             ConnectionHubHit::ApproveOnce => {
                 self.attempt_managed_openssh(Decision::AllowOnce);
             }
@@ -1191,6 +1250,38 @@ impl Screen<'_> {
             self.sync_connection_hub();
             self.mark_dirty();
         }
+    }
+
+    /// Wheel notches over the Hub, positive toward the top of its list.
+    /// Returns whether anything moved so the caller redraws only then.
+    pub fn scroll_connection_hub_lines(&mut self, lines_toward_top: f32) -> bool {
+        if !self.connection_hub.is_active() {
+            return false;
+        }
+        let moved = self.connection_hub.scroll_lines(lines_toward_top);
+        self.finish_connection_hub_scroll(moved)
+    }
+
+    /// Precision-trackpad motion over the Hub in logical pixels, positive
+    /// toward the top of its list.
+    pub fn scroll_connection_hub_pixels(&mut self, pixels_toward_top: f64) -> bool {
+        if !self.connection_hub.is_active() {
+            return false;
+        }
+        let moved = self.connection_hub.scroll_pixels(pixels_toward_top);
+        self.finish_connection_hub_scroll(moved)
+    }
+
+    pub fn reset_connection_hub_scroll_gesture(&mut self) {
+        self.connection_hub.reset_scroll_gesture();
+    }
+
+    fn finish_connection_hub_scroll(&mut self, moved: bool) -> bool {
+        if moved {
+            self.sync_connection_hub();
+            self.mark_dirty();
+        }
+        moved
     }
 
     pub fn connection_hub_ime_commit(&mut self, value: &str) {
@@ -1243,6 +1334,22 @@ mod tests {
             managed_approval_action(&Key::Character("c".into()), none, &HubFocus::Review,),
             Some(ManagedApprovalAction::CopyReviewedCommand)
         ));
+        for value in ["i", "I"] {
+            assert!(matches!(
+                managed_approval_action(
+                    &Key::Character(value.into()),
+                    none,
+                    &HubFocus::Back,
+                ),
+                Some(ManagedApprovalAction::InsertReviewedCommand)
+            ));
+        }
+        assert!(managed_approval_action(
+            &Key::Character("i".into()),
+            ModifiersState::CONTROL,
+            &HubFocus::Review,
+        )
+        .is_none());
         assert!(matches!(
             managed_approval_action(&Key::Character("d".into()), none, &HubFocus::Review,),
             Some(ManagedApprovalAction::Deny)
@@ -1253,6 +1360,20 @@ mod tests {
             &HubFocus::Review,
         )
         .is_none());
+    }
+
+    #[test]
+    fn insertion_is_refused_only_where_a_program_owns_the_keyboard() {
+        assert!(terminal_owns_keyboard(Mode::ALT_SCREEN));
+        assert!(terminal_owns_keyboard(Mode::VI));
+        assert!(terminal_owns_keyboard(
+            Mode::ALT_SCREEN | Mode::BRACKETED_PASTE
+        ));
+        assert!(!terminal_owns_keyboard(Mode::empty()));
+        assert!(!terminal_owns_keyboard(Mode::BRACKETED_PASTE));
+        assert!(!terminal_owns_keyboard(
+            Mode::BRACKETED_PASTE | Mode::SHOW_CURSOR
+        ));
     }
 
     #[test]

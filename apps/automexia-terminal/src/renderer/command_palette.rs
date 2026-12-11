@@ -800,7 +800,7 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::OpenSshPicker,
     },
     Command {
-        title: "Connection Hub (read-only)",
+        title: "Connection Hub",
         shortcut: SHORTCUT_CONNECTION_HUB,
         action: PaletteAction::OpenConnections,
     },

@@ -27,11 +27,31 @@ const FORWARDED: [&str; 3] = ["COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Compat {
     forward_env: bool,
+    /// The remote host knows Automexia's terminal type, so it can be sent as is.
+    terminfo_ready: bool,
 }
 
 impl Compat {
     pub(crate) const fn new(forward_env: bool) -> Self {
-        Self { forward_env }
+        Self {
+            forward_env,
+            terminfo_ready: false,
+        }
+    }
+
+    /// Records that the destination has Automexia's terminfo entry, so the
+    /// terminal type is no longer replaced. Environment forwarding is unchanged.
+    pub(crate) const fn with_terminfo(self, ready: bool) -> Self {
+        Self {
+            terminfo_ready: ready,
+            ..self
+        }
+    }
+
+    /// Whether the terminal type is sent unchanged because the destination has
+    /// the matching terminfo entry.
+    pub(crate) const fn terminfo_ready(self) -> bool {
+        self.terminfo_ready
     }
 
     /// Whether the wrapper adjusts the terminal presented to the remote host.
@@ -79,8 +99,11 @@ impl Compat {
         inherited: Option<&OsStr>,
         guest_session: bool,
     ) -> Option<&'static str> {
-        (self.enabled() && !guest_session && inherited.is_some_and(is_private_term))
-            .then_some(PORTABLE_TERM)
+        (self.enabled()
+            && !self.terminfo_ready
+            && !guest_session
+            && inherited.is_some_and(is_private_term))
+        .then_some(PORTABLE_TERM)
     }
 
     /// The native client process with compatibility applied, executed by the
@@ -148,6 +171,23 @@ mod tests {
         );
         assert!(!Compat::new(false).enabled());
         assert!(Compat::default() == Compat::new(false));
+    }
+
+    #[test]
+    fn a_destination_with_the_terminfo_entry_receives_the_private_terminal_name() {
+        let ready = Compat::new(true).with_terminfo(true);
+        assert!(ready.terminfo_ready());
+        assert_eq!(ready.term(Some(OsStr::new("xterm-automexia")), false), None);
+        // Forwarding is independent of the terminal type.
+        assert_eq!(
+            ready.environment_arguments(),
+            Compat::new(true).environment_arguments()
+        );
+        assert!(!Compat::new(true).terminfo_ready());
+        assert_eq!(
+            Compat::new(true).term(Some(OsStr::new("xterm-automexia")), false),
+            Some(PORTABLE_TERM)
+        );
     }
 
     #[test]
