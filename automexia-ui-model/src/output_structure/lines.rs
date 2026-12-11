@@ -8,8 +8,8 @@
 use super::{
     credentials, data,
     lexer::{self, Word},
-    progress, prompts, results, shapes, traces, Analyzer, Field, FieldRole, LineKind,
-    Row, FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED,
+    progress, prompts, results, shapes, traces, vcs, Analyzer, Field, FieldRole,
+    LineKind, Row, FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED,
     FLAG_MENU_STRICT, FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
 };
 
@@ -479,7 +479,12 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                     if comma || word.colon || next.colon {
                         None
                     } else {
-                        results::count_pair(core, unit)
+                        results::count_pair(core, unit).or_else(|| {
+                            core.bytes()
+                                .all(|b| b.is_ascii_digit())
+                                .then(|| vcs::change_word(unit))
+                                .flatten()
+                        })
                     }
                 };
                 if let Some(role) = role {
@@ -487,7 +492,9 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                         start: word.core_start,
                         end: next.core_end
                             + u32::from(
-                                unit.ends_with("(s")
+                                ["(s", "(+", "(-"]
+                                    .iter()
+                                    .any(|tail| unit.ends_with(tail))
                                     && text.as_bytes().get(next.core_end as usize)
                                         == Some(&b')'),
                             ),
@@ -565,6 +572,10 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
             continue;
         }
         // Single-word shapes.
+        if vcs::stat_bar(text, &word, toks) {
+            w += 1;
+            continue;
+        }
         let role = shapes::classify_word(core);
         match role {
             Some(FieldRole::Path) => {
@@ -688,7 +699,7 @@ pub(super) fn merge(
 
 /// Replace whatever tokens overlap `start..end` with one token of `role`, and
 /// return its index. Tokens are kept sorted by position.
-fn cover(toks: &mut Vec<Tok>, start: u32, end: u32, role: FieldRole) -> usize {
+pub(super) fn cover(toks: &mut Vec<Tok>, start: u32, end: u32, role: FieldRole) -> usize {
     let first = toks
         .iter()
         .position(|t| t.end > start)
@@ -985,6 +996,9 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     build_toks(text, &a.words, &mut toks);
     traces::exit_states(text, &mut toks);
     results::result_row(text, &a.words, &mut toks);
+    if !vcs::ref_result(text, &a.words, &mut toks) {
+        vcs::short_status(text, &a.words, &mut toks);
+    }
     let words_len = a.words.len();
 
     // 4. Confirmation prompts: `Proceed? [Y/n]`.
@@ -1233,6 +1247,9 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     }
 
     // 8. `Label: value` facts.
+    if lead == 0 {
+        vcs::changed_file(text, &a.words, &mut toks);
+    }
     let mut facts = key_values(text, &mut toks, lead);
     if !facts && lead == 0 && !heading_row && data::assignment(text, &a.words, &mut toks)
     {

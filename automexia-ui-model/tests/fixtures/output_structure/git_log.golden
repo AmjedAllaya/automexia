@@ -4,5 +4,5 @@ KeyValue	[label|Date:]   [timestamp|Wed Dec 9 14:03:11 2026 +0000]
 Blank	
 Plain	    Fix the widget cache invalidation
 Blank	
-Plain	 [path|src/cache.rs] [muted||] [number|12] ++++++------
-Plain	 [number|1] file changed, [number|6] insertions(+), [number|6] deletions(-)
+Plain	 [path|src/cache.rs] [muted||] [number|12] [added|++++++][removed|------]
+Plain	 [number|1] file changed, [added|6 insertions(+)], [removed|6 deletions(-)]

@@ -30,6 +30,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | Confirmation prompts (`Continue? [Y/n]`, `[y/d/N]`, `Do you want to continue?`) | Bold question, accent choice group |
 | Requests and key presses (`Enter a value (default: 8080):`, `Press any key to continue`) | Bold verb, accent keys and choices, muted hints |
 | Progress bars, spinners, rates (`[=====>    ] 45%`, `⠋ Installing…`, `3.2MB/s`, `[1/4] Resolving…`) | Colored bar fill with quiet brackets, accent action word, blue rates |
+| Git status, pushes and diffstats (`modified:   src/main.rs`, ` M src/main.rs`, `! [rejected]`, `1a2b3c4..5d6e7f8`, `12 ++++----`) | Amber modified, green new, red deleted and conflicts, per-letter short status codes, green and red diffstat bars |
 | JSON, YAML and TOML (`"name": "widget"`, `enabled: true`, `host = "0.0.0.0"`) | Accent keys, quoted strings, blue numbers, and `true`, `false` and `null` in their own colors |
 | Test and build results (`5 passed, 1 failed`, `..F.s..`, `ok 1 - adds`, `--- PASS: TestAdd`, `Failures: 1`) | Green passes, red failures, amber skips, dim zeros, one color per test in a progress run |
 | Stack traces and how a program ended (`at handler (index.js:14:22)`, `File "app.py", line 12`, `ValueError:`, `exit status 2`, `Killed`) | Quiet markers, blue function names, path colors, red error types and non-zero exit codes |
@@ -107,6 +108,17 @@ and `true`, `false` or `null` after them keep their own. In YAML the `key:` alre
 did; a TOML or INI pair (`host = "0.0.0.0"`) now gets the same treatment. A quoted
 word inside a sentence (`cat: '/etc/x': Permission denied`) is not mistaken for a
 key, and the words `true` or `null` in ordinary prose are left alone.
+
+## Version control
+
+Changed files are colored by what happened to them: `modified:` is amber, `new file:`
+is green, `deleted:` and merge conflicts (`both modified:`, `CONFLICT`) are red,
+`renamed:` is blue, and the files themselves use the path colors. The short form
+(` M src/main.rs`, `?? notes.md`) colors each status letter. A push or fetch row
+marks `[rejected]` in red and `[new branch]` in green, a commit range such as
+`1a2b3c4..5d6e7f8` reads as an identifier, and a diffstat shows its `+` run in green
+and its `-` run in red, with the same colors in `12 insertions(+), 4 deletions(-)`.
+Single letters in an ordinary sentence (`A README.md`) are left alone.
 
 ## What it never does
 

@@ -35,6 +35,7 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Adjacency | `lines` | A word beside a version is the *subject* (`tar (1.35)`, `lodash@4`, `name==1.2`, `tool-1.0.2`, optionally past an architecture). `key=value` yields a label. |
 | Credential prompts | `credentials` | A short, request-shaped label that asks for a secret, a code or an account name (`[sudo] password for alice:`, `Enter passphrase for key '…':`, `Verification code:`, `Username for '…':`). See [Credential prompts](#credential-prompts). |
 | Traces | `traces` | Stack frames (`File "app.py", line 12, in main`, `at handler (/srv/app/index.js:14:22)`, `at pkg.Class.method(Main.java:42)`), error type labels (`ValueError:`, `java.io.IOException:`), exit codes (`exit status 2`), signal deaths (`Segmentation fault (core dumped)`, `Killed`). See [Stack traces and exit states](#stack-traces-and-exit-states). |
+| Version control | `vcs` | Changed-file labels (`modified:   path`, `new file:`, `both modified:`), short status codes (` M path`, `?? path`, `UU path`), push and fetch results (`! [rejected]`, `[new branch]`), commit ranges (`1a2b3c4..5d6e7f8`), and diffstat bars and summaries. See [Version control](#version-control). |
 | Data | `data` | Quoted keys (`"name": "widget"`), the literals `true`, `false` and `null` as values, and `key = value` pairs. See [Data formats](#data-formats). |
 | Results | `results` | Counts beside a result word (`5 passed`, `1 failed`, `2 warnings`, `0 Error(s)`), test progress runs (`..F.s..x`), counted labels (`Failures: 1`, `errors=2`), and how a test or package ended (`... ok`, `ok 3 - adds`, `not ok`, `--- PASS:`, `test result: ok.`). See [Test and build results](#test-and-build-results). |
 | Progress | `progress` | Progress bars (`[=====>    ] 45%`, `45%|████▌     |`, `████░░░░ 60%`, `[----->    ]`), spinner glyphs (`⠋`, `◐`), and the row shapes around them. See [Progress and status](#progress-and-status). |
@@ -215,6 +216,28 @@ unchanged. Sentences keep their quoted words: `cat: '/etc/x': Permission denied`
 `it is true that nothing is null`, `Set the flag to true, then retry` and the
 Python spellings `True` and `None` are plain.
 
+## Version control
+
+Status, push and diff summaries read at a glance when each change carries the color
+of what happened. The rules read the words, so any tool that prints these shapes
+benefits.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Changed file | An indented, lower-case label of one to three words and a colon (`new file:`, `modified:`, `deleted:`, `renamed:`, `copied:`, `typechange:`, `both modified:`, `both added:`, `both deleted:`, `added by us:`, `added by them:`, `deleted by us:`, `deleted by them:`), then one file or `old -> new` | `new file` `success`; `modified`, `typechange` `warning`; `renamed`, `copied` `info`; the deleted and both-sides labels `error`; files `path` |
+| Short status | One or two of `M A D R C U T ? !`, then a file, in at most four words. One letter needs a leading space or two spaces after it, and a file with a directory or an extension; `?` and `!` come as `??` and `!!` | `M`, `T` `warning`; `A` `success`; `D`, `U` `error`; `R`, `C` `info`; `?`, `!` `muted`; each letter on its own; the file `path` |
+| Ref result | A bracketed result opening the row or following `!`, `*`, `+`, `-`, `=` or a commit range: `[rejected]`, `[remote rejected]`, `[deleted]` (`error`), `[new branch]`, `[new tag]`, `[new ref]` (`success`), `[forced update]` (`warning`), `[tag update]` (`info`), `[up to date]` (`muted`). A `!` before it is `error` | as listed |
+| Commit range | Two hex hashes of 7 to 40 digits joined by `..` or `...` | `identifier` |
+| Diffstat bar | A run of `+` and `-` right after a count that follows a `|` | `+` `added`, `-` `removed` |
+| Diffstat summary | A count then `insertion(+)`, `insertions(+)` (`added`) or `deletion(-)`, `deletions(-)` (`removed`) | the pair as one field |
+| Conflict | `CONFLICT` in capitals among the first words | `error` |
+
+A label without an indent (`Modified: yesterday`), more than one file after the
+label (`modified: nothing at all here`), a bracketed word that is not in the list
+(`[shrugged]`), `A README.md` and `M and N are letters` are left as they were.
+A sentence such as `the 12 insertions(+) were a typo` is colored like a summary;
+colors never change the text.
+
 ## Adding or changing a rule
 
 1. Put a fictional, representative screen in
@@ -277,6 +300,7 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `vcs` corpus, and the changed-file, short status, ref result, commit range and diffstat rules in `output_structure_rules.rs`.
 * `data` corpus, and the quoted key, literal and pair rules in `output_structure_rules.rs`.
 * `results` corpus, and the counted result, counted label, banner, progress run, test row and marker rules in `output_structure_rules.rs`, with properties that include the result words and progress runs.
 * `traces` corpus, and the frame, error type, exit code, signal death, make
