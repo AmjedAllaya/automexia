@@ -43,7 +43,8 @@ functions, or expansion; enter those in the real shell.
 documents, downloads, pictures, music, videos, and `winhome` in Windows-backed
 WSL) or resolves one. `--print` prints the folder without changing anything; a
 bare `cd <place>` only works in an integrated shell, whose `amx` function enters
-the printed folder. Names are not case sensitive and a unique prefix works. See
+the printed folder (in Command Prompt, the `amxcd <place>` macro does). Names are
+not case sensitive and a unique prefix works. See
 [places and their limits](user-guide/places.md).
 
 ## Open a directory

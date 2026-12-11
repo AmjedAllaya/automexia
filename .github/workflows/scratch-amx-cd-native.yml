@@ -1,0 +1,21 @@
+name: scratch amx cd native
+on:
+  push:
+    branches: [scratch/amx-cd-native]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: amx cd native checks hosted by PowerShell 7
+        shell: pwsh
+        run: ./tools/ci/test_amx_cd_windows.ps1
+      - name: amx cd native checks hosted by Windows PowerShell
+        shell: powershell
+        run: ./tools/ci/test_amx_cd_windows.ps1

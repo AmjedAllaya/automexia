@@ -54,9 +54,26 @@ the helper with `amx cd --print <place>` and then runs the shell's own `cd` (or
 `Set-Location`) on the answer. If the helper refuses, you stay where you were
 and the shell's exit status is nonzero.
 
+Command Prompt cannot do this inside `amx` itself: a Command Prompt macro hands
+the rest of the line to the program once, and keeping that exact behavior for
+`amx google` matters more than a shorter spelling. Command Prompt therefore has
+its own macro, `amxcd`, which does the same thing:
+
+```text
+amxcd desktop
+amxcd docs\projects
+```
+
+`amxcd` is defined for the session when the integration loads. An existing
+`amxcd` macro or program keeps precedence, and `AUTOMEXIA_AMX=0` turns it off
+together with `amx`. `amxcd` with no place reports that a place is needed; `amx cd`
+lists the places. Command Prompt reads the folder through the console code page,
+which the Automexia launcher sets to UTF-8; in a Command Prompt started some
+other way, a folder name with accents can come out garbled.
+
 `amx cd --print <place>` prints the folder and never changes anything. Use it in
-scripts, in a shell without the function, or in Command Prompt, where a one-step
-form is not available yet:
+scripts, in a shell without the function, or in a Command Prompt that was not
+started by Automexia, where this one line does the same as `amxcd`:
 
 ```text
 for /f "delims=" %i in ('amx cd --print desktop') do cd /d "%i"
