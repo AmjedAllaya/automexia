@@ -1380,6 +1380,94 @@ mod tests {
     }
 
     #[test]
+    fn a_command_with_blanks_saves_reloads_and_asks_for_its_values() {
+        use automexia_command_productivity::actions::{
+            expand_for_shell, ActionProvenance, ActionScope, ExecutionMode,
+            PlaceholderBindings, QuickAction, RiskClass, ShellKind,
+            WorkingDirectoryPolicy,
+        };
+        let (template, placeholders) =
+            automexia_ui_model::quick_actions::parse_command_with_blanks(
+                "git switch {branch}",
+            )
+            .unwrap()
+            .into_template(&[]);
+        let action = QuickAction {
+            id: "action-blank-1".into(),
+            display_name: "Switch branch".into(),
+            description: String::new(),
+            tags: vec![],
+            scope: ActionScope::GlobalUser,
+            shells: vec![ShellKind::Bash, ShellKind::Powershell],
+            template,
+            placeholders,
+            working_directory_policy: WorkingDirectoryPolicy::Inherit,
+            risk: RiskClass::Mutating,
+            execution: ExecutionMode::Insert,
+            provenance: ActionProvenance::User,
+            enabled: true,
+            alias_projection: None,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("actions");
+        {
+            let runtime = QuickActionRuntime::open(directory.clone()).unwrap();
+            let (sender, receiver) = mpsc::channel();
+            let id = runtime
+                .submit_mutation(
+                    8,
+                    0,
+                    ActionMutation::Create(action),
+                    Box::new(move || {
+                        let _ = sender.send(());
+                    }),
+                )
+                .unwrap();
+            receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+            runtime
+                .take_mutation_result(8, id)
+                .unwrap()
+                .result
+                .expect("a parsed command with blanks is accepted by the store");
+        }
+        // A fresh runtime reads the same file back from disk.
+        let runtime = QuickActionRuntime::open(directory).unwrap();
+        let snapshot = runtime.service().unwrap().snapshot();
+        let saved = snapshot
+            .actions()
+            .document()
+            .actions
+            .iter()
+            .find(|saved| saved.id == "action-blank-1")
+            .expect("the action survives a restart")
+            .clone();
+        assert_eq!(saved.placeholders.len(), 1);
+        let mut bindings = PlaceholderBindings::default();
+        bindings.insert("branch", "release/1.0");
+        assert_eq!(
+            expand_for_shell(&saved, ShellKind::Bash, &bindings)
+                .unwrap()
+                .command,
+            "git 'switch' 'release/1.0'"
+        );
+        // A value is data, never shell syntax: it stays one quoted word.
+        bindings.insert("branch", "x; rm -rf y");
+        assert_eq!(
+            expand_for_shell(&saved, ShellKind::Bash, &bindings)
+                .unwrap()
+                .command,
+            "git 'switch' 'x; rm -rf y'"
+        );
+        // Without a value the blank is required.
+        assert!(expand_for_shell(
+            &saved,
+            ShellKind::Bash,
+            &PlaceholderBindings::default()
+        )
+        .is_err());
+    }
+
+    #[test]
     fn dropping_quick_actions_does_not_join_a_blocked_worker() {
         let root = tempfile::tempdir().unwrap();
         let runtime = QuickActionRuntime::open(root.path().join("actions")).unwrap();
