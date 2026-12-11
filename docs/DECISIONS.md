@@ -116,7 +116,7 @@ opt-in **One line, clipped** choice, and copied text is always the original.
 
 ## Table copy formats and interactive tables
 
-[ADR 0108](adr/0108-table-copy-formats-and-interactive-tables.md) keeps inline
+[ADR 0109](adr/0109-table-copy-formats-and-interactive-tables.md) keeps inline
 tables as they are and puts interaction in the focused viewer. The viewer can
 copy a table as plain text (the default), TSV, CSV, Markdown or JSON, always
 from the terminal's own cell text. A sortable, filterable explorer is the planned

@@ -1,4 +1,4 @@
-# ADR 0108: Table copy formats, and a bounded path to interactive tables
+# ADR 0109: Table copy formats, and a bounded path to interactive tables
 
 Status: Step 1 implemented in source (copy formats in the focused viewer). The
 explorer in step 2 and the templates in step 3 are accepted direction, not
