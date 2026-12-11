@@ -563,6 +563,32 @@ pub(super) fn label_level(text: &str) -> Option<FieldRole> {
     }
 }
 
+/// `ValueError`, `java.io.IOException`, `System.NullReferenceException`,
+/// `DeprecationWarning`: the type name that opens an error report.
+pub(super) fn exception_label(core: &str) -> Option<FieldRole> {
+    if !(6..=120).contains(&core.len())
+        || !core
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'))
+    {
+        return None;
+    }
+    let name = core.rsplit('.').next()?;
+    if !name.as_bytes().first()?.is_ascii_uppercase() {
+        return None;
+    }
+    [
+        ("Error", FieldRole::Error),
+        ("Exception", FieldRole::Error),
+        ("Failure", FieldRole::Error),
+        ("Fault", FieldRole::Error),
+        ("Warning", FieldRole::Warning),
+    ]
+    .into_iter()
+    .find(|(suffix, _)| name.len() > suffix.len() && name.ends_with(suffix))
+    .map(|(_, role)| role)
+}
+
 pub(super) fn status_glyph(ch: char) -> Option<FieldRole> {
     match ch {
         '\u{2713}' | '\u{2714}' | '\u{2705}' | '\u{2611}' => Some(FieldRole::Success),

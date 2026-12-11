@@ -8,7 +8,7 @@
 use super::{
     credentials,
     lexer::{self, Word},
-    progress, prompts, shapes, Analyzer, Field, FieldRole, LineKind, Row,
+    progress, prompts, shapes, traces, Analyzer, Field, FieldRole, LineKind, Row,
     FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT,
     FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
 };
@@ -508,6 +508,9 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
         if status.is_none() && (bracketed || (word.colon && w <= 2)) {
             status = shapes::label_level(core);
         }
+        if status.is_none() && word.colon && w <= 3 {
+            status = shapes::exception_label(core);
+        }
         if status.is_none() && word.colon && w <= 2 {
             let raw = word.raw(text);
             if raw.starts_with("error[") {
@@ -951,6 +954,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     }
 
     build_toks(text, &a.words, &mut toks);
+    traces::exit_states(text, &mut toks);
     let words_len = a.words.len();
 
     // 4. Confirmation prompts: `Proceed? [Y/n]`.
@@ -986,6 +990,15 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     // 4b. Other prompts: requests, key presses, questions, `? question`.
     if prompts::prompt_row(text, &a.words, &mut out) {
         row.kind = LineKind::Prompt;
+        a.gutter = false;
+        finish_with(a, &mut row, &out);
+        a.toks = toks;
+        return row;
+    }
+
+    // 4c. Stack frames and signal deaths.
+    if let Some(kind) = traces::trace_row(text, &a.words, &mut out) {
+        row.kind = kind;
         a.gutter = false;
         finish_with(a, &mut row, &out);
         a.toks = toks;

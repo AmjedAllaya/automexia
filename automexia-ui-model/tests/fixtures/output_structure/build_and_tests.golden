@@ -2,7 +2,7 @@ Prompt	[phase|Do you want to continue?] [prompt|(y/n)]
 Action	[ [percent|45%]] [phase|Building] C object [path|src/foo.c.o]
 Rule	[muted|------------------------------]
 Plain	[path|src/lib.rs]:[number|12]:[number|5]: [error|error:] expected [quoted|`;`]
-Plain	[error|FAILED] tests/test_api.py::test_login - AssertionError: [number|401] != [number|200]
+Plain	[error|FAILED] tests/test_api.py::test_login - [error|AssertionError:] [number|401] != [number|200]
 Plain	[number|5] passed, [number|1] failed in [duration|0.42s]
 Plain	[success|✓] compiled in [duration|120ms]
 Plain	[error|✗] lint [error|failed:] [number|3] problems
