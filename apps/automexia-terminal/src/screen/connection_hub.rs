@@ -461,9 +461,9 @@ impl Screen<'_> {
 
     /// Put the exact reviewed command at the prompt of the terminal under the
     /// Hub, then close the Hub so the person can read it, edit it and press
-    /// Enter themselves. This is the same one-line, no-Enter insertion that
-    /// reviewed Quick Actions use: the command is one bounded paste to one
-    /// route-pinned terminal and is never submitted. A full-screen program or
+    /// Enter themselves. This is the route-owned reviewed-command insertion
+    /// (`deliver_action_insert`): one bounded, single-line paste to one
+    /// route-pinned terminal that is never submitted. A full-screen program or
     /// terminal Vi mode owns the keyboard in a way a prompt insertion would
     /// corrupt, so those keep the Hub open and point to Copy instead.
     pub fn insert_reviewed_openssh_command(&mut self) {
