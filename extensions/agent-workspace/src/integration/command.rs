@@ -3,31 +3,38 @@
 //! `hook` is what an agent runs. The rest is for people: `board` answers
 //! approvals, `hooks` connects an agent to Automexia, `rules` and `audit`
 //! manage the two files the user owns, and `status` shows what is happening.
+//!
+//! The application hands this module every argument after the command word and
+//! takes back an exit code. Parsing, help and error text all belong here, so
+//! the application's own command line knows nothing about this one.
 
 use std::error::Error;
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use automexia_agent_workspace::adapter::{adapter_for, SettingsLocation};
-use automexia_agent_workspace::agent::AgentKind;
-use automexia_agent_workspace::audit::{
+use crate::adapter::{adapter_for, SettingsLocation};
+use crate::agent::AgentKind;
+use crate::audit::{
     verify_log, AuditEntry, AuditError, AuditLimits, AuditSink, FileAuditLog,
 };
-use automexia_agent_workspace::board::{self, BoardCommand};
-use automexia_agent_workspace::cadence::PumpCadence;
-use automexia_agent_workspace::hook;
-use automexia_agent_workspace::host::Host;
-use automexia_agent_workspace::installer::{self, CommandStyle};
-use automexia_agent_workspace::policy::{RuleSet, TimeoutAction, MAX_RULE_FILE_BYTES};
-use automexia_agent_workspace::service::Workspace;
-use automexia_agent_workspace::service::{Clock, StateSnapshot, SystemClock};
-use automexia_agent_workspace::spool::{Spool, HOST_STALE_AFTER};
-use clap::{Args, Subcommand, ValueEnum, ValueHint};
+use crate::board::{self, BoardCommand};
+use crate::cadence::PumpCadence;
+use crate::hook;
+use crate::host::Host;
+use crate::installer::{self, CommandStyle};
+use crate::policy::{RuleSet, TimeoutAction, MAX_RULE_FILE_BYTES};
+use crate::service::Workspace;
+use crate::service::{Clock, StateSnapshot, SystemClock};
+use crate::spool::{Spool, HOST_STALE_AFTER};
+use clap::error::ErrorKind;
+use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
 use serde::Serialize;
 
+use super::facts::HostFacts;
 use super::tools::{
     run_doctor, run_export, run_policy, run_worktree, DoctorArgs, ExportArgs,
     PolicyCommand, WorktreeCommand,
@@ -38,7 +45,15 @@ const MAX_BOARD_INPUT_LINE: usize = 1024;
 const BOARD_REDRAW_EVERY: Duration = Duration::from_secs(1);
 const CLEAR_SCREEN: &str = "\x1b[2J\x1b[H";
 
-#[derive(Args, Debug)]
+/// The command word the application routes to this module.
+pub(super) const NAME: &str = "agent";
+
+/// The one-line description of the command, as the application's help lists it.
+pub(super) const ABOUT: &str =
+    "Watch AI coding agents in your panes and answer their approvals.";
+
+#[derive(Parser, Debug)]
+#[command(name = NAME, bin_name = "automexia agent", about = ABOUT)]
 pub struct Command {
     #[command(subcommand)]
     pub action: Action,
@@ -212,25 +227,61 @@ pub enum AuditAction {
     Path,
 }
 
-pub fn execute(command: &Command) -> Result<(), Box<dyn Error>> {
-    // Plain messages: a failure is reported as text, not as an error's debug form.
-    run(command).map_err(|error| error.to_string().into())
+/// Run `automexia agent` with the arguments after the command word and return
+/// the process exit code.
+///
+/// A usage mistake is explained by clap and exits with its usual code. A
+/// failure is reported the way the application reports any failed command: one
+/// `Error:` line on standard error and exit code 1.
+pub(super) fn serve(host: &HostFacts, arguments: Vec<OsString>) -> i32 {
+    let command = match Command::try_parse_from(
+        std::iter::once(OsString::from(NAME)).chain(arguments),
+    ) {
+        Ok(command) => command,
+        Err(error) => return report_usage(host, &error),
+    };
+    match execute(host, &command) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("Error: {error:?}");
+            1
+        }
+    }
 }
 
-fn run(command: &Command) -> Result<(), Box<dyn Error>> {
+/// Show what clap has to say. Help goes to standard output at the width of the
+/// destination terminal; everything else follows clap's own rules.
+fn report_usage(host: &HostFacts, error: &clap::Error) -> i32 {
+    if error.kind() == ErrorKind::DisplayHelp {
+        let help = (host.present_help)(&error.to_string());
+        let mut stdout = io::stdout().lock();
+        // A closed pipe (`| head`) is the reader's choice, not a failure.
+        let _ = stdout.write_all(help.as_bytes());
+        return 0;
+    }
+    let _ = error.print();
+    error.exit_code()
+}
+
+fn execute(host: &HostFacts, command: &Command) -> Result<(), Box<dyn Error>> {
+    // Plain messages: a failure is reported as text, not as an error's debug form.
+    run(host, command).map_err(|error| error.to_string().into())
+}
+
+fn run(host: &HostFacts, command: &Command) -> Result<(), Box<dyn Error>> {
     match &command.action {
         Action::Hook(args) => {
             run_agent_hook(args);
             Ok(())
         }
-        Action::Board(args) => run_board(args),
-        Action::Status(args) => run_status(args),
+        Action::Board(args) => run_board(host, args),
+        Action::Status(args) => run_status(host, args),
         Action::Hooks(command) => run_hooks(command),
-        Action::Rules(command) => run_rules(command),
-        Action::Audit(command) => run_audit(command),
-        Action::Doctor(args) => run_doctor(args),
-        Action::Worktree(command) => run_worktree(command),
-        Action::Policy(command) => run_policy(command),
+        Action::Rules(command) => run_rules(host, command),
+        Action::Audit(command) => run_audit(host, command),
+        Action::Doctor(args) => run_doctor(host, args),
+        Action::Worktree(command) => run_worktree(host, command),
+        Action::Policy(command) => run_policy(host, command),
     }
 }
 
@@ -333,14 +384,14 @@ fn spawn_input_reader() -> mpsc::Receiver<Input> {
     receiver
 }
 
-fn open_audit(args: &BoardArgs) -> Result<BoardAudit, Box<dyn Error>> {
+fn open_audit(host: &HostFacts, args: &BoardArgs) -> Result<BoardAudit, Box<dyn Error>> {
     if args.no_audit {
         return Ok(BoardAudit(None));
     }
     let path = args
         .audit_log
         .clone()
-        .or_else(super::audit_path)
+        .or_else(|| host.audit_path())
         .ok_or_else(no_state_directory)?;
     let log = FileAuditLog::open(&path, AuditLimits::default()).map_err(|error| {
         format!(
@@ -371,11 +422,11 @@ fn draw(
     out.flush()
 }
 
-fn run_board(args: &BoardArgs) -> Result<(), Box<dyn Error>> {
+fn run_board(host: &HostFacts, args: &BoardArgs) -> Result<(), Box<dyn Error>> {
     let spool_dir = args
         .spool
         .clone()
-        .or_else(super::spool_dir)
+        .or_else(|| host.spool_dir())
         .ok_or_else(no_state_directory)?;
     let spool = Spool::new(&spool_dir);
     if let Some(running) = spool.host(HOST_STALE_AFTER) {
@@ -385,11 +436,14 @@ fn run_board(args: &BoardArgs) -> Result<(), Box<dyn Error>> {
         )
         .into());
     }
-    let audit = open_audit(args)?;
-    let rules_path = args.rules.clone().or_else(super::rules_path);
+    let audit = open_audit(host, args)?;
+    let rules_path = args.rules.clone().or_else(|| host.rules_path());
     let workspace = Workspace::new(RuleSet::default(), audit, SystemClock);
-    let managed_dir = args.managed_dir.clone().or_else(super::default_managed_dir);
-    let mut host = Host::start_managed(
+    let managed_dir = args
+        .managed_dir
+        .clone()
+        .or_else(|| host.default_managed_dir());
+    let mut session = Host::start_managed(
         spool,
         workspace,
         SystemClock,
@@ -407,12 +461,12 @@ fn run_board(args: &BoardArgs) -> Result<(), Box<dyn Error>> {
     let mut cadence = PumpCadence::default();
     let mut active = false;
     loop {
-        if host.pump() {
+        if session.pump() {
             needs_draw = true;
             active = true;
         }
         if needs_draw || (interactive && last_draw.elapsed() >= BOARD_REDRAW_EVERY) {
-            let frame = host.render(crate::cli::terminal_width());
+            let frame = session.render((host.terminal_width)());
             if draw(&mut out, &frame, feedback.take().as_deref(), interactive).is_err() {
                 break;
             }
@@ -427,7 +481,7 @@ fn run_board(args: &BoardArgs) -> Result<(), Box<dyn Error>> {
             Ok(Input::Line(line)) => match board::parse_command(&line) {
                 BoardCommand::Quit => break,
                 command => {
-                    feedback = host.command(command);
+                    feedback = session.command(command);
                     needs_draw = true;
                     active = true;
                 }
@@ -436,7 +490,7 @@ fn run_board(args: &BoardArgs) -> Result<(), Box<dyn Error>> {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
-    host.shutdown();
+    session.shutdown();
     Ok(())
 }
 
@@ -453,23 +507,19 @@ struct StatusReport {
     state: Option<StateSnapshot>,
 }
 
-fn run_status(args: &StatusArgs) -> Result<(), Box<dyn Error>> {
+fn run_status(host: &HostFacts, args: &StatusArgs) -> Result<(), Box<dyn Error>> {
     let spool_dir = args
         .spool
         .clone()
-        .or_else(super::spool_dir)
+        .or_else(|| host.spool_dir())
         .ok_or_else(no_state_directory)?;
     let spool = Spool::new(spool_dir);
-    let host = spool.host(HOST_STALE_AFTER);
-    let state = host.as_ref().and_then(|_| spool.read_state().ok());
-    // Loading the configuration assumes a configuration directory exists.
-    let enabled = rio_backend::config::product::try_config_dir_path()
-        .and_then(|_| rio_backend::config::Config::try_load().ok())
-        .map(|config| config.agents.enabled);
+    let running = spool.host(HOST_STALE_AFTER);
+    let state = running.as_ref().and_then(|_| spool.read_state().ok());
     let report = StatusReport {
-        enabled,
-        board_running: host.is_some(),
-        board_pid: host.as_ref().map(|info| info.pid),
+        enabled: (host.configured_enabled)(),
+        board_running: running.is_some(),
+        board_pid: running.as_ref().map(|info| info.pid),
         state,
     };
     if args.json {
@@ -497,7 +547,7 @@ fn run_status(args: &StatusArgs) -> Result<(), Box<dyn Error>> {
             println!("Board: running (process {pid}).\n");
             print!(
                 "{}",
-                board::render(state, SystemClock.now_ms(), crate::cli::terminal_width())
+                board::render(state, SystemClock.now_ms(), (host.terminal_width)())
             );
         }
     }
@@ -718,9 +768,9 @@ fn write_rules(path: &Path, text: &str, force: bool) -> io::Result<()> {
     fs::rename(&temporary, path)
 }
 
-fn run_rules(command: &RulesCommand) -> Result<(), Box<dyn Error>> {
+fn run_rules(host: &HostFacts, command: &RulesCommand) -> Result<(), Box<dyn Error>> {
     let default_path = || {
-        super::rules_path()
+        host.rules_path()
             .ok_or("this machine has no usable configuration directory; pass --path")
     };
     match &command.action {
@@ -764,10 +814,10 @@ fn run_rules(command: &RulesCommand) -> Result<(), Box<dyn Error>> {
 // audit
 // ---------------------------------------------------------------------------
 
-fn run_audit(command: &AuditCommand) -> Result<(), Box<dyn Error>> {
-    let default_path = || super::audit_path().ok_or_else(no_state_directory);
+fn run_audit(host: &HostFacts, command: &AuditCommand) -> Result<(), Box<dyn Error>> {
+    let default_path = || host.audit_path().ok_or_else(no_state_directory);
     match &command.action {
-        AuditAction::Export(args) => run_export(args)?,
+        AuditAction::Export(args) => run_export(host, args)?,
         AuditAction::Path => println!("{}", default_path()?.display()),
         AuditAction::Verify { path } => {
             let path = match path {
@@ -792,26 +842,48 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    fn parse(arguments: &[&str]) -> Result<crate::cli::Cli, clap::Error> {
-        use clap::Parser;
-        crate::cli::Cli::try_parse_from(
-            ["automexia", "agent"]
-                .into_iter()
-                .chain(arguments.iter().copied()),
-        )
+    fn parse(arguments: &[&str]) -> Result<Command, clap::Error> {
+        Command::try_parse_from([NAME].into_iter().chain(arguments.iter().copied()))
     }
 
     fn action(arguments: &[&str]) -> Action {
-        match parse(arguments).unwrap().command {
-            Some(crate::cli::CliCommand::Agent(command)) => command.action,
-            other => panic!("not an agent command: {other:?}"),
-        }
+        parse(arguments).unwrap().action
     }
 
     #[test]
     fn the_whole_command_line_is_well_formed() {
         use clap::CommandFactory;
-        crate::cli::Cli::command().debug_assert();
+        Command::command().debug_assert();
+    }
+
+    #[test]
+    fn the_command_is_named_and_described_for_the_application() {
+        use clap::CommandFactory;
+        assert_eq!(NAME, "agent");
+        let command = Command::command();
+        assert_eq!(command.get_name(), NAME);
+        assert_eq!(
+            command.get_about().map(ToString::to_string).as_deref(),
+            Some(ABOUT)
+        );
+    }
+
+    #[test]
+    fn usage_names_the_whole_command_not_just_its_word() {
+        use clap::CommandFactory;
+        let usage = Command::command().render_usage().to_string();
+        assert!(usage.contains("automexia agent"), "{usage}");
+    }
+
+    #[test]
+    fn a_usage_mistake_exits_with_clap_codes_and_help_exits_cleanly() {
+        let host = super::super::facts::test_support::facts();
+        let help = serve(&host, vec![OsString::from("--help")]);
+        assert_eq!(help, 0);
+        let unknown = serve(&host, vec![OsString::from("no-such-action")]);
+        assert_eq!(unknown, 2);
+        let missing = serve(&host, Vec::new());
+        assert_eq!(missing, 2, "a bare `agent` asks for a subcommand");
     }
 
     #[test]
