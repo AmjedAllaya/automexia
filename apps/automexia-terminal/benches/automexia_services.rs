@@ -1206,16 +1206,6 @@ fn output_structure(c: &mut Criterion) {
             true,
         ),
         (
-            "test_build_results",
-            screen(&[corpus!("results")], 50, 120),
-            true,
-        ),
-        (
-            "traces_exit_states",
-            screen(&[corpus!("traces")], 50, 120),
-            true,
-        ),
-        (
             "progress_status",
             screen(&[corpus!("progress")], 50, 120),
             true,
