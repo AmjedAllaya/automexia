@@ -7,6 +7,7 @@ use automexia_connectivity::connections::{
 };
 use automexia_devops_ssh::GrantKind;
 use automexia_extension_runtime::CompletionWake;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::direct_openssh::{
     parse_literal_direct_openssh_port, prepare_literal_direct_openssh_typed,
@@ -1011,7 +1012,7 @@ impl ConnectionHubController {
 
     pub fn backspace_search(&mut self) {
         let mut next = self.query.text.clone();
-        next.pop();
+        pop_grapheme(&mut next);
         let _ = self.set_search_text(&next);
     }
 
@@ -1588,7 +1589,7 @@ impl ConnectionHubController {
 
     pub fn backspace_tag_editor(&mut self) {
         if let Some(editor) = self.tag_editor.as_mut() {
-            editor.pop();
+            pop_grapheme(editor);
         }
     }
 
@@ -1859,6 +1860,15 @@ fn projected_summaries(
         .filter_map(|index| catalog.get(*index))
         .map(|entry| entry.summary.clone())
         .collect()
+}
+
+/// Remove the last user-perceived character, as the saved-connection and
+/// credential editors do, so Backspace never leaves an orphaned combining mark,
+/// emoji modifier or half of a flag behind.
+fn pop_grapheme(text: &mut String) {
+    if let Some((start, _)) = text.grapheme_indices(true).next_back() {
+        text.truncate(start);
+    }
 }
 
 pub(super) fn unsafe_metadata_character(character: char) -> bool {
