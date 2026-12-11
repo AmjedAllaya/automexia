@@ -729,6 +729,165 @@ pub fn blank_question_label(name: &str) -> String {
     format!("Question for {{{name}}}")
 }
 
+/// Control in the Quick Actions list that opens import and export.
+pub const SHARE_CONTROL_ID: &str = "share";
+
+/// Title of the import and export pages.
+pub const SHARE_PAGE_TITLE: &str = "Import and export";
+
+/// Control that asks where to save an export.
+pub const SHARE_EXPORT_CONTROL_ID: &str = "share-export";
+
+/// Control that asks which file to import (also "choose another file").
+pub const SHARE_IMPORT_CONTROL_ID: &str = "share-import";
+
+/// Control that imports a previewed file.
+pub const SHARE_APPLY_CONTROL_ID: &str = "share-apply";
+
+/// Control that imports a previewed file, replacing actions with the same ID.
+pub const SHARE_REPLACE_CONTROL_ID: &str = "share-replace";
+
+/// Control that returns to the import and export page.
+pub const SHARE_MENU_CONTROL_ID: &str = "share-menu";
+
+fn share_back_rows() -> [QuickActionControl; 1] {
+    [QuickActionControl::new(
+        SHARE_MENU_CONTROL_ID,
+        "Back to import and export",
+        "Esc",
+    )]
+}
+
+/// The first import and export page. `notice` is why the last try failed.
+pub fn share_menu_controls(notice: Option<&str>) -> Vec<QuickActionControl> {
+    let text = |label: &str| QuickActionControl::new("", label, "");
+    let mut rows = Vec::new();
+    if let Some(notice) = notice {
+        rows.push(text(notice));
+    }
+    rows.extend([
+        text("Export saves your own actions to a file to share."),
+        text("Import shows a file's actions before adding any."),
+        QuickActionControl::new(
+            SHARE_EXPORT_CONTROL_ID,
+            "Export my actions",
+            "To a new file",
+        ),
+        QuickActionControl::new(
+            SHARE_IMPORT_CONTROL_ID,
+            "Import actions from a file",
+            "Preview first",
+        ),
+        QuickActionControl::new(BACK_TO_LIST_CONTROL_ID, "Back to Quick Actions", "Esc"),
+    ]);
+    rows
+}
+
+/// What an export wrote and what it left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExportSummary {
+    pub exported: usize,
+    /// Built-in and session actions, which belong to Automexia or one window.
+    pub not_shareable: usize,
+    /// Actions with a fixed working folder, which only mean something here.
+    pub tied_to_a_folder: usize,
+}
+
+/// Rows shown after an export. `file` is the path the person chose.
+pub fn export_done_controls(
+    summary: ExportSummary,
+    file: &str,
+) -> Vec<QuickActionControl> {
+    let text = |label: String| QuickActionControl::new("", label, "");
+    let mut rows = vec![text(if summary.exported == 0 {
+        "None of your actions are saved yet, so the file is empty.".to_owned()
+    } else {
+        format!("Saved {} to the file.", plural_actions(summary.exported))
+    })];
+    rows.push(text(format!("File: {file}")));
+    if summary.not_shareable > 0 {
+        rows.push(text(format!(
+            "{} built-in or session are not included.",
+            summary.not_shareable
+        )));
+    }
+    if summary.tied_to_a_folder > 0 {
+        rows.push(text(format!(
+            "{} tied to a folder are left out.",
+            summary.tied_to_a_folder
+        )));
+    }
+    rows.extend(share_back_rows());
+    rows
+}
+
+/// What a previewed import file holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImportSummary {
+    pub actions: usize,
+    /// Actions in the file whose ID is already saved here.
+    pub existing: usize,
+}
+
+/// Rows shown after previewing an import file: what is in it, what importing
+/// would replace, and the one choice that goes ahead.
+pub fn import_review_controls(summary: ImportSummary) -> Vec<QuickActionControl> {
+    let text = |label: String| QuickActionControl::new("", label, "");
+    let mut rows = Vec::new();
+    if summary.actions == 0 {
+        rows.push(text("The file has no actions to import.".into()));
+    } else {
+        rows.push(text(format!(
+            "{} in the file.",
+            plural_actions(summary.actions)
+        )));
+        if summary.existing > 0 {
+            rows.push(text(format!(
+                "{} already saved here and would be replaced.",
+                summary.existing
+            )));
+        }
+        rows.push(text("Imported actions are saved, never run.".into()));
+        rows.push(if summary.existing > 0 {
+            QuickActionControl::new(
+                SHARE_REPLACE_CONTROL_ID,
+                format!("Replace {} and import", summary.existing),
+                "Overwrites yours",
+            )
+        } else {
+            QuickActionControl::new(
+                SHARE_APPLY_CONTROL_ID,
+                format!("Import {}", plural_actions(summary.actions)),
+                "Saves them",
+            )
+        });
+    }
+    rows.push(QuickActionControl::new(
+        SHARE_IMPORT_CONTROL_ID,
+        "Choose another file",
+        "",
+    ));
+    rows.extend(share_back_rows());
+    rows
+}
+
+/// Rows shown after an import was applied.
+pub fn import_done_controls(actions: usize) -> Vec<QuickActionControl> {
+    let text = |label: String| QuickActionControl::new("", label, "");
+    let mut rows = vec![
+        text(format!("Imported {}.", plural_actions(actions))),
+        text("Review each one before you use it.".into()),
+    ];
+    // The new actions are in the list, so that is where the highlight goes.
+    rows.push(QuickActionControl::new(
+        BACK_TO_LIST_CONTROL_ID,
+        "Back to Quick Actions",
+        "Esc",
+    ));
+    rows.extend(share_back_rows());
+    rows
+}
+
 /// Control that opens the preview of the draft being edited.
 pub const PREVIEW_CONTROL_ID: &str = "preview";
 
@@ -1990,5 +2149,156 @@ mod guidance_tests {
             preview_body(&empty, ShellKind::Bash, "Bash", &[]),
             PreviewBody::Steps(vec!["(no command yet)".into()])
         );
+    }
+
+    #[test]
+    fn the_share_page_offers_export_and_import_and_a_way_back() {
+        let rows = share_menu_controls(None);
+        let ids: Vec<&str> = rows
+            .iter()
+            .filter(|row| !row.id.is_empty())
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                SHARE_EXPORT_CONTROL_ID,
+                SHARE_IMPORT_CONTROL_ID,
+                BACK_TO_LIST_CONTROL_ID
+            ]
+        );
+        // A failure is the first row, above the explanation.
+        let rows = share_menu_controls(Some("The file is not text."));
+        assert_eq!(rows[0].label, "The file is not text.");
+        assert!(rows[0].id.is_empty());
+    }
+
+    #[test]
+    fn an_import_review_offers_exactly_one_way_to_go_ahead() {
+        let ids = |summary| -> Vec<String> {
+            import_review_controls(summary)
+                .into_iter()
+                .filter(|row| !row.id.is_empty())
+                .map(|row| row.id)
+                .collect()
+        };
+        assert_eq!(
+            ids(ImportSummary {
+                actions: 3,
+                existing: 0
+            }),
+            [
+                SHARE_APPLY_CONTROL_ID,
+                SHARE_IMPORT_CONTROL_ID,
+                SHARE_MENU_CONTROL_ID
+            ]
+        );
+        // Replacing is a different, plainly named choice, never the default one.
+        let replace = import_review_controls(ImportSummary {
+            actions: 3,
+            existing: 2,
+        });
+        assert!(replace.iter().all(|row| row.id != SHARE_APPLY_CONTROL_ID));
+        let row = replace
+            .iter()
+            .find(|row| row.id == SHARE_REPLACE_CONTROL_ID)
+            .unwrap();
+        assert_eq!(
+            (row.label.as_str(), row.detail.as_str()),
+            ("Replace 2 and import", "Overwrites yours")
+        );
+        assert!(replace
+            .iter()
+            .any(|row| row.label.contains("2 already saved")));
+        // An empty file offers nothing to import.
+        let empty = import_review_controls(ImportSummary {
+            actions: 0,
+            existing: 0,
+        });
+        assert_eq!(empty[0].label, "The file has no actions to import.");
+        assert!(empty.iter().all(|row| {
+            row.id != SHARE_APPLY_CONTROL_ID && row.id != SHARE_REPLACE_CONTROL_ID
+        }));
+    }
+
+    #[test]
+    fn export_and_import_results_say_what_happened_and_what_was_left_out() {
+        let rows: Vec<String> = export_done_controls(
+            ExportSummary {
+                exported: 1,
+                not_shareable: 33,
+                tied_to_a_folder: 2,
+            },
+            "/shared/actions.toml",
+        )
+        .into_iter()
+        .map(|row| row.label)
+        .collect();
+        assert_eq!(rows[0], "Saved 1 action to the file.");
+        assert_eq!(rows[1], "File: /shared/actions.toml");
+        assert!(rows.contains(&"33 built-in or session are not included.".to_owned()));
+        assert!(rows.contains(&"2 tied to a folder are left out.".to_owned()));
+        // Nothing to mention when nothing was left out.
+        let quiet: Vec<String> = export_done_controls(
+            ExportSummary {
+                exported: 5,
+                not_shareable: 0,
+                tied_to_a_folder: 0,
+            },
+            "x.toml",
+        )
+        .into_iter()
+        .map(|row| row.label)
+        .collect();
+        assert!(!quiet
+            .iter()
+            .any(|row| row.contains("not included") || row.contains("left out")));
+        let none = export_done_controls(
+            ExportSummary {
+                exported: 0,
+                not_shareable: 0,
+                tied_to_a_folder: 0,
+            },
+            "x.toml",
+        );
+        assert!(none[0].label.contains("empty"));
+        let done = import_done_controls(2);
+        assert_eq!(done[0].label, "Imported 2 actions.");
+        let first_choice = done.iter().find(|row| !row.id.is_empty()).unwrap();
+        assert_eq!(first_choice.id, BACK_TO_LIST_CONTROL_ID);
+    }
+
+    #[test]
+    fn share_wording_fits_one_row() {
+        let mut labels: Vec<String> = share_menu_controls(None)
+            .into_iter()
+            .chain(import_done_controls(999))
+            .chain(import_review_controls(ImportSummary {
+                actions: 999,
+                existing: 999,
+            }))
+            .chain(import_review_controls(ImportSummary {
+                actions: 0,
+                existing: 0,
+            }))
+            .chain(export_done_controls(
+                ExportSummary {
+                    exported: 999,
+                    not_shareable: 999,
+                    tied_to_a_folder: 999,
+                },
+                "",
+            ))
+            .map(|row| row.label)
+            .collect();
+        // The file row carries a path chosen by the person, which may elide.
+        labels.retain(|label| !label.starts_with("File: "));
+        for label in labels {
+            assert!(
+                label.chars().count() <= MAX_GUIDANCE_LINE_CHARS,
+                "{label:?} is {} characters",
+                label.chars().count()
+            );
+        }
     }
 }
