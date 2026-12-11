@@ -85,13 +85,13 @@ pub(super) fn descriptors(
         "Thickness of visible borders."
     );
     macro_rules! boolean {
-        ($field:ident, $id:literal, $label:literal, $default:literal, $help:literal) => {{
+        ($field:ident, $resolve:ident, $id:literal, $label:literal, $help:literal) => {{
             let mut row = visual_row(
                 $id,
                 $label.into(),
                 settings::SettingKind::Boolean,
-                SettingValue::Boolean(current.$field.unwrap_or($default)),
-                SettingValue::Boolean(base.$field.unwrap_or($default)),
+                SettingValue::Boolean(current.$resolve()),
+                SettingValue::Boolean(base.$resolve()),
                 visual_origin(
                     user.$field.is_some(),
                     base.$field.is_some(),
@@ -104,45 +104,45 @@ pub(super) fn descriptors(
     }
     boolean!(
         outer_border,
+        outer_border_on,
         "tables.outer-border",
         "Outer border",
-        true,
         "Frame the table edges."
     );
     boolean!(
         row_lines,
+        row_lines_on,
         "tables.row-lines",
         "Row separators",
-        true,
-        "Lines between data rows."
+        "Hairlines between data rows. Follows alternating backgrounds until you choose."
     );
     boolean!(
         column_lines,
+        column_lines_on,
         "tables.column-lines",
         "Column separators",
-        true,
         "Lines between columns."
     );
     boolean!(
         header_separator,
+        header_separator_on,
         "tables.header-separator",
         "Header separator",
-        true,
         "Line below the header."
     );
     boolean!(
         header_bold,
+        header_bold_on,
         "tables.header-bold",
         "Bold headers",
-        false,
         "Emphasize header text."
     );
     boolean!(
         semantic_colors,
+        semantic_colors_on,
         "tables.semantic-colors",
         "Value colors",
-        true,
-        "Tint statuses and color ids, numbers, times and addresses by their shape."
+        "Tint statuses and color ids, numbers, times, paths and addresses by their shape."
     );
     let defaults = crate::renderer::table_style::TableStyle::color_defaults(*palette);
     for (index, (id, label, alpha)) in COLORS.iter().enumerate() {
