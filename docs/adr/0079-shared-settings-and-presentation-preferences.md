@@ -266,3 +266,40 @@ advanced optional structures use the existing configuration editor; no values ar
 copied into preferences or an automatic export. The configuration reference owns
 the user workflow and timing details. Controlled raster, model, persistence and
 runtime-owner evidence do not substitute for native platform testing.
+
+## 2026-12-11 shared settings layout amendment
+
+Every Customizations and Settings page now draws its rows through one set of
+components in `settings_ui.rs`, so a new setting or page cannot drift from the
+rest. This changes drawing and layout only: the catalog, descriptors, typed edits,
+revision validation, persistence, keyboard handling, focus order and the
+`display_value()` text that assistive technology and the color picker read are
+unchanged, and no preference version changes.
+
+- **One row layout.** `layout_row` positions the label, help, status line and
+  control for every row; one paint path draws them. `ControlStyle` (toggle,
+  select, stepper, color, text, button) chooses the control, and all styles share
+  one height, frame and focus outline. A page-wide control column is sized from the
+  kinds and options on the page, never from current values, so editing a value
+  cannot reflow the page. It is capped at 45 percent of the row, and a row stacks
+  (label, control, status, help) when the remaining text column would be too narrow.
+- **Status line.** Ownership and application timing ("Default · Live") are one line
+  under the help text, accent-colored for a UI override. Wording is unchanged.
+- **Never cut off.** Captions shrink to 80 percent, then wrap; a list that
+  scrolls shows a thumb, edge hairlines and fades a partly visible row.
+- **Drawn, not typed.** Chevrons, the search magnifier, steppers and switches are
+  strokes and shapes, so they do not depend on a fallback glyph in the user's fonts.
+- **Shared chrome.** The search field, empty-list message and action buttons are
+  shared; a button without a shortcut simply omits the key hint. The Information tags
+  preview sizes its sample to the rows the tags need and places the tag list right
+  under it.
+- **Rules for contributors.** Add rows and controls by extending these components,
+  not by drawing in a page. Derive sizes from the interface font and the card
+  width, never from a machine, path, user or distribution. Do no I/O while laying
+  out or painting.
+
+Evidence is the controlled raster matrix in `docs/TESTING.md`: 25 settings
+surfaces, five themes and 100 to 200 percent scale, with reviewed Linux receipts in
+`tests/fixtures/visual-baselines/`. Windows and macOS receipts must be regenerated
+from the manual native workflow on those runners. This is not native compositor or
+screen-reader certification.
