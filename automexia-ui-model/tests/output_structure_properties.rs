@@ -135,7 +135,48 @@ fn check(text: &str, fields: &[Field]) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+/// Prompt labels whose recognition does not depend on what follows them.
+const CREDENTIAL_LABELS: &[&str] = &[
+    "Password:",
+    "[sudo] password for alice:",
+    "Enter passphrase for key '/home/alice/.ssh/id_ed25519':",
+    "Enter passphrase (empty for no passphrase):",
+    "Username for 'https://git.example.invalid':",
+    "Verification code:",
+    "Enter MFA code for arn:aws:iam::123456789012:mfa/alice:",
+    "alice@build-01's password:",
+    "(current) UNIX password:",
+    "Enter PIN:",
+];
+
 proptest! {
+    #[test]
+    fn nothing_typed_after_a_credential_label_is_ever_styled(
+        label in prop::sample::select(CREDENTIAL_LABELS),
+        gap in 1usize..4,
+        answer in prop_oneof![soup(), "[ -~]{0,80}", "\\PC{0,40}"],
+    ) {
+        let bare = {
+            let mut analyzer = Analyzer::new();
+            analyzer.push_row(label);
+            analyzer.finish();
+            analyzer
+        };
+        prop_assert_eq!(bare.kind(0), LineKind::Credential);
+        let row = format!("{label}{}{answer}", " ".repeat(gap));
+        let mut analyzer = Analyzer::new();
+        analyzer.push_row(&row);
+        analyzer.finish();
+        // The answer cannot change what the label looks like, and the engine
+        // never reports a byte of it.
+        prop_assert_eq!(analyzer.kind(0), LineKind::Credential, "{:?}", row);
+        prop_assert_eq!(analyzer.fields(0), bare.fields(0), "{:?}", row);
+        prop_assert!(analyzer
+            .fields(0)
+            .iter()
+            .all(|field| (field.end as usize) <= label.len()));
+    }
+
     #[test]
     fn fields_are_sorted_disjoint_bounded_and_on_character_boundaries(
         rows in prop::collection::vec(any_row(), 1..40),
