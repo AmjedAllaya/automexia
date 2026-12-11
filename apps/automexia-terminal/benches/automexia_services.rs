@@ -312,9 +312,143 @@ criterion_group!(
     inline_pipeline,
     session_recovery_checkpoint,
     output_structure,
+    extension_host,
     command_information
 );
 criterion_main!(benches);
+
+/// What a new pane pays for extension hosting while it is created: nothing
+/// registered (the default for most installations), one extension that adds
+/// variables, and the same with the WSL forwarding list merged.
+fn extension_host(c: &mut Criterion) {
+    use automexia_extension_api::integration::{
+        OwnedVariable, PaneContext, PaneEnvironment, PaneEnvironmentProvider,
+        PaneVariable, WslForwarding,
+    };
+    use automexia_terminal::automexia::extension_host::{ExtensionHost, Registration};
+
+    static OWNED: [OwnedVariable; 4] = [
+        OwnedVariable::assigned("AUTOMEXIA_BENCH_SPOOL", WslForwarding::PathConverted),
+        OwnedVariable::assigned("AUTOMEXIA_BENCH_PANE", WslForwarding::Copied),
+        OwnedVariable::assigned("AUTOMEXIA_BENCH_MODE", WslForwarding::Copied),
+        OwnedVariable::user_switch("AUTOMEXIA_BENCH_DEBUG", WslForwarding::Copied),
+    ];
+
+    struct Provider;
+    impl PaneEnvironmentProvider for Provider {
+        fn owned_variables(&self) -> &'static [OwnedVariable] {
+            &OWNED
+        }
+        fn pane_environment(&self, pane: PaneContext) -> Option<PaneEnvironment> {
+            let variables = vec![
+                PaneVariable::new("AUTOMEXIA_BENCH_SPOOL", "/state/example/spool")
+                    .ok()?,
+                PaneVariable::new(
+                    "AUTOMEXIA_BENCH_PANE",
+                    format!("a1b2-{}", pane.route_id),
+                )
+                .ok()?,
+                PaneVariable::new("AUTOMEXIA_BENCH_MODE", "defer").ok()?,
+            ];
+            PaneEnvironment::new(variables).ok()
+        }
+    }
+
+    let empty = ExtensionHost::new(Vec::new()).unwrap();
+    let one = ExtensionHost::new(vec![Registration {
+        extension_id: "example.bench",
+        environment: Some(Box::new(Provider)),
+        command: None,
+    }])
+    .unwrap();
+    let base: Vec<(String, String)> = (0..40)
+        .map(|index| (format!("EXAMPLE_VARIABLE_{index}"), "value".to_owned()))
+        .collect();
+
+    let mut group = c.benchmark_group("extension_host");
+    group.bench_function("pane_environment/none_registered", |b| {
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            empty.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function("pane_environment/one_extension", |b| {
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            one.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function("pane_environment/one_extension_windows_wslenv", |b| {
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            one.apply_pane_environment(
+                black_box(7),
+                &mut environment,
+                Some("EXAMPLE_ONE/p:EXAMPLE_TWO:EXAMPLE_THREE/u"),
+                true,
+            );
+            black_box(environment)
+        })
+    });
+    // The real extension, as the application registers it. The first pane of an
+    // enabled workspace also discovers the machine once; the benchmark primes
+    // that before measuring, because later panes are what a user feels.
+    let real = ExtensionHost::new(vec![
+        automexia_terminal::automexia::builtins::agent_workspace::registration(),
+    ])
+    .unwrap();
+    let publish = |enabled: bool| {
+        automexia_terminal::automexia::builtins::agent_workspace::publish_settings(
+            &rio_backend::config::agents::Agents {
+                enabled,
+                on_error: rio_backend::config::agents::AgentErrorMode::Defer,
+            },
+        )
+    };
+    group.bench_function("pane_environment/agent_workspace_disabled", |b| {
+        publish(false);
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            real.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function("pane_environment/agent_workspace_enabled", |b| {
+        publish(true);
+        let mut primed = base.clone();
+        real.apply_pane_environment(1, &mut primed, None, false);
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            real.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function(
+        "pane_environment/agent_workspace_enabled_windows_wslenv",
+        |b| {
+            publish(true);
+            b.iter(|| {
+                let mut environment = black_box(base.clone());
+                real.apply_pane_environment(
+                    black_box(7),
+                    &mut environment,
+                    Some("EXAMPLE_ONE/p:EXAMPLE_TWO:EXAMPLE_THREE/u"),
+                    true,
+                );
+                black_box(environment)
+            })
+        },
+    );
+    publish(false);
+    group.bench_function("command_dispatch/no_match", |b| {
+        let arguments: Vec<std::ffi::OsString> =
+            ["automexia", "about"].iter().map(Into::into).collect();
+        b.iter(|| black_box(one.dispatch_command(black_box(&arguments))))
+    });
+    group.finish();
+}
 
 fn core_table_view(c: &mut Criterion) {
     use automexia_terminal::automexia::table_output::cell_width;
@@ -361,6 +495,79 @@ fn core_table_view(c: &mut Criterion) {
     let mut headed = source.clone();
     headed[0] = format!("{:<11}{:<16}{}", "NAME", "VALUE", "DETAIL");
     let headed = Table::detect(headed, cell_width).unwrap();
+    // Copy as TSV, CSV, Markdown or JSON: one pass over a 256-row table.
+    for (format, lines) in [
+        (automexia_ui_model::tables::ExportFormat::Tsv, 256),
+        (automexia_ui_model::tables::ExportFormat::Csv, 256),
+        (automexia_ui_model::tables::ExportFormat::Markdown, 257),
+        (automexia_ui_model::tables::ExportFormat::Json, 257),
+    ] {
+        group.bench_function(
+            format!("export_checked_{}", format.label().to_lowercase()),
+            |b| {
+                b.iter(|| {
+                    let text = headed.export(black_box(format)).unwrap();
+                    assert_eq!(text.lines().count(), lines);
+                    assert!(text.contains("row255"));
+                    black_box(text)
+                })
+            },
+        );
+    }
+    // The viewer explorer: build, sort and filter over a 256-row table. Sorting
+    // classifies the column from its values, so the numeric table exercises the
+    // value parsers as well as the comparison.
+    let metrics_rows: Vec<String> =
+        std::iter::once(format!("{:<10}{:<9}{:<9}{}", "NAME", "CPU", "SIZE", "AGE"))
+            .chain((0..255).map(|row| {
+                let name = format!("pod-{row}");
+                let cpu = format!("{}.{}%", (row * 37) % 100, row % 10);
+                let size = format!("{}.{}Mi", (row * 53) % 900, row % 10);
+                let age = format!("{}h{}m", (row * 7) % 48, (row * 11) % 60);
+                format!("{name:<10}{cpu:<9}{size:<9}{age}")
+            }))
+            .collect();
+    let metrics = Table::detect(metrics_rows, cell_width).unwrap();
+    group.bench_function("explore_open_checked", |b| {
+        b.iter(|| {
+            let explorer =
+                automexia_ui_model::tables::Explorer::new(black_box(&metrics)).unwrap();
+            assert_eq!(explorer.shown().len(), 255);
+            black_box(explorer)
+        })
+    });
+    for (name, column) in [
+        ("explore_sort_text_checked", 0),
+        ("explore_sort_percent_checked", 1),
+        ("explore_sort_size_checked", 2),
+        ("explore_sort_duration_checked", 3),
+    ] {
+        group.bench_function(name, |b| {
+            let mut explorer =
+                automexia_ui_model::tables::Explorer::new(&metrics).unwrap();
+            b.iter(|| {
+                // Ascending then back to the printed order, so every iteration
+                // starts from the same state.
+                explorer.toggle_sort(black_box(&metrics), column);
+                assert_eq!(explorer.shown().len(), 255);
+                assert!(explorer.sort().is_some());
+                explorer.toggle_sort(&metrics, column);
+                explorer.toggle_sort(&metrics, column);
+                assert_eq!(explorer.sort(), None);
+            })
+        });
+    }
+    group.bench_function("explore_filter_checked", |b| {
+        let mut explorer = automexia_ui_model::tables::Explorer::new(&metrics).unwrap();
+        b.iter(|| {
+            explorer.set_filter(black_box(&metrics), "pod-2 mi");
+            assert!(!explorer.shown().is_empty());
+            explorer.set_filter(&metrics, "!pod-2");
+            assert!(explorer.shown().len() < 255);
+            explorer.set_filter(&metrics, "");
+            assert_eq!(explorer.shown().len(), 255);
+        })
+    });
     group.bench_function("inline_wrap_checked", |b| {
         b.iter(|| {
             for width in [9, 37, 80, 256] {
@@ -983,10 +1190,20 @@ fn output_structure(c: &mut Criterion) {
     };
 
     let mut group = c.benchmark_group("output_structure");
-    let corpora: [(&str, Vec<String>, bool); 5] = [
+    let corpora: [(&str, Vec<String>, bool); 7] = [
         ("package_manager", screen(&[corpus!("apt")], 50, 120), true),
         ("logs", screen(&[corpus!("logs")], 50, 120), true),
         ("prose", screen(&[corpus!("prose")], 50, 120), false),
+        (
+            "progress_status",
+            screen(&[corpus!("progress")], 50, 120),
+            true,
+        ),
+        (
+            "interactive_prompts",
+            screen(&[corpus!("prompts"), corpus!("credentials")], 50, 120),
+            true,
+        ),
         (
             "mixed",
             screen(

@@ -1574,6 +1574,18 @@ four-core Linux container, with `sh`, `dd`, `awk` and `uname` and their forks re
 pays more for each start. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
 file the way the helper's first argument does and is not a user setting.
 
+`amx cd <place>` is covered in three layers. The Rust unit tests of `places.rs` cover name
+resolution, bounds and the drive mapping. `python3 -m unittest tools.ci.test_amx_cd_wrappers`
+runs the real Bash, Zsh, Fish and PowerShell `amx` functions against a stand-in helper (a shell
+that is not installed is skipped) and pins the exact Command Prompt `amxcd` macro and its
+opt-outs. `tools/ci/test_amx_cd_windows.ps1` runs natively on Windows: the real `amx` function
+in Windows PowerShell 5.1 and PowerShell 7, and the real `automexia.cmd` loader, whose macro
+table is read back with `doskey /macros` and whose listed macro is replayed in a batch file
+(the one change is the loop variable written `%%i` there). A doskey macro only exists in a
+console, so typing it at a live prompt remains manual scenario SHELL-05. Pull request CI does
+not run the Windows script; run it on a Windows machine or runner before changing the shell
+functions or `automexia.cmd`.
+
 The PowerShell test wrapper captures the real shell-identity stream from an
 isolated child, asserts its user and path fields internally, and then discards
 the stream so machine identity values do not enter local or hosted logs. CMD
@@ -1742,6 +1754,12 @@ retain application order; these fixtures do not introduce paragraph bidi.
 Linux needs Noto CJK, Noto Color Emoji and Noto Core fonts. Font file hashes are
 part of the evidence, including native fallbacks. No fonts are downloaded by the
 application.
+
+Variable-font weight belongs to one glyph run. The sugarloaf test
+`regular_glyphs_keep_their_weight_after_a_bold_glyph_was_rasterized` pins that a
+regular glyph first drawn after a bold one keeps its regular weight; the
+reviewed settings references were refreshed when that defect was fixed, because
+they had captured regular description text in bold.
 
 The mutation campaign changes actual emitted glyphs, cell backgrounds, cursor
 sprites or grid uniforms. It verifies detection of a one-pixel baseline, missing
@@ -2295,10 +2313,27 @@ after a quiet period averaged about 66 ms against about 30 ms. These are ratio e
 on one runner, not product latency claims.
 
 The console launcher `amx` serves `agent hook --agent <id>` itself through
+`automexia_agent_workspace::integration::serve_hook`, which calls
 `automexia_agent_workspace::hook::serve`, the entry point the desktop executable also
 uses. `apps/automexia-terminal/tests/amx_agent_hook.rs` copies the launcher into a folder
 without the desktop executable, so success proves the hook was served in the launcher's
 process, and checks that every other command shape is still forwarded unchanged.
+
+The `automexia agent` command line is served by the extension, not by the application's
+own parser. `apps/automexia-terminal/tests/agent_command.rs` runs the real desktop
+executable and checks that root help lists the command, that its own help names the whole
+command and every action, that usage mistakes exit with clap's code 2 and a failure prints
+one `Error:` line and exits with 1, and that state and rules live under the configuration
+home. `integration` unit tests in the extension run against a made-up host
+(`HostFacts`), so they never read the machine they run on. The application's binding is
+tested in `automexia::builtins::agent_workspace::tests`, which also proves the pane
+variables and `WSLENV` entries match what hooks already installed expect.
+
+```text
+cargo test -p automexia-agent-workspace --locked
+cargo test -p automexia-terminal --lib --locked builtins::
+cargo test -p automexia-terminal --locked --test agent_command --test amx_agent_hook
+```
 
 ## Wrapped command information
 
@@ -2400,7 +2435,7 @@ prompt editing, selection/copy, ANSI styles, program modes and theme/scale chang
 
 ## Focused core table view
 
-Run `cargo test -p automexia-ui-model --test tables --locked`,
+Run `cargo test -p automexia-ui-model --test tables --test table_export --test table_explore --locked`,
 `cargo test -p automexia-terminal --lib --locked table_output`, and
 `cargo test -p automexia-terminal --bin automexia --locked table_view`.
 The parser test uses actual HT/tab stops and extreme VT resizing; the visual
@@ -2408,10 +2443,14 @@ test traverses parser, capture, model, draw stream and real CPU font rendering.
 It asserts literal row edges, byte-exact source retention, exact restored pixels
 and detection of a one-pixel separator shift. Set `AUTOMEXIA_CORE_TABLE_PREVIEW`
 to a private output PNG path for a fresh fictional-data artifact and inspect it.
+Set `AUTOMEXIA_EXPLORER_TABLE_PREVIEW` to a private PNG path to write one image
+per explorer state (`explorer-plain`, `-sorted`, `-marked` and `-filtering`)
+beside it, from fictional data, and inspect them.
 This isolated CPU surface does not certify native modal compositor ordering.
 
 Run `cargo bench -p automexia-terminal --bench automexia_services -- core_table_view`
-for correctness-checked 256-row capture and resize/scroll timing. Measurements
+for correctness-checked 256-row capture, export, explorer open, sort and filter,
+and resize/scroll timing. Measurements
 cover the bounded model, not PTY, clipboard, native input or compositor latency.
 Also run the full application, VT, shortcut/checker mutation and contributor
 readiness suites. Native validation must exercise opening from selection and
@@ -2672,3 +2711,30 @@ choice, reset to inheritance, launch timing and reopen, while comparing config
 bytes. Its native pixel assertion requires visible decrement, value and increment
 ink inside the numeric control on both CPU and WGPU runs. It requires exclusive desktop input. Native results are reported per run;
 model and CPU raster success do not establish Linux/macOS or screen-reader proof.
+
+## Extension hosting points
+
+The pane environment and extension command contracts live in
+`automexia_extension_api::integration`, and the application registry that
+validates and applies them is `automexia::extension_host`. Run the contract and
+registry tests, and require a nonzero count:
+
+```text
+cargo test -p automexia-extension-api --lib --locked integration
+cargo test -p automexia-terminal --lib --locked extension_host
+cargo bench -p automexia-terminal --bench automexia_services --locked -- extension_host --noplot
+```
+
+The registry tests use fictional extensions. They cover declared and undeclared
+names, the person's own switches, case rules and `WSLENV` merging per platform,
+inherited-variable clearing, command dispatch with arguments passed through
+untouched (including hyphenated and, on Unix, non-UTF-8 values), refusal of
+duplicate or badly named registrations, and a check that no registered command
+shares a name with a core command. The benchmark group measures what a new pane
+pays: no extension registered, one extension adding three variables, and the
+same with the WSL forwarding list merged, plus the command-dispatch miss that
+every ordinary start-up now performs. On the development machine used to add it
+(a reduced bench profile without link-time optimization), the cases took about
+2.3, 3.6 and 4.8 microseconds against a 40-variable environment copy, and the
+dispatch miss about 8 nanoseconds. Re-measure on the CI profile before quoting
+a budget.

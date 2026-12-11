@@ -99,6 +99,10 @@ copy/insertion, exact-launch and connection-hook authority remain separate.
 first-party optional extension under `extensions/agent-workspace`. Core keeps
 only generic hosting points that name no agent, and hooks already installed in
 agent settings, the `AUTOMEXIA_AGENT_*` variables and `[agents]` keep working.
+The application's agent code (paths, pane variables and the `automexia agent`
+command line) now lives in the extension's `integration` module and reaches the
+application only through `HostFacts`, a settings handle and the two hosting
+points.
 
 ## Opt-in Git changes marker
 
@@ -114,9 +118,26 @@ table layout show every value: it breaks a long word at its natural separators
 and chooses column widths that keep the table short. Clipping with `…` is the
 opt-in **One line, clipped** choice, and copied text is always the original.
 
+## Table copy formats and interactive tables
+
+[ADR 0109](adr/0109-table-copy-formats-and-interactive-tables.md) keeps inline
+tables as they are and puts interaction in the focused viewer. The viewer can
+copy a table as plain text (the default), TSV, CSV, Markdown or JSON, always
+from the terminal's own cell text. The viewer is also an explorer: a cursor,
+sort by the shape of a column's values, a filter, marked rows, copy of a cell,
+rows or a column, and insert at the prompt without Enter. Column actions need a
+recognized header, and the 256-row capture limit is unchanged.
+
 ## General output structure
 
 [ADR 0106](adr/0106-general-output-structure-engine.md) gives ordinary command
 output one tool-agnostic structure engine: it classifies the shape of plain
 output rows and paints only default-styled cells with a theme-aware palette. It
 never rewrites, reflows or changes copied text, and it can be turned off.
+
+## Named places for directory changes
+
+[ADR 0108](adr/0108-named-places-for-directory-changes.md) adds `amx cd <place>`:
+the helper resolves a named folder from the platform's own answers and each
+integrated shell enters it. It stores nothing and adds no startup or prompt work;
+a learned, history-based jump is a separate opt-in decision.

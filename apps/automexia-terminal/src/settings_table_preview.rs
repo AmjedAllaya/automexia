@@ -1,5 +1,5 @@
 use super::*;
-use crate::renderer::table_style::TableStyle;
+use crate::renderer::table_style::{Rule, TableStyle};
 
 pub(super) const TABLE_PREVIEW_ROWS: [[&str; 3]; 5] = [
     ["FILE", "TYPE", "SIZE"],
@@ -94,7 +94,7 @@ impl SettingsView {
                         text,
                         font,
                         foreground,
-                        enabled && header && appearance.header_bold.unwrap_or(false),
+                        enabled && header && appearance.header_bold_on(),
                         cell,
                     );
                 }
@@ -103,16 +103,16 @@ impl SettingsView {
             if enabled
                 && index + 1 < TABLE_PREVIEW_ROWS.len()
                 && if header {
-                    appearance.header_separator.unwrap_or(true)
+                    appearance.header_separator_on()
                 } else {
-                    appearance.row_lines.unwrap_or(true)
+                    appearance.row_lines_on()
                 }
             {
                 style.line(
                     [sample.x, y + height - stroke, sample.width, stroke],
                     clip,
                     false,
-                    header,
+                    if header { Rule::Header } else { Rule::Hairline },
                     |bounds, color| canvas.rect(bounds, color),
                 );
             }
@@ -122,13 +122,13 @@ impl SettingsView {
         if !enabled || painted == 0 {
             return;
         }
-        if appearance.outer_border.unwrap_or(true) {
+        if appearance.outer_border_on() {
             for top in [sample.y, y - stroke] {
                 style.line(
                     [sample.x, top, sample.width, stroke],
                     clip,
                     false,
-                    false,
+                    Rule::Frame,
                     |bounds, color| canvas.rect(bounds, color),
                 );
             }
@@ -137,9 +137,9 @@ impl SettingsView {
         for column in 0..=3 {
             let outer = column == 0 || column == 3;
             if if outer {
-                appearance.outer_border.unwrap_or(true)
+                appearance.outer_border_on()
             } else {
-                appearance.column_lines.unwrap_or(true)
+                appearance.column_lines_on()
             } {
                 style.line(
                     [
@@ -150,7 +150,7 @@ impl SettingsView {
                     ],
                     clip,
                     true,
-                    false,
+                    if outer { Rule::Frame } else { Rule::Hairline },
                     |bounds, color| canvas.rect(bounds, color),
                 );
             }

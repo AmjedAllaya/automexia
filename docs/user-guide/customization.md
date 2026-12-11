@@ -182,9 +182,9 @@ double or none), thickness, outer frame and row/column/header separators.
 **Long values** chooses to show every value in full (the default), wrap between
 any two characters, or keep one clipped line per row, and **Value colors** turns the
 per-value colors on or off; copying and selecting always use the original text.
-See [table output](table-output.md). Choose
-**Alternating backgrounds → Alternating rows** for zebra stripes like a file
-listing, or select alternating columns or a checkerboard. Header, cell and
+See [table output](table-output.md). Soft alternating rows are the default; choose
+**Alternating backgrounds → None** to get hairlines between rows instead, or
+select alternating columns or a checkerboard. Header, cell and
 alternate text/background colors are independent; border and background opacity
 can be adjusted from 0% to 100%. Wrapped cells keep the same stripe. These
 controls update the file-table sample immediately. Source ANSI colors, selections

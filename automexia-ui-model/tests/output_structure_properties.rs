@@ -77,6 +77,58 @@ const SOUP: &[&str] = &[
     "]",
     "(",
     ")",
+    "Press",
+    "Enter",
+    "Select",
+    "Type",
+    "any",
+    "key",
+    "Ctrl-C",
+    "^C",
+    "<Enter>",
+    "to",
+    "or",
+    "?",
+    "Continue?",
+    "Do",
+    "you",
+    "want",
+    "continue?",
+    "(default:",
+    "8080):",
+    "[1-4]:",
+    "[y,n,q,/,?]",
+    "[y/d/N]",
+    "[x]",
+    "(*)",
+    "\u{25ef}",
+    "\u{276f}",
+    ">",
+    "'yes'",
+    "confirm:",
+    "(Use",
+    "keys)",
+    "[=====>",
+    "]",
+    "45%|\u{2588}\u{2588}\u{258c}",
+    "|",
+    "\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}",
+    "[#####]",
+    "\u{280b}",
+    "3.2MB/s",
+    "38.2it/s",
+    "12.3MB/45.6MB",
+    "00:12<00:14",
+    "req/s",
+    "Step",
+    "3/9",
+    "[1/4]",
+    "(2/3)",
+    "#5",
+    "RUN",
+    "--->",
+    "Done",
+    "complete",
 ];
 
 fn soup() -> impl Strategy<Value = String> {
@@ -135,7 +187,103 @@ fn check(text: &str, fields: &[Field]) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+/// Prompt labels whose recognition does not depend on what follows them.
+const CREDENTIAL_LABELS: &[&str] = &[
+    "Password:",
+    "[sudo] password for alice:",
+    "Enter passphrase for key '/home/alice/.ssh/id_ed25519':",
+    "Enter passphrase (empty for no passphrase):",
+    "Username for 'https://git.example.invalid':",
+    "Verification code:",
+    "Enter MFA code for arn:aws:iam::123456789012:mfa/alice:",
+    "alice@build-01's password:",
+    "(current) UNIX password:",
+    "Enter PIN:",
+];
+
+/// Words that open the prompt rules, so random rows reach them often.
+const PROMPT_OPENERS: &[&str] = &[
+    "Press",
+    "Hit",
+    "Enter",
+    "Select",
+    "Type",
+    "Please",
+    "Do you want",
+    "Are you",
+    "Continue",
+    "?",
+    "[x]",
+    "- [ ]",
+    "( )",
+    "\u{276f}",
+    ">",
+    "  \u{25ef}",
+];
+
 proptest! {
+    #[test]
+    fn prompt_rules_return_well_formed_fields_for_any_continuation(
+        opener in prop::sample::select(PROMPT_OPENERS),
+        tail in prop_oneof![soup(), "[ -~]{0,60}", "\\PC{0,30}"],
+        next in prop::collection::vec(soup(), 0..4),
+    ) {
+        let row = format!("{opener} {tail}");
+        let mut analyzer = Analyzer::new();
+        analyzer.push_row(&row);
+        for other in &next {
+            analyzer.push_row(other);
+        }
+        analyzer.finish();
+        check(&row, analyzer.fields(0))?;
+        for (index, other) in next.iter().enumerate() {
+            check(other, analyzer.fields(index + 1))?;
+        }
+    }
+
+    #[test]
+    fn a_highlighted_entry_with_no_option_rows_is_never_promoted(
+        marker in prop::sample::select(vec!["\u{276f}", ">", "\u{25b8}", "\u{203a}"]),
+        label in "[A-Za-z][A-Za-z ]{0,20}",
+        gap in 1usize..3,
+        after in prop_oneof![Just(String::new()), Just("x".to_owned())],
+    ) {
+        // Nothing indented follows, so there are no options to choose from.
+        let row = format!("{marker}{}{label}", " ".repeat(gap));
+        let mut analyzer = Analyzer::new();
+        analyzer.push_row(&row);
+        analyzer.push_row(&after);
+        analyzer.finish();
+        prop_assert_ne!(analyzer.kind(0), LineKind::Prompt, "{:?}", row);
+    }
+
+    #[test]
+    fn nothing_typed_after_a_credential_label_is_ever_styled(
+        label in prop::sample::select(CREDENTIAL_LABELS),
+        gap in 1usize..4,
+        answer in prop_oneof![soup(), "[ -~]{0,80}", "\\PC{0,40}"],
+    ) {
+        let bare = {
+            let mut analyzer = Analyzer::new();
+            analyzer.push_row(label);
+            analyzer.finish();
+            analyzer
+        };
+        prop_assert_eq!(bare.kind(0), LineKind::Credential);
+        let row = format!("{label}{}{answer}", " ".repeat(gap));
+        let mut analyzer = Analyzer::new();
+        analyzer.push_row(&row);
+        analyzer.finish();
+        // The answer cannot change what the label looks like, and the engine
+        // never reports a byte of it.
+        prop_assert_eq!(analyzer.kind(0), LineKind::Credential, "{:?}", row);
+        prop_assert_eq!(analyzer.fields(0), bare.fields(0), "{:?}", row);
+        prop_assert!(analyzer
+            .fields(0)
+            .iter()
+            .all(|field| (field.end as usize) <= label.len()));
+    }
+
     #[test]
     fn fields_are_sorted_disjoint_bounded_and_on_character_boundaries(
         rows in prop::collection::vec(any_row(), 1..40),

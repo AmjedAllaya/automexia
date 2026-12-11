@@ -1170,8 +1170,8 @@ impl Screen<'_> {
             title: config.title.clone(),
             keyboard: config.keyboard.clone(),
             scrollback_history_limit: config.scrollback_history_limit,
-            agents: config.agents,
         };
+        crate::automexia::builtins::agent_workspace::publish_settings(&config.agents);
 
         let rich_text_id = next_rich_text_id();
         let margin = Margin::new(
@@ -6655,13 +6655,44 @@ impl Screen<'_> {
             }
             crate::table_view::Effect::Copy => {
                 if let Some(text) = self.table_view.copy_text() {
-                    clipboard.set(ClipboardType::Clipboard, text);
+                    // Say only what the clipboard reported, never the request.
+                    let summary = self.table_view.copy_summary();
+                    match clipboard.try_set(ClipboardType::Clipboard, text) {
+                        Ok(()) => self.table_view.set_notice(summary),
+                        Err(_) => self
+                            .table_view
+                            .set_notice("Clipboard unavailable. Nothing was copied."),
+                    }
                 }
             }
+            crate::table_view::Effect::Insert => self.insert_table_text(),
             _ => (),
         }
         if effect != crate::table_view::Effect::Pass {
             self.mark_dirty();
+        }
+    }
+
+    /// Put the explorer's cell, or its marked cells, at the pane's input the
+    /// way Quick Actions insert does: one reviewed line, bracketed, and never
+    /// followed by Enter. The viewer closes only when the text was queued.
+    fn insert_table_text(&mut self) {
+        let Some(text) = self.table_view.insert_text() else {
+            return;
+        };
+        let target = self.context_manager.current().paste_target();
+        match self.context_manager.deliver_action_insert(target, &text) {
+            Ok(true) => {
+                self.table_view.close();
+                self.renderer.command_palette.resume_menu_parent();
+            }
+            Ok(false) => self.table_view.set_notice("Nothing to insert."),
+            Err(context::paste::PasteError::TooLarge) => self.table_view.set_notice(
+                "That text cannot be inserted: it is too long or holds control or direction characters.",
+            ),
+            Err(_) => self
+                .table_view
+                .set_notice("The terminal is no longer available. Nothing was inserted."),
         }
     }
 
@@ -7680,6 +7711,19 @@ impl Screen<'_> {
                                 }
                             }
                             _ => row,
+                        };
+                        // A credential prompt's icon is painted into a copy
+                        // of the row; the terminal's own row never changes.
+                        let icon_row;
+                        let row = match crate::grid_emit::overlay_output_icon(
+                            row,
+                            p.output_accents.icon(source_y),
+                        ) {
+                            Some(overlaid) => {
+                                icon_row = overlaid;
+                                &icon_row
+                            }
+                            None => row,
                         };
                         let classification = p.output_classifications.get(source_y).copied().flatten();
                         crate::grid_emit::build_row_bg_classified(
