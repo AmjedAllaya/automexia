@@ -559,7 +559,7 @@ impl SettingsView {
         }
         self.refresh_profile_page(true);
     }
-    fn profile_action(&mut self, id: &str) {
+    pub(super) fn profile_action(&mut self, id: &str) {
         let Some(p) = &mut self.profiles else {
             return;
         };

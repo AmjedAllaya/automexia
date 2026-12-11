@@ -183,6 +183,7 @@ CP2_PURE_ACTION_FILES = {
     "automexia-command-productivity/src/actions/model.rs",
     "automexia-command-productivity/src/actions/packs.rs",
     "automexia-command-productivity/src/actions/projection.rs",
+    "automexia-command-productivity/src/actions/table_row.rs",
     "automexia-command-productivity/src/actions/validation.rs",
     "automexia-command-productivity/src/actions/workflow.rs",
 }
@@ -256,12 +257,16 @@ CP2_ACTIVATION_WIRING_FILES = {
     "apps/automexia-terminal/src/main.rs",
     "apps/automexia-terminal/src/renderer/command_palette.rs",
     "apps/automexia-terminal/src/router/mod.rs",
+    "apps/automexia-terminal/src/table_view.rs",
+    "apps/automexia-terminal/src/table_view_tests.rs",
     "apps/automexia-terminal/src/screen/mod.rs",
     "apps/automexia-terminal/src/screen/action_surface.rs",
     "apps/automexia-terminal/src/screen/action_surface/editor.rs",
+    "apps/automexia-terminal/src/screen/action_surface/table_rows.rs",
     "apps/automexia-terminal/src/screen/action_surface/workflow.rs",
     "automexia-ui-model/src/lib.rs",
     "automexia-ui-model/src/quick_actions.rs",
+    "automexia-ui-model/src/tables/explore.rs",
 }
 CP2_PERSISTENCE_FORBIDDEN_MARKERS = {
     "std::net",

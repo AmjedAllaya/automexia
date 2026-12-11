@@ -1,8 +1,9 @@
 //! Renderer-independent Quick Action list, review, and responsive semantics.
 
 use automexia_command_productivity::actions::{
-    builtin_packs, ActionTemplate, ArgumentToken, PackAction, PackManifest, Placeholder,
-    PlaceholderSensitivity, QuickActionError, RiskClass, ValidationCode, ValidationError,
+    builtin_packs, expand_for_shell, ActionTemplate, ArgumentToken, ExpansionError,
+    PackAction, PackManifest, Placeholder, PlaceholderBindings, PlaceholderSensitivity,
+    QuickAction, QuickActionError, RiskClass, ShellKind, ValidationCode, ValidationError,
     MAX_ARGUMENTS_PER_ACTION, MAX_PLACEHOLDERS_PER_ACTION,
 };
 
@@ -728,6 +729,219 @@ pub fn blank_question_label(name: &str) -> String {
     format!("Question for {{{name}}}")
 }
 
+/// Control that opens the preview of the draft being edited.
+pub const PREVIEW_CONTROL_ID: &str = "preview";
+
+/// Title of the preview page.
+pub const PREVIEW_PAGE_TITLE: &str = "Preview";
+
+/// Prefix of the control that changes the example value for one blank.
+pub const SAMPLE_VALUE_PREFIX: &str = "try:";
+
+/// Characters of the command shown on one preview row.
+pub const PREVIEW_ROW_CHARS: usize = 52;
+
+/// Most rows the command may take before the rest is summarised.
+pub const MAX_PREVIEW_COMMAND_ROWS: usize = 6;
+
+/// The value a blank takes in the preview until the person types another:
+/// its default when it has one, otherwise a clearly made-up word.
+pub fn sample_value(placeholder: &Placeholder) -> String {
+    placeholder
+        .default
+        .clone()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| format!("example-{}", placeholder.name))
+}
+
+/// Why the preview cannot show the command, in one short sentence.
+pub fn expansion_problem(error: &ExpansionError, shell: &str) -> String {
+    match error {
+        ExpansionError::MissingPlaceholder(name) => {
+            format!("Try a value for {{{name}}}.")
+        }
+        ExpansionError::UnsafeValue => {
+            format!("That value cannot be used safely in {shell}. Try another.")
+        }
+        ExpansionError::UnsupportedShell => format!("Not offered in {shell}."),
+        ExpansionError::CommandTooLarge => "The command is too long.".into(),
+        ExpansionError::SecretReferenceUnavailable(_) => {
+            "Secret values are not available yet.".into()
+        }
+        ExpansionError::Disabled
+        | ExpansionError::ExactLaunchDisabled
+        | ExpansionError::WorkflowNeedsReview => {
+            "This kind of action cannot be previewed here.".into()
+        }
+    }
+}
+
+/// What the preview shows for the draft.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PreviewBody {
+    /// A single command, or the reason it cannot be built yet, and the example
+    /// value each blank currently has.
+    Command {
+        command: Result<String, String>,
+        samples: Vec<(String, String)>,
+    },
+    /// The commands of a workflow, in order.
+    Steps(Vec<String>),
+}
+
+/// Everything the preview page is built from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreviewInput<'a> {
+    /// The first thing that would stop a save, already worded for people.
+    pub problem: Option<String>,
+    /// The shell the command is built for.
+    pub shell: &'a str,
+    /// Whether the action is turned off, so it would not appear in the list.
+    pub turned_off: bool,
+    pub body: PreviewBody,
+}
+
+/// The example value each blank of `action` takes in the preview: what the
+/// person typed for it, otherwise its default or a made-up word.
+pub fn preview_samples(
+    action: &QuickAction,
+    typed: &[(String, String)],
+) -> Vec<(String, String)> {
+    action
+        .placeholders
+        .iter()
+        .map(|placeholder| {
+            let value = typed
+                .iter()
+                .find(|(name, _)| *name == placeholder.name)
+                .map_or_else(|| sample_value(placeholder), |(_, value)| value.clone());
+            (placeholder.name.clone(), value)
+        })
+        .collect()
+}
+
+/// Builds what the preview shows for a draft in `shell`, using the same
+/// expansion that building the real command uses. A turned-off draft still
+/// previews, and nothing here runs or stores anything.
+pub fn preview_body(
+    action: &QuickAction,
+    shell: ShellKind,
+    shell_name: &str,
+    typed: &[(String, String)],
+) -> PreviewBody {
+    if let ActionTemplate::Workflow { steps, .. } = &action.template {
+        return PreviewBody::Steps(
+            steps
+                .iter()
+                .map(|step| {
+                    if step.command.trim().is_empty() {
+                        "(no command yet)".to_owned()
+                    } else {
+                        step.command.clone()
+                    }
+                })
+                .collect(),
+        );
+    }
+    let samples = preview_samples(action, typed);
+    let unfinished = match &action.template {
+        ActionTemplate::RawInsertOnly { text, .. } => text.trim().is_empty(),
+        ActionTemplate::TypedArgv { executable_id, .. } => executable_id.is_empty(),
+        ActionTemplate::Workflow { .. } => false,
+    };
+    let command = if unfinished {
+        Err("Add the command to see it here.".to_owned())
+    } else {
+        let mut bindings = PlaceholderBindings::default();
+        for (name, value) in &samples {
+            bindings.insert(name.as_str(), value.as_str());
+        }
+        let mut preview = action.clone();
+        preview.enabled = true;
+        expand_for_shell(&preview, shell, &bindings)
+            .map(|expanded| expanded.command)
+            .map_err(|error| expansion_problem(&error, shell_name))
+    };
+    PreviewBody::Command { command, samples }
+}
+
+fn command_rows(command: &str) -> Vec<String> {
+    let chars: Vec<char> = command.chars().collect();
+    let mut rows: Vec<String> = chars
+        .chunks(PREVIEW_ROW_CHARS)
+        .take(MAX_PREVIEW_COMMAND_ROWS)
+        .map(|chunk| chunk.iter().collect())
+        .collect();
+    let shown = rows.len() * PREVIEW_ROW_CHARS;
+    if chars.len() > shown {
+        if let Some(last) = rows.last_mut() {
+            *last = format!(
+                "…and {} more characters",
+                chars.len() - shown + PREVIEW_ROW_CHARS
+            );
+        }
+    }
+    rows
+}
+
+/// Rows for the preview page: whether the draft can be saved, the exact command
+/// the shell would receive for example values, a way to try other values, and
+/// one way back. Nothing here runs or saves anything.
+pub fn preview_controls(input: &PreviewInput<'_>) -> Vec<QuickActionControl> {
+    let text = |label: String| QuickActionControl::new("", label, "");
+    let mut rows = Vec::new();
+    match &input.problem {
+        None => rows.push(text("Ready to save. Saving never runs it.".into())),
+        Some(problem) => {
+            rows.push(text("Not ready to save yet:".into()));
+            rows.push(text(problem.clone()));
+        }
+    }
+    if input.turned_off {
+        rows.push(text(
+            "It is turned off, so the list will not show it.".into(),
+        ));
+    }
+    match &input.body {
+        PreviewBody::Command { command, samples } => {
+            match command {
+                Ok(command) => {
+                    rows.push(text(format!("In {} the command is:", input.shell)));
+                    rows.extend(command_rows(command).into_iter().map(text));
+                }
+                Err(problem) => rows.push(text(problem.clone())),
+            }
+            for (index, (name, value)) in samples.iter().enumerate() {
+                rows.push(QuickActionControl::new(
+                    format!("{SAMPLE_VALUE_PREFIX}{index}"),
+                    format!("Try a value for {{{name}}}"),
+                    value.clone(),
+                ));
+            }
+            if !samples.is_empty() {
+                rows.push(text(
+                    "You are asked for real values when you use it.".into(),
+                ));
+            }
+        }
+        PreviewBody::Steps(steps) => {
+            rows.push(text(match steps.len() {
+                1 => "1 step runs after you review and approve it.".to_owned(),
+                count => format!("{count} steps run in order after you approve."),
+            }));
+            rows.extend(
+                steps
+                    .iter()
+                    .enumerate()
+                    .map(|(index, step)| text(format!("{}. {step}", index + 1))),
+            );
+        }
+    }
+    rows.push(text("Nothing was run or saved.".into()));
+    rows.push(QuickActionControl::new("editor", "Back to editing", "Esc"));
+    rows
+}
+
 /// A short, actionable sentence for a rejected save. The validator's stable
 /// code stays available to scripts; people get the field and what to do.
 pub fn save_problem_message(error: &QuickActionError) -> String {
@@ -927,6 +1141,7 @@ mod guidance_tests {
             provenance: ActionProvenance::User,
             enabled: true,
             alias_projection: None,
+            table_row: None,
         }
     }
 
@@ -1070,6 +1285,31 @@ mod guidance_tests {
         )
         .chain(std::iter::once(blank_question_label(&"x".repeat(32))))
         .chain([0, 1, 32].into_iter().map(blanks_summary))
+        .chain(
+            [
+                ExpansionError::MissingPlaceholder("x".repeat(32)),
+                ExpansionError::UnsafeValue,
+                ExpansionError::UnsupportedShell,
+                ExpansionError::CommandTooLarge,
+                ExpansionError::SecretReferenceUnavailable("s".into()),
+                ExpansionError::Disabled,
+            ]
+            .iter()
+            .map(|error| expansion_problem(error, "PowerShell")),
+        )
+        .chain(
+            preview_controls(&PreviewInput {
+                problem: None,
+                shell: "PowerShell",
+                turned_off: true,
+                body: PreviewBody::Command {
+                    command: Err("Add the command to see it here.".into()),
+                    samples: vec![("x".repeat(32), "v".into())],
+                },
+            })
+            .into_iter()
+            .map(|row| row.label),
+        )
         .collect();
         for line in lines {
             assert!(
@@ -1470,6 +1710,286 @@ mod guidance_tests {
         assert_eq!(
             rejection(action),
             "Question is empty. Fill it in, then Save."
+        );
+    }
+
+    fn preview(body: PreviewBody) -> PreviewInput<'static> {
+        PreviewInput {
+            problem: None,
+            shell: "Bash",
+            turned_off: false,
+            body,
+        }
+    }
+
+    #[test]
+    fn a_ready_preview_shows_the_command_and_a_way_to_try_values() {
+        let rows = preview_controls(&preview(PreviewBody::Command {
+            command: Ok("git 'switch' 'example-branch'".into()),
+            samples: vec![("branch".into(), "example-branch".into())],
+        }));
+        let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(labels[0], "Ready to save. Saving never runs it.");
+        assert!(labels.contains(&"In Bash the command is:"));
+        assert!(labels.contains(&"git 'switch' 'example-branch'"));
+        let tryable: Vec<(&str, &str)> = rows
+            .iter()
+            .filter(|row| row.id.starts_with(SAMPLE_VALUE_PREFIX))
+            .map(|row| (row.id.as_str(), row.detail.as_str()))
+            .collect();
+        assert_eq!(tryable, [("try:0", "example-branch")]);
+        assert!(labels.contains(&"Nothing was run or saved."));
+        let last = rows.last().unwrap();
+        assert_eq!(
+            (last.id.as_str(), last.label.as_str()),
+            ("editor", "Back to editing")
+        );
+    }
+
+    #[test]
+    fn a_draft_that_cannot_save_says_why_before_the_command() {
+        let mut input = preview(PreviewBody::Command {
+            command: Err("Add the command to see it here.".into()),
+            samples: vec![],
+        });
+        input.problem = Some("Name is empty. Fill it in, then Save.".into());
+        input.turned_off = true;
+        let labels: Vec<String> = preview_controls(&input)
+            .into_iter()
+            .map(|row| row.label)
+            .collect();
+        assert_eq!(labels[0], "Not ready to save yet:");
+        assert_eq!(labels[1], "Name is empty. Fill it in, then Save.");
+        assert!(labels.iter().any(|row| row.contains("turned off")));
+        assert!(labels
+            .iter()
+            .any(|row| row == "Add the command to see it here."));
+        // Without blanks there is nothing to try.
+        assert!(!labels.iter().any(|row| row.starts_with("Try a value")));
+    }
+
+    #[test]
+    fn a_long_command_is_split_across_rows_and_the_rest_is_counted() {
+        let long = "x".repeat(PREVIEW_ROW_CHARS * 2 + 3);
+        let rows: Vec<String> = preview_controls(&preview(PreviewBody::Command {
+            command: Ok(long.clone()),
+            samples: vec![],
+        }))
+        .into_iter()
+        .map(|row| row.label)
+        .collect();
+        let shown: String = rows
+            .iter()
+            .filter(|row| row.chars().all(|c| c == 'x'))
+            .cloned()
+            .collect();
+        assert_eq!(shown, long, "nothing is lost when it fits");
+
+        let huge = "y".repeat(PREVIEW_ROW_CHARS * MAX_PREVIEW_COMMAND_ROWS + 100);
+        let rows: Vec<String> = preview_controls(&preview(PreviewBody::Command {
+            command: Ok(huge),
+            samples: vec![],
+        }))
+        .into_iter()
+        .map(|row| row.label)
+        .collect();
+        let full = rows
+            .iter()
+            .filter(|row| row.chars().all(|c| c == 'y'))
+            .count();
+        assert_eq!(full, MAX_PREVIEW_COMMAND_ROWS - 1);
+        // 100 characters beyond the cap, plus the one full row the summary replaces.
+        assert!(rows.iter().any(
+            |row| *row == format!("…and {} more characters", 100 + PREVIEW_ROW_CHARS)
+        ));
+        assert!(rows
+            .iter()
+            .all(|row| row.chars().count()
+                <= PREVIEW_ROW_CHARS.max(MAX_GUIDANCE_LINE_CHARS)));
+    }
+
+    #[test]
+    fn a_workflow_previews_its_steps_in_order() {
+        let rows: Vec<String> = preview_controls(&preview(PreviewBody::Steps(vec![
+            "git pull".into(),
+            "cargo test".into(),
+        ])))
+        .into_iter()
+        .map(|row| row.label)
+        .collect();
+        assert!(rows.contains(&"2 steps run in order after you approve.".to_owned()));
+        let first = rows.iter().position(|row| row == "1. git pull").unwrap();
+        assert_eq!(rows[first + 1], "2. cargo test");
+        let single: Vec<String> =
+            preview_controls(&preview(PreviewBody::Steps(vec!["ls".into()])))
+                .into_iter()
+                .map(|row| row.label)
+                .collect();
+        assert!(
+            single.contains(&"1 step runs after you review and approve it.".to_owned())
+        );
+    }
+
+    #[test]
+    fn sample_values_are_defaults_or_obviously_made_up() {
+        let mut blank = Placeholder {
+            name: "branch".into(),
+            prompt: "Enter branch".into(),
+            sensitivity: PlaceholderSensitivity::Public,
+            required: true,
+            default: None,
+        };
+        assert_eq!(sample_value(&blank), "example-branch");
+        blank.default = Some("main".into());
+        assert_eq!(sample_value(&blank), "main");
+        blank.default = Some(String::new());
+        assert_eq!(sample_value(&blank), "example-branch");
+    }
+
+    #[test]
+    fn the_preview_of_a_parsed_command_matches_what_use_would_build() {
+        use automexia_command_productivity::actions::{
+            expand_for_shell, PlaceholderBindings,
+        };
+        let (template, placeholders) = parse_command_with_blanks("git switch {branch}")
+            .unwrap()
+            .into_template(&[]);
+        let mut action = draft();
+        action.template = template;
+        action.shells = vec![ShellKind::Bash, ShellKind::Powershell, ShellKind::Cmd];
+        action.placeholders = placeholders;
+        let mut bindings = PlaceholderBindings::default();
+        bindings.insert("branch", sample_value(&action.placeholders[0]));
+        assert_eq!(
+            expand_for_shell(&action, ShellKind::Bash, &bindings)
+                .unwrap()
+                .command,
+            "git 'switch' 'example-branch'"
+        );
+        // Shell-specific quoting is exactly what the preview will show.
+        assert_eq!(
+            expand_for_shell(&action, ShellKind::Cmd, &bindings)
+                .unwrap()
+                .command,
+            "git \"switch\" \"example-branch\""
+        );
+        // A value the shell cannot carry safely is explained, not silently altered.
+        bindings.insert("branch", "a&b");
+        let error = expand_for_shell(&action, ShellKind::Cmd, &bindings).unwrap_err();
+        assert_eq!(
+            expansion_problem(&error, "CMD"),
+            "That value cannot be used safely in CMD. Try another."
+        );
+        bindings = PlaceholderBindings::default();
+        let error = expand_for_shell(&action, ShellKind::Bash, &bindings).unwrap_err();
+        assert_eq!(
+            expansion_problem(&error, "Bash"),
+            "Try a value for {branch}."
+        );
+    }
+
+    #[test]
+    fn the_preview_of_a_draft_builds_the_real_command_for_example_values() {
+        let mut action = draft();
+        action.template = ActionTemplate::RawInsertOnly {
+            shell: ShellKind::Bash,
+            text: "echo ready".into(),
+        };
+        let body = preview_body(&action, ShellKind::Bash, "Bash", &[]);
+        assert_eq!(
+            body,
+            PreviewBody::Command {
+                command: Ok("echo ready".into()),
+                samples: vec![]
+            }
+        );
+        // An unfinished draft says what is missing instead of showing nothing.
+        action.template = ActionTemplate::RawInsertOnly {
+            shell: ShellKind::Bash,
+            text: "  ".into(),
+        };
+        let PreviewBody::Command { command, .. } =
+            preview_body(&action, ShellKind::Bash, "Bash", &[])
+        else {
+            panic!("a single command previews as a command");
+        };
+        assert_eq!(command, Err("Add the command to see it here.".into()));
+        // A draft in another shell is explained, not previewed as if it worked.
+        action.template = ActionTemplate::RawInsertOnly {
+            shell: ShellKind::Bash,
+            text: "echo ready".into(),
+        };
+        let PreviewBody::Command { command, .. } =
+            preview_body(&action, ShellKind::Zsh, "Zsh", &[])
+        else {
+            panic!("a single command previews as a command");
+        };
+        assert_eq!(command, Err("Not offered in Zsh.".into()));
+    }
+
+    #[test]
+    fn a_blank_previews_with_an_example_until_the_person_tries_a_value() {
+        let (template, placeholders) = parse_command_with_blanks("git switch {branch}")
+            .unwrap()
+            .into_template(&[]);
+        let mut action = draft();
+        action.template = template;
+        action.placeholders = placeholders;
+        action.shells = vec![ShellKind::Bash];
+        action.enabled = false;
+        let preview = |typed: &[(String, String)]| {
+            preview_body(&action, ShellKind::Bash, "Bash", typed)
+        };
+        // Turned off, it still previews.
+        assert_eq!(
+            preview(&[]),
+            PreviewBody::Command {
+                command: Ok("git 'switch' 'example-branch'".into()),
+                samples: vec![("branch".into(), "example-branch".into())],
+            }
+        );
+        let typed = [("branch".to_owned(), "it's".to_owned())];
+        assert_eq!(
+            preview(&typed),
+            PreviewBody::Command {
+                command: Ok("git 'switch' 'it'\\''s'".into()),
+                samples: vec![("branch".into(), "it's".into())],
+            }
+        );
+        // An empty value for a required blank is the same refusal real use gives.
+        let blank = [("branch".to_owned(), String::new())];
+        let PreviewBody::Command { command, .. } = preview(&blank) else {
+            panic!("a typed action previews as a command");
+        };
+        assert_eq!(command, Err("Try a value for {branch}.".into()));
+        // A fresh typed draft has no program yet.
+        let fresh = QuickAction {
+            template: ActionTemplate::TypedArgv {
+                executable_id: String::new(),
+                arguments: vec![],
+            },
+            placeholders: vec![],
+            ..action.clone()
+        };
+        let PreviewBody::Command { command, .. } =
+            preview_body(&fresh, ShellKind::Bash, "Bash", &[])
+        else {
+            panic!("a typed action previews as a command");
+        };
+        assert_eq!(command, Err("Add the command to see it here.".into()));
+    }
+
+    #[test]
+    fn a_workflow_draft_previews_each_step_and_marks_an_empty_one() {
+        let action = workflow("git pull", 60);
+        assert_eq!(
+            preview_body(&action, ShellKind::Bash, "Bash", &[]),
+            PreviewBody::Steps(vec!["git pull".into()])
+        );
+        let empty = workflow("  ", 60);
+        assert_eq!(
+            preview_body(&empty, ShellKind::Bash, "Bash", &[]),
+            PreviewBody::Steps(vec!["(no command yet)".into()])
         );
     }
 }

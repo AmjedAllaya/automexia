@@ -24,7 +24,8 @@ this page.
 2. Open **Name** and type a name. Open **Command** and type a command for your
    shell. Leave **Risk level** as it is unless the command only reads
    information.
-3. Choose **Save** (`Ctrl/Cmd+S`). Saving never runs the command.
+3. Choose **Preview** to see what will be inserted, then **Save** (`Ctrl/Cmd+S`).
+   Neither runs the command.
 4. Back in the list, choose your action. Read the exact command, then choose
    **Insert without Enter**. The command appears on your prompt. Edit it if you
    like, then press Enter yourself.
@@ -114,6 +115,25 @@ shell that uses it. **Works in** limits it to the shell of the terminal where yo
 are creating it, and back again. An action that already exists with a word the
 one-line form cannot hold, such as a word with a space, keeps the editor that
 lists its arguments one by one.
+
+## Preview before you save
+
+**Preview** is a row in the editor. It shows, without running or saving
+anything:
+
+- whether the draft can be saved, and if not, the first thing to fix, in the same
+  words **Save** would use;
+- the exact command your shell would receive. For a command with blanks each
+  blank gets an example value, `example-branch` for `{branch}` unless the blank has
+  a default, and the command is quoted for the shell of the terminal you are in
+  (or the first shell the action supports);
+- **Try a value for {branch}**, to type another value and see how it is quoted.
+  A value the shell cannot carry safely is explained rather than altered;
+- for a workflow, its steps in order.
+
+Long commands continue over several rows; the review you get when you use the
+action always shows the complete command. The preview does not look for the
+program, so it works the same on a machine that does not have it.
 
 ## Save a command
 
@@ -224,6 +244,54 @@ Runs are tied to their original terminal identity and are never transferred to
 a replacement pane. Closing the terminal or restarting Automexia does not resume
 an old run, even when the workspace itself is recovered.
 
+## Fill an action from a table row
+
+A typed action can be written to apply to the rows of a table, such as `kubectl`
+pods or `docker ps` output, and to take its values from the row you choose
+instead of asking you to type them. Add a `table_row` section to the action in
+a portable file and import it with `automexia actions import`:
+
+```toml
+[actions.table_row]
+requires = ["Ready"]
+bindings = [
+  { placeholder = "pod", column = "NAME" },
+  { placeholder = "namespace", column = "NAMESPACE" },
+]
+```
+
+- **`bindings`** name the table column whose cell fills each placeholder. One
+  column may fill several placeholders. A placeholder with no binding is asked
+  for as usual.
+- **`requires`** lists further columns the table must have, to tell tables apart
+  that share the bound ones. Every bound column is required already.
+- Names ignore case and extra spaces. A table that repeats a needed name does
+  not match, because the action cannot tell which cell you mean. Column order
+  and extra columns do not matter, so `-o wide` keeps working.
+- A cell that says there is no value (empty, `-`, `--`, `<none>`, `<unknown>`,
+  `<nil>`, `n/a`) fills nothing. You are asked for that value as usual, and an
+  empty answer uses the placeholder's default; the marker is never inserted as
+  if it were an argument.
+
+To use one, open the [focused table viewer](table-output.md) (**Ctrl+Shift+P →
+Tools → View Table Output**), move to a row and press **Enter**, or choose **Row
+actions**. The list shows only the actions that apply to that table. Choosing
+one fills in the row's cells, asks for anything the row did not supply, and
+opens the usual review: **Insert without Enter** or **Copy**. A table needs a
+header for this, and an action list opened this way belongs to the pane the
+table came from.
+
+The action must be a typed action that you wrote or imported, and it can only
+**insert** or **copy**. It cannot run, start a workflow, project an alias, use a
+secret reference, or ship in a built-in pack. Each cell is quoted for the shell
+like any value you type, and a cell the shell cannot carry safely (control or
+direction characters, a `%` in CMD, or more than 4,096 bytes) stops the review
+rather than being changed. A fixed set of limits applies: 32 bound columns, 32
+required columns and 128 bytes per column name.
+
+The example above is also saved as a test fixture,
+`tests/fixtures/command-productivity/cp2-quick-actions/table-row-pod-logs.toml`.
+
 ## Portable files and compatibility
 
 The existing `automexia actions import` and `automexia actions export` commands
@@ -236,3 +304,8 @@ Existing insert/copy documents keep their behavior. Unknown workflow versions
 are rejected. Older builds cannot read workflow variants: export/back up the
 actions first and remove workflow entries before downgrading. Run progress and
 prompt receipts are temporary, content-free state; they are never persisted.
+
+Table row actions add an optional `table_row` section to the same schema 1
+document. Documents without it are written exactly as before. Older builds
+reject a document that has one and keep their last good copy, so before a
+downgrade export the actions and remove the `table_row` sections.

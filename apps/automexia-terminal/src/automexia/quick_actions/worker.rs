@@ -112,6 +112,8 @@ struct SearchRequest {
     query: String,
     context: SearchContext,
     workspace_path: Option<PathBuf>,
+    /// The header of the table a row action list is for, when it is for one.
+    table_header: Option<Arc<[String]>>,
     wake: CompletionWake,
     provider_key: Option<ProviderSnapshotKey>,
 }
@@ -436,6 +438,33 @@ impl QuickActionRuntime {
         workspace_path: Option<PathBuf>,
         wake: CompletionWake,
     ) -> SearchSubmission {
+        self.submit_search(route_id, query, context, workspace_path, None, wake)
+    }
+
+    /// Search for the actions that apply to the rows of a table with this
+    /// header, under the same scope, shell, trust and shadowing rules as any
+    /// other search. The result replaces the route's latest search.
+    pub fn submit_for_table(
+        &self,
+        route_id: usize,
+        query: String,
+        context: SearchContext,
+        workspace_path: Option<PathBuf>,
+        header: Arc<[String]>,
+        wake: CompletionWake,
+    ) -> SearchSubmission {
+        self.submit_search(route_id, query, context, workspace_path, Some(header), wake)
+    }
+
+    fn submit_search(
+        &self,
+        route_id: usize,
+        query: String,
+        context: SearchContext,
+        workspace_path: Option<PathBuf>,
+        table_header: Option<Arc<[String]>>,
+        wake: CompletionWake,
+    ) -> SearchSubmission {
         if let Some(error) = self.0.disabled {
             return SearchSubmission::Disabled { error };
         }
@@ -481,6 +510,7 @@ impl QuickActionRuntime {
                 query,
                 context,
                 workspace_path,
+                table_header,
                 wake,
                 provider_key,
             },
@@ -889,16 +919,15 @@ fn run_worker(run: WorkerRun) {
                 .as_ref()
                 .map(|authorization| authorization.workspace_identity.clone());
             context.workspace_trusted = authorization.is_some();
-            let base_hits = request_index
-                .search(&request.query, &context)
-                .unwrap_or_default();
+            let search = |index: &ActionIndex| match &request.table_header {
+                Some(header) => index.search_for_table(&request.query, &context, header),
+                None => index.search(&request.query, &context),
+            };
+            let base_hits = search(&request_index).unwrap_or_default();
             let hits = published_provider
                 .as_ref()
                 .map(|published| {
-                    let provider_hits = published
-                        .index
-                        .search(&request.query, &context)
-                        .unwrap_or_default();
+                    let provider_hits = search(&published.index).unwrap_or_default();
                     merge_action_search_hits(provider_hits, base_hits.clone())
                 })
                 .unwrap_or(base_hits);
@@ -1047,6 +1076,7 @@ mod tests {
             provenance: ActionProvenance::User,
             enabled: true,
             alias_projection: None,
+            table_row: None,
         }
     }
 
@@ -1239,6 +1269,86 @@ mod tests {
     }
 
     #[test]
+    fn a_table_search_lists_only_the_actions_that_apply_to_its_header() {
+        use automexia_command_productivity::actions::{
+            ArgumentToken, ColumnBinding, Placeholder, TableRowBinding,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let runtime = QuickActionRuntime::open(root.path().join("actions")).unwrap();
+        let mut row = action(1);
+        row.id = "row.pods".into();
+        row.template = ActionTemplate::TypedArgv {
+            executable_id: "kubectl".into(),
+            arguments: vec![ArgumentToken::Placeholder { name: "pod".into() }],
+        };
+        row.placeholders = vec![Placeholder {
+            name: "pod".into(),
+            prompt: "Pod".into(),
+            sensitivity: Default::default(),
+            required: true,
+            default: None,
+        }];
+        row.table_row = Some(TableRowBinding {
+            requires: vec!["Ready".into()],
+            bindings: vec![ColumnBinding {
+                placeholder: "pod".into(),
+                column: "name".into(),
+            }],
+        });
+        // A mutation rebuilds the worker's index before it reports, so the
+        // searches below cannot race the filesystem watcher.
+        for (revision, saved) in [(0, action(0)), (1, row)] {
+            let (sender, receiver) = mpsc::channel();
+            let id = runtime
+                .submit_mutation(
+                    9,
+                    revision,
+                    ActionMutation::Create(saved),
+                    Box::new(move || {
+                        let _ = sender.send(());
+                    }),
+                )
+                .unwrap();
+            receiver.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert_eq!(
+                runtime.take_mutation_result(9, id).unwrap().result,
+                Ok(revision + 1)
+            );
+        }
+
+        let search = |header: &[&str]| {
+            let (sender, receiver) = mpsc::channel();
+            let header: Arc<[String]> =
+                header.iter().map(|cell| (*cell).to_owned()).collect();
+            let SearchSubmission::Queued { request_id } = runtime.submit_for_table(
+                8,
+                String::new(),
+                context(),
+                None,
+                header,
+                Box::new(move || {
+                    let _ = sender.send(());
+                }),
+            ) else {
+                panic!("the table search must be queued");
+            };
+            receiver.recv_timeout(Duration::from_secs(3)).unwrap();
+            let mut ids: Vec<String> = runtime
+                .take_result(8, request_id)
+                .unwrap()
+                .hits
+                .iter()
+                .map(|hit| hit.action.id.clone())
+                .collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(search(&["NAME", "READY", "STATUS"]), ["row.pods"]);
+        assert!(search(&["NAME", "TYPE"]).is_empty());
+        assert!(search(&[]).is_empty());
+    }
+
+    #[test]
     fn quick_action_editor_mutations_publish_off_thread_and_reject_conflicts() {
         let root = tempfile::tempdir().unwrap();
         let runtime = QuickActionRuntime::open(root.path().join("actions")).unwrap();
@@ -1407,6 +1517,7 @@ mod tests {
             provenance: ActionProvenance::User,
             enabled: true,
             alias_projection: None,
+            table_row: None,
         };
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join("actions");

@@ -148,6 +148,64 @@ impl Table {
         Ok(out.text)
     }
 
+    /// Like [`Table::export`], but only for `rows`, in the order given: the
+    /// header (when there is header evidence) followed by those data rows.
+    /// This is how a sorted, filtered or marked view is copied. Indices that
+    /// are not data rows of this table (rule rows, the header, out of range)
+    /// are ignored, so a stale selection can never export layout or panic.
+    pub fn export_rows(
+        &self,
+        format: ExportFormat,
+        rows: &[usize],
+    ) -> Result<String, ExportError> {
+        self.export_rows_bounded(format, rows, MAX_EXPORT_BYTES)
+    }
+
+    pub(crate) fn export_rows_bounded(
+        &self,
+        format: ExportFormat,
+        rows: &[usize],
+        limit: usize,
+    ) -> Result<String, ExportError> {
+        let data: Vec<usize> = rows
+            .iter()
+            .copied()
+            .filter(|row| self.kinds.get(*row) == Some(&TableRowKind::Data))
+            .collect();
+        let mut out = Out {
+            text: String::new(),
+            limit,
+        };
+        match format {
+            ExportFormat::Plain => {
+                let header = self.records().ok().map(|(header, _)| header);
+                for (line, row) in header.iter().chain(&data).enumerate() {
+                    if line > 0 {
+                        out.push("\n")?;
+                    }
+                    out.push(self.source.get(*row).map_or("", String::as_str))?;
+                }
+            }
+            ExportFormat::Tsv => {
+                let (header, _) = self.records()?;
+                self.write_delimited(&mut out, header, &data, '\t')?;
+            }
+            ExportFormat::Csv => {
+                let (header, _) = self.records()?;
+                self.write_delimited(&mut out, header, &data, ',')?;
+            }
+            ExportFormat::Markdown => {
+                let (header, _) = self.records()?;
+                self.write_markdown(&mut out, header, &data)?;
+            }
+            ExportFormat::Json => {
+                let (header, _) = self.records()?;
+                self.write_json(&mut out, header, &data)?;
+            }
+        }
+        Ok(out.text)
+    }
+
     fn write_plain(&self, out: &mut Out) -> Result<(), ExportError> {
         for (index, row) in self.source.iter().enumerate() {
             if index > 0 {
@@ -160,7 +218,7 @@ impl Table {
 
     /// The header row and the data rows, in source order, without rule rows.
     /// With header evidence the first non-rule row is the header.
-    fn records(&self) -> Result<(usize, Vec<usize>), ExportError> {
+    pub(super) fn records(&self) -> Result<(usize, Vec<usize>), ExportError> {
         if self.header == HeaderConfidence::None {
             return Err(ExportError::NeedsHeader);
         }
@@ -179,7 +237,7 @@ impl Table {
     }
 
     /// The exact terminal text of one cell, trimmed of shared padding only.
-    fn cell_text(&self, row: usize, column: usize) -> &str {
+    pub(super) fn cell_text(&self, row: usize, column: usize) -> &str {
         self.cells
             .get(row)
             .and_then(|cells| cells.get(column))

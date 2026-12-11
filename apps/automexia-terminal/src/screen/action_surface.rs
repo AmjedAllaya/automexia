@@ -21,6 +21,7 @@ use rio_backend::clipboard::{Clipboard, ClipboardType};
 
 use super::Screen;
 mod editor;
+mod table_rows;
 mod workflow;
 
 pub(crate) struct Controller {
@@ -74,9 +75,30 @@ struct State {
     runtime_status: Option<crate::automexia::quick_actions::QuickActionRuntimeStatus>,
     provider_publication_notice: Option<String>,
     inspecting_workflow: bool,
+    /// Set when the list was opened from the table viewer for one row.
+    table_row: Option<table_rows::TableRow>,
 }
 
 impl Screen<'_> {
+    /// List the Quick Actions that apply to the row a table viewer just
+    /// handed over. They are the user's own typed actions whose `table_row`
+    /// binding matches the table's header; choosing one starts its review with
+    /// the row's cells filled in.
+    pub fn open_row_actions(&mut self, context: automexia_ui_model::tables::RowContext) {
+        let scope = self.action_scope_identity();
+        self.open_action_center();
+        // An action being edited reopens its editor instead of the list.
+        if !self.renderer.command_palette.is_action_search() {
+            return;
+        }
+        self.action_surface.state.table_row =
+            Some(table_rows::TableRow::new(context, scope));
+        // The search the list just queued is replaced by the filtered one;
+        // the worker publishes only the newest request of a route.
+        self.submit_action_search(String::new());
+        self.mark_dirty();
+    }
+
     pub fn open_action_center(&mut self) {
         self.action_surface.editor.clear_starter();
         self.close_settings_view();
@@ -173,6 +195,12 @@ impl Screen<'_> {
         else {
             return;
         };
+        let from_row = self
+            .action_surface
+            .state
+            .table_row
+            .as_ref()
+            .map(|row| row.bindings_for(&action));
         self.action_surface.state.selected = Some(action);
         self.action_surface.state.review_scope = Some(self.action_scope_identity());
         self.action_surface.state.selected_provider = provider;
@@ -181,6 +209,25 @@ impl Screen<'_> {
         self.action_surface.state.placeholder_index = 0;
         self.action_surface.state.expanded = None;
         self.action_surface.state.confirmation_armed = false;
+        match from_row {
+            Some(Ok(bindings)) => self.action_surface.state.bindings = bindings,
+            Some(Err(error)) => {
+                // The list only offers actions that match, so this is the
+                // table having changed under the review; say so, insert nothing.
+                if let Some(action) = self.action_surface.state.selected.as_ref() {
+                    let view = QuickActionReviewView::new(
+                        action.id.clone(),
+                        action.display_name.clone(),
+                        format!("This row no longer fits the action: {error}."),
+                        risk(action.risk),
+                        QuickActionMode::Unavailable,
+                    );
+                    self.renderer.command_palette.enter_action_review(view);
+                }
+                return;
+            }
+            None => (),
+        }
         self.continue_action_review();
     }
 
@@ -291,6 +338,16 @@ impl Screen<'_> {
             return;
         }
         if self.action_surface.state.search_scope != Some(self.action_scope_identity()) {
+            // Cells read from one pane are never offered to another.
+            if self
+                .action_surface
+                .state
+                .table_row
+                .as_ref()
+                .is_some_and(|row| row.scope != self.action_scope_identity())
+            {
+                self.action_surface.state.table_row = None;
+            }
             self.action_surface.state.hits.clear();
             self.renderer.command_palette.update_action_items(
                 Vec::new(),
@@ -336,7 +393,12 @@ impl Screen<'_> {
             .provider_publication_notice
             .clone()
             .unwrap_or_else(|| {
-                action_notice(self.action_surface.state.runtime_status, empty_reason)
+                action_notice(
+                    self.action_surface.state.runtime_status,
+                    empty_reason,
+                    self.action_surface.state.table_row.is_some()
+                        && self.action_surface.state.search_query.is_empty(),
+                )
             });
         self.renderer.command_palette.update_action_items(
             list_items(
@@ -397,13 +459,24 @@ impl Screen<'_> {
         };
         let context = self.current_action_context();
         let wake = self.context_manager.devops_refresh_completion(route_id);
-        match self.action_surface.runtime.submit_for_workspace(
-            route_id,
-            query,
-            context,
-            workspace_path,
-            wake,
-        ) {
+        let submission = match self.action_surface.state.table_row.as_ref() {
+            Some(row) => self.action_surface.runtime.submit_for_table(
+                route_id,
+                query,
+                context,
+                workspace_path,
+                Arc::clone(&row.header),
+                wake,
+            ),
+            None => self.action_surface.runtime.submit_for_workspace(
+                route_id,
+                query,
+                context,
+                workspace_path,
+                wake,
+            ),
+        };
+        match submission {
             crate::automexia::quick_actions::SearchSubmission::Queued { request_id } => {
                 self.action_surface.state.last_request = request_id
             }
@@ -446,6 +519,11 @@ impl Screen<'_> {
             self.renderer.command_palette.enter_action_review(view);
             return;
         }
+        self.action_surface.state.placeholder_index = table_rows::first_unfilled(
+            action,
+            &self.action_surface.state.bindings,
+            self.action_surface.state.placeholder_index,
+        );
         if let Some(placeholder) = action
             .placeholders
             .get(self.action_surface.state.placeholder_index)
@@ -817,6 +895,7 @@ fn action_health(
 fn action_notice(
     status: Option<crate::automexia::quick_actions::QuickActionRuntimeStatus>,
     empty: Option<EmptyListReason<'_>>,
+    for_table_row: bool,
 ) -> String {
     use crate::automexia::quick_actions::QuickActionRuntimeStatus;
     match status {
@@ -828,6 +907,13 @@ fn action_notice(
         }
         Some(QuickActionRuntimeStatus::Disabled { error }) => {
             format!("Quick Actions unavailable ({error})")
+        }
+        // A table's list is empty because no action fits its columns, so the
+        // first-run and other-shell wording would mislead; say how to get one.
+        Some(QuickActionRuntimeStatus::Ready { .. }) | None
+            if for_table_row && empty.is_some() =>
+        {
+            table_rows::NO_ACTIONS_NOTICE.into()
         }
         Some(QuickActionRuntimeStatus::Ready { .. }) | None => {
             empty.map(empty_list_notice).unwrap_or_default()
@@ -1031,6 +1117,7 @@ mod tests {
             provenance: ActionProvenance::User,
             enabled: true,
             alias_projection: None,
+            table_row: None,
         }
     }
 
@@ -1193,16 +1280,39 @@ mod tests {
         };
         assert_eq!(action_health(Some(stale)), Some("Last-known-good"));
         assert_eq!(
-            action_notice(Some(stale), Some(EmptyListReason::NoMatches)),
+            action_notice(Some(stale), Some(EmptyListReason::NoMatches), false),
             "Using last-known-good Quick Actions (model-rejected)"
         );
         let ready = Some(QuickActionRuntimeStatus::Ready { revision: 5 });
         assert_eq!(
-            action_notice(ready, Some(EmptyListReason::NoMatches)),
+            action_notice(ready, Some(EmptyListReason::NoMatches), false),
             "No matching Quick Actions"
         );
-        assert_eq!(action_notice(ready, None), "");
-        let first_run = action_notice(ready, Some(EmptyListReason::NothingSaved));
+        assert_eq!(action_notice(ready, None, false), "");
+        let first_run = action_notice(ready, Some(EmptyListReason::NothingSaved), false);
         assert!(first_run.contains("New Quick Action"), "{first_run}");
+        // A table with no action says how to get one, whatever the reason the
+        // generic list would give (first run and other shells would mislead
+        // there); a populated list, a runtime that needs attention and a typed
+        // query that finds nothing (not a table notice) are unchanged.
+        for reason in [
+            EmptyListReason::NoMatches,
+            EmptyListReason::NothingSaved,
+            EmptyListReason::OtherShells {
+                saved: 2,
+                shell: "bash",
+            },
+        ] {
+            assert_eq!(
+                action_notice(ready, Some(reason), true),
+                table_rows::NO_ACTIONS_NOTICE
+            );
+        }
+        assert_eq!(action_notice(ready, None, true), "");
+        assert_eq!(
+            action_notice(Some(stale), Some(EmptyListReason::NoMatches), true),
+            "Using last-known-good Quick Actions (model-rejected)"
+        );
+        assert!(table_rows::NO_ACTIONS_NOTICE.contains("table_row"));
     }
 }
