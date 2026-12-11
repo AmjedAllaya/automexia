@@ -525,6 +525,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "automexia-agent-workspace"
 version = "0.0.4-alpha"
 dependencies = [
+ "automexia-extension-api",
  "criterion",
  "ed25519-dalek",
  "glob",
