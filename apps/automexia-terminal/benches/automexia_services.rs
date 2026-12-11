@@ -386,13 +386,11 @@ fn core_table_view(c: &mut Criterion) {
     let metrics_rows: Vec<String> =
         std::iter::once(format!("{:<10}{:<9}{:<9}{}", "NAME", "CPU", "SIZE", "AGE"))
             .chain((0..255).map(|row| {
-                format!(
-                    "{:<10}{:<9}{:<9}{}",
-                    format!("pod-{row}"),
-                    format!("{}.{}%", (row * 37) % 100, row % 10),
-                    format!("{}.{}Mi", (row * 53) % 900, row % 10),
-                    format!("{}h{}m", (row * 7) % 48, (row * 11) % 60),
-                )
+                let name = format!("pod-{row}");
+                let cpu = format!("{}.{}%", (row * 37) % 100, row % 10);
+                let size = format!("{}.{}Mi", (row * 53) % 900, row % 10);
+                let age = format!("{}h{}m", (row * 7) % 48, (row * 11) % 60);
+                format!("{name:<10}{cpu:<9}{size:<9}{age}")
             }))
             .collect();
     let metrics = Table::detect(metrics_rows, cell_width).unwrap();

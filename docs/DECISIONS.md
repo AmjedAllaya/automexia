@@ -112,8 +112,10 @@ opt-in **One line, clipped** choice, and copied text is always the original.
 [ADR 0108](adr/0108-table-copy-formats-and-interactive-tables.md) keeps inline
 tables as they are and puts interaction in the focused viewer. The viewer can
 copy a table as plain text (the default), TSV, CSV, Markdown or JSON, always
-from the terminal's own cell text. A sortable, filterable explorer is the planned
-next step and is not shipped.
+from the terminal's own cell text. The viewer is also an explorer: a cursor,
+sort by the shape of a column's values, a filter, marked rows, copy of a cell,
+rows or a column, and insert at the prompt without Enter. Column actions need a
+recognized header, and the 256-row capture limit is unchanged.
 
 ## General output structure
 
