@@ -1056,3 +1056,44 @@ fn complete_generated_bootstrap_is_valid_posix_syntax() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn requests_terminal_reads_only_the_forced_terminal_options() {
+    for (arguments, expected) in [
+        (vec!["host"], false),
+        (vec!["-t", "host", "vim"], true),
+        (vec!["-tt", "host", "vim"], true),
+        (vec!["host", "-t", "vim"], true),
+        (vec!["-vt", "host"], true),
+        (vec!["-tp2222", "host", "top"], true),
+        (vec!["-t", "-T", "host", "vim"], false),
+        (vec!["-T", "-t", "host", "vim"], true),
+        (vec!["-t", "--", "host", "vim"], true),
+        // A value that merely looks like an option is not one.
+        (vec!["-o", "-t", "host"], false),
+        (vec!["-l", "-t", "host"], false),
+        (vec!["-ot", "host"], false),
+        (vec!["-i", "key", "host", "ls", "-t"], false),
+        // Words of the remote command are not options.
+        (vec!["host", "ls", "-t"], false),
+        (vec!["--", "host", "-t"], false),
+        (vec!["-W", "target:22", "-t", "host"], true),
+        (vec![], false),
+    ] {
+        assert_eq!(
+            invocation(&arguments).requests_terminal(),
+            expected,
+            "{arguments:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn requests_terminal_ignores_arguments_it_cannot_read() {
+    use std::os::unix::ffi::OsStringExt;
+    let non_unicode =
+        Invocation::new(vec![OsString::from_vec(vec![b'-', 0xff]), "host".into()])
+            .unwrap();
+    assert!(!non_unicode.requests_terminal());
+}
