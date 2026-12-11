@@ -630,7 +630,14 @@ mod preview {
     const CELL: [u32; 2] = [10, 24];
     const GAP: u32 = 12;
 
-    const SCENES: [(&str, &[&str]); 15] = [
+    const SCENES: [(&str, &[&str]); 16] = [
+        (
+            "environment",
+            &[include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../automexia-ui-model/tests/fixtures/output_structure/environment.txt"
+            ))],
+        ),
         (
             "sql",
             &[include_str!(concat!(

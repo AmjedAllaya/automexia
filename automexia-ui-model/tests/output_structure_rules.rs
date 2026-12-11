@@ -2150,3 +2150,40 @@ fn a_code_gutter_after_a_locator_is_still_a_gutter() {
         assert_eq!(s.kind(row), LineKind::Diagnostic, "row {row}");
     }
 }
+
+#[test]
+fn an_assignment_has_a_label_and_a_path_value() {
+    let s = screen(&[
+        "HOME=/home/user",
+        "export FOO=/tmp/foo",
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "-v /srv/data:/data",
+        "--out-dir=/tmp/out",
+        "year=2024/month=01/part-0.csv",
+    ]);
+    assert!(s.has(0, "HOME", FieldRole::Label));
+    assert!(s.has(0, "/home/user", FieldRole::Path));
+    assert!(s.has(1, "FOO", FieldRole::Label));
+    assert!(s.has(1, "/tmp/foo", FieldRole::Path));
+    // Colon-joined rooted paths are one value.
+    assert!(s.has(2, "PATH", FieldRole::Label));
+    assert!(s.has(2, "/usr/local/bin:/usr/bin:/bin", FieldRole::Path));
+    assert!(s.has(3, "/srv/data:/data", FieldRole::Path));
+    // A flag with a value stays one flag.
+    assert!(s.has(4, "--out-dir=/tmp/out", FieldRole::Flag));
+    assert!(s.has(5, "year", FieldRole::Label));
+}
+
+#[test]
+fn colon_joined_words_are_paths_only_when_every_part_is_rooted() {
+    let s = screen(&[
+        "/usr/bin:relative/dir",
+        "/a:b",
+        "//x:/y",
+        "see /a:/b:",
+        "/:/",
+    ]);
+    assert_ne!(s.role_of(0, "/usr/bin:relative/dir"), Some(FieldRole::Path));
+    assert_ne!(s.role_of(1, "/a:b"), Some(FieldRole::Path));
+    assert_ne!(s.role_of(2, "//x:/y"), Some(FieldRole::Path));
+}
