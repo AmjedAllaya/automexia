@@ -1743,6 +1743,12 @@ Linux needs Noto CJK, Noto Color Emoji and Noto Core fonts. Font file hashes are
 part of the evidence, including native fallbacks. No fonts are downloaded by the
 application.
 
+Variable-font weight belongs to one glyph run. The sugarloaf test
+`regular_glyphs_keep_their_weight_after_a_bold_glyph_was_rasterized` pins that a
+regular glyph first drawn after a bold one keeps its regular weight; the
+reviewed settings references were refreshed when that defect was fixed, because
+they had captured regular description text in bold.
+
 The mutation campaign changes actual emitted glyphs, cell backgrounds, cursor
 sprites or grid uniforms. It verifies detection of a one-pixel baseline, missing
 or clipped ink, wrong foreground, cell shift, cursor shift/hiding/low contrast,

@@ -154,6 +154,13 @@ fn execute_cli_command(
             let status = automexia::ssh_wrapper::execute(command, session)?;
             automexia::ssh_wrapper::exit_with_status(status)
         }
+        CliCommand::SshCache(command) => {
+            let code = automexia::ssh_cache::execute(command)?;
+            if code != 0 {
+                std::process::exit(i32::from(code));
+            }
+            Ok(())
+        }
         CliCommand::ShellIntegration(command) => match &command.action {
             ShellIntegrationAction::Doctor {
                 wsl,

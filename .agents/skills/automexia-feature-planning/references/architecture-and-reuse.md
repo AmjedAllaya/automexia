@@ -50,7 +50,7 @@ Keep provider, network, authentication, filesystem, optional process authority, 
 
 ### Existing extension
 
-Use an existing extension when the feature belongs to its cohesive domain and can remain behind its capability, dependency, lifecycle, persistence, enable/disable, failure, and uninstall boundaries.
+Use an existing extension when the feature belongs to its cohesive domain and can remain behind its capability, dependency, lifecycle, persistence, enable/disable, failure, and uninstall boundaries. List `extensions/` for the current set and read the ownership rules, capability model, and contributor checklist in `../../../../docs/EXTENSIONS.md`; the application owns privileged filesystem, network, credential, provider, and process operations, and an extension receives only declared bounded data and capabilities. A feature that has just moved into an extension is a placement precedent, so inspect its host seam before adding another path around it.
 
 Do not add unrelated authority to a convenient extension merely to avoid creating a boundary.
 
@@ -87,7 +87,7 @@ Preserve distinct units in types and tests: bytes, Unicode scalar values, graphe
 
 ## Cache and generated-state ownership
 
-For build cache, generated storage, or cleanup changes, read `../../../docs/DEVELOPMENT-CACHE.md` and use the repository-owned inspection commands. Keep mutable compiler targets isolated by worktree and operating system, and keep immutable tools, downloads, staging, temporary data, verification artifacts, and final release outputs under their documented owners.
+For build cache, generated storage, or cleanup changes, read `../../../../docs/DEVELOPMENT-CACHE.md` and use the repository-owned inspection commands. Keep mutable compiler targets isolated by worktree and operating system, and keep immutable tools, downloads, staging, temporary data, verification artifacts, and final release outputs under their documented owners.
 
 Before adding or changing a cache, define content identity, byte/file/directory ceilings, producer and consumers, lease or process ownership, atomic publication, corruption behavior, cleanup scope, grace period, rollback, and proof that the cache cannot grant release authority. Preview cleanup and review exact generated candidates before applying it; never broaden a candidate into a cache root, worktree root, linked path, dirty worktree, live process, or leased directory.
 

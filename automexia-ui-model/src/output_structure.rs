@@ -31,9 +31,16 @@
 //!    indentation is a heading and its plain tokens are items; a run of three
 //!    or more rows with one shape shares a leading action word.
 //!
+//! Credential prompts (`[sudo] password for alice:`, `Enter passphrase for
+//! key '…':`, `Verification code:`) are recognised from the *prompt label the
+//! program printed*, in [`credentials`]. The engine never styles, stores or
+//! reports anything that follows the label, because that is where a user's
+//! answer appears whenever a program echoes it.
+//!
 //! Every layer is bounded (bytes, words, fields, rows) and allocation-free
 //! once the [`Analyzer`] scratch buffers have grown.
 
+mod credentials;
 mod lexer;
 mod lines;
 mod shapes;
@@ -91,6 +98,11 @@ pub enum FieldRole {
     Hunk,
     /// Secondary text: architecture names, separators, gutters, `...`.
     Muted,
+    /// The secret a prompt asks for (`password`, `passphrase`, `PIN`, a
+    /// verification code).
+    Credential,
+    /// The account a prompt asks for (`username`, `login`).
+    Identity,
 }
 
 /// How the renderer groups roles behind the user's switches.
@@ -107,7 +119,7 @@ pub enum RoleGroup {
 }
 
 impl FieldRole {
-    pub const ALL: [FieldRole; 31] = [
+    pub const ALL: [FieldRole; 33] = [
         Self::Heading,
         Self::Label,
         Self::Item,
@@ -139,6 +151,8 @@ impl FieldRole {
         Self::Removed,
         Self::Hunk,
         Self::Muted,
+        Self::Credential,
+        Self::Identity,
     ];
 
     /// Stable lowercase id used by documentation and fixtures.
@@ -175,6 +189,8 @@ impl FieldRole {
             Self::Removed => "removed",
             Self::Hunk => "hunk",
             Self::Muted => "muted",
+            Self::Credential => "credential",
+            Self::Identity => "identity",
         }
     }
 
@@ -188,7 +204,9 @@ impl FieldRole {
             | Self::Subject
             | Self::Detail
             | Self::Prompt
-            | Self::Muted => RoleGroup::Structure,
+            | Self::Muted
+            | Self::Credential
+            | Self::Identity => RoleGroup::Structure,
             Self::Version
             | Self::Counter
             | Self::Number
@@ -217,11 +235,33 @@ impl FieldRole {
             Self::Heading
                 | Self::Phase
                 | Self::Prompt
+                | Self::Credential
                 | Self::Success
                 | Self::Warning
                 | Self::Error
         )
     }
+}
+
+/// What a credential prompt asks the user to type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CredentialKind {
+    /// A password, passphrase, PIN or token.
+    Secret,
+    /// A one-time, verification or multi-factor code.
+    Code,
+    /// A username or login name.
+    Identity,
+}
+
+/// A recognised credential prompt. It carries no text, only what the prompt
+/// is and whether a renderer should mark it with an icon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CredentialPrompt {
+    pub kind: CredentialKind,
+    /// `true` for a prompt that is waiting for the user's answer or is plainly
+    /// worded as a request, so a printed `Password: …` fact never gets an icon.
+    pub icon: bool,
 }
 
 /// A tagged byte range of one logical row.
@@ -252,6 +292,9 @@ pub enum LineKind {
     /// Leading timestamp and a level word.
     Log,
     Prompt,
+    /// A prompt for a secret, a code or an account name. Only its label is
+    /// ever styled.
+    Credential,
     /// Diagnostic locator, gutter or caret line.
     Diagnostic,
     Diff,
@@ -278,6 +321,7 @@ struct Row {
     text: (u32, u32),
     /// Number of rule characters when the row is a rule line.
     rule_len: u16,
+    credential: Option<CredentialPrompt>,
 }
 
 impl Row {
@@ -293,6 +337,7 @@ impl Row {
             signature: 0,
             text: (0, 0),
             rule_len: 0,
+            credential: None,
         }
     }
 }
@@ -366,6 +411,11 @@ impl Analyzer {
 
     pub fn kind(&self, row: usize) -> LineKind {
         self.rows.get(row).map_or(LineKind::Opaque, |row| row.kind)
+    }
+
+    /// The credential prompt a row is, if it is one.
+    pub fn credential(&self, row: usize) -> Option<CredentialPrompt> {
+        self.rows.get(row).and_then(|row| row.credential)
     }
 
     /// Fields of a row, sorted by start and never overlapping.

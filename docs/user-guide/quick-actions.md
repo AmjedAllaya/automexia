@@ -1,8 +1,56 @@
 # Quick Actions and reviewed workflows
 
-Open **Quick Actions** from `Ctrl+Shift+P` (`Cmd+Shift+P` on macOS). Use the arrows or Tab to choose a row,
-Enter to open it, and Escape to go back. Typing searches actions and management
-commands. All rows also support pointer activation.
+A **Quick Action** is a saved command you review before it reaches your
+terminal. Nothing runs on its own: you choose an action, read the exact
+command, and then insert it on your prompt (you press Enter) or copy it. A
+**workflow** is an ordered list of up to 32 such commands that Automexia sends
+one at a time after you approve it.
+
+## Open Quick Actions
+
+Press `Ctrl+Shift+O` (`Cmd+Shift+O` on macOS). You can also open the command
+palette with `Ctrl+Shift+P` (`Cmd+Shift+P`) and choose **Quick Actions** under
+**Tools**. Use the arrows or Tab to choose a row, Enter to open it, and Escape
+to go back. Typing searches actions and management commands. All rows also
+support pointer activation.
+
+A fresh installation shows no actions yet. The list explains what to do next,
+and **How Quick Actions work** opens a short in-app guide with the same ideas as
+this page.
+
+## Try it in two minutes
+
+1. Open Quick Actions and choose **New Quick Action**.
+2. Open **Name** and type a name. Open **Command** and type a command for your
+   shell. Leave **Risk level** as it is unless the command only reads
+   information.
+3. Choose **Save** (`Ctrl/Cmd+S`). Saving never runs the command.
+4. Back in the list, choose your action. Read the exact command, then choose
+   **Insert without Enter**. The command appears on your prompt. Edit it if you
+   like, then press Enter yourself.
+
+## Risk levels
+
+Risk is a label you set so Automexia knows how carefully to ask.
+
+| Level | Meaning | Extra confirmation |
+| --- | --- | --- |
+| Read-only | Only shows information | No |
+| Mutating | Changes something; review before Enter | No |
+| Destructive | Can delete or overwrite data | Yes, a second confirmation |
+| Privileged | Needs elevated rights | Yes, a second confirmation |
+
+New actions start as **Mutating**. The editor describes each level when you
+change it.
+
+## Where an action appears
+
+An action is saved for one shell and appears only in terminals that use that
+shell, because the same text can mean different things in PowerShell, CMD, Bash,
+Zsh and Fish. If you saved an action and cannot see it, check that the current
+terminal uses the same shell. When actions exist only for other shells, the list
+says how many and where they appear. **Manage saved actions** always lists every
+action, including disabled ones.
 
 ## Save a command
 
@@ -30,6 +78,15 @@ directory. The terminal does not write a separate action preference database.
 If another window changes that store, the save fails without overwriting it.
 Your draft remains open: choose **Duplicate** to preserve it as a separate
 action, or discard it and reopen the saved version.
+
+### If a saved action is missing
+
+- The action is saved for another shell. Open **Manage saved actions** to see its
+  shell, or switch to a terminal that uses it.
+- The action is disabled. Turn **Enabled** on in its editor.
+- The search text does not match. Clear the search box.
+- Another window saved a conflicting change. Your draft stays open; use
+  **Duplicate** to keep it.
 
 ## Build a workflow
 

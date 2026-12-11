@@ -33,7 +33,8 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Lexing | `lexer` | Whitespace words, quoted spans kept whole (`'…'`, `"…"`, `` `…` ``), wrapping punctuation trimmed. At most 192 words per row. |
 | Token shapes | `shapes` | URL, path (`rooted`, `relative`, Windows, UNC, `:line:col`), flag, network (IPv4/6, CIDR, MAC, `host:port`), timestamp (ISO, syslog, `date`, access-log, git), size, duration, percent, counter (`3/8`), identifier (hash, UUID, pointer), number and zero, version, architecture. |
 | Adjacency | `lines` | A word beside a version is the *subject* (`tar (1.35)`, `lodash@4`, `name==1.2`, `tool-1.0.2`, optionally past an architecture). `key=value` yields a label. |
-| Line shapes | `lines` | Rule lines, unified diffs, confirmation prompts, diagnostic locators/gutters/carets, list markers, heading markers (`#`, `==>`, `=== x ===`, `[section]`), `Label: value` facts, leading status verb, log lines (timestamp + level). |
+| Credential prompts | `credentials` | A short, request-shaped label that asks for a secret, a code or an account name (`[sudo] password for alice:`, `Enter passphrase for key '…':`, `Verification code:`, `Username for '…':`). See [Credential prompts](#credential-prompts). |
+| Line shapes | `lines` | Rule lines, unified diffs, confirmation prompts (including `(yes/no/[fingerprint])`), diagnostic locators/gutters/carets, list markers, heading markers (`#`, `==>`, `=== x ===`, `[section]`), `Label: value` facts, leading status verb, log lines (timestamp + level). |
 | Block context | `output_structure` | A trailing-colon row followed by deeper indentation is a heading and its plain tokens are items; an underlined title is a heading; three or more consecutive rows of one shape share a leading action word. |
 
 Every layer is bounded: 32 KiB per row, 192 words, 64 fields per row, 1024 rows
@@ -48,13 +49,49 @@ roles `3.6:1`). The `[presentation.structure]` switches group roles:
 
 | Group | Roles | Bold with `emphasis` |
 |---|---|---|
-| `headings` | heading, label, item, marker, phase, subject, detail, prompt, muted | heading, phase, prompt |
+| `headings` | heading, label, item, marker, phase, subject, detail, prompt, muted, credential, identity | heading, phase, prompt, credential |
 | `values` | version, counter, number, zero (`dim-zero`), size, duration, percent, timestamp, path, url, network, identifier, quoted, flag | none |
 | `status` | success, warning, error, info, debug | success, warning, error |
 | `diffs` | added, removed, hunk | none |
 
 Only default-style cells are recolored; ANSI colors, dim, inverse, hidden,
 hyperlinks, selection and search matches all take precedence.
+
+## Credential prompts
+
+A program that needs a secret prints a label (`[sudo] password for alice:`) and
+waits. The rule recognizes the *label*, never the command: a credential word
+(`password`, `passphrase`, `PIN`, `token`, `secret`, `API key`, a verification,
+authentication or MFA code, `username`, `login`) in a short phrase that is worded
+as a request, or a capitalized `Password:`. It refuses phrases that report
+rather than ask (`password changed:`, `password policy:`, `using password:`,
+`passwd: password updated`, `Tokens: 512`, `--password <PASSWORD>`).
+
+What is styled: the credential word (`Credential`, or `Identity` for an account
+name, bold), the program's own `[sudo]` tag (muted), and the account or path the
+prompt is for (`alice`, a quoted path or URL, through the ordinary token rules).
+
+**Typed secrets are never touched.** The label ends at the first colon after the
+program's own tag, and the engine reports no field that reaches past it. A
+program that hides the answer prints nothing there; one that echoes it prints the
+answer after the label, and whatever it looks like (a number, a URL, a path) it
+stays plain text. The engine keeps no text, logs none and returns only byte
+ranges of the label, so the answer is not an input to anything it does. This is
+property-tested for every label shape against arbitrary answers.
+
+The recognizer works on what is printed, so it behaves the same through `ssh`,
+containers, WSL and ConPTY, where the local terminal cannot see whether the
+remote side turned echo off.
+
+**Icon.** A prompt that is waiting (nothing after the label) or plainly worded as
+a request also gets one icon: a lock for a secret, a shield for a code, a person
+for a username. It is drawn in the frame the renderer paints, in an empty cell
+three columns after the last printed character, with the label's ink. It is never
+written to the terminal grid, so copy, search and scrollback are unchanged. It is
+skipped when the cell is not empty (a program painted there, or the row is too
+narrow) and when `[presentation.structure] icons = false` or `headings = false`.
+A printed fact such as `Password: hunter2` is styled on its label only and gets no
+icon.
 
 ## Adding or changing a rule
 
@@ -114,9 +151,14 @@ Rejected, with reasons:
 * `apps/automexia-terminal/src/grid_structure_tests.rs` and
   `renderer/output_snapshot_tests.rs`: soft-wrap projection at every width,
   ownership order, selection precedence, switches and damage, alternate screen.
+* `credential_*` rules in `output_structure_rules.rs` and the answer-never-styled
+  property in `output_structure_properties.rs`; `a_credential_*` and
+  `an_echoed_answer_*` in `grid_structure_tests.rs`: icon placement, switches,
+  soft wrap, occupied cells, and the snapshot owner's repaint behavior.
 * `output_structure` group in `automexia_services.rs`: engine cost per screen.
 * `preview` test in `grid_structure_tests.rs`: renders the corpus screens through
   the production classification, background, glyph and CPU raster paths with the
   engine off and on in a dark and a light built-in theme, and asserts that no
-  glyph moves. Set `AUTOMEXIA_OUTPUT_PREVIEW_DIR` to an existing directory to
+  glyph moves; the only addition is a credential prompt's icon. Set
+  `AUTOMEXIA_OUTPUT_PREVIEW_DIR` to an existing directory to
   write side-by-side before/after PNGs for review.

@@ -7718,6 +7718,19 @@ impl Screen<'_> {
                             }
                             _ => row,
                         };
+                        // A credential prompt's icon is painted into a copy
+                        // of the row; the terminal's own row never changes.
+                        let icon_row;
+                        let row = match crate::grid_emit::overlay_output_icon(
+                            row,
+                            p.output_accents.icon(source_y),
+                        ) {
+                            Some(overlaid) => {
+                                icon_row = overlaid;
+                                &icon_row
+                            }
+                            None => row,
+                        };
                         let classification = p.output_classifications.get(source_y).copied().flatten();
                         crate::grid_emit::build_row_bg_classified(
                             row,

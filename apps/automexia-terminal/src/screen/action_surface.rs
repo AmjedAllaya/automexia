@@ -14,7 +14,8 @@ use automexia_command_productivity::actions::{
     ShellKind, MAX_QUERY_BYTES, MAX_STRING_BYTES,
 };
 use automexia_ui_model::quick_actions::{
-    QuickActionListItem, QuickActionMode, QuickActionReviewView, QuickActionRisk,
+    empty_list_notice, EmptyListReason, QuickActionListItem, QuickActionMode,
+    QuickActionReviewView, QuickActionRisk,
 };
 use rio_backend::clipboard::{Clipboard, ClipboardType};
 
@@ -384,6 +385,7 @@ impl Screen<'_> {
                 known && remote_action_available(&hit.action, hit.provider.is_some())
             });
         }
+        let empty_reason = self.empty_list_reason();
         let notice = self
             .action_surface
             .state
@@ -392,7 +394,7 @@ impl Screen<'_> {
             .unwrap_or_else(|| {
                 action_notice(
                     self.action_surface.state.runtime_status,
-                    self.action_surface.state.hits.is_empty(),
+                    empty_reason,
                     self.action_surface.state.table_row.is_some()
                         && self.action_surface.state.search_query.is_empty(),
                 )
@@ -404,6 +406,42 @@ impl Screen<'_> {
             ),
             notice,
         );
+    }
+
+    /// Why the list is empty, so the notice can teach instead of only reporting.
+    /// Cheap: it reads the immutable published snapshot and does no I/O.
+    fn empty_list_reason(&self) -> Option<EmptyListReason<'static>> {
+        let state = &self.action_surface.state;
+        if !state.hits.is_empty() {
+            return None;
+        }
+        if !state.search_query.is_empty() {
+            return Some(EmptyListReason::NoMatches);
+        }
+        let shell = self.current_action_context().shell;
+        let (saved, for_shell) = self
+            .action_surface
+            .runtime
+            .service()
+            .map(|service| {
+                let snapshot = service.snapshot();
+                let actions = &snapshot.actions().document().actions;
+                (
+                    actions.len(),
+                    actions.iter().filter(|a| a.shells.contains(&shell)).count(),
+                )
+            })
+            .unwrap_or((0, 0));
+        Some(if saved == 0 {
+            EmptyListReason::NothingSaved
+        } else if for_shell == 0 {
+            EmptyListReason::OtherShells {
+                saved,
+                shell: editor::shell_label(shell),
+            }
+        } else {
+            EmptyListReason::NoMatches
+        })
     }
 
     fn submit_action_search(&mut self, query: String) {
@@ -855,7 +893,7 @@ fn action_health(
 
 fn action_notice(
     status: Option<crate::automexia::quick_actions::QuickActionRuntimeStatus>,
-    empty: bool,
+    empty: Option<EmptyListReason<'_>>,
     for_table_row: bool,
 ) -> String {
     use crate::automexia::quick_actions::QuickActionRuntimeStatus;
@@ -869,13 +907,16 @@ fn action_notice(
         Some(QuickActionRuntimeStatus::Disabled { error }) => {
             format!("Quick Actions unavailable ({error})")
         }
-        Some(QuickActionRuntimeStatus::Ready { .. }) | None if empty && for_table_row => {
+        // A table's list is empty because no action fits its columns, so the
+        // first-run and other-shell wording would mislead; say how to get one.
+        Some(QuickActionRuntimeStatus::Ready { .. }) | None
+            if for_table_row && empty.is_some() =>
+        {
             table_rows::NO_ACTIONS_NOTICE.into()
         }
-        Some(QuickActionRuntimeStatus::Ready { .. }) | None if empty => {
-            "No matching Quick Actions".into()
+        Some(QuickActionRuntimeStatus::Ready { .. }) | None => {
+            empty.map(empty_list_notice).unwrap_or_default()
         }
-        Some(QuickActionRuntimeStatus::Ready { .. }) | None => String::new(),
     }
 }
 
@@ -1238,27 +1279,37 @@ mod tests {
         };
         assert_eq!(action_health(Some(stale)), Some("Last-known-good"));
         assert_eq!(
-            action_notice(Some(stale), true, false),
+            action_notice(Some(stale), Some(EmptyListReason::NoMatches), false),
             "Using last-known-good Quick Actions (model-rejected)"
         );
-        assert_eq!(
-            action_notice(
-                Some(QuickActionRuntimeStatus::Ready { revision: 5 }),
-                true,
-                false
-            ),
-            "No matching Quick Actions"
-        );
-        // A table with no action says how to get one; a typed query that finds
-        // nothing, a runtime that needs attention and a populated list do not.
         let ready = Some(QuickActionRuntimeStatus::Ready { revision: 5 });
         assert_eq!(
-            action_notice(ready, true, true),
-            table_rows::NO_ACTIONS_NOTICE
+            action_notice(ready, Some(EmptyListReason::NoMatches), false),
+            "No matching Quick Actions"
         );
-        assert_eq!(action_notice(ready, false, true), "");
+        assert_eq!(action_notice(ready, None, false), "");
+        let first_run = action_notice(ready, Some(EmptyListReason::NothingSaved), false);
+        assert!(first_run.contains("New Quick Action"), "{first_run}");
+        // A table with no action says how to get one, whatever the reason the
+        // generic list would give (first run and other shells would mislead
+        // there); a populated list, a runtime that needs attention and a typed
+        // query that finds nothing (not a table notice) are unchanged.
+        for reason in [
+            EmptyListReason::NoMatches,
+            EmptyListReason::NothingSaved,
+            EmptyListReason::OtherShells {
+                saved: 2,
+                shell: "bash",
+            },
+        ] {
+            assert_eq!(
+                action_notice(ready, Some(reason), true),
+                table_rows::NO_ACTIONS_NOTICE
+            );
+        }
+        assert_eq!(action_notice(ready, None, true), "");
         assert_eq!(
-            action_notice(Some(stale), true, true),
+            action_notice(Some(stale), Some(EmptyListReason::NoMatches), true),
             "Using last-known-good Quick Actions (model-rejected)"
         );
         assert!(table_rows::NO_ACTIONS_NOTICE.contains("table_row"));
