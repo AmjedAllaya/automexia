@@ -46,32 +46,30 @@ pub entries: Vec<String>,
         # Keep this reviewed inventory explicit: the coverage checker proves that
         # every registered command is documented, while this assertion catches a
         # parser regression that could otherwise make both sides silently shrink.
-        self.assertEqual(
-            COVERAGE.application_cli_commands(),
-            {
-                "+ssh",
-                "+ssh-cache",
-                "actions",
-                "agent",
-                "aliases",
-                "cd",
-                "docs",
-                "edit",
-                "explain",
-                "find",
-                "google",
-                "migrate",
-                "open",
-                "packs",
-                "repo",
-                "search",
-                "shell-integration",
-                "ssh",
-                "ssh-integration",
-                "workspaces",
-            },
-        )
-        self.assertEqual(counts["cli_commands"], 20)
+        reviewed_commands = {
+            "+ssh",
+            "+ssh-cache",
+            "actions",
+            "agent",
+            "aliases",
+            "cd",
+            "docs",
+            "edit",
+            "explain",
+            "find",
+            "google",
+            "migrate",
+            "open",
+            "packs",
+            "repo",
+            "search",
+            "shell-integration",
+            "ssh",
+            "ssh-integration",
+            "workspaces",
+        }
+        self.assertEqual(COVERAGE.application_cli_commands(), reviewed_commands)
+        self.assertEqual(counts["cli_commands"], len(reviewed_commands))
         self.assertGreaterEqual(counts["xtask_commands"], 20)
 
     def test_extension_commands_are_part_of_the_documented_inventory(self) -> None:
