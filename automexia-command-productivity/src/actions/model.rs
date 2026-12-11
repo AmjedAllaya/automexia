@@ -38,6 +38,11 @@ pub struct QuickAction {
     pub enabled: bool,
     #[serde(default)]
     pub alias_projection: Option<AliasProjection>,
+    /// Offers this action for the rows of a matching table shown in the table
+    /// viewer. Absent for every action that is not a table row action, and
+    /// then never written, so documents without it stay byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_row: Option<TableRowBinding>,
 }
 
 const fn default_enabled() -> bool {
@@ -165,6 +170,31 @@ pub enum TaskRunner {
     Just,
     Task,
     Mise,
+}
+
+/// Scopes a Quick Action to the rows of tables whose header has certain
+/// columns, and names the column that fills each placeholder.
+///
+/// Column names are compared without case and without repeated or surrounding
+/// whitespace, so `Restarts`, `RESTARTS` and ` restarts ` are one column. A
+/// header that repeats a needed column name never matches, because the action
+/// could not tell which cell the author meant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TableRowBinding {
+    /// Further header names that must exist for the action to be offered, to
+    /// tell tables apart that share the bound columns. Every bound column is
+    /// already required.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
+    pub bindings: Vec<ColumnBinding>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColumnBinding {
+    pub placeholder: String,
+    pub column: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

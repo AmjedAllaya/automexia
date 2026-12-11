@@ -1402,9 +1402,10 @@
             "extensions/agent-workspace/src/service.rs",
             "extensions/agent-workspace/src/hook.rs",
             "extensions/agent-workspace/src/cadence.rs",
-            "apps/automexia-terminal/src/automexia/agent_workspace.rs",
-            "apps/automexia-terminal/src/automexia/agent_workspace/command.rs",
+            "extensions/agent-workspace/src/integration/environment.rs",
+            "extensions/agent-workspace/src/integration/command.rs",
             "apps/automexia-terminal/tests/amx_agent_hook.rs",
+            "apps/automexia-terminal/tests/agent_command.rs",
             "rio-backend/src/config/agents.rs"
           ]
         },
@@ -1445,7 +1446,7 @@
             "extensions/agent-workspace/src/audit.rs",
             "extensions/agent-workspace/src/spool.rs",
             "extensions/agent-workspace/src/installer.rs",
-            "apps/automexia-terminal/src/automexia/agent_workspace.rs"
+            "extensions/agent-workspace/src/integration/facts.rs"
           ],
           "rationale": "Runtime state has its own agents folder (the XDG state directory on Linux); the spool is private, swept and written atomically; the audit log rotates and prunes; hook files are backed up once and edited atomically."
         },
@@ -1476,7 +1477,7 @@
           "level": "pr",
           "evidence": [
             "extensions/agent-workspace/src/hook.rs",
-            "apps/automexia-terminal/src/automexia/agent_workspace.rs",
+            "extensions/agent-workspace/src/integration/environment.rs",
             ".github/workflows/ci.yml#quality"
           ],
           "rationale": "The library and application unit tests run in the pull request quality job; real agent sessions have not been run natively."
@@ -1526,8 +1527,8 @@
             "extensions/agent-workspace/src/worktree.rs",
             "extensions/agent-workspace/src/policy/layering.rs",
             "extensions/agent-workspace/src/host.rs",
-            "apps/automexia-terminal/src/automexia/agent_workspace/tools.rs",
-            "apps/automexia-terminal/src/automexia/agent_workspace/command.rs"
+            "extensions/agent-workspace/src/integration/tools.rs",
+            "extensions/agent-workspace/src/integration/command.rs"
           ]
         },
         "security": {
@@ -1538,7 +1539,7 @@
             "extensions/agent-workspace/src/export.rs",
             "extensions/agent-workspace/src/worktree.rs",
             "extensions/agent-workspace/src/host.rs",
-            "apps/automexia-terminal/src/automexia/agent_workspace/tools.rs"
+            "extensions/agent-workspace/src/integration/tools.rs"
           ],
           "rationale": "The managed policy folder is untrusted until its Ed25519 signature, hash and trusted keys agree; a folder that cannot be verified makes every call ask instead of being ignored; links, oversized files and unknown fields are refused. Exports verify the chain first, are written privately and neutralize spreadsheet formulas. Git is reached with validated names, no prompts, bounded output and a time limit. A signature cannot protect a folder the person controls, and the guide and the board say so."
         },
@@ -1564,7 +1565,7 @@
           "evidence": [
             "extensions/agent-workspace/src/managed.rs",
             "extensions/agent-workspace/src/export.rs",
-            "apps/automexia-terminal/src/automexia/agent_workspace/tools.rs"
+            "extensions/agent-workspace/src/integration/tools.rs"
           ],
           "rationale": "Signed policy files and exports are written to a temporary name and renamed; key and export files are private; nothing is replaced without an explicit flag; worktrees live in a sibling folder, not inside the repository."
         },

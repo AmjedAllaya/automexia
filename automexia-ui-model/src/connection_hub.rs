@@ -2107,7 +2107,7 @@ pub fn project_provider_catalog(
             let identity = item
                 .public_identity
                 .clone()
-                .unwrap_or_else(|| "No public context selected".into());
+                .unwrap_or_else(|| "No public context published".into());
             let freshness = provider_freshness_label(item.freshness);
             let (auth, _) = auth_labels(&item.auth_state);
             let recovery = provider_recovery_label(item.recovery_action);
@@ -2195,7 +2195,7 @@ pub fn project_provider_review(
     let identity = item
         .public_identity
         .clone()
-        .unwrap_or_else(|| "No public context selected".into());
+        .unwrap_or_else(|| "No public context published".into());
     let freshness = provider_freshness_label(item.freshness);
     let (auth, _) = auth_labels(&item.auth_state);
     let recovery = provider_recovery_label(item.recovery_action);

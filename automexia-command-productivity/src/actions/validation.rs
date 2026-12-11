@@ -7,7 +7,11 @@ use super::model::{
     ActionProvenance, ActionScope, ActionTemplate, AliasArgumentPolicy,
     AliasProjectionMode, ArgumentToken, ExecutionMode, OverridePolicy,
     PlaceholderSensitivity, QuickAction, QuickActionDocument, RiskClass, ShellKind,
-    WorkingDirectoryPolicy, QUICK_ACTION_SCHEMA_VERSION,
+    TableRowBinding, WorkingDirectoryPolicy, QUICK_ACTION_SCHEMA_VERSION,
+};
+use super::table_row::{
+    normalize_column_name, MAX_TABLE_COLUMN_NAME_BYTES, MAX_TABLE_REQUIRED_COLUMNS,
+    MAX_TABLE_ROW_BINDINGS,
 };
 
 pub const MAX_SOURCE_BYTES: usize = 1_048_576;
@@ -60,6 +64,9 @@ pub enum ValidationCode {
     AliasWorkingDirectoryDenied,
     AliasUnsafeToken,
     CmdTypedBindingsUnsupported,
+    TableRowDenied,
+    TooManyTableColumns,
+    DuplicateTableColumn,
 }
 
 impl ValidationCode {
@@ -105,6 +112,9 @@ impl ValidationCode {
             Self::AliasWorkingDirectoryDenied => "alias-working-directory-denied",
             Self::AliasUnsafeToken => "alias-unsafe-token",
             Self::CmdTypedBindingsUnsupported => "cmd-typed-bindings-unsupported",
+            Self::TableRowDenied => "table-row-denied",
+            Self::TooManyTableColumns => "too-many-table-columns",
+            Self::DuplicateTableColumn => "duplicate-table-column",
         }
     }
 }
@@ -427,10 +437,147 @@ fn validate_action(action: &QuickAction) -> Result<(), ValidationError> {
         }
     }
 
+    if let Some(binding) = &action.table_row {
+        validate_table_row(action, binding, &placeholder_names)?;
+    }
     if let Some(alias) = &action.alias_projection {
         validate_alias(action, alias, &placeholder_names)?;
     }
     Ok(())
+}
+
+/// A table row action may only insert or copy one typed command that the
+/// user wrote or imported, filled from public cells. Anything that runs,
+/// projects into a shell, ships built in, or touches a secret has its own
+/// reviewed path and is refused here rather than combined with table text.
+fn validate_table_row(
+    action: &QuickAction,
+    binding: &TableRowBinding,
+    placeholder_names: &HashSet<&str>,
+) -> Result<(), ValidationError> {
+    let denied = |detail: &'static str| {
+        ValidationError::action(
+            action,
+            ValidationCode::TableRowDenied,
+            "table_row",
+            detail,
+        )
+    };
+    if !matches!(action.template, ActionTemplate::TypedArgv { .. }) {
+        return Err(denied(
+            "table row actions need a typed argv template so every cell is quoted for the shell",
+        ));
+    }
+    if !matches!(
+        action.execution,
+        ExecutionMode::Insert | ExecutionMode::Copy
+    ) {
+        return Err(denied("table row actions can only insert or copy"));
+    }
+    if !matches!(
+        action.provenance,
+        ActionProvenance::User | ActionProvenance::Imported { .. }
+    ) {
+        return Err(denied(
+            "table row actions must be written or imported by the user",
+        ));
+    }
+    if action.alias_projection.is_some() {
+        return Err(denied("table row actions cannot project aliases"));
+    }
+    if binding.bindings.is_empty() {
+        return Err(ValidationError::action(
+            action,
+            ValidationCode::EmptyText,
+            "table_row.bindings",
+            "bind at least one column to a placeholder",
+        ));
+    }
+    if binding.bindings.len() > MAX_TABLE_ROW_BINDINGS
+        || binding.requires.len() > MAX_TABLE_REQUIRED_COLUMNS
+    {
+        return Err(ValidationError::action(
+            action,
+            ValidationCode::TooManyTableColumns,
+            "table_row",
+            format!(
+                "at most {MAX_TABLE_ROW_BINDINGS} bound and {MAX_TABLE_REQUIRED_COLUMNS} required columns are accepted"
+            ),
+        ));
+    }
+    let mut bound = HashSet::with_capacity(binding.bindings.len());
+    for column in &binding.bindings {
+        if !placeholder_names.contains(column.placeholder.as_str()) {
+            return Err(ValidationError::action(
+                action,
+                ValidationCode::MissingPlaceholder,
+                "table_row.bindings.placeholder",
+                format!("placeholder {:?} is not declared", column.placeholder),
+            ));
+        }
+        if !bound.insert(column.placeholder.as_str()) {
+            return Err(ValidationError::action(
+                action,
+                ValidationCode::DuplicatePlaceholder,
+                "table_row.bindings.placeholder",
+                "each placeholder takes one column",
+            ));
+        }
+        if action.placeholders.iter().any(|placeholder| {
+            placeholder.name == column.placeholder
+                && placeholder.sensitivity == PlaceholderSensitivity::SecretReference
+        }) {
+            return Err(denied("secret references cannot be filled from a table"));
+        }
+        validate_column_name(action, "table_row.bindings.column", &column.column)?;
+    }
+    let mut required = HashSet::with_capacity(binding.requires.len());
+    for name in &binding.requires {
+        validate_column_name(action, "table_row.requires", name)?;
+        if !required.insert(normalize_column_name(name)) {
+            return Err(ValidationError::action(
+                action,
+                ValidationCode::DuplicateTableColumn,
+                "table_row.requires",
+                "required column names must be unique",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_column_name(
+    action: &QuickAction,
+    field: &'static str,
+    name: &str,
+) -> Result<(), ValidationError> {
+    if normalize_column_name(name).is_empty() {
+        return Err(ValidationError::action(
+            action,
+            ValidationCode::EmptyText,
+            field,
+            "column names must not be empty",
+        ));
+    }
+    if name.len() > MAX_TABLE_COLUMN_NAME_BYTES {
+        return Err(ValidationError::action(
+            action,
+            ValidationCode::StringTooLong,
+            field,
+            format!("column names exceed {MAX_TABLE_COLUMN_NAME_BYTES} UTF-8 bytes"),
+        ));
+    }
+    // Header cells are one line of grid text, so unlike descriptions a column
+    // name admits no tab or line break either.
+    if name.chars().any(char::is_control) {
+        return Err(ValidationError::action(
+            action,
+            ValidationCode::UnsafeText,
+            field,
+            "column names must not contain control characters",
+        ));
+    }
+    validate_text(action, field, name, false)
 }
 
 fn validate_alias(

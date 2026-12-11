@@ -50,6 +50,17 @@ pub enum ErrorMode {
     Deny,
 }
 
+impl ErrorMode {
+    /// The value a pane carries in [`ON_ERROR_ENV`]; [`config_from_env`] reads
+    /// it back.
+    pub const fn variable_value(self) -> &'static str {
+        match self {
+            Self::Defer => "defer",
+            Self::Deny => "deny",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct HookConfig {
     /// The pane this agent runs in, from the pane's environment.
@@ -293,6 +304,21 @@ mod tests {
                 .iter()
                 .find(|(key, _)| *key == other)
                 .map(|(_, value)| (*value).to_owned()),
+        }
+    }
+
+    #[test]
+    fn what_a_pane_carries_is_what_the_hook_reads_back() {
+        let dir = tempfile::tempdir().unwrap();
+        for (mode, text) in [(ErrorMode::Defer, "defer"), (ErrorMode::Deny, "deny")] {
+            assert_eq!(mode.variable_value(), text);
+            let spool = dir.path().to_string_lossy().into_owned();
+            let env = move |name: &str| match name {
+                ON_ERROR_ENV => Some(mode.variable_value().to_owned()),
+                SPOOL_ENV => Some(spool.clone()),
+                _ => None,
+            };
+            assert_eq!(config_from_env(&env).on_error, mode);
         }
     }
 
