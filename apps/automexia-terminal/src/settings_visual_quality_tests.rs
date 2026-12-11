@@ -233,9 +233,10 @@ fn settings_golden_page(page: &str, name: &str) {
                         color: None,
                         environment: Vec::new(),
                     };
-                    let mut document = ProfileDocument::default();
-                    document.profiles =
-                        vec![profile("work", "Work"), profile("personal", "Personal")];
+                    let document = ProfileDocument {
+                        profiles: vec![profile("work", "Work"), profile("personal", "Personal")],
+                        ..ProfileDocument::default()
+                    };
                     let mut view = SettingsView::default();
                     view.open_profiles(ProfileDocument::default());
                     view.receive_profiles(crate::automexia::profiles::ProfileSnapshot {
