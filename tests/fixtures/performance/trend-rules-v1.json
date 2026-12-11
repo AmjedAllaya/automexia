@@ -6,9 +6,9 @@
       "package": "automexia-agent-workspace",
       "bench": "hook_path",
       "filter": "hook_round_trip",
-      "source": "automexia-agent-workspace/benches/hook_path.rs",
+      "source": "extensions/agent-workspace/benches/hook_path.rs",
       "paths": [
-        "automexia-agent-workspace/",
+        "extensions/agent-workspace/",
         "apps/automexia-terminal/src/automexia/agent_workspace.rs",
         "apps/automexia-terminal/src/automexia/agent_workspace/",
         "apps/automexia-terminal/src/bin/amx.rs"
@@ -19,9 +19,9 @@
       "package": "automexia-agent-workspace",
       "bench": "agent_tools",
       "filter": "audit_open_",
-      "source": "automexia-agent-workspace/benches/agent_tools.rs",
+      "source": "extensions/agent-workspace/benches/agent_tools.rs",
       "paths": [
-        "automexia-agent-workspace/"
+        "extensions/agent-workspace/"
       ]
     },
     {
