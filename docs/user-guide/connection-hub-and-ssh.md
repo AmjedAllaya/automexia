@@ -37,8 +37,8 @@ selected for inventory is not automatically passed to OpenSSH as `-F`.
 
 Direct launch is still disabled by this build's protected activation gate.
 Enter previews; it does not establish a connection. New-tab/split launch modifiers
-are not enabled. Where available, `C` copies the prepared command for you to
-review and run in your chosen terminal. No passwords, keys or vault contents are
+are not enabled. Where available, `I` inserts the prepared command at your terminal
+prompt and `C` copies it, so you can review and run it yourself. No passwords, keys or vault contents are
 copied into the picker or its metadata. Authentication, agents, configuration
 and host-key policy remain with system OpenSSH.
 
@@ -46,17 +46,36 @@ and host-key policy remain with system OpenSSH.
 
 Open **Connection Hub** with `Ctrl+Shift+H` on Windows/Linux or `Cmd+Shift+H`
 on macOS. Choose SSH configuration files, review the exact file list, then
-confirm the local scan. The Hub does not scan your home folder automatically.
+confirm the local scan. The file chooser opens in your `.ssh` folder when it
+exists, because most file choosers hide it; Automexia reads nothing from it until you
+choose files. The Hub does not scan your home folder automatically.
 Choose only files you are authorized to inspect; do not select private keys or
 vault exports. Included files remain subject to the explicitly granted scope.
 
-Use the arrows to select a connection and Enter to review it. `/` or
+Use the arrows to select a connection and Enter to review it. The mouse wheel
+and a precision trackpad move the same selection one row at a time in the
+connection, workspace and provider lists and scroll the file list while you
+review files to scan; the terminal behind the Hub never scrolls. The wheel does
+nothing while you are typing a host, editing tags, editing a saved connection
+or vault, or confirming a change, so it cannot alter what you are about to
+confirm, and it leaves the cursor in the search field. `/` or
 `Ctrl/Cmd+F` focuses search. Outside a text field, `G` changes grouping, `V`
 filters favorites, `R` filters recent entries, `S` changes the source filter,
 and `X` clears filters. Space reviews a favorite change; `T` edits tags.
 Confirm the resulting metadata review to save it. Escape cancels the current
 edit or review before closing the Hub. An edit stays attached to its original
 connection even if the catalog changes; conflicting changes require a new review.
+
+The line at the bottom of the Hub lists the keys that work in the view you are
+in. It changes between the connection list, search, host entry, tag editing,
+file review and the connection review, and it never lists a key that would do
+nothing there, such as an approval that is currently unavailable. On narrow
+windows it shortens itself instead of clipping. The command palette lists the
+Hub as **Connection Hub**.
+
+Backspace removes one visible character at a time in search and tag fields, so
+an accented letter, a flag or an emoji with a skin tone is deleted whole instead
+of leaving a stray mark behind.
 
 The Hub remembers your grouping and your favorites, recent and source filters
 when you close it and restores them the next time it opens, so it comes back the
@@ -72,10 +91,20 @@ Shift+Tab move between fields and actions. Paste works with `Ctrl+V`,
 characters and overlong text are rejected as a whole. Paste never submits a form
 or sends terminal input.
 
-From a connection review, `C` copies the prepared SSH command. Return to a
-terminal, paste it, review it, and press Enter yourself. A failed clipboard write
-is reported as a failure. OpenSSH still owns host-key verification, authentication
-and any configured helper commands; reviewing inventory does not approve them.
+From a connection review, choose **Insert command** or press `I` to put the
+prepared SSH command at the prompt of the terminal under the Hub. The Hub closes
+and the command waits on your command line: read it, edit it, and press Enter
+yourself. Automexia never presses Enter, and the insertion is one single-line
+bracketed paste to that exact terminal. If a full-screen program or terminal Vi
+mode owns the keyboard, nothing is inserted, the Hub stays open and says so; use
+Copy instead.
+
+Choose **Copy command** or press `C` to copy the same command and paste it
+wherever you like; a failed clipboard write is reported as a failure. Both work
+with the pointer and the key. While managed launch is unavailable, the Allow
+buttons are shown disabled and Insert command and Copy command are the actions
+that work. OpenSSH still owns host-key verification, authentication and any
+configured helper commands; reviewing inventory does not approve them.
 
 ## What is available
 
@@ -90,6 +119,14 @@ disabled pending protected activation and verification. A provider listed in the
 Hub is not evidence of an authenticated account. The Hub does not browse vault
 records, fetch passwords, or connect
 to a cloud account on the user's behalf.
+
+The **Providers** section is a review-only list of the supported cloud and cluster
+tools. Until a public context has been published for a provider it shows
+"Not configured" and says so in plain words; the Hub has no control that chooses
+or creates a context, so sign in with the provider's own tool in a terminal. The
+footer under **Workspaces** and **Providers** counts saved workspaces and provider
+tools rather than SSH connections, and states that nothing is started or
+contacted from those screens.
 
 ## Save and edit SSH connections
 

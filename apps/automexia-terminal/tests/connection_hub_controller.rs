@@ -397,6 +397,74 @@ fn ime_composition_targets_the_active_search_or_tag_editor() {
 }
 
 #[test]
+fn backspace_removes_one_visible_character_from_search_and_tag_editor() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime =
+        ConnectionHubRuntime::open(MetadataStore::new(temporary.path()).unwrap())
+            .unwrap();
+    let ssh = temporary.path().join("ssh");
+    fs::create_dir(&ssh).unwrap();
+    runtime.request_explicit_scan(vec![grant(&ssh)]);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime);
+    controller.open("terminal-grid");
+    controller.sync();
+    assert!(controller.catalog_controls_visible());
+    controller.focus_search();
+
+    // A decomposed accent, a flag, an emoji with a skin-tone modifier and plain
+    // text: one Backspace removes exactly one visible character in each case.
+    for (typed, remaining) in [
+        ("e\u{301}", ""),
+        ("\u{1f1eb}\u{1f1f7}", ""),
+        ("\u{1f44d}\u{1f3fd}", ""),
+        ("ab\u{301}", "a"),
+        ("host", "hos"),
+    ] {
+        assert!(controller.set_search_text(""));
+        assert!(controller.append_search_text(typed));
+        controller.backspace_search();
+        assert_eq!(controller.query(), remaining, "search text {typed:?}");
+    }
+    assert!(controller.set_search_text(""));
+    controller.backspace_search();
+    assert_eq!(
+        controller.query(),
+        "",
+        "Backspace on empty search is a no-op"
+    );
+
+    controller.sync();
+    assert_eq!(
+        controller.begin_selected_tag_editor(),
+        HubControllerEffect::None
+    );
+    for (typed, remaining) in [
+        ("e\u{301}", ""),
+        ("\u{1f1eb}\u{1f1f7}", ""),
+        ("\u{1f44d}\u{1f3fd}", ""),
+        ("prod,db\u{301}", "prod,d"),
+    ] {
+        controller.cancel_tag_editor();
+        assert_eq!(
+            controller.begin_selected_tag_editor(),
+            HubControllerEffect::None
+        );
+        assert!(controller.append_tag_editor(typed));
+        controller.backspace_tag_editor();
+        let presentation = controller.presentation(
+            Viewport::new(1200.0, 720.0, 1.0),
+            HubVisualPreferences::default(),
+        );
+        assert_eq!(
+            presentation.tag_editor.as_deref(),
+            Some(remaining),
+            "tag text {typed:?}"
+        );
+    }
+}
+
+#[test]
 fn exact_file_review_is_visible_and_revocable_only_by_its_owning_controller() {
     let temporary = tempfile::tempdir().unwrap();
     let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
@@ -633,6 +701,254 @@ fn ssh_picker_favorite_review_preserves_recent_metadata_and_selected_identity() 
         "preview and favorite changes must not fabricate a successful connection"
     );
     assert!(!controller.execution_requested());
+}
+
+fn wheel_controller(
+    count: usize,
+) -> (
+    tempfile::TempDir,
+    ConnectionHubRuntime,
+    ConnectionHubController,
+) {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let config = temporary.path().join("config");
+    let body = (0..count)
+        .map(|index| {
+            format!("Host wheel-{index:02}\n  HostName wheel-{index:02}.example.test\n")
+        })
+        .collect::<String>();
+    fs::write(&config, body).unwrap();
+    runtime.request_explicit_scan(vec![InventoryGrant::new(
+        "wheel",
+        temporary.path(),
+        [&config],
+        GrantKind::User,
+    )
+    .unwrap()]);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime.clone());
+    controller.open("terminal-grid");
+    controller.sync();
+    (temporary, runtime, controller)
+}
+
+fn selected_name(controller: &mut ConnectionHubController) -> String {
+    controller
+        .presentation(
+            Viewport::new(1280.0, 800.0, 1.0),
+            HubVisualPreferences::default(),
+        )
+        .selected_entry
+        .map(|entry| entry.summary.display_name)
+        .unwrap_or_default()
+}
+
+#[test]
+fn wheel_moves_the_connection_selection_exactly_like_the_arrow_keys() {
+    let (_directory, _runtime, mut controller) = wheel_controller(6);
+    assert_eq!(selected_name(&mut controller), "wheel-00");
+
+    // Winit reports wheel-down as a negative line delta.
+    assert!(controller.scroll_lines(-1.0));
+    assert_eq!(selected_name(&mut controller), "wheel-01");
+    assert!(controller.scroll_lines(-2.0));
+    assert_eq!(selected_name(&mut controller), "wheel-03");
+    assert!(controller.scroll_lines(1.0));
+    assert_eq!(selected_name(&mut controller), "wheel-02");
+
+    // The keyboard continues from where the wheel left the selection.
+    controller.handle_key(HubKey::Down, Box::new(|| {}));
+    assert_eq!(selected_name(&mut controller), "wheel-03");
+
+    // Both ends clamp and report that nothing moved, so the app does not redraw.
+    assert!(controller.scroll_lines(-50.0));
+    assert_eq!(selected_name(&mut controller), "wheel-05");
+    assert!(!controller.scroll_lines(-1.0));
+    assert!(controller.scroll_lines(50.0));
+    assert_eq!(selected_name(&mut controller), "wheel-00");
+    assert!(!controller.scroll_lines(1.0));
+    assert!(!controller.execution_requested());
+}
+
+#[test]
+fn trackpad_pixels_accumulate_into_whole_rows_and_reverse_cleanly() {
+    let (_directory, _runtime, mut controller) = wheel_controller(5);
+    assert!(!controller.scroll_pixels(-20.0));
+    assert_eq!(selected_name(&mut controller), "wheel-00");
+    assert!(controller.scroll_pixels(-30.0));
+    assert_eq!(selected_name(&mut controller), "wheel-01");
+    // A leftover partial row is dropped when the direction reverses.
+    assert!(!controller.scroll_pixels(-20.0));
+    assert!(!controller.scroll_pixels(10.0));
+    assert!(controller.scroll_pixels(40.0));
+    assert_eq!(selected_name(&mut controller), "wheel-00");
+    controller.reset_scroll_gesture();
+    assert!(!controller.scroll_pixels(f64::NAN));
+    assert!(!controller.scroll_pixels(f64::INFINITY));
+}
+
+#[test]
+fn wheel_does_not_pull_focus_out_of_the_search_field() {
+    let (_directory, _runtime, mut controller) = wheel_controller(4);
+    controller.focus_search();
+    assert_eq!(controller.focus(), HubFocus::Search);
+    assert!(controller.scroll_lines(-1.0));
+    assert_eq!(selected_name(&mut controller), "wheel-01");
+    assert_eq!(controller.focus(), HubFocus::Search);
+    assert!(controller.append_search_text("wheel-03"));
+    assert_eq!(selected_name(&mut controller), "wheel-03");
+}
+
+#[test]
+fn wheel_is_inert_while_an_editor_or_a_pending_change_owns_input() {
+    let (_directory, _runtime, mut controller) = wheel_controller(4);
+
+    assert!(controller.begin_literal_destination_entry());
+    assert!(!controller.scroll_lines(-1.0));
+    controller.cancel_literal_destination_entry();
+
+    controller.begin_tag_editor_at(0);
+    assert!(controller.tag_editor_is_active());
+    assert!(!controller.scroll_lines(-1.0));
+    controller.cancel_tag_editor();
+
+    assert!(matches!(
+        controller.toggle_favorite_at(0),
+        HubControllerEffect::MetadataReviewReady
+    ));
+    assert!(controller.metadata_review_is_pending());
+    assert!(!controller.scroll_lines(-1.0));
+    assert!(!controller.scroll_pixels(-400.0));
+
+    // Nothing moved behind the review, and it still targets the same host.
+    let presentation = controller.presentation(
+        Viewport::new(1280.0, 800.0, 1.0),
+        HubVisualPreferences::default(),
+    );
+    assert_eq!(
+        presentation.metadata_review.unwrap().connection_id,
+        "openssh:wheel-00"
+    );
+    assert_eq!(selected_name(&mut controller), "wheel-00");
+
+    assert!(!controller.open_workspaces());
+    controller.close();
+    assert!(!controller.scroll_lines(-1.0), "a closed Hub never scrolls");
+}
+
+#[test]
+fn wheel_scrolls_the_provider_list_and_stays_out_of_review_routes() {
+    let (_directory, _runtime, mut controller) = wheel_controller(3);
+    assert!(controller.open_providers());
+    let selected = |controller: &mut ConnectionHubController| {
+        controller
+            .presentation(
+                Viewport::new(1280.0, 800.0, 1.0),
+                HubVisualPreferences::default(),
+            )
+            .provider_catalog
+            .map(|catalog| {
+                catalog
+                    .rows
+                    .iter()
+                    .position(|row| row.selected)
+                    .unwrap_or(usize::MAX)
+            })
+    };
+    assert_eq!(selected(&mut controller), Some(0));
+    assert!(controller.scroll_lines(-1.0));
+    assert_eq!(selected(&mut controller), Some(1));
+    assert!(controller.scroll_lines(1.0));
+    assert_eq!(selected(&mut controller), Some(0));
+    assert!(!controller.scroll_lines(1.0));
+
+    assert!(controller.review_selected_provider());
+    assert!(
+        !controller.scroll_lines(-1.0),
+        "review screens do not scroll lists"
+    );
+    assert_eq!(selected(&mut controller), None);
+}
+
+#[test]
+fn wheel_scrolls_the_reviewed_file_list_without_touching_the_catalog() {
+    let (directory, runtime, mut controller) = wheel_controller(3);
+    let files = (0..4)
+        .map(|index| {
+            let path = directory.path().join(format!("extra-{index}"));
+            fs::write(&path, format!("Host extra-{index}\n")).unwrap();
+            path
+        })
+        .collect::<Vec<_>>();
+    let review = controller
+        .review_exact_files(files, GrantKind::User, Box::new(|| {}))
+        .unwrap();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    assert_eq!(controller.pending_grant_review_request(), Some(review));
+
+    let offset = |controller: &mut ConnectionHubController| {
+        controller
+            .presentation(
+                Viewport::new(1280.0, 800.0, 1.0),
+                HubVisualPreferences::default(),
+            )
+            .grant_review_offset
+    };
+    assert_eq!(offset(&mut controller), 0);
+    assert!(controller.scroll_lines(-2.0));
+    assert_eq!(offset(&mut controller), 2);
+    assert!(controller.scroll_lines(1.0));
+    assert_eq!(offset(&mut controller), 1);
+    assert!(controller.scroll_lines(-50.0));
+    assert_eq!(offset(&mut controller), 3);
+    assert!(!controller.scroll_lines(-1.0));
+    assert_eq!(selected_name(&mut controller), "wheel-00");
+    controller.cancel_grant_review();
+}
+
+#[test]
+fn reviewed_command_is_a_single_line_the_prompt_insertion_accepts_without_enter() {
+    use rio_backend::event::PasteRequest;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    runtime.request_explicit_scan(vec![grant(temporary.path())]);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime);
+    controller.open("terminal-grid");
+    controller.sync();
+    controller.select_projected_index(1);
+    controller.handle_key(HubKey::Enter, Box::new(|| {}));
+    let command = controller
+        .direct_openssh_preparation()
+        .expect("a scanned host prepares a review")
+        .user_owned_command();
+
+    // The exact hardened command the review shows, as one bounded line that
+    // ends with the reviewed destination.
+    assert!(command.starts_with("ssh -o"), "{command}");
+    assert!(command.ends_with(" beta"), "{command}");
+    assert!(command.contains("-oProxyCommand=none"), "{command}");
+    let insert = PasteRequest::reviewed_action_insert(&command)
+        .expect("a reviewed command is accepted for prompt insertion");
+    assert_eq!(insert.text(), command);
+    assert!(insert.is_bracketed_request());
+    assert!(!insert.text().contains(['\n', '\r']));
+    assert!(!controller.execution_requested());
+
+    // Insertion refuses anything that could submit or reorder text.
+    for hostile in [
+        "ssh host\n",
+        "ssh host\r",
+        "ssh \u{202e}host",
+        "ssh host\u{7}",
+    ] {
+        assert!(PasteRequest::reviewed_action_insert(hostile).is_none());
+    }
 }
 
 fn open_at(root: &std::path::Path) -> (ConnectionHubRuntime, ConnectionHubController) {
