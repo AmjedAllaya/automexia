@@ -49,7 +49,7 @@ use crate::ansi::{
 use crate::config::colors::{self, ColorRgb};
 use crate::crosswords::colors::term::TermColors;
 use crate::crosswords::grid::{Dimensions, Grid, Scroll};
-use crate::crosswords::square::{CellFlags, Wide};
+use crate::crosswords::square::{CellFlags, ContentTag, Wide};
 use crate::event::WindowId;
 use crate::event::{EventListener, RioEvent, TerminalDamage};
 use crate::performer::handler::{
@@ -836,6 +836,13 @@ where
     /// When the last bell event was emitted; see [`MIN_BELL_INTERVAL`].
     last_bell: Option<crate::time::Instant>,
 
+    /// Whether DECRQCRA is answered. Off unless the host opts in, because
+    /// checksumming one cell at a time reads the screen back to the program.
+    checksum_reports: bool,
+    /// The checksum flags a full reset restores, and the ones in effect.
+    checksum_default: crate::ansi::checksum::ChecksumFlags,
+    checksum_flags: crate::ansi::checksum::ChecksumFlags,
+
     // The stack for the keyboard modes.
     modify_other_keys: u8,
     keyboard_mode_stack: [u8; KEYBOARD_MODE_STACK_MAX_DEPTH],
@@ -947,6 +954,9 @@ impl<U: EventListener> Crosswords<U> {
             pending_semantic_command_boundary: None,
             damage_event_in_flight: false,
             last_bell: None,
+            checksum_reports: false,
+            checksum_default: crate::ansi::checksum::ChecksumFlags::empty(),
+            checksum_flags: crate::ansi::checksum::ChecksumFlags::empty(),
             modify_other_keys: 0,
             keyboard_mode_stack: Default::default(),
             keyboard_mode_idx: 0,
@@ -2986,6 +2996,78 @@ impl<U: EventListener> Crosswords<U> {
         self.mark_fully_damaged();
     }
 
+    /// Answer DECRQCRA (`CSI Pi ; Pg ; Pt ; Pl ; Pb ; Pr * y`) and honour
+    /// XTCHECKSUM (`CSI Ps # y`), starting from `default_flags`.
+    ///
+    /// Programs can checksum the screen one cell at a time, which reads back
+    /// text they did not write, so the terminal ignores both until the host calls
+    /// this. It exists for conformance suites; an application should not enable
+    /// it for the programs a user runs.
+    pub fn enable_checksum_reports(
+        &mut self,
+        default_flags: crate::ansi::checksum::ChecksumFlags,
+    ) {
+        self.checksum_reports = true;
+        self.checksum_default = default_flags;
+        self.checksum_flags = default_flags;
+    }
+
+    /// The checksum of a rectangle of the active screen. Coordinates are
+    /// 1-based and zero means omitted. In origin mode they are relative to the
+    /// top margin. They are clamped to the screen, and an empty rectangle sums
+    /// to zero.
+    fn rectangle_checksum(&self, top: u16, left: u16, bottom: u16, right: u16) -> u16 {
+        use crate::ansi::checksum::Checksum;
+        use crate::crosswords::style::StyleFlags;
+
+        let rows = self.grid.screen_lines();
+        let columns = self.grid.columns();
+        if rows == 0 || columns == 0 {
+            return 0;
+        }
+
+        let top_margin = if self.mode.contains(Mode::ORIGIN) {
+            self.scroll_region.start.0.max(0) as usize
+        } else {
+            0
+        };
+        let limit = |value: u16, default: usize, margin: usize, max: usize| {
+            let value = if value == 0 {
+                default
+            } else {
+                usize::from(value)
+            };
+            value.saturating_add(margin).clamp(1, max)
+        };
+        let top = limit(top, 1, top_margin, rows);
+        let left = limit(left, 1, 0, columns);
+        let bottom = limit(bottom, rows, top_margin, rows);
+        let right = limit(right, columns, 0, columns);
+        if top > bottom || left > right {
+            return 0;
+        }
+
+        let mut sum = Checksum::new(self.checksum_flags);
+        for line in top - 1..bottom {
+            let row = &self.grid[Line(line as i32)];
+            for column in left - 1..right {
+                let square = &row[Column(column)];
+                // A cell that only carries a background keeps colour bits where
+                // the character would be, and has never held text.
+                if square.content_tag() != ContentTag::Codepoint {
+                    sum.add('\0', false, StyleFlags::empty());
+                    continue;
+                }
+                sum.add(
+                    square.c(),
+                    square.wide() == Wide::Spacer,
+                    self.grid.style_of(square).flags,
+                );
+            }
+        }
+        sum.finish()
+    }
+
     /// The active xterm `modifyOtherKeys` level, or `None` when disabled.
     ///
     /// Set by `CSI > 4 ; n m`. An embedder that encodes key events needs this
@@ -4954,6 +5036,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.tabs = TabStops::new(self.grid.columns());
         self.title_stack = Vec::new();
         self.modify_other_keys = 0;
+        self.checksum_flags = self.checksum_default;
         self.keyboard_mode_stack = [0; KEYBOARD_MODE_STACK_MAX_DEPTH];
         self.inactive_keyboard_mode_stack = [0; KEYBOARD_MODE_STACK_MAX_DEPTH];
         self.keyboard_mode_idx = 0;
@@ -6651,6 +6734,32 @@ impl<U: EventListener> Handler for Crosswords<U> {
         debug!("text_area_size_chars {:?}", text);
         self.event_proxy
             .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
+    fn checksum_rectangle(
+        &mut self,
+        id: u16,
+        top: u16,
+        left: u16,
+        bottom: u16,
+        right: u16,
+    ) {
+        if !self.checksum_reports {
+            return;
+        }
+        let sum = self.rectangle_checksum(top, left, bottom, right);
+        self.event_proxy.send_event(
+            RioEvent::PtyWrite(self.route_id, crate::ansi::checksum::report(id, sum)),
+            self.window_id,
+        );
+    }
+
+    #[inline]
+    fn set_checksum_flags(&mut self, flags: u16) {
+        if self.checksum_reports {
+            self.checksum_flags = crate::ansi::checksum::ChecksumFlags::from_param(flags);
+        }
     }
 
     #[inline]
@@ -14381,3 +14490,6 @@ mod metadata_boolean_history_tests {
         assert!(!terminal.user_var_previous_was_one("fixture_boolean"));
     }
 }
+
+#[cfg(test)]
+mod checksum_tests;

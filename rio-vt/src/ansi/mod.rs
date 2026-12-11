@@ -2,6 +2,7 @@ use bitflags::bitflags;
 use serde::{Deserialize, Serialize};
 
 pub mod charset;
+pub mod checksum;
 pub mod color_scheme;
 pub mod control;
 pub mod glyph_protocol;
