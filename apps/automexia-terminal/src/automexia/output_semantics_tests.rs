@@ -258,6 +258,10 @@ fn plain_output_detection_preserves_diagnostics_and_neutral_text() {
         "logout is a shell command",
         "/ this is not a path",
         "// ordinary comment",
+        // The columns of a listing that starts with a path are not a lone path.
+        "/dev/sda1        50G   30G   18G  63% /",
+        "/dev/sdc1       100G   95G  5.0G  95% /data",
+        "/usr/bin/env  /bin/ls",
         "C:relative",
         "No resources found is a sentence in this documentation",
     ] {
