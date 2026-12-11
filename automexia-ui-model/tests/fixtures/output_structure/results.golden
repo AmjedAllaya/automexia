@@ -1,0 +1,64 @@
+Plain	running [number|3] tests
+Plain	test tests::it_works [muted|...] [success|ok]
+Plain	test tests::slow [muted|...] [warning|ignored]
+Plain	test tests::it_fails [muted|...] [error|FAILED]
+Plain	test result: [error|FAILED]. [success|1 passed]; [error|1 failed]; [warning|1 ignored]; [zero|0] measured; [zero|0] filtered out; finished in [duration|0.01s]
+Plain	test result: [success|ok]. [success|12 passed]; [zero|0 failed]; [zero|0 ignored]; [zero|0] measured; [zero|0] filtered out; finished in [duration|0.34s]
+Heading	[muted|=============================] [heading|test session starts] [muted|==============================]
+Plain	collected [number|12] items
+Blank	
+Plain	[path|tests/test_app.py] [success|..][error|F][success|.][warning|s][success|...][warning|x][success|...]                                           [[percent|100%]]
+Plain	[path|tests/test_util.py] [success|....][error|F][success|..][error|E][success|.....]                                         [[percent|100%]]
+Plain	[success|.][error|F][success|.]
+Plain	tests/test_a.py::test_one [success|PASSED]                                         [ [percent|25%]]
+Plain	tests/test_a.py::test_two [warning|SKIPPED] (not on this platform)                 [ [percent|50%]]
+Plain	tests/test_a.py::test_three [warning|XFAIL]                                        [ [percent|75%]]
+Plain	tests/test_a.py::test_four [error|FAILED]                                        [[percent|100%]]
+Heading	[muted|===================] [error|1 failed][heading|, ][success|10 passed][heading|, ][warning|1 skipped][heading| in ][duration|0.52s] [muted|===================]
+Heading	[muted|===================] [success|12 passed][heading| in ][duration|0.31s] [muted|===================]
+Heading	[muted|===================] [heading|no tests ran] [muted|===================]
+Plain	[success|5 passed], [error|1 failed] in [duration|0.42s]
+Plain	  [success|12 passing] ([duration|34ms])
+Plain	  [error|2 failing]
+Plain	  [warning|3 pending]
+KeyValue	[label|Tests run:] [number|5], [label|Failures:] [error|1], [label|Errors:] [zero|0], [label|Skipped:] [zero|0], [label|Time elapsed:] [duration|0.2 s]
+Plain	[[info|INFO]] Tests run: [number|5], Failures: [zero|0], Errors: [zero|0], Skipped: [zero|0]
+Plain	[[warning|WARNING]] Tests run: [number|5], Failures: [zero|0], Errors: [zero|0], Skipped: [warning|1]
+Plain	[[error|ERROR]] BUILD [error|FAILURE]
+KeyValue	[label|Tests:]       [error|1 failed], [success|4 passed], [number|5] total
+Plain	Test Files  [error|1 failed] [muted||] [success|2 passed] ([number|3])
+Plain	[success|ok]  	[path|example.invalid/app]	[duration|0.004s]
+Plain	[success|ok]  	[path|example.invalid/cache]	(cached)
+Plain	[error|FAIL]	[path|example.invalid/util]	[duration|0.002s]
+Plain	[muted|?]   	[path|example.invalid/cmd]	[[muted|no test files]]
+Plain	[muted|===] [phase|RUN]   TestAdd
+Plain	[muted|===] [phase|PAUSE] TestAdd
+Plain	[muted|===] [phase|CONT]  TestAdd
+Plain	[muted|---] [success|PASS:] TestAdd ([duration|0.00s])
+Plain	[muted|---] [warning|SKIP:] TestSub ([duration|0.00s])
+Plain	[muted|---] [error|FAIL:] TestMul ([duration|0.00s])
+Plain	[success|ok] [number|1] - adds two numbers
+Plain	[error|not ok] [number|2] - subtracts two numbers
+Plain	[success|ok] [number|3] - skips a case # SKIP slow
+Plain	BUILD [success|SUCCESSFUL] in [duration|3s]
+Plain	BUILD [error|FAILED] in [duration|3s]
+KeyValue	[error|FAILURE:] Build failed with an exception.
+KeyValue	[error|error:] could not compile [quoted|`example`] (lib) due to [number|2] previous errors; [warning|1 warning] emitted
+Plain	[error|1 error] generated.
+Plain	[warning|2 warnings] generated.
+Plain	    [zero|0 Warning(s)]
+Plain	    [error|2 Error(s)]
+Plain	Ran [number|12] tests in [duration|0.004s]
+KeyValue	[error|FAILED] ([label|errors]=[error|1], [label|failures]=[error|2])
+KeyValue	[success|OK] ([label|skipped]=[warning|2])
+Plain	[number|3] examples, [error|1 failure], [warning|1 pending]
+Plain	 [success|✓] [path|src/a.test.ts] ([number|3] tests) [duration|4ms]
+Plain	x.x.x
+Plain	S.S. Minnow
+Plain	Wait...
+Plain	ok then
+Plain	not ok at all
+Plain	test result is fine
+Plain	[number|1.5] failed
+Plain	Error [number|3]
+Plain	Skip to content

@@ -8,9 +8,9 @@
 use super::{
     credentials,
     lexer::{self, Word},
-    progress, prompts, shapes, traces, Analyzer, Field, FieldRole, LineKind, Row,
-    FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT,
-    FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
+    progress, prompts, results, shapes, traces, Analyzer, Field, FieldRole, LineKind,
+    Row, FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED,
+    FLAG_MENU_STRICT, FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -473,12 +473,22 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                 } else if shapes::rate_unit_word(unit) {
                     Some(FieldRole::Number)
                 } else {
-                    None
+                    // `5, Failures: 1` is two labels, not a count of failures.
+                    if comma || word.colon || next.colon {
+                        None
+                    } else {
+                        results::count_pair(core, unit)
+                    }
                 };
                 if let Some(role) = role {
                     toks.push(Tok {
                         start: word.core_start,
-                        end: next.core_end,
+                        end: next.core_end
+                            + u32::from(
+                                unit.ends_with("(s")
+                                    && text.as_bytes().get(next.core_end as usize)
+                                        == Some(&b')'),
+                            ),
                         role: Some(role),
                         colon: next.colon,
                         comma: text
@@ -597,7 +607,13 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                 false,
             ),
             None => {
-                if !split_word(&word, core, comma, toks) {
+                if !results::dot_progress(
+                    word.raw(text),
+                    word.start,
+                    words.len() == 1,
+                    toks,
+                ) && !split_word(&word, core, comma, toks)
+                {
                     push_tok(toks, start, end, None, &word, comma, word.colon, false);
                 }
             }
@@ -955,6 +971,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
 
     build_toks(text, &a.words, &mut toks);
     traces::exit_states(text, &mut toks);
+    results::result_row(text, &a.words, &mut toks);
     let words_len = a.words.len();
 
     // 4. Confirmation prompts: `Proceed? [Y/n]`.
@@ -1155,7 +1172,20 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
                 let before_last = a.words[words_len - 2];
                 out.clear();
                 push_field(&mut out, first.start, first.end, FieldRole::Muted);
-                push_field(&mut out, second.start, before_last.end, FieldRole::Heading);
+                if !results::banner_counts(
+                    text,
+                    &toks,
+                    second.start,
+                    before_last.end,
+                    &mut out,
+                ) {
+                    push_field(
+                        &mut out,
+                        second.start,
+                        before_last.end,
+                        FieldRole::Heading,
+                    );
+                }
                 push_field(&mut out, last.start, last.end, FieldRole::Muted);
                 row.kind = LineKind::Heading;
                 finish_with(a, &mut row, &out);
@@ -1191,6 +1221,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
 
     // 8. `Label: value` facts.
     let facts = key_values(text, &mut toks, lead);
+    results::label_counts(text, &mut toks);
     if facts {
         kind = LineKind::KeyValue;
     }

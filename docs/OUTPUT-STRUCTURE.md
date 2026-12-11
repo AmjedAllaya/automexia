@@ -35,6 +35,7 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Adjacency | `lines` | A word beside a version is the *subject* (`tar (1.35)`, `lodash@4`, `name==1.2`, `tool-1.0.2`, optionally past an architecture). `key=value` yields a label. |
 | Credential prompts | `credentials` | A short, request-shaped label that asks for a secret, a code or an account name (`[sudo] password for alice:`, `Enter passphrase for key '…':`, `Verification code:`, `Username for '…':`). See [Credential prompts](#credential-prompts). |
 | Traces | `traces` | Stack frames (`File "app.py", line 12, in main`, `at handler (/srv/app/index.js:14:22)`, `at pkg.Class.method(Main.java:42)`), error type labels (`ValueError:`, `java.io.IOException:`), exit codes (`exit status 2`), signal deaths (`Segmentation fault (core dumped)`, `Killed`). See [Stack traces and exit states](#stack-traces-and-exit-states). |
+| Results | `results` | Counts beside a result word (`5 passed`, `1 failed`, `2 warnings`, `0 Error(s)`), test progress runs (`..F.s..x`), counted labels (`Failures: 1`, `errors=2`), and how a test or package ended (`... ok`, `ok 3 - adds`, `not ok`, `--- PASS:`, `test result: ok.`). See [Test and build results](#test-and-build-results). |
 | Progress | `progress` | Progress bars (`[=====>    ] 45%`, `45%|████▌     |`, `████░░░░ 60%`, `[----->    ]`), spinner glyphs (`⠋`, `◐`), and the row shapes around them. See [Progress and status](#progress-and-status). |
 | Interactive prompts | `prompts` | Confirmation groups (`[Y/n]`, `[y/d/N]`, `[y,n,q,/,?]`, `(yes/no/[fingerprint])`), requests (`Enter a value (default: 8080):`, `Select an option [1-4]:`), key presses (`Press any key to continue`), confirmation questions (`Do you want to continue?`), `? question (hint)` lines, checkbox and radio markers, and highlighted menu entries. See [Interactive prompts](#interactive-prompts). |
 | Line shapes | `lines` | Rule lines, unified diffs, diagnostic locators/gutters/carets, list markers, heading markers (`#`, `==>`, `=== x ===`, `[section]`), `Label: value` facts, leading status verb, log lines (timestamp + level). |
@@ -172,6 +173,30 @@ that treatment. Ordinary text stays plain: `at the end of the day`, `at least 3
 files`, `File "notes" is missing`, `Killed the process after 5s`, `Aborted merge`,
 `[***]`, `Error 2 occurred`, and `The exit status is documented`.
 
+## Test and build results
+
+A test run reads at a glance when each count carries the color of what it counts.
+Everything goes by the shape of the words, never by the runner that printed them.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Counted result | A whole number, then `passed`, `passing` or `succeeded`; `failed`, `failing`, `failure(s)` or `error(s)`; `warning(s)`, `skipped`, `ignored`, `pending`, `deselected`, `xfailed`, `xpassed` or `flaky`, in any case, with an optional `(s)`. No comma or colon may sit between the two words. | The pair is one field: `success`, `error` or `warning`; a zero count is `zero` |
+| Counted label | A label such as `Failures:`, `Errors:`, `Skipped:`, `failures=` or `errors=` directly before a number | The number takes the outcome's role; zero stays `zero` |
+| Summary banner | `=== 1 failed, 10 passed in 0.5s ===` | Each count in its own role, durations as durations, the rest `heading` |
+| Progress run | One word of at least three characters made of `.`, `F`, `E`, `s`, `S`, `x`, `X` and `*`, with a run of two dots or a failure in it (`..F.s...x..`) | `.` `success`; `F`, `E` `error`; the others `warning`. At most 48 runs per word |
+| Test row | `... ok` or `... ignored` ending a row; `ok N` or `not ok N` (optionally followed by `-` or `#`); `ok` followed by a duration or `(cached)`; `test result: ok.` | `ok` `success`; `not ok` `error`; `ignored`, `skipped` `warning` |
+| Package row | `?`, a name and `[no test files]` | `muted` |
+| Test marker | `=== RUN`, `=== PAUSE`, `=== CONT`, `=== NAME`; `--- PASS:`, `--- FAIL:`, `--- SKIP:` | marker `muted`, `RUN` and the like `phase` |
+| Capital level words | `SKIP`, `SKIPPED`, `XFAIL`, `XPASS` (`warning`); `SUCCESSFUL`, `SUCCEEDED` (`success`); `FAILURE` (`error`), joining `FAILED`, `PASSED` and `OK` | as listed |
+
+The progress characters need a run of dots, or a failure among them, so `x.x.x`,
+`S.S.`, `s.s.s.s`, `Wait...` and `E.g.` stay plain. `ok then`, `ok 1 second later`,
+`not ok at all` and `test result is fine` are not results. A decimal, a comma or a
+colon between the count and the word (`1.5 failed`, `5, Failures: 1`,
+`3 failed: see the log`) keeps the words as they were. A sentence that happens to
+read as a count, such as `3 passed through the gate`, is colored like one;
+colors never change the text.
+
 ## Adding or changing a rule
 
 1. Put a fictional, representative screen in
@@ -234,6 +259,7 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `results` corpus, and the counted result, counted label, banner, progress run, test row and marker rules in `output_structure_rules.rs`, with properties that include the result words and progress runs.
 * `traces` corpus, and the frame, error type, exit code, signal death, make
   failure and goroutine rules in `output_structure_rules.rs`.
 * `progress` corpus, and the bar, spinner, step prefix, rate and completion
