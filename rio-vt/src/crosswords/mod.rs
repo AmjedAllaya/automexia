@@ -29,6 +29,8 @@ mod integration_scope;
 pub use integration_scope::IntegrationScopeInfo;
 
 #[cfg(test)]
+mod alt_screen_tests;
+#[cfg(test)]
 mod user_var_chronology_tests;
 #[cfg(test)]
 mod user_vars_tests;
@@ -262,6 +264,7 @@ bitflags! {
         const REPORT_ASSOCIATED_TEXT  = 1 << 22;
         const MOUSE_REPORT_X10        = 1 << 23;
         const WIN32_INPUT             = 1 << 24;
+        const REPORT_COLOR_SCHEME     = 1 << 25;
         const MOUSE_MODE = Self::MOUSE_REPORT_CLICK.bits() | Self::MOUSE_MOTION.bits() | Self::MOUSE_DRAG.bits() | Self::MOUSE_REPORT_X10.bits();
         const KITTY_KEYBOARD_PROTOCOL = Self::DISAMBIGUATE_ESC_CODES.bits()
                                       | Self::REPORT_EVENT_TYPES.bits()
@@ -274,6 +277,17 @@ bitflags! {
         const SIXEL_PRIV_PALETTE        = 1 << 29;
         const SIXEL_CURSOR_TO_THE_RIGHT = 1 << 31;
     }
+}
+
+/// How a switch between the primary and alternate screens treats the alternate
+/// screen's contents and the cursor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ScreenSwitch {
+    /// Mode 1049: the alternate screen starts blank at the current cursor.
+    Fresh,
+    /// Modes 47 and 1047: the alternate screen keeps its contents and the cursor
+    /// travels with the switch in both directions.
+    Keep,
 }
 
 /// The state of the [`Mode`] and [`PrivateMode`].
@@ -3123,7 +3137,38 @@ impl<U: EventListener> Crosswords<U> {
         cursor
     }
 
+    /// Switch between the primary and alternate screens the way DECSET 1049
+    /// does: the alternate screen starts blank at the current cursor and the
+    /// primary screen's saved cursor is replaced.
     pub fn swap_alt(&mut self) {
+        self.switch_screen(ScreenSwitch::Fresh);
+    }
+
+    /// Blank the alternate screen and drop what it stashed. It must be the
+    /// inactive screen, so call it while the primary screen is showing.
+    fn discard_alternate_screen_contents(&mut self) {
+        self.inactive_grid.sync_template_style();
+        self.inactive_grid.reset_region(..);
+
+        // The alt screen starts blank: sixel/iTerm2 placements
+        // stashed from a previous alt session die with its
+        // contents (DEC grid-plane semantics; kitty state
+        // intentionally persists per screen).
+        let stale = &mut self.graphics.kitty_inactive_screen;
+        if !stale.atlas_placements.is_empty() {
+            let keys: Vec<u64> = stale.atlas_key_refs.keys().copied().collect();
+            {
+                let mut removals = self.graphics.texture_operations.lock();
+                removals.extend(keys.iter().copied());
+            }
+            stale.atlas_placements.clear();
+            stale.atlas_key_refs.clear();
+            self.graphics.untrack_atlas_keys(&keys);
+            self.send_graphics_updates();
+        }
+    }
+
+    fn switch_screen(&mut self, kind: ScreenSwitch) {
         self.touch_display();
         self.invalidate_command_actions();
         self.suspend_active_prompt_follow();
@@ -3133,29 +3178,17 @@ impl<U: EventListener> Crosswords<U> {
             // Set alt screen cursor to the current primary screen cursor.
             self.inactive_grid.cursor = self.grid.cursor.clone();
 
-            // Drop information about the primary screens saved cursor.
-            self.grid.saved_cursor = self.grid.cursor.clone();
+            if kind == ScreenSwitch::Fresh {
+                // Drop information about the primary screens saved cursor.
+                self.grid.saved_cursor = self.grid.cursor.clone();
 
-            // Reset alternate screen contents.
-            self.inactive_grid.sync_template_style();
-            self.inactive_grid.reset_region(..);
-
-            // The alt screen starts blank: sixel/iTerm2 placements
-            // stashed from a previous alt session die with its
-            // contents (DEC grid-plane semantics; kitty state
-            // intentionally persists per screen).
-            let stale = &mut self.graphics.kitty_inactive_screen;
-            if !stale.atlas_placements.is_empty() {
-                let keys: Vec<u64> = stale.atlas_key_refs.keys().copied().collect();
-                {
-                    let mut removals = self.graphics.texture_operations.lock();
-                    removals.extend(keys.iter().copied());
-                }
-                stale.atlas_placements.clear();
-                stale.atlas_key_refs.clear();
-                self.graphics.untrack_atlas_keys(&keys);
-                self.send_graphics_updates();
+                self.discard_alternate_screen_contents();
             }
+        } else if kind == ScreenSwitch::Keep {
+            // The legacy modes share one cursor between the screens, so leaving
+            // takes it back to the primary screen. Mode 1049 instead returns to
+            // the position the primary screen already holds.
+            self.inactive_grid.cursor = self.grid.cursor.clone();
         }
 
         mem::swap(
@@ -4452,6 +4485,13 @@ impl<U: EventListener> Handler for Crosswords<U> {
                     self.swap_alt();
                 }
             }
+            NamedPrivateMode::SwapScreenLegacy
+            | NamedPrivateMode::SwapScreenClearOnExit => {
+                if !self.mode.contains(Mode::ALT_SCREEN) {
+                    self.switch_screen(ScreenSwitch::Keep);
+                }
+            }
+            NamedPrivateMode::SetRestoreCursor => self.save_cursor_position(),
             NamedPrivateMode::ShowCursor => {
                 self.native_repaint = NativeRepaint::Idle;
                 self.mode.insert(Mode::SHOW_CURSOR);
@@ -4504,6 +4544,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::SyncUpdate => (),
             NamedPrivateMode::Win32Input => self.mode.insert(Mode::WIN32_INPUT),
+            NamedPrivateMode::ReportColorScheme => {
+                self.mode.insert(Mode::REPORT_COLOR_SCHEME)
+            }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             // Presentation eligibility belongs to this terminal, including an
@@ -4552,6 +4595,21 @@ impl<U: EventListener> Handler for Crosswords<U> {
                     self.swap_alt();
                 }
             }
+            NamedPrivateMode::SwapScreenLegacy => {
+                if self.mode.contains(Mode::ALT_SCREEN) {
+                    self.switch_screen(ScreenSwitch::Keep);
+                }
+            }
+            NamedPrivateMode::SwapScreenClearOnExit => {
+                if self.mode.contains(Mode::ALT_SCREEN) {
+                    self.switch_screen(ScreenSwitch::Keep);
+                    // Switching first leaves the alternate screen inactive, which
+                    // is what the shared helper clears; the result is the same as
+                    // clearing it before leaving.
+                    self.discard_alternate_screen_contents();
+                }
+            }
+            NamedPrivateMode::SetRestoreCursor => self.restore_cursor_position(),
             NamedPrivateMode::ShowCursor => {
                 if self.native_repaint == NativeRepaint::AwaitingHide {
                     self.native_repaint = NativeRepaint::AwaitingHome;
@@ -4585,6 +4643,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::SyncUpdate => (),
             NamedPrivateMode::Win32Input => self.mode.remove(Mode::WIN32_INPUT),
+            NamedPrivateMode::ReportColorScheme => {
+                self.mode.remove(Mode::REPORT_COLOR_SCHEME)
+            }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             self.mark_fully_damaged();
@@ -4630,15 +4691,22 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 NamedPrivateMode::UrgencyHints => {
                     self.mode.contains(Mode::URGENCY_HINTS).into()
                 }
-                NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
+                NamedPrivateMode::SwapScreenAndSetRestoreCursor
+                | NamedPrivateMode::SwapScreenLegacy
+                | NamedPrivateMode::SwapScreenClearOnExit => {
                     self.mode.contains(Mode::ALT_SCREEN).into()
                 }
+                // An action, not a state: there is nothing to be set.
+                NamedPrivateMode::SetRestoreCursor => ModeState::Reset,
                 NamedPrivateMode::BracketedPaste => {
                     self.mode.contains(Mode::BRACKETED_PASTE).into()
                 }
                 NamedPrivateMode::SyncUpdate => ModeState::Reset,
                 NamedPrivateMode::Win32Input => {
                     self.mode.contains(Mode::WIN32_INPUT).into()
+                }
+                NamedPrivateMode::ReportColorScheme => {
+                    self.mode.contains(Mode::REPORT_COLOR_SCHEME).into()
                 }
                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
             },
@@ -5002,6 +5070,45 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.event_proxy
             .send_event(RioEvent::CursorBlinkingChange, self.window_id);
         self.mark_fully_damaged();
+    }
+
+    /// DECSTR: undo the modes, margins and pen a program may have left behind
+    /// without touching what is on screen, the cursor position, the tab stops,
+    /// the title, the palette or Automexia's own prompt tracking.
+    #[inline]
+    fn soft_reset(&mut self) {
+        // Reuse the handlers behind `CSI ... h/l` so damage and repaint
+        // bookkeeping stay in one place. The reset values are the defaults:
+        // replace (IRM), visible cursor (DECTCEM), absolute origin (DECOM),
+        // autowrap on (DECAWM, as xterm does), normal cursor keys (DECCKM)
+        // and numeric keypad (DECNKM). None of these moves the cursor.
+        self.unset_mode(AnsiMode::Named(NamedMode::Insert));
+        self.set_private_mode(PrivateMode::Named(NamedPrivateMode::ShowCursor));
+        self.unset_private_mode(PrivateMode::Named(NamedPrivateMode::Origin));
+        self.set_private_mode(PrivateMode::Named(NamedPrivateMode::LineWrap));
+        self.unset_private_mode(PrivateMode::Named(NamedPrivateMode::CursorKeys));
+        self.unset_keypad_application_mode();
+
+        // Full-screen scrolling region.
+        self.scroll_region = Line(0)..Line(self.grid.screen_lines() as i32);
+
+        // Pen (SGR) back to the default, and the character sets with it.
+        // Hyperlink state belongs to OSC 8, not to DECSTR.
+        self.grid
+            .set_template_style(crate::crosswords::style::Style::default());
+        self.active_charset = Default::default();
+        self.grid.cursor.charsets = Default::default();
+
+        // A saved cursor now restores to the home position with the defaults.
+        self.grid.saved_cursor = Cursor::default();
+
+        // xterm also clears modifyOtherKeys and the cursor style. Only the
+        // shape has a stored default here; DECSCUSR 0 keeps the blink state.
+        self.modify_other_keys = 0;
+        self.cursor_shape = self.default_cursor_shape;
+        self.event_proxy
+            .send_event(RioEvent::CursorBlinkingChange, self.window_id);
+        self.damage_cursor();
     }
 
     #[inline]
@@ -6082,6 +6189,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             _ => debug!("unknown device status query: {}", arg),
         };
+    }
+
+    #[inline]
+    fn color_scheme_request(&mut self) {
+        self.event_proxy
+            .send_event(RioEvent::ColorSchemeRequest(self.route_id), self.window_id);
     }
 
     #[inline]
@@ -7989,10 +8102,16 @@ impl<U: EventListener> Crosswords<U> {
 }
 
 #[cfg(test)]
+mod color_scheme_tests;
+
+#[cfg(test)]
 mod input_color_tests;
 
 #[cfg(test)]
 mod command_actions_tests;
+
+#[cfg(test)]
+mod soft_reset_tests;
 
 #[cfg(test)]
 mod tests {

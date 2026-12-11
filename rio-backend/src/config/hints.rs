@@ -5,25 +5,35 @@ pub const DEFAULT_HINTS_ALPHABET: &str = "jfkdls;ahgurieowpq";
 
 /// Default URL/path regex pattern.
 ///
-/// Ported verbatim from ghostty's `src/config/url.zig`. Requires a regex
-/// engine with lookbehind support — rio uses oniguruma via the `onig`
-/// crate. Three alternations:
+/// Derived from ghostty's `src/config/url.zig` (MIT, Copyright (c) 2024
+/// Mitchell Hashimoto, Ghostty contributors), last synchronised with upstream
+/// as of Ghostty `2f1c682` (2026-12-09). Requires a regex engine with
+/// lookbehind support: Automexia uses Oniguruma through the `onig` crate.
+/// Three alternations:
 ///
-/// 1. **Schemed URLs** — `http://`, `https://`, `mailto:`, `file:`, `ssh:`,
+/// 1. **Schemed URLs**: `http://`, `https://`, `mailto:`, `file:`, `ssh:`,
 ///    `magnet:`, `ipfs://`, `gemini://`, etc. IPv6 literals supported.
 ///    Trailing `.` / `,` and unbalanced parens are excluded via lookbehind.
-/// 2. **Rooted or explicitly-relative paths** — `/abs`, `./rel`, `../rel`,
+/// 2. **Rooted or explicitly-relative paths**: `/abs`, `./rel`, `../rel`,
 ///    `~/x`, `.hidden/x`, `$VAR/x`. Each prefix is guarded by lookbehinds
 ///    so the `~/` inside `foo~/bar` and the `/` inside `foo/bar` aren't
 ///    mis-matched. Paths with internal spaces are supported when they
 ///    contain a dotted filename segment.
-/// 3. **Bare relative paths** — `word/.../name.ext`. A dotted segment is
-///    required, and lookbehinds prevent matching mid-word starts.
+/// 3. **Bare relative paths**: `word/.../name.ext`. A dotted segment is
+///    required (a trailing dot does not count), and lookbehinds prevent
+///    matching mid-word starts.
+///
+/// A path never ends in sentence punctuation (`:` `.` `;` `!` `?`), so
+/// `See /etc/hosts.` matches `/etc/hosts`. The dots of a final `.` or `..`
+/// segment are kept (`cd ../..`). A path also never includes trailing spaces,
+/// which full-screen programs often leave behind as blank cells.
 pub const DEFAULT_URL_REGEX: &str = concat!(
  // schemed URLs
     "(?:https?://|mailto:|ftp://|file:|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:)",
     "(?:",
-        r"(?:\[[:0-9a-fA-F]+(?:[:0-9a-fA-F]*)+\](?::[0-9]+)?)",
+ // IPv6 literal. One `+` only: a nested quantifier over the same class makes
+ // Oniguruma backtrack quadratically on an unclosed `[` followed by hex.
+        r"(?:\[[:0-9a-fA-F]+\](?::[0-9]+)?)",
         "|",
         r"[\w\-.~:/?#@!$&*+,;=%]+(?:[\(\[]\w*[\)\]])?",
     ")+",
@@ -35,24 +45,22 @@ pub const DEFAULT_URL_REGEX: &str = concat!(
  // Dotted: file-like, allows internal spaces around dotted segments.
         r"(?=[\w\-.~:/?#@!$&*+;=%]*\.)",
         r"[\w\-.~:/?#@!$&*+;=%]+",
-        r"(?:(?<!:) (?!\w+://)(?!\.{0,2}/)(?!~/)[\w\-.~:/?#@!$&*+;=%]*[/.])*",
-        r"(?<!:)",
-        r"(?: +(?= *$))?",
+        r"(?:(?<![:;!?]) (?!\w+://)(?!\.{0,2}/)(?!~/)[\w\-.~:/?#@!$&*+;=%]*[/.])*",
+        r"(?:(?<![:.;!?])|(?<=/\.)(?!\.)|(?<=/\.\.)(?!\.))",
         "|",
  // Non-dotted: directory-like, broader.
         r"(?![\w\-.~:/?#@!$&*+;=%]*\.)",
         r"[\w\-.~:/?#@!$&*+;=%]+",
-        r"(?:(?<!:) (?!\w+://)(?!\.{0,2}/)(?!~/)[\w\-.~:/?#@!$&*+;=%]+)*",
-        r"(?<!:)",
-        r"(?: +(?= *$))?",
+        r"(?:(?<![:;!?]) (?!\w+://)(?!\.{0,2}/)(?!~/)[\w\-.~:/?#@!$&*+;=%]+)*",
+        r"(?:(?<![:.;!?])|(?<=/\.)(?!\.)|(?<=/\.\.)(?!\.))",
     ")",
     "|",
- // bare relative paths (word/foo.ext)
-    r"(?=[\w\-.~:/?#@!$&*+;=%]*\.)",
+ // bare relative paths (word/foo.ext). A dot that ends the path does not make
+ // it dotted, so `see foo/bar.` is not a file path.
+    r"(?=[\w\-.~:/?#@!$&*+;=%]*\.[\w\-.~:/?#@!$&*+;=%])",
     r"(?<!\$\d*)(?<!\w)[\w][\w\-.]*/",
     r"[\w\-.~:/?#@!$&*+;=%]+",
-    r"(?<!:)",
-    r"(?: +(?= *$))?",
+    r"(?:(?<![:.;!?])|(?<=/\.)(?!\.)|(?<=/\.\.)(?!\.))",
 );
 
 /// Hints configuration
@@ -455,6 +463,245 @@ mod tests {
         assert_eq!(
             find_all("Compiling src/config/url.zig"),
             vec!["src/config/url.zig"],
+        );
+    }
+
+    /// First match of `DEFAULT_URL_REGEX` in `input`.
+    fn first_match(input: &str) -> Option<&str> {
+        let re = onig::Regex::new(DEFAULT_URL_REGEX).unwrap();
+        re.find(input).map(|(s, e)| &input[s..e])
+    }
+
+    /// Upstream's own case table for `src/config/url.zig` (MIT, Copyright (c)
+    /// 2024 Mitchell Hashimoto, Ghostty contributors), as of Ghostty
+    /// `2f1c682`. Each pair is the input and the text of its first match.
+    /// Keeping the table identical makes the next synchronisation a diff; the
+    /// one deliberate difference is a placeholder home directory name.
+    #[test]
+    fn test_default_regex_matches_ghostty_cases() {
+        let cases: &[(&str, &str)] = &[
+        ("hello https://example.com world", "https://example.com"),
+        ("https://example.com/foo(bar) more", "https://example.com/foo(bar)"),
+        ("https://example.com/foo(bar)baz more", "https://example.com/foo(bar)baz"),
+        ("Link inside (https://example.com) parens", "https://example.com"),
+        ("Link period https://example.com. More text.", "https://example.com"),
+        ("Link trailing comma https://example.com, more text.", "https://example.com"),
+        ("Link in double quotes \"https://example.com\" and more", "https://example.com"),
+        ("Link in single quotes 'https://example.com' and more", "https://example.com"),
+        ("some file with https://google.com https://duckduckgo.com links.", "https://google.com"),
+        ("and links in it. links https://yahoo.com mailto:test@example.com ssh://1.2.3.4", "https://yahoo.com"),
+        ("also match http://example.com non-secure links", "http://example.com"),
+        ("match tel://+12123456789 phone numbers", "tel://+12123456789"),
+        ("match with query url https://example.com?query=1&other=2 and more text.", "https://example.com?query=1&other=2"),
+        ("url with dashes [mode 2027](https://github.com/contour-terminal/terminal-unicode-core) for better unicode support", "https://github.com/contour-terminal/terminal-unicode-core"),
+        ("dot.http://example.com", "http://example.com"),
+        // weird characters in URL
+        ("weird characters https://example.com/~user/?query=1&other=2#hash and more", "https://example.com/~user/?query=1&other=2#hash"),
+        // square brackets in URL
+        ("square brackets https://example.com/[foo] and more", "https://example.com/[foo]"),
+        // square bracket following url
+        ("[13]:TooManyStatements: TempFile#assign_temp_file_to_entity has approx 7 statements [https://example.com/docs/Too-Many-Statements.md]", "https://example.com/docs/Too-Many-Statements.md"),
+        // remaining URL schemes tests
+        ("match ftp://example.com ftp links", "ftp://example.com"),
+        ("match file://example.com file links", "file://example.com"),
+        ("match ssh://example.com ssh links", "ssh://example.com"),
+        ("match git://example.com git links", "git://example.com"),
+        ("/tmp/test.txt http://www.google.com", "/tmp/test.txt"),
+        ("match tel:+18005551234 tel links", "tel:+18005551234"),
+        ("match magnet:?xt=urn:btih:1234567890 magnet links", "magnet:?xt=urn:btih:1234567890"),
+        ("match ipfs://QmSomeHashValue ipfs links", "ipfs://QmSomeHashValue"),
+        ("match ipns://QmSomeHashValue ipns links", "ipns://QmSomeHashValue"),
+        ("match gemini://example.com gemini links", "gemini://example.com"),
+        ("match gopher://example.com gopher links", "gopher://example.com"),
+        ("match news:comp.infosystems.www.servers.unix news links", "news:comp.infosystems.www.servers.unix"),
+        ("/Users/ghostty.user/code/example.py", "/Users/ghostty.user/code/example.py"),
+        ("/Users/ghostty.user/code/../example.py", "/Users/ghostty.user/code/../example.py"),
+        ("/Users/ghostty.user/code/../example.py hello world", "/Users/ghostty.user/code/../example.py"),
+        ("../example.py", "../example.py"),
+        ("../example.py ", "../example.py"),
+        ("first time ../example.py contributor ", "../example.py"),
+        ("[link](/home/someone/ghostty.user/example)", "/home/someone/ghostty.user/example"),
+        // IPv6 URL tests - Basic tests
+        ("Serving HTTP on :: port 8000 (http://[::]:8000/)", "http://[::]:8000/"),
+        ("IPv6 address https://[2001:db8::1]:8080/path", "https://[2001:db8::1]:8080/path"),
+        ("IPv6 localhost http://[::1]:3000", "http://[::1]:3000"),
+        ("Complex IPv6 https://[2001:db8:85a3:8d3:1319:8a2e:370:7348]:443/", "https://[2001:db8:85a3:8d3:1319:8a2e:370:7348]:443/"),
+        // IPv6 URL tests - URLs with paths and query parameters
+        ("IPv6 with path https://[2001:db8::1]/path/to/resource", "https://[2001:db8::1]/path/to/resource"),
+        ("IPv6 with query https://[2001:db8::1]:8080/api?param=value&other=123", "https://[2001:db8::1]:8080/api?param=value&other=123"),
+        // IPv6 URL tests - Compressed forms
+        ("IPv6 compressed http://[2001:db8::]:80/", "http://[2001:db8::]:80/"),
+        ("IPv6 multiple zeros http://[2001:0:0:0:0:0:0:1]", "http://[2001:0:0:0:0:0:0:1]"),
+        // IPv6 URL tests - Special cases
+        ("IPv6 link-local https://[fe80::1234:5678:9abc]", "https://[fe80::1234:5678:9abc]"),
+        ("IPv6 multicast http://[ff02::1]/stream", "http://[ff02::1]/stream"),
+        // IPv6 URL tests - Mixed scenarios
+        ("IPv6 in markdown [link](http://[2001:db8::1]/docs)", "http://[2001:db8::1]/docs"),
+        // Trailing whitespace isn't part of a detected file path.
+        ("./spaces-end.   ", "./spaces-end"),
+        // File paths with internal spaces
+        ("./space middle", "./space middle"),
+        ("../test folder/file.txt", "../test folder/file.txt"),
+        ("/tmp/test folder/file.txt", "/tmp/test folder/file.txt"),
+        ("/tmp/test  folder/file.txt", "/tmp/test"),
+        // unified diff lines
+        ("diff --git a/src/font/shaper/harfbuzz.zig b/src/font/shaper/harfbuzz.zig", "a/src/font/shaper/harfbuzz.zig"),
+        // Two space-separated absolute paths should match only the first
+        ("/tmp/foo /tmp/bar", "/tmp/foo"),
+        ("/tmp/foo.txt /tmp/bar.txt", "/tmp/foo.txt"),
+        // Bare relative file paths (no ./ or ../ prefix)
+        ("src/config/url.zig", "src/config/url.zig"),
+        ("app/folder/file.rb:1", "app/folder/file.rb:1"),
+        ("modified:   src/config/url.zig", "src/config/url.zig"),
+        ("lib/ghostty/terminal.zig:42:10", "lib/ghostty/terminal.zig:42:10"),
+        ("some-pkg/src/file.txt more text", "some-pkg/src/file.txt"),
+        // comma should match substrings
+        ("src/foo.c,baz.txt", "src/foo.c"),
+        ("~/foo/bar.txt", "~/foo/bar.txt"),
+        ("open ~/Documents/notes.md please", "~/Documents/notes.md"),
+        ("~/.config/ghostty/config", "~/.config/ghostty/config"),
+        ("directory: ~/src/ghostty-org/ghostty", "~/src/ghostty-org/ghostty"),
+        ("$HOME/src/config/url.zig", "$HOME/src/config/url.zig"),
+        ("project dir: $PWD/src/ghostty/main.zig", "$PWD/src/ghostty/main.zig"),
+        // $VAR mid-path should match fully, not partially from the $
+        ("foo/$BAR/baz", "foo/$BAR/baz"),
+        (".foo/bar/$VAR", ".foo/bar/$VAR"),
+        (".config/ghostty/config", ".config/ghostty/config"),
+        ("loaded from .local/share/ghostty/state.db now", ".local/share/ghostty/state.db"),
+        ("../some/where", "../some/where"),
+        // comma-separated file paths
+        ("  - shared/src/foo/SomeItem.m:12, shared/src/", "shared/src/foo/SomeItem.m:12"),
+        // mid-string dot should not partially match but fully
+        ("foo.local/share", "foo.local/share"),
+        // numeric directory should match fully
+        ("2024/report.txt", "2024/report.txt"),
+        // comma should stop matching in spaced path segments
+        ("./foo bar,baz", "./foo bar"),
+        ("/tmp/foo bar,baz", "/tmp/foo bar"),
+        // trailing colon should not be part of the path
+        ("./.config/ghostty: Needs upstream (main)", "./.config/ghostty"),
+        ("./Downloads: Operation not permitted", "./Downloads"),
+        // trailing period should not be part of the path
+        ("See /etc/hosts.", "/etc/hosts"),
+        ("Wrote ./out/report.pdf.", "./out/report.pdf"),
+        ("Edit src/config/url.zig.", "src/config/url.zig"),
+        ("Loading /usr/share/foo...", "/usr/share/foo"),
+        ("Shift+Cmd+click ~/.config/ghostty/config again.", "~/.config/ghostty/config"),
+        // other trailing sentence punctuation should not be part of the path
+        ("Is it in /etc/hosts?", "/etc/hosts"),
+        ("Did you edit src/main.zig?", "src/main.zig"),
+        ("Edit ./config.toml!", "./config.toml"),
+        ("see /etc/hosts; then reload", "/etc/hosts"),
+        ("./foo bar! wow", "./foo bar"),
+        // . and .. segments keep their dots
+        ("cd ../..", "../.."),
+        ("cd ../../..", "../../.."),
+        ("ls /tmp/..", "/tmp/.."),
+        ("ls ~/.", "~/."),
+        ];
+        for (input, expect) in cases {
+            assert_eq!(first_match(input), Some(*expect), "input: {input:?}");
+        }
+    }
+
+    #[test]
+    fn test_default_regex_rejects_ghostty_non_matches() {
+        let inputs: &[&str] = &[
+            // bare relative paths without any dot should not match as file paths
+            "input/output",
+            "foo/bar",
+            // $-numeric character should not match
+            "$10/bar",
+            "$10/$20",
+            "$10/bar.txt",
+            // comma should not let dot detection look past it
+            "foo/bar,baz.txt",
+            // $VAR should not match mid-word
+            "foo$BAR/baz.txt",
+            // ~ should not match mid-word
+            "foo~/bar.txt",
+            // double-slash comments are not paths
+            "// foo bar",
+            "//foo",
+            // a trailing period does not make a bare path dotted
+            "see foo/bar.",
+            // unclosed IPv6 bracket is not a URL
+            "http://[aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ];
+        for input in inputs {
+            assert_eq!(first_match(input), None, "input: {input:?}");
+        }
+    }
+
+    #[test]
+    fn test_default_regex_excludes_trailing_sentence_punctuation_from_paths() {
+        // Every sentence punctuation mark is dropped from the end of a path,
+        // for rooted, dot-relative and bare relative paths alike.
+        for (input, expect) in [
+            ("See /etc/hosts.", "/etc/hosts"),
+            ("Is it in /etc/hosts?", "/etc/hosts"),
+            ("Edit ./config.toml!", "./config.toml"),
+            ("see /etc/hosts; then reload", "/etc/hosts"),
+            ("Did you edit src/main.rs?", "src/main.rs"),
+            ("Wrote ./out/report.pdf.", "./out/report.pdf"),
+            ("Loading /usr/share/foo...", "/usr/share/foo"),
+            ("./Downloads: Operation not permitted", "./Downloads"),
+        ] {
+            assert_eq!(first_match(input), Some(expect), "input: {input:?}");
+        }
+    }
+
+    #[test]
+    fn test_default_regex_keeps_dot_segments_at_path_end() {
+        // The dots of a final `.` or `..` segment are part of the path.
+        for (input, expect) in [
+            ("cd ../..", "../.."),
+            ("cd ../../..", "../../.."),
+            ("ls /tmp/..", "/tmp/.."),
+            ("ls ~/.", "~/."),
+        ] {
+            assert_eq!(first_match(input), Some(expect), "input: {input:?}");
+        }
+    }
+
+    #[test]
+    fn test_default_regex_does_not_continue_a_path_across_a_space_after_punctuation() {
+        // `foo bar` is one spaced path; `:` `;` `!` `?` before a space end it.
+        assert_eq!(first_match("./foo bar! wow"), Some("./foo bar"));
+        assert_eq!(first_match("./foo; bar"), Some("./foo"));
+        assert_eq!(first_match("./foo? bar"), Some("./foo"));
+        assert_eq!(first_match("./foo! bar"), Some("./foo"));
+        assert_eq!(first_match("./foo: bar"), Some("./foo"));
+        // A dot is the exception: a dotted segment may continue after `. `.
+        assert_eq!(first_match("./a. b/"), Some("./a. b/"));
+    }
+
+    #[test]
+    fn test_default_regex_excludes_trailing_spaces_from_paths() {
+        // Programs that redraw a line leave blank cells after the path. They
+        // must not become part of the path that gets opened.
+        for (input, expect) in [
+            ("./spaces-end.   ", "./spaces-end"),
+            ("../example.py ", "../example.py"),
+            ("/tmp/some dir/file.txt   ", "/tmp/some dir/file.txt"),
+            ("src/lib.rs      ", "src/lib.rs"),
+            ("/var/log      ", "/var/log"),
+        ] {
+            assert_eq!(first_match(input), Some(expect), "input: {input:?}");
+        }
+    }
+
+    #[test]
+    fn test_default_regex_ipv6_branch_has_no_nested_quantifier() {
+        // `[:0-9a-fA-F]+` followed by `(?:[:0-9a-fA-F]*)+` matches nothing the
+        // single `+` does not, but backtracks quadratically on an unclosed
+        // `[` followed by a long hexadecimal run. Pin the linear form.
+        assert!(!DEFAULT_URL_REGEX.contains("(?:[:0-9a-fA-F]*)+"));
+        let long_hex = format!("http://[{}", "a".repeat(4096));
+        assert_eq!(first_match(&long_hex), None);
+        assert_eq!(
+            first_match("see https://[2001:db8::1]:8080/path ok"),
+            Some("https://[2001:db8::1]:8080/path")
         );
     }
 

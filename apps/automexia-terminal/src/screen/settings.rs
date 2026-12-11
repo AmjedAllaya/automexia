@@ -414,11 +414,29 @@ impl Screen<'_> {
         self.sugarloaf
             .set_window_opaque(super::window_should_be_opaque(config));
         self.renderer.update_config(config);
+        self.sync_color_scheme();
         self.sugarloaf
             .set_background_color(Some(self.renderer.dynamic_background.1));
         self.update_presentation(config.presentation);
         self.fit_settings_view();
         self.last_ime_cursor_pos = None;
+    }
+
+    /// Tell programs that asked for colour scheme notifications (`CSI ? 2031 h`)
+    /// when the palette moves between light and dark. Called after every palette
+    /// change; a change that keeps the scheme sends nothing.
+    pub(super) fn sync_color_scheme(&mut self) {
+        let scheme = self.renderer.color_scheme();
+        if scheme == self.reported_color_scheme {
+            return;
+        }
+        self.reported_color_scheme = scheme;
+        self.context_manager.notify_color_scheme(scheme);
+    }
+
+    /// The scheme a `CSI ? 996 n` query is answered with.
+    pub(crate) fn color_scheme(&self) -> rio_backend::ansi::color_scheme::ColorScheme {
+        self.renderer.color_scheme()
     }
 
     pub(super) fn sync_profile_theme(&mut self) {

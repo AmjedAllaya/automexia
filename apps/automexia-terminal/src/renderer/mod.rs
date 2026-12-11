@@ -1254,6 +1254,14 @@ impl Renderer {
         }
     }
 
+    /// Whether the palette in effect is light or dark, judged by the default
+    /// background. Programs read this through `CSI ? 996 n` and mode 2031, so the
+    /// answer follows whatever theme the window shows, built in or user-defined.
+    pub fn color_scheme(&self) -> rio_backend::ansi::color_scheme::ColorScheme {
+        let [red, green, blue, _] = self.named_colors.background.0;
+        rio_backend::ansi::color_scheme::ColorScheme::from_srgb([red, green, blue])
+    }
+
     /// Apply live configuration without replacing the renderer object.
     ///
     /// Renderer replacement is unsafe for runtime UI: it resets the command
@@ -2990,6 +2998,31 @@ mod prompt_visual_anchor_tests {
         assert_eq!(
             renderer.island.as_ref().unwrap().appearance,
             base.presentation.interface.header
+        );
+    }
+
+    #[test]
+    fn color_scheme_follows_the_live_theme_background() {
+        use rio_backend::ansi::color_scheme::ColorScheme;
+        use rio_backend::config::theme::AppearanceTheme;
+        let mut config = Config::default();
+        let mut renderer = Renderer::new(&config);
+        let mut seen = [false; 2];
+        for entry in crate::automexia::theme_gallery::builtins() {
+            let theme = entry.theme.unwrap();
+            config.colors = theme.colors;
+            renderer.update_config(&config);
+            // Programs hear what the gallery shows for the same theme.
+            let expected = match theme.appearance() {
+                AppearanceTheme::Light => ColorScheme::Light,
+                AppearanceTheme::Dark => ColorScheme::Dark,
+            };
+            assert_eq!(renderer.color_scheme(), expected, "{}", entry.name);
+            seen[(expected == ColorScheme::Light) as usize] = true;
+        }
+        assert!(
+            seen == [true, true],
+            "the built-in themes must cover both a dark and a light theme"
         );
     }
 

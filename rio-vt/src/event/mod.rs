@@ -460,6 +460,10 @@ pub enum RioEvent {
         Arc<dyn Fn(WindowSize) -> String + Sync + Send + 'static>,
     ),
 
+    /// A program asked which colour scheme the terminal uses (`CSI ? 996 n`).
+    /// The host answers with `ColorScheme::report` on the PTY of `route_id`.
+    ColorSchemeRequest(usize),
+
     /// Cursor blinking state has changed.
     CursorBlinkingChange,
 
@@ -520,6 +524,9 @@ impl Debug for RioEvent {
             }
             RioEvent::TextAreaSizeRequest(route_id, _) => {
                 write!(f, "TextAreaSizeRequest(route={route_id})")
+            }
+            RioEvent::ColorSchemeRequest(route_id) => {
+                write!(f, "ColorSchemeRequest(route={route_id})")
             }
             RioEvent::ColorRequest(route_id, index, _) => {
                 write!(f, "ColorRequest(route={route_id}, idx={index})")

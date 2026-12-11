@@ -252,6 +252,10 @@ pub trait Handler {
     /// Report device status.
     fn device_status(&mut self, _: usize) {}
 
+    /// `CSI ? 996 n`: a program asks which colour scheme the terminal uses.
+    /// Answer with `ColorScheme::report` on the same PTY.
+    fn color_scheme_request(&mut self) {}
+
     /// Move cursor forward `cols`.
     fn move_forward(&mut self, _: Column) {}
 
@@ -343,6 +347,12 @@ pub trait Handler {
 
     /// Reset terminal state.
     fn reset_state(&mut self) {}
+
+    /// DECSTR (`CSI ! p`): soft terminal reset.
+    ///
+    /// Resets modes, margins, the pen, character sets and the saved cursor to
+    /// their defaults without clearing the screen or moving the cursor.
+    fn soft_reset(&mut self) {}
 
     /// Reverse Index.
     ///
@@ -1597,7 +1607,22 @@ impl<U: Handler> Perform for Performer<'_, U> {
                 }
             }
             ('n', []) => handler.device_status(next_param_or(0) as usize),
+            ('n', [b'?']) => match next_param_or(0) {
+                // Color scheme query (contour/Ghostty); answered with CSI ? 997 ; Ps n.
+                996 => handler.color_scheme_request(),
+                _ => csi_unhandled!(),
+            },
             ('P', []) => handler.delete_chars(next_param_or(1) as usize),
+            ('p', [b'!']) => {
+                // DECSTR (CSI ! p) -- Soft Terminal Reset. It takes no
+                // parameters, so a sequence carrying any is not DECSTR. The
+                // parser reports a bare `CSI ! p` as one defaulted parameter.
+                if params.len() <= 1 && next_param_or(0) == 0 {
+                    handler.soft_reset();
+                } else {
+                    csi_unhandled!();
+                }
+            }
             ('p', [b'$']) => {
                 let mode = next_param_or(0);
                 handler.report_mode(Mode::new(mode));
