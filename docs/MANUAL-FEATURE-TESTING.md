@@ -228,6 +228,25 @@ Temporarily make an integration resource unavailable in the isolated profile.
 Expected result: the terminal and shell still launch; the error is bounded and
 redacted; repair or disable instructions work.
 
+### SHELL-05 — named places
+
+In each installed integrated shell run `amx cd`, `amx cd desktop`, `amx cd
+Docs`, `amx cd home/<existing subfolder>`, `amx cd nowhere` and `amx cd
+--print desktop`. In Command Prompt use `amxcd` for the folder-changing forms. On Windows, repeat with a Desktop that OneDrive or an
+administrator redirected. In a Windows-backed WSL distribution, also run `amx cd
+winhome` and `amx cd desktop`, once with the default `/mnt` automount and once
+with a changed `automount.root`.
+
+Expected result: the listing shows each place and marks missing folders; a valid
+place changes the shell's directory and updates the prompt path; an unknown,
+ambiguous or missing place prints one bounded message and leaves the directory
+unchanged; `--print` changes nothing. The Windows desktop is found where it
+really is. With the default automount the WSL folders open; with a changed root
+they are reported as unavailable or fail in the shell's own `cd`, never in a
+wrong folder. In Command Prompt `amxcd desktop` changes the directory and a
+missing place leaves it unchanged; `amx google` queries behave as before; with
+`AUTOMEXIA_AMX=0` neither macro exists.
+
 ## Images
 
 ### IMAGE-01 — local raster preview
@@ -271,6 +290,30 @@ resize storms.
 
 Expected result: remote input semantics match local terminal semantics and
 closing the session cleans up the owned local client process.
+
+### SSH-04 — remote terminal type
+
+From a Bash, Zsh or Fish pane, connect to an authorized loopback fixture whose
+terminfo database has no `xterm-automexia` entry. Run `echo $TERM`, `clear`,
+`less` and `vim`, then repeat with `AUTOMEXIA_SSH_TERMINFO=1`, with
+`AUTOMEXIA_SSH=0`, and from inside `tmux`.
+
+Expected result: without the opt-in the remote `TERM` is `xterm-256color` and
+the programs work; with it the first connection reports one install line, the
+remote `TERM` is `xterm-automexia` and `infocmp xterm-automexia` finds the entry
+in the fixture account's `~/.terminfo`, and the second connection installs
+nothing. With `AUTOMEXIA_SSH=0` the plain client is used. Inside `tmux` the
+multiplexer's terminal type is untouched.
+
+### SSH-05 — install failure never blocks the session
+
+Repeat SSH-04 with the opt-in against a fixture account that has no `tic`, a
+read-only home, a `RemoteCommand`, a wrong user, and an unreachable port.
+
+Expected result: the interactive login still starts (or fails exactly as plain
+OpenSSH does) with `xterm-256color`; OpenSSH's own diagnostics stay visible; only
+the missing `tic` or read-only home is remembered, and
+`automexia +ssh-cache` lists and removes it without contacting any host.
 
 ## Accessibility and visual review
 
