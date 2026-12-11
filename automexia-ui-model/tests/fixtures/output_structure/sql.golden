@@ -1,0 +1,67 @@
+Plain	$ psql [flag|-d] shop [flag|-c] [quoted|"select * from users"]
+Heading	 [heading|id] [muted||]  [heading|name]  [muted||] [heading|active] [muted||]    [heading|created_at]
+Rule	[muted|----+--------+--------+------------------]
+Plain	  [number|1] [muted||] alice  [muted||] t      [muted||] [timestamp|2026-12-11 09:00]
+Plain	  [number|2] [muted||] bob    [muted||] f      [muted||]
+Plain	 [number|10] [muted||] carol  [muted||] [muted|NULL]   [muted||] [timestamp|2026-12-11 09:30]
+Plain	([number|3] rows)
+Blank	
+Heading	 [heading|id] [muted||] [heading|name]
+Rule	[muted|----+-------]
+Plain	  [number|1] [muted||] alice
+Plain	  [number|2] [muted||] bob
+Plain	([number|2] rows)
+Blank	
+KeyValue	[label|shop]=# \x
+Plain	Expanded display is on.
+KeyValue	[label|shop]=# select * from users limit [number|2];
+Heading	[muted|-[] [heading|RECORD 1] [muted|]--------+-----------------]
+Plain	[label|id]                   [muted||] [number|1]
+Plain	[label|name]                 [muted||] alice
+Plain	[label|created_at]           [muted||] [timestamp|2026-12-11 09:00]
+Heading	[muted|-[] [heading|RECORD 2] [muted|]--------+-----------------]
+Plain	[label|id]                   [muted||] [number|2]
+Plain	[label|name]                 [muted||] bob
+Plain	[label|created_at]           [muted||] [muted|NULL]
+Blank	
+Plain	mysql> select id, name, active from users;
+Rule	[muted|+----+-------+--------+]
+Heading	[muted||] [heading|id] [muted||] [heading|name]  [muted||] [heading|active] [muted||]
+Rule	[muted|+----+-------+--------+]
+Plain	[muted||]  [number|1] [muted||] alice [muted||]      [number|1] [muted||]
+Plain	[muted||]  [number|2] [muted||] bob   [muted||]   [muted|NULL] [muted||]
+Rule	[muted|+----+-------+--------+]
+Plain	[number|2] rows in set ([duration|0.00 sec])
+Blank	
+Plain	mysql> select * from empty;
+Plain	Empty set ([duration|0.00 sec])
+Blank	
+Heading	[muted||] [heading|Name]  [muted||] [heading|Count] [muted||]
+Rule	[muted||:------|------:|]
+Plain	[muted||] alice [muted||]    [number|12] [muted||]
+Plain	[muted||] bob   [muted||]     [number|3] [muted||]
+Blank	
+Rule	[muted|┌────┬───────┐]
+Heading	[muted|│] [heading|id] [muted|│] [heading|name]  [muted|│]
+Rule	[muted|├────┼───────┤]
+Plain	[muted|│]  [number|1] [muted|│] alice [muted|│]
+Plain	[muted|│]  [number|2] [muted|│] bob   [muted|│]
+Rule	[muted|└────┴───────┘]
+Blank	
+Rule	[muted|┌────┬───────┐]
+Heading	[muted|│] [heading|id] [muted|│] [heading|name]  [muted|│]
+Rule	[muted|├────┼───────┤]
+Plain	[muted|│]  [number|1] [muted|│] alice [muted|│]
+Rule	[muted|├────┼───────┤]
+Plain	[muted|│]  [number|2] [muted|│] bob   [muted|│]
+Rule	[muted|└────┴───────┘]
+Blank	
+Plain	Not tables:
+Plain	cat users.txt [muted||] grep alice [muted||] wc [flag|-l]
+Plain	use a [muted||] b to pick one of two
+Plain	 id [muted||] name
+Plain	a header with no rows under it
+Plain	+----+-------+
+ListItem	[marker||] [number|1] [muted||] alice [muted||]
+Plain	----+----
+Plain	[number|12] [muted||] let total = a [muted||] b;
