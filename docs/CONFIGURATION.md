@@ -551,16 +551,18 @@ status = true
 diffs = true
 emphasis = true
 dim-zero = true
+icons = true
 ```
 
 | Key | Effect |
 |---|---|
-| `presentation.structure.headings` | Headings, list items, labels, action words, subjects and confirmation prompts. |
+| `presentation.structure.headings` | Headings, list items, labels, action words, subjects, confirmation prompts and the secret or account word of password and login prompts. |
 | `presentation.structure.values` | Sizes, durations, versions, paths, URLs, addresses, identifiers, numbers and timestamps. |
 | `presentation.structure.status` | `error`, `warning`, `ok`, `✓` and `✗` style status words and symbols. |
 | `presentation.structure.diffs` | Added, removed and hunk lines of a unified diff. |
 | `presentation.structure.emphasis` | Bold for headings, action words and statuses (never on cells a program already styled). |
 | `presentation.structure.dim-zero` | Quiet zero counts (`0 failed`) so counts that matter stand out. |
+| `presentation.structure.icons` | A lock, shield or person icon after a password, code or username prompt. Drawn over an empty cell, never part of the terminal's text. Needs `headings`. |
 
 **Command timestamps** customizes the date, time and result independently. Each
 can appear before/after the tags or on a row above/below them, aligned left or

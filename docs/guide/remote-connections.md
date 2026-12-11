@@ -12,6 +12,13 @@ agents, authentication, proxy behavior, and the network connection.
 Automexia owns only the terminal session: input/output, paste without Enter,
 resize, selection, search, tabs, panes, exit reporting, and cleanup.
 
+In Bash, Zsh and Fish panes, typed `ssh` runs through a small shell function
+that keeps the remote terminal usable: it starts OpenSSH with a portable `TERM`
+instead of Automexia's own terminal type and offers color and program
+information with `SendEnv`. Arguments, streams, prompts and exit status are
+OpenSSH's own. Use `command ssh` for the bare client, or set `AUTOMEXIA_SSH=0`
+to turn the function off. See [Shell integration](../SHELL-INTEGRATION.md#typed-ssh).
+
 ## Explicit local inventory
 
 Where the public build exposes local OpenSSH inventory, it reads only files the
