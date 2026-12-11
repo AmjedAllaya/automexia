@@ -140,6 +140,27 @@ PowerShell/PSReadLine, CMD, Bash/Readline, Zsh/ZLE, and Fish keep native command
 editing and completion. Disabling Automexia integration restores ordinary shell
 behavior.
 
+### Typed `ssh`
+
+Bash, Zsh and Fish sessions that run inside Automexia define an `ssh` function
+that starts the same system OpenSSH through `automexia +ssh --integration
+terminal`. The remote shell keeps working when the host has no `xterm-automexia`
+terminfo entry: the function makes `ssh` start with `TERM=xterm-256color` and
+offers `COLORTERM`, `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` to the host (see
+[terminal compatibility](CLI-REFERENCE.md#ssh-integration-planning) for the exact
+rules). It does not probe the configuration, inject a remote adapter or refuse
+to connect, and your arguments, standard streams and exit status reach OpenSSH
+unchanged.
+
+The function falls back to plain `command ssh` when the session's Automexia
+executable is unset, missing or not executable, and for the Windows executable
+seen from WSL. It never replaces an `ssh` alias or function you already
+defined. `type ssh` shows a function while it is active; use `command ssh` for
+the bare system client. Set `AUTOMEXIA_SSH=0` before the integration loads, or
+`AUTOMEXIA_SHELL_INTEGRATION=0`, to leave `ssh` untouched. To stop only the
+environment offer while keeping the `TERM` repair, run
+`automexia +ssh --integration terminal --forward-env=false -- host` directly.
+
 ### Icon-aware listings
 
 Enhanced listings preserve native objects and bytes in pipelines. Explicit
