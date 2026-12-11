@@ -1,0 +1,51 @@
+Downloading  [=========>          ] 45% 12.3MB/27.1MB 3.2MB/s eta 5s
+45%[===========>        ] 12.3M  3.2MB/s    eta 5s
+ 45%|████▌     | 450/1000 [00:12<00:14, 38.2it/s]
+100%|██████████| 1000/1000 [00:26<00:00, 38.2it/s]
+  0%|          | 0/1000 [00:00<?, ?it/s]
+████████████░░░░░░░░ 60%
+[#####     ] 50%
+[====>     ] 40%
+[----->    ] 33%
+Progress: [##########] 100%
+⠋ Installing dependencies...
+⠙ Fetching metadata
+✔ Installed 124 packages in 3.2s
+[1/4] Resolving packages...
+[2/4] Fetching packages...
+(1/3) Installing widget (1.2.3-1)
+(2/3) Installing gadget (4.5.6-2)
+[ 45%] Building CXX object src/CMakeFiles/app.dir/main.cpp.o
+[ 90%] Linking CXX executable app
+[100%] Built target app
+Step 3/9 : RUN apt-get update
+ ---> Running in 4f2a9c1b7d3e
+ ---> 8c1d2e3f4a5b
+Removing intermediate container 4f2a9c1b7d3e
+#5 [2/4] RUN apt-get update
+#5 transferring context: 2B done
+#5 CACHED
+#5 DONE 3.2s
+a1b2c3d4e5f6: Downloading [=====>     ]  12.3MB/45.6MB
+a1b2c3d4e5f6: Pull complete
+Download complete
+Uploading build context 2.048kB
+Fetching 3 of 10 files...
+Retrying in 5s... (attempt 2/5)
+Attempt 2/5
+Elapsed: 00:01:23
+Speed: 3.2MB/s, 2000 req/s, 38.2it/s
+Done in 3.4s.
+All done!
+Please complete the form below.
+Complete the following steps:
+Press release notes are published Monday.
+| name | size |
+|------|------|
+|======|======|
+[***] hidden
+[INFO] starting
+[x] shipped
+[ ] pending
+See docs/a/b and notes/1/2 for details.
+Step one is to wait.

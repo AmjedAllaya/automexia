@@ -1136,10 +1136,15 @@ fn output_structure(c: &mut Criterion) {
     };
 
     let mut group = c.benchmark_group("output_structure");
-    let corpora: [(&str, Vec<String>, bool); 6] = [
+    let corpora: [(&str, Vec<String>, bool); 7] = [
         ("package_manager", screen(&[corpus!("apt")], 50, 120), true),
         ("logs", screen(&[corpus!("logs")], 50, 120), true),
         ("prose", screen(&[corpus!("prose")], 50, 120), false),
+        (
+            "progress_status",
+            screen(&[corpus!("progress")], 50, 120),
+            true,
+        ),
         (
             "interactive_prompts",
             screen(&[corpus!("prompts"), corpus!("credentials")], 50, 120),

@@ -29,6 +29,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | Compiler diagnostics (`-->`, gutters, `^^^`) | Muted gutter, colored caret and locator |
 | Confirmation prompts (`Continue? [Y/n]`, `[y/d/N]`, `Do you want to continue?`) | Bold question, accent choice group |
 | Requests and key presses (`Enter a value (default: 8080):`, `Press any key to continue`) | Bold verb, accent keys and choices, muted hints |
+| Progress bars, spinners, rates (`[=====>    ] 45%`, `⠋ Installing…`, `3.2MB/s`, `[1/4] Resolving…`) | Colored bar fill with quiet brackets, accent action word, blue rates |
 | Checkboxes and selection menus (`[x]`, `[ ]`, `❯ npm` with its options) | Green ticks, quiet empty boxes, accent highlighted entry |
 | Password, passphrase, PIN, code and username prompts (`[sudo] password for alice:`) | Bold amber secret word, blue account name, and a lock, shield or person icon after the prompt |
 
@@ -62,6 +63,15 @@ is picked out against its options.
 Automexia only does this when the wording is plainly a request. A sentence that
 happens to start with `Press` or `Enter`, a log line, or a reply you are reading
 stays as it is. Answers you type are never recolored by this feature.
+
+## Progress and long-running work
+
+Bars are colored where they are filled and quiet where they are empty, so you see
+how far along a download or build is at a glance, next to the `45%` that goes with
+it. A spinner glyph is picked out, and the action word after it (`Installing`,
+`Resolving`) is bold, as are step prefixes such as `[1/4]`, `Step 3/9` and
+`[ 45%]`. Rates (`3.2MB/s`, `38.2it/s`) and `12.3MB/45.6MB` read as numbers
+instead of file paths, and `Done in 3.4s.` or `Pull complete` turn green.
 
 ## What it never does
 

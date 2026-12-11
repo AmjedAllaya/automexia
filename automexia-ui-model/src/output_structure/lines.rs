@@ -8,9 +8,9 @@
 use super::{
     credentials,
     lexer::{self, Word},
-    prompts, shapes, Analyzer, Field, FieldRole, LineKind, Row, FLAG_HEADING_CANDIDATE,
-    FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT, FLAG_RULE_UNDERLINE,
-    MAX_FIELDS_PER_ROW,
+    progress, prompts, shapes, Analyzer, Field, FieldRole, LineKind, Row,
+    FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT,
+    FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -182,6 +182,7 @@ fn is_bullet(raw: &str) -> bool {
             | ">"
             | "="
             | "|"
+            | "--->"
     ) || shapes::is_glue(raw) && raw != "..." && raw != "\u{2026}" && raw != "|"
 }
 
@@ -436,6 +437,12 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
             w += 1;
             continue;
         }
+        // Progress bars: `[=====>    ]`, `45%|████▌     |`.
+        let used = progress::bar(text, words, w, toks);
+        if used > 0 {
+            w += used;
+            continue;
+        }
         // Timestamps may span several words (`2026-12-10 09:36:35 UTC`).
         let first = core.as_bytes()[0];
         if first.is_ascii_digit() || first.is_ascii_uppercase() {
@@ -463,6 +470,8 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                     Some(FieldRole::Size)
                 } else if shapes::duration_unit_word(unit) {
                     Some(FieldRole::Duration)
+                } else if shapes::rate_unit_word(unit) {
+                    Some(FieldRole::Number)
                 } else {
                     None
                 };
@@ -669,6 +678,66 @@ fn cover(toks: &mut Vec<Tok>, start: u32, end: u32, role: FieldRole) -> usize {
         },
     );
     first
+}
+
+/// Words that open a numbered step: `Step 3/9`, `Attempt 2/5`.
+const STEP_WORDS: [&str; 9] = [
+    "Step", "Stage", "Phase", "Task", "Attempt", "Pass", "Round", "Layer", "Retry",
+];
+
+/// A bracketed counter or percent at the start of a row (`[1/4]`, `(2/3)`,
+/// `[ 45%]`) or a `#5` step number: the prefix of a progress line.
+fn step_prefix(text: &str, tok: &Tok, index: usize) -> bool {
+    if !matches!(tok.role, Some(FieldRole::Counter | FieldRole::Percent)) {
+        return false;
+    }
+    let before = text.get(..tok.start as usize).unwrap_or("").trim_end();
+    let after = text.get(tok.end as usize..).unwrap_or("");
+    if before.ends_with(['[', '(']) && after.starts_with([']', ')']) {
+        return true;
+    }
+    index == 0 && tok_str(text, tok).starts_with('#')
+}
+
+/// Completion words that no log level covers: `Done.`, `Done in 3.4s.`,
+/// `All done!`, `Pull complete`, `transferring context: 2B done`.
+fn completion(text: &str, toks: &mut [Tok]) {
+    if toks.is_empty() || toks.len() > 6 {
+        return;
+    }
+    let last = toks.len() - 1;
+    let word = tok_str(text, &toks[0]);
+    if toks[0].plain()
+        && word == "Done"
+        && (toks.len() == 1 || tok_str(text, &toks[1]) == "in")
+    {
+        toks[0].role = Some(FieldRole::Success);
+        return;
+    }
+    if !toks[last].plain() || toks[last].colon {
+        return;
+    }
+    let tail = tok_str(text, &toks[last]);
+    let capitalised = toks
+        .iter()
+        .find(|t| t.plain())
+        .and_then(|t| tok_str(text, t).chars().next())
+        .is_some_and(char::is_uppercase);
+    let ends_a_phrase = match tail {
+        "complete" | "completed" | "finished" => toks.len() <= 4 && capitalised,
+        "done" => {
+            (toks.len() <= 3 && word == "All")
+                || (last > 0
+                    && matches!(
+                        toks[last - 1].role,
+                        Some(FieldRole::Size | FieldRole::Duration | FieldRole::Number)
+                    ))
+        }
+        _ => false,
+    };
+    if ends_a_phrase {
+        toks[last].role = Some(FieldRole::Success);
+    }
 }
 
 /// `Label: value` facts and comma lists of them. Returns whether any label was
@@ -993,6 +1062,28 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         marker_row = true;
     }
 
+    // Progress prefixes: a spinner glyph, `[1/4]`, `(2/3)`, `[ 45%]`, `#5`. What
+    // follows one is the step's action.
+    let mut prefix = false;
+    if !marker_row {
+        if words_len >= 2
+            && first.raw(text).chars().count() == 1
+            && first
+                .raw(text)
+                .chars()
+                .next()
+                .is_some_and(progress::is_spinner)
+        {
+            lead = 1;
+            prefix = true;
+        } else {
+            while lead < 3 && toks.get(lead).is_some_and(|t| step_prefix(text, t, lead)) {
+                lead += 1;
+                prefix = true;
+            }
+        }
+    }
+
     // A highlighted menu entry (`❯ React`). Whether it really is one depends on
     // its neighbours; `Analyzer::finish` decides. See `promote_menus`.
     let mut menu = false;
@@ -1117,8 +1208,27 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
                 action = true;
             } else if tok.plain()
                 && !tok.colon
+                && STEP_WORDS.contains(&word)
+                && toks
+                    .get(lead + 1)
+                    .is_some_and(|next| next.role == Some(FieldRole::Counter))
+            {
+                // `Step 3/9`, `Attempt 2/5`.
+                toks[lead].role = Some(FieldRole::Phase);
+                action = true;
+            } else if prefix
+                && tok.plain()
+                && !tok.colon
+                && (3..=12).contains(&word.len())
+                && word.bytes().all(|b| b.is_ascii_uppercase())
+            {
+                // `RUN` in `[2/4] RUN apt-get update`, `CACHED` in `#5 CACHED`.
+                toks[lead].role = Some(FieldRole::Phase);
+                action = true;
+            } else if tok.plain()
+                && !tok.colon
                 && morphology_is_verb(word)
-                && has_structure(&toks[lead + 1..])
+                && (prefix || has_structure(&toks[lead + 1..]))
             {
                 let mut end_tok = lead;
                 // Particles extend the phrase (`Setting up`, `Preparing to unpack`).
@@ -1141,6 +1251,9 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         }
     }
     attach_subjects(text, &mut toks, lead);
+    if !heading_row {
+        completion(text, &mut toks);
+    }
 
     if action {
         kind = LineKind::Action;
