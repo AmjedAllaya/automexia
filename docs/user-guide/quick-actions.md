@@ -269,8 +269,17 @@ bindings = [
   not match, because the action cannot tell which cell you mean. Column order
   and extra columns do not matter, so `-o wide` keeps working.
 - A cell that says there is no value (empty, `-`, `--`, `<none>`, `<unknown>`,
-  `<nil>`, `n/a`) fills nothing. The placeholder then uses its default or is
-  asked for, and a required one stops the review instead of inserting the marker.
+  `<nil>`, `n/a`) fills nothing. You are asked for that value as usual, and an
+  empty answer uses the placeholder's default; the marker is never inserted as
+  if it were an argument.
+
+To use one, open the [focused table viewer](table-output.md) (**Ctrl+Shift+P →
+Tools → View Table Output**), move to a row and press **Enter**, or choose **Row
+actions**. The list shows only the actions that apply to that table. Choosing
+one fills in the row's cells, asks for anything the row did not supply, and
+opens the usual review: **Insert without Enter** or **Copy**. A table needs a
+header for this, and an action list opened this way belongs to the pane the
+table came from.
 
 The action must be a typed action that you wrote or imported, and it can only
 **insert** or **copy**. It cannot run, start a workflow, project an alias, use a

@@ -68,7 +68,7 @@ impl fmt::Display for RowBindError {
 
 impl std::error::Error for RowBindError {}
 
-fn normalized_header<S: AsRef<str>>(header: &[S]) -> Vec<String> {
+pub(super) fn normalized_header<S: AsRef<str>>(header: &[S]) -> Vec<String> {
     header
         .iter()
         .map(|cell| normalize_column_name(cell.as_ref()))
@@ -92,8 +92,13 @@ fn find_column(header: &[String], name: &str) -> Result<usize, RowBindError> {
 impl TableRowBinding {
     /// Whether every bound and required column appears exactly once.
     pub fn matches_header<S: AsRef<str>>(&self, header: &[S]) -> bool {
-        self.first_header_problem(&normalized_header(header))
-            .is_none()
+        self.matches_normalized(&normalized_header(header))
+    }
+
+    /// `matches_header` for a header already passed through
+    /// `normalized_header`, so one header can be checked against many actions.
+    pub(super) fn matches_normalized(&self, header: &[String]) -> bool {
+        self.first_header_problem(header).is_none()
     }
 
     fn first_header_problem(&self, header: &[String]) -> Option<RowBindError> {

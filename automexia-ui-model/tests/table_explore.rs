@@ -2,9 +2,10 @@
 //! without owning any text: every copy is a substring of the printed rows.
 //! Fixtures use fictional values; no real host, user or path appears.
 
+use automexia_command_productivity::actions::{ColumnBinding, TableRowBinding};
 use automexia_ui_model::tables::{
-    ColumnKind, CopyScope, Explorer, ExportError, ExportFormat, SortDirection, Table,
-    MAX_FILTER_BYTES,
+    ColumnKind, CopyScope, Explorer, ExportError, ExportFormat, RowContext,
+    SortDirection, Table, MAX_FILTER_BYTES,
 };
 use proptest::prelude::*;
 
@@ -797,5 +798,78 @@ proptest! {
         expected.sort_by(|a, b| if descending { b.1.cmp(&a.1) } else { a.1.cmp(&b.1) });
         let expected: Vec<usize> = expected.into_iter().map(|(index, _)| index + 1).collect();
         prop_assert_eq!(explorer.shown(), expected.as_slice());
+    }
+}
+
+#[test]
+fn a_row_context_is_the_header_and_the_cells_under_the_cursor() {
+    let table = pods();
+    let mut explorer = Explorer::new(&table).unwrap();
+    let first = explorer.row_context(&table).unwrap();
+    assert_eq!(first.header, ["NAME", "READY", "STATUS", "RESTARTS", "AGE"]);
+    assert_eq!(first.cells, ["api-10", "1/1", "Running", "0", "3d4h"]);
+
+    // It follows the cursor through a filter and a sort, and it is exactly
+    // what a column-bound action needs.
+    explorer.set_filter(&table, "crash");
+    let crashing = explorer.row_context(&table).unwrap();
+    assert_eq!(crashing.cells[0], "api-1");
+    assert_eq!(crashing.cells[2], "CrashLoopBackOff");
+
+    explorer.set_filter(&table, "");
+    explorer.toggle_sort(&table, 3);
+    explorer.move_to(usize::MAX);
+    assert_eq!(explorer.row_context(&table).unwrap().cells[3], "105");
+}
+
+#[test]
+fn a_row_context_feeds_a_row_action_without_reshaping_the_text() {
+    let table = pods();
+    let explorer = Explorer::new(&table).unwrap();
+    let RowContext { header, cells } = explorer.row_context(&table).unwrap();
+    let binding = TableRowBinding {
+        requires: vec!["status".to_owned()],
+        bindings: vec![ColumnBinding {
+            placeholder: "pod".to_owned(),
+            column: "Name".to_owned(),
+        }],
+    };
+    assert!(binding.matches_header(&header));
+    let bound = binding.bind_row(&header, &cells).unwrap();
+    assert_eq!(bound.get("pod"), Some("api-10"));
+    // A table that is not a pod table does not offer it.
+    let disks = disks();
+    let disk_context = Explorer::new(&disks).unwrap().row_context(&disks).unwrap();
+    assert!(!binding.matches_header(&disk_context.header));
+}
+
+#[test]
+fn a_row_context_needs_header_evidence_and_a_row() {
+    let table = headerless();
+    let explorer = Explorer::new(&table).unwrap();
+    assert_eq!(explorer.row_context(&table), None);
+
+    let table = pods();
+    let mut explorer = Explorer::new(&table).unwrap();
+    explorer.set_filter(&table, "no row says this");
+    assert_eq!(explorer.row_context(&table), None);
+}
+
+#[test]
+fn what_counts_as_unset_is_the_same_for_sorting_and_for_actions() {
+    for text in [
+        "-",
+        "--",
+        "<none>",
+        "<None>",
+        "<unknown>",
+        "<nil>",
+        "n/a",
+        "N/A",
+    ] {
+        assert!(
+            automexia_command_productivity::actions::is_unset_cell(text),
+            "{text:?}"
+        );
     }
 }

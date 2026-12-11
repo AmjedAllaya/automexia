@@ -2,8 +2,8 @@
 use crate::automexia::table_output::cell_width;
 use crate::renderer::ui_theme::{self, color_u8, UiTheme};
 use automexia_ui_model::tables::{
-    CopyScope, Explorer, ExportFormat, SortDirection, Table, TableError, TableViewport,
-    MAX_FILTER_BYTES,
+    CopyScope, Explorer, ExportFormat, RowContext, SortDirection, Table, TableError,
+    TableViewport, MAX_FILTER_BYTES,
 };
 use rio_backend::sugarloaf::{text::DrawOpts, Sugarloaf};
 use rio_window::{
@@ -31,6 +31,10 @@ const COPY_MIN_CARD_WIDTH: f32 = 260.0;
 /// The format button needs this much card width (Back, title room, Format, Copy).
 const FORMAT_MIN_CARD_WIDTH: f32 = 520.0;
 const FORMAT_WIDTH: f32 = 176.0;
+/// The row actions button sits left of Format and needs a card wide enough to
+/// leave the title room beside Back, Format and Copy.
+const ACTIONS_MIN_CARD_WIDTH: f32 = 760.0;
+const ACTIONS_WIDTH: f32 = 132.0;
 /// The explorer's status line sits between the scroll track and the key hint.
 const EXPLORER_FOOTER: f32 = 68.0;
 const PLAIN_FOOTER: f32 = 48.0;
@@ -40,6 +44,7 @@ enum Press {
     Back,
     Copy,
     Format,
+    Actions,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -50,6 +55,9 @@ struct Layout {
     back: Rect,
     copy: Rect,
     format: Rect,
+    /// The row actions button; placed by `place_actions` once it is known
+    /// whether the format button takes the space beside Copy.
+    actions: Rect,
     status: Rect,
     cell: f32,
     line: f32,
@@ -151,6 +159,7 @@ impl Layout {
             back,
             copy,
             format,
+            actions: Rect::default(),
             status,
             cell,
             line,
@@ -158,6 +167,26 @@ impl Layout {
             rows: (body.h / line) as usize,
             font,
         }
+    }
+}
+
+impl Layout {
+    /// Put the row actions button left of Format, or left of Copy when the
+    /// table has no other format, if the card is wide enough for it.
+    fn place_actions(&mut self, format_visible: bool) {
+        if self.card.w < ACTIONS_MIN_CARD_WIDTH || self.copy.w <= 0.0 {
+            return;
+        }
+        let right = if format_visible && self.format.w > 0.0 {
+            self.format.x
+        } else {
+            self.copy.x
+        };
+        self.actions = Rect {
+            x: right - 8.0 - ACTIONS_WIDTH,
+            w: ACTIONS_WIDTH,
+            ..self.back
+        };
     }
 }
 
@@ -169,6 +198,8 @@ pub(crate) enum Effect {
     Copy,
     /// Put `insert_text()` at the prompt, never followed by Enter, then close.
     Insert,
+    /// Close, then list the Quick Actions that apply to `row_context()`.
+    RowActions,
     Close,
 }
 
@@ -255,6 +286,31 @@ impl TableView {
     }
     pub(crate) fn is_open(&self) -> bool {
         self.content.is_some()
+    }
+    /// Quick Actions name columns, so they apply only to a table whose header
+    /// is established.
+    fn can_row_actions(&self) -> bool {
+        self.explorer.as_ref().is_some_and(Explorer::has_columns)
+    }
+    /// The header and the cells of the row under the cursor, for the Quick
+    /// Actions that apply to this table.
+    pub(crate) fn row_context(&self) -> Option<RowContext> {
+        self.explorer.as_ref()?.row_context(self.table()?)
+    }
+    /// Ask for the row's Quick Actions, or say why there are none to ask for.
+    fn request_row_actions(&mut self) -> Effect {
+        if !self.can_row_actions() {
+            self.notice = Some(
+                "This table has no header, so no Quick Action can apply to its rows."
+                    .into(),
+            );
+            return Effect::Consumed;
+        }
+        if self.row_context().is_none() {
+            self.notice = Some("No row is shown.".into());
+            return Effect::Consumed;
+        }
+        Effect::RowActions
     }
     fn can_copy(&self) -> bool {
         self.content
@@ -395,6 +451,7 @@ impl TableView {
         text.push_str(" Arrows move. Slash filters.");
         if explorer.has_columns() {
             text.push_str(" S sorts. Y copies the cell. I inserts at the prompt.");
+            text.push_str(" Enter lists the Quick Actions for the row.");
         }
         text.push_str(&format!(
             " Space marks. Copy format {}. Escape closes.",
@@ -490,6 +547,9 @@ impl TableView {
 
     pub(crate) fn fit(&mut self, width: f32, height: f32, font: f32, cell: f32) {
         self.layout = Layout::new(width, height, font, cell, self.explorer.is_some());
+        if self.can_row_actions() {
+            self.layout.place_actions(self.can_format());
+        }
         self.refit();
     }
     pub(crate) fn key(
@@ -658,7 +718,9 @@ impl TableView {
                 }
                 self.move_rows(1);
             }
-            Key::Named(NamedKey::Enter) if self.focus == Focus::Table => (),
+            Key::Named(NamedKey::Enter) if self.focus == Focus::Table => {
+                return Some(self.request_row_actions());
+            }
             Key::Character(c) if !control && !mods.alt_key() => {
                 return self.explorer_character(c, shift, has_columns);
             }
@@ -851,6 +913,8 @@ impl TableView {
                         Some(Press::Copy)
                     } else if self.can_format() && self.layout.format.hit(x, y) {
                         Some(Press::Format)
+                    } else if self.can_row_actions() && self.layout.actions.hit(x, y) {
+                        Some(Press::Actions)
                     } else {
                         None
                     };
@@ -873,6 +937,9 @@ impl TableView {
                         }
                         Some(Press::Format) if self.layout.format.hit(x, y) => {
                             self.cycle_format(!mods.shift_key());
+                        }
+                        Some(Press::Actions) if self.layout.actions.hit(x, y) => {
+                            return self.request_row_actions();
                         }
                         _ => (),
                     }
@@ -986,6 +1053,11 @@ impl TableView {
         } else {
             Rect::default()
         };
+        let actions_rect = if self.can_row_actions() {
+            l.actions
+        } else {
+            Rect::default()
+        };
         for (rect, label, focused) in [
             (l.back, "← Back", self.focus == Focus::Back),
             (
@@ -998,6 +1070,7 @@ impl TableView {
                 self.focus == Focus::Copy,
             ),
             (format_rect, format_label.as_str(), false),
+            (actions_rect, "Row actions", false),
         ] {
             paint(
                 sugarloaf,
@@ -1023,9 +1096,14 @@ impl TableView {
                 Rect {
                     x: l.card.x + 132.0,
                     y: l.card.y + 10.0,
-                    // Yield to the format button, which sits left of Copy.
-                    w: if format_rect.w > 0.0 {
-                        format_rect.x - 8.0 - (l.card.x + 132.0)
+                    // Yield to the buttons, which sit left of Copy.
+                    w: if actions_rect.w > 0.0 || format_rect.w > 0.0 {
+                        let leftmost = if actions_rect.w > 0.0 {
+                            actions_rect.x
+                        } else {
+                            format_rect.x
+                        };
+                        leftmost - 8.0 - (l.card.x + 132.0)
                     } else {
                         l.card.w - 260.0
                     }
@@ -1273,6 +1351,7 @@ impl TableView {
         // Esc comes early so a narrow card never cuts the way out.
         let mut parts = vec!["Arrows: move", "Esc: back", "/: filter"];
         if explorer.has_columns() {
+            parts.push("Enter: actions");
             parts.extend(["S: sort", "Space: mark", "Y: cell", "Shift+Y: rows"]);
             parts.extend(["C: column", "I: insert"]);
         } else {

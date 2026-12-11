@@ -1,9 +1,9 @@
 # ADR 0110: Table row actions on Quick Actions
 
-- Status: Accepted. The schema, validation, matching and expansion are
-  implemented. Offering these actions from the table viewer follows in a
-  separate change.
-- Scope: An optional `table_row` binding on a Quick Action
+- Status: Accepted and implemented: the schema, validation, matching and
+  expansion, and offering these actions from the table viewer.
+- Scope: An optional `table_row` binding on a Quick Action, and how the table
+  viewer offers it
 
 ## Decision
 
@@ -58,6 +58,40 @@ A cell that says "no value" the way command-line tools print it (empty, `-`,
 `--`, `<none>`, `<unknown>`, `<nil>`, `n/a`) binds nothing, so the placeholder
 uses its default or its prompt, and a required placeholder without a value
 fails review. A marker is never inserted as an argument.
+
+## Offering the actions from the table viewer
+
+In the focused table viewer, Enter (or the Row actions button) asks for the
+actions of the row under the cursor, but only for a table with header evidence,
+because the actions name columns.
+
+- **One list, one review.** The viewer copies out the header and the row's cells
+  and closes. The existing Quick Actions list opens with the search restricted
+  to actions whose binding matches that header. Choosing one binds the cells to
+  its placeholders, asks for the rest through the existing prompts, and uses the
+  existing review, second confirmation, insertion and copy. There is no second
+  list, review or insertion path.
+- **Filtered before it is bounded.** The match is applied inside the index
+  search to each action that would win, before the 128-result bound, so a crowded
+  index cannot push a matching action out of the list. A shadowed action stays
+  shadowed. The search runs on the existing worker; the viewer does no I/O.
+- **Route-bound.** The cells belong to the pane and shell scope they were read
+  from. If the scope changes while the list is open, the row is dropped and the
+  ordinary list shows, so cells from one pane are never offered to another.
+  Insertion still goes to the current pane after the existing scope check.
+- **Never automatic.** Enter only lists actions. Nothing is inserted, copied or
+  run until the user chooses **Insert without Enter** or **Copy** in the review.
+- **Nothing to offer is said plainly.** Everyone starts with no row action, so
+  the empty list says that a `table_row` section on a typed action offers one.
+- **One definition of empty.** The explorer's "empty sorts last" and a row
+  action's "no value" use the same list of markers, owned by Quick Actions.
+- **Back goes to the terminal.** Opening the list closes the viewer, as insert
+  does, so Escape leaves for the terminal and the viewer is opened again to pick
+  another row. Keeping the viewer under the list would need a second modal owner.
+
+Authoring is by the portable actions file and `automexia actions import`. The
+in-app editor edits an existing action in place and so keeps its `table_row`,
+but it has no field for it yet; that is a later change.
 
 ## Why not the alternatives
 
