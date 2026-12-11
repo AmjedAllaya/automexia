@@ -90,6 +90,45 @@ pub(super) fn duration_unit_word(word: &str) -> bool {
     DURATION_WORDS.contains(&word)
 }
 
+/// A rate unit that follows a number: `req/s`, `it/s`, `files/min`.
+pub(super) fn rate_unit_word(word: &str) -> bool {
+    word.split_once('/')
+        .is_some_and(|(unit, per)| rate_unit(unit, per))
+}
+
+fn rate_unit(unit: &str, per: &str) -> bool {
+    (1..=8).contains(&unit.len())
+        && unit.bytes().all(|b| b.is_ascii_alphabetic())
+        && matches!(per, "s" | "sec" | "min" | "m" | "h")
+}
+
+/// `3.2MB/s` and `38.2it/s` (a number, a unit and a period), and `12.3MB/45.6MB`
+/// (progress of one size against another).
+fn rate_or_ratio(text: &str) -> Option<FieldRole> {
+    let (left, right) = text.split_once('/')?;
+    if is_attached_size(left) && !left.ends_with("/s") && is_attached_size(right) {
+        return Some(FieldRole::Size);
+    }
+    let split = left
+        .bytes()
+        .position(|b| !(b.is_ascii_digit() || b == b'.'))?;
+    let (number, unit) = left.split_at(split);
+    if !is_number(number) || !rate_unit(unit, right) {
+        return None;
+    }
+    Some(if size_unit_word(unit) || is_attached_size(left) {
+        FieldRole::Size
+    } else {
+        FieldRole::Number
+    })
+}
+
+/// `00:12<00:14`, `01:02:03<?`.
+fn is_timer_pair(text: &str) -> bool {
+    text.split_once('<')
+        .is_some_and(|(done, left)| is_clock(done) && (left == "?" || is_clock(left)))
+}
+
 /// `512B`, `1.5GB`, `968G`, `256Mi`, `3MB/s`.
 fn is_attached_size(text: &str) -> bool {
     let text = text.strip_suffix("/s").unwrap_or(text);
@@ -532,6 +571,7 @@ pub(super) fn status_glyph(ch: char) -> Option<FieldRole> {
         }
         '\u{26a0}' => Some(FieldRole::Warning),
         '\u{2139}' => Some(FieldRole::Info),
+        ch if super::progress::is_spinner(ch) => Some(FieldRole::Info),
         _ => None,
     }
 }
@@ -728,6 +768,16 @@ pub(super) fn classify_word(core: &str) -> Option<FieldRole> {
     // Before paths: `192.168.1.0/24` is a network, not `a/b`.
     if is_ipv4(core) {
         return Some(FieldRole::Network);
+    }
+    // Before paths: `3.2MB/s`, `38.2it/s` and `12.3MB/45.6MB` are not `a/b`.
+    if core.contains('/') {
+        if let Some(role) = rate_or_ratio(core) {
+            return Some(role);
+        }
+    }
+    // `00:12<00:14`: elapsed and remaining time of a progress meter.
+    if core.contains('<') && is_timer_pair(core) {
+        return Some(FieldRole::Duration);
     }
     if path_len(core).is_some() {
         return Some(FieldRole::Path);

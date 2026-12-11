@@ -109,6 +109,38 @@ no table or it exceeds the capture limits, nothing is copied and the focused
 viewer opens to explain why. Selecting text with the pointer and copying keeps
 working as usual and never includes decoration either.
 
+## Copy a table as TSV, CSV, Markdown or JSON
+
+Plain text stays the default, everywhere. When you want the table's structure
+for a spreadsheet, a script or an issue, open the focused viewer below and press
+**F** (or click **Format**) to choose how **Copy** writes it. **F** steps
+forward through the formats this table supports and **Shift+F** steps back;
+nothing is copied until you press **Copy** or **Ctrl+C**.
+
+| Format | What you get |
+|---|---|
+| Plain text | The terminal's own rows, one per line. The default. |
+| TSV | One row per line, cells separated by a tab. |
+| CSV | RFC 4180 fields. Only a value with a comma, a quote or a line break is quoted. |
+| Markdown | A GitHub pipe table. Source-right-aligned columns stay right aligned. Text Markdown would interpret is backslash-escaped. |
+| JSON | An array with one object per row, keyed by the header text. Every value is a string, exactly as printed. A blank header cell is keyed `column 1`, `column 2` and so on. |
+
+Markdown escapes the backslash, backtick, asterisk, underscore, square
+brackets, `<`, pipe and tilde, so `<none>` still reads `<none>` once rendered.
+Every format uses the terminal's own cell text, with only the padding between
+columns trimmed. Borders and rule rows such as `-----` are never included, empty
+cells stay empty, and nothing is typed, reordered or reformatted: `1.2Gi` and
+`0.0.0.0:8080->80/tcp` arrive as printed. TSV, CSV, Markdown and JSON need a
+recognized header, because the header is what shows that the columns are real. A
+table without one can still be copied as plain text, and **Format** does not
+appear for it. Each format starts as plain text again whenever the viewer opens.
+
+A spreadsheet may treat a value that begins with `=`, `+`, `-` or `@` as a
+formula when you paste or import it. Automexia does not change values to
+prevent that, because the same prefixes begin ordinary output such as
+`-rw-r--r--` and `-1`. Check data from an untrusted source before opening it in
+a spreadsheet.
+
 ## Focused table viewer
 
 Open **Ctrl+Shift+P → Tools → View Table Output**, or use **Ctrl+Shift+F7**
@@ -124,16 +156,90 @@ The viewer uses an inset opaque panel, leaving the live terminal visible around 
 
 | Control | Action |
 |---|---|
-| Left / Right | Pan horizontally by one terminal cell. |
-| Up / Down; Page Up / Page Down | Scroll rows or a page. |
-| Home / End | Reach the first / last horizontal position. |
-| Ctrl+Home / Ctrl+End (Cmd also works) | Reach the first / last row and column. |
-| Shift+wheel; horizontal trackpad gesture | Pan horizontally. |
-| Wheel | Scroll vertically. |
-| Horizontal scrollbar | Click or drag to pan. |
-| Copy all; Ctrl+C or Cmd+C | Copy the snapshot text without decorative borders. |
-| Tab / Shift+Tab; Enter | Move between Back and Copy, then activate. |
-| Escape; Back arrow | Return to the terminal. |
+| Up / Down; Page Up / Page Down | Move the row cursor. The view follows it. |
+| Left / Right | Move the cell cursor. On a table without a header they pan by one terminal cell. |
+| Home / End | Jump to the first / last row. |
+| Ctrl+Home / Ctrl+End (Cmd also works) | Jump to the first / last row and column. |
+| Shift+arrows, Shift+Page Up / Page Down, Shift+Home / End | Pan or scroll the view without moving the cursor. |
+| Wheel; Shift+wheel; horizontal trackpad gesture; horizontal scrollbar | Scroll or pan the view. |
+| / | Filter the rows. See below. |
+| S; click a column header | Sort by the cursor's column: ascending, descending, then the printed order. |
+| Space; A | Mark the row under the cursor and move down; mark every shown row, or clear the marks. |
+| Y; Shift+Y; C | Copy the cell; the marked rows, or the row under the cursor; the column. |
+| I | Insert the cell, or the marked rows' cells, at the prompt. |
+| F / Shift+F; Format button | Choose the copy format: plain text, TSV, CSV, Markdown or JSON. |
+| R | Reset: printed order, no filter, no marks. |
+| Copy button; Ctrl+C or Cmd+C | Copy the table in the chosen format. See below for which rows. |
+| Tab / Shift+Tab; Enter or Space | Move focus between the rows, Back and Copy; activate the focused button. In the rows, Space marks. |
+| Escape; Back; Backspace; Alt+Left | Return to the terminal. |
+| Click a row | Put the cursor on that row and cell. |
+
+The explorer needs no mouse, and the pointer only repeats what the keys do.
+
+### Filter, sort and mark
+
+Press **/** and type. The rows narrow as you type, and the line under the table
+shows the filter and how many rows match. A filter is one or more words; a row
+must contain every word, in any column, ignoring case. A leading `!` shows the
+rows that do not match, so `!running` hides every row that mentions `running`.
+**Enter** keeps the filter, **Escape** cancels the edit and restores the filter
+you had, and **Ctrl+U** clears it. Typing a filter keeps every key, including
+Backspace and Alt+Left, so none of them leaves the viewer. A filter is at most
+256 bytes.
+
+**S** sorts by the column under the cursor, or click its header. Sorting looks at
+the values in the column, never at its name: plain numbers, sizes (`4.0K`,
+`128Mi`, `1.2GB`; a bare number counts as bytes, as in `sort -h`), percentages,
+durations (`3d4h`, `250ms`, `00:01:30`) and ratios (`1/2`) compare by value, so
+`105` follows `12` and `27h` follows `5m`. Anything else sorts as text, ignoring
+case, with a run of digits compared as a number, so `node-2` comes before
+`node-10`. Empty cells, `-`, `<none>`, `<unknown>`, `<nil>` and `n/a` always sort
+last, in either direction, and rows that compare equal keep their printed order.
+A column that mixes shapes, such as `10` and `9s`, sorts as text. An arrow next to
+the header shows the sorted column and its direction.
+
+**Space** marks a row and moves down, so holding it marks a run. Marks follow the
+rows that are shown: a filter that hides a marked row unmarks it, so a copy or an
+insert never reaches a row you cannot see. The line under the table summarizes
+the view, for example `12 of 40 rows · sorted by %MEM (descending) · filter: nginx · 3 marked`.
+
+### What gets copied
+
+Copying always uses the printed text; nothing is retyped.
+
+- **Y** copies the cell exactly as printed, without the padding between columns.
+- **Shift+Y** copies the marked rows, or the row under the cursor, as the
+  terminal printed them, one per line, without the header.
+- **C** copies the column of the marked rows, or of every shown row, one value
+  per line, without the header.
+- **Copy** and **Ctrl+C** copy the whole table in the chosen format. With rows
+  marked it copies those rows. Otherwise, when a sort or filter is active, it
+  copies the rows shown, in the order shown. With neither it copies the table as
+  printed, exactly as before. The button reads **Copy marked**, **Copy shown** or
+  **Copy all** so you can see which. The header is always included, and rule
+  rows such as `-----` never are.
+
+A short message under the table, such as `Copied 3 marked rows as CSV`, appears
+only after the clipboard accepted the text, and says so if it did not.
+
+### Insert at the prompt
+
+**I** puts the cell under the cursor, or that column's cell of every marked row
+joined by single spaces, at the prompt and closes the viewer. It is inserted for
+you to read and edit; Automexia never presses Enter. It uses the same one-line
+insertion as Quick Actions, so text with control or direction characters, or
+more than 64 KiB, is refused and the viewer stays open with the reason. The text
+is inserted as shown, so quote a value that contains spaces yourself. Insertion
+goes to the pane the table came from; if that pane has closed, nothing is
+inserted.
+
+### Tables without a header
+
+Without a recognized header the columns are not reliable, so the explorer offers
+rows only: moving, filtering, marking and **Shift+Y**. Sorting, cell and column
+copy, insert and the copy formats need a header, and the viewer says so when you
+ask. A table is limited to the 256 rows described under Recognition and limits;
+a larger one is not captured and the viewer says why.
 
 Columns never wrap in the focused view. Subtle separators mark rows and shared
 column gutters. Text is neutral: the viewer does not infer resource health,
@@ -143,7 +249,8 @@ from a fixed tab width. Copying in the terminal retains its normal semantics.
 
 The viewer neither reruns commands nor changes the terminal grid, selection,
 cursor, search history or scrollback. Typing, paste, IME commits and file drops
-are not forwarded to the shell while the view is open. Its snapshot stays only
+are not forwarded to the shell while the view is open; only the explicit
+**I** action sends text, and never with Enter. Its snapshot stays only
 in memory and is released on close or active-session replacement. Nothing is
 saved, uploaded or fetched from a provider.
 

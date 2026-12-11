@@ -2438,7 +2438,7 @@ prompt editing, selection/copy, ANSI styles, program modes and theme/scale chang
 
 ## Focused core table view
 
-Run `cargo test -p automexia-ui-model --test tables --locked`,
+Run `cargo test -p automexia-ui-model --test tables --test table_export --test table_explore --locked`,
 `cargo test -p automexia-terminal --lib --locked table_output`, and
 `cargo test -p automexia-terminal --bin automexia --locked table_view`.
 The parser test uses actual HT/tab stops and extreme VT resizing; the visual
@@ -2446,10 +2446,14 @@ test traverses parser, capture, model, draw stream and real CPU font rendering.
 It asserts literal row edges, byte-exact source retention, exact restored pixels
 and detection of a one-pixel separator shift. Set `AUTOMEXIA_CORE_TABLE_PREVIEW`
 to a private output PNG path for a fresh fictional-data artifact and inspect it.
+Set `AUTOMEXIA_EXPLORER_TABLE_PREVIEW` to a private PNG path to write one image
+per explorer state (`explorer-plain`, `-sorted`, `-marked` and `-filtering`)
+beside it, from fictional data, and inspect them.
 This isolated CPU surface does not certify native modal compositor ordering.
 
 Run `cargo bench -p automexia-terminal --bench automexia_services -- core_table_view`
-for correctness-checked 256-row capture and resize/scroll timing. Measurements
+for correctness-checked 256-row capture, export, explorer open, sort and filter,
+and resize/scroll timing. Measurements
 cover the bounded model, not PTY, clipboard, native input or compositor latency.
 Also run the full application, VT, shortcut/checker mutation and contributor
 readiness suites. Native validation must exercise opening from selection and

@@ -699,3 +699,174 @@ fn a_quote_marker_needs_two_options_to_be_a_menu() {
     let far = screen(&["\u{276f} npm", "      yarn", "      pnpm"]);
     assert_ne!(far.kind(0), LineKind::Prompt);
 }
+
+#[test]
+fn a_progress_bar_marks_its_fill_and_mutes_the_rest() {
+    let s = screen(&[
+        "Downloading  [=========>          ] 45% 3.2MB/s",
+        "45%|\u{2588}\u{2588}\u{2588}\u{2588}\u{258c}     | 450/1000 [00:12<00:14, 38.2it/s]",
+        "\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}\u{2591}\u{2591} 60%",
+        "[#####     ] 50%",
+        "[----->    ] 33%",
+    ]);
+    assert!(s.has(0, "=========>", FieldRole::Percent));
+    assert!(s.has(0, "[", FieldRole::Muted));
+    assert!(s.has(0, "]", FieldRole::Muted));
+    assert!(s.has(0, "45%", FieldRole::Percent));
+    assert!(s.has(0, "3.2MB/s", FieldRole::Size));
+    assert!(s.has(1, "45%", FieldRole::Percent));
+    assert!(s.has(
+        1,
+        "\u{2588}\u{2588}\u{2588}\u{2588}\u{258c}",
+        FieldRole::Percent
+    ));
+    assert!(s.has(1, "450/1000", FieldRole::Counter));
+    assert!(s.has(1, "00:12<00:14", FieldRole::Duration));
+    assert!(s.has(1, "38.2it/s", FieldRole::Number));
+    assert!(s.has(
+        2,
+        "\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}",
+        FieldRole::Percent
+    ));
+    assert!(s.has(2, "\u{2591}\u{2591}\u{2591}\u{2591}", FieldRole::Muted));
+    assert!(s.has(3, "#####", FieldRole::Percent));
+    assert!(s.has(4, "----->", FieldRole::Percent));
+}
+
+#[test]
+fn a_bracketed_word_is_a_bar_only_when_it_is_filled_like_one() {
+    let s = screen(&[
+        "[INFO] starting",
+        "[x] shipped",
+        "[ ] pending",
+        "|------|------|",
+        "|======|======|",
+        "[***] hidden",
+        "[==] short",
+        "[=====> never closed",
+        "| name | size |",
+        "[ 45%] Building object",
+    ]);
+    for row in 0..10 {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| !matches!(role, FieldRole::Percent)
+                    || s.rows[row].contains('%')),
+            "{}",
+            s.rows[row]
+        );
+    }
+    assert_eq!(s.role_of(3, "|------|------|"), None);
+    assert_eq!(s.role_of(4, "|======|======|"), None);
+    assert_eq!(s.role_of(5, "***"), None);
+    assert_eq!(s.role_of(6, "=="), None);
+    assert_eq!(s.role_of(7, "=====>"), None);
+}
+
+#[test]
+fn a_spinner_glyph_marks_work_in_progress_and_its_action() {
+    let s = screen(&[
+        "\u{280b} Installing dependencies...",
+        "\u{25d0} Fetching metadata",
+        "\u{280b}",
+    ]);
+    assert_eq!(s.kind(0), LineKind::Action);
+    assert!(s.has(0, "\u{280b}", FieldRole::Info));
+    assert!(s.has(0, "Installing", FieldRole::Phase));
+    assert!(s.has(1, "\u{25d0}", FieldRole::Info));
+    assert!(s.has(1, "Fetching", FieldRole::Phase));
+    assert_ne!(s.kind(2), LineKind::Action);
+}
+
+#[test]
+fn a_step_prefix_names_the_action_that_follows() {
+    let s = screen(&[
+        "[1/4] Resolving packages...",
+        "(2/3) Installing widget (1.2.3-1)",
+        "[ 45%] Building CXX object src/main.o",
+        "#5 [2/4] RUN apt-get update",
+        "#5 CACHED",
+        "Resolving packages...",
+        "3/8 Resolving packages",
+    ]);
+    for (row, word) in [
+        (0, "Resolving"),
+        (1, "Installing"),
+        (2, "Building"),
+        (3, "RUN"),
+        (4, "CACHED"),
+    ] {
+        assert_eq!(s.kind(row), LineKind::Action, "{}", s.rows[row]);
+        assert!(s.has(row, word, FieldRole::Phase), "{}", s.rows[row]);
+    }
+    // Without a prefix a bare verb is still left alone.
+    assert_eq!(s.role_of(5, "Resolving"), None);
+    assert_eq!(s.role_of(6, "Resolving"), None);
+}
+
+#[test]
+fn a_step_word_with_a_counter_is_the_phase() {
+    let s = screen(&[
+        "Step 3/9 : RUN apt-get update",
+        "Attempt 2/5",
+        "Step one is to wait.",
+        "Step 3",
+        " ---> Running in 4f2a9c1b7d3e",
+    ]);
+    assert!(s.has(0, "Step", FieldRole::Phase));
+    assert!(s.has(1, "Attempt", FieldRole::Phase));
+    assert_eq!(s.role_of(2, "Step"), None);
+    assert_eq!(s.role_of(3, "Step"), None);
+    assert!(s.has(4, "--->", FieldRole::Marker));
+}
+
+#[test]
+fn rates_and_size_ratios_are_values_and_paths_stay_paths() {
+    let s = screen(&[
+        "Speed 3.2MB/s 38.2it/s 12.3MB/45.6MB 00:12<00:14 450/1000",
+        "Speed 2000 req/s and 1.5 GiB/s",
+        "See src/main.rs and docs/a/b and 2026/12/10",
+    ]);
+    assert!(s.has(0, "3.2MB/s", FieldRole::Size));
+    assert!(s.has(0, "38.2it/s", FieldRole::Number));
+    assert!(s.has(0, "12.3MB/45.6MB", FieldRole::Size));
+    assert!(s.has(0, "00:12<00:14", FieldRole::Duration));
+    assert!(s.has(0, "450/1000", FieldRole::Counter));
+    assert!(s.has(1, "2000 req/s", FieldRole::Number));
+    assert!(s.has(1, "1.5 GiB/s", FieldRole::Size));
+    assert!(s.has(2, "src/main.rs", FieldRole::Path));
+    assert!(s.has(2, "docs/a/b", FieldRole::Path));
+    assert_ne!(s.role_of(2, "2026/12/10"), Some(FieldRole::Size));
+}
+
+#[test]
+fn completion_words_are_success_only_where_they_report_an_end() {
+    let s = screen(&[
+        "Done in 3.4s.",
+        "All done!",
+        "Pull complete",
+        "Installation complete",
+        "transferring context: 2B done",
+        "a1b2c3d4e5f6: Pull complete",
+        "Complete the following steps:",
+        "Please complete the form below.",
+        "I am done.",
+        "Done with that, thanks",
+    ]);
+    assert!(s.has(0, "Done", FieldRole::Success));
+    assert!(s.has(1, "done", FieldRole::Success));
+    assert!(s.has(2, "complete", FieldRole::Success));
+    assert!(s.has(3, "complete", FieldRole::Success));
+    assert!(s.has(4, "done", FieldRole::Success));
+    assert!(s.has(5, "complete", FieldRole::Success));
+    for row in 6..10 {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| *role != FieldRole::Success),
+            "{}",
+            s.rows[row]
+        );
+    }
+}
