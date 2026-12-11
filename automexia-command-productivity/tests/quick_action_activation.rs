@@ -97,6 +97,7 @@ fn action(id: &str, scope: ActionScope, shell: ShellKind) -> QuickAction {
         provenance: ActionProvenance::User,
         enabled: true,
         alias_projection: None,
+        table_row: None,
     }
 }
 

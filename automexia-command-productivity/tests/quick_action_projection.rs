@@ -68,6 +68,7 @@ fn action(
             mutating_acknowledged: false,
             enabled: true,
         }),
+        table_row: None,
     }
 }
 
