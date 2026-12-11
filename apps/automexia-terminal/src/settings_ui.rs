@@ -312,8 +312,15 @@ pub(super) fn action_button(
         bold: true,
         ..DrawOpts::default()
     };
-    let key_width = canvas.text().measure(text.1, &opts) + 12.0;
-    let caption_width = (bounds.width - key_width - 20.0).max(0.0);
+    // A button with no shortcut centres its caption across the whole button.
+    let has_key = !text.1.is_empty();
+    let key_width = if has_key {
+        canvas.text().measure(text.1, &opts) + 12.0
+    } else {
+        0.0
+    };
+    let caption_width =
+        (bounds.width - key_width - if has_key { 20.0 } else { 12.0 }).max(0.0);
     let mut caption = text.0;
     let caption_opts = DrawOpts {
         font_size: font,
@@ -352,6 +359,9 @@ pub(super) fn action_button(
         false,
         clip,
     );
+    if !has_key {
+        return;
+    }
     let key = Rect {
         x: bounds.x + (bounds.width - key_width - 7.0).max(0.0),
         y: bounds.y + (bounds.height - font * 1.4) * 0.5,

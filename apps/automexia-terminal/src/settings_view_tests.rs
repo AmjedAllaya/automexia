@@ -10429,3 +10429,43 @@ fn an_empty_search_names_the_query_and_a_very_long_one_stays_inside_the_card() {
     // Painting must not have moved the card: the geometry is still bounded.
     assert!(view.geometry.card.width <= 480.0 && view.geometry.card.height <= 420.0);
 }
+
+#[test]
+fn the_tag_list_sits_right_under_the_sample_tags_with_no_hole_between() {
+    let base = rio_backend::config::Config::default();
+    let snapshot =
+        crate::settings_catalog::catalog(1, &base, &Default::default(), &[]).unwrap();
+    for (width, height) in [(960.0, 740.0), (1200.0, 900.0), (640.0, 700.0)] {
+        let mut view = SettingsView::default();
+        view.fit(width, height, 16.0);
+        let pages =
+            crate::settings_catalog::slot_page_snapshot(&Default::default(), &base);
+        view.open_customizations_with_slots(snapshot.clone(), None, Some(pages));
+        let category = SettingId::new("tags.enabled").unwrap();
+        assert!(view.view.as_mut().unwrap().focus(&category));
+        view.focus = Focus::List;
+        named(&mut view, NamedKey::Enter);
+        let mut raster = Raster::new(1.0);
+        view.paint(&mut raster, theme());
+        let list = view.preview_tag_list_area;
+        assert!(list.height > 0.0, "{width}x{height}: the tag list is shown");
+        let lowest_tag = view
+            .preview_targets
+            .iter()
+            .filter(|(_, bounds)| bounds.y < list.y)
+            .map(|(_, bounds)| bounds.y + bounds.height)
+            .fold(0.0_f32, f32::max);
+        assert!(lowest_tag > 0.0, "{width}x{height}: sample tags are shown");
+        let hole = list.y - lowest_tag;
+        let row = SettingsView::default().font.max(16.0) * 1.8;
+        assert!(
+            (0.0..=row).contains(&hole),
+            "{width}x{height}: {hole}px between the last tag row and the list (limit {row})"
+        );
+        let panel = view.geometry.preview;
+        assert!(
+            list.y + list.height <= panel.y + panel.height,
+            "{width}x{height}: the list stays inside the preview panel"
+        );
+    }
+}

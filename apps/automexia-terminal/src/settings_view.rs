@@ -60,10 +60,11 @@ use theme_gallery::{Gallery, GalleryTarget};
 pub(crate) use theme_gallery::{ThemeContext, ThemeIntent};
 use ui::{
     abbreviated, action_button, centered_label, color_swatch, control, control_column,
-    hint_accent, label, layout_row, numeric_zones, paint_caption, paint_empty_state,
-    paint_row_text, paint_scroll_cue, paint_search_icon, paint_select_chevrons,
-    paint_stepper_frame, paint_toggle, rect, rounded_fill, rounded_surface,
-    shortcut_hint, wrapped, Canvas, ControlStyle, Metrics, Rect, Row, RowInput,
+    hint_accent, label, layout_row, numeric_zones, paint_caption, paint_chevron,
+    paint_empty_state, paint_row_text, paint_scroll_cue, paint_search_icon,
+    paint_select_chevrons, paint_stepper_frame, paint_toggle, rect, rounded_fill,
+    rounded_surface, shortcut_hint, wrapped, Canvas, ControlStyle, Metrics, Rect, Row,
+    RowInput,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -4212,17 +4213,22 @@ impl SettingsView {
                 g.body,
             );
             if row.navigation {
-                label(
+                // Drawn, not typed: the arrow looks the same in every font.
+                paint_chevron(
                     canvas,
-                    centered_label(row.control, font),
-                    "›",
-                    font,
+                    (
+                        row.bounds.x + row.bounds.width
+                            - metrics.pad
+                            - metrics.font * 0.5,
+                        row.bounds.y + row.bounds.height * 0.5,
+                    ),
+                    metrics.font * 0.75,
+                    true,
                     if selected || hovered {
                         theme.outline
                     } else {
                         theme.muted_text
                     },
-                    false,
                     g.body,
                 );
                 continue;
@@ -4686,6 +4692,7 @@ impl SettingsView {
         if sample.width <= 0.0 || sample.height <= 0.0 {
             return;
         }
+        let mut tag_layout: Option<TagSample> = None;
         if self.preview_selector_available() && self.is_tag_preview() {
             if self
                 .customizations
@@ -4718,17 +4725,31 @@ impl SettingsView {
                 .map_or(0, |tags| tags.len())
                 + 1;
             let columns = if sample.width >= 340.0 { 2 } else { 1 };
-            let list_height = (tag_count.div_ceil(columns) as f32 * row_height)
-                .min(sample.height * 0.70)
-                .min((sample.height - row_height * 1.5).max(0.0));
+            tag_layout = self.tag_layout(canvas.text(), sample.width);
+            // Tags first, the list right under them. The sample is only as
+            // tall as its rows (never under two, so it never looks empty) and
+            // the list takes what is left, up to what its own rows need; any
+            // spare room sits below the list instead of between the two.
+            let gap = 4.0;
+            let room = (sample.height - gap).max(0.0);
+            let chip_row = TagSample::row_height(font);
+            let chips_wanted =
+                tag_layout.as_ref().map_or(2, TagSample::rows).max(2) as f32 * chip_row
+                    + 2.0;
+            let list_wanted = tag_count.div_ceil(columns) as f32 * row_height;
+            let list_floor = list_wanted.min(row_height * 3.0);
+            let chips_height = chips_wanted
+                .min((room - list_floor).max(0.0))
+                .max(chip_row.min(room));
+            let list_height = (room - chips_height).clamp(0.0, list_wanted);
             if list_height > 0.0 {
                 self.preview_tag_list_area = Rect {
-                    y: sample.y + sample.height - list_height,
+                    y: sample.y + chips_height + gap,
                     height: list_height,
                     ..sample
                 };
-                sample.height = (sample.height - list_height - 4.0).max(0.0);
             }
+            sample.height = chips_height;
         }
         let key = self
             .customizations
@@ -4738,7 +4759,10 @@ impl SettingsView {
         let mut interactive = Vec::new();
         match key {
             Some("tags.enabled") => {
-                self.paint_tag_preview(canvas, sample, theme, &mut interactive)
+                let layout = tag_layout
+                    .take()
+                    .or_else(|| self.tag_layout(canvas.text(), sample.width));
+                self.paint_tag_preview(canvas, sample, theme, &mut interactive, layout)
             }
             Some(automexia_ui_model::settings::COMMAND_OUTPUT_HIGHLIGHTING) => {
                 self.paint_output_preview(canvas, sample, theme, &mut interactive)
@@ -4799,11 +4823,31 @@ impl SettingsView {
         self.preview_reveal_selection = false;
     }
 
+    /// The tag sample packed for `width`, when this page has one to show.
+    fn tag_layout(&self, text: &mut Text, width: f32) -> Option<TagSample> {
+        let snapshot = self
+            .customizations
+            .as_ref()
+            .and_then(|navigation| navigation.slot_pages.as_ref())?;
+        TagSample::new(snapshot, text, self.font, width)
+    }
+
     fn paint_tag_roster(&mut self, canvas: &mut impl Canvas, theme: UiTheme) {
         let area = self.preview_tag_list_area;
         if area.width <= 0.0 || area.height <= 0.0 {
             return;
         }
+        // A hairline separates the sample from the list that edits it.
+        rect(
+            canvas,
+            Rect {
+                y: area.y - 2.0,
+                height: 1.0,
+                ..area
+            },
+            theme.border,
+            self.geometry.preview,
+        );
         let Some(snapshot) = self
             .customizations
             .as_ref()
@@ -4968,21 +5012,22 @@ impl SettingsView {
         sample: Rect,
         theme: UiTheme,
         interactive: &mut Vec<(SettingId, Rect)>,
+        layout: Option<TagSample>,
     ) {
-        let Some(snapshot) = self
-            .customizations
-            .as_ref()
-            .and_then(|navigation| navigation.slot_pages.as_ref())
-            .cloned()
+        let Some(TagSample {
+            recipe,
+            appearance,
+            foreground,
+            terminal_background,
+            row_height,
+            tag_font,
+            items,
+            band,
+        }) = layout
         else {
             self.paint_generic_preview(canvas, sample, theme);
             return;
         };
-        let configured_recipe = snapshot.preview_recipe();
-        let recipe = configured_recipe.with_context(snapshot.preview_context());
-        let appearance = snapshot.preview_appearance();
-        let foreground = snapshot.preview_foreground();
-        let (terminal_background, _) = snapshot.preview_terminal_colors();
         let enabled = self.preview_bool("tags.enabled") && appearance.enabled;
         if !enabled {
             label(
@@ -4999,62 +5044,6 @@ impl SettingsView {
         // Paint the sample on the actual terminal canvas color; application
         // chrome intentionally uses a different palette.
         rect(canvas, sample, terminal_background, sample);
-        let row_height = (self.font * 1.8).clamp(18.0, 30.0);
-        let metrics = prompt_tag_metrics(row_height);
-        // Fictional context uses the same visibility projection as terminal
-        // bands; toggling discovery never changes the saved recipe.
-        let mut items = preview_items(&recipe, &appearance);
-        if matches!(
-            recipe.arrangement,
-            BarArrangement::Split | BarArrangement::TwoLine
-        ) {
-            items.sort_by_key(|item| {
-                item.lane == automexia_ui_model::information_bar::BarLane::Trailing
-            });
-        }
-        let available_width = (sample.width - 4.0).max(1.0);
-        let (padding, gap, break_before, trailing_start) =
-            bar_layout_hints(&recipe, &items, metrics, available_width);
-        let labels: Vec<_> = items
-            .iter()
-            .map(|item| {
-                let m = item.style.metrics(row_height);
-                Label {
-                    text: &item.value,
-                    leading: item.icon.map_or(0.0, |_| m.icon_slot + m.icon_gap),
-                    padding: item.style.layout_padding(
-                        recipe.visual,
-                        row_height,
-                        padding,
-                    ),
-                    align_end: false,
-                }
-            })
-            .collect();
-        let Some(band) = pack_with_tag_joins(
-            &labels,
-            available_width,
-            gap,
-            &break_before,
-            trailing_start,
-            automexia_ui_model::information_bar::styled_tag_join_overlap(
-                recipe.visual,
-                &items,
-                row_height,
-                available_width,
-            ),
-            |index, value| {
-                let item = &items[index];
-                let opts = crate::automexia::presentation::tag_text_options(
-                    canvas.text(),
-                    &item.style,
-                    item.style.metrics(row_height).font_size,
-                );
-                canvas.text().measure(value, &opts)
-            },
-        ) else {
-            return;
-        };
         self.preview_total_rows = band
             .fragments
             .iter()
@@ -5226,7 +5215,7 @@ impl SettingsView {
                 canvas,
                 sample,
                 "No visible sample tags",
-                metrics.font_size,
+                tag_font,
                 theme.muted_text,
                 false,
                 sample,
@@ -6133,6 +6122,117 @@ fn preview_rounded_outline(
 /// The resolved items of the live sample. It applies the same Kubernetes and
 /// cloud label choices as the terminal's prompt bands, so the preview shows
 /// what the next prompt will.
+/// The fictional tag sample packed for one width. The panel asks for it first
+/// to learn how many rows the tags need, so the tag list can sit right under
+/// them instead of being pinned to the bottom of the panel with a hole between.
+struct TagSample {
+    recipe: automexia_ui_model::information_bar::BarRecipe,
+    appearance: rio_backend::config::presentation::TagAppearance,
+    foreground: [u8; 3],
+    terminal_background: [f32; 4],
+    row_height: f32,
+    tag_font: f32,
+    items: Vec<automexia_ui_model::information_bar::ResolvedBarItem>,
+    band: crate::automexia::ui::command_info::Band,
+}
+
+impl TagSample {
+    /// Height of one row of sample tags at the interface font size.
+    fn row_height(font: f32) -> f32 {
+        (font * 1.8).clamp(18.0, 30.0)
+    }
+
+    fn new(
+        snapshot: &SlotPageSnapshot,
+        text: &mut Text,
+        font: f32,
+        width: f32,
+    ) -> Option<Self> {
+        let configured = snapshot.preview_recipe();
+        let recipe = configured
+            .with_context(snapshot.preview_context())
+            .into_owned();
+        let appearance = snapshot.preview_appearance();
+        let foreground = snapshot.preview_foreground();
+        let (terminal_background, _) = snapshot.preview_terminal_colors();
+        let row_height = Self::row_height(font);
+        let metrics = prompt_tag_metrics(row_height);
+        // Fictional context uses the same visibility projection as terminal
+        // bands; toggling discovery never changes the saved recipe.
+        let mut items = preview_items(&recipe, &appearance);
+        if matches!(
+            recipe.arrangement,
+            BarArrangement::Split | BarArrangement::TwoLine
+        ) {
+            items.sort_by_key(|item| {
+                item.lane == automexia_ui_model::information_bar::BarLane::Trailing
+            });
+        }
+        let available_width = (width - 4.0).max(1.0);
+        let (padding, gap, break_before, trailing_start) =
+            bar_layout_hints(&recipe, &items, metrics, available_width);
+        let labels: Vec<_> = items
+            .iter()
+            .map(|item| {
+                let m = item.style.metrics(row_height);
+                Label {
+                    text: &item.value,
+                    leading: item.icon.map_or(0.0, |_| m.icon_slot + m.icon_gap),
+                    padding: item.style.layout_padding(
+                        recipe.visual,
+                        row_height,
+                        padding,
+                    ),
+                    align_end: false,
+                }
+            })
+            .collect();
+        let band = pack_with_tag_joins(
+            &labels,
+            available_width,
+            gap,
+            &break_before,
+            trailing_start,
+            automexia_ui_model::information_bar::styled_tag_join_overlap(
+                recipe.visual,
+                &items,
+                row_height,
+                available_width,
+            ),
+            |index, value| {
+                let item = &items[index];
+                let opts = crate::automexia::presentation::tag_text_options(
+                    text,
+                    &item.style,
+                    item.style.metrics(row_height).font_size,
+                );
+                text.measure(value, &opts)
+            },
+        )?;
+        drop(labels);
+        Some(Self {
+            recipe,
+            appearance,
+            foreground,
+            terminal_background,
+            row_height,
+            tag_font: metrics.font_size,
+            items,
+            band,
+        })
+    }
+
+    /// Rows the tags occupy, never fewer than one.
+    fn rows(&self) -> usize {
+        self.band
+            .fragments
+            .iter()
+            .map(|fragment| fragment.row + 1)
+            .max()
+            .unwrap_or(1)
+    }
+}
+
 fn preview_items(
     recipe: &automexia_ui_model::information_bar::BarRecipe,
     appearance: &rio_backend::config::presentation::TagAppearance,
