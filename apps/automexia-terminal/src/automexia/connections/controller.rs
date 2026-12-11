@@ -10,8 +10,10 @@ use automexia_extension_runtime::CompletionWake;
 
 use super::direct_openssh::{
     parse_literal_direct_openssh_port, prepare_literal_direct_openssh_typed,
-    validate_literal_direct_openssh_destination, validate_literal_direct_openssh_user,
-    CurrentDirectOpenSshReview, CurrentDirectOpenSshReviewError,
+    split_literal_destination, validate_literal_direct_openssh_destination,
+    validate_literal_direct_openssh_destination_draft,
+    validate_literal_direct_openssh_user, CurrentDirectOpenSshReview,
+    CurrentDirectOpenSshReviewError,
 };
 use automexia_ui_model::connection_hub::{
     apply_hub_key, hub_catalog_controls_visible, project_connection_catalog,
@@ -673,9 +675,26 @@ impl ConnectionHubController {
                 let Some(current) = self.literal_destination.as_ref() else {
                     return false;
                 };
+                // A destination pasted into an empty host field, such as
+                // `operator@host:2222` or `[2001:db8::1]:2222`, fills the
+                // separate host, user and port fields. Typed characters never
+                // take this path, so an IPv6 colon stays part of the host.
+                if current.is_empty() && value.chars().nth(1).is_some() {
+                    if let Some(parts) = split_literal_destination(value) {
+                        self.literal_destination = Some(parts.host);
+                        if let Some(user) = parts.user {
+                            self.literal_user = user;
+                        }
+                        if let Some(port) = parts.port {
+                            self.literal_port = port;
+                        }
+                        self.literal_destination_diagnostic = None;
+                        return true;
+                    }
+                }
                 let mut candidate = current.clone();
                 candidate.push_str(value);
-                validate_literal_direct_openssh_destination(&candidate)
+                validate_literal_direct_openssh_destination_draft(&candidate)
                     .map(|()| self.literal_destination = Some(candidate))
             }
             HubFocus::LiteralUser => {
@@ -865,7 +884,7 @@ impl ConnectionHubController {
                 HubFocus::LiteralDestination => {
                     let mut candidate = destination.clone();
                     candidate.push_str(value);
-                    validate_literal_direct_openssh_destination(&candidate)
+                    validate_literal_direct_openssh_destination_draft(&candidate)
                 }
                 HubFocus::LiteralUser => {
                     let mut candidate = self.literal_user.clone();
@@ -1998,7 +2017,7 @@ mod tests {
         assert_eq!(
             controller.literal_destination_diagnostic(),
             Some(
-                "Use one host or alias with letters, numbers, dots, underscores, or hyphens."
+                "Use one host or alias with letters, numbers, dots, underscores, or hyphens, or a full IPv6 address."
             )
         );
         assert!(controller.append_literal_destination(".example.invalid"));

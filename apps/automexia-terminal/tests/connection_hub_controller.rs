@@ -396,6 +396,101 @@ fn ime_composition_targets_the_active_search_or_tag_editor() {
     assert_eq!(controller.query(), "");
 }
 
+fn open_controller_without_inventory(root: &std::path::Path) -> ConnectionHubController {
+    let runtime = ConnectionHubRuntime::open_at_root(root);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime);
+    controller.open("terminal-grid");
+    assert!(controller.begin_literal_destination_entry());
+    controller
+}
+
+#[test]
+fn literal_host_accepts_typed_ipv6_and_prepares_an_unambiguous_command() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut controller = open_controller_without_inventory(temporary.path());
+
+    // Typed one character at a time, the colons stay part of the host.
+    for character in "2001:db8:".chars() {
+        assert!(controller.append_literal_field(&character.to_string()));
+    }
+    assert_eq!(controller.literal_destination(), Some("2001:db8:"));
+    // An incomplete address cannot be confirmed.
+    assert!(!controller.literal_destination_is_valid());
+    assert_eq!(
+        controller.confirm_literal_destination(),
+        HubControllerEffect::None
+    );
+    assert!(controller.literal_destination_diagnostic().is_some());
+    assert!(controller.literal_destination_entry_is_active());
+
+    assert!(controller.append_literal_field(":1"));
+    assert!(controller.literal_destination_is_valid());
+    controller.focus_literal_user();
+    assert!(controller.append_literal_field("operator"));
+    controller.focus_literal_port();
+    assert!(controller.append_literal_field("2222"));
+    assert_eq!(
+        controller.confirm_literal_destination(),
+        HubControllerEffect::LiteralReviewReady
+    );
+    let preparation = controller.direct_openssh_preparation().unwrap();
+    assert_eq!(
+        preparation.profile().public_target,
+        "operator@[2001:db8::1]:2222"
+    );
+    assert!(preparation
+        .user_owned_command()
+        .ends_with(" -l operator -p 2222 2001:db8::1"));
+}
+
+#[test]
+fn pasted_destination_fills_host_user_and_port_but_never_widens_validation() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut controller = open_controller_without_inventory(temporary.path());
+
+    assert!(controller.commit_ime("operator@[2001:db8::1]:2222"));
+    assert_eq!(controller.literal_destination(), Some("2001:db8::1"));
+    assert_eq!(controller.literal_user(), Some("operator"));
+    assert_eq!(controller.literal_port(), Some("2222"));
+    assert!(controller.literal_destination_is_valid());
+    assert_eq!(controller.focus(), HubFocus::LiteralDestination);
+
+    // Only an empty host field takes a structured paste.
+    assert!(!controller.commit_ime("a@b:22"));
+    assert_eq!(controller.literal_destination(), Some("2001:db8::1"));
+    assert_eq!(controller.literal_user(), Some("operator"));
+    assert_eq!(controller.literal_port(), Some("2222"));
+
+    for hostile in [
+        "operator@host@evil",
+        "-oProxyCommand=x@host",
+        "operator@host:99999",
+        "host:22:33",
+        "operator@h\u{00f4}st",
+        "operator@host name",
+    ] {
+        controller.cancel_literal_destination_entry();
+        assert!(controller.begin_literal_destination_entry());
+        assert!(!controller.commit_ime(hostile), "{hostile:?}");
+        assert_eq!(controller.literal_destination(), Some(""), "{hostile:?}");
+        assert_eq!(controller.literal_user(), Some(""), "{hostile:?}");
+        assert_eq!(controller.literal_port(), Some(""), "{hostile:?}");
+        assert!(controller.literal_destination_diagnostic().is_some());
+    }
+
+    // Typing '@' or ':' into the host field is still refused, so plain typing
+    // never reinterprets what the user sees in the host field.
+    controller.cancel_literal_destination_entry();
+    assert!(controller.begin_literal_destination_entry());
+    for character in "host".chars() {
+        assert!(controller.append_literal_field(&character.to_string()));
+    }
+    assert!(!controller.append_literal_field("@"));
+    assert!(!controller.append_literal_field(":"));
+    assert_eq!(controller.literal_destination(), Some("host"));
+}
+
 #[test]
 fn exact_file_review_is_visible_and_revocable_only_by_its_owning_controller() {
     let temporary = tempfile::tempdir().unwrap();
