@@ -897,7 +897,8 @@ enum PaletteRow<'a> {
     QuickActionNotice {
         message: &'a str,
     },
-    PlaceholderContinue,
+    /// Accepts the text typed so far; the label says where that leads.
+    PlaceholderContinue(&'a str),
     ReviewCommand {
         command: &'a str,
         context: &'a str,
@@ -923,7 +924,7 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::QuickAction { item } => &item.name,
             PaletteRow::QuickActionNotice { message } => message,
             PaletteRow::LastCommand(action) => action.label(),
-            PaletteRow::PlaceholderContinue => "Continue to review",
+            PaletteRow::PlaceholderContinue(label) => label,
             PaletteRow::ReviewCommand { command, .. } => command,
             PaletteRow::ReviewInsert { label, .. } => label,
             PaletteRow::ReviewCopy { .. } => "Copy command",
@@ -946,7 +947,7 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::QuickAction { item } => item.metadata_label.as_str(),
             PaletteRow::QuickActionNotice { .. } => "",
             PaletteRow::LastCommand(_) => "Enter",
-            PaletteRow::PlaceholderContinue => "Enter",
+            PaletteRow::PlaceholderContinue(_) => "Enter",
             PaletteRow::ReviewCommand { context, .. } => context,
             PaletteRow::ReviewInsert { risk, .. } | PaletteRow::ReviewCopy { risk } => {
                 risk_label(risk)
@@ -963,7 +964,7 @@ impl<'a> PaletteRow<'a> {
             | PaletteRow::Market { .. }
             | PaletteRow::QuickAction { .. }
             | PaletteRow::QuickActionNotice { .. }
-            | PaletteRow::PlaceholderContinue
+            | PaletteRow::PlaceholderContinue(_)
             | PaletteRow::ReviewCommand { .. }
             | PaletteRow::ReviewInsert { .. }
             | PaletteRow::LastCommand(_)
@@ -1013,7 +1014,7 @@ impl<'a> PaletteRow<'a> {
                 icon: CommandIcon::History,
                 accent: UiAccent::Blue,
             },
-            PaletteRow::PlaceholderContinue => RowPresentation {
+            PaletteRow::PlaceholderContinue(_) => RowPresentation {
                 icon: CommandIcon::TabNext,
                 accent: UiAccent::Cyan,
             },
@@ -1993,6 +1994,10 @@ impl CommandPalette {
         self.set_enabled(true);
         self.remember_menu_origin(parent);
         self.mode = PaletteMode::QuickActionPage { title, controls };
+        // The visible-row count is measured while drawing and capped by the row
+        // count of the previous mode. A one-row text field would otherwise leave
+        // a page that follows it scrolled past its first rows.
+        self.visible_results = MAX_VISIBLE_RESULTS;
         self.set_query(String::new());
     }
 
@@ -2598,7 +2603,7 @@ impl CommandPalette {
                 | PaletteRow::Market { .. }
                 | PaletteRow::QuickAction { .. }
                 | PaletteRow::QuickActionNotice { .. }
-                | PaletteRow::PlaceholderContinue
+                | PaletteRow::PlaceholderContinue(_)
                 | PaletteRow::ReviewCommand { .. }
                 | PaletteRow::ReviewInsert { .. }
                 | PaletteRow::LastCommand(_)
@@ -2617,7 +2622,7 @@ impl CommandPalette {
                 | PaletteRow::Font { .. }
                 | PaletteRow::QuickAction { .. }
                 | PaletteRow::QuickActionNotice { .. }
-                | PaletteRow::PlaceholderContinue
+                | PaletteRow::PlaceholderContinue(_)
                 | PaletteRow::ReviewCommand { .. }
                 | PaletteRow::ReviewInsert { .. }
                 | PaletteRow::LastCommand(_)
@@ -2665,7 +2670,7 @@ impl CommandPalette {
                 })
                 .collect(),
             PaletteMode::QuickActionText { .. } => {
-                vec![(1, PaletteRow::PlaceholderContinue)]
+                vec![(1, PaletteRow::PlaceholderContinue("Use this value"))]
             }
             PaletteMode::Commands => {
                 if self.query.is_empty() && self.category.is_none() {
@@ -2853,7 +2858,7 @@ impl CommandPalette {
                 rows
             }
             PaletteMode::QuickActionPlaceholder { .. } => {
-                vec![(1, PaletteRow::PlaceholderContinue)]
+                vec![(1, PaletteRow::PlaceholderContinue("Continue to review"))]
             }
             PaletteMode::QuickActionReview(view) => {
                 let mut rows = vec![(
@@ -4671,6 +4676,26 @@ mod tests {
         // A control that no longer exists falls back to the first actionable one.
         palette.focus_action_control(Some("gone"));
         assert_eq!(palette.selected_action_control().as_deref(), Some("name"));
+    }
+
+    #[test]
+    fn a_page_after_a_text_field_still_starts_at_its_first_row() {
+        use automexia_ui_model::quick_actions::QuickActionControl as Control;
+        let mut palette = CommandPalette::new();
+        // Drawing a one-row text field caps the measured row count at one.
+        palette.enter_action_text("Action name".into(), String::new());
+        palette.visible_results = 1;
+        let mut controls = vec![Control::new("", "Name it, then Save.", "")];
+        controls.extend(
+            (0..10).map(|i| Control::new(format!("c{i}"), format!("Row {i}"), "")),
+        );
+        palette.enter_action_page("Edit Quick Action".into(), controls);
+        palette.focus_action_control(Some("c0"));
+        assert_eq!(palette.selected_action_control().as_deref(), Some("c0"));
+        assert_eq!(
+            palette.scroll_offset, 0,
+            "the explanation above the highlighted row must stay visible"
+        );
     }
 
     #[test]
