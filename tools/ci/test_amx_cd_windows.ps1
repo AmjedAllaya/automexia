@@ -272,7 +272,7 @@ try {
             'chcp 65001>nul',
             ('cd /d "{0}"' -f $elsewhere),
             $body,
-            ('echo %CD%>"{0}"' -f $cwd),
+            ('>"{0}" echo %CD%' -f $cwd),
             'chcp %AMXCD_OLD_CP% >nul'
         ) -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
         $result = Invoke-Native $env:ComSpec @('/d', '/c', $replay)
