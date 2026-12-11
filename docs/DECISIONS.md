@@ -93,6 +93,13 @@ managed SSH activation or change structured-action execution policy.
 Quick Action store and palette with visual editing and explicit Run. Ordinary
 copy/insertion, exact-launch and connection-hook authority remain separate.
 
+## Agent workspace as an extension
+
+[ADR 0108](adr/0108-agent-workspace-extension.md) makes the agent workspace a
+first-party optional extension under `extensions/agent-workspace`. Core keeps
+only generic hosting points that name no agent, and hooks already installed in
+agent settings, the `AUTOMEXIA_AGENT_*` variables and `[agents]` keep working.
+
 ## Opt-in Git changes marker
 
 [ADR 0105](adr/0105-opt-in-git-changes-marker.md) lets the application, not an
