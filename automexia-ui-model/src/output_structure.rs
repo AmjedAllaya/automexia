@@ -43,6 +43,7 @@
 mod credentials;
 mod lexer;
 mod lines;
+mod progress;
 mod prompts;
 mod shapes;
 

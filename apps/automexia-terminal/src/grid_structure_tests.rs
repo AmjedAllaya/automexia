@@ -630,7 +630,14 @@ mod preview {
     const CELL: [u32; 2] = [10, 24];
     const GAP: u32 = 12;
 
-    const SCENES: [(&str, &[&str]); 5] = [
+    const SCENES: [(&str, &[&str]); 6] = [
+        (
+            "progress",
+            &[include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../automexia-ui-model/tests/fixtures/output_structure/progress.txt"
+            ))],
+        ),
         (
             "interactive-prompts",
             &[include_str!(concat!(
