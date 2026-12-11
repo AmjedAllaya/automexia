@@ -30,6 +30,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | Confirmation prompts (`Continue? [Y/n]`, `[y/d/N]`, `Do you want to continue?`) | Bold question, accent choice group |
 | Requests and key presses (`Enter a value (default: 8080):`, `Press any key to continue`) | Bold verb, accent keys and choices, muted hints |
 | Progress bars, spinners, rates (`[=====>    ] 45%`, `⠋ Installing…`, `3.2MB/s`, `[1/4] Resolving…`) | Colored bar fill with quiet brackets, accent action word, blue rates |
+| Tables (`kubectl get pods`, `docker ps`, `helm list`, `systemctl list-units`) | Heading-colored column titles, green running, amber pending and red failed state cells |
 | Git status, pushes and diffstats (`modified:   src/main.rs`, ` M src/main.rs`, `! [rejected]`, `1a2b3c4..5d6e7f8`, `12 ++++----`) | Amber modified, green new, red deleted and conflicts, per-letter short status codes, green and red diffstat bars |
 | JSON, YAML and TOML (`"name": "widget"`, `enabled: true`, `host = "0.0.0.0"`) | Accent keys, quoted strings, blue numbers, and `true`, `false` and `null` in their own colors |
 | Test and build results (`5 passed, 1 failed`, `..F.s..`, `ok 1 - adds`, `--- PASS: TestAdd`, `Failures: 1`) | Green passes, red failures, amber skips, dim zeros, one color per test in a progress run |
@@ -119,6 +120,17 @@ marks `[rejected]` in red and `[new branch]` in green, a commit range such as
 `1a2b3c4..5d6e7f8` reads as an identifier, and a diffstat shows its `+` run in green
 and its `-` run in red, with the same colors in `12 insertions(+), 4 deletions(-)`.
 Single letters in an ordinary sentence (`A README.md`) are left alone.
+
+## Tables
+
+Output printed as aligned columns gets its column titles picked out, and a cell
+that opens with a state word is colored by what it says: `Running`, `Up`,
+`Completed` and `Active` are green, `Pending`, `Terminating` and `Unknown` are
+amber, and `CrashLoopBackOff`, `Failed`, `Exited` and `NotReady` are red. This
+applies to `kubectl get`, `docker ps`, `helm list`, `systemctl list-units` and any
+other tool that prints a titles row with rows lined up beneath it, including
+listings with a dashed underline. The words are only colored inside such a table,
+so a sentence like `The pod is Running` stays plain.
 
 ## What it never does
 

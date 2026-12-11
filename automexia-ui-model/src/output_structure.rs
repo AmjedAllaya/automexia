@@ -48,6 +48,7 @@ mod progress;
 mod prompts;
 mod results;
 mod shapes;
+mod tables;
 mod traces;
 mod vcs;
 
@@ -316,6 +317,13 @@ const FLAG_RULE_UNDERLINE: u8 = 4;
 const FLAG_MENU_SELECTED: u8 = 8;
 /// The marker is also used for quoting (`>`), so it needs two options.
 const FLAG_MENU_STRICT: u8 = 16;
+/// The row could be the column titles of a table; `Row::cells` holds their
+/// heading fields.
+const FLAG_TABLE_HEADER: u8 = 32;
+/// The row has two or more cells; `Row::cells` holds the state-word fields.
+const FLAG_TABLE_DATA: u8 = 64;
+/// The row is the dashed underline of column titles.
+const FLAG_TABLE_RULE: u8 = 128;
 /// Longest row that still reads as one option of a menu.
 const MAX_OPTION_BYTES: u32 = 48;
 
@@ -335,6 +343,11 @@ struct Row {
     /// Number of rule characters when the row is a rule line.
     rule_len: u16,
     credential: Option<CredentialPrompt>,
+    /// Character columns where a cell starts, for rows that look like table
+    /// rows (see `tables`).
+    cols: u128,
+    /// Header cells or state words of a table row, in the alt pool.
+    cells: (u32, u32),
 }
 
 impl Row {
@@ -351,6 +364,8 @@ impl Row {
             text: (0, 0),
             rule_len: 0,
             credential: None,
+            cols: 0,
+            cells: (0, 0),
         }
     }
 }
@@ -415,8 +430,18 @@ impl Analyzer {
         index
     }
 
+    /// Record a row that another recognizer owns, or whose text is incomplete.
+    /// It is never styled, but a table continues across it (see
+    /// [`LineKind::Opaque`]); a blank row ends one.
+    pub fn push_skipped(&mut self) -> usize {
+        let index = self.rows.len();
+        self.rows.push(Row::blank(LineKind::Opaque));
+        index
+    }
+
     /// Resolve block context: headings, item lists and repeated action lines.
     pub fn finish(&mut self) {
+        self.promote_tables();
         self.promote_menus();
         self.promote_setext_headings();
         self.promote_indented_headings();
@@ -602,6 +627,70 @@ impl Analyzer {
         }
     }
 
+    /// A header row of column titles followed by rows whose cells start in at
+    /// least two of the same columns is a table: its titles are headings and
+    /// its state words take their colors.
+    fn promote_tables(&mut self) {
+        let mut index = 0;
+        while index < self.rows.len() {
+            let head = self.rows[index];
+            if head.flags & FLAG_TABLE_HEADER == 0 || head.use_alt {
+                index += 1;
+                continue;
+            }
+            let mut end = index + 1;
+            if self
+                .rows
+                .get(end)
+                .is_some_and(|row| row.flags & FLAG_TABLE_RULE != 0)
+            {
+                end += 1;
+            }
+            let first = end;
+            // The last row that lines up under the titles. Rows another
+            // recognizer owns (`push_skipped`) do not end the table.
+            let mut last = first;
+            while let Some(row) = self.rows.get(end) {
+                if row.kind == LineKind::Opaque {
+                    end += 1;
+                } else if row.flags & FLAG_TABLE_DATA != 0
+                    && !row.use_alt
+                    && (row.cols & head.cols).count_ones() >= 2
+                {
+                    end += 1;
+                    last = end;
+                } else {
+                    break;
+                }
+            }
+            let end = last;
+            if end == first {
+                index += 1;
+                continue;
+            }
+            let mut scratch = std::mem::take(&mut self.scratch);
+            scratch.clear();
+            scratch.extend_from_slice(self.cell_fields(index));
+            self.set_alt(index, &scratch, head.kind);
+            for row in first..end {
+                if self.rows[row].cells.0 == self.rows[row].cells.1 {
+                    continue;
+                }
+                scratch.clear();
+                merge_fields(self.fields(row), self.cell_fields(row), &mut scratch);
+                let kind = self.rows[row].kind;
+                self.set_alt(row, &scratch, kind);
+            }
+            self.scratch = scratch;
+            index = end;
+        }
+    }
+
+    fn cell_fields(&self, row: usize) -> &[Field] {
+        let (start, end) = self.rows[row].cells;
+        self.alt.get(start as usize..end as usize).unwrap_or(&[])
+    }
+
     fn activate_items(&mut self, row: usize) {
         // Item fields were precomputed into the alt pool by `analyze_row`.
         if self.rows[row].alt.0 < self.rows[row].alt.1 {
@@ -618,6 +707,28 @@ impl Analyzer {
         entry.alt = (start, self.alt.len() as u32);
         entry.use_alt = true;
         entry.kind = kind;
+    }
+}
+
+/// Merge two sorted field lists into `out`, keeping every field of `base` and
+/// only those of `extra` that overlap none of them.
+fn merge_fields(base: &[Field], extra: &[Field], out: &mut Vec<Field>) {
+    let (mut a, mut b) = (0, 0);
+    while a < base.len() || b < extra.len() {
+        let take_base =
+            b >= extra.len() || (a < base.len() && base[a].start <= extra[b].start);
+        if take_base {
+            out.push(base[a]);
+            a += 1;
+        } else {
+            let field = extra[b];
+            b += 1;
+            let last_end = out.last().map_or(0, |f| f.end);
+            let next_start = base.get(a).map_or(u32::MAX, |f| f.start);
+            if field.start >= last_end && field.end <= next_start {
+                out.push(field);
+            }
+        }
     }
 }
 

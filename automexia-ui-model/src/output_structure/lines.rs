@@ -8,9 +8,10 @@
 use super::{
     credentials, data,
     lexer::{self, Word},
-    progress, prompts, results, shapes, traces, vcs, Analyzer, Field, FieldRole,
+    progress, prompts, results, shapes, tables, traces, vcs, Analyzer, Field, FieldRole,
     LineKind, Row, FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED,
-    FLAG_MENU_STRICT, FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
+    FLAG_MENU_STRICT, FLAG_RULE_UNDERLINE, FLAG_TABLE_DATA, FLAG_TABLE_HEADER,
+    FLAG_TABLE_RULE, MAX_FIELDS_PER_ROW,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -475,8 +476,9 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                 } else if shapes::rate_unit_word(unit) {
                     Some(FieldRole::Number)
                 } else {
-                    // `5, Failures: 1` is two labels, not a count of failures.
-                    if comma || word.colon || next.colon {
+                    // `5, Failures: 1` is two labels, and a count and a word a
+                    // column apart (`2          failed`) are two cells.
+                    if comma || word.colon || next.colon || next.start != word.end + 1 {
                         None
                     } else {
                         results::count_pair(core, unit).or_else(|| {
@@ -964,6 +966,18 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         return row;
     }
 
+    // 1b. The dashed underline of table titles: `----  ------  ----`.
+    if let Some(cols) = tables::underline(text, &a.words) {
+        for word in &a.words {
+            push_field(&mut out, word.start, word.end, FieldRole::Muted);
+        }
+        row.flags |= FLAG_TABLE_RULE;
+        row.cols = cols;
+        finish_with(a, &mut row, &out);
+        a.diag = None;
+        return row;
+    }
+
     // 2. Unified diffs.
     if let Some((kind, field)) = diff_row(a, text, &first, &last, row.indent) {
         row.kind = kind;
@@ -1427,6 +1441,28 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         {
             row.first_word = Some((tok.start, tok.end));
             row.signature = shape_signature(&toks, 0);
+        }
+    }
+    // Table candidates: a row of two or more cells is judged in `finish`.
+    if !menu
+        && matches!(
+            kind,
+            LineKind::Plain
+                | LineKind::Action
+                | LineKind::KeyValue
+                | LineKind::ListItem
+                | LineKind::Items
+                | LineKind::Log
+        )
+    {
+        let start = a.alt.len();
+        if let Some(scan) = tables::scan(text, &a.words, &toks, &mut a.alt) {
+            row.cols = scan.cols;
+            row.cells = (start as u32, a.alt.len() as u32);
+            row.flags |= match scan.class {
+                tables::Class::Header => FLAG_TABLE_HEADER,
+                tables::Class::Data => FLAG_TABLE_DATA,
+            };
         }
     }
     a.toks = toks;

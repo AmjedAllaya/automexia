@@ -307,6 +307,24 @@ pub(super) fn banner_counts(
     if !toks.iter().any(|t| counts(&t)) {
         return false;
     }
+    // Fields never carry surrounding whitespace: the heading text between two
+    // counts is trimmed, and a gap of only spaces is not a field.
+    let gap = |out: &mut Vec<super::Field>, from: u32, to: u32| {
+        let Some(slice) = text.get(from as usize..to as usize) else {
+            return;
+        };
+        let lead = slice.len() - slice.trim_start().len();
+        let trimmed = slice.trim();
+        if !trimmed.is_empty() {
+            let at = from + lead as u32;
+            super::lines::push_field(
+                out,
+                at,
+                at + trimmed.len() as u32,
+                FieldRole::Heading,
+            );
+        }
+    };
     let mut cursor = start;
     for tok in toks.iter().filter(|t| t.start >= start && t.end <= end) {
         let Some(role) = tok.role else { continue };
@@ -320,11 +338,11 @@ pub(super) fn banner_counts(
         ) {
             continue;
         }
-        super::lines::push_field(out, cursor, tok.start, FieldRole::Heading);
+        gap(out, cursor, tok.start);
         super::lines::push_field(out, tok.start, tok.end, role);
         cursor = tok.end;
     }
-    super::lines::push_field(out, cursor, end, FieldRole::Heading);
+    gap(out, cursor, end);
     true
 }
 

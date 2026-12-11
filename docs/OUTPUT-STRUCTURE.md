@@ -35,6 +35,7 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Adjacency | `lines` | A word beside a version is the *subject* (`tar (1.35)`, `lodash@4`, `name==1.2`, `tool-1.0.2`, optionally past an architecture). `key=value` yields a label. |
 | Credential prompts | `credentials` | A short, request-shaped label that asks for a secret, a code or an account name (`[sudo] password for alice:`, `Enter passphrase for key '…':`, `Verification code:`, `Username for '…':`). See [Credential prompts](#credential-prompts). |
 | Traces | `traces` | Stack frames (`File "app.py", line 12, in main`, `at handler (/srv/app/index.js:14:22)`, `at pkg.Class.method(Main.java:42)`), error type labels (`ValueError:`, `java.io.IOException:`), exit codes (`exit status 2`), signal deaths (`Segmentation fault (core dumped)`, `Killed`). See [Stack traces and exit states](#stack-traces-and-exit-states). |
+| Tables | `tables` | Column titles over aligned rows (`NAME   READY   STATUS`, `CONTAINER ID   IMAGE`, a dashed underline), and state words in the cells (`Running`, `CrashLoopBackOff`, `Up`, `Exited`). See [Tables](#tables). |
 | Version control | `vcs` | Changed-file labels (`modified:   path`, `new file:`, `both modified:`), short status codes (` M path`, `?? path`, `UU path`), push and fetch results (`! [rejected]`, `[new branch]`), commit ranges (`1a2b3c4..5d6e7f8`), and diffstat bars and summaries. See [Version control](#version-control). |
 | Data | `data` | Quoted keys (`"name": "widget"`), the literals `true`, `false` and `null` as values, and `key = value` pairs. See [Data formats](#data-formats). |
 | Results | `results` | Counts beside a result word (`5 passed`, `1 failed`, `2 warnings`, `0 Error(s)`), test progress runs (`..F.s..x`), counted labels (`Failures: 1`, `errors=2`), and how a test or package ended (`... ok`, `ok 3 - adds`, `not ok`, `--- PASS:`, `test result: ok.`). See [Test and build results](#test-and-build-results). |
@@ -238,6 +239,31 @@ label (`modified: nothing at all here`), a bracketed word that is not in the lis
 A sentence such as `the 12 insertions(+) were a typo` is colored like a summary;
 colors never change the text.
 
+## Tables
+
+Aligned-column output (`kubectl get`, `docker ps`, `helm list`, `systemctl list-units`,
+event listings) reads better when the column titles stand apart and the state
+cells carry their color. A table is found from the rows alone: per-row analysis
+records where each cell starts, and `Analyzer::finish` accepts a table only when
+rows line up under a header.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Cell | A run of words separated from the next by two or more spaces or a tab. A row has at most 32 cells | |
+| Column titles | At least three cells; every word capitalised (`NAME`, `Reason`, `%CPU`, `MAJ:MIN`), at most three words per cell, and no other styling in the row | each cell `heading` |
+| Underline | Every word is a run of two or more `-` or `=`, with a gap of two spaces somewhere | each run `muted` |
+| Table | A titles row, an optional underline, then one or more rows that have at least two cells and share at least two cell-start columns with the titles. The first row that does not ends it | titles and state words as listed |
+| State word | The first word of a cell, in any case: `Running`, `Ready`, `Healthy`, `Active`, `Up`, `Completed`, `Succeeded`, `Bound`, `Available`, `Online`, `Enabled`, `Synced`, `Connected`, `Valid`, `Deployed` (`success`); `Pending`, `Creating`, `Terminating`, `Starting`, `Waiting`, `Unknown`, `Degraded`, `Progressing`, `ContainerCreating`, `PodInitializing`, `Warning`, `Suspended`, `Paused`, `Stopping`, `Restarting`, `Updating`, `Scaling`, `Draining`, `Deploying`, `Initializing`, `<pending>` (`warning`); `Failed`, `Error`, `CrashLoopBackOff`, `ErrImagePull`, `ImagePullBackOff`, `Evicted`, `OOMKilled`, `Unhealthy`, `Exited`, `Dead`, `Down`, `Offline`, `NotReady`, `Unavailable`, `Lost`, `Unschedulable`, `Invalid`, `Failure`, `BackOff`, and any capitalised word ending in `Error` or `BackOff` (`error`); `<none>`, `<unknown>`, `inactive`, `disabled`, `stopped` (`muted`). An `Init:` prefix and a comma list (`Ready,SchedulingDisabled`) are read by their first state | as listed |
+
+A row another recognizer owns (the terminal's severity classifier, for example)
+is recorded with `Analyzer::push_skipped`: it is never styled, and a table
+continues across it, while a blank row or a prompt boundary ends the table.
+
+State words are colored only inside a table and only when the word has no other
+styling, so `The pod is Running` stays plain and a verb-led row keeps its phase. A
+titles row with no rows under it, two-cell listings (`Name  Value`), rows that do
+not line up, and prose with double spaces are left as they were.
+
 ## Adding or changing a rule
 
 1. Put a fictional, representative screen in
@@ -300,6 +326,7 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `tables` corpus, and the column title, underline, state word and negative rules in `output_structure_rules.rs`.
 * `vcs` corpus, and the changed-file, short status, ref result, commit range and diffstat rules in `output_structure_rules.rs`.
 * `data` corpus, and the quoted key, literal and pair rules in `output_structure_rules.rs`.
 * `results` corpus, and the counted result, counted label, banner, progress run, test row and marker rules in `output_structure_rules.rs`, with properties that include the result words and progress runs.
