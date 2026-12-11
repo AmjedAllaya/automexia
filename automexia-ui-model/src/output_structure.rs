@@ -41,6 +41,7 @@
 //! once the [`Analyzer`] scratch buffers have grown.
 
 mod credentials;
+mod data;
 mod lexer;
 mod lines;
 mod progress;

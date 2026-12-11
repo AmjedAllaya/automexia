@@ -1269,3 +1269,103 @@ fn result_words_in_capitals_are_levels() {
     assert!(s.has(3, "FAILURE", FieldRole::Error));
     assert!(s.has(4, "FAILURE:", FieldRole::Error));
 }
+
+#[test]
+fn a_quoted_key_before_a_colon_is_a_label_and_its_value_is_not() {
+    let s = screen(&[
+        "{",
+        "  \"name\": \"widget\",",
+        "  \"count\": 42,",
+        "  \"nested\": { \"ok\": true, \"ratio\": 0.75 }",
+        "{'a': 1, 'b': 2}",
+        "{\"level\":\"info\",\"port\":8080}",
+    ]);
+    assert!(s.has(1, "\"name\"", FieldRole::Label));
+    assert!(s.has(1, "\"widget\"", FieldRole::Quoted));
+    assert!(s.has(2, "\"count\"", FieldRole::Label));
+    assert!(s.has(2, "42", FieldRole::Number));
+    assert!(s.has(3, "\"nested\"", FieldRole::Label));
+    assert!(s.has(3, "\"ok\"", FieldRole::Label));
+    assert!(s.has(3, "true", FieldRole::Info));
+    assert!(s.has(4, "'a'", FieldRole::Label));
+    assert!(s.has(4, "'b'", FieldRole::Label));
+    assert!(s.has(5, "\"level\"", FieldRole::Label));
+    assert!(s.has(5, "\"port\"", FieldRole::Label));
+    // The text is never changed.
+    assert_eq!(s.rows[1], "  \"name\": \"widget\",");
+}
+
+#[test]
+fn a_quoted_word_in_a_sentence_is_not_a_key() {
+    let s = screen(&[
+        "cat: '/etc/example.conf': Permission denied",
+        "ls: cannot access 'missing': No such file or directory",
+        "error: \"name\": is not allowed here",
+        "Username for 'host':",
+        "\"name\":",
+    ]);
+    assert!(s.has(0, "'/etc/example.conf'", FieldRole::Path));
+    for (row, quoted) in [
+        (1, "'missing'"),
+        (2, "\"name\""),
+        (3, "'host'"),
+        (4, "\"name\""),
+    ] {
+        assert_ne!(s.role_of(row, quoted), Some(FieldRole::Label), "row {row}");
+    }
+}
+
+#[test]
+fn true_false_and_null_are_values_only_where_a_value_goes() {
+    let s = screen(&[
+        "enabled: true",
+        "parent: null",
+        "\"flags\": [true, false, null],",
+        "verbose = false",
+        "it is true that nothing is null",
+        "the answer is false.",
+        "Set the flag to true, then retry",
+        "True and None are Python spellings",
+    ]);
+    assert!(s.has(0, "true", FieldRole::Info));
+    assert!(s.has(1, "null", FieldRole::Muted));
+    assert!(s.has(2, "true", FieldRole::Info));
+    assert!(s.has(2, "false", FieldRole::Info));
+    assert!(s.has(2, "null", FieldRole::Muted));
+    assert!(s.has(3, "false", FieldRole::Info));
+    for row in 4..8 {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| !matches!(role, FieldRole::Info | FieldRole::Muted)),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn a_key_equals_value_row_is_a_pair() {
+    let s = screen(&[
+        "host = \"0.0.0.0\"",
+        "port = 8080",
+        "retries = 3",
+        "x == y",
+        "a = b = c",
+        "= leading",
+        "1 = one",
+    ]);
+    assert_eq!(s.kind(0), LineKind::KeyValue);
+    assert!(s.has(0, "host", FieldRole::Label));
+    assert!(s.has(0, "=", FieldRole::Muted));
+    assert!(s.has(0, "\"0.0.0.0\"", FieldRole::Quoted));
+    assert!(s.has(1, "8080", FieldRole::Number));
+    assert!(s.has(2, "retries", FieldRole::Label));
+    // `==` is a comparison; a number or a bare `=` does not start a pair.
+    assert_eq!(s.role_of(3, "x"), None);
+    assert!(s
+        .fields(5)
+        .iter()
+        .all(|(_, role)| *role != FieldRole::Label));
+    assert_eq!(s.role_of(6, "1"), Some(FieldRole::Number));
+}

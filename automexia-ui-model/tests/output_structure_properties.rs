@@ -168,6 +168,14 @@ const SOUP: &[&str] = &[
     "result:",
     "?",
     "Warning(s)",
+    "\"name\":",
+    "\"ok\":",
+    "{",
+    "true,",
+    "false]",
+    "null",
+    "=",
+    "'a':",
 ];
 
 fn soup() -> impl Strategy<Value = String> {
@@ -272,6 +280,9 @@ const PROMPT_OPENERS: &[&str] = &[
     "test result:",
     "?   ",
     "..F.",
+    "  \"key\":",
+    "{ \"k\": true,",
+    "retries =",
 ];
 
 proptest! {

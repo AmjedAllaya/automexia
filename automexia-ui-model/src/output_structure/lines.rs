@@ -6,7 +6,7 @@
 //! of words that are still unstyled.
 
 use super::{
-    credentials,
+    credentials, data,
     lexer::{self, Word},
     progress, prompts, results, shapes, traces, Analyzer, Field, FieldRole, LineKind,
     Row, FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED,
@@ -426,7 +426,9 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
         let (start, end) = (word.core_start as usize, word.core_end as usize);
         if word.quoted {
             let inner = core.get(1..core.len().saturating_sub(1)).unwrap_or("");
-            let role = if shapes::classify_word(inner) == Some(FieldRole::Url) {
+            let role = if data::is_key(text, words, w, inner) {
+                FieldRole::Label
+            } else if shapes::classify_word(inner) == Some(FieldRole::Url) {
                 FieldRole::Url
             } else if shapes::path_len(inner).is_some() {
                 FieldRole::Path
@@ -607,7 +609,18 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                 false,
             ),
             None => {
-                if !results::dot_progress(
+                if let Some(role) = data::literal(text, &word, core, toks) {
+                    push_tok(
+                        toks,
+                        start,
+                        end,
+                        Some(role),
+                        &word,
+                        comma,
+                        word.colon,
+                        false,
+                    );
+                } else if !results::dot_progress(
                     word.raw(text),
                     word.start,
                     words.len() == 1,
@@ -1220,7 +1233,11 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     }
 
     // 8. `Label: value` facts.
-    let facts = key_values(text, &mut toks, lead);
+    let mut facts = key_values(text, &mut toks, lead);
+    if !facts && lead == 0 && !heading_row && data::assignment(text, &a.words, &mut toks)
+    {
+        facts = true;
+    }
     results::label_counts(text, &mut toks);
     if facts {
         kind = LineKind::KeyValue;
