@@ -21,6 +21,14 @@ Yes. Run Git, Python, database clients, and other programs with normal shell
 syntax. Each tool keeps its own credentials, configuration, networking, and
 command behavior.
 
+## What are Quick Actions?
+
+A [Quick Action](user-guide/quick-actions.md) is a saved command you review before
+it reaches the terminal. Open them with `Ctrl+Shift+O` (`Cmd+Shift+O` on macOS),
+choose an action, read the exact command, and then insert it on your prompt or
+copy it. Nothing runs until you press Enter. **How Quick Actions work** inside
+the list is a short in-app guide.
+
 ## Does Automexia press Enter for me?
 
 Paste and **Insert without Enter** do not submit commands; you press Enter to
