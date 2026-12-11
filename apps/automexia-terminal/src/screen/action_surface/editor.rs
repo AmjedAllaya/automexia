@@ -37,6 +37,21 @@ enum Field {
     AddArgument,
 }
 
+impl Field {
+    /// Identifier of the editor control that opens this field.
+    fn control_id(self) -> String {
+        match self {
+            Self::Name => "name".into(),
+            Self::Description => "description".into(),
+            Self::Command => "command".into(),
+            Self::Timeout => "timeout".into(),
+            Self::Executable => "executable".into(),
+            Self::Argument(index) => format!("argument:{index}"),
+            Self::AddArgument => "add-argument".into(),
+        }
+    }
+}
+
 fn fresh_id() -> String {
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     format!(
@@ -673,6 +688,9 @@ impl Screen<'_> {
             },
         };
         editor.field = Some(field);
+        // Accepting or cancelling the edit returns to the same control, so a person
+        // filling in fields can keep moving down the list.
+        editor.focus = Some(field.control_id());
         self.renderer
             .command_palette
             .enter_action_text(label.into(), value);
@@ -862,5 +880,25 @@ impl Screen<'_> {
         let parent = self.renderer.command_palette.take_menu_origin();
         self.open_action_center();
         self.renderer.command_palette.remember_menu_origin(parent);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_field_returns_to_the_control_that_opened_it() {
+        for (field, id) in [
+            (Field::Name, "name"),
+            (Field::Description, "description"),
+            (Field::Command, "command"),
+            (Field::Timeout, "timeout"),
+            (Field::Executable, "executable"),
+            (Field::Argument(3), "argument:3"),
+            (Field::AddArgument, "add-argument"),
+        ] {
+            assert_eq!(field.control_id(), id);
+        }
     }
 }

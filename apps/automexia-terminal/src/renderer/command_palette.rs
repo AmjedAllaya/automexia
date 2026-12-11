@@ -2060,6 +2060,15 @@ impl CommandPalette {
                 .min(self.filtered_rows().len().saturating_sub(1));
             self.scroll_offset = self.scroll_offset.min(self.selected_index);
             self.wheel_accumulated_y = 0.0;
+            // First-run guidance is explanatory text. Start on the first control so
+            // Enter does something useful, but never move a user who has navigated.
+            let on_notice = self.query.is_empty()
+                && self.filtered_rows().get(self.selected_index).is_some_and(
+                    |(_, row)| matches!(row, PaletteRow::QuickActionNotice { .. }),
+                );
+            if on_notice {
+                self.focus_action_control(None);
+            }
         }
     }
 
@@ -4586,10 +4595,25 @@ mod tests {
         assert_eq!(notices.len(), 3);
         assert!(notices[0].contains("saved command"), "{notices:?}");
         assert!(notices[1].contains("New Quick Action"), "{notices:?}");
-        // Guidance precedes every control and is never an activation target.
+        // Guidance precedes every control and is never an activation target...
         assert!(matches!(rows[0].1, PaletteRow::QuickActionNotice { .. }));
         assert!(palette.get_selected_action_item_id().is_none());
-        assert!(palette.selected_action_control().is_none());
+        // ...so the highlight starts on the first control, the guide.
+        assert_eq!(palette.selected_action_control().as_deref(), Some("help"));
+        // A user who moved to another control keeps their place on refresh.
+        palette.move_selection_down();
+        assert_eq!(
+            palette.selected_action_control().as_deref(),
+            Some("new-action")
+        );
+        palette.update_action_items(
+            Vec::new(),
+            empty_list_notice(EmptyListReason::NothingSaved),
+        );
+        assert_eq!(
+            palette.selected_action_control().as_deref(),
+            Some("new-action")
+        );
     }
 
     #[test]
