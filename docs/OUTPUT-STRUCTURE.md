@@ -37,6 +37,7 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Traces | `traces` | Stack frames (`File "app.py", line 12, in main`, `at handler (/srv/app/index.js:14:22)`, `at pkg.Class.method(Main.java:42)`), error type labels (`ValueError:`, `java.io.IOException:`), exit codes (`exit status 2`), signal deaths (`Segmentation fault (core dumped)`, `Killed`). See [Stack traces and exit states](#stack-traces-and-exit-states). |
 | Tables | `tables` | Column titles over aligned rows (`NAME   READY   STATUS`, `CONTAINER ID   IMAGE`, a dashed underline), and state words in the cells (`Running`, `CrashLoopBackOff`, `Up`, `Exited`). See [Tables](#tables). |
 | Diagnostics | `diagnostics` | Compiler and linter locations (`main.c:12:5:`, `app.ts(12,5):`), severity and code (`error TS2322:`, `C0114:`), stylish linter rows (`12:5  error  message  rule`), and the underline runs of a source excerpt (`^^^`, `---`). See [Compiler and linter messages](#compiler-and-linter-messages). |
+| Plans | `plans` | The outcome of a planned change (`# aws_instance.web will be created`), the symbols of a plan (`+`, `-`, `~`, `-/+`, `<=`), counted outcomes (`Plan: 1 to add, 0 to change, 1 to destroy.`, `Resources: 2 added, 1 changed`), placeholders (`(known after apply)`), and apply progress (`Creating...`, `Creation complete after 12s`). See [Infrastructure plans](#infrastructure-plans). |
 | Version control | `vcs` | Changed-file labels (`modified:   path`, `new file:`, `both modified:`), short status codes (` M path`, `?? path`, `UU path`), push and fetch results (`! [rejected]`, `[new branch]`), commit ranges (`1a2b3c4..5d6e7f8`), and diffstat bars and summaries. See [Version control](#version-control). |
 | Data | `data` | Quoted keys (`"name": "widget"`), the literals `true`, `false` and `null` as values, and `key = value` pairs. See [Data formats](#data-formats). |
 | Results | `results` | Counts beside a result word (`5 passed`, `1 failed`, `2 warnings`, `0 Error(s)`), test progress runs (`..F.s..x`), counted labels (`Failures: 1`, `errors=2`), and how a test or package ended (`... ok`, `ok 3 - adds`, `not ok`, `--- PASS:`, `test result: ok.`). See [Test and build results](#test-and-build-results). |
@@ -285,6 +286,26 @@ are amber and an error's are red. A severity that is not followed by a code
 known to be source (`notes.xyz:12:`), a host and port (`example.com:443`), prose that
 names a file, and a stylish row with one space between cells are left as they were.
 
+## Infrastructure plans
+
+Tools that show a plan before changing anything (Terraform, OpenTofu, Pulumi and
+others) print what will happen to each resource, then apply it. The rules read
+those shapes, so any tool that prints them benefits.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Outcome comment | A row that starts with `#`, an address, and ends with `will be created` (`success`), `will be destroyed`, `must be replaced`, `will be replaced`, `has been deleted` (`error`), `will be updated in-place`, `has changed` (`warning`) or `will be read during apply` (`info`) | the phrase by its meaning, the address `heading` |
+| Hidden attributes | `# (3 unchanged attributes hidden)` | `muted` |
+| Plan symbol | `+` (`added`), `-` (`removed`), `~` (`warning`), `-/+` and `+/-` (`error`) and `<=` (`info`) at the start of a row, only inside a plan: after a row that opens a resource (`+ resource "t" "n" {`, until its closing brace), or under a row that ends in `symbols:` or reads `Changes to Outputs:` | the symbol |
+| Counted outcome | A count and `to add`, `to change`, `to destroy` (also `to create`, `to update`, `to delete`, `to replace`, `to import`, `to remove`, `to forget`), or `added`, `changed`, `destroyed` (also `created`, `updated`, `deleted`, `replaced`, `imported`, `removed`, `modified`, `unchanged`), twice or more in a row, or once after a symbol (`+ 3 created`), or `5 unchanged` alone. A zero count is `zero` | the pair by what happened |
+| Placeholder | `(known after apply)`, `(sensitive value)`, `(sensitive)` | `muted`, with the parentheses |
+| Progress | After a label, a capitalised gerund with an ellipsis (`Creating...`) or `Still creating...`; and a capitalised word, `complete`, `after` (`Creation complete after 12s`) | `phase` and `success` |
+
+A bullet that merely starts with `+` or `-`, a symbol after the closing brace of
+a resource, a single count in a sentence (`3 added to the list`) and an
+outcome phrase that does not end the comment are left as they were. Colors never
+change the text.
+
 ## Adding or changing a rule
 
 1. Put a fictional, representative screen in
@@ -334,7 +355,7 @@ Rejected, with reasons:
 
 ## Verification
 
-* `automexia-ui-model/tests/output_structure_corpus.rs`: 25 reviewed corpora,
+* `automexia-ui-model/tests/output_structure_corpus.rs`: 26 reviewed corpora,
   prose negatives, padding invariance.
 * `automexia-ui-model/tests/output_structure_rules.rs`: rule-level behavior and
   past regressions.
@@ -347,6 +368,7 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `plans` corpus, and the outcome comment, symbol, legend, counted outcome and apply progress rules in `output_structure_rules.rs`.
 * `diagnostics` corpus, and the bare source file, parenthesised location, severity and code, caret row, underline row and stylish row rules in `output_structure_rules.rs`.
 * `tables` corpus, and the column title, underline, state word and negative rules in `output_structure_rules.rs`.
 * `vcs` corpus, and the changed-file, short status, ref result, commit range and diffstat rules in `output_structure_rules.rs`.

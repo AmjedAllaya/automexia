@@ -34,6 +34,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | Git status, pushes and diffstats (`modified:   src/main.rs`, ` M src/main.rs`, `! [rejected]`, `1a2b3c4..5d6e7f8`, `12 ++++----`) | Amber modified, green new, red deleted and conflicts, per-letter short status codes, green and red diffstat bars |
 | JSON, YAML and TOML (`"name": "widget"`, `enabled: true`, `host = "0.0.0.0"`) | Accent keys, quoted strings, blue numbers, and `true`, `false` and `null` in their own colors |
 | Test and build results (`5 passed, 1 failed`, `..F.s..`, `ok 1 - adds`, `--- PASS: TestAdd`, `Failures: 1`) | Green passes, red failures, amber skips, dim zeros, one color per test in a progress run |
+| Infrastructure plans (`# aws_instance.web will be created`, `+ resource "…" {`, `Plan: 1 to add, 0 to change, 1 to destroy.`) | Green creates, amber updates, red destroys and replacements, quiet placeholders, colored counts and apply progress |
 | Stack traces and how a program ended (`at handler (index.js:14:22)`, `File "app.py", line 12`, `ValueError:`, `exit status 2`, `Killed`) | Quiet markers, blue function names, path colors, red error types and non-zero exit codes |
 | Checkboxes and selection menus (`[x]`, `[ ]`, `❯ npm` with its options) | Green ticks, quiet empty boxes, accent highlighted entry |
 | Password, passphrase, PIN, code and username prompts (`[sudo] password for alice:`) | Bold amber secret word, blue account name, and a lock, shield or person icon after the prompt |
@@ -144,6 +145,18 @@ colors even without a colon (`error TS2322:`), and the message code (`TS2322`,
 no-undef`) quiet the position and the rule and color the severity. A file name
 without a line (`see main.c for details`), a host and port (`example.com:443`) and a
 row with single-space gaps are left alone.
+
+## Infrastructure plans
+
+A Terraform-style plan reads at a glance. The comment above each resource colors
+what will happen (`will be created` green, `will be updated in-place` amber,
+`will be destroyed` and `must be replaced` red), the `+`, `~`, `-` and `-/+`
+symbols inside the plan take the same colors, `(known after apply)` is quiet, and
+the summary colors each count by what it counts: `Plan: 2 to add, 1 to change, 2 to
+destroy.` and `Resources: 2 added, 1 changed, 2 destroyed.` Apply progress names
+the phase (`Creating...`) and marks `Creation complete after 12s` as done. The
+symbols are only colored inside a plan, so ordinary `+` and `-` bullets and a
+sentence like `3 added to the list` are left alone.
 
 ## What it never does
 

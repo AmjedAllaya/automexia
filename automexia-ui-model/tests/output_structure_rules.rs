@@ -1804,3 +1804,117 @@ fn stylish_linter_rows_quiet_the_position_and_color_the_severity() {
     assert_eq!(s.role_of(5, "error"), None);
     assert_eq!(s.role_of(6, "maybe"), None);
 }
+
+#[test]
+fn a_plan_comment_colors_what_will_happen() {
+    let s = screen(&[
+        "  # aws_instance.web will be created",
+        "  # aws_instance.db will be updated in-place",
+        "  # aws_s3_bucket.logs will be destroyed",
+        "  # aws_instance.cache must be replaced",
+        "  # data.aws_ami.base will be read during apply",
+        "  # (3 unchanged attributes hidden)",
+        "  # a comment that will be created later",
+        "# will be created",
+    ]);
+    assert!(s.has(0, "will be created", FieldRole::Success));
+    assert!(s.has(0, "aws_instance.web", FieldRole::Heading));
+    assert!(s.has(1, "will be updated in-place", FieldRole::Warning));
+    assert!(s.has(2, "will be destroyed", FieldRole::Error));
+    assert!(s.has(3, "must be replaced", FieldRole::Error));
+    assert!(s.has(4, "will be read during apply", FieldRole::Info));
+    assert!(s.has(5, "3 unchanged attributes hidden", FieldRole::Muted));
+    // The phrase must end the comment and have an address before it.
+    assert!(!s.has(6, "will be created", FieldRole::Success));
+    assert!(!s.has(7, "will be created", FieldRole::Success));
+}
+
+#[test]
+fn plan_symbols_are_read_only_inside_a_plan() {
+    let s = screen(&[
+        "- an ordinary bullet",
+        "+ an ordinary plus row",
+        "  # aws_instance.web will be created",
+        "  + resource \"aws_instance\" \"web\" {",
+        "      + ami = \"ami-123456\"",
+        "      ~ size = \"a\" -> \"b\"",
+        "      - gone = \"x\" -> null",
+        "    }",
+        "  - an indented bullet after the plan",
+    ]);
+    assert_eq!(s.role_of(0, "-"), Some(FieldRole::Marker));
+    assert_eq!(s.role_of(1, "+"), Some(FieldRole::Marker));
+    assert!(s.has(3, "+", FieldRole::Added));
+    assert!(s.has(4, "+", FieldRole::Added));
+    assert!(s.has(5, "~", FieldRole::Warning));
+    assert!(s.has(6, "-", FieldRole::Removed));
+    // The closing brace ends the block.
+    assert_eq!(s.role_of(8, "-"), Some(FieldRole::Marker));
+}
+
+#[test]
+fn replacement_symbols_and_legends_follow_their_introduction() {
+    let s = screen(&[
+        "Resource actions are indicated with the following symbols:",
+        "  + create",
+        "  ~ update in-place",
+        "-/+ destroy and then create replacement",
+        "Something else follows",
+        "  + not a legend entry",
+        "Changes to Outputs:",
+        "  + address = (known after apply)",
+    ]);
+    assert!(s.has(1, "+", FieldRole::Added));
+    assert!(s.has(2, "~", FieldRole::Warning));
+    assert!(s.has(3, "-/+", FieldRole::Error));
+    assert_eq!(s.role_of(5, "+"), Some(FieldRole::Marker));
+    assert!(s.has(7, "+", FieldRole::Added));
+    assert!(s.has(7, "(known after apply)", FieldRole::Muted));
+}
+
+#[test]
+fn planned_and_applied_counts_are_colored_by_what_happened() {
+    let s = screen(&[
+        "Plan: 2 to add, 1 to change, 2 to destroy.",
+        "Plan: 0 to add, 0 to change, 0 to destroy.",
+        "Apply complete! Resources: 2 added, 1 changed, 2 destroyed.",
+        "    + 3 created",
+        "    - 1 deleted",
+        "    5 unchanged",
+        "3 added to the list",
+        "I removed 2 files and 4 destroyed it",
+    ]);
+    assert!(s.has(0, "2 to add", FieldRole::Success));
+    assert!(s.has(0, "1 to change", FieldRole::Warning));
+    assert!(s.has(0, "2 to destroy", FieldRole::Error));
+    assert!(s.has(1, "0 to add", FieldRole::Zero));
+    assert!(s.has(2, "2 added", FieldRole::Success));
+    assert!(s.has(2, "1 changed", FieldRole::Warning));
+    assert!(s.has(2, "2 destroyed", FieldRole::Error));
+    assert!(s.has(3, "3 created", FieldRole::Success));
+    assert!(s.has(3, "+", FieldRole::Added));
+    assert!(s.has(4, "1 deleted", FieldRole::Error));
+    assert!(s.has(5, "5 unchanged", FieldRole::Muted));
+    // One pair in a sentence is a sentence.
+    assert_eq!(s.role_of(6, "3 added"), None);
+    assert_eq!(s.role_of(7, "4 destroyed"), None);
+}
+
+#[test]
+fn apply_progress_names_the_phase_and_the_completion() {
+    let s = screen(&[
+        "aws_instance.web: Creating...",
+        "aws_instance.web: Still creating... [10s elapsed]",
+        "aws_instance.web: Creation complete after 12s [id=i-0abc]",
+        "aws_instance.web: Destruction complete after 1s",
+        "Creating... is what it said",
+        "The migration complete after lunch",
+    ]);
+    assert!(s.has(0, "Creating...", FieldRole::Phase));
+    assert!(s.has(1, "Still creating...", FieldRole::Phase));
+    assert!(s.has(2, "Creation complete", FieldRole::Success));
+    assert!(s.has(3, "Destruction complete", FieldRole::Success));
+    // Only after a label, and only a capitalised word before `complete`.
+    assert_eq!(s.role_of(4, "Creating..."), None);
+    assert_eq!(s.role_of(5, "migration complete"), None);
+}

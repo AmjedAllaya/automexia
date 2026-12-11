@@ -45,6 +45,7 @@ mod data;
 mod diagnostics;
 mod lexer;
 mod lines;
+mod plans;
 mod progress;
 mod prompts;
 mod results;
@@ -384,6 +385,8 @@ pub struct Analyzer {
     diag: Option<FieldRole>,
     /// The previous row began or continued a diagnostic gutter.
     gutter: bool,
+    /// Where the rows being read sit in an infrastructure plan.
+    plan: plans::Plan,
     scratch: Vec<Field>,
 }
 
@@ -400,6 +403,7 @@ impl Analyzer {
         self.diff_active = false;
         self.diag = None;
         self.gutter = false;
+        self.plan = plans::Plan::None;
     }
 
     /// Reset cross-row state (a prompt or other hard boundary) without
@@ -408,6 +412,7 @@ impl Analyzer {
         self.diff_active = false;
         self.diag = None;
         self.gutter = false;
+        self.plan = plans::Plan::None;
     }
 
     pub fn len(&self) -> usize {
