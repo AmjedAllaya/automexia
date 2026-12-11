@@ -176,6 +176,18 @@ const SOUP: &[&str] = &[
     "null",
     "=",
     "'a':",
+    "modified:",
+    "deleted",
+    "M",
+    "??",
+    "[rejected]",
+    "1a2b3c4..5d6e7f8",
+    "->",
+    "|",
+    "++++----",
+    "insertions(+),",
+    "deletions(-)",
+    "CONFLICT",
 ];
 
 fn soup() -> impl Strategy<Value = String> {
@@ -283,6 +295,10 @@ const PROMPT_OPENERS: &[&str] = &[
     "  \"key\":",
     "{ \"k\": true,",
     "retries =",
+    "\tmodified:",
+    " M",
+    " ! [rejected]",
+    " src/main.rs | 12",
 ];
 
 proptest! {

@@ -49,6 +49,7 @@ mod prompts;
 mod results;
 mod shapes;
 mod traces;
+mod vcs;
 
 use lexer::Word;
 

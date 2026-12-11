@@ -1369,3 +1369,151 @@ fn a_key_equals_value_row_is_a_pair() {
         .all(|(_, role)| *role != FieldRole::Label));
     assert_eq!(s.role_of(6, "1"), Some(FieldRole::Number));
 }
+
+#[test]
+fn a_changed_file_label_takes_the_color_of_what_happened() {
+    let s = screen(&[
+        "\tnew file:   docs/new.md",
+        "\tmodified:   src/main.rs",
+        "\tdeleted:    old.txt",
+        "\trenamed:    old.rs -> src/new.rs",
+        "\tboth modified:   src/lib.rs",
+        "\tdeleted by us:   gone.txt",
+    ]);
+    assert!(s.has(0, "new file:", FieldRole::Success));
+    assert!(s.has(1, "modified:", FieldRole::Warning));
+    assert!(s.has(2, "deleted:", FieldRole::Error));
+    assert!(s.has(2, "old.txt", FieldRole::Path));
+    assert!(s.has(3, "renamed:", FieldRole::Info));
+    assert!(s.has(3, "old.rs", FieldRole::Path));
+    assert!(s.has(3, "src/new.rs", FieldRole::Path));
+    assert!(s.has(4, "both modified:", FieldRole::Error));
+    assert!(s.has(5, "deleted by us:", FieldRole::Error));
+    for row in 0..6 {
+        assert_eq!(s.kind(row), LineKind::KeyValue);
+    }
+}
+
+#[test]
+fn a_changed_file_label_needs_an_indent_and_one_file() {
+    let s = screen(&[
+        "Modified: yesterday",
+        "  modified: nothing at all here",
+        "modified: src/main.rs",
+        "  touched: src/main.rs",
+    ]);
+    for row in 0..4 {
+        assert!(
+            s.fields(row).iter().all(|(_, role)| !matches!(
+                role,
+                FieldRole::Warning | FieldRole::Success | FieldRole::Info
+            )),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn a_short_status_code_colors_each_letter() {
+    let s = screen(&[
+        " M src/main.rs",
+        "M  src/staged.rs",
+        "A  src/added.rs",
+        "MM src/both.rs",
+        "D  gone.rs",
+        "R  old.rs -> new.rs",
+        "UU src/conflict.rs",
+        "?? notes.md",
+        "!! target/",
+    ]);
+    assert!(s.has(0, "M", FieldRole::Warning));
+    assert!(s.has(0, "src/main.rs", FieldRole::Path));
+    assert!(s.has(2, "A", FieldRole::Success));
+    assert!(s.has(3, "src/both.rs", FieldRole::Path));
+    assert!(s.has(4, "D", FieldRole::Error));
+    assert!(s.has(5, "R", FieldRole::Info));
+    assert!(s.has(6, "U", FieldRole::Error));
+    assert!(s.has(7, "?", FieldRole::Muted));
+    assert!(s.has(8, "!", FieldRole::Muted));
+    assert_eq!(s.rows[0], " M src/main.rs");
+}
+
+#[test]
+fn a_letter_in_a_sentence_is_not_a_status_code() {
+    let s = screen(&[
+        "A README.md",
+        "M and N are letters",
+        "D notes",
+        "A new file.txt appeared in the listing today",
+        "? what",
+    ]);
+    for row in 0..5 {
+        assert!(
+            s.fields(row).iter().all(|(_, role)| !matches!(
+                role,
+                FieldRole::Warning
+                    | FieldRole::Success
+                    | FieldRole::Error
+                    | FieldRole::Info
+            )),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn a_push_or_fetch_row_says_what_happened_to_each_ref() {
+    let s = screen(&[
+        "   1a2b3c4..5d6e7f8  main -> main",
+        " ! [rejected]        main -> main (non-fast-forward)",
+        " * [new branch]      feature -> origin/feature",
+        " - [deleted]         (none) -> old",
+        " = [up to date]      dev -> origin/dev",
+        " + 1a2b3c4...5d6e7f8 topic -> topic (forced update)",
+        "CONFLICT (content): Merge conflict in src/main.rs",
+    ]);
+    assert!(s.has(0, "1a2b3c4..5d6e7f8", FieldRole::Identifier));
+    assert!(s.has(1, "rejected", FieldRole::Error));
+    assert!(s.has(1, "!", FieldRole::Error));
+    assert!(s.has(2, "new branch", FieldRole::Success));
+    assert!(s.has(3, "deleted", FieldRole::Error));
+    assert!(s.has(4, "up to date", FieldRole::Muted));
+    assert!(s.has(5, "1a2b3c4...5d6e7f8", FieldRole::Identifier));
+    assert!(s.has(6, "CONFLICT", FieldRole::Error));
+}
+
+#[test]
+fn a_bracketed_word_is_a_ref_result_only_from_the_known_list() {
+    let s = screen(&[
+        " ! [shrugged] main -> main",
+        "[rejected]",
+        "see [rejected] later on",
+    ]);
+    assert_eq!(s.role_of(0, "shrugged"), None);
+    assert_eq!(s.role_of(2, "rejected"), None);
+}
+
+#[test]
+fn a_diffstat_colors_its_bar_and_its_summary() {
+    let s = screen(&[
+        " src/main.rs | 12 ++++++++----",
+        " docs/new.md |  4 ++++",
+        " src/old.rs  |  3 ---",
+        " 3 files changed, 12 insertions(+), 4 deletions(-)",
+        " 1 file changed, 1 insertion(+)",
+        "a | b ++",
+        "x | 5 plus ++",
+    ]);
+    assert!(s.has(0, "++++++++", FieldRole::Added));
+    assert!(s.has(0, "----", FieldRole::Removed));
+    assert!(s.has(1, "++++", FieldRole::Added));
+    assert!(s.has(2, "---", FieldRole::Removed));
+    assert!(s.has(3, "12 insertions(+)", FieldRole::Added));
+    assert!(s.has(3, "4 deletions(-)", FieldRole::Removed));
+    assert!(s.has(4, "1 insertion(+)", FieldRole::Added));
+    // Without a count after a `|` it is not a bar.
+    assert_eq!(s.role_of(5, "++"), None);
+    assert_eq!(s.role_of(6, "++"), None);
+}

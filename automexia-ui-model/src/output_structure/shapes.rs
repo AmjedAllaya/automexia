@@ -532,7 +532,7 @@ pub(super) fn level_word(text: &str) -> Option<FieldRole> {
     match text {
         "ERROR" | "FATAL" | "CRITICAL" | "PANIC" | "FAILED" | "FAIL" | "ERR"
         | "SEVERE" => Some(FieldRole::Error),
-        "FAILURE" => Some(FieldRole::Error),
+        "FAILURE" | "CONFLICT" => Some(FieldRole::Error),
         "WARN" | "WARNING" | "WRN" | "SKIP" | "SKIPPED" | "XFAIL" | "XPASS" => {
             Some(FieldRole::Warning)
         }
@@ -834,7 +834,11 @@ pub(super) fn classify_word(core: &str) -> Option<FieldRole> {
     if is_counter(core) {
         return Some(FieldRole::Counter);
     }
-    if is_uuid(core) || is_pointer(core) || is_hash_id(core) {
+    if is_uuid(core)
+        || is_pointer(core)
+        || is_hash_id(core)
+        || super::vcs::is_commit_range(core)
+    {
         return Some(FieldRole::Identifier);
     }
     if is_number(core) {
