@@ -2,6 +2,9 @@
 
 Status: Implemented in source; native compositor, physical trackpad and
 assistive-technology evidence is platform-specific and reported separately.
+The two-line clipping default described below is superseded by
+[ADR 0107](0107-show-long-table-values-in-full.md); the one-line clipping stays
+as the `truncate` choice.
 
 ## Decision
 

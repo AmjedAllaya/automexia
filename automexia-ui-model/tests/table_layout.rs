@@ -1,6 +1,7 @@
-//! Smart inline table layout: content-aware widths, whole tokens, ellipsis
-//! clipping, column priority and typographic roles. Every oracle below is
-//! computed from the source rows, not from the layout under test.
+//! Inline table layout: full values that break at natural separators, height
+//! aware column widths, the opt-in one-line clipping with an ellipsis, column
+//! priority and typographic roles. Every oracle below is computed from the
+//! source rows, not from the layout under test.
 
 use automexia_ui_model::tables::{
     classify_cell, CellRole, ColumnPriority, LayoutOptions, OverflowPolicy, Table,
@@ -225,8 +226,81 @@ fn assert_whole_tokens(layout: &WrappedTable, source: &[String]) {
     }
 }
 
+/// The characters of a cell, as laid out: every fragment in order, without the
+/// spaces a break may consume. Equal to the source value for a full layout.
+fn shown(source: &[String], row: usize, cell: &WrappedCell) -> String {
+    cell.fragments
+        .iter()
+        .flat_map(|f| source[row][f.bytes.clone()].chars())
+        .filter(|c| *c != ' ')
+        .collect()
+}
+
+/// The weakest completeness every non-clipping layout owes, including the
+/// classic wrap: no ellipsis and every character shown once and in order.
+fn assert_shows_every_character(layout: &WrappedTable, source: &[String]) {
+    for (r, row) in layout.rows.iter().enumerate() {
+        for (c, cell) in row.cells.iter().enumerate() {
+            assert!(!cell.ellipsis, "row {r} cell {c}");
+            let expected: String = source[r][cell.source_bytes.clone()]
+                .chars()
+                .filter(|c| *c != ' ')
+                .collect();
+            assert_eq!(shown(source, r, cell), expected, "row {r} cell {c}");
+        }
+    }
+}
+
+/// A full-value layout hides nothing: no ellipsis, every character of every
+/// cell shown once and in order, and each break falls at a space, after a
+/// separator, or (only for a word wider than its column) between graphemes.
+fn assert_complete(layout: &WrappedTable, source: &[String]) {
+    for (r, row) in layout.rows.iter().enumerate() {
+        for (c, cell) in row.cells.iter().enumerate() {
+            assert!(
+                !cell.ellipsis,
+                "row {r} cell {c}: a full layout never clips"
+            );
+            let expected: String = source[r][cell.source_bytes.clone()]
+                .chars()
+                .filter(|c| *c != ' ')
+                .collect();
+            assert_eq!(shown(source, r, cell), expected, "row {r} cell {c}");
+            let content = layout.columns[c].content_width;
+            let value = &source[r][cell.source_bytes.clone()];
+            for fragment in &cell.fragments {
+                let before = &source[r][..fragment.bytes.start];
+                let begins_word = fragment.bytes.start == cell.source_bytes.start
+                    || before.ends_with(' ')
+                    || before.ends_with(is_separator);
+                let begins_inside_word = !begins_word;
+                if begins_inside_word {
+                    // A grapheme cut: only a word wider than the column may be
+                    // cut, so the word it belongs to must exceed the column.
+                    let word_start = before.rfind(' ').map_or(0, |i| i + 1);
+                    let word_end = source[r][fragment.bytes.start..]
+                        .find(' ')
+                        .map_or(source[r].len(), |i| fragment.bytes.start + i)
+                        .min(cell.source_bytes.end);
+                    let word =
+                        &source[r][word_start.max(cell.source_bytes.start)..word_end];
+                    assert!(
+                        cells(word) > content,
+                        "row {r} cell {c}: {word:?} fits {content} cells but was cut"
+                    );
+                }
+            }
+            assert!(!value.is_empty() || cell.fragments.is_empty());
+        }
+    }
+}
+
+fn is_separator(c: char) -> bool {
+    "/\\,;|&?#@>:=.-_+~%\u{2192}".contains(c)
+}
+
 #[test]
-fn smart_layout_keeps_tokens_whole_and_rows_compact_at_every_width() {
+fn smart_layout_shows_every_value_at_every_width() {
     let source = containers();
     let table = detect(&source);
     let natural = natural_width(&table);
@@ -239,19 +313,14 @@ fn smart_layout_keeps_tokens_whole_and_rows_compact_at_every_width() {
         assert_fragments(&layout, &source);
         let classic = table.wrap(width, cells);
         if classic.as_ref().is_ok_and(|classic| *classic == layout) {
-            // Either the table fits naturally or the pane is too narrow for the
-            // smart floors and the classic layout was kept.
+            // Either the table fits naturally or the pane is too narrow for a
+            // readable arrangement and the classic layout was kept; it never
+            // clips either.
+            assert_shows_every_character(&layout, &source);
             continue;
         }
+        assert_complete(&layout, &source);
         smart_shapes += 1;
-        assert_whole_tokens(&layout, &source);
-        for (r, row) in layout.rows.iter().enumerate() {
-            assert!(
-                row.height <= 2,
-                "width {width}: row {r} grew to {} lines",
-                row.height
-            );
-        }
         // Header labels up to twelve cells stay on one line while others give.
         assert_eq!(layout.rows[0].height, 1, "width {width}");
     }
@@ -301,44 +370,39 @@ fn wrap_policy_is_the_classic_layout_and_too_narrow_panes_fall_back_to_it() {
 }
 
 #[test]
-fn a_135_cell_pane_shows_ports_whole_and_clips_the_image_with_an_ellipsis() {
+fn a_135_cell_pane_shows_the_registry_path_in_full_broken_at_its_separators() {
     let source = containers();
     let table = detect(&source);
     let layout = table.layout(135, LayoutOptions::default(), cells).unwrap();
     assert_geometry(&layout, 135, &table);
-    assert_whole_tokens(&layout, &source);
+    assert_fragments(&layout, &source);
+    assert_complete(&layout, &source);
     // Column order: ID, IMAGE, COMMAND, CREATED, STATUS, PORTS, NAMES.
     let image = &layout.rows[4].cells[1];
-    assert!(
-        image.ellipsis,
-        "the registry path cannot fit and must say so"
-    );
+    assert!(!image.ellipsis);
+    let pieces: Vec<_> = image
+        .fragments
+        .iter()
+        .map(|f| fragment_text(&source, 4, f.bytes.clone()))
+        .collect();
     assert_eq!(
-        image.fragments.len(),
-        1,
-        "a single token is clipped, not split"
+        pieces.concat(),
+        "registry.example.com/team/broker/broker:v1.2.3",
+        "{pieces:?}"
     );
-    let shown = fragment_text(&source, 4, image.fragments[0].bytes.clone());
-    assert!(text(&source, 4, image).starts_with(shown));
+    if pieces.len() > 1 {
+        for piece in &pieces[..pieces.len() - 1] {
+            assert!(
+                piece.ends_with(['/', ':', '.', '-', '_']),
+                "{piece:?} must end at a separator"
+            );
+        }
+    }
     for row in 1..=4 {
         let id = &layout.rows[row].cells[0];
         let name = &layout.rows[row].cells[6];
-        assert!(
-            !id.ellipsis && !name.ellipsis,
-            "high priority columns stay whole"
-        );
-    }
-    // The ports of the busiest row occupy at most two lines of whole tokens.
-    let ports = &layout.rows[4].cells[5];
-    assert!(ports.fragments.len() <= 2);
-    for fragment in &ports.fragments {
-        let line = fragment_text(&source, 4, fragment.bytes.clone());
-        for token in line.split(' ') {
-            assert!(
-                text(&source, 4, ports).contains(token),
-                "{token} is a whole source token"
-            );
-        }
+        assert_eq!(id.fragments.len(), 1, "identifiers stay on one line");
+        assert_eq!(name.fragments.len(), 1, "names stay on one line");
     }
     // A multiword status wraps at its space instead of inside a word.
     let status: Vec<_> = layout.rows[2].cells[4]
@@ -350,6 +414,166 @@ fn a_135_cell_pane_shows_ports_whole_and_clips_the_image_with_an_ellipsis() {
         status == ["Up 2 hours (healthy)"] || status == ["Up 2 hours", "(healthy)"],
         "{status:?}"
     );
+}
+
+/// A busy container list: seven published ports make the last column far wider
+/// than the pane, the case a clipped layout used to cut short.
+fn busy_containers() -> Vec<String> {
+    render(&rows(&[
+        &[
+            "CONTAINER ID",
+            "IMAGE",
+            "COMMAND",
+            "CREATED",
+            "STATUS",
+            "PORTS",
+            "NAMES",
+        ],
+        &[
+            "3af0e3249391",
+            "shop-frontend",
+            "\"nginx -g 'daemon of…\"",
+            "2 weeks ago",
+            "Up 30 minutes",
+            "127.0.0.1:5173->80/tcp",
+            "shop-frontend-1",
+        ],
+        &[
+            "1ae832a28c42",
+            "shop-backend",
+            "\"uvicorn main:app --…\"",
+            "2 weeks ago",
+            "Up 30 minutes (healthy)",
+            "127.0.0.1:8000->8000/tcp",
+            "shop-backend-1",
+        ],
+        &[
+            "5e6c86424e21",
+            "registry.example.com/team/broker/broker:v25.2.3",
+            "\"/entrypoint.sh redp…\"",
+            "5 weeks ago",
+            "Up 30 minutes (healthy)",
+            "8081-8082/tcp, 127.0.0.1:9644->9644/tcp, 9092/tcp, 127.0.0.1:18081->18081/tcp, \
+             127.0.0.1:18082->18082/tcp, 127.0.0.1:19092->19092/tcp, 127.0.0.1:19644->19644/tcp",
+            "shop-broker-1",
+        ],
+    ]))
+}
+
+fn total_lines(layout: &WrappedTable) -> usize {
+    layout.rows.iter().map(|row| row.height).sum()
+}
+
+#[test]
+fn long_values_get_the_room_and_only_the_busiest_row_grows() {
+    let source = busy_containers();
+    let table = detect(&source);
+    let layout = table.layout(190, LayoutOptions::default(), cells).unwrap();
+    assert_geometry(&layout, 190, &table);
+    assert_complete(&layout, &source);
+    // The short rows stay on one line; the registry row absorbs the wrapping.
+    for row in 0..3 {
+        assert_eq!(layout.rows[row].height, 1, "row {row}");
+    }
+    assert!(layout.rows[3].height <= 3, "{}", layout.rows[3].height);
+    // Short, important columns keep their natural width.
+    let natural = table.wrap(10_000, cells).unwrap();
+    for column in [0, 3, 6] {
+        assert_eq!(
+            layout.columns[column].content_width, natural.columns[column].content_width,
+            "column {column}"
+        );
+    }
+    // Ports wrap at the separators between mappings, so a whole mapping is
+    // never cut when the line has room for it.
+    let ports = &layout.rows[3].cells[5];
+    let last = ports.fragments.len() - 1;
+    for fragment in &ports.fragments[..last] {
+        let line = fragment_text(&source, 3, fragment.bytes.clone());
+        assert!(line.ends_with(','), "{line:?} should end after a mapping");
+    }
+}
+
+#[test]
+fn a_mid_width_pane_wraps_the_port_list_not_every_age_and_status() {
+    let source = busy_containers();
+    let table = detect(&source);
+    let layout = table.layout(150, LayoutOptions::default(), cells).unwrap();
+    assert_geometry(&layout, 150, &table);
+    assert_complete(&layout, &source);
+    // The age and the command are short and keep a line each in every row;
+    // narrowing them one cell at a time would cost a line per row.
+    for (row, line) in layout.rows.iter().enumerate() {
+        for column in [0, 2, 3] {
+            assert_eq!(line.cells[column].fragments.len(), 1, "row {row} {column}");
+        }
+    }
+    // The long port list takes the shortage, and the table ends up shorter
+    // than breaking every cell anywhere.
+    let ports = &layout.rows[3].cells[5];
+    assert!(ports.fragments.len() >= 3, "{}", ports.fragments.len());
+    let classic = table.wrap(150, cells).unwrap();
+    assert!(total_lines(&layout) < total_lines(&classic));
+    assert!(total_lines(&layout) <= 10, "{}", total_lines(&layout));
+}
+
+#[test]
+fn the_allocation_keeps_the_table_about_as_short_as_the_classic_wrap_or_shorter() {
+    let source = busy_containers();
+    let table = detect(&source);
+    let (mut smart_total, mut classic_total, mut compared) = (0, 0, 0);
+    for width in 100..=natural_width(&table) {
+        let (Ok(smart), Ok(classic)) = (
+            table.layout(width, LayoutOptions::default(), cells),
+            table.wrap(width, cells),
+        ) else {
+            continue;
+        };
+        assert_complete(&smart, &source);
+        // Whole words and tidy breaks may cost a line now and then; they must
+        // never make the table meaningfully taller than breaking anywhere.
+        assert!(
+            total_lines(&smart) <= total_lines(&classic) + 2,
+            "width {width}: {} lines against the classic {}",
+            total_lines(&smart),
+            total_lines(&classic)
+        );
+        smart_total += total_lines(&smart);
+        classic_total += total_lines(&classic);
+        compared += 1;
+    }
+    assert!(compared > 50);
+    assert!(
+        smart_total < classic_total,
+        "{smart_total} lines in all, against the classic {classic_total}"
+    );
+}
+
+#[test]
+fn a_pane_too_narrow_for_any_break_falls_back_to_the_classic_wrap_and_still_shows_everything(
+) {
+    let source = busy_containers();
+    let table = detect(&source);
+    let WrapError::TooNarrow { minimum_width } = table.wrap(0, cells).unwrap_err() else {
+        panic!("a zero-width pane cannot hold a table");
+    };
+    for width in minimum_width..minimum_width + 30 {
+        let layout = table
+            .layout(width, LayoutOptions::default(), cells)
+            .unwrap();
+        assert_geometry(&layout, width, &table);
+        assert_fragments(&layout, &source);
+        for (r, row) in layout.rows.iter().enumerate() {
+            for cell in &row.cells {
+                assert!(!cell.ellipsis);
+                assert_eq!(
+                    shown(&source, r, cell),
+                    source[r][cell.source_bytes.clone()].replace(' ', ""),
+                    "width {width}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -437,7 +661,7 @@ fn truncate_policy_uses_one_line_and_marks_every_clipped_value() {
 }
 
 #[test]
-fn clipping_never_splits_a_wide_glyph_and_measures_complete_graphemes() {
+fn breaking_and_clipping_never_split_a_wide_glyph_and_measure_complete_graphemes() {
     let ruled = render(&rows(&[
         &["NAME", "TEXT", "STATE"],
         &[
@@ -452,20 +676,29 @@ fn clipping_never_splits_a_wide_glyph_and_measures_complete_graphemes() {
         ],
     ]));
     let table = Table::detect(ruled.clone(), cells).expect("CJK table");
+    let truncate = LayoutOptions {
+        overflow: OverflowPolicy::Truncate,
+        max_cell_lines: 1,
+    };
     for width in 24..90 {
-        let Ok(layout) = table.layout(width, LayoutOptions::default(), cells) else {
-            continue;
-        };
-        assert_geometry(&layout, width, &table);
-        assert_fragments(&layout, &ruled);
-        for (r, row) in layout.rows.iter().enumerate() {
-            if row.kind == TableRowKind::Rule {
+        for options in [LayoutOptions::default(), truncate] {
+            let Ok(layout) = table.layout(width, options, cells) else {
                 continue;
+            };
+            assert_geometry(&layout, width, &table);
+            assert_fragments(&layout, &ruled);
+            if options.overflow == OverflowPolicy::Smart {
+                assert_complete(&layout, &ruled);
             }
-            for cell in &row.cells {
-                for fragment in &cell.fragments {
-                    assert!(ruled[r].is_char_boundary(fragment.bytes.start));
-                    assert!(ruled[r].is_char_boundary(fragment.bytes.end));
+            for (r, row) in layout.rows.iter().enumerate() {
+                if row.kind == TableRowKind::Rule {
+                    continue;
+                }
+                for cell in &row.cells {
+                    for fragment in &cell.fragments {
+                        assert!(ruled[r].is_char_boundary(fragment.bytes.start));
+                        assert!(ruled[r].is_char_boundary(fragment.bytes.end));
+                    }
                 }
             }
         }
@@ -609,21 +842,30 @@ fn layout_roles_are_attached_to_cells_in_every_policy() {
 }
 
 #[test]
-fn line_cap_is_clamped_and_hostile_options_cannot_expand_a_cell() {
+fn line_target_is_clamped_and_hostile_options_cannot_expand_a_cell() {
     let source = containers();
     let table = detect(&source);
     for max_cell_lines in [0, 1, 2, MAX_CELL_LINES, MAX_CELL_LINES + 1, usize::MAX] {
-        let options = LayoutOptions {
+        // The full layout treats the value as a target and never clips.
+        let smart = LayoutOptions {
             overflow: OverflowPolicy::Smart,
             max_cell_lines,
         };
-        let layout = table.layout(120, options, cells).unwrap();
+        let layout = table.layout(120, smart, cells).unwrap();
+        assert_fragments(&layout, &source);
+        assert_complete(&layout, &source);
+        for row in &layout.rows {
+            assert!(row.height <= MAX_CELL_LINES);
+        }
+        // The compact layout is always one line, whatever is asked.
+        let truncate = LayoutOptions {
+            overflow: OverflowPolicy::Truncate,
+            max_cell_lines,
+        };
+        let layout = table.layout(120, truncate, cells).unwrap();
         assert_fragments(&layout, &source);
         for row in &layout.rows {
-            assert!(row.height <= MAX_CELL_LINES.max(1));
-            for cell in &row.cells {
-                assert!(cell.fragments.len() <= max_cell_lines.clamp(1, MAX_CELL_LINES));
-            }
+            assert_eq!(row.height, 1);
         }
     }
 }
@@ -686,14 +928,16 @@ proptest! {
                 continue;
             }
             assert_fragments(&layout, &source);
-            assert_whole_tokens(&layout, &source);
-            let limit = if overflow == OverflowPolicy::Truncate {
-                1
+            if overflow == OverflowPolicy::Truncate {
+                assert_whole_tokens(&layout, &source);
+                for row in &layout.rows {
+                    prop_assert_eq!(row.height, 1);
+                }
             } else {
-                lines.clamp(1, MAX_CELL_LINES)
-            };
-            for row in &layout.rows {
-                prop_assert!(row.height <= limit, "height {} over {}", row.height, limit);
+                assert_complete(&layout, &source);
+                for row in &layout.rows {
+                    prop_assert!(row.height <= MAX_CELL_LINES);
+                }
             }
         }
         prop_assert_eq!(table.source(), source.as_slice());

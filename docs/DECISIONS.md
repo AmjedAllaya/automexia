@@ -100,6 +100,13 @@ extension, run one bounded, read-only `git status` for a repository that passive
 discovery found, only after the user turns the marker on. Passive discovery and
 extensions keep no process authority.
 
+## Long table values shown in full
+
+[ADR 0107](adr/0107-show-long-table-values-in-full.md) makes the default inline
+table layout show every value: it breaks a long word at its natural separators
+and chooses column widths that keep the table short. Clipping with `…` is the
+opt-in **One line, clipped** choice, and copied text is always the original.
+
 ## General output structure
 
 [ADR 0106](adr/0106-general-output-structure-engine.md) gives ordinary command
