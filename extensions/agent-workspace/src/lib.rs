@@ -31,11 +31,17 @@
 //! * [`worktree`] gives each task a Git worktree, reaching Git through the
 //!   [`worktree::Git`] port.
 //!
-//! The crate opens no socket and reads no environment variable. The one place
-//! it starts a process is [`worktree::SystemGit`], the adapter that runs the
-//! `git` program for `automexia agent worktree`. The desktop application
-//! composes the crate and owns discovery of directories, the clock and the
-//! user interface.
+//! The modules above open no socket and read no environment variable. The one
+//! place they start a process is [`worktree::SystemGit`], the adapter that runs
+//! the `git` program for `automexia agent worktree`.
+//!
+//! The one layer that does look at the machine is [`integration`]. It connects
+//! the extension to the application through the hosting points of the
+//! extension API: the environment a new pane receives, and the `automexia
+//! agent` command line. The application hands it the few facts it needs
+//! ([`integration::HostFacts`]) and the user's settings
+//! ([`integration::Settings`]); the extension names nothing else of the
+//! application.
 //!
 //! [`Report`]: doctor::Report
 
@@ -52,6 +58,7 @@ pub mod export;
 pub mod hook;
 pub mod host;
 pub mod installer;
+pub mod integration;
 pub mod managed;
 pub mod policy;
 pub mod protocol;

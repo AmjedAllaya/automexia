@@ -30,6 +30,13 @@ text columns, then wraps between any two characters, and if even that cannot
 fit, the original terminal output stays on screen. Widening the pane brings the
 compact layout back.
 
+Tables use a quiet look by default: a bold header on a soft band with a clear
+rule beneath it, softly alternating rows, a faint frame and no column rules.
+Headers always look alike, whatever their words are. Selecting across
+neighbouring cells highlights one continuous band. Every color is derived from
+the active theme, so the look follows light and dark themes alike, and each
+part can still be changed under **Customizations → Inline tables**.
+
 Nothing is drawn that is not in the terminal, and nothing is hidden, so
 selecting and copying gives the original text. Selecting also does not include
 borders or extra line breaks. To inspect or copy a whole table as plain text,
@@ -41,8 +48,11 @@ never reaches Automexia, so it cannot be restored. Ask the command for the
 complete value, such as `docker ps --no-trunc`.
 
 Values are colored by their shape, never by the command that produced them:
-hexadecimal ids and UUIDs, counts and sizes, ages and times, and ports or
-addresses each get a subtle palette color, so they are easy to find at a glance.
+hexadecimal ids and UUIDs, counts and sizes, ages and times, ports or
+addresses, and file paths each get a subtle palette color, so they are easy to
+find at a glance. A path is recognized only by an explicit start (`/`, `~/`,
+`./`, `../`, a drive such as `C:\` or a network share), never by looking at the
+filesystem, so a name like `grafana/grafana` stays plain.
 A status such as running, ready, failed or pending tints only its own cell when it
 is calm, and the whole row when it needs attention. Colors from the command
 itself and the selection always take priority, and a body text color chosen in

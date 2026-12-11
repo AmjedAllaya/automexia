@@ -312,9 +312,143 @@ criterion_group!(
     inline_pipeline,
     session_recovery_checkpoint,
     output_structure,
+    extension_host,
     command_information
 );
 criterion_main!(benches);
+
+/// What a new pane pays for extension hosting while it is created: nothing
+/// registered (the default for most installations), one extension that adds
+/// variables, and the same with the WSL forwarding list merged.
+fn extension_host(c: &mut Criterion) {
+    use automexia_extension_api::integration::{
+        OwnedVariable, PaneContext, PaneEnvironment, PaneEnvironmentProvider,
+        PaneVariable, WslForwarding,
+    };
+    use automexia_terminal::automexia::extension_host::{ExtensionHost, Registration};
+
+    static OWNED: [OwnedVariable; 4] = [
+        OwnedVariable::assigned("AUTOMEXIA_BENCH_SPOOL", WslForwarding::PathConverted),
+        OwnedVariable::assigned("AUTOMEXIA_BENCH_PANE", WslForwarding::Copied),
+        OwnedVariable::assigned("AUTOMEXIA_BENCH_MODE", WslForwarding::Copied),
+        OwnedVariable::user_switch("AUTOMEXIA_BENCH_DEBUG", WslForwarding::Copied),
+    ];
+
+    struct Provider;
+    impl PaneEnvironmentProvider for Provider {
+        fn owned_variables(&self) -> &'static [OwnedVariable] {
+            &OWNED
+        }
+        fn pane_environment(&self, pane: PaneContext) -> Option<PaneEnvironment> {
+            let variables = vec![
+                PaneVariable::new("AUTOMEXIA_BENCH_SPOOL", "/state/example/spool")
+                    .ok()?,
+                PaneVariable::new(
+                    "AUTOMEXIA_BENCH_PANE",
+                    format!("a1b2-{}", pane.route_id),
+                )
+                .ok()?,
+                PaneVariable::new("AUTOMEXIA_BENCH_MODE", "defer").ok()?,
+            ];
+            PaneEnvironment::new(variables).ok()
+        }
+    }
+
+    let empty = ExtensionHost::new(Vec::new()).unwrap();
+    let one = ExtensionHost::new(vec![Registration {
+        extension_id: "example.bench",
+        environment: Some(Box::new(Provider)),
+        command: None,
+    }])
+    .unwrap();
+    let base: Vec<(String, String)> = (0..40)
+        .map(|index| (format!("EXAMPLE_VARIABLE_{index}"), "value".to_owned()))
+        .collect();
+
+    let mut group = c.benchmark_group("extension_host");
+    group.bench_function("pane_environment/none_registered", |b| {
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            empty.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function("pane_environment/one_extension", |b| {
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            one.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function("pane_environment/one_extension_windows_wslenv", |b| {
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            one.apply_pane_environment(
+                black_box(7),
+                &mut environment,
+                Some("EXAMPLE_ONE/p:EXAMPLE_TWO:EXAMPLE_THREE/u"),
+                true,
+            );
+            black_box(environment)
+        })
+    });
+    // The real extension, as the application registers it. The first pane of an
+    // enabled workspace also discovers the machine once; the benchmark primes
+    // that before measuring, because later panes are what a user feels.
+    let real = ExtensionHost::new(vec![
+        automexia_terminal::automexia::builtins::agent_workspace::registration(),
+    ])
+    .unwrap();
+    let publish = |enabled: bool| {
+        automexia_terminal::automexia::builtins::agent_workspace::publish_settings(
+            &rio_backend::config::agents::Agents {
+                enabled,
+                on_error: rio_backend::config::agents::AgentErrorMode::Defer,
+            },
+        )
+    };
+    group.bench_function("pane_environment/agent_workspace_disabled", |b| {
+        publish(false);
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            real.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function("pane_environment/agent_workspace_enabled", |b| {
+        publish(true);
+        let mut primed = base.clone();
+        real.apply_pane_environment(1, &mut primed, None, false);
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            real.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function(
+        "pane_environment/agent_workspace_enabled_windows_wslenv",
+        |b| {
+            publish(true);
+            b.iter(|| {
+                let mut environment = black_box(base.clone());
+                real.apply_pane_environment(
+                    black_box(7),
+                    &mut environment,
+                    Some("EXAMPLE_ONE/p:EXAMPLE_TWO:EXAMPLE_THREE/u"),
+                    true,
+                );
+                black_box(environment)
+            })
+        },
+    );
+    publish(false);
+    group.bench_function("command_dispatch/no_match", |b| {
+        let arguments: Vec<std::ffi::OsString> =
+            ["automexia", "about"].iter().map(Into::into).collect();
+        b.iter(|| black_box(one.dispatch_command(black_box(&arguments))))
+    });
+    group.finish();
+}
 
 fn core_table_view(c: &mut Criterion) {
     use automexia_terminal::automexia::table_output::cell_width;
