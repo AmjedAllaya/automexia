@@ -1,5 +1,7 @@
 //! Local SSH profile editing over the existing validated library. No launch authority.
-use super::direct_openssh::prepare_literal_direct_openssh_typed;
+use super::direct_openssh::{
+    prepare_literal_direct_openssh_typed, split_literal_destination,
+};
 use super::{
     ConnectionLibraryDocument, HubLibrarySnapshot, HubMetadataChangeState, LibraryEdit,
 };
@@ -407,6 +409,27 @@ impl ProfileEditor {
                     return ProfileEffect::None;
                 }
                 let replace = self.replace_text;
+                // A destination pasted over an empty or fully selected host
+                // field fills the host, user and port fields together.
+                if self.focus == ProfileFocus::Host && value.chars().nth(1).is_some() {
+                    if let Some(draft) = &mut self.draft {
+                        if replace || draft.host.is_empty() {
+                            if let Some(parts) = split_literal_destination(&value) {
+                                if parts.host.len() <= 253 {
+                                    draft.host = parts.host;
+                                    if let Some(user) = parts.user {
+                                        draft.user = user;
+                                    }
+                                    if let Some(port) = parts.port {
+                                        draft.port = port;
+                                    }
+                                    self.replace_text = false;
+                                    return ProfileEffect::None;
+                                }
+                            }
+                        }
+                    }
+                }
                 if let Some((target, limit)) = self.text_mut() {
                     if (if replace { 0 } else { target.len() })
                         .saturating_add(value.len())

@@ -26,6 +26,14 @@ pub const MANIFESTS: &[ExtensionManifest] = &[
 #[cfg(target_arch = "wasm32")]
 pub const MANIFESTS: &[ExtensionManifest] = &[];
 
+/// First-party extensions that offer a hosting point (pane environment or a
+/// top-level command). The host validates and applies what they offer; see
+/// [`super::extension_host`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn registrations() -> Vec<super::extension_host::Registration> {
+    Vec::new()
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;

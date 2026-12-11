@@ -6,7 +6,11 @@ use automexia_command_productivity::actions::{
     QuickActionDocument, WorkflowCompletion, WorkflowStep, WorkingDirectoryPolicy,
     MAX_WORKFLOW_STEPS, QUICK_ACTION_SCHEMA_VERSION, WORKFLOW_VERSION,
 };
-use automexia_ui_model::quick_actions::QuickActionControl as Control;
+use automexia_ui_model::quick_actions::{
+    help_controls, new_draft_hint, risk_hint, risk_label, save_problem_message,
+    shell_hint, QuickActionControl as Control, HELP_BACK_CONTROL_ID, HELP_CONTROL_ID,
+    HELP_PAGE_TITLE,
+};
 
 #[derive(Default)]
 pub(super) struct Editor {
@@ -18,6 +22,8 @@ pub(super) struct Editor {
     pending: Option<(usize, u64)>,
     notice: String,
     confirming: bool,
+    /// Control to highlight after the next redraw, so toggles keep the user's place.
+    focus: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -31,6 +37,21 @@ enum Field {
     AddArgument,
 }
 
+impl Field {
+    /// Identifier of the editor control that opens this field.
+    fn control_id(self) -> String {
+        match self {
+            Self::Name => "name".into(),
+            Self::Description => "description".into(),
+            Self::Command => "command".into(),
+            Self::Timeout => "timeout".into(),
+            Self::Executable => "executable".into(),
+            Self::Argument(index) => format!("argument:{index}"),
+            Self::AddArgument => "add-argument".into(),
+        }
+    }
+}
+
 fn fresh_id() -> String {
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     format!(
@@ -39,7 +60,7 @@ fn fresh_id() -> String {
         SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
 }
-fn shell_label(shell: ShellKind) -> &'static str {
+pub(super) fn shell_label(shell: ShellKind) -> &'static str {
     match shell {
         ShellKind::Powershell => "PowerShell",
         ShellKind::Cmd => "CMD",
@@ -90,6 +111,8 @@ impl Screen<'_> {
             workflow.panel_open = false;
         }
         match control {
+            HELP_CONTROL_ID => self.show_quick_action_help(),
+            HELP_BACK_CONTROL_ID => self.return_to_action_center(),
             "new-action" => self.new_quick_action(false),
             "new-workflow" => self.new_quick_action(true),
             "manage" => self.manage_quick_actions(),
@@ -146,29 +169,37 @@ impl Screen<'_> {
                 self.show_quick_action_editor();
             }
             "enabled" => {
-                if let Some(draft) = self.action_surface.editor.draft.as_mut() {
+                let editor = &mut self.action_surface.editor;
+                if let Some(draft) = editor.draft.as_mut() {
                     draft.enabled = !draft.enabled;
                 }
+                editor.focus = Some("enabled".into());
                 self.show_quick_action_editor();
             }
             "risk" => {
-                if let Some(draft) = self.action_surface.editor.draft.as_mut() {
+                let editor = &mut self.action_surface.editor;
+                if let Some(draft) = editor.draft.as_mut() {
                     draft.risk = match draft.risk {
                         RiskClass::ReadOnly => RiskClass::Mutating,
                         RiskClass::Mutating => RiskClass::Destructive,
                         RiskClass::Destructive => RiskClass::Privileged,
                         RiskClass::Privileged => RiskClass::ReadOnly,
                     };
+                    editor.notice = risk_hint(risk(draft.risk)).into();
                 }
+                editor.focus = Some("risk".into());
                 self.show_quick_action_editor();
             }
             "shell" => {
-                let index = self.action_surface.editor.step;
-                if let Some(draft) = self.action_surface.editor.draft.as_mut() {
+                let editor = &mut self.action_surface.editor;
+                let index = editor.step;
+                let mut chosen = None;
+                if let Some(draft) = editor.draft.as_mut() {
                     match &mut draft.template {
                         ActionTemplate::Workflow { steps, .. } => {
                             if let Some(step) = index.and_then(|i| steps.get_mut(i)) {
                                 step.shell = next_shell(step.shell);
+                                chosen = Some(step.shell);
                             }
                             if let Some(step) = steps.first() {
                                 draft.shells = vec![step.shell];
@@ -177,14 +208,21 @@ impl Screen<'_> {
                         ActionTemplate::RawInsertOnly { shell, .. } => {
                             *shell = next_shell(*shell);
                             draft.shells = vec![*shell];
+                            chosen = Some(*shell);
                         }
                         ActionTemplate::TypedArgv { .. } => {
-                            draft.shells = vec![next_shell(
+                            let next = next_shell(
                                 draft.shells.first().copied().unwrap_or(ShellKind::Bash),
-                            )];
+                            );
+                            draft.shells = vec![next];
+                            chosen = Some(next);
                         }
                     }
                 }
+                if let Some(shell) = chosen {
+                    editor.notice = shell_hint(shell_label(shell));
+                }
+                editor.focus = Some("shell".into());
                 self.show_quick_action_editor();
             }
             "completion" => {
@@ -195,6 +233,7 @@ impl Screen<'_> {
                         WorkflowCompletion::Pause => WorkflowCompletion::Success,
                     };
                 }
+                self.action_surface.editor.focus = Some("completion".into());
                 self.show_quick_action_editor();
             }
             "add-step" | "remove-step" | "move-up" | "move-down" => {
@@ -336,6 +375,7 @@ impl Screen<'_> {
             .map_or(0, |s| s.snapshot().revision());
         self.action_surface.editor = Editor {
             revision,
+            notice: new_draft_hint(workflow).into(),
             draft: Some(QuickAction {
                 id: fresh_id(),
                 display_name: String::new(),
@@ -411,8 +451,8 @@ impl Screen<'_> {
 
     fn manage_quick_actions(&mut self) {
         let mut controls = vec![
-            Control::new("new-action", "New Quick Action", "Insert without execution"),
-            Control::new("new-workflow", "New workflow", "Review then run"),
+            Control::new("new-action", "New Quick Action", "One saved command"),
+            Control::new("new-workflow", "New workflow", "Several steps"),
         ];
         if let Some(service) = self.action_surface.runtime.service() {
             controls.extend(service.snapshot().actions().document().actions.iter().map(
@@ -566,7 +606,7 @@ impl Screen<'_> {
                 }
             }
             controls.extend([
-                Control::new("risk", "Risk", format!("{:?}", action.risk)),
+                Control::new("risk", "Risk level", risk_label(risk(action.risk))),
                 Control::new(
                     "enabled",
                     "Enabled",
@@ -587,6 +627,19 @@ impl Screen<'_> {
         self.renderer
             .command_palette
             .enter_action_page(title, controls);
+        let focus = self.action_surface.editor.focus.take();
+        self.renderer
+            .command_palette
+            .focus_action_control(focus.as_deref());
+    }
+
+    fn show_quick_action_help(&mut self) {
+        self.renderer
+            .command_palette
+            .enter_action_page(HELP_PAGE_TITLE.into(), help_controls());
+        self.renderer
+            .command_palette
+            .focus_action_control(Some(HELP_BACK_CONTROL_ID));
     }
 
     fn edit_action_field(&mut self, field: Field) {
@@ -636,6 +689,9 @@ impl Screen<'_> {
             },
         };
         editor.field = Some(field);
+        // Accepting or cancelling the edit returns to the same control, so a person
+        // filling in fields can keep moving down the list.
+        editor.focus = Some(field.control_id());
         self.renderer
             .command_palette
             .enter_action_text(label.into(), value);
@@ -716,8 +772,7 @@ impl Screen<'_> {
                 revision: editor.revision,
                 actions: vec![action.clone()],
             }) {
-                editor.notice =
-                    format!("Cannot save: {}. Check the fields above.", error.code());
+                editor.notice = save_problem_message(&error);
                 self.show_quick_action_editor();
                 return;
             }
@@ -826,5 +881,25 @@ impl Screen<'_> {
         let parent = self.renderer.command_palette.take_menu_origin();
         self.open_action_center();
         self.renderer.command_palette.remember_menu_origin(parent);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_field_returns_to_the_control_that_opened_it() {
+        for (field, id) in [
+            (Field::Name, "name"),
+            (Field::Description, "description"),
+            (Field::Command, "command"),
+            (Field::Timeout, "timeout"),
+            (Field::Executable, "executable"),
+            (Field::Argument(3), "argument:3"),
+            (Field::AddArgument, "add-argument"),
+        ] {
+            assert_eq!(field.control_id(), id);
+        }
     }
 }

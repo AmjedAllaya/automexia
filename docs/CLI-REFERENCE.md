@@ -227,6 +227,8 @@ mutating by their nature. Review their current help before use.
 | `AUTOMEXIA_CONFIG_HOME` | Override the complete writable product root. |
 | `AUTOMEXIA_LOG_LEVEL` | Override configured log level. |
 | `AUTOMEXIA_SHELL_INTEGRATION` | Marker used for child-shell integration. |
+| `AUTOMEXIA_SSH` | Set to `0` before Bash, Zsh or Fish integration loads to keep `ssh` as the plain system command. |
+| `AUTOMEXIA_SSH_TERMINFO` | Set to `1` to install Automexia's terminal definition on hosts you connect to with `automexia +ssh` or the typed `ssh` function; `--terminfo=false` overrides it. |
 | `CARGO_TARGET_DIR` | Relocate Cargo artifacts; keep it native to the active OS. |
 | `AUTOMEXIA_KEEP_VERIFY_TARGET` | Retain an isolated verification target for diagnosis. |
 | `AUTOMEXIA_VERIFY_MIN_FREE_GIB` | Override the exhaustive-gate free-space minimum. |
@@ -318,6 +320,42 @@ never changed, and plain commands, tunnels and control operations keep their
 exact arguments. `--forward-env=false` turns the whole behavior off, including
 the `TERM` replacement. `--integration off` keeps exact native behavior unless
 you also pass `--forward-env`.
+
+`--terminfo[=BOOL]` goes one step further and is off unless you ask for it.
+It compiles the terminal definition that ships with Automexia into the remote
+account's own `~/.terminfo` with `tic -x`, so the host receives `xterm-automexia`
+unchanged instead of `xterm-256color`. `AUTOMEXIA_SSH_TERMINFO=1` turns it on
+for every `automexia +ssh` and the typed-`ssh` shell function; the flag overrides
+the variable, so `--terminfo=false` skips it for one run. It applies only to a
+plain interactive login whose `TERM` is Automexia's own, never with a remote
+command, `-N`, `--integration off` (unless `--forward-env` is also given),
+`--forward-env=false` or `--helper-upload`. It first runs `ssh -G`, which
+evaluates your configuration like any ssh run, to resolve the destination.
+
+The install uses one separate SSH connection that is the helper-upload staging
+connection: no terminal, no forwarding, no agent forwarding, no local command,
+no new multiplexing master, your `RemoteCommand` cleared. The remote side runs
+`sh -c` with `infocmp`, `mktemp` and `tic` and writes only inside `~/.terminfo`
+and a temporary file it removes. It may ask you to authenticate before the
+interactive session does, unless your configuration already multiplexes
+connections. Nothing is changed on the host if the entry exists already. A host
+without `sh`, `tic` or a writable home, a failed connection, or a cancelled
+install never stops the session: it starts with `xterm-256color` as before.
+
+Automexia remembers each destination, `user@host` with `:port` when the port is
+not 22, in a private file under the product's `state` directory: installed
+hosts for 30 days and hosts that cannot take the definition for one day. A
+connection failure is not remembered. If the directory cannot be written the
+check simply repeats. A rebuilt host that reuses its name shows "unknown
+terminal type" until the record expires; forget it with `automexia +ssh-cache`.
+
+`automexia +ssh-cache` lists the remembered destinations with their state and
+age (`expired` marks records past their time). A destination argument filters
+the list: `user@host` for that destination on port 22, `user@host:port` for that
+port, a bare `host` for every user and port, and `host:port` for every user on
+that port. `--remove user@host[:port]` forgets one destination, `--prune` forgets
+expired records and `--clear` forgets all. It exits 1 when a query or removal
+matches nothing, never connects to a host and never changes a remote account.
 
 `--force-tty` explicitly requests a remote PTY through redirected streams. It
 cannot restore local terminal behavior lost by a process bridge. Use the Linux

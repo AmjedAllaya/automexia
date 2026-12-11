@@ -103,6 +103,14 @@ pub struct Cli {
 impl Cli {
     fn command_for_display(interactive: bool) -> clap::Command {
         let command = Self::command();
+        // Commands served by extensions are parsed by the extension before this
+        // parser runs. They are listed here only so root help shows them.
+        #[cfg(not(target_arch = "wasm32"))]
+        let command = command.subcommands(
+            crate::automexia::extension_host::host()
+                .commands()
+                .map(|surface| clap::Command::new(surface.name).about(surface.about)),
+        );
         if interactive {
             command.before_help(branding::compact_wordmark())
         } else {
@@ -150,6 +158,9 @@ pub enum CliCommand {
     /// Connect using system OpenSSH, with optional session-only remote integration.
     #[command(name = "+ssh", visible_alias = "ssh")]
     Ssh(crate::automexia::ssh_wrapper::Command),
+    /// List or forget the destinations whose remote terminal definition `+ssh --terminfo` checked.
+    #[command(name = "+ssh-cache")]
+    SshCache(crate::automexia::ssh_cache::Command),
     /// Search and manage typed Quick Actions without opening a window.
     Actions(ActionsCommand),
     /// Preview, publish, reload, diagnose, or roll back opt-in aliases.

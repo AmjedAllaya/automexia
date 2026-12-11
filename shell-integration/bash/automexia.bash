@@ -34,6 +34,24 @@ if [[ ${AUTOMEXIA_AMX:-1} != 0 ]] && ! builtin alias amx >/dev/null 2>&1 && ! de
     fi
   }
 fi
+# Keep `ssh` usable: this pane's TERM is xterm-automexia, which most hosts do not
+# know. The helper makes the system client send a terminal type every host knows
+# and does nothing else; it never changes your ssh configuration. A user alias or
+# function wins, and AUTOMEXIA_SSH=0 before loading disables the helper.
+if [[ ${AUTOMEXIA_SSH:-1} != 0 ]] && ! builtin alias ssh >/dev/null 2>&1 && ! declare -F ssh >/dev/null; then
+  # The `function` form keeps a user alias of the same name from being expanded
+  # inside this definition, which `ssh() {` would turn into a syntax error.
+  function ssh {
+    # A Windows executable reached from WSL cannot carry input and resizing
+    # across its process bridge, and WSL panes carry no private terminal type.
+    local binary=${AUTOMEXIA_CLI:-}
+    if [[ -n $binary && $binary != *.exe && -x $binary ]]; then
+      command "$binary" +ssh --integration terminal -- "$@"
+    else
+      command ssh "$@"
+    fi
+  }
+fi
 __automexia_prompt_generation=${__automexia_prompt_generation:-0}
 __automexia_prompt_is_active=0
 

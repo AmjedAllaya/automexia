@@ -93,6 +93,7 @@ pub fn setup_environment_variables(
     std::env::set_var(product::SHELL_INTEGRATION_ENV, "1");
     // Panes of an outer Automexia must not make this one report to it.
     automexia::agent_workspace::clear_inherited_environment();
+    automexia::extension_host::host().clear_inherited_environment();
     std::env::remove_var("DESKTOP_STARTUP_ID");
     std::env::remove_var("XDG_ACTIVATION_TOKEN");
     #[cfg(target_os = "macos")]
@@ -152,6 +153,13 @@ fn execute_cli_command(
         CliCommand::Ssh(command) => {
             let status = automexia::ssh_wrapper::execute(command, session)?;
             automexia::ssh_wrapper::exit_with_status(status)
+        }
+        CliCommand::SshCache(command) => {
+            let code = automexia::ssh_cache::execute(command)?;
+            if code != 0 {
+                std::process::exit(i32::from(code));
+            }
+            Ok(())
         }
         CliCommand::ShellIntegration(command) => match &command.action {
             ShellIntegrationAction::Doctor {
@@ -609,6 +617,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     unsafe {
         AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+
+    // An extension that serves its own top-level command receives the
+    // arguments before the core parser reads any option.
+    {
+        let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        if let Some(code) = automexia::extension_host::host().dispatch_command(&arguments)
+        {
+            #[cfg(windows)]
+            unsafe {
+                FreeConsole();
+            }
+            std::process::exit(code);
+        }
     }
 
     // Load command line options.
