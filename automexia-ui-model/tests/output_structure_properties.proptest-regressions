@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 2dca5eb282ef1e7fb7b29aa62e1ebfdd05a733224f738dfa3d5e059aac0e851e # shrinks to opener = "  File \"x.py\", line 3, in", tail = " 2707 ", next = []
+cc 21a7f357c43627064282af787edeaa70260ca7a40f7fe9ce8fb04c30a4e5bc00 # shrinks to rows = ["--- 2707 3 Error === "]

@@ -630,7 +630,14 @@ mod preview {
     const CELL: [u32; 2] = [10, 24];
     const GAP: u32 = 12;
 
-    const SCENES: [(&str, &[&str]); 10] = [
+    const SCENES: [(&str, &[&str]); 11] = [
+        (
+            "tables",
+            &[include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../automexia-ui-model/tests/fixtures/output_structure/tables.txt"
+            ))],
+        ),
         (
             "vcs",
             &[include_str!(concat!(

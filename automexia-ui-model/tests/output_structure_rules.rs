@@ -1132,10 +1132,8 @@ fn a_summary_banner_keeps_its_counts_in_their_own_colors() {
     assert!(s.has(0, "1 failed", FieldRole::Error));
     assert!(s.has(0, "10 passed", FieldRole::Success));
     assert!(s.has(0, "0.52s", FieldRole::Duration));
-    assert!(s
-        .fields(0)
-        .iter()
-        .any(|(text, role)| *role == FieldRole::Heading && text.contains(", ")));
+    // The separators between the counts stay the heading's, trimmed.
+    assert!(s.has(0, ",", FieldRole::Heading));
     // Without counts the whole banner text is the heading, as before.
     assert!(s.has(1, "no tests ran", FieldRole::Heading));
 }
@@ -1516,4 +1514,171 @@ fn a_diffstat_colors_its_bar_and_its_summary() {
     // Without a count after a `|` it is not a bar.
     assert_eq!(s.role_of(5, "++"), None);
     assert_eq!(s.role_of(6, "++"), None);
+}
+
+#[test]
+fn column_titles_over_aligned_rows_are_headings() {
+    let s = screen(&[
+        "NAME          READY   STATUS             RESTARTS   AGE",
+        "web-0         1/1     Running            0          3d",
+        "web-1         0/1     CrashLoopBackOff   12         3d",
+    ]);
+    for title in ["NAME", "READY", "STATUS", "RESTARTS", "AGE"] {
+        assert!(s.has(0, title, FieldRole::Heading), "{title}");
+    }
+    assert!(s.has(1, "Running", FieldRole::Success));
+    assert!(s.has(2, "CrashLoopBackOff", FieldRole::Error));
+    // The values keep their shapes.
+    assert!(s.has(1, "1/1", FieldRole::Counter));
+    assert!(s.has(1, "3d", FieldRole::Duration));
+    assert_eq!(
+        s.rows[1],
+        "web-0         1/1     Running            0          3d"
+    );
+}
+
+#[test]
+fn a_title_cell_may_hold_a_few_words() {
+    let s = screen(&[
+        "CONTAINER ID   IMAGE     COMMAND   CREATED       STATUS         PORTS   NAMES",
+        "4f2a9c1b7d3e   nginx     \"nginx\"   2 hours ago   Up 2 hours             web",
+        "9a8b7c6d5e4f   redis     \"redis\"   3 days ago    Exited (1) 3 days ago  cache",
+    ]);
+    assert!(s.has(0, "CONTAINER ID", FieldRole::Heading));
+    assert!(s.has(1, "Up", FieldRole::Success));
+    assert!(s.has(2, "Exited", FieldRole::Error));
+}
+
+#[test]
+fn a_dashed_underline_makes_title_case_titles_a_table() {
+    let s = screen(&[
+        "  Type     Reason     Age   From     Message",
+        "  ----     ------     ----  ----     -------",
+        "  Warning  BackOff    2m    kubelet  Back-off restarting failed container",
+    ]);
+    assert!(s.has(0, "Type", FieldRole::Heading));
+    assert!(s.has(0, "Message", FieldRole::Heading));
+    assert!(s.has(1, "----", FieldRole::Muted));
+    assert!(s.has(1, "-------", FieldRole::Muted));
+    assert_ne!(s.kind(1), LineKind::Heading);
+    assert!(s.has(2, "BackOff", FieldRole::Error));
+}
+
+#[test]
+fn state_words_are_only_colored_inside_a_table() {
+    let s = screen(&[
+        "The pod is Running and the node is NotReady",
+        "web-0   Running   3d",
+        "Status   Running   Pending",
+    ]);
+    for row in 0..3 {
+        assert!(
+            s.fields(row).iter().all(|(_, role)| !matches!(
+                role,
+                FieldRole::Success | FieldRole::Warning | FieldRole::Error
+            )),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn rows_that_only_look_like_a_table_are_left_alone() {
+    let s = screen(&[
+        "Alice  Bob  Carol",
+        "Dave   Eve  Frank",
+        "Name  Value",
+        "Alpha  1",
+        "This is   not a table   at all",
+        "Some prose with  a double space  here",
+    ]);
+    for row in 0..6 {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| *role != FieldRole::Heading),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn a_header_without_rows_under_it_is_not_a_table() {
+    let s = screen(&["NAME   READY   STATUS", "", "NAME   READY   STATUS"]);
+    assert!(s
+        .fields(0)
+        .iter()
+        .all(|(_, role)| *role != FieldRole::Heading));
+    // Rows that do not line up with the titles end the table.
+    let s = screen(&[
+        "NAME   READY   STATUS",
+        "web-0   Running",
+        "          other   columns   entirely",
+    ]);
+    assert!(s
+        .fields(0)
+        .iter()
+        .all(|(_, role)| *role != FieldRole::Heading));
+}
+
+#[test]
+fn a_table_continues_across_rows_another_recognizer_owns() {
+    let rows = [
+        "NAME      NAMESPACE   REVISION   STATUS",
+        "api       prod        4          deployed",
+        "",
+        "batch     prod        2          failed",
+    ];
+    // Row 2 is owned by another recognizer: skipped, not blank.
+    let mut analyzer = Analyzer::new();
+    analyzer.push_row(rows[0]);
+    analyzer.push_row(rows[1]);
+    analyzer.push_skipped();
+    analyzer.push_row(rows[3]);
+    analyzer.finish();
+    let has = |row: usize, text: &str, role: FieldRole| {
+        analyzer.fields(row).iter().any(|field| {
+            &rows[row][field.start as usize..field.end as usize] == text
+                && field.role == role
+        })
+    };
+    assert!(has(0, "NAME", FieldRole::Heading));
+    assert!(has(1, "deployed", FieldRole::Success));
+    assert!(has(3, "failed", FieldRole::Error));
+    assert!(analyzer.fields(2).is_empty());
+
+    // A blank row is a real break.
+    let blank = screen(&rows);
+    assert!(blank.has(0, "NAME", FieldRole::Heading));
+    assert!(blank.has(1, "deployed", FieldRole::Success));
+    assert_eq!(blank.role_of(3, "failed"), None);
+}
+
+#[test]
+fn a_count_and_a_result_word_a_column_apart_are_two_cells() {
+    let s = screen(&[
+        "batch     prod        2          failed",
+        "2 failed",
+        "2  failed",
+    ]);
+    assert_eq!(s.role_of(0, "2          failed"), None);
+    assert!(s.has(1, "2 failed", FieldRole::Error));
+    assert_eq!(s.role_of(2, "2  failed"), None);
+}
+
+#[test]
+fn a_banner_never_carries_whitespace_inside_its_heading_fields() {
+    let s = screen(&[
+        "--- 2707 3 Error === ",
+        "=================== 1 failed, 10 passed in 0.52s ===================",
+    ]);
+    for row in 0..2 {
+        for (text, _) in s.fields(row) {
+            assert_eq!(text.trim(), text, "row {row}: {text:?}");
+        }
+    }
+    // The text between the counts is still the heading's.
+    assert!(s.has(1, "in", FieldRole::Heading));
 }

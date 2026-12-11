@@ -188,6 +188,15 @@ const SOUP: &[&str] = &[
     "insertions(+),",
     "deletions(-)",
     "CONFLICT",
+    "   ",
+    "\t",
+    "NAME",
+    "STATUS",
+    "Running",
+    "CrashLoopBackOff",
+    "----",
+    "<none>",
+    "Init:Error",
 ];
 
 fn soup() -> impl Strategy<Value = String> {
@@ -212,6 +221,55 @@ fn any_row() -> impl Strategy<Value = String> {
         2 => "\\PC{0,80}",
         1 => any::<String>(),
     ]
+}
+
+const TABLE_CELLS: &[&str] = &[
+    "NAME",
+    "READY",
+    "STATUS",
+    "AGE",
+    "CONTAINER ID",
+    "Type",
+    "Running",
+    "Pending",
+    "CrashLoopBackOff",
+    "Init:Error",
+    "<none>",
+    "Up 2 hours",
+    "Exited (1) 3 days ago",
+    "3d",
+    "1/1",
+    "web-0",
+    "----",
+    "------",
+    "\u{4e2d}\u{6587}",
+    "x y z w",
+    "-",
+];
+
+/// Rows of cells padded to a common width, the shape of `kubectl get` output.
+fn table_screen() -> impl Strategy<Value = Vec<String>> {
+    (
+        prop::collection::vec(
+            prop::collection::vec(prop::sample::select(TABLE_CELLS), 2..7),
+            2..9,
+        ),
+        14usize..26,
+        0usize..4,
+    )
+        .prop_map(|(rows, width, indent)| {
+            rows.iter()
+                .map(|cells| {
+                    let mut row = " ".repeat(indent);
+                    for cell in cells {
+                        row.push_str(cell);
+                        let used = cell.chars().count();
+                        row.push_str(&" ".repeat(width.saturating_sub(used).max(2)));
+                    }
+                    row.trim_end().to_owned()
+                })
+                .collect()
+        })
 }
 
 fn check(text: &str, fields: &[Field]) -> Result<(), TestCaseError> {
@@ -299,6 +357,8 @@ const PROMPT_OPENERS: &[&str] = &[
     " M",
     " ! [rejected]",
     " src/main.rs | 12",
+    "NAME    READY   STATUS",
+    "----    -----   ------",
 ];
 
 proptest! {
@@ -372,6 +432,24 @@ proptest! {
         for row in &rows {
             analyzer.push_row(row);
         }
+        analyzer.finish();
+        for (index, row) in rows.iter().enumerate() {
+            check(row, analyzer.fields(index))?;
+        }
+    }
+
+    #[test]
+    fn aligned_columns_never_break_the_field_rules(rows in table_screen()) {
+        let mut analyzer = Analyzer::new();
+        for row in &rows {
+            analyzer.push_row(row);
+        }
+        analyzer.finish();
+        for (index, row) in rows.iter().enumerate() {
+            check(row, analyzer.fields(index))?;
+        }
+        // Table analysis is part of the screen, not of the clock: running it
+        // twice gives the same fields.
         analyzer.finish();
         for (index, row) in rows.iter().enumerate() {
             check(row, analyzer.fields(index))?;

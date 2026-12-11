@@ -1,0 +1,37 @@
+NAME          READY   STATUS             RESTARTS   AGE
+web-0         1/1     Running            0          3d
+web-1         0/1     CrashLoopBackOff   12         3d
+web-2         0/1     Pending            0          5m
+job-9         0/1     Completed          0          1h
+worker-4      0/1     Init:Error         1          2m
+worker-5      0/1     ErrImagePull       0          1m
+
+NAME           STATUS                     ROLES           AGE   VERSION
+node-a         Ready                      control-plane   30d   v1.30.2
+node-b         NotReady                   <none>          30d   v1.30.2
+node-c         Ready,SchedulingDisabled   <none>          2d    v1.30.2
+
+CONTAINER ID   IMAGE     COMMAND   CREATED       STATUS                PORTS                NAMES
+4f2a9c1b7d3e   nginx     "nginx"   2 hours ago   Up 2 hours            0.0.0.0:80->80/tcp   web
+9a8b7c6d5e4f   redis     "redis"   3 days ago    Exited (1) 3 days ago                      cache
+
+NAME      NAMESPACE   REVISION   UPDATED                    STATUS     CHART          APP VERSION
+api       prod        4          2026-12-01 10:00:00 UTC    deployed   api-1.2.0      1.2.0
+batch     prod        2          2026-11-20 09:30:00 UTC    failed     batch-0.4.1    0.4.1
+
+Events:
+  Type     Reason     Age   From     Message
+  ----     ------     ----  ----     -------
+  Warning  BackOff    2m    kubelet  Back-off restarting failed container
+  Normal   Pulled     3m    kubelet  Container image already present
+
+UNIT                 LOAD     ACTIVE   SUB       DESCRIPTION
+ssh.service          loaded   active   running   OpenBSD Secure Shell server
+cron.service         loaded   failed   failed    Regular background program processing
+
+Alice  Bob  Carol
+Dave   Eve  Frank
+This is   not a table   at all
+Some prose with  a double space  here
+Name  Value
+Alpha  1
