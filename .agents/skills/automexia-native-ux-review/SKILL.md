@@ -19,6 +19,10 @@ Search the affected topic first; do not read every authority in full:
 - `../../../docs/KEYBOARD.md`
 - `../../../docs/MANUAL-FEATURE-TESTING.md`
 - `../../../docs/BRANDING.md`
+- `../../../docs/OUTPUT-STRUCTURE.md` for styled command output, tables, and prompts
+- `../../../docs/CONNECTION-HUB.md` for the OpenSSH inventory and connection review surfaces
+- `../../../docs/SEMANTIC-SURFACE-CONTRACT.md` for extension-provided tables and surfaces
+- the matching `../../../docs/user-guide/` page for the surface (for example quick actions, readable output, table output)
 - relevant UI specification/ADR/user guide/renderer tests/semantic model/native-evidence policy
 
 Read only the matching sections plus directly needed cross-references. For large files, use heading/term/line-range reads. Do not load platform material for platforms the change does not affect or claim.
@@ -67,7 +71,7 @@ Keep capture drivers, comparison tools, and executable fixtures in tracked test/
 
 For visual comparison, freeze controllable variables, use exact comparison only under controlled conditions, inspect required expected/actual artifacts, and record only the parameters relevant to the claim.
 
-Review complete user tasks, including first use with no saved preferences, keyboard-only operation, cancellation, error recovery, close/reopen, and persistence when relevant. Check that accessible names/states and focus match visible controls. Do not change baselines, contrast tolerances, or timing thresholds merely to accept unexplained differences.
+A visible UI change ships a screenshot or renderer-neutral golden (see `../../../CONTRIBUTING.md`); for themed surfaces review each theme the change claims, not only the one used while developing. Review complete user tasks, including first use with no saved preferences, keyboard-only operation, cancellation, error recovery, close/reopen, and persistence when relevant. Check that accessible names/states and focus match visible controls. Do not change baselines, contrast tolerances, or timing thresholds merely to accept unexplained differences.
 
 ## Report
 
