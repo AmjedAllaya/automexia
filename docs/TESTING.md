@@ -1574,6 +1574,18 @@ four-core Linux container, with `sh`, `dd`, `awk` and `uname` and their forks re
 pays more for each start. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
 file the way the helper's first argument does and is not a user setting.
 
+`amx cd <place>` is covered in three layers. The Rust unit tests of `places.rs` cover name
+resolution, bounds and the drive mapping. `python3 -m unittest tools.ci.test_amx_cd_wrappers`
+runs the real Bash, Zsh, Fish and PowerShell `amx` functions against a stand-in helper (a shell
+that is not installed is skipped) and pins the exact Command Prompt `amxcd` macro and its
+opt-outs. `tools/ci/test_amx_cd_windows.ps1` runs natively on Windows: the real `amx` function
+in Windows PowerShell 5.1 and PowerShell 7, and the real `automexia.cmd` loader, whose macro
+table is read back with `doskey /macros` and whose listed macro is replayed in a batch file
+(the one change is the loop variable written `%%i` there). A doskey macro only exists in a
+console, so typing it at a live prompt remains manual scenario SHELL-05. Pull request CI does
+not run the Windows script; run it on a Windows machine or runner before changing the shell
+functions or `automexia.cmd`.
+
 The PowerShell test wrapper captures the real shell-identity stream from an
 isolated child, asserts its user and path fields internally, and then discards
 the stream so machine identity values do not enter local or hosted logs. CMD

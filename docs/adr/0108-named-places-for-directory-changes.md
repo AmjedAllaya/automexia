@@ -47,17 +47,30 @@ helper unchanged. A failed lookup leaves the directory alone and returns the
 helper's status. An existing `amx` alias or function and `AUTOMEXIA_AMX=0` keep
 precedence, as for every other `amx` command.
 
+Command Prompt gets a separate `amxcd` macro instead of a branch inside the `amx`
+macro. A doskey macro cannot inspect its arguments, and routing `amx` through a
+batch file with `call` would parse every argument twice (carets in quoted text
+are doubled and `&` becomes active again), which would change what the existing
+`amx google` queries mean. A conditional inside the `amx` macro text would expose
+every `amx` line to the parse of the `cd` branch, so a query with a stray `)` or
+`'` could break. A named macro touches only the lines that use it. It follows the
+same opt-outs as `amx`: `AUTOMEXIA_AMX=0`, an existing macro, and an existing
+program. The macro is `for /f` over `amx cd --print` followed by CMD's own
+`cd /d`, so nothing is written, cached or started at the prompt.
+
 ## Assurance and rollback
 
 Unit tests cover names, prefixes, ambiguity, subfolder joining, hostile and
 oversized input, redaction, listing, the drive mapping, the guest rules and the
 CLI shape, with a checked microbenchmark. A shell test runs the real Bash, Zsh,
 Fish and PowerShell functions against a stand-in helper, including the failure,
-passthrough, disabled and user-defined cases. Command Prompt has no wrapper:
-a doskey macro could not be verified without a native Windows run. Real Windows
+passthrough, disabled and user-defined cases. A source test pins the Command
+Prompt macro, its opt-outs and the unchanged `amx` macro, and a native Windows
+script runs the real Windows PowerShell 5.1 and PowerShell 7 functions and the
+Command Prompt loader and macro line against a stand-in helper. Real Windows
 known folders, OneDrive redirection and WSL mapping remain manual scenarios.
 
-Remove the subcommand and the five function branches to revert; there is no data
+Remove the subcommand, the four function branches and the `amxcd` macro to revert; there is no data
 and no migration.
 
 ## Primary references

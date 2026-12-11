@@ -232,7 +232,7 @@ redacted; repair or disable instructions work.
 
 In each installed integrated shell run `amx cd`, `amx cd desktop`, `amx cd
 Docs`, `amx cd home/<existing subfolder>`, `amx cd nowhere` and `amx cd
---print desktop`. On Windows, repeat with a Desktop that OneDrive or an
+--print desktop`. In Command Prompt use `amxcd` for the folder-changing forms. On Windows, repeat with a Desktop that OneDrive or an
 administrator redirected. In a Windows-backed WSL distribution, also run `amx cd
 winhome` and `amx cd desktop`, once with the default `/mnt` automount and once
 with a changed `automount.root`.
@@ -243,8 +243,9 @@ ambiguous or missing place prints one bounded message and leaves the directory
 unchanged; `--print` changes nothing. The Windows desktop is found where it
 really is. With the default automount the WSL folders open; with a changed root
 they are reported as unavailable or fail in the shell's own `cd`, never in a
-wrong folder. Command Prompt has no one-step form; the documented `for /f` line
-works.
+wrong folder. In Command Prompt `amxcd desktop` changes the directory and a
+missing place leaves it unchanged; `amx google` queries behave as before; with
+`AUTOMEXIA_AMX=0` neither macro exists.
 
 ## Images
 

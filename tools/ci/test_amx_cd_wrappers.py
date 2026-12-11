@@ -7,8 +7,8 @@ helper here is a stand-in script, so these checks cover the shell side alone;
 the place resolution is covered by the unit tests of `places.rs`.
 
 A shell that is not installed is skipped, the same as the other native shell
-checks. Command Prompt has no wrapper yet: a doskey macro cannot be verified
-without a native Windows run.
+checks. Command Prompt is covered by a source test here and by the native
+Windows script, because a doskey macro only exists in a real console.
 """
 
 from __future__ import annotations
@@ -265,6 +265,64 @@ class AmxCdWrapperTests(unittest.TestCase):
         self.assertIn("mine: cd desktop", output)
         self.assertEqual(Path(marks[0].split("|", 1)[1]).resolve(), self.root)
         self.assertFalse(self.calls.exists())
+
+
+class CommandPromptMacroSourceTests(unittest.TestCase):
+    """The Command Prompt macro is text that only a real console expands.
+
+    A doskey macro exists only in an interactive console, so the Linux run pins
+    its exact definition and opt-outs, and the native Windows script runs it.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.source = (INTEGRATION / "cmd/automexia.cmd").read_bytes().decode("ascii")
+        cls.lines = [line.strip() for line in cls.source.splitlines()]
+
+    def block(self) -> list[str]:
+        start = self.lines.index(
+            'if "%AUTOMEXIA_AMX%"=="0" goto :automexia_amxcd_done'
+        )
+        end = self.lines.index(":automexia_amxcd_done")
+        return self.lines[start:end]
+
+    def test_macro_reads_the_folder_and_uses_cmds_own_cd(self) -> None:
+        macro = [line for line in self.block() if "doskey amxcd=" in line]
+        self.assertEqual(
+            macro,
+            [
+                "if errorlevel 1 doskey amxcd=for /f \"usebackq delims=\" %%i in "
+                "(`\"%AUTOMEXIA_CLI_CMD%\" cd --print $*`) do @cd /d \"%%i\""
+            ],
+        )
+
+    def test_macro_keeps_the_same_opt_outs_as_amx(self) -> None:
+        block = self.block()
+        self.assertEqual(
+            block[:5],
+            [
+                'if "%AUTOMEXIA_AMX%"=="0" goto :automexia_amxcd_done',
+                "if not defined AUTOMEXIA_CLI_CMD goto :automexia_amxcd_done",
+                'doskey /macros | findstr /B /I /L "amxcd=" >nul 2>nul',
+                "if not errorlevel 1 goto :automexia_amxcd_done",
+                "where amxcd >nul 2>nul",
+            ],
+        )
+
+    def test_amx_macro_still_passes_the_line_through_once(self) -> None:
+        self.assertIn(
+            'if errorlevel 1 doskey amx="%AUTOMEXIA_CLI_CMD%" $*', self.lines
+        )
+        # No batch hop: `call` would parse every query a second time.
+        amx_macros = [line for line in self.lines if "doskey amx=" in line]
+        self.assertEqual(len(amx_macros), 1)
+        self.assertNotIn("call", amx_macros[0])
+
+    def test_the_helper_names_the_macro_it_points_to(self) -> None:
+        places = (
+            ROOT / "apps/automexia-terminal/src/automexia/places.rs"
+        ).read_text(encoding="utf-8")
+        self.assertIn("in Command Prompt, use amxcd <place>", places)
 
 
 if __name__ == "__main__":
