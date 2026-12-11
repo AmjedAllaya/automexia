@@ -26,7 +26,13 @@ The existing configuration-editor shortcut remains unchanged.
 **Ctrl+Shift+F7** opens the [focused table view](user-guide/table-output.md)
 with the Automexia profile on all platforms, including macOS. The configurable
 action is `ViewTableOutput`; Escape returns to the terminal. The command is
-also available under the command palette's Tools category.
+also available under the command palette's Tools category. Inside the view the
+arrow keys move a row and cell cursor (**Shift+arrows** pan), **/** filters,
+**S** sorts, **Space** marks, **Y**, **Shift+Y** and **C** copy a cell, rows or
+a column, **I** inserts at the prompt without Enter, **Enter** lists the Quick
+Actions you wrote for the row under the cursor, and **F** (**Shift+F**
+backwards) chooses whether Copy writes plain text, TSV, CSV, Markdown or JSON.
+These keys belong to the open view only.
 
 **Ctrl+Shift+F9** copies the selected table, or the most recent one, straight to
 the clipboard as the terminal's original plain text, without opening the view.
@@ -86,6 +92,7 @@ and `Ctrl+Shift+PageUp/PageDown` reorders it. Linux/BSD also supports
 | `F11` or `Alt+Enter` | Toggle fullscreen on Windows. |
 | `Ctrl+Alt+I` | Preview the selected or pointer-targeted local raster image. |
 | `Ctrl+Shift+P` | Open the command palette. |
+| `Ctrl+Shift+O` | Open Quick Actions: saved commands you review before use. |
 | `Ctrl+Shift+L` | List registered font families. |
 | `Ctrl+,` (Windows) / `Ctrl+Shift+,` (Linux/BSD) | Open the configuration file in the configured editor. |
 | `Ctrl+Alt+Space` | Toggle the quake window on Windows. |
@@ -179,6 +186,7 @@ adds Enter to an unfinished command.
 | `Ctrl+Cmd+F` | Toggle fullscreen. |
 | `Cmd+Alt+I` | Preview selected image. |
 | `Cmd+Shift+P` | Open command palette. |
+| `Cmd+Shift+O` | Open Quick Actions: saved commands you review before use. |
 | `Cmd+Shift+L` | List registered font families. |
 | `Cmd+Alt+Shift+T` | Toggle light/dark appearance. |
 | `Cmd+,` | Open the configuration file. |

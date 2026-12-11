@@ -20,6 +20,48 @@ fn inline_table_appearance_accepts_independent_borders_headers_and_banding() {
     );
 }
 
+#[test]
+fn unset_table_fields_resolve_to_the_quiet_banded_look() {
+    use super::presentation::{TableAppearance, TableBanding};
+    let unset = TableAppearance::default();
+    assert_eq!(unset.banding_or_default(), TableBanding::Rows);
+    assert!(unset.outer_border_on());
+    assert!(unset.header_separator_on());
+    assert!(unset.header_bold_on());
+    assert!(unset.semantic_colors_on());
+    assert!(!unset.column_lines_on());
+    // Alternating rows already separate the rows, so no hairlines by default.
+    assert!(!unset.row_lines_on());
+
+    // Without alternating rows, hairlines keep the rows apart.
+    let plain = TableAppearance {
+        banding: Some(TableBanding::None),
+        ..Default::default()
+    };
+    assert!(plain.row_lines_on());
+    // An explicit choice always wins, in either direction.
+    assert!(TableAppearance {
+        row_lines: Some(true),
+        ..Default::default()
+    }
+    .row_lines_on());
+    assert!(!TableAppearance {
+        row_lines: Some(false),
+        ..plain
+    }
+    .row_lines_on());
+    assert!(TableAppearance {
+        column_lines: Some(true),
+        ..Default::default()
+    }
+    .column_lines_on());
+    assert!(!TableAppearance {
+        header_bold: Some(false),
+        ..Default::default()
+    }
+    .header_bold_on());
+}
+
 fn presentation_document(config: &Config) -> String {
     #[derive(serde::Serialize)]
     struct Document<'a> {
