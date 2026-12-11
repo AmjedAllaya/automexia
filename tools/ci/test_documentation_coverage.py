@@ -71,7 +71,7 @@ pub entries: Vec<String>,
                 "workspaces",
             },
         )
-        self.assertEqual(counts["cli_commands"], 19)
+        self.assertEqual(counts["cli_commands"], 20)
         self.assertGreaterEqual(counts["xtask_commands"], 20)
 
     def test_extension_commands_are_part_of_the_documented_inventory(self) -> None:
