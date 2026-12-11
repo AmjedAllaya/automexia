@@ -2274,7 +2274,7 @@ Treat the numbers as ratio evidence on one machine.
 ## Agent hook latency
 
 Every gated agent tool call waits for the board, so the board's pause between looks
-at the spool is a floor under the call. `automexia-agent-workspace/src/cadence.rs`
+at the spool is a floor under the call. `extensions/agent-workspace/src/cadence.rs`
 chooses that pause: 5 ms for two seconds after any request or command, 50 ms
 otherwise. A hook looks for its answer after 1 ms and then at a quarter of the time it
 has already waited, up to 40 ms, so a fast answer is noticed at once and a long
