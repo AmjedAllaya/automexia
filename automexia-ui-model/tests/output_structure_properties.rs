@@ -129,6 +129,24 @@ const SOUP: &[&str] = &[
     "--->",
     "Done",
     "complete",
+    "at",
+    "File",
+    "\"app.py\",",
+    "line",
+    "(Main.java:42)",
+    "(/srv/app/index.js:14:22)",
+    "ValueError:",
+    "exit",
+    "status",
+    "code",
+    "Killed",
+    "(core",
+    "dumped)",
+    "***",
+    "Error",
+    "panicked",
+    "goroutine",
+    "[running]:",
 ];
 
 fn soup() -> impl Strategy<Value = String> {
@@ -219,6 +237,13 @@ const PROMPT_OPENERS: &[&str] = &[
     "\u{276f}",
     ">",
     "  \u{25ef}",
+    "\tat",
+    "  File \"x.py\", line 3, in",
+    "goroutine 1",
+    "exit status",
+    "make: ***",
+    "Segmentation fault",
+    "Caused by:",
 ];
 
 proptest! {

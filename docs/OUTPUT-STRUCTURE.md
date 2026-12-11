@@ -34,6 +34,7 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Token shapes | `shapes` | URL, path (`rooted`, `relative`, Windows, UNC, `:line:col`), flag, network (IPv4/6, CIDR, MAC, `host:port`), timestamp (ISO, syslog, `date`, access-log, git), size, duration, percent, counter (`3/8`), identifier (hash, UUID, pointer), number and zero, version, architecture. |
 | Adjacency | `lines` | A word beside a version is the *subject* (`tar (1.35)`, `lodash@4`, `name==1.2`, `tool-1.0.2`, optionally past an architecture). `key=value` yields a label. |
 | Credential prompts | `credentials` | A short, request-shaped label that asks for a secret, a code or an account name (`[sudo] password for alice:`, `Enter passphrase for key '…':`, `Verification code:`, `Username for '…':`). See [Credential prompts](#credential-prompts). |
+| Traces | `traces` | Stack frames (`File "app.py", line 12, in main`, `at handler (/srv/app/index.js:14:22)`, `at pkg.Class.method(Main.java:42)`), error type labels (`ValueError:`, `java.io.IOException:`), exit codes (`exit status 2`), signal deaths (`Segmentation fault (core dumped)`, `Killed`). See [Stack traces and exit states](#stack-traces-and-exit-states). |
 | Progress | `progress` | Progress bars (`[=====>    ] 45%`, `45%|████▌     |`, `████░░░░ 60%`, `[----->    ]`), spinner glyphs (`⠋`, `◐`), and the row shapes around them. See [Progress and status](#progress-and-status). |
 | Interactive prompts | `prompts` | Confirmation groups (`[Y/n]`, `[y/d/N]`, `[y,n,q,/,?]`, `(yes/no/[fingerprint])`), requests (`Enter a value (default: 8080):`, `Select an option [1-4]:`), key presses (`Press any key to continue`), confirmation questions (`Do you want to continue?`), `? question (hint)` lines, checkbox and radio markers, and highlighted menu entries. See [Interactive prompts](#interactive-prompts). |
 | Line shapes | `lines` | Rule lines, unified diffs, diagnostic locators/gutters/carets, list markers, heading markers (`#`, `==>`, `=== x ===`, `[section]`), `Label: value` facts, leading status verb, log lines (timestamp + level). |
@@ -147,6 +148,30 @@ and an unclosed `[=====>` stay plain. `Complete the following steps:` and `Pleas
 complete the form` are not completion words: `complete` only counts as the last
 word of a short, capitalised phrase.
 
+## Stack traces and exit states
+
+A trace reads as a column of function names and places when each frame keeps its
+marker quiet and names its parts. Frames are recognised by shape, not language.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Python frame | `File "path", line N` with an optional `, in name` | `File`, `line`, `in` `muted`; path `path`; N `number`; name `subject` |
+| `at` frame | `at` then a callee and a place: `callee (path:line:col)`, `pkg.Class.method(File.java:42)`, `callee (<anonymous>)`, `callee(Native Method)`, `callee in path:line N`, or a bare `path:line:col` | `at` `muted`; callee `subject`; path `path`; line and column `number` |
+| Backtrace index | `N: sym::bol` | `N:` `muted`, symbol `subject` |
+| Goroutine header | `goroutine N [state]:` | `heading` |
+| Error type | A capitalised, dotted or camel-case name ending in `Error`, `Exception`, `Failure` or `Fault` before a colon in the first few words (`ValueError:`, `Caused by: java.io.IOException:`, `FAILED … - AssertionError:`) | `error`; `Warning` endings (`DeprecationWarning:`) `warning` |
+| Exit code | An integer after `exit status`, `exit code` or `exited with code` | `0` `success`, any other `error` |
+| Make failure | `*** … Error N` | stars and `Error N` `error` |
+| Panic | `panicked` before `at` | `error` |
+| Signal death | The whole row is `Killed`, `Terminated`, `Aborted`, `Hangup`, `Segmentation fault`, `Bus error`, `Illegal instruction` or `Broken pipe` (`error`), or `Cancelled`, `Canceled`, `Interrupted` (`warning`), optionally with a `(note)` or `by <who>` | phrase as listed; `(core dumped)` `muted` |
+
+These are checked before the generic `Label: value` rule, so `ValueError:` is no
+longer a muted label. Rows the severity classifier already owns (for example
+lines containing `Traceback (most recent call last)`, `fatal:` or `panic:`) keep
+that treatment. Ordinary text stays plain: `at the end of the day`, `at least 3
+files`, `File "notes" is missing`, `Killed the process after 5s`, `Aborted merge`,
+`[***]`, `Error 2 occurred`, and `The exit status is documented`.
+
 ## Adding or changing a rule
 
 1. Put a fictional, representative screen in
@@ -209,6 +234,8 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `traces` corpus, and the frame, error type, exit code, signal death, make
+  failure and goroutine rules in `output_structure_rules.rs`.
 * `progress` corpus, and the bar, spinner, step prefix, rate and completion
   rules in `output_structure_rules.rs`.
 * `credential_*` rules in `output_structure_rules.rs` and the answer-never-styled
