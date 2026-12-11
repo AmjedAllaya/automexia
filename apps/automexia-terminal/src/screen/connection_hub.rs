@@ -1193,6 +1193,38 @@ impl Screen<'_> {
         }
     }
 
+    /// Wheel notches over the Hub, positive toward the top of its list.
+    /// Returns whether anything moved so the caller redraws only then.
+    pub fn scroll_connection_hub_lines(&mut self, lines_toward_top: f32) -> bool {
+        if !self.connection_hub.is_active() {
+            return false;
+        }
+        let moved = self.connection_hub.scroll_lines(lines_toward_top);
+        self.finish_connection_hub_scroll(moved)
+    }
+
+    /// Precision-trackpad motion over the Hub in logical pixels, positive
+    /// toward the top of its list.
+    pub fn scroll_connection_hub_pixels(&mut self, pixels_toward_top: f64) -> bool {
+        if !self.connection_hub.is_active() {
+            return false;
+        }
+        let moved = self.connection_hub.scroll_pixels(pixels_toward_top);
+        self.finish_connection_hub_scroll(moved)
+    }
+
+    pub fn reset_connection_hub_scroll_gesture(&mut self) {
+        self.connection_hub.reset_scroll_gesture();
+    }
+
+    fn finish_connection_hub_scroll(&mut self, moved: bool) -> bool {
+        if moved {
+            self.sync_connection_hub();
+            self.mark_dirty();
+        }
+        moved
+    }
+
     pub fn connection_hub_ime_commit(&mut self, value: &str) {
         if self.connection_hub.is_active() {
             let _ = self.connection_hub.commit_ime(value);

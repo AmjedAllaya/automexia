@@ -240,22 +240,31 @@ fn close_requires_confirmation(intent: CloseIntent, enabled: bool) -> bool {
 enum WheelEventTarget {
     Blocked,
     CommandPalette,
+    ConnectionHub,
     Terminal,
 }
 
 /// Resolve the single owner of a wheel event before any pane, terminal, or
 /// PTY-facing behavior runs. The command palette is above secondary overlays
 /// in the modal stack; confirmation and non-terminal routes remain absolute
-/// blockers.
+/// blockers. The Connection Hub owns the wheel only while nothing is stacked
+/// on top of it, and it scrolls its own list, never the terminal behind it.
 #[inline]
 fn wheel_event_target(
     route_is_terminal: bool,
     hard_blocker_active: bool,
+    connection_hub_active: bool,
     secondary_modal_active: bool,
     command_palette_active: bool,
 ) -> WheelEventTarget {
     if !route_is_terminal || hard_blocker_active {
         WheelEventTarget::Blocked
+    } else if connection_hub_active {
+        if secondary_modal_active || command_palette_active {
+            WheelEventTarget::Blocked
+        } else {
+            WheelEventTarget::ConnectionHub
+        }
     } else if command_palette_active {
         WheelEventTarget::CommandPalette
     } else if secondary_modal_active {
@@ -3189,8 +3198,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
 
             WindowEvent::MouseWheel { delta, phase, .. } => {
                 let hard_blocker_active =
-                    route.window.screen.renderer.confirm_quit.is_active()
-                        || route.window.screen.connection_hub_is_active();
+                    route.window.screen.renderer.confirm_quit.is_active();
+                let connection_hub_active =
+                    route.window.screen.connection_hub_is_active();
                 let secondary_modal_active =
                     route.window.screen.renderer.assistant.is_active()
                         || route
@@ -3209,10 +3219,52 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 match wheel_event_target(
                     route.path == RoutePath::Terminal,
                     hard_blocker_active,
+                    connection_hub_active,
                     secondary_modal_active,
                     route.window.screen.renderer.command_palette.is_enabled(),
                 ) {
                     WheelEventTarget::Blocked => return,
+                    WheelEventTarget::ConnectionHub => {
+                        if self.config.hide_cursor_when_typing {
+                            route.window.winit_window.set_cursor_visible(true);
+                        }
+                        let changed = match delta {
+                            MouseScrollDelta::LineDelta(_, lines) => {
+                                route.window.screen.scroll_connection_hub_lines(lines)
+                            }
+                            MouseScrollDelta::PixelDelta(lpos) => match phase {
+                                TouchPhase::Moved => {
+                                    let magnitude = lpos.x.hypot(lpos.y);
+                                    let physical_vertical = if magnitude > 0.0
+                                        && lpos.x.abs() / magnitude > 0.9
+                                    {
+                                        0.0
+                                    } else {
+                                        lpos.y
+                                    };
+                                    let vertical = logical_wheel_pixels(
+                                        physical_vertical,
+                                        route.window.screen.sugarloaf.scale_factor(),
+                                    );
+                                    route
+                                        .window
+                                        .screen
+                                        .scroll_connection_hub_pixels(vertical)
+                                }
+                                _ => {
+                                    route
+                                        .window
+                                        .screen
+                                        .reset_connection_hub_scroll_gesture();
+                                    false
+                                }
+                            },
+                        };
+                        if changed {
+                            route.request_redraw();
+                        }
+                        return;
+                    }
                     WheelEventTarget::CommandPalette => {
                         if self.config.hide_cursor_when_typing {
                             route.window.winit_window.set_cursor_visible(true);
@@ -4194,27 +4246,54 @@ mod custom_chrome_tests {
     #[test]
     fn palette_owns_wheel_before_pane_selection_terminal_scrollback_or_pty_input() {
         assert_eq!(
-            wheel_event_target(true, false, false, true),
+            wheel_event_target(true, false, false, false, true),
             WheelEventTarget::CommandPalette
         );
         assert_eq!(
-            wheel_event_target(true, false, false, false),
+            wheel_event_target(true, false, false, false, false),
             WheelEventTarget::Terminal
         );
         assert_eq!(
-            wheel_event_target(true, true, false, true),
+            wheel_event_target(true, true, false, false, true),
             WheelEventTarget::Blocked
         );
         assert_eq!(
-            wheel_event_target(false, false, false, true),
+            wheel_event_target(false, false, false, false, true),
             WheelEventTarget::Blocked
         );
         assert_eq!(
-            wheel_event_target(true, false, true, true),
+            wheel_event_target(true, false, false, true, true),
             WheelEventTarget::CommandPalette
         );
         assert_eq!(
-            wheel_event_target(true, false, true, false),
+            wheel_event_target(true, false, false, true, false),
+            WheelEventTarget::Blocked
+        );
+    }
+
+    #[test]
+    fn connection_hub_owns_wheel_unless_something_is_stacked_above_it() {
+        // The Hub scrolls its own list and never the terminal behind it.
+        assert_eq!(
+            wheel_event_target(true, false, true, false, false),
+            WheelEventTarget::ConnectionHub
+        );
+        // Quit confirmation, other modals, the palette and non-terminal routes
+        // still win, exactly as they did when the Hub blocked the wheel.
+        assert_eq!(
+            wheel_event_target(true, true, true, false, false),
+            WheelEventTarget::Blocked
+        );
+        assert_eq!(
+            wheel_event_target(true, false, true, true, false),
+            WheelEventTarget::Blocked
+        );
+        assert_eq!(
+            wheel_event_target(true, false, true, false, true),
+            WheelEventTarget::Blocked
+        );
+        assert_eq!(
+            wheel_event_target(false, false, true, false, false),
             WheelEventTarget::Blocked
         );
     }

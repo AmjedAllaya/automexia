@@ -50,7 +50,13 @@ confirm the local scan. The Hub does not scan your home folder automatically.
 Choose only files you are authorized to inspect; do not select private keys or
 vault exports. Included files remain subject to the explicitly granted scope.
 
-Use the arrows to select a connection and Enter to review it. `/` or
+Use the arrows to select a connection and Enter to review it. The mouse wheel
+and a precision trackpad move the same selection one row at a time in the
+connection, workspace and provider lists and scroll the file list while you
+review files to scan; the terminal behind the Hub never scrolls. The wheel does
+nothing while you are typing a host, editing tags, editing a saved connection
+or vault, or confirming a change, so it cannot alter what you are about to
+confirm, and it leaves the cursor in the search field. `/` or
 `Ctrl/Cmd+F` focuses search. Outside a text field, `G` changes grouping, `V`
 filters favorites, `R` filters recent entries, `S` changes the source filter,
 and `X` clears filters. Space reviews a favorite change; `T` edits tags.
