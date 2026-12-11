@@ -3,7 +3,9 @@
 Automexia is a terminal host for ordinary system remote-access tools.
 
 1. Open a pane with your preferred shell.
-2. Run `ssh`, `scp`, or `sftp` using normal shell syntax.
+2. Run `ssh`, `scp`, or `sftp` using normal shell syntax. In Bash, Zsh and Fish
+   panes `ssh` keeps the remote terminal type portable; see
+   [Shell integration](../SHELL-INTEGRATION.md#typed-ssh).
 3. Review OpenSSH's host-key and authentication prompts.
 4. Use terminal tabs, panes, search, selection, and paste as needed.
 5. Exit the remote shell or close the pane to release the owned local session.
