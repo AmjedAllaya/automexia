@@ -847,6 +847,19 @@ Semantic DevOps identities retain their distinct anchor
 hues and apply contrast correction against the context background; user theme
 colors still own terminal ANSI output, search, and selection precedence.
 
+### Light or dark, as programs see it
+
+Programs that pick their own palette, such as editors and TUIs, can ask the
+terminal whether it is light or dark. Automexia answers `CSI ? 996 n` with
+`CSI ? 997 ; 1 n` (dark) or `CSI ? 997 ; 2 n` (light), and a program that sets DEC
+private mode 2031 (`CSI ? 2031 h`) is told again whenever a theme change moves the
+window between the two. The answer comes from the default background of the theme
+in effect, built in or your own, by the same rule the Theme Gallery uses for a
+theme's light or dark label (Rec. 709 brightness above one half is light), so the
+two always agree. It describes the window's palette: a program that changes its
+own colors with OSC 11 does not change it, and with per-profile themes the answer
+follows the theme currently shown. Nothing is sent unless a program asked.
+
 ## Hints
 
 Hints discover URLs/paths without executing terminal text as a shell command.

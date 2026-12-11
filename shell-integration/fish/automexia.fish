@@ -355,6 +355,20 @@ function __automexia_initialize
     set -g __automexia_fish_user (__automexia_hint_encode "$USER")
     set -g __automexia_fish_shell (__automexia_hint_encode (status fish-path))
 
+    # A directory name is attacker-controlled: a cloned repository or an
+    # unpacked archive can contain one with an ESC or BEL byte, which would end
+    # an OSC sequence early and let the rest run as terminal output. Print the
+    # path percent-encoded for OSC 7: every byte RFC 3986 does not keep
+    # literal becomes %XX, `/` stays, so `;`, `?`, `#` and `%` cannot truncate
+    # or misread it either.
+    function __automexia_osc7_path --argument-names value
+        if string escape --style=url -- "$value" 2>/dev/null
+            return 0
+        end
+        # A Fish without URL escaping can still report a path that needs none.
+        string match -rq '^[A-Za-z0-9/._~:-]+$' -- "$value"; and printf '%s' "$value"
+    end
+
     function __automexia_fish_prompt --on-event fish_prompt
         printf '\e]1337;SetUserVar=automexia_env_pending=MQ==\a'
         printf '\e]1337;SetUserVar=automexia_distro=%s\a' "$__automexia_fish_distro"
@@ -369,8 +383,10 @@ function __automexia_initialize
         printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
         set -g __automexia_fish_prompt_generation \
             (math --scale 0 "$__automexia_fish_prompt_generation + 1")
-        set -l encoded_path (string replace -a ' ' '%20' -- "$PWD")
-        printf '\e]7;file://localhost%s\a' "$encoded_path"
+        set -l encoded_path (__automexia_osc7_path "$PWD")
+        if test -n "$encoded_path"
+            printf '\e]7;file://localhost%s\a' "$encoded_path"
+        end
         # Reserve one terminal-owned blank row before Fish paints its native
         # prompt. Keep Fish in charge of prompt text, editing, and redisplay.
         printf '\e]1337;SetUserVar=automexia_prompt_active=MQ==\a'

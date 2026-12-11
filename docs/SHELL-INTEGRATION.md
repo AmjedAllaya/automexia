@@ -212,6 +212,26 @@ temporary resources.
 No integration hook presses Enter, launches an unrelated process, reads
 credentials, or contacts a network merely because the user types.
 
+### Directory names
+
+A directory name is as untrusted as any other shell output: a cloned repository
+or an unpacked archive can hold one containing an escape or bell byte. Printed
+raw, such a name would end the sequence that carries it and let the rest run as
+terminal output, for example an OSC 52 clipboard write. Bash, Zsh, Fish and
+PowerShell therefore never print the working directory raw:
+
+- The OSC 7 location report is percent-encoded. Every UTF-8 byte except letters,
+  digits and `- . _ ~ / :` becomes `%XX`, so `;`, `?`, `#` and `%` in a name can
+  no longer truncate or misread it. The terminal decodes it back to the exact
+  directory, and a name that is not valid UTF-8 simply reports no directory.
+- Control characters are removed from the window title.
+- Control characters in the prompt's path row are shown as `?`.
+
+This is done with shell builtins, so the prompt hook still starts no process.
+Windows `cmd.exe` paths cannot contain control characters and are not changed.
+`tools/ci/test_shell_escape_injection.py` runs each prompt hook in a directory
+with hostile names and inspects the exact bytes sent to the terminal.
+
 ## Testing
 
 Test each supported installed shell with integration enabled, disabled, missing,
