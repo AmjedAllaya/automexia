@@ -58,6 +58,10 @@ Confirm the resulting metadata review to save it. Escape cancels the current
 edit or review before closing the Hub. An edit stays attached to its original
 connection even if the catalog changes; conflicting changes require a new review.
 
+Backspace removes one visible character at a time in search and tag fields, so
+an accented letter, a flag or an emoji with a skin tone is deleted whole instead
+of leaving a stray mark behind.
+
 `L` opens a single-host review with separate host, user and port fields. Tab and
 Shift+Tab move between fields and actions. Paste works with `Ctrl+V`,
 `Ctrl+Shift+V`, `Cmd+V`, or Shift+Insert in text fields. Unsupported control

@@ -397,6 +397,74 @@ fn ime_composition_targets_the_active_search_or_tag_editor() {
 }
 
 #[test]
+fn backspace_removes_one_visible_character_from_search_and_tag_editor() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime =
+        ConnectionHubRuntime::open(MetadataStore::new(temporary.path()).unwrap())
+            .unwrap();
+    let ssh = temporary.path().join("ssh");
+    fs::create_dir(&ssh).unwrap();
+    runtime.request_explicit_scan(vec![grant(&ssh)]);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime);
+    controller.open("terminal-grid");
+    controller.sync();
+    assert!(controller.catalog_controls_visible());
+    controller.focus_search();
+
+    // A decomposed accent, a flag, an emoji with a skin-tone modifier and plain
+    // text: one Backspace removes exactly one visible character in each case.
+    for (typed, remaining) in [
+        ("e\u{301}", ""),
+        ("\u{1f1eb}\u{1f1f7}", ""),
+        ("\u{1f44d}\u{1f3fd}", ""),
+        ("ab\u{301}", "a"),
+        ("host", "hos"),
+    ] {
+        assert!(controller.set_search_text(""));
+        assert!(controller.append_search_text(typed));
+        controller.backspace_search();
+        assert_eq!(controller.query(), remaining, "search text {typed:?}");
+    }
+    assert!(controller.set_search_text(""));
+    controller.backspace_search();
+    assert_eq!(
+        controller.query(),
+        "",
+        "Backspace on empty search is a no-op"
+    );
+
+    controller.sync();
+    assert_eq!(
+        controller.begin_selected_tag_editor(),
+        HubControllerEffect::None
+    );
+    for (typed, remaining) in [
+        ("e\u{301}", ""),
+        ("\u{1f1eb}\u{1f1f7}", ""),
+        ("\u{1f44d}\u{1f3fd}", ""),
+        ("prod,db\u{301}", "prod,d"),
+    ] {
+        controller.cancel_tag_editor();
+        assert_eq!(
+            controller.begin_selected_tag_editor(),
+            HubControllerEffect::None
+        );
+        assert!(controller.append_tag_editor(typed));
+        controller.backspace_tag_editor();
+        let presentation = controller.presentation(
+            Viewport::new(1200.0, 720.0, 1.0),
+            HubVisualPreferences::default(),
+        );
+        assert_eq!(
+            presentation.tag_editor.as_deref(),
+            Some(remaining),
+            "tag text {typed:?}"
+        );
+    }
+}
+
+#[test]
 fn exact_file_review_is_visible_and_revocable_only_by_its_owning_controller() {
     let temporary = tempfile::tempdir().unwrap();
     let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
