@@ -1,7 +1,8 @@
 //! Renderer-independent Quick Action list, review, and responsive semantics.
 
 use automexia_command_productivity::actions::{
-    QuickActionError, ValidationCode, ValidationError,
+    builtin_packs, ActionTemplate, ArgumentToken, PackAction, PackManifest,
+    QuickActionError, RiskClass, ValidationCode, ValidationError,
 };
 
 pub const MIN_ACTION_SURFACE_WIDTH: f32 = 280.0;
@@ -224,8 +225,8 @@ pub const HELP_PAGE_TITLE: &str = "How Quick Actions work";
 /// Control identifier that opens the explanation page.
 pub const HELP_CONTROL_ID: &str = "help";
 
-/// Control identifier that leaves the explanation page.
-pub const HELP_BACK_CONTROL_ID: &str = "help-back";
+/// Control identifier that returns from a guidance page to the action list.
+pub const BACK_TO_LIST_CONTROL_ID: &str = "back-to-list";
 
 /// Why the list shows no actions. The wording differs because the next step
 /// differs: a fresh install needs onboarding, a shell mismatch needs a hint, and
@@ -247,8 +248,8 @@ pub fn empty_list_notice(reason: EmptyListReason<'_>) -> String {
         EmptyListReason::NoMatches => "No matching Quick Actions".into(),
         EmptyListReason::NothingSaved => [
             "A Quick Action is a saved command you review before use.",
-            "Choose New Quick Action to save your first one.",
-            "Choose How Quick Actions work to learn more.",
+            "Browse starter actions to add a ready-made one.",
+            "Or choose New Quick Action to save your own.",
         ]
         .join("\n"),
         EmptyListReason::OtherShells { saved, shell } => {
@@ -299,6 +300,7 @@ pub fn help_controls() -> Vec<QuickActionControl> {
     let text = |label: &str, detail: &str| QuickActionControl::new("", label, detail);
     vec![
         text("A Quick Action is a saved command", "You choose when"),
+        text("Starter actions are reviewed, ready-made commands", ""),
         text("Pick one to see the exact command first", "Review"),
         text(
             "Insert without Enter puts it on your prompt",
@@ -309,8 +311,162 @@ pub fn help_controls() -> Vec<QuickActionControl> {
         text("A workflow runs several steps in order", "Review, then Run"),
         text("Actions show only in terminals using their shell", ""),
         text("Saved in actions/actions.toml in your config folder", ""),
-        QuickActionControl::new(HELP_BACK_CONTROL_ID, "Back to Quick Actions", "Esc"),
+        QuickActionControl::new(BACK_TO_LIST_CONTROL_ID, "Back to Quick Actions", "Esc"),
     ]
+}
+
+/// Control identifier that opens the starter library.
+pub const STARTERS_CONTROL_ID: &str = "starters";
+
+/// Title of the starter library page.
+pub const STARTERS_PAGE_TITLE: &str = "Starter actions";
+
+/// Prefix of a control that opens one pack of starter actions.
+pub const STARTER_PACK_PREFIX: &str = "starter-pack:";
+
+/// Prefix of a control that opens one starter action for review.
+pub const STARTER_ACTION_PREFIX: &str = "starter-action:";
+
+/// Prefix of the control that adds one starter action to the person's actions.
+pub const STARTER_ADD_PREFIX: &str = "starter-add:";
+
+/// Control identifier that goes up one level inside the starter library.
+pub const STARTER_UP_CONTROL_ID: &str = "starter-up";
+
+impl From<RiskClass> for QuickActionRisk {
+    fn from(value: RiskClass) -> Self {
+        match value {
+            RiskClass::ReadOnly => Self::ReadOnly,
+            RiskClass::Mutating => Self::Mutating,
+            RiskClass::Destructive => Self::Destructive,
+            RiskClass::Privileged => Self::Privileged,
+        }
+    }
+}
+
+/// Finds a reviewed starter action, and the pack that owns it, by action
+/// identifier. The registry is static: no tool is probed and nothing is run.
+pub fn find_starter(
+    action_id: &str,
+) -> Option<(&'static PackManifest, &'static PackAction)> {
+    builtin_packs().iter().find_map(|pack| {
+        pack.actions
+            .iter()
+            .find(|entry| entry.action.id == action_id)
+            .map(|entry| (pack, entry))
+    })
+}
+
+/// The command a starter would insert, shown before anything is saved.
+/// Parameters appear as `<name>`; exact quoting is shown at review time.
+pub fn starter_command_preview(entry: &PackAction) -> String {
+    match &entry.action.template {
+        ActionTemplate::TypedArgv {
+            executable_id,
+            arguments,
+        } => std::iter::once(executable_id.clone())
+            .chain(arguments.iter().map(|argument| match argument {
+                ArgumentToken::Literal { value } => value.clone(),
+                ArgumentToken::Placeholder { name } => format!("<{name}>"),
+            }))
+            .collect::<Vec<_>>()
+            .join(" "),
+        ActionTemplate::RawInsertOnly { text, .. } => text.clone(),
+        ActionTemplate::Workflow { .. } => String::new(),
+    }
+}
+
+fn plural_actions(count: usize) -> String {
+    if count == 1 {
+        "1 action".into()
+    } else {
+        format!("{count} actions")
+    }
+}
+
+fn up_row(label: &str) -> QuickActionControl {
+    QuickActionControl::new(STARTER_UP_CONTROL_ID, label, "Esc")
+}
+
+/// Rows for the page that lists every reviewed pack.
+pub fn starter_pack_controls() -> Vec<QuickActionControl> {
+    let mut rows = vec![QuickActionControl::new(
+        "",
+        "Ready-made commands. Adding one only saves it.",
+        "",
+    )];
+    rows.extend(builtin_packs().iter().map(|pack| {
+        QuickActionControl::new(
+            format!("{STARTER_PACK_PREFIX}{}", pack.id),
+            pack.display_name.clone(),
+            plural_actions(pack.actions.len()),
+        )
+    }));
+    rows.push(QuickActionControl::new(
+        BACK_TO_LIST_CONTROL_ID,
+        "Back to Quick Actions",
+        "Esc",
+    ));
+    rows
+}
+
+/// Rows for one pack. `is_added` says whether the person already has an action.
+pub fn starter_action_controls(
+    pack: &PackManifest,
+    is_added: &dyn Fn(&str) -> bool,
+) -> Vec<QuickActionControl> {
+    let mut rows = vec![QuickActionControl::new(
+        "",
+        format!("Uses the {} command in your terminal.", pack.executable_id),
+        "",
+    )];
+    rows.extend(pack.actions.iter().map(|entry| {
+        let detail = if is_added(&entry.action.id) {
+            "Added"
+        } else {
+            risk_label(entry.action.risk.into())
+        };
+        QuickActionControl::new(
+            format!("{STARTER_ACTION_PREFIX}{}", entry.action.id),
+            entry.action.display_name.clone(),
+            detail,
+        )
+    }));
+    rows.push(up_row("Back to starter actions"));
+    rows
+}
+
+/// Rows for reviewing one starter before adding it.
+pub fn starter_review_controls(
+    entry: &PackAction,
+    already_added: bool,
+) -> Vec<QuickActionControl> {
+    let text = |label: String| QuickActionControl::new("", label, "");
+    let mut rows = vec![
+        text(entry.action.description.clone()),
+        text(format!("Command: {}", starter_command_preview(entry))),
+        text(risk_hint(entry.action.risk.into()).to_owned()),
+    ];
+    if !entry.action.placeholders.is_empty() {
+        let names: Vec<&str> = entry
+            .action
+            .placeholders
+            .iter()
+            .map(|placeholder| placeholder.name.as_str())
+            .collect();
+        rows.push(text(format!("You are asked for: {}", names.join(", "))));
+    }
+    if already_added {
+        rows.push(text("Already in your Quick Actions.".into()));
+    } else {
+        rows.push(QuickActionControl::new(
+            format!("{STARTER_ADD_PREFIX}{}", entry.action.id),
+            "Add to my Quick Actions",
+            "Saves it; never runs it",
+        ));
+    }
+    rows.push(up_row("Back"));
+    rows
 }
 
 /// A short, actionable sentence for a rejected save. The validator's stable
@@ -489,9 +645,9 @@ mod tests {
 mod guidance_tests {
     use super::*;
     use automexia_command_productivity::actions::{
-        validate_quick_actions, ActionProvenance, ActionScope, ActionTemplate,
-        ExecutionMode, QuickAction, QuickActionDocument, RiskClass, ShellKind,
-        WorkflowCompletion, WorkflowStep, WorkingDirectoryPolicy,
+        materialize_pack_action, validate_quick_actions, ActionProvenance, ActionScope,
+        ActionTemplate, ExecutionMode, QuickAction, QuickActionDocument, RiskClass,
+        ShellKind, WorkflowCompletion, WorkflowStep, WorkingDirectoryPolicy,
         QUICK_ACTION_SCHEMA_VERSION, WORKFLOW_VERSION,
     };
 
@@ -659,8 +815,8 @@ mod guidance_tests {
         );
         let first_run = empty_list_notice(EmptyListReason::NothingSaved);
         assert!(first_run.lines().next().unwrap().contains("saved command"));
+        assert!(first_run.contains("starter actions"));
         assert!(first_run.contains("New Quick Action"));
-        assert!(first_run.contains("How Quick Actions work"));
 
         let one = empty_list_notice(EmptyListReason::OtherShells {
             saved: 1,
@@ -681,7 +837,7 @@ mod guidance_tests {
     fn help_page_is_text_followed_by_one_way_back() {
         let rows = help_controls();
         let (back, text) = rows.split_last().expect("help page has rows");
-        assert_eq!(back.id, HELP_BACK_CONTROL_ID);
+        assert_eq!(back.id, BACK_TO_LIST_CONTROL_ID);
         assert!(text.iter().all(|row| row.id.is_empty()));
         assert!(text.len() >= 6);
     }
@@ -697,6 +853,115 @@ mod guidance_tests {
             let hint = risk_hint(risk);
             assert!(hint.starts_with(risk_label(risk)), "{hint}");
             assert!(!hint.to_lowercase().contains("runs "), "{hint}");
+        }
+    }
+
+    #[test]
+    fn every_pack_is_listed_and_every_starter_can_be_reviewed_and_added() {
+        let rows = starter_pack_controls();
+        let listed = rows
+            .iter()
+            .filter(|row| row.id.starts_with(STARTER_PACK_PREFIX))
+            .count();
+        assert_eq!(listed, builtin_packs().len());
+        assert!(listed > 0);
+        assert_eq!(rows.last().unwrap().id, BACK_TO_LIST_CONTROL_ID);
+        assert!(rows.first().unwrap().id.is_empty(), "intro row is text");
+
+        for pack in builtin_packs() {
+            let rows = starter_action_controls(pack, &|_| false);
+            let actions = rows
+                .iter()
+                .filter(|row| row.id.starts_with(STARTER_ACTION_PREFIX))
+                .count();
+            assert_eq!(actions, pack.actions.len(), "{}", pack.id);
+            assert_eq!(rows.last().unwrap().id, STARTER_UP_CONTROL_ID);
+            for entry in &pack.actions {
+                let id = &entry.action.id;
+                materialize_pack_action(&pack.id, id).expect("starter must be addable");
+                let found = find_starter(id).expect("starter must be found by id");
+                assert_eq!(
+                    (found.0.id.as_str(), found.1.action.id.as_str()),
+                    (pack.id.as_str(), id.as_str())
+                );
+                let review = starter_review_controls(entry, false);
+                let adds: Vec<_> = review
+                    .iter()
+                    .filter(|row| row.id.starts_with(STARTER_ADD_PREFIX))
+                    .collect();
+                assert_eq!(adds.len(), 1, "{id}");
+                assert_eq!(adds[0].id, format!("{STARTER_ADD_PREFIX}{id}"));
+                assert_eq!(adds[0].detail, "Saves it; never runs it");
+            }
+        }
+        assert!(find_starter("not.a.starter").is_none());
+    }
+
+    #[test]
+    fn an_added_starter_is_marked_and_cannot_be_added_twice() {
+        let (pack, entry) = find_starter("git.status").expect("git status starter");
+        let rows = starter_action_controls(pack, &|id| id == "git.status");
+        let status = rows
+            .iter()
+            .find(|row| row.id == format!("{STARTER_ACTION_PREFIX}git.status"))
+            .unwrap();
+        assert_eq!(status.detail, "Added");
+        let other = rows
+            .iter()
+            .find(|row| row.id == format!("{STARTER_ACTION_PREFIX}git.log-recent"))
+            .unwrap();
+        assert_eq!(other.detail, "Read-only");
+
+        let review = starter_review_controls(entry, true);
+        assert!(review
+            .iter()
+            .all(|row| !row.id.starts_with(STARTER_ADD_PREFIX)));
+        assert!(review
+            .iter()
+            .any(|row| row.label == "Already in your Quick Actions."));
+    }
+
+    #[test]
+    fn previews_show_parameters_as_placeholders_never_values() {
+        let (_, plain) = find_starter("git.status").unwrap();
+        assert_eq!(
+            starter_command_preview(plain),
+            "git status --short --branch"
+        );
+        let (_, with_parameter) = find_starter("kubernetes.use-context").unwrap();
+        assert_eq!(
+            starter_command_preview(with_parameter),
+            "kubectl config use-context <context>"
+        );
+        let review = starter_review_controls(with_parameter, false);
+        assert!(review
+            .iter()
+            .any(|row| row.label == "You are asked for: context"));
+        assert!(review.iter().any(|row| row.label.starts_with("Mutating:")));
+    }
+
+    #[test]
+    fn starter_rows_stay_on_one_palette_line() {
+        for pack in builtin_packs() {
+            assert!(pack.display_name.chars().count() <= 40, "{}", pack.id);
+            for entry in &pack.actions {
+                assert!(
+                    entry.action.display_name.chars().count() <= 40,
+                    "{}",
+                    entry.action.id
+                );
+                for row in starter_review_controls(entry, false) {
+                    // Descriptions come from the reviewed registry and may elide;
+                    // every row the interface writes itself must fit.
+                    if row.label != entry.action.description {
+                        assert!(
+                            row.label.chars().count() <= MAX_GUIDANCE_LINE_CHARS,
+                            "{:?}",
+                            row.label
+                        );
+                    }
+                }
+            }
         }
     }
 }
