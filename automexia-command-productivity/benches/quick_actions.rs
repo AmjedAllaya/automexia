@@ -226,6 +226,82 @@ fn quick_action_table_rows(criterion: &mut Criterion) {
     });
 }
 
+/// Listing the actions of one table when the index is as full as it can be:
+/// 1,024 actions, a quarter of them bound to columns, searched with a
+/// 16-column header. This is what opening the row action list costs the worker.
+fn quick_action_table_search(criterion: &mut Criterion) {
+    let mut actions = automexia_command_productivity::actions::parse_quick_actions(
+        &source_with_actions(1_024),
+    )
+    .unwrap()
+    .into_document()
+    .actions;
+    for (index, action) in actions.iter_mut().enumerate().filter(|(i, _)| i % 4 == 0) {
+        action.template = ActionTemplate::TypedArgv {
+            executable_id: "printf".into(),
+            arguments: vec![ArgumentToken::Placeholder {
+                name: "value".into(),
+            }],
+        };
+        action.placeholders = vec![Placeholder {
+            name: "value".into(),
+            prompt: "Value".into(),
+            sensitivity: Default::default(),
+            required: true,
+            default: None,
+        }];
+        action.table_row = Some(TableRowBinding {
+            // Half of them need a column this table does not have.
+            requires: if index % 8 == 0 {
+                vec!["Missing".into()]
+            } else {
+                vec![]
+            },
+            bindings: vec![ColumnBinding {
+                placeholder: "value".into(),
+                column: "column name 7".into(),
+            }],
+        });
+    }
+    let index = ActionIndex::build(vec![ActionLayer {
+        identity: LayerIdentity::Session { session_id: 7 },
+        revision: 3,
+        actions,
+    }])
+    .unwrap();
+    let context = SearchContext {
+        session_id: 7,
+        capsule_revision: 1,
+        workspace_identity: None,
+        workspace_trusted: false,
+        shell: ShellKind::Bash,
+    };
+    let header: Vec<String> = (0..16)
+        .map(|index| format!("Column Name {index}"))
+        .collect();
+    assert_eq!(
+        index
+            .search_for_table("", &context, &header)
+            .expect("benchmark search must remain valid")
+            .len(),
+        128,
+        "128 of the 256 bound actions match this header, and the rest must be filtered out"
+    );
+    criterion.bench_function("quick_action_table_search_1024", |bencher| {
+        bencher.iter(|| {
+            black_box(
+                index
+                    .search_for_table(
+                        black_box(""),
+                        black_box(&context),
+                        black_box(&header),
+                    )
+                    .expect("benchmark search must remain valid"),
+            )
+        })
+    });
+}
+
 fn bounded_search_scoring(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("bounded_search_scoring");
     group
@@ -564,6 +640,7 @@ criterion_group!(
     quick_action_parsing,
     quick_action_search_and_expansion,
     quick_action_table_rows,
+    quick_action_table_search,
     bounded_search_scoring,
     context_label_compaction,
     quick_action_projection_compile,

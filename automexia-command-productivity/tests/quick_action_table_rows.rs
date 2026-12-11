@@ -6,10 +6,11 @@
 
 use automexia_command_productivity::actions::{
     expand_for_shell, is_unset_cell, normalize_column_name, parse_quick_actions,
-    validate_quick_actions, ActionProvenance, ActionScope, ActionTemplate,
-    AliasProjection, ArgumentToken, ColumnBinding, ExecutionMode, ExpansionError,
-    Placeholder, PlaceholderSensitivity, QuickAction, QuickActionDocument, RiskClass,
-    RowBindError, ShellKind, TableRowBinding, WorkflowCompletion, WorkflowStep,
+    validate_quick_actions, ActionIndex, ActionLayer, ActionProvenance, ActionScope,
+    ActionTemplate, AliasProjection, ArgumentToken, ColumnBinding, ExecutionMode,
+    ExpansionError, LayerIdentity, Placeholder, PlaceholderSensitivity, QuickAction,
+    QuickActionDocument, RiskClass, RowBindError, SearchContext, ShellKind,
+    TableRowBinding, WorkflowCompletion, WorkflowStep, MAX_SEARCH_RESULTS,
     MAX_TABLE_COLUMN_NAME_BYTES, MAX_TABLE_REQUIRED_COLUMNS, WORKFLOW_VERSION,
 };
 use proptest::prelude::*;
@@ -652,4 +653,149 @@ proptest! {
         let bound = binding.bind_row(&header, &row);
         prop_assert_eq!(matched, bound.is_ok());
     }
+}
+
+// --- Searching an index for the actions of one table ------------------------
+
+fn search_context() -> SearchContext {
+    SearchContext {
+        session_id: 1,
+        capsule_revision: 1,
+        workspace_identity: None,
+        workspace_trusted: false,
+        shell: ShellKind::Bash,
+    }
+}
+
+fn global_index(actions: Vec<QuickAction>) -> ActionIndex {
+    ActionIndex::build(vec![ActionLayer {
+        identity: LayerIdentity::GlobalUser,
+        revision: 1,
+        actions,
+    }])
+    .expect("fixture actions are valid")
+}
+
+fn named(id: &str, binding: Option<TableRowBinding>) -> QuickAction {
+    QuickAction {
+        id: id.to_owned(),
+        display_name: format!("Action {id}"),
+        table_row: binding,
+        ..row_action()
+    }
+}
+
+fn ids(hits: &[automexia_command_productivity::actions::ActionSearchHit]) -> Vec<&str> {
+    let mut ids: Vec<&str> = hits.iter().map(|hit| hit.action.id.as_str()).collect();
+    ids.sort_unstable();
+    ids
+}
+
+#[test]
+fn a_table_search_keeps_only_actions_that_match_its_header() {
+    let services = TableRowBinding {
+        requires: vec!["TYPE".to_owned()],
+        bindings: vec![column("pod", "NAME")],
+    };
+    let index = global_index(vec![
+        named("pods", row_action().table_row),
+        named("services", Some(services)),
+        named("plain", None),
+    ]);
+    let context = search_context();
+
+    let pods = index.search_for_table("", &context, &HEADER).unwrap();
+    assert_eq!(ids(&pods), ["pods"]);
+
+    let services = index
+        .search_for_table("", &context, &["NAME", "TYPE", "CLUSTER-IP"])
+        .unwrap();
+    assert_eq!(ids(&services), ["services"]);
+
+    assert!(index
+        .search_for_table("", &context, &["ID", "IMAGE"])
+        .unwrap()
+        .is_empty());
+
+    // The ordinary search is untouched: every action in scope, bound or not.
+    let everything = index.search("", &context).unwrap();
+    assert_eq!(ids(&everything), ["plain", "pods", "services"]);
+}
+
+#[test]
+fn a_table_search_still_ranks_by_the_typed_query() {
+    let index = global_index(vec![
+        named("alpha", row_action().table_row),
+        named("beta", row_action().table_row),
+    ]);
+    let hits = index
+        .search_for_table("beta", &search_context(), &HEADER)
+        .unwrap();
+    assert_eq!(ids(&hits), ["beta"]);
+}
+
+#[test]
+fn a_crowded_index_cannot_push_a_matching_action_out_of_the_list() {
+    // More well ranked actions than a search returns, none of which applies to
+    // this table, plus one that does: filtering must come before the bound.
+    let mut actions: Vec<QuickAction> = (0..MAX_SEARCH_RESULTS + 40)
+        .map(|index| named(&format!("aaa.{index:04}"), None))
+        .collect();
+    actions.push(named("zzz.pods", row_action().table_row));
+    let index = global_index(actions);
+    let context = search_context();
+
+    let everything = index.search("", &context).unwrap();
+    assert_eq!(everything.len(), MAX_SEARCH_RESULTS);
+    assert!(everything.iter().all(|hit| hit.action.id != "zzz.pods"));
+
+    let pods = index.search_for_table("", &context, &HEADER).unwrap();
+    assert_eq!(ids(&pods), ["zzz.pods"]);
+}
+
+#[test]
+fn a_shadowed_action_stays_shadowed_in_a_table_search() {
+    // The session copy wins and has no binding; the global copy that has one
+    // must not resurface just because the table matches it.
+    let index = ActionIndex::build(vec![
+        ActionLayer {
+            identity: LayerIdentity::GlobalUser,
+            revision: 1,
+            actions: vec![named("shared", row_action().table_row)],
+        },
+        ActionLayer {
+            identity: LayerIdentity::Session { session_id: 1 },
+            revision: 1,
+            actions: vec![QuickAction {
+                scope: ActionScope::Session,
+                ..named("shared", None)
+            }],
+        },
+    ])
+    .unwrap();
+    assert!(index
+        .search_for_table("", &search_context(), &HEADER)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_table_search_respects_shell_and_enabled_state_like_any_search() {
+    let mut zsh_only = named("zsh-only", row_action().table_row);
+    zsh_only.shells = vec![ShellKind::Zsh];
+    let mut off = named("off", row_action().table_row);
+    off.enabled = false;
+    let index = global_index(vec![zsh_only, off]);
+    assert!(index
+        .search_for_table("", &search_context(), &HEADER)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_table_search_refuses_an_unsafe_query_like_any_search() {
+    let index = global_index(vec![named("pods", row_action().table_row)]);
+    assert!(index
+        .search_for_table("pods\u{202e}", &search_context(), &HEADER)
+        .is_err());
 }

@@ -786,8 +786,9 @@ fn table_view_insert_is_one_line_of_cells_and_never_a_newline() {
     let text = view.insert_text().unwrap();
     assert_eq!(text, "api-10 api-2");
     assert!(!text.contains(['\n', '\r']));
-    // Nothing is inserted by Enter, whatever has focus in the rows.
-    assert_eq!(tap(&mut view, NamedKey::Enter), Effect::Consumed);
+    // Enter inserts nothing. It only asks for the Quick Actions list, whose
+    // review the user still has to accept.
+    assert_eq!(tap(&mut view, NamedKey::Enter), Effect::RowActions);
 }
 
 #[test]
@@ -881,7 +882,9 @@ fn table_view_explorer_layout_keeps_the_status_line_inside_the_card() {
         ] {
             view.fit(w / scale, h / scale, 14.0, 9.0);
             let l = view.layout;
-            for r in [l.body, l.track, l.status, l.back, l.copy, l.format] {
+            for r in [
+                l.body, l.track, l.status, l.back, l.copy, l.format, l.actions,
+            ] {
                 assert!(r.w >= 0.0 && r.h >= 0.0);
                 assert!(r.x + r.w <= w / scale + 0.01, "{r:?}");
                 assert!(r.y + r.h <= h / scale + 0.01, "{r:?}");
@@ -947,4 +950,130 @@ fn table_view_explorer_draws_its_state_and_is_deterministic() {
             .expect("write explorer preview");
         }
     }
+}
+
+#[test]
+fn table_view_enter_offers_the_quick_actions_for_the_row_under_the_cursor() {
+    let mut view = pods_view();
+    let first = view.row_context().expect("a header and a row");
+    assert_eq!(first.header, ["NAME", "READY", "STATUS", "RESTARTS", "AGE"]);
+    assert_eq!(first.cells[0], "api-10");
+    assert_eq!(tap(&mut view, NamedKey::Enter), Effect::RowActions);
+    assert!(
+        view.is_open(),
+        "the screen closes the viewer after copying the row"
+    );
+
+    // The row is the one under the cursor, whatever the view did to the order.
+    tap(&mut view, NamedKey::ArrowDown);
+    tap(&mut view, NamedKey::ArrowDown);
+    assert_eq!(view.row_context().unwrap().cells[0], "api-1");
+    press(&mut view, "/", ModifiersState::empty());
+    type_text(&mut view, "cache");
+    tap(&mut view, NamedKey::Enter);
+    assert_eq!(view.row_context().unwrap().cells[0], "cache-0");
+    assert_eq!(tap(&mut view, NamedKey::Enter), Effect::RowActions);
+
+    // Back and Copy keep Enter for themselves.
+    tap(&mut view, NamedKey::Tab);
+    assert_eq!(tap(&mut view, NamedKey::Enter), Effect::Close);
+}
+
+#[test]
+fn table_view_explains_why_enter_has_no_actions_to_offer() {
+    // A filter that shows no row leaves nothing to act on.
+    let mut view = pods_view();
+    press(&mut view, "/", ModifiersState::empty());
+    type_text(&mut view, "no row says this");
+    tap(&mut view, NamedKey::Enter);
+    assert!(view.row_context().is_none());
+    assert_eq!(tap(&mut view, NamedKey::Enter), Effect::Consumed);
+    assert_eq!(view.notice.as_deref(), Some("No row is shown."));
+
+    // Without a header the column names would be guesses, so nothing applies.
+    let mut headerless = self::view();
+    assert!(headerless.row_context().is_none());
+    assert_eq!(tap(&mut headerless, NamedKey::Enter), Effect::Consumed);
+    assert_eq!(
+        headerless.notice.as_deref(),
+        Some("This table has no header, so no Quick Action can apply to its rows.")
+    );
+    assert_eq!(headerless.layout.actions.w, 0.0);
+}
+
+#[test]
+fn table_view_row_actions_button_opens_the_list_by_pointer() {
+    let mut view = pods_view();
+    let actions = view.layout.actions;
+    assert!(actions.w > 0.0, "a wide card shows the button");
+    assert!(view.layout.back.x + view.layout.back.w <= actions.x);
+    assert!(actions.x + actions.w <= view.layout.format.x);
+    view.pointer = (actions.x + 2.0, actions.y + 2.0);
+    assert_eq!(
+        view.event(&mouse(ElementState::Pressed), ModifiersState::empty(), 1.0),
+        Effect::Consumed
+    );
+    assert_eq!(view.pressed, Some(Press::Actions));
+    assert_eq!(
+        view.event(&mouse(ElementState::Released), ModifiersState::empty(), 1.0),
+        Effect::RowActions
+    );
+
+    // Releasing elsewhere cancels the press, and the cursor does not move.
+    let before = view.row_context();
+    view.pointer = (actions.x + 2.0, actions.y + 2.0);
+    view.event(&mouse(ElementState::Pressed), ModifiersState::empty(), 1.0);
+    view.pointer = (view.layout.body.x, view.layout.body.y + 1.0);
+    assert_eq!(
+        view.event(&mouse(ElementState::Released), ModifiersState::empty(), 1.0),
+        Effect::Consumed
+    );
+    assert_eq!(view.pressed, None);
+    assert_eq!(view.row_context(), before);
+}
+
+#[test]
+fn table_view_row_actions_button_needs_room_and_a_header() {
+    let mut view = pods_view();
+    for scale in [1.0, 1.25, 2.0, 3.0] {
+        for (w, h) in [
+            (0.0, 0.0),
+            (240.0, 120.0),
+            (519.0, 300.0),
+            (700.0, 400.0),
+            (800.0, 600.0),
+            (7680.0, 4320.0),
+        ] {
+            view.fit(w / scale, h / scale, 14.0, 9.0);
+            let l = view.layout;
+            if l.card.w < ACTIONS_MIN_CARD_WIDTH {
+                assert_eq!(l.actions.w, 0.0, "{w}x{h}@{scale}");
+                continue;
+            }
+            assert!(l.actions.w > 0.0);
+            assert!(l.back.x + l.back.w <= l.actions.x);
+            assert!(l.actions.x + l.actions.w <= l.format.x);
+            // Room is left for the title beside Back.
+            assert!(l.actions.x - (l.back.x + l.back.w) >= 120.0, "{l:?}");
+        }
+    }
+    // A table that cannot be formatted gives Copy's neighbour to the button.
+    let mut view = headed_view();
+    view.formats = vec![ExportFormat::Plain];
+    view.fit(900.0, 400.0, 14.0, 9.0);
+    let l = view.layout;
+    assert!(l.actions.w > 0.0);
+    assert!(l.actions.x + l.actions.w <= l.copy.x);
+}
+
+#[test]
+fn table_view_tells_screen_reader_and_keyboard_users_about_row_actions() {
+    let view = pods_view();
+    assert!(view.hint().contains("Enter: actions"));
+    assert!(view
+        .accessibility_summary()
+        .contains("Enter lists the Quick Actions for the row."));
+    let headerless = self::view();
+    assert!(!headerless.hint().contains("Enter: actions"));
+    assert!(!headerless.accessibility_summary().contains("Quick Actions"));
 }

@@ -434,6 +434,18 @@ fn core_table_view(c: &mut Criterion) {
             assert_eq!(explorer.shown().len(), 255);
         })
     });
+    group.bench_function("explore_row_context_checked", |b| {
+        // What Enter copies out of a 256-row table for a Quick Action list.
+        let explorer = automexia_ui_model::tables::Explorer::new(&metrics).unwrap();
+        b.iter(|| {
+            let context = explorer
+                .row_context(black_box(&metrics))
+                .expect("a header and a row");
+            assert_eq!(context.header.len(), context.cells.len());
+            assert!(context.header.len() > 1);
+            black_box(context)
+        })
+    });
     group.bench_function("inline_wrap_checked", |b| {
         b.iter(|| {
             for width in [9, 37, 80, 256] {

@@ -2403,6 +2403,12 @@ prompt editing, selection/copy, ANSI styles, program modes and theme/scale chang
 Run `cargo test -p automexia-ui-model --test tables --test table_export --test table_explore --locked`,
 `cargo test -p automexia-terminal --lib --locked table_output`, and
 `cargo test -p automexia-terminal --bin automexia --locked table_view`.
+Row actions add `cargo test -p automexia-command-productivity --test quick_action_table_rows --locked`
+(schema, matching, header-filtered search and shell quoting),
+`cargo test -p automexia-terminal --lib --locked a_table_search` (the runtime
+entry point) and `cargo test -p automexia-terminal --bin automexia --locked action_surface`
+(the row hand-over). Measure the model with
+`cargo bench -p automexia-command-productivity --bench quick_actions -- quick_action_table_row`.
 The parser test uses actual HT/tab stops and extreme VT resizing; the visual
 test traverses parser, capture, model, draw stream and real CPU font rendering.
 It asserts literal row edges, byte-exact source retention, exact restored pixels
