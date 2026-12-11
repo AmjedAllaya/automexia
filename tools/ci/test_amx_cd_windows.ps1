@@ -91,8 +91,11 @@ function Get-AmxFunction {
     throw 'the PowerShell amx function has unbalanced braces'
 }
 
+# A user's session runs with the default preference, so the case does too: under
+# Stop, Windows PowerShell 5.1 turns a native command's stderr text into a
+# terminating error whenever its own stderr is redirected, as it is here.
 $powerShellCase = @'
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 . $args[0]
 $env:AUTOMEXIA_CLI = $args[1]
 Set-Location -LiteralPath $args[2]
