@@ -19,6 +19,14 @@ information with `SendEnv`. Arguments, streams, prompts and exit status are
 OpenSSH's own. Use `command ssh` for the bare client, or set `AUTOMEXIA_SSH=0`
 to turn the function off. See [Shell integration](../SHELL-INTEGRATION.md#typed-ssh).
 
+For hosts you use often, `AUTOMEXIA_SSH_TERMINFO=1` (or `automexia +ssh
+--terminfo`) goes further and installs Automexia's terminal definition into the
+remote account's own `~/.terminfo` once, over a separate connection with no
+terminal, forwarding or local command, so remote programs see the real terminal
+type. It is off by default, needs `sh` and `tic` on the host, and falls back to
+the portable type when anything fails. `automexia +ssh-cache` lists or forgets
+the hosts it remembers.
+
 ## Explicit local inventory
 
 Where the public build exposes local OpenSSH inventory, it reads only files the
