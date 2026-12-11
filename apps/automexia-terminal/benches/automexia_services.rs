@@ -495,6 +495,25 @@ fn core_table_view(c: &mut Criterion) {
     let mut headed = source.clone();
     headed[0] = format!("{:<11}{:<16}{}", "NAME", "VALUE", "DETAIL");
     let headed = Table::detect(headed, cell_width).unwrap();
+    // Copy as TSV, CSV, Markdown or JSON: one pass over a 256-row table.
+    for (format, lines) in [
+        (automexia_ui_model::tables::ExportFormat::Tsv, 256),
+        (automexia_ui_model::tables::ExportFormat::Csv, 256),
+        (automexia_ui_model::tables::ExportFormat::Markdown, 257),
+        (automexia_ui_model::tables::ExportFormat::Json, 257),
+    ] {
+        group.bench_function(
+            format!("export_checked_{}", format.label().to_lowercase()),
+            |b| {
+                b.iter(|| {
+                    let text = headed.export(black_box(format)).unwrap();
+                    assert_eq!(text.lines().count(), lines);
+                    assert!(text.contains("row255"));
+                    black_box(text)
+                })
+            },
+        );
+    }
     group.bench_function("inline_wrap_checked", |b| {
         b.iter(|| {
             for width in [9, 37, 80, 256] {

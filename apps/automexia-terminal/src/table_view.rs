@@ -1,7 +1,7 @@
 //! Explicit, route-owned, read-only terminal table presentation.
 use crate::automexia::table_output::cell_width;
 use crate::renderer::ui_theme::{self, color_u8, UiTheme};
-use automexia_ui_model::tables::{Table, TableError, TableViewport};
+use automexia_ui_model::tables::{ExportFormat, Table, TableError, TableViewport};
 use rio_backend::sugarloaf::{text::DrawOpts, Sugarloaf};
 use rio_window::{
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
@@ -21,6 +21,17 @@ impl Rect {
     }
 }
 
+/// The format button needs this much card width (Back, title room, Format, Copy).
+const FORMAT_MIN_CARD_WIDTH: f32 = 480.0;
+const FORMAT_WIDTH: f32 = 148.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Press {
+    Back,
+    Copy,
+    Format,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct Layout {
     card: Rect,
@@ -28,6 +39,7 @@ struct Layout {
     track: Rect,
     back: Rect,
     copy: Rect,
+    format: Rect,
     cell: f32,
     line: f32,
     columns: usize,
@@ -87,12 +99,24 @@ impl Layout {
         } else {
             Rect::default()
         };
+        // The format button sits beside Copy when the toolbar has room for it
+        // without crowding Back; the title yields to it before anything else.
+        let format = if card.w >= FORMAT_MIN_CARD_WIDTH && copy.w > 0.0 {
+            Rect {
+                x: copy.x - 8.0 - FORMAT_WIDTH,
+                w: FORMAT_WIDTH,
+                ..back
+            }
+        } else {
+            Rect::default()
+        };
         Self {
             card,
             body,
             track,
             back,
             copy,
+            format,
             cell,
             line,
             columns: (body.w / cell) as usize,
@@ -118,14 +142,30 @@ pub(crate) struct TableView {
     pointer: (f32, f32),
     wheel: [f32; 2],
     dragging: bool,
-    pressed: Option<bool>,
+    pressed: Option<Press>,
     copy_focused: bool,
+    /// How Copy all writes the table. Plain text, the terminal's own rows, is
+    /// the default; the other formats are explicit and per viewer.
+    format: ExportFormat,
+    /// The formats this table can produce, decided once when it opens so
+    /// neither key handling nor drawing re-runs an export.
+    formats: Vec<ExportFormat>,
 }
 
 impl TableView {
     pub(crate) fn open(&mut self, route: usize, table: Result<Table, TableError>) {
+        let formats = table.as_ref().map_or_else(
+            |_| Vec::new(),
+            |table| {
+                ExportFormat::ALL
+                    .into_iter()
+                    .filter(|format| table.export(*format).is_ok())
+                    .collect()
+            },
+        );
         *self = Self {
             content: Some((route, table)),
+            formats,
             ..Self::default()
         };
     }
@@ -150,8 +190,45 @@ impl TableView {
         }
     }
     pub(crate) fn copy_text(&self) -> Option<String> {
-        let table = self.content.as_ref()?.1.as_ref().ok()?;
-        Some(crate::automexia::table_output::plain_text(table))
+        let table = self.table()?;
+        if self.format == ExportFormat::Plain {
+            return Some(crate::automexia::table_output::plain_text(table));
+        }
+        table.export(self.format).ok()
+    }
+    fn table(&self) -> Option<&Table> {
+        self.content.as_ref()?.1.as_ref().ok()
+    }
+    /// Another format than plain text can be chosen for this table.
+    fn can_format(&self) -> bool {
+        self.formats.len() > 1
+    }
+    /// Move to the next (or previous) format this table can produce, skipping
+    /// the ones it cannot. Never copies; only Copy all writes the clipboard.
+    fn cycle_format(&mut self, forward: bool) {
+        let mut candidate = self.format;
+        for _ in 0..ExportFormat::ALL.len() {
+            candidate = if forward {
+                candidate.next()
+            } else {
+                candidate.previous()
+            };
+            if self.formats.contains(&candidate) {
+                self.format = candidate;
+                return;
+            }
+        }
+    }
+    /// Screen-reader summary of the open viewer, including the copy format.
+    pub(crate) fn accessibility_summary(&self) -> String {
+        if self.can_format() {
+            format!(
+                "Table viewer. Arrow keys navigate. Copy format {}. F changes the format. Escape closes.",
+                self.format.label()
+            )
+        } else {
+            "Table viewer. Arrow keys navigate. Escape closes.".into()
+        }
     }
     pub(crate) fn fit(&mut self, width: f32, height: f32, font: f32, cell: f32) {
         self.layout = Layout::new(width, height, font, cell);
@@ -186,6 +263,14 @@ impl TableView {
                 if control && c.eq_ignore_ascii_case("c") && self.can_copy() =>
             {
                 return Effect::Copy
+            }
+            Key::Character(c)
+                if !control
+                    && !mods.alt_key()
+                    && c.eq_ignore_ascii_case("f")
+                    && self.can_format() =>
+            {
+                self.cycle_format(!mods.shift_key());
             }
             Key::Named(NamedKey::Tab) if self.can_copy() => {
                 self.copy_focused = !self.copy_focused
@@ -295,9 +380,11 @@ impl TableView {
                 if *state == ElementState::Pressed {
                     self.dragging = self.layout.track.hit(x, y);
                     self.pressed = if self.layout.back.hit(x, y) {
-                        Some(false)
+                        Some(Press::Back)
                     } else if self.can_copy() && self.layout.copy.hit(x, y) {
-                        Some(true)
+                        Some(Press::Copy)
+                    } else if self.can_format() && self.layout.format.hit(x, y) {
+                        Some(Press::Format)
                     } else {
                         None
                     };
@@ -307,10 +394,15 @@ impl TableView {
                 } else {
                     self.dragging = false;
                     match self.pressed.take() {
-                        Some(false) if self.layout.back.hit(x, y) => {
+                        Some(Press::Back) if self.layout.back.hit(x, y) => {
                             return Effect::Close
                         }
-                        Some(true) if self.layout.copy.hit(x, y) => return Effect::Copy,
+                        Some(Press::Copy) if self.layout.copy.hit(x, y) => {
+                            return Effect::Copy
+                        }
+                        Some(Press::Format) if self.layout.format.hit(x, y) => {
+                            self.cycle_format(!mods.shift_key());
+                        }
                         _ => (),
                     }
                 }
@@ -368,6 +460,12 @@ impl TableView {
             }
         };
         paint(sugarloaf, l.card, theme.background);
+        let format_label = format!("Format: {}", self.format.label());
+        let format_rect = if self.can_format() {
+            l.format
+        } else {
+            Rect::default()
+        };
         for (rect, label, focused) in [
             (l.back, "← Back", !self.copy_focused),
             (
@@ -379,6 +477,7 @@ impl TableView {
                 "Copy all",
                 self.copy_focused,
             ),
+            (format_rect, format_label.as_str(), false),
         ] {
             paint(
                 sugarloaf,
@@ -404,7 +503,13 @@ impl TableView {
                 Rect {
                     x: l.card.x + 132.0,
                     y: l.card.y + 10.0,
-                    w: l.card.w - 260.0,
+                    // Yield to the format button, which sits left of Copy.
+                    w: if format_rect.w > 0.0 {
+                        format_rect.x - 8.0 - (l.card.x + 132.0)
+                    } else {
+                        l.card.w - 260.0
+                    }
+                    .max(0.0),
                     h: 32.0,
                 },
                 "Table · read-only snapshot",
@@ -510,7 +615,9 @@ impl TableView {
                 crate::renderer::ui_theme::draw_shortcut_hint(
                     sugarloaf.text_mut(),
                     [l.body.x, l.card.y + l.card.h - 27.0, l.body.w, 24.0],
-                    if l.card.w >= 620.0 {
+                    if l.card.w >= 620.0 && self.can_format() {
+                        "Arrows: pan | F: format | Ctrl+C: copy | Esc / Backspace / Alt+Left: back"
+                    } else if l.card.w >= 620.0 {
                         "Arrows: pan | Ctrl+C: copy | Esc / Backspace / Alt+Left: back"
                     } else {
                         "Esc / Backspace / Alt+Left: back"
