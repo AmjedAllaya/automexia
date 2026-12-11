@@ -37,8 +37,8 @@ selected for inventory is not automatically passed to OpenSSH as `-F`.
 
 Direct launch is still disabled by this build's protected activation gate.
 Enter previews; it does not establish a connection. New-tab/split launch modifiers
-are not enabled. Where available, `C` copies the prepared command for you to
-review and run in your chosen terminal. No passwords, keys or vault contents are
+are not enabled. Where available, `I` inserts the prepared command at your terminal
+prompt and `C` copies it, so you can review and run it yourself. No passwords, keys or vault contents are
 copied into the picker or its metadata. Authentication, agents, configuration
 and host-key policy remain with system OpenSSH.
 
@@ -64,12 +64,20 @@ Shift+Tab move between fields and actions. Paste works with `Ctrl+V`,
 characters and overlong text are rejected as a whole. Paste never submits a form
 or sends terminal input.
 
-From a connection review, choose **Copy command** or press `C` to copy the
-prepared SSH command; the same button works with the pointer and the key.
-Return to a terminal, paste it, review it, and press Enter yourself. A failed
-clipboard write is reported as a failure. While managed launch is unavailable,
-the Allow buttons are shown disabled and Copy command is the action that works. OpenSSH still owns host-key verification, authentication
-and any configured helper commands; reviewing inventory does not approve them.
+From a connection review, choose **Insert command** or press `I` to put the
+prepared SSH command at the prompt of the terminal under the Hub. The Hub closes
+and the command waits on your command line: read it, edit it, and press Enter
+yourself. Automexia never presses Enter, and the insertion is one single-line
+bracketed paste to that exact terminal. If a full-screen program or terminal Vi
+mode owns the keyboard, nothing is inserted, the Hub stays open and says so; use
+Copy instead.
+
+Choose **Copy command** or press `C` to copy the same command and paste it
+wherever you like; a failed clipboard write is reported as a failure. Both work
+with the pointer and the key. While managed launch is unavailable, the Allow
+buttons are shown disabled and Insert command and Copy command are the actions
+that work. OpenSSH still owns host-key verification, authentication and any
+configured helper commands; reviewing inventory does not approve them.
 
 ## What is available
 

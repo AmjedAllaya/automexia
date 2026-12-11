@@ -634,3 +634,45 @@ fn ssh_picker_favorite_review_preserves_recent_metadata_and_selected_identity() 
     );
     assert!(!controller.execution_requested());
 }
+
+#[test]
+fn reviewed_command_is_a_single_line_the_prompt_insertion_accepts_without_enter() {
+    use rio_backend::event::PasteRequest;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    runtime.request_explicit_scan(vec![grant(temporary.path())]);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime);
+    controller.open("terminal-grid");
+    controller.sync();
+    controller.select_projected_index(1);
+    controller.handle_key(HubKey::Enter, Box::new(|| {}));
+    let command = controller
+        .direct_openssh_preparation()
+        .expect("a scanned host prepares a review")
+        .user_owned_command();
+
+    // The exact hardened command the review shows, as one bounded line that
+    // ends with the reviewed destination.
+    assert!(command.starts_with("ssh -o"), "{command}");
+    assert!(command.ends_with(" beta"), "{command}");
+    assert!(command.contains("-oProxyCommand=none"), "{command}");
+    let insert = PasteRequest::reviewed_action_insert(&command)
+        .expect("a reviewed command is accepted for prompt insertion");
+    assert_eq!(insert.text(), command);
+    assert!(insert.is_bracketed_request());
+    assert!(!insert.text().contains(['\n', '\r']));
+    assert!(!controller.execution_requested());
+
+    // Insertion refuses anything that could submit or reorder text.
+    for hostile in [
+        "ssh host\n",
+        "ssh host\r",
+        "ssh \u{202e}host",
+        "ssh host\u{7}",
+    ] {
+        assert!(PasteRequest::reviewed_action_insert(hostile).is_none());
+    }
+}
