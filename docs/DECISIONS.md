@@ -100,6 +100,13 @@ first-party optional extension under `extensions/agent-workspace`. Core keeps
 only generic hosting points that name no agent, and hooks already installed in
 agent settings, the `AUTOMEXIA_AGENT_*` variables and `[agents]` keep working.
 
+## Table row actions
+
+[ADR 0110](adr/0110-table-row-quick-actions.md) lets a user-written typed Quick
+Action name the columns of a table whose rows it applies to, and fill its
+placeholders from the chosen row's cells. Cells go through the existing quoting
+and review, and the action can only insert or copy, never run.
+
 ## Opt-in Git changes marker
 
 [ADR 0105](adr/0105-opt-in-git-changes-marker.md) lets the application, not an
