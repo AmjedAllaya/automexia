@@ -1,0 +1,56 @@
+The following NEW packages will be installed:
+  libwidget1 widget-tools
+0 upgraded, 2 newly installed, 0 to remove and 0 not upgraded.
+Need to get 1,204 kB of archives.
+Do you want to continue? [Y/n]
+Proceed with installation (y/n)?
+Overwrite existing file? (yes/no)
+Continue? (y/N)
+Is this ok [y/d/N]:
+Are you sure you want to delete 3 files? This cannot be undone. [y/N]
+(1/2) Stage this hunk [y,n,q,a,d,j,J,g,/,e,?]?
+Do you accept the license terms?
+Would you like to install the plugin?
+Continue anyway?
+Proceed?
+Press any key to continue...
+Press Enter to continue or Ctrl-C to abort.
+Press <Enter> to accept the default, or ^C to cancel
+Press q to quit
+Select an option [1-4]:
+Enter a value (default: 8080):
+Enter selection (default=1):
+Type 'yes' to confirm:
+Please enter a project name:
+Enter the directory to use (empty for current):
+Terraform will perform the actions described above.
+Only 'yes' will be accepted to approve.
+Enter a value: yes
+? What is your project name? (my-app)
+? Choose a template: (Use arrow keys)
+> React
+  Vue
+  Svelte
+? Pick the features you need: (Press <space> to select)
+❯ npm
+  yarn
+  pnpm
+ (*) Linting
+ ( ) Testing
+ ( ) Type checking
+[x] build step
+[ ] deploy step
+- [x] write the parser
+- [ ] write the docs
+? What is your name? Bob
+Press release notes are published on the first Monday.
+Press the button on the left to start.
+Press ENTER or type command to continue
+Why does this happen?
+Do you have any questions?
+Can I help you with something?
+Type checking passed.
+Enter the matrix.
+Select: failed
+> quoted reply line
+  with a continuation

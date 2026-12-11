@@ -442,3 +442,260 @@ fn the_ssh_host_key_question_is_a_confirmation_prompt() {
     assert_eq!(s.kind(0), LineKind::Prompt);
     assert!(s.has(0, "(yes/no/[fingerprint])", FieldRole::Prompt));
 }
+
+#[test]
+fn a_choice_group_is_any_short_answer_list_that_offers_yes_and_no() {
+    for group in [
+        "[Y/n]",
+        "(y/N)",
+        "[yes/no]",
+        "[y/d/N]",
+        "(y/n/a/q)",
+        "[Yes/no/all]",
+        "[y,n,q,a,d,j,J,g,/,e,?]",
+        "(yes/no/[fingerprint])",
+    ] {
+        let row = format!("Apply the change? {group}");
+        let s = screen(&[row.as_str()]);
+        assert_eq!(s.kind(0), LineKind::Prompt, "{row}");
+        assert_eq!(s.role_of(0, group), Some(FieldRole::Prompt), "{row}");
+        assert_eq!(
+            s.role_of(0, "Apply the change?"),
+            Some(FieldRole::Phase),
+            "{row}"
+        );
+    }
+    // Lists that are not a yes/no question stay plain.
+    for group in [
+        "[a/b]",
+        "[1/2]",
+        "[y]",
+        "[yes]",
+        "[n/no]",
+        "[y/n/maybe-so-much]",
+    ] {
+        let row = format!("Apply the change? {group}");
+        let s = screen(&[row.as_str()]);
+        assert_ne!(s.kind(0), LineKind::Prompt, "{row}");
+    }
+}
+
+#[test]
+fn a_request_prompt_styles_its_verb_its_answers_and_its_hint() {
+    let s = screen(&[
+        "Enter a value (default: 8080):",
+        "Select an option [1-4]:",
+        "Type 'yes' to confirm:",
+        "Please enter a project name:",
+        "Choose a color?",
+    ]);
+    for row in 0..5 {
+        assert_eq!(s.kind(row), LineKind::Prompt, "{}", s.rows[row]);
+    }
+    assert!(s.has(0, "Enter", FieldRole::Phase));
+    assert!(s.has(0, "(default: 8080)", FieldRole::Muted));
+    assert!(s.has(1, "[1-4]", FieldRole::Prompt));
+    assert!(s.has(2, "'yes'", FieldRole::Prompt));
+    assert!(s.has(3, "Please enter", FieldRole::Phase));
+    assert!(s.has(4, "Choose", FieldRole::Phase));
+}
+
+#[test]
+fn a_request_verb_is_only_a_prompt_when_the_row_asks_for_something() {
+    let s = screen(&[
+        "Enter the matrix.",
+        "Enter your name",
+        "Type checking passed.",
+        "Type mismatch: expected int",
+        "Select: failed",
+        "Enter: foo",
+        "enter a value:",
+        "Select",
+    ]);
+    for row in [0, 1, 2, 7] {
+        assert_eq!(s.kind(row), LineKind::Plain, "{}", s.rows[row]);
+    }
+    // A label with a value is a fact, not a prompt.
+    for row in [3, 4, 5] {
+        assert_eq!(s.kind(row), LineKind::KeyValue, "{}", s.rows[row]);
+    }
+    assert_ne!(s.kind(6), LineKind::Prompt);
+}
+
+#[test]
+fn a_press_key_prompt_names_its_keys() {
+    let s = screen(&[
+        "Press any key to continue...",
+        "Press Enter to continue or Ctrl-C to abort.",
+        "Press <Enter> to accept the default, or ^C to cancel",
+        "Press Ctrl+Alt+Del to restart",
+        "Press q to quit",
+    ]);
+    for row in 0..5 {
+        assert_eq!(s.kind(row), LineKind::Prompt, "{}", s.rows[row]);
+        assert!(s.has(row, "Press", FieldRole::Phase), "{}", s.rows[row]);
+    }
+    assert!(s.has(0, "any key", FieldRole::Prompt));
+    assert!(s.has(1, "Enter", FieldRole::Prompt));
+    assert!(s.has(1, "Ctrl-C", FieldRole::Prompt));
+    assert!(s.has(2, "<Enter>", FieldRole::Prompt));
+    assert!(s.has(2, "^C", FieldRole::Prompt));
+    assert!(s.has(3, "Ctrl+Alt+Del", FieldRole::Prompt));
+    assert!(s.has(4, "q", FieldRole::Prompt));
+}
+
+#[test]
+fn press_is_only_a_prompt_when_a_key_is_named() {
+    let s = screen(&[
+        "Press release notes are published on Monday.",
+        "Press the button on the left to start.",
+        "Press ENTER or type command to continue",
+        "Press to continue",
+        "Press the to continue",
+    ]);
+    for row in 0..5 {
+        assert_eq!(s.kind(row), LineKind::Plain, "{}", s.rows[row]);
+    }
+}
+
+#[test]
+fn a_question_that_asks_whether_to_go_on_is_a_prompt() {
+    let s = screen(&[
+        "Do you want to continue?",
+        "Would you like to install the plugin?",
+        "Are you sure?",
+        "Should I proceed?",
+        "Continue anyway?",
+        "Proceed?",
+        "OK to proceed?",
+    ]);
+    for row in 0..7 {
+        assert_eq!(s.kind(row), LineKind::Prompt, "{}", s.rows[row]);
+        let whole = s.rows[row].clone();
+        assert_eq!(s.fields(row), vec![(whole.as_str(), FieldRole::Phase)]);
+    }
+}
+
+#[test]
+fn an_ordinary_question_is_not_a_prompt() {
+    let s = screen(&[
+        "Why does this happen?",
+        "What is a terminal?",
+        "Do you have any questions?",
+        "Are you coming to the meeting?",
+        "Is this the real life?",
+        "Can I help you with something?",
+        "Should we split the module? Maybe not.",
+        "Hit the road, Jack?",
+    ]);
+    for row in 0..8 {
+        assert_eq!(s.kind(row), LineKind::Plain, "{}", s.rows[row]);
+    }
+}
+
+#[test]
+fn a_question_list_entry_gets_a_marker_a_question_and_a_muted_hint() {
+    let s = screen(&[
+        "? What is your project name? (my-app)",
+        "? Choose a template: (Use arrow keys)",
+        "? What is your name? Bob",
+        "? src/main.rs",
+        "? Select a thing",
+    ]);
+    for row in 0..3 {
+        assert_eq!(s.kind(row), LineKind::Prompt, "{}", s.rows[row]);
+        assert!(s.has(row, "?", FieldRole::Prompt));
+    }
+    assert!(s.has(0, "What is your project name?", FieldRole::Phase));
+    assert!(s.has(0, "(my-app)", FieldRole::Muted));
+    assert!(s.has(1, "Choose a template:", FieldRole::Phase));
+    assert!(s.has(1, "(Use arrow keys)", FieldRole::Muted));
+    // An answer already given is left as printed.
+    assert!(s.has(2, "What is your name?", FieldRole::Phase));
+    assert_eq!(s.role_of(2, "Bob"), None);
+    // A path after a bare `?` (VCS status) or a phrase without a question is plain.
+    assert_ne!(s.kind(3), LineKind::Prompt);
+    assert_eq!(s.kind(4), LineKind::Plain);
+}
+
+#[test]
+fn checkboxes_are_green_when_ticked_and_quiet_when_not() {
+    let s = screen(&[
+        "[x] build step",
+        "[ ] deploy step",
+        "- [x] write the parser",
+        "- [ ] write the docs",
+        " (*) Linting",
+        " ( ) Testing",
+        "\u{25c9} checked",
+        "\u{25ef} unchecked",
+    ]);
+    for row in 0..8 {
+        assert_eq!(s.kind(row), LineKind::ListItem, "{}", s.rows[row]);
+    }
+    assert!(s.has(0, "[x]", FieldRole::Success));
+    assert!(s.has(1, "[ ]", FieldRole::Muted));
+    assert!(s.has(2, "-", FieldRole::Marker));
+    assert!(s.has(2, "[x]", FieldRole::Success));
+    assert!(s.has(3, "[ ]", FieldRole::Muted));
+    assert!(s.has(4, "(*)", FieldRole::Success));
+    assert!(s.has(5, "( )", FieldRole::Muted));
+    assert!(s.has(6, "\u{25c9}", FieldRole::Success));
+    assert!(s.has(7, "\u{25ef}", FieldRole::Muted));
+}
+
+#[test]
+fn a_box_without_a_label_or_inside_a_sentence_is_not_a_checkbox() {
+    let s = screen(&["[ ]", "(*) ", "config [x] set", "[x]=1", "[ ]x"]);
+    for row in 0..5 {
+        assert_ne!(s.kind(row), LineKind::ListItem, "{}", s.rows[row]);
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| *role != FieldRole::Success),
+            "{}",
+            s.rows[row]
+        );
+    }
+}
+
+#[test]
+fn a_highlighted_menu_entry_needs_the_options_beside_it() {
+    let menu = screen(&["\u{276f} npm", "  yarn", "  pnpm"]);
+    assert_eq!(menu.kind(0), LineKind::Prompt);
+    assert!(menu.has(0, "\u{276f}", FieldRole::Prompt));
+    assert!(menu.has(0, "npm", FieldRole::Prompt));
+    assert_eq!(menu.kind(1), LineKind::Items);
+    assert!(menu.has(2, "pnpm", FieldRole::Item));
+
+    // The highlighted entry may sit anywhere in the list.
+    let middle = screen(&["  React", "\u{276f} Vue", "  Svelte"]);
+    assert_eq!(middle.kind(1), LineKind::Prompt);
+    assert_eq!(middle.kind(0), LineKind::Items);
+    assert_eq!(middle.kind(2), LineKind::Items);
+
+    // A marker alone is plain.
+    let alone = screen(&["\u{276f} cargo build"]);
+    assert_eq!(alone.kind(0), LineKind::Plain);
+}
+
+#[test]
+fn a_quote_marker_needs_two_options_to_be_a_menu() {
+    // `>` also quotes text, so one indented continuation line is not enough.
+    let quote = screen(&["> quoted line", "  with a continuation"]);
+    assert_ne!(quote.kind(0), LineKind::Prompt);
+    assert_ne!(quote.kind(1), LineKind::Items);
+    let menu = screen(&["> React", "  Vue", "  Svelte"]);
+    assert_eq!(menu.kind(0), LineKind::Prompt);
+    assert_eq!(menu.kind(2), LineKind::Items);
+    // Wrapped sentences under a quote are not options.
+    let wrapped = screen(&[
+        "> Note that the quoted text wraps",
+        "  onto a second line that keeps going on and on and on",
+        "  and then a third line that does the same thing again",
+    ]);
+    assert_ne!(wrapped.kind(0), LineKind::Prompt);
+    // Rows at other indents are not options.
+    let far = screen(&["\u{276f} npm", "      yarn", "      pnpm"]);
+    assert_ne!(far.kind(0), LineKind::Prompt);
+}
