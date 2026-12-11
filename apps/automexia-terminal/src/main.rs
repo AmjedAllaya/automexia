@@ -136,6 +136,9 @@ fn execute_cli_command(
         CliCommand::Explain(command) => {
             automexia::local_tools::execute_explain(command, session).map_err(Into::into)
         }
+        CliCommand::Cd(command) => {
+            automexia::places::execute(command, session).map_err(Into::into)
+        }
         CliCommand::Open(command) => {
             automexia::directory_open::execute(command, session).map_err(Into::into)
         }

@@ -124,3 +124,10 @@ opt-in **One line, clipped** choice, and copied text is always the original.
 output one tool-agnostic structure engine: it classifies the shape of plain
 output rows and paints only default-styled cells with a theme-aware palette. It
 never rewrites, reflows or changes copied text, and it can be turned off.
+
+## Named places for directory changes
+
+[ADR 0108](adr/0108-named-places-for-directory-changes.md) adds `amx cd <place>`:
+the helper resolves a named folder from the platform's own answers and each
+integrated shell enters it. It stores nothing and adds no startup or prompt work;
+a learned, history-based jump is a separate opt-in decision.
