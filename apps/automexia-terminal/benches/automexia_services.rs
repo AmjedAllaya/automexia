@@ -400,11 +400,14 @@ fn extension_host(c: &mut Criterion) {
     ])
     .unwrap();
     let publish = |enabled: bool| {
+        let config: rio_backend::config::Config = toml::from_str(if enabled {
+            "[agents]\nenabled = true\n"
+        } else {
+            ""
+        })
+        .unwrap();
         automexia_terminal::automexia::builtins::agent_workspace::publish_settings(
-            &rio_backend::config::agents::Agents {
-                enabled,
-                on_error: rio_backend::config::agents::AgentErrorMode::Defer,
-            },
+            &config,
         )
     };
     group.bench_function("pane_environment/agent_workspace_disabled", |b| {

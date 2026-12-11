@@ -872,14 +872,14 @@
         "extensions/agent-workspace/src/audit.rs",
         "extensions/agent-workspace/src/installer.rs",
         "extensions/agent-workspace/src/approval.rs",
-        "extensions/agent-workspace/src/registry.rs",
         "extensions/agent-workspace/src/service.rs",
         "extensions/agent-workspace/src/host.rs",
         "extensions/agent-workspace/benches/hook_path.rs",
         "extensions/agent-workspace/src/integration/environment.rs",
         "extensions/agent-workspace/src/integration/command.rs",
         "apps/automexia-terminal/tests/agent_command.rs",
-        "rio-backend/src/config/agents.rs",
+        "extensions/agent-workspace/src/integration/configuration.rs",
+        "rio-backend/src/config/extension_tables.rs",
         "tools/xtask/src/main.rs"
       ],
       "exit_criteria": [

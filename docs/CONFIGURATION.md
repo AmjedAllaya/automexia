@@ -1100,6 +1100,12 @@ It installs nothing into an agent's own settings: run
 were already open keep their old environment, so open a new pane after turning
 the setting on.
 
+The `[agents]` table belongs to the agent workspace extension. The terminal
+keeps it as written and the extension reads it with its own strict schema, so a
+misspelt key such as `on_error` is reported instead of silently ignored. A table
+that does not fit leaves the workspace off, logs the reason, and shows it in
+`automexia agent status`; the rest of your configuration still applies.
+
 With `on-error = "defer"` an agent behaves as if Automexia were not there
 whenever Automexia is not running, cannot be reached, or does not answer in
 time. With `"deny"` every gated call is blocked in those cases, so a board must

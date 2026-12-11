@@ -32,6 +32,8 @@ pub writable: String,
 pub renamed: String,
 #[serde(skip_serializing_if = "Vec::is_empty")]
 pub entries: Vec<String>,
+#[serde(flatten, skip_serializing)]
+pub extension_tables: ExtensionTables,
 '''
         self.assertEqual(COVERAGE.serde_keys(source), {"writable", "skip", "entries"})
         # Removing the attribute must restore documentation responsibility.

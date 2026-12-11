@@ -41,7 +41,10 @@ pub const ON_ERROR_ENV: &str = "AUTOMEXIA_AGENT_ON_ERROR";
 pub const DEBUG_ENV: &str = "AUTOMEXIA_AGENT_DEBUG";
 
 /// What to do when Automexia cannot be asked about a gating event.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "kebab-case")]
 pub enum ErrorMode {
     /// Say nothing; the agent shows its own prompt. The safe default.
     #[default]

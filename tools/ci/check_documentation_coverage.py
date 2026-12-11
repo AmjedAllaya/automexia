@@ -110,8 +110,10 @@ def serde_keys(body: str) -> set[str]:
         attributes = " ".join(pending_attributes)
         serde_options = re.findall(r"#\[serde\((.*?)\)\]", attributes)
         # A skipped input field is runtime state, not a config.toml setting.
-        # skip_serializing alone still permits configuration input.
-        if any(re.search(r"(?:^|,)\s*(?:skip|skip_deserializing)\s*(?:,|$)",
+        # skip_serializing alone still permits configuration input. A flattened
+        # field has no key of its own: it collects the entries no other field
+        # claimed, such as the tables that optional extensions own.
+        if any(re.search(r"(?:^|,)\s*(?:skip|skip_deserializing|flatten)\s*(?:,|$)",
                          re.sub(r'"(?:\\.|[^"\\])*"', '""', options))
                for options in serde_options):
             pending_attributes.clear()

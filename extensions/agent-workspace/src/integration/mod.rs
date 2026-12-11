@@ -24,6 +24,7 @@
 //! [`CommandProvider`]: automexia_extension_api::integration::CommandProvider
 
 mod command;
+mod configuration;
 mod console;
 mod environment;
 mod facts;
@@ -39,6 +40,9 @@ use automexia_extension_api::integration::{
 };
 
 pub use crate::hook::ErrorMode;
+pub use configuration::{
+    settings_from_table, settings_to_table, ConfigurationError, TABLE,
+};
 pub use console::serve_hook;
 pub use facts::HostFacts;
 pub use settings::{Settings, SettingsHandle};
