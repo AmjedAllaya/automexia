@@ -32,6 +32,7 @@ fn action(index: usize) -> QuickAction {
         provenance: ActionProvenance::User,
         enabled: true,
         alias_projection: None,
+        table_row: None,
     }
 }
 
@@ -98,6 +99,7 @@ fn aliased_action(index: usize) -> QuickAction {
             mutating_acknowledged: false,
             enabled: true,
         }),
+        table_row: None,
     }
 }
 
