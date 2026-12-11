@@ -2826,19 +2826,13 @@ fn render_status_footer(
         theme.raised,
     );
     let summary = status_summary(presentation, operation_status);
+    let hint_width = (footer.width - 20.0).max(0.0);
+    let hint =
+        fitted_footer_hint(sugarloaf, footer_hint_candidates(presentation), hint_width);
     super::ui_theme::draw_shortcut_hint(
         sugarloaf.text_mut(),
-        [
-            footer.x + 10.0,
-            footer.y + 29.0,
-            (footer.width - 20.0).max(0.0),
-            16.0,
-        ],
-        if presentation.ssh_picker {
-            "Uses system OpenSSH · Enter: preview · Esc: back"
-        } else {
-            "Esc / Backspace / Alt+Left: back"
-        },
+        [footer.x + 10.0, footer.y + 29.0, hint_width, 16.0],
+        hint,
         10.0,
         *theme,
     );
@@ -2851,6 +2845,102 @@ fn render_status_footer(
         ),
         options,
     );
+}
+
+/// Keys that work in the current view, ordered from the most to the least
+/// detailed wording. The last entry is always short enough for any card, and
+/// every entry follows the `Key: action | Key: action` form that
+/// `draw_shortcut_hint` colours and wraps. Order mirrors the key routing in
+/// `Screen::dispatch_connection_hub_key`, so a hint is only shown for keys the
+/// view currently accepts.
+fn footer_hint_candidates(
+    presentation: &HubControllerPresentation,
+) -> &'static [&'static str] {
+    const BACK: &[&str] = &["Esc / Backspace / Alt+Left: back", "Esc: back"];
+    if presentation.metadata_review.is_some() {
+        return &[
+            "Enter: apply this change | Esc: cancel",
+            "Enter: apply | Esc: cancel",
+        ];
+    }
+    if presentation.tag_editor.is_some() {
+        return &[
+            "Comma-separated tags | Enter: review change | Esc: cancel",
+            "Enter: review | Esc: cancel",
+        ];
+    }
+    if matches!(presentation.grant_review, GrantReviewState::Ready { .. }) {
+        return &[
+            "Up / Down / PgUp / PgDn: scroll | Enter: scan these files | Esc: cancel",
+            "Enter: scan files | Esc: cancel",
+        ];
+    }
+    if presentation.literal_destination.is_some() {
+        return &[
+            "Tab: next field | Enter: review command | Esc: cancel",
+            "Enter: review | Esc: cancel",
+        ];
+    }
+    if presentation.ssh_picker {
+        return &[
+            "Uses system OpenSSH | Enter: preview | Esc: back",
+            "Enter: preview | Esc: back",
+        ];
+    }
+    match presentation.view.route {
+        HubRoute::Review => match presentation.direct_openssh_review.as_ref() {
+            Some(review) if review.approval_action_enabled => &[
+                "Enter: allow once | S: allow session | C: copy command | D: deny | Esc: back",
+                "Enter: allow | C: copy | Esc: back",
+            ],
+            Some(_) => &[
+                "C: copy command | Esc / Backspace / Alt+Left: back",
+                "C: copy | Esc: back",
+            ],
+            None => BACK,
+        },
+        HubRoute::Workspaces | HubRoute::Providers => &[
+            "Up / Down: move | Enter: review | Esc / Backspace / Alt+Left: back",
+            "Enter: review | Esc: back",
+        ],
+        HubRoute::Results
+            if hub_catalog_controls_visible(presentation.view.content_state) =>
+        {
+            if presentation.view.focus == HubFocus::Search {
+                &[
+                    "Type to filter | Enter: review | Esc / Alt+Left: back",
+                    "Type to filter | Esc: back",
+                ]
+            } else {
+                &[
+                    "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | X: clear | Esc: back",
+                    "Enter: review | /: search | G V R S: filters | T: tags | Esc: back",
+                    "Enter: review | /: search | Esc: back",
+                    "Esc: back",
+                ]
+            }
+        }
+        _ => BACK,
+    }
+}
+
+/// First candidate that fits `width` on one line; the shortest otherwise.
+fn fitted_footer_hint(
+    sugarloaf: &mut Sugarloaf,
+    candidates: &'static [&'static str],
+    width: f32,
+) -> &'static str {
+    let options = DrawOpts {
+        font_size: 10.0,
+        bold: true,
+        ..DrawOpts::default()
+    };
+    candidates
+        .iter()
+        .copied()
+        .find(|candidate| sugarloaf.text_mut().measure(candidate, &options) <= width)
+        .or_else(|| candidates.last().copied())
+        .unwrap_or("Esc: back")
 }
 
 fn status_summary(
@@ -4190,6 +4280,109 @@ mod tests {
                 Some(ConnectionHubHit::DenyManagedLaunch)
             );
         }
+    }
+
+    fn assert_hint_ladder(candidates: &[&str]) {
+        assert!(!candidates.is_empty());
+        assert!(
+            candidates
+                .windows(2)
+                .all(|pair| pair[0].chars().count() >= pair[1].chars().count()),
+            "candidates must run from most to least detailed: {candidates:?}"
+        );
+        assert!(
+            candidates
+                .last()
+                .is_some_and(|last| last.contains("Esc") && last.chars().count() <= 40),
+            "the shortest candidate must always leave a way out: {candidates:?}"
+        );
+    }
+
+    #[test]
+    fn footer_hint_lists_only_keys_the_current_view_accepts() {
+        let mut p = presentation();
+        let setup = footer_hint_candidates(&p);
+        assert_hint_ladder(setup);
+        assert_eq!(setup[0], "Esc / Backspace / Alt+Left: back");
+        assert!(
+            setup.iter().all(|hint| !hint.contains("G: group")),
+            "filter keys are inert until there is a catalog"
+        );
+
+        p.view.content_state = HubContentState::Ready;
+        let ready = footer_hint_candidates(&p);
+        assert_hint_ladder(ready);
+        for key in [
+            "Enter: review",
+            "Space: favorite",
+            "/: search",
+            "G: group",
+            "V: favorites",
+            "R: recent",
+            "S: source",
+            "T: tags",
+            "X: clear",
+        ] {
+            assert!(ready[0].contains(key), "missing {key} in {:?}", ready[0]);
+        }
+
+        p.view.focus = HubFocus::Search;
+        let searching = footer_hint_candidates(&p);
+        assert_hint_ladder(searching);
+        assert!(searching[0].starts_with("Type to filter"));
+        assert!(
+            searching.iter().all(|hint| !hint.contains("G: group")),
+            "letters type into the search field instead of filtering"
+        );
+
+        p.view.focus = HubFocus::Results;
+        for route in [HubRoute::Workspaces, HubRoute::Providers] {
+            p.view.route = route;
+            let hints = footer_hint_candidates(&p);
+            assert_hint_ladder(hints);
+            assert!(hints[0].starts_with("Up / Down: move | Enter: review"));
+        }
+
+        let mut p = presentation();
+        p.literal_destination = Some(String::new());
+        let literal = footer_hint_candidates(&p);
+        assert_hint_ladder(literal);
+        assert!(literal[0].starts_with("Tab: next field | Enter: review command"));
+
+        let mut p = presentation();
+        p.tag_editor = Some(String::new());
+        let tags = footer_hint_candidates(&p);
+        assert_hint_ladder(tags);
+        assert!(tags[0].contains("Comma-separated tags"));
+
+        let mut p = presentation();
+        p.ssh_picker = true;
+        let picker = footer_hint_candidates(&p);
+        assert_hint_ladder(picker);
+        assert!(picker[0].starts_with("Uses system OpenSSH | Enter: preview"));
+    }
+
+    #[test]
+    fn review_footer_hint_never_advertises_a_disabled_approval() {
+        let mut p = review_presentation();
+        let enabled = footer_hint_candidates(&p);
+        assert_hint_ladder(enabled);
+        assert!(enabled[0].contains("Enter: allow once"));
+        assert!(enabled[0].contains("C: copy command"));
+        assert!(enabled[0].contains("D: deny"));
+
+        let review = p.direct_openssh_review.as_mut().unwrap();
+        review.approval_action_enabled = false;
+        review.allow_session_enabled = false;
+        let disabled = footer_hint_candidates(&p);
+        assert_hint_ladder(disabled);
+        assert!(disabled[0].starts_with("C: copy command"));
+        assert!(disabled
+            .iter()
+            .all(|hint| !hint.contains("allow") && !hint.contains("D: deny")));
+
+        p.direct_openssh_review = None;
+        assert_hint_ladder(footer_hint_candidates(&p));
     }
 
     #[test]

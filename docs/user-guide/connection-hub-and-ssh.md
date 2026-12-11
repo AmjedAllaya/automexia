@@ -58,6 +58,13 @@ Confirm the resulting metadata review to save it. Escape cancels the current
 edit or review before closing the Hub. An edit stays attached to its original
 connection even if the catalog changes; conflicting changes require a new review.
 
+The line at the bottom of the Hub lists the keys that work in the view you are
+in. It changes between the connection list, search, host entry, tag editing,
+file review and the connection review, and it never lists a key that would do
+nothing there, such as an approval that is currently unavailable. On narrow
+windows it shortens itself instead of clipping. The command palette lists the
+Hub as **Connection Hub**.
+
 `L` opens a single-host review with separate host, user and port fields. Tab and
 Shift+Tab move between fields and actions. Paste works with `Ctrl+V`,
 `Ctrl+Shift+V`, `Cmd+V`, or Shift+Insert in text fields. Unsupported control
