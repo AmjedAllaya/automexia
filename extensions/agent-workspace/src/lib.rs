@@ -1,4 +1,8 @@
-//! AI coding agent workspace for Automexia.
+//! AI coding agent workspace extension for Automexia.
+//!
+//! This crate is a first-party optional extension (ADR 0035). It declares its
+//! identity and authority in [`MANIFEST`], and the terminal core holds none of
+//! its logic. It is off unless the user enables it.
 //!
 //! Automexia does not become an agent. It is the place where agents run, with a
 //! thin layer that observes and gates them through the hooks the agents already
@@ -62,3 +66,58 @@ pub const MAX_COMMAND_BYTES: usize = 16 * 1024;
 pub const MAX_FIELD_BYTES: usize = 4 * 1024;
 /// Largest serialized hook request or response, in bytes.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+
+use automexia_extension_api::{Capability, ExtensionManifest};
+
+/// Stable identity of this extension in the built-in catalog.
+pub const ID: &str = "automexia.agent-workspace";
+
+/// Version of the extension, which is the version of the workspace.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// What the extension is and the authority it asks the host for.
+///
+/// * `FilesystemRead` covers reading an agent's settings, the user's rule file
+///   and the spool and audit files.
+/// * `ProcessSpawn` covers the one process the extension starts: `git`, for
+///   `automexia agent worktree`, only when the user runs that command.
+///
+/// Writing an agent's hook settings happens only when the user runs
+/// `automexia agent hooks install`, with a backup. It is not a general
+/// filesystem capability, and the extension keeps its own state under the
+/// directories the host hands it. The extension has no network authority and
+/// opens no socket.
+pub const MANIFEST: ExtensionManifest = ExtensionManifest {
+    id: ID,
+    name: "Agent workspace",
+    description:
+        "Watch AI coding agents in your panes and answer their approvals in one place.",
+    version: VERSION,
+    default_enabled: false,
+    capabilities: &[Capability::FilesystemRead, Capability::ProcessSpawn],
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manifest_is_nonactivated_and_least_privilege() {
+        let manifest = std::hint::black_box(MANIFEST);
+        assert_eq!(manifest.id, ID);
+        assert!(!manifest.default_enabled);
+        assert_eq!(
+            manifest.capabilities,
+            &[Capability::FilesystemRead, Capability::ProcessSpawn]
+        );
+        assert!(
+            !manifest.capabilities.contains(&Capability::Network),
+            "the agent workspace must never ask for network authority"
+        );
+    }
+
+    #[test]
+    fn manifest_version_follows_the_workspace_package() {
+        assert_eq!(MANIFEST.version, env!("CARGO_PKG_VERSION"));
+    }
+}

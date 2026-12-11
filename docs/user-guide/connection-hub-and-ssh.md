@@ -46,17 +46,29 @@ and host-key policy remain with system OpenSSH.
 
 Open **Connection Hub** with `Ctrl+Shift+H` on Windows/Linux or `Cmd+Shift+H`
 on macOS. Choose SSH configuration files, review the exact file list, then
-confirm the local scan. The Hub does not scan your home folder automatically.
+confirm the local scan. The file chooser opens in your `.ssh` folder when it
+exists, because most file choosers hide it; Automexia reads nothing from it until you
+choose files. The Hub does not scan your home folder automatically.
 Choose only files you are authorized to inspect; do not select private keys or
 vault exports. Included files remain subject to the explicitly granted scope.
 
-Use the arrows to select a connection and Enter to review it. `/` or
+Use the arrows to select a connection and Enter to review it. The mouse wheel
+and a precision trackpad move the same selection one row at a time in the
+connection, workspace and provider lists and scroll the file list while you
+review files to scan; the terminal behind the Hub never scrolls. The wheel does
+nothing while you are typing a host, editing tags, editing a saved connection
+or vault, or confirming a change, so it cannot alter what you are about to
+confirm, and it leaves the cursor in the search field. `/` or
 `Ctrl/Cmd+F` focuses search. Outside a text field, `G` changes grouping, `V`
 filters favorites, `R` filters recent entries, `S` changes the source filter,
 and `X` clears filters. Space reviews a favorite change; `T` edits tags.
 Confirm the resulting metadata review to save it. Escape cancels the current
 edit or review before closing the Hub. An edit stays attached to its original
 connection even if the catalog changes; conflicting changes require a new review.
+
+Backspace removes one visible character at a time in search and tag fields, so
+an accented letter, a flag or an emoji with a skin tone is deleted whole instead
+of leaving a stray mark behind.
 
 `L` opens a single-host review with separate host, user and port fields. The
 host can be a name, an alias or a complete IPv6 address such as `2001:db8::1`.
@@ -71,9 +83,11 @@ actions. Paste works with `Ctrl+V`,
 characters and overlong text are rejected as a whole. Paste never submits a form
 or sends terminal input.
 
-From a connection review, `C` copies the prepared SSH command. Return to a
-terminal, paste it, review it, and press Enter yourself. A failed clipboard write
-is reported as a failure. OpenSSH still owns host-key verification, authentication
+From a connection review, choose **Copy command** or press `C` to copy the
+prepared SSH command; the same button works with the pointer and the key.
+Return to a terminal, paste it, review it, and press Enter yourself. A failed
+clipboard write is reported as a failure. While managed launch is unavailable,
+the Allow buttons are shown disabled and Copy command is the action that works. OpenSSH still owns host-key verification, authentication
 and any configured helper commands; reviewing inventory does not approve them.
 
 ## What is available
@@ -89,6 +103,14 @@ disabled pending protected activation and verification. A provider listed in the
 Hub is not evidence of an authenticated account. The Hub does not browse vault
 records, fetch passwords, or connect
 to a cloud account on the user's behalf.
+
+The **Providers** section is a review-only list of the supported cloud and cluster
+tools. Until a public context has been published for a provider it shows
+"Not configured" and says so in plain words; the Hub has no control that chooses
+or creates a context, so sign in with the provider's own tool in a terminal. The
+footer under **Workspaces** and **Providers** counts saved workspaces and provider
+tools rather than SSH connections, and states that nothing is started or
+contacted from those screens.
 
 ## Save and edit SSH connections
 
