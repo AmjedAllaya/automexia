@@ -1367,7 +1367,7 @@
       "id": "agent-workspace-approvals",
       "title": "Agent panes, approvals, rules and audit log for AI coding agents",
       "components": [
-        "automexia-agent-workspace",
+        "extensions/agent-workspace",
         "apps/automexia-terminal",
         "rio-backend"
       ],
@@ -1387,7 +1387,7 @@
         "accessibility": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/board.rs",
+            "extensions/agent-workspace/src/board.rs",
             "docs/user-guide/agent-workspace.md"
           ],
           "rationale": "The board is plain text: states are spelled out in words, never by colour alone, and text that came from an agent is stripped of control characters. In-window cards are not part of this change and need native accessibility evidence when added."
@@ -1395,13 +1395,13 @@
         "correctness": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/command.rs",
-            "automexia-agent-workspace/src/policy.rs",
-            "automexia-agent-workspace/src/approval.rs",
-            "automexia-agent-workspace/src/registry.rs",
-            "automexia-agent-workspace/src/service.rs",
-            "automexia-agent-workspace/src/hook.rs",
-            "automexia-agent-workspace/src/cadence.rs",
+            "extensions/agent-workspace/src/command.rs",
+            "extensions/agent-workspace/src/policy.rs",
+            "extensions/agent-workspace/src/approval.rs",
+            "extensions/agent-workspace/src/registry.rs",
+            "extensions/agent-workspace/src/service.rs",
+            "extensions/agent-workspace/src/hook.rs",
+            "extensions/agent-workspace/src/cadence.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace/command.rs",
             "apps/automexia-terminal/tests/amx_agent_hook.rs",
@@ -1411,40 +1411,40 @@
         "security": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/command.rs",
-            "automexia-agent-workspace/src/policy.rs",
-            "automexia-agent-workspace/src/spool.rs",
-            "automexia-agent-workspace/src/audit.rs",
-            "automexia-agent-workspace/src/board.rs",
-            "automexia-agent-workspace/src/installer.rs",
-            "automexia-agent-workspace/src/adapter/wire.rs"
+            "extensions/agent-workspace/src/command.rs",
+            "extensions/agent-workspace/src/policy.rs",
+            "extensions/agent-workspace/src/spool.rs",
+            "extensions/agent-workspace/src/audit.rs",
+            "extensions/agent-workspace/src/board.rs",
+            "extensions/agent-workspace/src/installer.rs",
+            "extensions/agent-workspace/src/adapter/wire.rs"
           ],
           "rationale": "Hook payloads, spool files, rule files and agent-supplied text are hostile input: bounded, validated and sanitized, with property tests on the command reader. Rules are a guardrail, not a sandbox, and the guide says so."
         },
         "performance": {
           "level": "controlled",
           "evidence": [
-            "automexia-agent-workspace/benches/hook_path.rs"
+            "extensions/agent-workspace/benches/hook_path.rs"
           ],
           "rationale": "The decision work for one tool call is measured in microseconds, and the whole round trip from hook process to a running host and back is measured in milliseconds against the old fixed 100 ms board pace, by criterion benchmarks run on demand. It runs in the hook process and the board, never on the input, PTY, resize or renderer paths, so it is not part of the same-host ratchet."
         },
         "resource_lifetime": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/approval.rs",
-            "automexia-agent-workspace/src/registry.rs",
-            "automexia-agent-workspace/src/spool.rs",
-            "automexia-agent-workspace/src/host.rs",
-            "automexia-agent-workspace/src/audit.rs"
+            "extensions/agent-workspace/src/approval.rs",
+            "extensions/agent-workspace/src/registry.rs",
+            "extensions/agent-workspace/src/spool.rs",
+            "extensions/agent-workspace/src/host.rs",
+            "extensions/agent-workspace/src/audit.rs"
           ],
           "rationale": "The approval queue (32), pane registry (256), spool reads, rule file, audit file size and rotated file count are bounded; a stopping board hands waiting questions back and withdraws its heartbeat."
         },
         "storage_hygiene": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/audit.rs",
-            "automexia-agent-workspace/src/spool.rs",
-            "automexia-agent-workspace/src/installer.rs",
+            "extensions/agent-workspace/src/audit.rs",
+            "extensions/agent-workspace/src/spool.rs",
+            "extensions/agent-workspace/src/installer.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace.rs"
           ],
           "rationale": "Runtime state has its own agents folder (the XDG state directory on Linux); the spool is private, swept and written atomically; the audit log rotates and prunes; hook files are backed up once and edited atomically."
@@ -1452,10 +1452,10 @@
         "resilience": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/hook.rs",
-            "automexia-agent-workspace/src/host.rs",
-            "automexia-agent-workspace/src/spool.rs",
-            "automexia-agent-workspace/src/audit.rs"
+            "extensions/agent-workspace/src/hook.rs",
+            "extensions/agent-workspace/src/host.rs",
+            "extensions/agent-workspace/src/spool.rs",
+            "extensions/agent-workspace/src/audit.rs"
           ],
           "rationale": "An absent, stale, slow or hostile host never blocks an agent unless the user chose on-error = deny; a bad rule edit keeps the previous rules; an audit failure never changes a decision."
         },
@@ -1475,7 +1475,7 @@
         "linux": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/hook.rs",
+            "extensions/agent-workspace/src/hook.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace.rs",
             ".github/workflows/ci.yml#quality"
           ],
@@ -1494,7 +1494,7 @@
       "id": "agent-workspace-operator-tools",
       "title": "Agent doctor, worktrees, signed managed policy and audit export",
       "components": [
-        "automexia-agent-workspace",
+        "extensions/agent-workspace",
         "apps/automexia-terminal"
       ],
       "documentation": {
@@ -1512,7 +1512,7 @@
         "accessibility": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/doctor.rs",
+            "extensions/agent-workspace/src/doctor.rs",
             "docs/user-guide/agent-workspace.md"
           ],
           "rationale": "The doctor and list output are plain text: every state is spelled out in words (ok, note, warning, FAILED; clean, changes, locked, missing), never by colour alone, and text from files or agents is stripped of control characters and direction overrides."
@@ -1520,12 +1520,12 @@
         "correctness": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/doctor.rs",
-            "automexia-agent-workspace/src/managed.rs",
-            "automexia-agent-workspace/src/export.rs",
-            "automexia-agent-workspace/src/worktree.rs",
-            "automexia-agent-workspace/src/policy/layering.rs",
-            "automexia-agent-workspace/src/host.rs",
+            "extensions/agent-workspace/src/doctor.rs",
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/export.rs",
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/policy/layering.rs",
+            "extensions/agent-workspace/src/host.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace/tools.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace/command.rs"
           ]
@@ -1533,11 +1533,11 @@
         "security": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/managed.rs",
-            "automexia-agent-workspace/src/policy/layering.rs",
-            "automexia-agent-workspace/src/export.rs",
-            "automexia-agent-workspace/src/worktree.rs",
-            "automexia-agent-workspace/src/host.rs",
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/policy/layering.rs",
+            "extensions/agent-workspace/src/export.rs",
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/host.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace/tools.rs"
           ],
           "rationale": "The managed policy folder is untrusted until its Ed25519 signature, hash and trusted keys agree; a folder that cannot be verified makes every call ask instead of being ignored; links, oversized files and unknown fields are refused. Exports verify the chain first, are written privately and neutralize spreadsheet formulas. Git is reached with validated names, no prompts, bounded output and a time limit. A signature cannot protect a folder the person controls, and the guide and the board say so."
@@ -1545,25 +1545,25 @@
         "performance": {
           "level": "controlled",
           "evidence": [
-            "automexia-agent-workspace/benches/agent_tools.rs"
+            "extensions/agent-workspace/benches/agent_tools.rs"
           ],
           "rationale": "Layered rule evaluation, signing, verification, folder reload, export, worktree list parsing and the doctor are measured by a criterion benchmark run on demand. Only rule evaluation is on a hook path, in the hook process and the board, never on the input, PTY, resize or renderer paths, so it is not part of the same-host ratchet."
         },
         "resource_lifetime": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/worktree.rs",
-            "automexia-agent-workspace/src/export.rs",
-            "automexia-agent-workspace/src/managed.rs",
-            "automexia-agent-workspace/src/host.rs"
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/export.rs",
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/host.rs"
           ],
           "rationale": "Git output is capped at 1 MiB and every Git call has a time limit; export reads lines of at most 32 KiB without loading the log; managed-policy files are size-bounded and re-read only when their modification time or size changes."
         },
         "storage_hygiene": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/managed.rs",
-            "automexia-agent-workspace/src/export.rs",
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/export.rs",
             "apps/automexia-terminal/src/automexia/agent_workspace/tools.rs"
           ],
           "rationale": "Signed policy files and exports are written to a temporary name and renamed; key and export files are private; nothing is replaced without an explicit flag; worktrees live in a sibling folder, not inside the repository."
@@ -1571,10 +1571,10 @@
         "resilience": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/managed.rs",
-            "automexia-agent-workspace/src/doctor.rs",
-            "automexia-agent-workspace/src/worktree.rs",
-            "automexia-agent-workspace/src/host.rs"
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/doctor.rs",
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/host.rs"
           ],
           "rationale": "A managed folder that cannot be trusted tightens the rules instead of loosening them, a bad rule edit keeps the managed layer, a missing or hanging Git is reported and bounded, and a machine without Git, an agent or a managed folder gets notes instead of failures."
         },
@@ -1594,8 +1594,8 @@
         "linux": {
           "level": "pr",
           "evidence": [
-            "automexia-agent-workspace/src/worktree.rs",
-            "automexia-agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/managed.rs",
             ".github/workflows/ci.yml#quality"
           ],
           "rationale": "Library and application tests, including a real Git lifecycle and folder-ownership checks, run in the pull request quality job; real agent sessions with a managed policy have not been run natively."
