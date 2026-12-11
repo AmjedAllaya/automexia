@@ -2252,7 +2252,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         self.config.keyboard = config.keyboard.clone();
         self.config.cwd = config.navigation.current_working_directory;
         self.config.scrollback_history_limit = config.scrollback_history_limit;
-        crate::automexia::builtins::agent_workspace::publish_settings(&config.agents);
+        crate::automexia::builtins::agent_workspace::publish_settings(config);
         if cursor_changed {
             for grid in self.contexts_mut() {
                 for item in grid.contexts_mut().values_mut() {
@@ -2917,7 +2917,6 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             keyboard: config.keyboard,
             scrollback_history_limit: config.scrollback_history_limit,
         };
-        crate::automexia::builtins::agent_workspace::publish_settings(&config.agents);
 
         let current = self.current();
         let cursor = current.cursor_from_ref();

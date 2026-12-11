@@ -79,7 +79,11 @@ fn configured_document(base: &Config) -> Result<toml::Value, SettingsError> {
     field!("session-recovery", &base.session_recovery);
     field!("wsl", &base.wsl);
     field!("effects", &base.effects);
-    field!("agents", &base.agents);
+    // The agent workspace extension owns this table's schema.
+    field!(
+        "agents",
+        crate::automexia::builtins::agent_workspace::settings_table(base)
+    );
     field!("developer", &base.developer);
     field!("use-fork", base.use_fork);
     field!("option-as-alt", &base.option_as_alt);

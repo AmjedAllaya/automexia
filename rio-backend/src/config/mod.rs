@@ -5,10 +5,10 @@ pub mod bindings;
 pub use rio_vt::config::{colors, ConfigError};
 mod creation;
 pub use creation::{create_config_file, CreateConfigError, CreateConfigOutcome};
-pub mod agents;
 pub mod defaults;
 pub mod effects;
 pub mod environment;
+pub mod extension_tables;
 pub mod hints;
 pub mod keyboard;
 pub mod layout;
@@ -25,7 +25,6 @@ pub mod title;
 pub mod window;
 
 use crate::ansi::CursorShape;
-use crate::config::agents::Agents;
 use crate::config::bell::Bell;
 use crate::config::bindings::Bindings;
 use crate::config::defaults::*;
@@ -264,8 +263,11 @@ pub struct Config {
     pub bell: Bell,
     #[serde(default = "Notifications::default")]
     pub notifications: Notifications,
-    #[serde(default = "Agents::default")]
-    pub agents: Agents,
+    /// Tables that belong to optional extensions, such as `[agents]`. The core
+    /// keeps a bounded copy and never interprets it; each extension reads its
+    /// own table. Never written back by the core.
+    #[serde(flatten, skip_serializing)]
+    pub extension_tables: extension_tables::ExtensionTables,
     #[serde(default = "default_bool_true", rename = "enable-scroll-bar")]
     pub enable_scroll_bar: bool,
     #[serde(
@@ -775,7 +777,7 @@ impl Default for Config {
             hints: Hints::default(),
             bell: Bell::default(),
             notifications: Notifications::default(),
-            agents: Agents::default(),
+            extension_tables: extension_tables::ExtensionTables::default(),
             enable_scroll_bar: true,
             scrollback_history_limit: default_scrollback_history_limit(),
             effects: effects::Effects::default(),
@@ -808,6 +810,38 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use sugarloaf::font::fonts::parse_unicode;
+
+    #[test]
+    fn extension_tables_are_kept_for_their_extension_and_never_interpreted() {
+        let config = create_temporary_config(
+            "extension-table",
+            "[agents]\nenabled = true\non-error = \"deny\"\nsurprise = 1\n[wsl]\nkeep-warm = false\n",
+        );
+        // The core accepts the table whatever it holds; the extension that
+        // owns it decides whether it is valid.
+        let table = config.extension_tables.get("agents").expect("agents table");
+        assert_eq!(table["enabled"].as_bool(), Some(true));
+        assert_eq!(table["on-error"].as_str(), Some("deny"));
+        assert_eq!(table["surprise"].as_integer(), Some(1));
+        // Core tables are never mistaken for extension tables.
+        assert!(config.extension_tables.get("wsl").is_none());
+        assert!(!config.wsl.keep_warm);
+        assert!(create_temporary_config("no-extension-table", "")
+            .extension_tables
+            .is_empty());
+        // The core never writes them back.
+        assert!(!config.to_string().unwrap().contains("[agents]"));
+    }
+
+    #[test]
+    fn a_malformed_extension_table_does_not_fail_the_configuration() {
+        let config = create_temporary_config(
+            "malformed-extension-table",
+            "[agents]\nenabled = 'maybe'\nnot-a-key = [1]\n[wsl]\nkeep-warm = false\n",
+        );
+        assert!(!config.wsl.keep_warm, "the rest of the file still applies");
+        assert!(config.extension_tables.get("agents").is_some());
+    }
 
     #[test]
     fn wsl_keep_warm_defaults_on_and_rejects_unknown_fields() {

@@ -208,7 +208,10 @@ fn collect_facts(host: &HostFacts, args: &DoctorArgs) -> Facts {
             dir,
         });
     Facts {
-        config_enabled: (host.configured_enabled)(),
+        config_enabled: host
+            .configured_settings()
+            .ok()
+            .map(|settings| settings.enabled),
         in_agent_pane: non_empty_env(SPOOL_ENV).is_some(),
         board,
         spool,
