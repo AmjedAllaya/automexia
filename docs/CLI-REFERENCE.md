@@ -290,7 +290,10 @@ actual shell with `--shell bash|zsh|fish|powershell|pwsh`; `powershell` selects
 Windows PowerShell and `pwsh` selects PowerShell 7. Native SSH arguments follow
 `--` unchanged. Unknown shells use native SSH; no account-shell syntax is guessed.
 
-`--integration off` preserves native behavior. `--integration required` rejects
+`--integration off` preserves native behavior. `--integration terminal` keeps
+native SSH and adds only the terminal compatibility described below: it never
+runs the configuration probe, never injects a remote shell adapter or metadata
+scope, and never refuses to connect. `--integration required` rejects
 unsupported local invocation/configuration conditions; remote capabilities still
 depend on the installed shell and profile. Redirected streams, explicit remote
 commands, control operations and incompatible configuration use native SSH in
@@ -300,6 +303,21 @@ before connecting; choose `--integration off` for explicit native passthrough.
 Classified interactive fallback isolates remote metadata without claiming an
 integrated shell. Native noninteractive operations and integration off do not
 inject terminal metadata.
+
+Terminal compatibility keeps the remote terminal usable. A pane advertises
+Automexia's own terminal type, `xterm-automexia`, when its terminfo entry is
+installed locally, and OpenSSH sends that name to the remote host, which usually
+has no such entry (`clear`, `less` and `vim` then report an unknown terminal).
+In every mode except `off`, the wrapper starts `ssh` with `TERM=xterm-256color`
+in that case and adds `-o SendEnv=COLORTERM`, `-o SendEnv=TERM_PROGRAM` and
+`-o SendEnv=TERM_PROGRAM_VERSION` in front of your arguments, only when OpenSSH
+may open a remote terminal (an interactive login or a command with `-t`). The
+server accepts those variables only if its `AcceptEnv` allows them; your own
+`SendEnv` lines keep working. Another `TERM` that you or a multiplexer chose is
+never changed, and plain commands, tunnels and control operations keep their
+exact arguments. `--forward-env=false` turns the whole behavior off, including
+the `TERM` replacement. `--integration off` keeps exact native behavior unless
+you also pass `--forward-env`.
 
 `--force-tty` explicitly requests a remote PTY through redirected streams. It
 cannot restore local terminal behavior lost by a process bridge. Use the Linux
