@@ -55,10 +55,7 @@ impl Screen<'_> {
                 .accessibility_summary()
                 .map(|text| (7, text))
         } else if self.table_view.is_open() {
-            Some((
-                8,
-                "Table viewer. Arrow keys navigate. Escape closes.".into(),
-            ))
+            Some((8, self.table_view.accessibility_summary()))
         } else if self.image_preview.is_visible() {
             Some((
                 10,

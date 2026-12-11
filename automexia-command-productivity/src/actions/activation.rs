@@ -11,6 +11,7 @@ use std::{
     sync::Arc,
 };
 
+use super::table_row::normalized_header;
 use super::{
     validate_quick_actions, ActionScope, ActionTemplate, ArgumentToken, ExecutionMode,
     PlaceholderSensitivity, ProviderActionBinding, ProviderActionSnapshot, QuickAction,
@@ -269,6 +270,29 @@ impl ActionIndex {
         query: &str,
         context: &SearchContext,
     ) -> Result<Vec<ActionSearchHit>, IndexError> {
+        self.search_inner(query, context, None)
+    }
+
+    /// Like `search`, but only actions whose `table_row` binding matches the
+    /// header of the table the user is looking at. The match is applied to each
+    /// action that would win the search, before the result is bounded, so a
+    /// crowded index cannot push a matching action out of the list. An action
+    /// shadowed by a higher layer stays shadowed.
+    pub fn search_for_table<S: AsRef<str>>(
+        &self,
+        query: &str,
+        context: &SearchContext,
+        header: &[S],
+    ) -> Result<Vec<ActionSearchHit>, IndexError> {
+        self.search_inner(query, context, Some(normalized_header(header).as_slice()))
+    }
+
+    fn search_inner(
+        &self,
+        query: &str,
+        context: &SearchContext,
+        table_header: Option<&[String]>,
+    ) -> Result<Vec<ActionSearchHit>, IndexError> {
         validate_search_query(query)?;
         let normalized = query.trim().to_lowercase();
         let mut winners: BTreeMap<&str, (&IndexedAction, usize)> = BTreeMap::new();
@@ -286,6 +310,14 @@ impl ActionIndex {
         let mut hits = winners
             .into_values()
             .filter_map(|(entry, shadowed_count)| {
+                if let Some(header) = table_header {
+                    entry
+                        .action
+                        .table_row
+                        .as_ref()?
+                        .matches_normalized(header)
+                        .then_some(())?;
+                }
                 let score = search_score(&normalized, &entry.action)?;
                 Some(ActionSearchHit {
                     action: Arc::clone(&entry.action),
