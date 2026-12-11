@@ -800,7 +800,7 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::OpenSshPicker,
     },
     Command {
-        title: "Connection Hub (read-only)",
+        title: "Connection Hub",
         shortcut: SHORTCUT_CONNECTION_HUB,
         action: PaletteAction::OpenConnections,
     },
@@ -2802,6 +2802,14 @@ impl CommandPalette {
                     (
                         0,
                         PaletteRow::ActionControl {
+                            id: automexia_ui_model::quick_actions::STARTERS_CONTROL_ID,
+                            title: "Browse starter actions",
+                            detail: "Ready-made",
+                        },
+                    ),
+                    (
+                        0,
+                        PaletteRow::ActionControl {
                             id: "new-action",
                             title: "New Quick Action",
                             detail: "Ctrl+N",
@@ -4594,7 +4602,8 @@ mod tests {
             .collect();
         assert_eq!(notices.len(), 3);
         assert!(notices[0].contains("saved command"), "{notices:?}");
-        assert!(notices[1].contains("New Quick Action"), "{notices:?}");
+        assert!(notices[1].contains("starter actions"), "{notices:?}");
+        assert!(notices[2].contains("New Quick Action"), "{notices:?}");
         // Guidance precedes every control and is never an activation target...
         assert!(matches!(rows[0].1, PaletteRow::QuickActionNotice { .. }));
         assert!(palette.get_selected_action_item_id().is_none());
@@ -4604,7 +4613,7 @@ mod tests {
         palette.move_selection_down();
         assert_eq!(
             palette.selected_action_control().as_deref(),
-            Some("new-action")
+            Some("starters")
         );
         palette.update_action_items(
             Vec::new(),
@@ -4612,7 +4621,7 @@ mod tests {
         );
         assert_eq!(
             palette.selected_action_control().as_deref(),
-            Some("new-action")
+            Some("starters")
         );
     }
 
@@ -4633,7 +4642,8 @@ mod tests {
             controls.first().copied(),
             Some(("help", "How Quick Actions work"))
         );
-        assert_eq!(controls.len(), 5, "{controls:?}");
+        assert_eq!(controls.len(), 6, "{controls:?}");
+        assert_eq!(controls[1].0, "starters");
 
         palette.set_query("how quick".into());
         assert_eq!(palette.selected_action_control().as_deref(), Some("help"));

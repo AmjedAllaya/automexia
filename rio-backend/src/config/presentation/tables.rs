@@ -37,7 +37,7 @@ choices!(TableOverflow, Smart,
     Smart => ("smart", "Show in full"), Wrap => ("wrap", "Wrap anywhere"),
     Truncate => ("truncate", "One line, clipped"),
 );
-choices!(TableBanding, None,
+choices!(TableBanding, Rows,
     None => ("none", "Off"), Rows => ("rows", "Alternating rows"),
     Columns => ("columns", "Alternating columns"),
     Checkerboard => ("checkerboard", "Checkerboard"),
@@ -106,9 +106,40 @@ pub struct TableAppearance {
     pub alternate_background: Option<Rgba>,
 }
 
+/// Product defaults for fields the user has not set. Every consumer (the
+/// terminal paint, the live sample and the settings editor) resolves an unset
+/// field through these methods so they cannot drift apart.
+///
+/// The default look is a quiet one: bold header band, softly alternating rows,
+/// a faint frame and no column rules. Rows only get hairlines when alternating
+/// backgrounds are off, so rows always stay visibly apart.
 impl TableAppearance {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+
+    pub fn banding_or_default(&self) -> TableBanding {
+        self.banding.unwrap_or_default()
+    }
+    pub fn outer_border_on(&self) -> bool {
+        self.outer_border.unwrap_or(true)
+    }
+    pub fn header_separator_on(&self) -> bool {
+        self.header_separator.unwrap_or(true)
+    }
+    /// Hairlines between rows, unless alternating backgrounds already do it.
+    pub fn row_lines_on(&self) -> bool {
+        self.row_lines
+            .unwrap_or(self.banding_or_default() == TableBanding::None)
+    }
+    pub fn column_lines_on(&self) -> bool {
+        self.column_lines.unwrap_or(false)
+    }
+    pub fn header_bold_on(&self) -> bool {
+        self.header_bold.unwrap_or(true)
+    }
+    pub fn semantic_colors_on(&self) -> bool {
+        self.semantic_colors.unwrap_or(true)
     }
 
     /// Apply only user-selected fields; other fields keep following config/theme.

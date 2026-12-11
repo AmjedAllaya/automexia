@@ -39,8 +39,8 @@ selected for inventory is not automatically passed to OpenSSH as `-F`.
 
 Direct launch is still disabled by this build's protected activation gate.
 Enter previews; it does not establish a connection. New-tab/split launch modifiers
-are not enabled. Where available, `C` copies the prepared command for you to
-review and run in your chosen terminal. No passwords, keys or vault contents are
+are not enabled. Where available, `I` inserts the prepared command at your terminal
+prompt and `C` copies it, so you can review and run it yourself. No passwords, keys or vault contents are
 copied into the picker or its metadata. Authentication, agents, configuration
 and host-key policy remain with system OpenSSH.
 
@@ -68,22 +68,44 @@ Confirm the resulting metadata review to save it. Escape cancels the current
 edit or review before closing the Hub. An edit stays attached to its original
 connection even if the catalog changes; conflicting changes require a new review.
 
+The line at the bottom of the Hub lists the keys that work in the view you are
+in. It changes between the connection list, search, host entry, tag editing,
+file review and the connection review, and it never lists a key that would do
+nothing there, such as an approval that is currently unavailable. On narrow
+windows it shortens itself instead of clipping. The command palette lists the
+Hub as **Connection Hub**.
+
 Backspace removes one visible character at a time in search and tag fields, so
 an accented letter, a flag or an emoji with a skin tone is deleted whole instead
 of leaving a stray mark behind.
 
-`L` opens a single-host review with separate host, user and port fields. Tab and
-Shift+Tab move between fields and actions. Paste works with `Ctrl+V`,
+`L` opens a single-host review with separate host, user and port fields. The
+host can be a name, an alias or a complete IPv6 address such as `2001:db8::1`.
+Paste a whole destination like `operator@host.example.test:2222` or
+`operator@[2001:db8::1]:2222` into the empty host field and Automexia fills the
+host, user and port fields for you; anything ambiguous or invalid is refused as a
+whole, and typing `@` or `:` by hand still never changes what you see in the host
+field. IPv6 zone identifiers such as `%eth0` are not accepted; use the interface
+in your own SSH configuration instead. Tab and Shift+Tab move between fields and
+actions. Paste works with `Ctrl+V`,
 `Ctrl+Shift+V`, `Cmd+V`, or Shift+Insert in text fields. Unsupported control
 characters and overlong text are rejected as a whole. Paste never submits a form
 or sends terminal input.
 
-From a connection review, choose **Copy command** or press `C` to copy the
-prepared SSH command; the same button works with the pointer and the key.
-Return to a terminal, paste it, review it, and press Enter yourself. A failed
-clipboard write is reported as a failure. While managed launch is unavailable,
-the Allow buttons are shown disabled and Copy command is the action that works. OpenSSH still owns host-key verification, authentication
-and any configured helper commands; reviewing inventory does not approve them.
+From a connection review, choose **Insert command** or press `I` to put the
+prepared SSH command at the prompt of the terminal under the Hub. The Hub closes
+and the command waits on your command line: read it, edit it, and press Enter
+yourself. Automexia never presses Enter, and the insertion is one single-line
+bracketed paste to that exact terminal. If a full-screen program or terminal Vi
+mode owns the keyboard, nothing is inserted, the Hub stays open and says so; use
+Copy instead.
+
+Choose **Copy command** or press `C` to copy the same command and paste it
+wherever you like; a failed clipboard write is reported as a failure. Both work
+with the pointer and the key. While managed launch is unavailable, the Allow
+buttons are shown disabled and Insert command and Copy command are the actions
+that work. OpenSSH still owns host-key verification, authentication and any
+configured helper commands; reviewing inventory does not approve them.
 
 ## What is available
 
@@ -115,7 +137,8 @@ host, and optional user and port. Choose the OpenSSH default identity or one of
 your configured external-agent sources. Passwords and private keys are never
 fields in this form.
 
-Tab and Shift+Tab stay within the form. Left/Right or Enter changes the credential
+The host field takes the same names, aliases, IPv6 addresses and pasted
+destinations as the single-host review. Tab and Shift+Tab stay within the form. Left/Right or Enter changes the credential
 source. Focus **Save** and press Enter to save; saving never launches a process.
 Once a save has been accepted, Escape can leave the editor while the save finishes.
 Escape cancels a draft, then returns from the saved list to the Hub. Delete opens

@@ -112,6 +112,14 @@ terminal type your pane advertises. OpenSSH forwards the local `TERM` by default
 
 Another `TERM` that you or a multiplexer chose is never changed.
 
+If you turned on `AUTOMEXIA_SSH_TERMINFO=1` or `--terminfo` and a host that was
+rebuilt under the same name now reports the unknown terminal, Automexia still
+remembers that it installed the definition there. Run
+`automexia +ssh-cache --remove user@host` (add `:port` for a port other than 22)
+and connect again, or `automexia +ssh-cache --prune` to drop expired records.
+A host that cannot take the definition (no `sh` or `tic`) keeps using
+`xterm-256color`.
+
 ## `wsl` takes a long time to open
 
 Most of the wait usually comes from WSL and the distro rather than the

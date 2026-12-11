@@ -2738,13 +2738,14 @@ fn inline_table_menu_keyboard_edits_refresh_preview_and_survive_layout_changes()
         named(&mut view, NamedKey::ArrowRight);
         let edit = view.take_edit().unwrap();
         assert_eq!(edit.id, id);
+        // Alternating rows is the product default, so the next choice is columns.
         assert_eq!(
             edit.change,
-            Change::Set(SettingValue::Choice("rows".into()))
+            Change::Set(SettingValue::Choice("columns".into()))
         );
         let changed =
             crate::settings_catalog::apply_edit(1, &base, &original, &[], &edit).unwrap();
-        assert_eq!(changed.visual.tables.banding, Some(TableBanding::Rows));
+        assert_eq!(changed.visual.tables.banding, Some(TableBanding::Columns));
         view.refresh_with_resources(
             crate::settings_catalog::catalog(2, &base, &changed, &[]).unwrap(),
             None,
@@ -2772,7 +2773,7 @@ fn inline_table_menu_keyboard_edits_refresh_preview_and_survive_layout_changes()
                             < 0.001
                     })
             }),
-            "the compact preview must show an alternate data row"
+            "the compact preview must show an alternate cell"
         );
         assert!(!raster.rects.is_empty());
         let (w, h) = ((width * scale) as u32, (height * scale) as u32);

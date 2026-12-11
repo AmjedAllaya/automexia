@@ -65,6 +65,19 @@ Registration is fixed when the process starts and is validated: well-formed
 names, bounded counts, and no variable or command owned by two extensions.
 Neither point runs on the input, PTY, resize or render paths.
 
+### How an extension crate connects
+
+An extension crate never imports the application or `rio-backend`. Its domain
+and adapter modules stay free of the machine, and one `integration` module is
+the only place that reads the environment or the platform's directories. The
+application hands that module what it needs as plain data: a `HostFacts` value
+(its identity, where its configuration lives, its terminal width) and the
+user's settings through a shared handle that the extension reads from memory.
+The application's side is one file under `automexia/builtins/` that fills in
+those facts and returns the extension's registration. The agent workspace is the
+reference: `extensions/agent-workspace/src/integration/` and
+`apps/automexia-terminal/src/automexia/builtins/agent_workspace.rs`.
+
 ## Ownership rules
 
 1. Core owns terminal input, PTY/process lifecycle, VT state, rendering,

@@ -27,7 +27,9 @@ build and test logs, and for any tool Automexia has never heard of.
 | `error`, `warning`, `ok`, `✓`, `✗` | Bold red, amber, green |
 | Unified diffs | Green added lines, red removed lines, accent hunk headers |
 | Compiler diagnostics (`-->`, gutters, `^^^`) | Muted gutter, colored caret and locator |
-| Confirmation prompts (`[Y/n]`, `(yes/no/[fingerprint])`) | Accent choice group |
+| Confirmation prompts (`Continue? [Y/n]`, `[y/d/N]`, `Do you want to continue?`) | Bold question, accent choice group |
+| Requests and key presses (`Enter a value (default: 8080):`, `Press any key to continue`) | Bold verb, accent keys and choices, muted hints |
+| Checkboxes and selection menus (`[x]`, `[ ]`, `❯ npm` with its options) | Green ticks, quiet empty boxes, accent highlighted entry |
 | Password, passphrase, PIN, code and username prompts (`[sudo] password for alice:`) | Bold amber secret word, blue account name, and a lock, shield or person icon after the prompt |
 
 Colors come from your active theme, so light and dark themes both stay
@@ -48,6 +50,18 @@ icon is drawn over an empty cell in the picture Automexia paints; it is not part
 of the terminal's text, so copying, searching and scrollback are unchanged. It
 works the same inside `ssh`, containers and WSL, because it goes by the prompt's
 wording. Turn the icon off with `icons = false` below.
+
+## Prompts, confirmations and menus
+
+Questions a program asks you get the same treatment: the question is bold, the
+answers it offers (`[Y/n]`, `[1-4]`, `Ctrl-C`, `'yes'`) are in the accent color,
+and hints such as `(default: 8080)` are quiet. Checkboxes show a green tick when
+selected and a quiet box when not, and the highlighted entry of a selection menu
+is picked out against its options.
+
+Automexia only does this when the wording is plainly a request. A sentence that
+happens to start with `Press` or `Enter`, a log line, or a reply you are reading
+stays as it is. Answers you type are never recolored by this feature.
 
 ## What it never does
 

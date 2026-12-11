@@ -396,6 +396,101 @@ fn ime_composition_targets_the_active_search_or_tag_editor() {
     assert_eq!(controller.query(), "");
 }
 
+fn open_controller_without_inventory(root: &std::path::Path) -> ConnectionHubController {
+    let runtime = ConnectionHubRuntime::open_at_root(root);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime);
+    controller.open("terminal-grid");
+    assert!(controller.begin_literal_destination_entry());
+    controller
+}
+
+#[test]
+fn literal_host_accepts_typed_ipv6_and_prepares_an_unambiguous_command() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut controller = open_controller_without_inventory(temporary.path());
+
+    // Typed one character at a time, the colons stay part of the host.
+    for character in "2001:db8:".chars() {
+        assert!(controller.append_literal_field(&character.to_string()));
+    }
+    assert_eq!(controller.literal_destination(), Some("2001:db8:"));
+    // An incomplete address cannot be confirmed.
+    assert!(!controller.literal_destination_is_valid());
+    assert_eq!(
+        controller.confirm_literal_destination(),
+        HubControllerEffect::None
+    );
+    assert!(controller.literal_destination_diagnostic().is_some());
+    assert!(controller.literal_destination_entry_is_active());
+
+    assert!(controller.append_literal_field(":1"));
+    assert!(controller.literal_destination_is_valid());
+    controller.focus_literal_user();
+    assert!(controller.append_literal_field("operator"));
+    controller.focus_literal_port();
+    assert!(controller.append_literal_field("2222"));
+    assert_eq!(
+        controller.confirm_literal_destination(),
+        HubControllerEffect::LiteralReviewReady
+    );
+    let preparation = controller.direct_openssh_preparation().unwrap();
+    assert_eq!(
+        preparation.profile().public_target,
+        "operator@[2001:db8::1]:2222"
+    );
+    assert!(preparation
+        .user_owned_command()
+        .ends_with(" -l operator -p 2222 2001:db8::1"));
+}
+
+#[test]
+fn pasted_destination_fills_host_user_and_port_but_never_widens_validation() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut controller = open_controller_without_inventory(temporary.path());
+
+    assert!(controller.commit_ime("operator@[2001:db8::1]:2222"));
+    assert_eq!(controller.literal_destination(), Some("2001:db8::1"));
+    assert_eq!(controller.literal_user(), Some("operator"));
+    assert_eq!(controller.literal_port(), Some("2222"));
+    assert!(controller.literal_destination_is_valid());
+    assert_eq!(controller.focus(), HubFocus::LiteralDestination);
+
+    // Only an empty host field takes a structured paste.
+    assert!(!controller.commit_ime("a@b:22"));
+    assert_eq!(controller.literal_destination(), Some("2001:db8::1"));
+    assert_eq!(controller.literal_user(), Some("operator"));
+    assert_eq!(controller.literal_port(), Some("2222"));
+
+    for hostile in [
+        "operator@host@evil",
+        "-oProxyCommand=x@host",
+        "operator@host:99999",
+        "host:22:33",
+        "operator@h\u{00f4}st",
+        "operator@host name",
+    ] {
+        controller.cancel_literal_destination_entry();
+        assert!(controller.begin_literal_destination_entry());
+        assert!(!controller.commit_ime(hostile), "{hostile:?}");
+        assert_eq!(controller.literal_destination(), Some(""), "{hostile:?}");
+        assert_eq!(controller.literal_user(), Some(""), "{hostile:?}");
+        assert_eq!(controller.literal_port(), Some(""), "{hostile:?}");
+        assert!(controller.literal_destination_diagnostic().is_some());
+    }
+
+    // Typing '@' or ':' into the host field is still refused, so plain typing
+    // never reinterprets what the user sees in the host field.
+    controller.cancel_literal_destination_entry();
+    assert!(controller.begin_literal_destination_entry());
+    for character in "host".chars() {
+        assert!(controller.append_literal_field(&character.to_string()));
+    }
+    assert!(!controller.append_literal_field("@"));
+    assert!(!controller.append_literal_field(":"));
+    assert_eq!(controller.literal_destination(), Some("host"));
+}
+
 #[test]
 fn backspace_removes_one_visible_character_from_search_and_tag_editor() {
     let temporary = tempfile::tempdir().unwrap();
@@ -907,4 +1002,46 @@ fn wheel_scrolls_the_reviewed_file_list_without_touching_the_catalog() {
     assert!(!controller.scroll_lines(-1.0));
     assert_eq!(selected_name(&mut controller), "wheel-00");
     controller.cancel_grant_review();
+}
+
+#[test]
+fn reviewed_command_is_a_single_line_the_prompt_insertion_accepts_without_enter() {
+    use rio_backend::event::PasteRequest;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    runtime.request_explicit_scan(vec![grant(temporary.path())]);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime);
+    controller.open("terminal-grid");
+    controller.sync();
+    controller.select_projected_index(1);
+    controller.handle_key(HubKey::Enter, Box::new(|| {}));
+    let command = controller
+        .direct_openssh_preparation()
+        .expect("a scanned host prepares a review")
+        .user_owned_command();
+
+    // The exact hardened command the review shows, as one bounded line that
+    // ends with the reviewed destination.
+    assert!(command.starts_with("ssh -o"), "{command}");
+    assert!(command.ends_with(" beta"), "{command}");
+    assert!(command.contains("-oProxyCommand=none"), "{command}");
+    let insert = PasteRequest::reviewed_action_insert(&command)
+        .expect("a reviewed command is accepted for prompt insertion");
+    assert_eq!(insert.text(), command);
+    assert!(insert.is_bracketed_request());
+    assert!(!insert.text().contains(['\n', '\r']));
+    assert!(!controller.execution_requested());
+
+    // Insertion refuses anything that could submit or reorder text.
+    for hostile in [
+        "ssh host\n",
+        "ssh host\r",
+        "ssh \u{202e}host",
+        "ssh host\u{7}",
+    ] {
+        assert!(PasteRequest::reviewed_action_insert(hostile).is_none());
+    }
 }
