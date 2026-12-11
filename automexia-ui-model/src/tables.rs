@@ -1102,8 +1102,12 @@ impl TableViewport {
     }
 }
 
+mod explore;
 mod export;
 mod layout;
+pub use explore::{
+    ColumnKind, CopyScope, Explorer, Sort, SortDirection, MAX_FILTER_BYTES,
+};
 pub use export::{ExportError, ExportFormat, MAX_EXPORT_BYTES};
 pub use layout::{
     classify_cell, CellRole, ColumnPriority, LayoutOptions, OverflowPolicy, ELLIPSIS,
