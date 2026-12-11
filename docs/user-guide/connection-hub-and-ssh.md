@@ -83,6 +83,14 @@ Hub is not evidence of an authenticated account. The Hub does not browse vault
 records, fetch passwords, or connect
 to a cloud account on the user's behalf.
 
+The **Providers** section is a review-only list of the supported cloud and cluster
+tools. Until a public context has been published for a provider it shows
+"Not configured" and says so in plain words; the Hub has no control that chooses
+or creates a context, so sign in with the provider's own tool in a terminal. The
+footer under **Workspaces** and **Providers** counts saved workspaces and provider
+tools rather than SSH connections, and states that nothing is started or
+contacted from those screens.
+
 ## Save and edit SSH connections
 
 Choose **Saved** or press `N` outside a text field. Press `N` again to add a
