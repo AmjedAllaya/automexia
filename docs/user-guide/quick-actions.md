@@ -24,7 +24,8 @@ this page.
 2. Open **Name** and type a name. Open **Command** and type a command for your
    shell. Leave **Risk level** as it is unless the command only reads
    information.
-3. Choose **Save** (`Ctrl/Cmd+S`). Saving never runs the command.
+3. Choose **Preview** to see what will be inserted, then **Save** (`Ctrl/Cmd+S`).
+   Neither runs the command.
 4. Back in the list, choose your action. Read the exact command, then choose
    **Insert without Enter**. The command appears on your prompt. Edit it if you
    like, then press Enter yourself.
@@ -114,6 +115,25 @@ shell that uses it. **Works in** limits it to the shell of the terminal where yo
 are creating it, and back again. An action that already exists with a word the
 one-line form cannot hold, such as a word with a space, keeps the editor that
 lists its arguments one by one.
+
+## Preview before you save
+
+**Preview** is a row in the editor. It shows, without running or saving
+anything:
+
+- whether the draft can be saved, and if not, the first thing to fix, in the same
+  words **Save** would use;
+- the exact command your shell would receive. For a command with blanks each
+  blank gets an example value, `example-branch` for `{branch}` unless the blank has
+  a default, and the command is quoted for the shell of the terminal you are in
+  (or the first shell the action supports);
+- **Try a value for {branch}**, to type another value and see how it is quoted.
+  A value the shell cannot carry safely is explained rather than altered;
+- for a workflow, its steps in order.
+
+Long commands continue over several rows; the review you get when you use the
+action always shows the complete command. The preview does not look for the
+program, so it works the same on a machine that does not have it.
 
 ## Save a command
 
