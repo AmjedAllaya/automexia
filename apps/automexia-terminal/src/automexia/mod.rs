@@ -69,6 +69,7 @@ pub mod shortcut_preferences;
 pub mod ssh_helper;
 pub mod ssh_integration;
 pub(crate) mod ssh_scope;
+pub(crate) mod ssh_terminal;
 pub(crate) mod ssh_upload;
 pub mod ssh_wrapper;
 mod state;
