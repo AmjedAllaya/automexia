@@ -1102,7 +1102,9 @@ impl TableViewport {
     }
 }
 
+mod export;
 mod layout;
+pub use export::{ExportError, ExportFormat, MAX_EXPORT_BYTES};
 pub use layout::{
     classify_cell, CellRole, ColumnPriority, LayoutOptions, OverflowPolicy, ELLIPSIS,
     MAX_CELL_LINES,
