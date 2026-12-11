@@ -10,13 +10,15 @@ use automexia_command_productivity::actions::{
 use automexia_ui_model::quick_actions::{
     blank_question_label, blanks_summary, command_with_blanks_line,
     create_choice_controls, find_starter, help_controls, new_draft_hint,
-    parse_command_with_blanks, risk_hint, risk_label, save_problem_message, shell_hint,
-    starter_action_controls, starter_pack_controls, starter_review_controls,
-    NewActionKind, QuickActionControl as Control, BACK_TO_LIST_CONTROL_ID,
-    BLANK_QUESTION_PREFIX, CREATE_BLANKS_CONTROL_ID, CREATE_COMMAND_CONTROL_ID,
-    CREATE_PAGE_TITLE, CREATE_STEPS_CONTROL_ID, HELP_CONTROL_ID, HELP_PAGE_TITLE,
-    STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE, STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX,
-    STARTER_PACK_PREFIX, STARTER_UP_CONTROL_ID,
+    parse_command_with_blanks, preview_body, preview_controls, risk_hint, risk_label,
+    sample_value, save_problem_message, shell_hint, starter_action_controls,
+    starter_pack_controls, starter_review_controls, NewActionKind, PreviewInput,
+    QuickActionControl as Control, BACK_TO_LIST_CONTROL_ID, BLANK_QUESTION_PREFIX,
+    CREATE_BLANKS_CONTROL_ID, CREATE_COMMAND_CONTROL_ID, CREATE_PAGE_TITLE,
+    CREATE_STEPS_CONTROL_ID, HELP_CONTROL_ID, HELP_PAGE_TITLE, PREVIEW_CONTROL_ID,
+    PREVIEW_PAGE_TITLE, SAMPLE_VALUE_PREFIX, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
+    STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX, STARTER_PACK_PREFIX,
+    STARTER_UP_CONTROL_ID,
 };
 
 #[derive(Default)]
@@ -36,6 +38,10 @@ pub(super) struct Editor {
     /// A typed command the last edit refused, offered again so it can be fixed
     /// instead of retyped.
     retry_line: Option<String>,
+    /// Whether the preview page is the one being shown for this draft.
+    preview: bool,
+    /// Example values the person typed in the preview, by blank name.
+    samples: Vec<(String, String)>,
 }
 
 /// A page of the starter library. Only identifiers are kept; every page is
@@ -65,6 +71,8 @@ enum Field {
     AddArgument,
     /// The question asked for the blank at this position.
     BlankQuestion(usize),
+    /// The example value tried for the blank at this position in the preview.
+    SampleValue(usize),
 }
 
 impl Field {
@@ -79,6 +87,7 @@ impl Field {
             Self::Argument(index) => format!("argument:{index}"),
             Self::AddArgument => "add-argument".into(),
             Self::BlankQuestion(index) => format!("{BLANK_QUESTION_PREFIX}{index}"),
+            Self::SampleValue(index) => format!("{SAMPLE_VALUE_PREFIX}{index}"),
         }
     }
 }
@@ -125,6 +134,36 @@ fn completion_label(value: WorkflowCompletion) -> &'static str {
         WorkflowCompletion::NewShell => "Wait for a new integrated shell (SSH)",
         WorkflowCompletion::Pause => "Pause after successful completion",
     }
+}
+
+/// What would stop this draft from saving, worded for people, and the control
+/// to look at. The preview shows the same sentence the save would.
+fn draft_problem(
+    action: &QuickAction,
+    revision: u64,
+) -> Option<(String, Option<&'static str>)> {
+    let error = validate_quick_actions(QuickActionDocument {
+        schema_version: QUICK_ACTION_SCHEMA_VERSION,
+        revision,
+        actions: vec![action.clone()],
+    })
+    .err()?;
+    let missing_command = matches!(
+        (&action.template, &error),
+        (
+            ActionTemplate::TypedArgv { executable_id, .. },
+            QuickActionError::Validation(problem),
+        ) if executable_id.is_empty()
+            && problem.code == ValidationCode::InvalidExecutableId
+    );
+    Some(if missing_command {
+        (
+            "Command is empty. Fill it in, then Save.".into(),
+            Some("command"),
+        )
+    } else {
+        (save_problem_message(&error), None)
+    })
 }
 
 impl Screen<'_> {
@@ -185,10 +224,16 @@ impl Screen<'_> {
             }
             "cancel-edit" => self.confirm_discard_action(),
             "editor" => {
-                self.action_surface.editor.confirming = false;
-                self.action_surface.editor.step = None;
+                let editor = &mut self.action_surface.editor;
+                if editor.preview {
+                    editor.focus = Some(PREVIEW_CONTROL_ID.into());
+                }
+                editor.confirming = false;
+                editor.preview = false;
+                editor.step = None;
                 self.show_quick_action_editor();
             }
+            PREVIEW_CONTROL_ID => self.show_preview(),
             "name" => self.edit_action_field(Field::Name),
             "description" => self.edit_action_field(Field::Description),
             "command" => self.edit_action_field(Field::Command),
@@ -357,6 +402,11 @@ impl Screen<'_> {
                 {
                     self.inspect_workflow_command(index);
                 } else if let Some(index) = control
+                    .strip_prefix(SAMPLE_VALUE_PREFIX)
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    self.edit_action_field(Field::SampleValue(index));
+                } else if let Some(index) = control
                     .strip_prefix(BLANK_QUESTION_PREFIX)
                     .and_then(|s| s.parse::<usize>().ok())
                 {
@@ -518,6 +568,7 @@ impl Screen<'_> {
                 provenance: ActionProvenance::User,
                 enabled: true,
                 alias_projection: None,
+                table_row: None,
             }),
             ..Editor::default()
         };
@@ -750,6 +801,7 @@ impl Screen<'_> {
                     "Enabled",
                     if action.enabled { "On" } else { "Off" },
                 ),
+                Control::new(PREVIEW_CONTROL_ID, "Preview", "Nothing runs"),
                 Control::new("save", "Save", "Ctrl+S"),
                 Control::new("duplicate", "Duplicate", "Creates a separate draft"),
             ]);
@@ -766,6 +818,48 @@ impl Screen<'_> {
             .command_palette
             .enter_action_page(title, controls);
         let focus = self.action_surface.editor.focus.take();
+        self.renderer
+            .command_palette
+            .focus_action_control(focus.as_deref());
+    }
+
+    /// Shows whichever page of the draft the person is on: the editor, or the
+    /// preview they opened from it.
+    fn show_current_draft_page(&mut self) {
+        if self.action_surface.editor.preview {
+            self.show_preview();
+        } else {
+            self.show_quick_action_editor();
+        }
+    }
+
+    /// The exact command a draft would insert for example values, and whether it
+    /// can be saved yet. Nothing is run, saved or sent to the terminal.
+    fn show_preview(&mut self) {
+        let current = self.current_action_context().shell;
+        let editor = &mut self.action_surface.editor;
+        let Some(action) = editor.draft.clone() else {
+            self.manage_quick_actions();
+            return;
+        };
+        editor.preview = true;
+        editor.notice.clear();
+        let shell = if action.shells.contains(&current) {
+            current
+        } else {
+            action.shells.first().copied().unwrap_or(current)
+        };
+        let body = preview_body(&action, shell, shell_label(shell), &editor.samples);
+        let controls = preview_controls(&PreviewInput {
+            problem: draft_problem(&action, editor.revision).map(|(message, _)| message),
+            shell: shell_label(shell),
+            turned_off: !action.enabled,
+            body,
+        });
+        let focus = editor.focus.take();
+        self.renderer
+            .command_palette
+            .enter_action_page(PREVIEW_PAGE_TITLE.into(), controls);
         self.renderer
             .command_palette
             .focus_action_control(focus.as_deref());
@@ -897,6 +991,17 @@ impl Screen<'_> {
                 _ => return,
             },
             Field::AddArgument => ("New argument value", String::new()),
+            Field::SampleValue(i) => match action.placeholders.get(i) {
+                Some(placeholder) => (
+                    "Example value to try",
+                    editor
+                        .samples
+                        .iter()
+                        .find(|(name, _)| *name == placeholder.name)
+                        .map_or_else(|| sample_value(placeholder), |(_, v)| v.clone()),
+                ),
+                None => return,
+            },
             Field::BlankQuestion(i) => match action.placeholders.get(i) {
                 Some(placeholder) => {
                     ("Question to ask for this blank", placeholder.prompt.clone())
@@ -980,6 +1085,14 @@ impl Screen<'_> {
                     placeholder.prompt = value;
                 }
             }
+            Field::SampleValue(i) => {
+                if let Some(name) = action.placeholders.get(i).map(|p| p.name.clone()) {
+                    match editor.samples.iter_mut().find(|(known, _)| *known == name) {
+                        Some((_, existing)) => *existing = value,
+                        None => editor.samples.push((name, value)),
+                    }
+                }
+            }
             Field::Command => match &mut action.template {
                 ActionTemplate::RawInsertOnly { text, .. } => *text = value,
                 ActionTemplate::TypedArgv { .. } => {
@@ -1024,7 +1137,7 @@ impl Screen<'_> {
             }
         }
         editor.field = None;
-        self.show_quick_action_editor();
+        self.show_current_draft_page();
     }
 
     fn save_quick_action(&mut self, delete: bool) {
@@ -1033,25 +1146,11 @@ impl Screen<'_> {
             return;
         };
         if !delete {
-            if let Err(error) = validate_quick_actions(QuickActionDocument {
-                schema_version: QUICK_ACTION_SCHEMA_VERSION,
-                revision: editor.revision,
-                actions: vec![action.clone()],
-            }) {
-                let missing_command = matches!(
-                    (&action.template, &error),
-                    (
-                        ActionTemplate::TypedArgv { executable_id, .. },
-                        QuickActionError::Validation(problem),
-                    ) if executable_id.is_empty()
-                        && problem.code == ValidationCode::InvalidExecutableId
-                );
-                editor.notice = if missing_command {
-                    editor.focus = Some("command".into());
-                    "Command is empty. Fill it in, then Save.".into()
-                } else {
-                    save_problem_message(&error)
-                };
+            if let Some((message, focus)) = draft_problem(&action, editor.revision) {
+                editor.notice = message;
+                if let Some(control) = focus {
+                    editor.focus = Some(control.into());
+                }
                 self.show_quick_action_editor();
                 return;
             }
@@ -1132,7 +1231,7 @@ impl Screen<'_> {
         }
         if self.renderer.command_palette.is_action_text() {
             self.action_surface.editor.field = None;
-            self.show_quick_action_editor();
+            self.show_current_draft_page();
             return true;
         }
         if !self.renderer.command_palette.is_action_page() {
@@ -1143,6 +1242,12 @@ impl Screen<'_> {
         }
         if self.action_surface.editor.starter.is_some() {
             self.starter_up();
+            return true;
+        }
+        if self.action_surface.editor.preview {
+            self.action_surface.editor.preview = false;
+            self.action_surface.editor.focus = Some(PREVIEW_CONTROL_ID.into());
+            self.show_quick_action_editor();
             return true;
         }
         if self.action_surface.editor.confirming {
@@ -1182,6 +1287,7 @@ mod tests {
             (Field::Argument(3), "argument:3"),
             (Field::AddArgument, "add-argument"),
             (Field::BlankQuestion(2), "blank:2"),
+            (Field::SampleValue(1), "try:1"),
         ] {
             assert_eq!(field.control_id(), id);
         }

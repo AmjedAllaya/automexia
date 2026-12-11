@@ -29,6 +29,7 @@ fn action(id: &str, working_directory_policy: WorkingDirectoryPolicy) -> QuickAc
         provenance: ActionProvenance::User,
         enabled: true,
         alias_projection: None,
+        table_row: None,
     }
 }
 

@@ -514,6 +514,60 @@ fn core_table_view(c: &mut Criterion) {
             },
         );
     }
+    // The viewer explorer: build, sort and filter over a 256-row table. Sorting
+    // classifies the column from its values, so the numeric table exercises the
+    // value parsers as well as the comparison.
+    let metrics_rows: Vec<String> =
+        std::iter::once(format!("{:<10}{:<9}{:<9}{}", "NAME", "CPU", "SIZE", "AGE"))
+            .chain((0..255).map(|row| {
+                let name = format!("pod-{row}");
+                let cpu = format!("{}.{}%", (row * 37) % 100, row % 10);
+                let size = format!("{}.{}Mi", (row * 53) % 900, row % 10);
+                let age = format!("{}h{}m", (row * 7) % 48, (row * 11) % 60);
+                format!("{name:<10}{cpu:<9}{size:<9}{age}")
+            }))
+            .collect();
+    let metrics = Table::detect(metrics_rows, cell_width).unwrap();
+    group.bench_function("explore_open_checked", |b| {
+        b.iter(|| {
+            let explorer =
+                automexia_ui_model::tables::Explorer::new(black_box(&metrics)).unwrap();
+            assert_eq!(explorer.shown().len(), 255);
+            black_box(explorer)
+        })
+    });
+    for (name, column) in [
+        ("explore_sort_text_checked", 0),
+        ("explore_sort_percent_checked", 1),
+        ("explore_sort_size_checked", 2),
+        ("explore_sort_duration_checked", 3),
+    ] {
+        group.bench_function(name, |b| {
+            let mut explorer =
+                automexia_ui_model::tables::Explorer::new(&metrics).unwrap();
+            b.iter(|| {
+                // Ascending then back to the printed order, so every iteration
+                // starts from the same state.
+                explorer.toggle_sort(black_box(&metrics), column);
+                assert_eq!(explorer.shown().len(), 255);
+                assert!(explorer.sort().is_some());
+                explorer.toggle_sort(&metrics, column);
+                explorer.toggle_sort(&metrics, column);
+                assert_eq!(explorer.sort(), None);
+            })
+        });
+    }
+    group.bench_function("explore_filter_checked", |b| {
+        let mut explorer = automexia_ui_model::tables::Explorer::new(&metrics).unwrap();
+        b.iter(|| {
+            explorer.set_filter(black_box(&metrics), "pod-2 mi");
+            assert!(!explorer.shown().is_empty());
+            explorer.set_filter(&metrics, "!pod-2");
+            assert!(explorer.shown().len() < 255);
+            explorer.set_filter(&metrics, "");
+            assert_eq!(explorer.shown().len(), 255);
+        })
+    });
     group.bench_function("inline_wrap_checked", |b| {
         b.iter(|| {
             for width in [9, 37, 80, 256] {
@@ -1141,6 +1195,16 @@ fn output_structure(c: &mut Criterion) {
         ("logs", screen(&[corpus!("logs")], 50, 120), true),
         ("prose", screen(&[corpus!("prose")], 50, 120), false),
         ("data_formats", screen(&[corpus!("data")], 50, 120), true),
+        (
+            "test_build_results",
+            screen(&[corpus!("results")], 50, 120),
+            true,
+        ),
+        (
+            "traces_exit_states",
+            screen(&[corpus!("traces")], 50, 120),
+            true,
+        ),
         (
             "test_build_results",
             screen(&[corpus!("results")], 50, 120),

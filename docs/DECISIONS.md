@@ -104,6 +104,13 @@ command line) now lives in the extension's `integration` module and reaches the
 application only through `HostFacts`, a settings handle and the two hosting
 points.
 
+## Table row actions
+
+[ADR 0110](adr/0110-table-row-quick-actions.md) lets a user-written typed Quick
+Action name the columns of a table whose rows it applies to, and fill its
+placeholders from the chosen row's cells. Cells go through the existing quoting
+and review, and the action can only insert or copy, never run.
+
 ## Opt-in Git changes marker
 
 [ADR 0105](adr/0105-opt-in-git-changes-marker.md) lets the application, not an
@@ -123,8 +130,10 @@ opt-in **One line, clipped** choice, and copied text is always the original.
 [ADR 0109](adr/0109-table-copy-formats-and-interactive-tables.md) keeps inline
 tables as they are and puts interaction in the focused viewer. The viewer can
 copy a table as plain text (the default), TSV, CSV, Markdown or JSON, always
-from the terminal's own cell text. A sortable, filterable explorer is the planned
-next step and is not shipped.
+from the terminal's own cell text. The viewer is also an explorer: a cursor,
+sort by the shape of a column's values, a filter, marked rows, copy of a cell,
+rows or a column, and insert at the prompt without Enter. Column actions need a
+recognized header, and the 256-row capture limit is unchanged.
 
 ## General output structure
 
