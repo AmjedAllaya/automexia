@@ -34,7 +34,8 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Token shapes | `shapes` | URL, path (`rooted`, `relative`, Windows, UNC, `:line:col`), flag, network (IPv4/6, CIDR, MAC, `host:port`), timestamp (ISO, syslog, `date`, access-log, git), size, duration, percent, counter (`3/8`), identifier (hash, UUID, pointer), number and zero, version, architecture. |
 | Adjacency | `lines` | A word beside a version is the *subject* (`tar (1.35)`, `lodash@4`, `name==1.2`, `tool-1.0.2`, optionally past an architecture). `key=value` yields a label. |
 | Credential prompts | `credentials` | A short, request-shaped label that asks for a secret, a code or an account name (`[sudo] password for alice:`, `Enter passphrase for key '…':`, `Verification code:`, `Username for '…':`). See [Credential prompts](#credential-prompts). |
-| Line shapes | `lines` | Rule lines, unified diffs, confirmation prompts (including `(yes/no/[fingerprint])`), diagnostic locators/gutters/carets, list markers, heading markers (`#`, `==>`, `=== x ===`, `[section]`), `Label: value` facts, leading status verb, log lines (timestamp + level). |
+| Interactive prompts | `prompts` | Confirmation groups (`[Y/n]`, `[y/d/N]`, `[y,n,q,/,?]`, `(yes/no/[fingerprint])`), requests (`Enter a value (default: 8080):`, `Select an option [1-4]:`), key presses (`Press any key to continue`), confirmation questions (`Do you want to continue?`), `? question (hint)` lines, checkbox and radio markers, and highlighted menu entries. See [Interactive prompts](#interactive-prompts). |
+| Line shapes | `lines` | Rule lines, unified diffs, diagnostic locators/gutters/carets, list markers, heading markers (`#`, `==>`, `=== x ===`, `[section]`), `Label: value` facts, leading status verb, log lines (timestamp + level). |
 | Block context | `output_structure` | A trailing-colon row followed by deeper indentation is a heading and its plain tokens are items; an underlined title is a heading; three or more consecutive rows of one shape share a leading action word. |
 
 Every layer is bounded: 32 KiB per row, 192 words, 64 fields per row, 1024 rows
@@ -92,6 +93,34 @@ skipped when the cell is not empty (a program painted there, or the row is too
 narrow) and when `[presentation.structure] icons = false` or `headings = false`.
 A printed fact such as `Password: hunter2` is styled on its label only and gets no
 icon.
+
+## Interactive prompts
+
+Prompts that are not credentials are recognized by the same rule: wording and
+shape, never a command. A row is claimed only when it is a request, so a
+sentence that merely contains the words stays plain.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Confirmation group | A bracketed list of short answers that offers a yes and a no, in the last two words: `[Y/n]`, `(y/N)`, `[y/d/N]`, `[yes/no/all]`, `[y,n,q,a,d,j,J,g,/,e,?]`, `(yes/no/[fingerprint])` | question `phase`, group `prompt` |
+| Request | Capitalized `Enter`, `Select`, `Choose`, `Type`, `Input`, `Provide`, `Specify`, `Pick`, `Paste`, `Confirm`, `Answer` (optionally after `Please`) opening a row of at most 18 words that ends in `:` or `?` with no other colon outside brackets | verb `phase`; `[1-4]` and choice groups `prompt`; `(default: 8080)`, `(empty for current)` `muted`; a quoted answer after `Type`/`Enter`/`Answer` (`'yes'`) `prompt` |
+| Key press | `Press` or `Hit`, then a named key, then `to` (`any key`, `Enter`, `<Enter>`, `Ctrl-C`, `^C`, `q`), optionally repeated after `or` | `Press` `phase`, each key `prompt` |
+| Confirmation question | A row ending in `?` that asks whether to go on: `Do you want/wish/accept…`, `Would you like…`, `Are you sure…`, `Should I…`, `Is this ok…`, `OK to…`, or a question opening with an action word (`Continue anyway?`, `Overwrite file?`) | whole question `phase` |
+| Question list entry | `?` then a question that ends in `?` or `:` | `?` `prompt`, question `phase`, a trailing `(hint)` `muted`; an answer already given is left plain |
+| Checkbox, radio | `[x]`, `[X]`, `[*]`, `(*)`, `◉`, `☑` ticked; `[ ]`, `( )`, `◯`, `☐` not, alone or after a bullet, with a label | ticked `success`, not ticked `muted` |
+| Highlighted menu entry | `❯ ▸ ▶ ➜ ➤ »` (or `>`, `›` with two options) starting a row whose neighbours are other options one marker further in | marker and entry `prompt`, the options `item` |
+
+Rows are left plain on purpose when the evidence is thin: `Press ENTER or type
+command to continue` (a pager's hit-enter text), `Enter the matrix.`, `Type
+checking passed.`, `Type mismatch: expected int` (a fact, so a label), `Why does
+this happen?`, a quoted reply line (`> text`) with one indented continuation, and
+`❯ cargo build` alone. A missed prompt costs a little color; a wrong one would
+mislead.
+
+The rules read only the wording a program printed. An answer typed after the
+colon of a request is not part of it: once a request has an answer on its row it
+reads as a `Label: value` fact, which keeps the label colored and the answer
+plain.
 
 ## Adding or changing a rule
 
@@ -151,6 +180,10 @@ Rejected, with reasons:
 * `apps/automexia-terminal/src/grid_structure_tests.rs` and
   `renderer/output_snapshot_tests.rs`: soft-wrap projection at every width,
   ownership order, selection precedence, switches and damage, alternate screen.
+* `prompts` corpus, and the choice-group, request, key-press, question, question
+  list, checkbox and menu rules in `output_structure_rules.rs`, with properties
+  for well-formed fields on every prompt opener and for menu markers that have no
+  options.
 * `credential_*` rules in `output_structure_rules.rs` and the answer-never-styled
   property in `output_structure_properties.rs`; `a_credential_*` and
   `an_echoed_answer_*` in `grid_structure_tests.rs`: icon placement, switches,

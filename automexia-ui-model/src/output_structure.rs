@@ -43,6 +43,7 @@
 mod credentials;
 mod lexer;
 mod lines;
+mod prompts;
 mod shapes;
 
 use lexer::Word;
@@ -305,6 +306,13 @@ pub enum LineKind {
 const FLAG_HEADING_CANDIDATE: u8 = 1;
 const FLAG_ITEM_CANDIDATE: u8 = 2;
 const FLAG_RULE_UNDERLINE: u8 = 4;
+/// The row starts with a highlighted-entry marker; its alt fields are the menu
+/// styling, used when neighbouring options confirm it.
+const FLAG_MENU_SELECTED: u8 = 8;
+/// The marker is also used for quoting (`>`), so it needs two options.
+const FLAG_MENU_STRICT: u8 = 16;
+/// Longest row that still reads as one option of a menu.
+const MAX_OPTION_BYTES: u32 = 48;
 
 #[derive(Clone, Copy, Debug)]
 struct Row {
@@ -404,6 +412,7 @@ impl Analyzer {
 
     /// Resolve block context: headings, item lists and repeated action lines.
     pub fn finish(&mut self) {
+        self.promote_menus();
         self.promote_setext_headings();
         self.promote_indented_headings();
         self.promote_repeated_actions();
@@ -542,6 +551,49 @@ impl Analyzer {
                 self.scratch = scratch;
             }
             index = end;
+        }
+    }
+
+    /// A row that starts with a highlighted-entry marker is a menu when the
+    /// rows beside it are its other options: the same words, one marker wide
+    /// further in. A quoted line or a prompt glyph without options stays plain.
+    fn promote_menus(&mut self) {
+        for index in 0..self.rows.len() {
+            let row = self.rows[index];
+            if row.flags & FLAG_MENU_SELECTED == 0 || row.use_alt {
+                continue;
+            }
+            let need = if row.flags & FLAG_MENU_STRICT != 0 {
+                2
+            } else {
+                1
+            };
+            let option = |rows: &[Row], at: usize| {
+                rows.get(at).is_some_and(|other| {
+                    other.indent == row.indent + 2
+                        && matches!(other.kind, LineKind::Plain | LineKind::Items)
+                        // An option is a short name, not a wrapped sentence.
+                        && other.text.1.saturating_sub(other.text.0) <= MAX_OPTION_BYTES
+                })
+            };
+            let mut above = 0;
+            while above < 24 && index > above && option(&self.rows, index - above - 1) {
+                above += 1;
+            }
+            let mut below = 0;
+            while below < 24 && option(&self.rows, index + below + 1) {
+                below += 1;
+            }
+            if above + below < need {
+                continue;
+            }
+            self.rows[index].use_alt = true;
+            self.rows[index].kind = LineKind::Prompt;
+            for other in index - above..=index + below {
+                if other != index && self.rows[other].flags & FLAG_ITEM_CANDIDATE != 0 {
+                    self.activate_items(other);
+                }
+            }
         }
     }
 
