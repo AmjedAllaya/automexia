@@ -10,6 +10,7 @@ mod provider_transients;
 mod providers;
 mod receipts;
 mod runtime;
+mod wheel;
 mod workspaces;
 mod workspaces_cli;
 pub use controller::{
