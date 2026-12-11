@@ -26,6 +26,12 @@ pub fn terminal_width() -> usize {
     branding::help_width()
 }
 
+/// Clap's own help text, wrapped for the destination terminal. Commands served
+/// by extensions use it so their help reads like the rest of the application's.
+pub fn present_help(help: &str) -> String {
+    branding::wrap_help(help, branding::help_width())
+}
+
 pub fn write_about() -> io::Result<()> {
     branding::write_about(&mut io::stdout().lock(), io::stdout().is_terminal())
 }
@@ -171,8 +177,6 @@ pub enum CliCommand {
     Migrate(MigrationCommand),
     /// Inspect and manage declarative multi-environment workspaces.
     Workspaces(WorkspacesCommand),
-    /// Watch AI coding agents in your panes and answer their approvals.
-    Agent(crate::automexia::agent_workspace::Command),
 }
 
 #[derive(Args)]

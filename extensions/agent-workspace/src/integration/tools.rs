@@ -3,8 +3,8 @@
 //!
 //! Each command is a thin seam. The library owns the decisions (what is wrong,
 //! what a policy means, what a worktree is); this file finds the files and
-//! folders on this machine, reads the few environment variables that matter,
-//! and prints the result.
+//! folders on this machine through the [`HostFacts`] the application supplied,
+//! reads the few environment variables that matter, and prints the result.
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -12,24 +12,24 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use automexia_agent_workspace::agent::AgentKind;
-use automexia_agent_workspace::board::sanitize;
-use automexia_agent_workspace::doctor::{
+use crate::agent::AgentKind;
+use crate::board::sanitize;
+use crate::doctor::{
     diagnose, executable_name, find_executable, gather_audit, gather_rules,
     gather_settings, gather_spool, AgentFacts, BoardFact, Facts, GitFact, ManagedFact,
     Severity,
 };
-use automexia_agent_workspace::export::{
+use crate::export::{
     self, export as export_log, parse_time, ExportError, ExportSummary, Filter, Format,
 };
-use automexia_agent_workspace::managed::{
+use crate::managed::{
     self, key_id, load as load_managed, publish, secret_key_hex, sign,
     signing_key_from_hex, signing_key_from_seed, trusted_key_entry, Managed, TrustedKeys,
     TRUSTED_KEYS_FILE,
 };
-use automexia_agent_workspace::policy::{UserAllow, MAX_RULE_FILE_BYTES};
-use automexia_agent_workspace::spool::{Spool, HOST_STALE_AFTER};
-use automexia_agent_workspace::worktree::{
+use crate::policy::{UserAllow, MAX_RULE_FILE_BYTES};
+use crate::spool::{Spool, HOST_STALE_AFTER};
+use crate::worktree::{
     self, is_managed, AddRequest, Created, Entry, Git, ListRequest, Name, RemoveRequest,
     Removed, SystemGit, DEFAULT_BRANCH_PREFIX,
 };
@@ -39,49 +39,12 @@ use serde::Serialize;
 use super::command::{
     default_settings_path, no_state_directory, non_empty_env, AgentArg,
 };
-use super::SPOOL_ENV;
+use super::facts::HostFacts;
+use crate::hook::SPOOL_ENV;
 
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
-
-/// The folder a managed policy is read from unless a command says otherwise.
-/// Administrators put policy here; a person's own configuration never does.
-pub fn default_managed_dir() -> Option<PathBuf> {
-    let os = if cfg!(windows) {
-        ManagedOs::Windows
-    } else if cfg!(target_os = "macos") {
-        ManagedOs::MacOs
-    } else {
-        ManagedOs::Other
-    };
-    managed_dir_for(os, std::env::var_os("ProgramData").map(PathBuf::from))
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ManagedOs {
-    Windows,
-    MacOs,
-    Other,
-}
-
-fn managed_dir_for(os: ManagedOs, program_data: Option<PathBuf>) -> Option<PathBuf> {
-    use rio_backend::config::product;
-    match os {
-        ManagedOs::Windows => program_data
-            .map(|base| base.join("Automexia").join("Terminal").join("agents")),
-        ManagedOs::MacOs => Some(
-            PathBuf::from("/Library/Application Support")
-                .join(product::APPLICATION_ID)
-                .join("agents"),
-        ),
-        ManagedOs::Other => Some(
-            PathBuf::from("/etc")
-                .join(product::EXECUTABLE_NAME)
-                .join("agents"),
-        ),
-    }
-}
 
 /// A private file: readable and writable by its owner only where the platform
 /// has such a notion. Refuses to replace an existing file unless `force`.
@@ -157,13 +120,6 @@ pub struct DoctorArgs {
     pub json: bool,
 }
 
-fn configuration_enabled() -> Option<bool> {
-    // Loading the configuration assumes a configuration directory exists.
-    rio_backend::config::product::try_config_dir_path()
-        .and_then(|_| rio_backend::config::Config::try_load().ok())
-        .map(|config| config.agents.enabled)
-}
-
 fn path_extensions() -> Vec<String> {
     if !cfg!(windows) {
         return Vec::new();
@@ -203,8 +159,8 @@ fn git_fact(git: &impl Git, directory: &Path) -> GitFact {
     }
 }
 
-fn collect_facts(args: &DoctorArgs) -> Facts {
-    let spool_dir = args.spool.clone().or_else(super::spool_dir);
+fn collect_facts(host: &HostFacts, args: &DoctorArgs) -> Facts {
+    let spool_dir = args.spool.clone().or_else(|| host.spool_dir());
     let (board, spool) = match &spool_dir {
         Some(dir) => (
             match Spool::new(dir).host(HOST_STALE_AFTER) {
@@ -215,7 +171,7 @@ fn collect_facts(args: &DoctorArgs) -> Facts {
         ),
         None => (
             BoardFact::NoStateDirectory,
-            automexia_agent_workspace::doctor::SpoolFact::NotCreatedYet,
+            crate::doctor::SpoolFact::NotCreatedYet,
         ),
     };
     let wanted: Vec<AgentKind> = if args.agent.is_empty() {
@@ -246,30 +202,38 @@ fn collect_facts(args: &DoctorArgs) -> Facts {
     let managed = args
         .managed_dir
         .clone()
-        .or_else(default_managed_dir)
+        .or_else(|| host.default_managed_dir())
         .map(|dir| ManagedFact {
             managed: load_managed(&dir),
             dir,
         });
     Facts {
-        config_enabled: configuration_enabled(),
+        config_enabled: (host.configured_enabled)(),
         in_agent_pane: non_empty_env(SPOOL_ENV).is_some(),
         board,
         spool,
         agents,
-        rules: gather_rules(args.rules.clone().or_else(super::rules_path).as_deref()),
+        rules: gather_rules(args.rules.clone().or_else(|| host.rules_path()).as_deref()),
         managed,
-        audit: gather_audit(args.audit_log.clone().or_else(super::audit_path).as_deref()),
+        audit: gather_audit(
+            args.audit_log
+                .clone()
+                .or_else(|| host.audit_path())
+                .as_deref(),
+        ),
         git: git_fact(&SystemGit::new(), &current_dir()),
     }
 }
 
-pub(super) fn run_doctor(args: &DoctorArgs) -> Result<(), Box<dyn Error>> {
-    let report = diagnose(&collect_facts(args));
+pub(super) fn run_doctor(
+    host: &HostFacts,
+    args: &DoctorArgs,
+) -> Result<(), Box<dyn Error>> {
+    let report = diagnose(&collect_facts(host, args));
     if args.json {
         println!("{}", report.to_json());
     } else {
-        print!("{}", report.render(crate::cli::terminal_width()));
+        print!("{}", report.render((host.terminal_width)()));
     }
     if report.has_failures() {
         return Err(format!("{} check(s) failed", report.count(Severity::Fail)).into());
@@ -469,14 +433,23 @@ fn describe_removed(removed: &Removed) -> String {
     )
 }
 
-pub(super) fn run_worktree(command: &WorktreeCommand) -> Result<(), Box<dyn Error>> {
-    run_worktree_with(&SystemGit::new(), command, &current_dir())
+pub(super) fn run_worktree(
+    host: &HostFacts,
+    command: &WorktreeCommand,
+) -> Result<(), Box<dyn Error>> {
+    run_worktree_with(
+        &SystemGit::new(),
+        command,
+        &current_dir(),
+        (host.terminal_width)(),
+    )
 }
 
 fn run_worktree_with(
     git: &impl Git,
     command: &WorktreeCommand,
     cwd: &Path,
+    width: usize,
 ) -> Result<(), Box<dyn Error>> {
     let repo =
         |common: &WorktreeCommon| common.repo.clone().unwrap_or_else(|| cwd.to_owned());
@@ -537,14 +510,7 @@ fn run_worktree_with(
                     .collect();
                 println!("{}", serde_json::to_string_pretty(&views)?);
             } else {
-                print!(
-                    "{}",
-                    describe_list(
-                        &entries,
-                        &common.branch_prefix,
-                        crate::cli::terminal_width()
-                    )
-                );
+                print!("{}", describe_list(&entries, &common.branch_prefix, width));
             }
         }
         WorktreeAction::Remove {
@@ -767,7 +733,10 @@ fn sign_policy(
     Ok(lines)
 }
 
-pub(super) fn run_policy(command: &PolicyCommand) -> Result<(), Box<dyn Error>> {
+pub(super) fn run_policy(
+    host: &HostFacts,
+    command: &PolicyCommand,
+) -> Result<(), Box<dyn Error>> {
     match &command.action {
         PolicyAction::Keygen {
             out_dir,
@@ -800,7 +769,7 @@ pub(super) fn run_policy(command: &PolicyCommand) -> Result<(), Box<dyn Error>> 
         PolicyAction::Verify { managed_dir } => {
             let dir = managed_dir
                 .clone()
-                .or_else(default_managed_dir)
+                .or_else(|| host.default_managed_dir())
                 .ok_or("this machine has no system-wide folder; pass --managed-dir")?;
             let managed = load_managed(&dir);
             match &managed {
@@ -818,7 +787,7 @@ pub(super) fn run_policy(command: &PolicyCommand) -> Result<(), Box<dyn Error>> 
             }
         }
         PolicyAction::Path => {
-            let dir = default_managed_dir().ok_or(
+            let dir = host.default_managed_dir().ok_or(
                 "this machine has no system-wide managed folder; pass --managed-dir",
             )?;
             println!("{}", dir.display());
@@ -970,11 +939,14 @@ fn export_to_file(
     }
 }
 
-pub(super) fn run_export(args: &ExportArgs) -> Result<(), Box<dyn Error>> {
+pub(super) fn run_export(
+    host: &HostFacts,
+    args: &ExportArgs,
+) -> Result<(), Box<dyn Error>> {
     let log = args
         .path
         .clone()
-        .or_else(super::audit_path)
+        .or_else(|| host.audit_path())
         .ok_or_else(no_state_directory)?;
     let filter = args.filter();
     let verify = !args.no_verify;
@@ -1004,56 +976,33 @@ pub(super) fn run_export(args: &ExportArgs) -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
-    use automexia_agent_workspace::audit::{
-        AuditEntry, AuditLimits, AuditSink, FileAuditLog,
-    };
-    use automexia_agent_workspace::worktree::GitOutput;
+    use crate::audit::{AuditEntry, AuditLimits, AuditSink, FileAuditLog};
+    use crate::worktree::GitOutput;
 
     use super::*;
 
-    #[test]
-    fn the_managed_folder_follows_each_platforms_convention() {
-        assert_eq!(
-            managed_dir_for(ManagedOs::Other, None),
-            Some(PathBuf::from("/etc/automexia/agents"))
-        );
-        assert_eq!(
-            managed_dir_for(ManagedOs::MacOs, None),
-            Some(
-                PathBuf::from("/Library/Application Support")
-                    .join("io.github.AmjedAllaya.AutomexiaTerminal")
-                    .join("agents")
-            )
-        );
-        assert_eq!(
-            managed_dir_for(ManagedOs::Windows, Some(PathBuf::from("C:\\ProgramData"))),
-            Some(
-                PathBuf::from("C:\\ProgramData")
-                    .join("Automexia")
-                    .join("Terminal")
-                    .join("agents")
-            )
-        );
-        // A Windows machine without ProgramData has no system-wide folder.
-        assert_eq!(managed_dir_for(ManagedOs::Windows, None), None);
+    /// A host with no configuration and no state of its own, so a test never
+    /// reads the machine it runs on.
+    fn host() -> HostFacts {
+        super::super::facts::test_support::facts()
     }
 
     // -- doctor --------------------------------------------------------------
 
-    struct FakeGit(Result<GitOutput, automexia_agent_workspace::worktree::GitFailure>);
+    struct FakeGit(Result<GitOutput, crate::worktree::GitFailure>);
 
     impl Git for FakeGit {
         fn run(
             &self,
             _directory: &Path,
             _args: &[&str],
-        ) -> Result<GitOutput, automexia_agent_workspace::worktree::GitFailure> {
+        ) -> Result<GitOutput, crate::worktree::GitFailure> {
             match &self.0 {
                 Ok(output) => Ok(output.clone()),
-                Err(automexia_agent_workspace::worktree::GitFailure::NotInstalled) => {
-                    Err(automexia_agent_workspace::worktree::GitFailure::NotInstalled)
+                Err(crate::worktree::GitFailure::NotInstalled) => {
+                    Err(crate::worktree::GitFailure::NotInstalled)
                 }
-                Err(_) => Err(automexia_agent_workspace::worktree::GitFailure::Timeout),
+                Err(_) => Err(crate::worktree::GitFailure::Timeout),
             }
         }
     }
@@ -1069,9 +1018,7 @@ mod tests {
             git_fact(&found, Path::new(".")),
             GitFact::Installed("git version 2.43.0".into())
         );
-        let missing = FakeGit(Err(
-            automexia_agent_workspace::worktree::GitFailure::NotInstalled,
-        ));
+        let missing = FakeGit(Err(crate::worktree::GitFailure::NotInstalled));
         assert_eq!(git_fact(&missing, Path::new(".")), GitFact::Missing);
         let broken = FakeGit(Ok(GitOutput::default()));
         assert_eq!(git_fact(&broken, Path::new(".")), GitFact::Missing);
@@ -1097,15 +1044,12 @@ mod tests {
         assert_eq!(facts.executable, Some(program));
         assert!(matches!(
             facts.settings,
-            automexia_agent_workspace::doctor::SettingsFact::Text(_)
+            crate::doctor::SettingsFact::Text(_)
         ));
         // No search path and no settings location: both are simply unknown.
         let none = agent_facts(AgentKind::Codex, None, None, &[]);
         assert!(none.executable.is_none());
-        assert_eq!(
-            none.settings,
-            automexia_agent_workspace::doctor::SettingsFact::NoPath
-        );
+        assert_eq!(none.settings, crate::doctor::SettingsFact::NoPath);
     }
 
     #[test]
@@ -1119,7 +1063,7 @@ mod tests {
             agent: vec![AgentArg::Codex],
             json: true,
         };
-        let facts = collect_facts(&args);
+        let facts = collect_facts(&host(), &args);
         assert_eq!(facts.agents.len(), 1);
         assert_eq!(facts.board, BoardFact::NotRunning);
         let report = diagnose(&facts);
@@ -1264,14 +1208,17 @@ mod tests {
     #[test]
     fn repeated_agent_flags_are_checked_once() {
         let dir = tempfile::tempdir().unwrap();
-        let facts = collect_facts(&DoctorArgs {
-            spool: Some(dir.path().join("spool")),
-            rules: Some(dir.path().join("rules.toml")),
-            audit_log: Some(dir.path().join("audit.jsonl")),
-            managed_dir: Some(dir.path().join("managed")),
-            agent: vec![AgentArg::Codex, AgentArg::ClaudeCode, AgentArg::Codex],
-            json: false,
-        });
+        let facts = collect_facts(
+            &host(),
+            &DoctorArgs {
+                spool: Some(dir.path().join("spool")),
+                rules: Some(dir.path().join("rules.toml")),
+                audit_log: Some(dir.path().join("audit.jsonl")),
+                managed_dir: Some(dir.path().join("managed")),
+                agent: vec![AgentArg::Codex, AgentArg::ClaudeCode, AgentArg::Codex],
+                json: false,
+            },
+        );
         assert_eq!(facts.agents.len(), 2);
     }
 
@@ -1299,6 +1246,7 @@ mod tests {
                 },
             },
             &elsewhere,
+            80,
         )
         .unwrap();
         assert!(elsewhere.join("made-here").join("readme.txt").is_file());
@@ -1538,8 +1486,9 @@ mod tests {
         let base = tempfile::tempdir().unwrap();
         let git = isolated_git(base.path());
         let repo = repository(base.path(), &git);
-        let run =
-            |action| run_worktree_with(&git, &WorktreeCommand { action }, base.path());
+        let run = |action| {
+            run_worktree_with(&git, &WorktreeCommand { action }, base.path(), 80)
+        };
         run(WorktreeAction::Add {
             name: "fix-login".into(),
             common: common(&repo),
@@ -1611,6 +1560,7 @@ mod tests {
                 },
             },
             base.path(),
+            80,
         )
         .unwrap_err();
         assert!(error.to_string().contains("git was not found"));
@@ -1619,7 +1569,7 @@ mod tests {
     #[test]
     fn the_policy_commands_run_end_to_end() {
         let dir = tempfile::tempdir().unwrap();
-        let run = |action| run_policy(&PolicyCommand { action });
+        let run = |action| run_policy(&host(), &PolicyCommand { action });
         run(PolicyAction::Keygen {
             out_dir: dir.path().join("keys"),
             name: "acme".into(),
@@ -1675,29 +1625,32 @@ mod tests {
             no_verify: false,
         };
         let out = dir.path().join("evidence.csv");
-        run_export(&args(Some(out.clone()), ExportFormatArg::Csv)).unwrap();
+        run_export(&host(), &args(Some(out.clone()), ExportFormatArg::Csv)).unwrap();
         assert_eq!(fs::read_to_string(&out).unwrap().lines().count(), 3);
         // Writing to standard output works too, and a missing log is an empty export.
-        run_export(&args(None, ExportFormatArg::Jsonl)).unwrap();
+        run_export(&host(), &args(None, ExportFormatArg::Jsonl)).unwrap();
         let missing = ExportArgs {
             path: Some(dir.path().join("none.jsonl")),
             ..args(None, ExportFormatArg::Jsonl)
         };
-        run_export(&missing).unwrap();
+        run_export(&host(), &missing).unwrap();
     }
 
     #[test]
     fn the_doctor_command_runs_without_a_configured_machine() {
         let dir = tempfile::tempdir().unwrap();
         for json in [false, true] {
-            let result = run_doctor(&DoctorArgs {
-                spool: Some(dir.path().join("spool")),
-                rules: Some(dir.path().join("rules.toml")),
-                audit_log: Some(dir.path().join("audit.jsonl")),
-                managed_dir: Some(dir.path().join("managed")),
-                agent: Vec::new(),
-                json,
-            });
+            let result = run_doctor(
+                &host(),
+                &DoctorArgs {
+                    spool: Some(dir.path().join("spool")),
+                    rules: Some(dir.path().join("rules.toml")),
+                    audit_log: Some(dir.path().join("audit.jsonl")),
+                    managed_dir: Some(dir.path().join("managed")),
+                    agent: Vec::new(),
+                    json,
+                },
+            );
             // Notes and warnings pass; only a broken piece (for example an
             // unreadable settings file in this user's home) may fail.
             if let Err(error) = result {
@@ -1712,14 +1665,17 @@ mod tests {
         let log = sample_log(dir.path());
         let text = fs::read_to_string(&log).unwrap();
         fs::write(&log, text.replacen("codex", "other", 1)).unwrap();
-        let error = run_doctor(&DoctorArgs {
-            spool: Some(dir.path().join("spool")),
-            rules: Some(dir.path().join("rules.toml")),
-            audit_log: Some(log),
-            managed_dir: Some(dir.path().join("managed")),
-            agent: vec![AgentArg::Codex],
-            json: true,
-        })
+        let error = run_doctor(
+            &host(),
+            &DoctorArgs {
+                spool: Some(dir.path().join("spool")),
+                rules: Some(dir.path().join("rules.toml")),
+                audit_log: Some(log),
+                managed_dir: Some(dir.path().join("managed")),
+                agent: vec![AgentArg::Codex],
+                json: true,
+            },
+        )
         .unwrap_err();
         assert!(error.to_string().contains("check(s) failed"));
     }

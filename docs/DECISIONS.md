@@ -99,6 +99,10 @@ copy/insertion, exact-launch and connection-hook authority remain separate.
 first-party optional extension under `extensions/agent-workspace`. Core keeps
 only generic hosting points that name no agent, and hooks already installed in
 agent settings, the `AUTOMEXIA_AGENT_*` variables and `[agents]` keep working.
+The application's agent code (paths, pane variables and the `automexia agent`
+command line) now lives in the extension's `integration` module and reaches the
+application only through `HostFacts`, a settings handle and the two hosting
+points.
 
 ## Opt-in Git changes marker
 
