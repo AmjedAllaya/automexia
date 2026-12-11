@@ -38,6 +38,7 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Tables | `tables` | Column titles over aligned rows (`NAME   READY   STATUS`, `CONTAINER ID   IMAGE`, a dashed underline), and state words in the cells (`Running`, `CrashLoopBackOff`, `Up`, `Exited`). See [Tables](#tables). |
 | Diagnostics | `diagnostics` | Compiler and linter locations (`main.c:12:5:`, `app.ts(12,5):`), severity and code (`error TS2322:`, `C0114:`), stylish linter rows (`12:5  error  message  rule`), and the underline runs of a source excerpt (`^^^`, `---`). See [Compiler and linter messages](#compiler-and-linter-messages). |
 | Plans | `plans` | The outcome of a planned change (`# aws_instance.web will be created`), the symbols of a plan (`+`, `-`, `~`, `-/+`, `<=`), counted outcomes (`Plan: 1 to add, 0 to change, 1 to destroy.`, `Resources: 2 added, 1 changed`), placeholders (`(known after apply)`), and apply progress (`Creating...`, `Creation complete after 12s`). See [Infrastructure plans](#infrastructure-plans). |
+| Network | `network` | HTTP status lines (`HTTP/1.1 404 Not Found`), request lines (`GET /index.html HTTP/1.1`), the status in an access log (`"GET / HTTP/1.1" 200 1234`), ping statistics (`rtt min/avg/max = 12.1/12.4/12.8 ms`, `0% packet loss`), and connection states in a table (`ESTAB`, `TIME-WAIT`, `LISTEN`). See [HTTP and network output](#http-and-network-output). |
 | Version control | `vcs` | Changed-file labels (`modified:   path`, `new file:`, `both modified:`), short status codes (` M path`, `?? path`, `UU path`), push and fetch results (`! [rejected]`, `[new branch]`), commit ranges (`1a2b3c4..5d6e7f8`), and diffstat bars and summaries. See [Version control](#version-control). |
 | Data | `data` | Quoted keys (`"name": "widget"`), the literals `true`, `false` and `null` as values, and `key = value` pairs. See [Data formats](#data-formats). |
 | Results | `results` | Counts beside a result word (`5 passed`, `1 failed`, `2 warnings`, `0 Error(s)`), test progress runs (`..F.s..x`), counted labels (`Failures: 1`, `errors=2`), and how a test or package ended (`... ok`, `ok 3 - adds`, `not ok`, `--- PASS:`, `test result: ok.`). See [Test and build results](#test-and-build-results). |
@@ -306,6 +307,28 @@ a resource, a single count in a sentence (`3 added to the list`) and an
 outcome phrase that does not end the comment are left as they were. Colors never
 change the text.
 
+## HTTP and network output
+
+Tools that talk over a network print the same few shapes: an HTTP exchange
+(`curl -v`, `http`, `wget -S`), an access log, `ping`, and a socket listing
+(`ss`, `netstat`). The rules read those shapes, so any tool that prints them
+benefits.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Protocol version | `HTTP/1.0`, `HTTP/1.1`, `HTTP/2`, `HTTP/2.0`, `HTTP/3` as a word | `version` (it is not a path) |
+| Status line | The version, then a three-digit code, then the reason phrase: `HTTP/1.1 404 Not Found` | the code and its reason by class: `info` for 1xx and 3xx, `success` for 2xx, `warning` for 4xx, `error` for 5xx. A reason that is already a level word (`OK`) keeps its own color |
+| Request line | An upper-case method, a target and a protocol version and nothing else: `GET /index.html HTTP/1.1` | the method `phase` |
+| Access log | A status code right after a quoted request (`"GET / HTTP/1.1" 200 1234`) | the code by class |
+| Ping statistics | `rtt min/avg/max/mdev = 12.1/12.4/12.8/0.3 ms` (also `round-trip`) | the names `muted`, the values and unit `duration` |
+| Packet loss | `N% packet loss` | `success` at 0%, `warning` below 100%, `error` at 100% |
+| Connection state | `ESTAB` (`success`), `TIME-WAIT`, `CLOSE-WAIT`, `FIN-WAIT-1`, `FIN-WAIT-2`, `SYN-SENT`, `SYN-RECV`, `LAST-ACK`, `CLOSING` (`warning`), `LISTEN`, `UNCONN` (`muted`), only as a cell under a column title (see [Tables](#tables)) | the state |
+
+A three-digit number in a sentence (`Status 404 means not found`), a method word
+without a version, a status that does not follow a protocol version or a quoted
+request, and a state word outside a table are left as they were. Colors never
+change the text.
+
 ## Adding or changing a rule
 
 1. Put a fictional, representative screen in
@@ -355,7 +378,7 @@ Rejected, with reasons:
 
 ## Verification
 
-* `automexia-ui-model/tests/output_structure_corpus.rs`: 26 reviewed corpora,
+* `automexia-ui-model/tests/output_structure_corpus.rs`: 27 reviewed corpora,
   prose negatives, padding invariance.
 * `automexia-ui-model/tests/output_structure_rules.rs`: rule-level behavior and
   past regressions.
@@ -368,6 +391,7 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `http` corpus, and the status line, request line, access log, ping statistics and connection state rules in `output_structure_rules.rs`.
 * `plans` corpus, and the outcome comment, symbol, legend, counted outcome and apply progress rules in `output_structure_rules.rs`.
 * `diagnostics` corpus, and the bare source file, parenthesised location, severity and code, caret row, underline row and stylish row rules in `output_structure_rules.rs`.
 * `tables` corpus, and the column title, underline, state word and negative rules in `output_structure_rules.rs`.

@@ -836,6 +836,10 @@ pub(super) fn classify_word(core: &str) -> Option<FieldRole> {
     if core.contains('<') && is_timer_pair(core) {
         return Some(FieldRole::Duration);
     }
+    // Before paths: `HTTP/1.1` is a protocol version, not `a/b`.
+    if super::network::http_version(core) {
+        return Some(FieldRole::Version);
+    }
     if path_len(core).is_some() {
         return Some(FieldRole::Path);
     }

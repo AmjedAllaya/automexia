@@ -100,27 +100,33 @@ pub(super) fn state_role(word: &str) -> Option<FieldRole> {
     let word = word.strip_prefix("Init:").unwrap_or(word);
     let mut buffer = [0u8; MAX_STATE_BYTES];
     for (slot, byte) in buffer.iter_mut().zip(word.bytes()) {
-        *slot = byte.to_ascii_lowercase();
+        // `ss` prints `TIME-WAIT`, `netstat` prints `TIME_WAIT`.
+        *slot = if byte == b'-' {
+            b'_'
+        } else {
+            byte.to_ascii_lowercase()
+        };
     }
     let lower = &buffer[..word.len().min(MAX_STATE_BYTES)];
     let role = match lower {
         b"running" | b"ready" | b"healthy" | b"active" | b"up" | b"completed"
         | b"complete" | b"succeeded" | b"success" | b"bound" | b"available"
         | b"online" | b"enabled" | b"synced" | b"connected" | b"established"
-        | b"valid" | b"deployed" => FieldRole::Success,
+        | b"valid" | b"deployed" | b"estab" => FieldRole::Success,
         b"pending" | b"creating" | b"terminating" | b"starting" | b"waiting"
         | b"unknown" | b"degraded" | b"progressing" | b"containercreating"
         | b"podinitializing" | b"warning" | b"suspended" | b"paused" | b"stopping"
         | b"restarting" | b"updating" | b"scaling" | b"draining" | b"deploying"
-        | b"initializing" | b"<pending>" => FieldRole::Warning,
+        | b"initializing" | b"<pending>" | b"time_wait" | b"close_wait"
+        | b"fin_wait1" | b"fin_wait2" | b"fin_wait_1" | b"fin_wait_2" | b"syn_sent"
+        | b"syn_recv" | b"last_ack" | b"closing" => FieldRole::Warning,
         b"failed" | b"failing" | b"error" | b"crashloopbackoff" | b"errimagepull"
         | b"imagepullbackoff" | b"evicted" | b"oomkilled" | b"unhealthy" | b"exited"
         | b"dead" | b"down" | b"offline" | b"notready" | b"unavailable" | b"lost"
         | b"unschedulable" | b"invalid" | b"failure" | b"backoff"
         | b"errimageneverpull" => FieldRole::Error,
-        b"<none>" | b"<unknown>" | b"inactive" | b"disabled" | b"stopped" => {
-            FieldRole::Muted
-        }
+        b"<none>" | b"<unknown>" | b"inactive" | b"disabled" | b"stopped" | b"listen"
+        | b"unconn" => FieldRole::Muted,
         _ => {
             // `CreateContainerConfigError`, `CrashLoopBackOff` variants.
             let starts_upper =

@@ -45,6 +45,7 @@ mod data;
 mod diagnostics;
 mod lexer;
 mod lines;
+mod network;
 mod plans;
 mod progress;
 mod prompts;

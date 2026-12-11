@@ -35,6 +35,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | JSON, YAML and TOML (`"name": "widget"`, `enabled: true`, `host = "0.0.0.0"`) | Accent keys, quoted strings, blue numbers, and `true`, `false` and `null` in their own colors |
 | Test and build results (`5 passed, 1 failed`, `..F.s..`, `ok 1 - adds`, `--- PASS: TestAdd`, `Failures: 1`) | Green passes, red failures, amber skips, dim zeros, one color per test in a progress run |
 | Infrastructure plans (`# aws_instance.web will be created`, `+ resource "…" {`, `Plan: 1 to add, 0 to change, 1 to destroy.`) | Green creates, amber updates, red destroys and replacements, quiet placeholders, colored counts and apply progress |
+| HTTP, ping and sockets (`HTTP/1.1 404 Not Found`, `GET /index.html HTTP/1.1`, `0% packet loss`, `ESTAB`, `TIME-WAIT`) | Status codes colored by class (green 2xx, blue 1xx and 3xx, amber 4xx, red 5xx), quiet protocol versions, packet loss and connection states colored by health |
 | Stack traces and how a program ended (`at handler (index.js:14:22)`, `File "app.py", line 12`, `ValueError:`, `exit status 2`, `Killed`) | Quiet markers, blue function names, path colors, red error types and non-zero exit codes |
 | Checkboxes and selection menus (`[x]`, `[ ]`, `❯ npm` with its options) | Green ticks, quiet empty boxes, accent highlighted entry |
 | Password, passphrase, PIN, code and username prompts (`[sudo] password for alice:`) | Bold amber secret word, blue account name, and a lock, shield or person icon after the prompt |
@@ -157,6 +158,18 @@ destroy.` and `Resources: 2 added, 1 changed, 2 destroyed.` Apply progress names
 the phase (`Creating...`) and marks `Creation complete after 12s` as done. The
 symbols are only colored inside a plan, so ordinary `+` and `-` bullets and a
 sentence like `3 added to the list` are left alone.
+
+## HTTP, ping and sockets
+
+An HTTP exchange shows its status by class: `HTTP/1.1 200 OK` is green,
+`301` and `100` are blue, `404` is amber and `503` is red, and the same colors
+apply to the code in an access log line (`"GET /index.html HTTP/1.1" 404 153`).
+The protocol version (`HTTP/2`) is a version, not a path. In `ping`, the
+`min/avg/max` values are timings and `0% packet loss` is green, `33.3%` amber and
+`100%` red. In a socket table (`ss`, `netstat`), `ESTAB` is green, `LISTEN` is
+quiet and the winding-down states (`TIME-WAIT`, `CLOSE-WAIT`) are amber. A number
+in a sentence (`status 404 means not found`) and a state word outside a table are
+left alone.
 
 ## What it never does
 

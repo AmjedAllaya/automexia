@@ -1,0 +1,34 @@
+Plain	$ curl [flag|-v] [url|https://example.invalid/api/v1/users]
+Action	[marker|*] [phase|Connected to] example.invalid ([network|192.0.2.1]) port [number|443]
+Plain	> [phase|GET] [path|/api/v1/users] [version|HTTP/1.1]
+KeyValue	> [label|Host:] example.invalid
+KeyValue	> [label|Accept:] application/json
+Plain	< [version|HTTP/1.1] [success|200] [success|OK]
+KeyValue	< [label|content-type:] application/json
+Plain	$ curl [flag|-I] [url|https://example.invalid/old]
+Plain	[version|HTTP/2] [info|301]
+Plain	[version|HTTP/1.1] [warning|404 Not Found]
+Plain	[version|HTTP/1.1] [error|503 Service Unavailable]
+Plain	$ tail access.log
+Plain	[network|192.0.2.7] - - [[timestamp|11/Dec/2026:10:00:00 +0000]] [quoted|"GET /index.html HTTP/1.1"] [success|200] [number|1234] [quoted|"-"] [path|"curl/8.0"]
+Plain	[network|192.0.2.7] - - [[timestamp|11/Dec/2026:10:00:01 +0000]] [quoted|"POST /api HTTP/1.1"] [error|502] [zero|0] [quoted|"-"] [path|"curl/8.0"]
+Plain	[network|192.0.2.8] - - [[timestamp|11/Dec/2026:10:00:02 +0000]] [quoted|"GET /missing HTTP/2.0"] [warning|404] [number|153] [quoted|"-"] [quoted|"-"]
+Plain	$ ping [flag|-c] [number|3] example.invalid
+Plain	PING example.invalid ([network|192.0.2.1]) 56(84) bytes of data.
+KeyValue	[size|64 bytes] from [network|192.0.2.1]: [label|icmp_seq]=[number|1] [label|ttl]=[number|57] [label|time]=[number|12.3] ms
+Heading	[muted|---] [heading|example.invalid ping statistics] [muted|---]
+Plain	[number|3] packets transmitted, [number|3] received, [success|0% packet loss], time [duration|2003ms]
+Plain	[number|3] packets transmitted, [number|2] received, [warning|33.3% packet loss], time [duration|2003ms]
+Plain	[number|3] packets transmitted, [zero|0] received, [error|100% packet loss], time [duration|2003ms]
+Plain	rtt [muted|min/avg/max/mdev] = [duration|12.1/12.4/12.8/0.3 ms]
+Plain	$ ss [flag|-tan]
+Plain	[heading|State]      [heading|Recv-Q]  [heading|Send-Q]  [heading|Local Address:Port]  [heading|Peer Address:Port]
+Plain	[success|ESTAB]      [zero|0]       [zero|0]       [network|10.0.0.2:22]         [network|10.0.0.9:51234]
+Plain	[muted|LISTEN]     [zero|0]       [number|4096]    [network|127.0.0.1:5432]      0.0.0.0:*
+Plain	[warning|TIME-WAIT]  [zero|0]       [zero|0]       [network|10.0.0.2:80]         [network|10.0.0.9:51235]
+Plain	[warning|CLOSE-WAIT] [number|1]       [zero|0]       [network|10.0.0.2:8080]       [network|10.0.0.9:51236]
+Blank	
+Plain	The [version|HTTP/1.1] spec says GET [path|/x] [version|HTTP/1.1] is fine
+Plain	[version|HTTP/1.1] is old
+Plain	GET [path|/x] [version|HTTP/1.1] and more
+Plain	Status [number|404] means not found
