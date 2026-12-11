@@ -1,4 +1,4 @@
-Plain	{[quoted|"level"]:[quoted|"info"],[quoted|"msg"]:[quoted|"started"],[quoted|"port"]:8080}
+KeyValue	{[label|"level"]:[quoted|"info"],[label|"msg"]:[quoted|"started"],[label|"port"]:8080}
 KeyValue	[label|name:] web
 KeyValue	  [label|replicas:] [number|3]
 KeyValue	  [label|image:] nginx:1.25

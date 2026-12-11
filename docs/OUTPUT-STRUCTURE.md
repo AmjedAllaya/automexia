@@ -35,6 +35,7 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Adjacency | `lines` | A word beside a version is the *subject* (`tar (1.35)`, `lodash@4`, `name==1.2`, `tool-1.0.2`, optionally past an architecture). `key=value` yields a label. |
 | Credential prompts | `credentials` | A short, request-shaped label that asks for a secret, a code or an account name (`[sudo] password for alice:`, `Enter passphrase for key '…':`, `Verification code:`, `Username for '…':`). See [Credential prompts](#credential-prompts). |
 | Traces | `traces` | Stack frames (`File "app.py", line 12, in main`, `at handler (/srv/app/index.js:14:22)`, `at pkg.Class.method(Main.java:42)`), error type labels (`ValueError:`, `java.io.IOException:`), exit codes (`exit status 2`), signal deaths (`Segmentation fault (core dumped)`, `Killed`). See [Stack traces and exit states](#stack-traces-and-exit-states). |
+| Data | `data` | Quoted keys (`"name": "widget"`), the literals `true`, `false` and `null` as values, and `key = value` pairs. See [Data formats](#data-formats). |
 | Results | `results` | Counts beside a result word (`5 passed`, `1 failed`, `2 warnings`, `0 Error(s)`), test progress runs (`..F.s..x`), counted labels (`Failures: 1`, `errors=2`), and how a test or package ended (`... ok`, `ok 3 - adds`, `not ok`, `--- PASS:`, `test result: ok.`). See [Test and build results](#test-and-build-results). |
 | Progress | `progress` | Progress bars (`[=====>    ] 45%`, `45%|████▌     |`, `████░░░░ 60%`, `[----->    ]`), spinner glyphs (`⠋`, `◐`), and the row shapes around them. See [Progress and status](#progress-and-status). |
 | Interactive prompts | `prompts` | Confirmation groups (`[Y/n]`, `[y/d/N]`, `[y,n,q,/,?]`, `(yes/no/[fingerprint])`), requests (`Enter a value (default: 8080):`, `Select an option [1-4]:`), key presses (`Press any key to continue`), confirmation questions (`Do you want to continue?`), `? question (hint)` lines, checkbox and radio markers, and highlighted menu entries. See [Interactive prompts](#interactive-prompts). |
@@ -197,6 +198,23 @@ colon between the count and the word (`1.5 failed`, `5, Failures: 1`,
 read as a count, such as `3 passed through the gate`, is colored like one;
 colors never change the text.
 
+## Data formats
+
+JSON, YAML, TOML and INI read better when the keys and the values look different.
+The rules go by the shape of the words, not by the file type.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Quoted key | A quoted word (`"` or `'`) of at most 64 bytes, at the start of the row or right after `{`, `[` or a comma, with a colon directly behind it and a value after that | `label` (the value keeps its own role: `quoted`, `number`, …) |
+| Literal | `true` or `false` after a key (`enabled: true`, `"ok": true`, `flag = false`), after `[` or `{`, before `]` or `}`, or continuing a list of literals; `null` in the same places | `true` and `false` `info`; `null` `muted` |
+| Pair | A key (letters, digits, `_`, `.`, `-`, at most 40 bytes, starting with a letter or `_`), a lone `=`, then a value, at the start of the row | key `label`, `=` `muted`; the row is a `KeyValue` |
+
+`Label: value` rows, YAML lists (`- name: PORT`) and `[section]` headings are
+unchanged. Sentences keep their quoted words: `cat: '/etc/x': Permission denied`,
+`Username for 'host':` and `error: "name": is not allowed here` have no label.
+`it is true that nothing is null`, `Set the flag to true, then retry` and the
+Python spellings `True` and `None` are plain.
+
 ## Adding or changing a rule
 
 1. Put a fictional, representative screen in
@@ -259,6 +277,7 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `data` corpus, and the quoted key, literal and pair rules in `output_structure_rules.rs`.
 * `results` corpus, and the counted result, counted label, banner, progress run, test row and marker rules in `output_structure_rules.rs`, with properties that include the result words and progress runs.
 * `traces` corpus, and the frame, error type, exit code, signal death, make
   failure and goroutine rules in `output_structure_rules.rs`.

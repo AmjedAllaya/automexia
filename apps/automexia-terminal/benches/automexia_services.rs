@@ -983,10 +983,11 @@ fn output_structure(c: &mut Criterion) {
     };
 
     let mut group = c.benchmark_group("output_structure");
-    let corpora: [(&str, Vec<String>, bool); 9] = [
+    let corpora: [(&str, Vec<String>, bool); 10] = [
         ("package_manager", screen(&[corpus!("apt")], 50, 120), true),
         ("logs", screen(&[corpus!("logs")], 50, 120), true),
         ("prose", screen(&[corpus!("prose")], 50, 120), false),
+        ("data_formats", screen(&[corpus!("data")], 50, 120), true),
         (
             "test_build_results",
             screen(&[corpus!("results")], 50, 120),

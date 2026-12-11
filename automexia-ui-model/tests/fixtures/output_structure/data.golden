@@ -1,0 +1,34 @@
+Plain	{
+KeyValue	  [label|"name"]: [quoted|"widget"],
+KeyValue	  [label|"version"]: [quoted|"1.2.3"],
+KeyValue	  [label|"private"]: [info|true],
+KeyValue	  [label|"count"]: [number|42],
+KeyValue	  [label|"tags"]: [[quoted|"a"], [quoted|"b"]],
+KeyValue	  [label|"flags"]: [[info|true], [info|false], [muted|null]],
+KeyValue	  [label|"nested"]: { [label|"ok"]: [info|true], [label|"ratio"]: [number|0.75], [label|"none"]: [muted|null] }
+Plain	}
+KeyValue	[label|name:] widget
+KeyValue	[label|replicas:] [number|3]
+KeyValue	[label|enabled:] [info|true]
+KeyValue	[debug|debug:] [info|false]
+KeyValue	[label|parent:] [muted|null]
+Heading	[heading|env:]
+KeyValue	  [marker|-] [label|name:] PORT
+KeyValue	    [label|value:] [quoted|"8080"]
+KeyValue	    [label|secure:] [info|true]
+Heading	[heading|[server]]
+KeyValue	[label|host] [muted|=] [quoted|"0.0.0.0"]
+KeyValue	[label|port] [muted|=] [number|8080]
+KeyValue	[label|verbose] [muted|=] [info|true]
+KeyValue	[label|timeout] [muted|=] [number|30]
+KeyValue	[label|x] [muted|=] [number|5]
+Plain	it is true that nothing is null
+Plain	the answer is false.
+Plain	Set the flag to true, then retry
+KeyValue	[label|'name']: [quoted|'widget'], [label|'ok']: True
+Heading	[marker|#] [heading|generated file, do not edit]
+KeyValue	[label|retries] [muted|=] [number|3]
+KeyValue	[label|name] [muted|=] prod-east
+KeyValue	[label|cat:] [path|'/etc/example.conf']: Permission denied
+KeyValue	[label|ls:] cannot access [quoted|'missing']: No such file or directory
+KeyValue	[error|error:] [quoted|"name"]: is not allowed here
