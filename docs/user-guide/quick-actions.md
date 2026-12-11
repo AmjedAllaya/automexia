@@ -29,6 +29,23 @@ this page.
    **Insert without Enter**. The command appears on your prompt. Edit it if you
    like, then press Enter yourself.
 
+## Start from a ready-made action
+
+Choose **Browse starter actions** to see reviewed, ready-made commands grouped by
+tool, such as Git, Docker, Kubernetes, Helm, Terraform and the major cloud
+command-line tools. Open a tool, then an action, to read the exact command, any
+value it will ask you for (for example a branch name) and its risk level. Choose
+**Add to my Quick Actions** to save your own copy.
+
+Adding a starter never runs it and does not check whether the tool is installed.
+If the tool is missing, your shell says so when you run the inserted command.
+Starters you add behave like any other saved action: they appear in the list,
+can be disabled or deleted from **Manage saved actions**, and are copied before
+editing. An action you already added is marked **Added**.
+
+The same starters are available outside the app: `automexia packs list`,
+`automexia packs show <pack>` and `automexia packs enable <pack> <action>`.
+
 ## Risk levels
 
 Risk is a label you set so Automexia knows how carefully to ask.

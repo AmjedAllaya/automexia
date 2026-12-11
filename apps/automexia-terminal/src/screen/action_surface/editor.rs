@@ -2,14 +2,18 @@
 use super::*;
 use crate::automexia::quick_actions::ActionMutation;
 use automexia_command_productivity::actions::{
-    validate_quick_actions, ActionProvenance, ActionScope, ActionTemplate,
-    QuickActionDocument, WorkflowCompletion, WorkflowStep, WorkingDirectoryPolicy,
-    MAX_WORKFLOW_STEPS, QUICK_ACTION_SCHEMA_VERSION, WORKFLOW_VERSION,
+    materialize_pack_action, validate_quick_actions, ActionProvenance, ActionScope,
+    ActionTemplate, QuickActionDocument, WorkflowCompletion, WorkflowStep,
+    WorkingDirectoryPolicy, MAX_WORKFLOW_STEPS, QUICK_ACTION_SCHEMA_VERSION,
+    WORKFLOW_VERSION,
 };
 use automexia_ui_model::quick_actions::{
-    help_controls, new_draft_hint, risk_hint, risk_label, save_problem_message,
-    shell_hint, QuickActionControl as Control, HELP_BACK_CONTROL_ID, HELP_CONTROL_ID,
-    HELP_PAGE_TITLE,
+    find_starter, help_controls, new_draft_hint, risk_hint, risk_label,
+    save_problem_message, shell_hint, starter_action_controls, starter_pack_controls,
+    starter_review_controls, QuickActionControl as Control, BACK_TO_LIST_CONTROL_ID,
+    HELP_CONTROL_ID, HELP_PAGE_TITLE, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
+    STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX, STARTER_PACK_PREFIX,
+    STARTER_UP_CONTROL_ID,
 };
 
 #[derive(Default)]
@@ -24,6 +28,24 @@ pub(super) struct Editor {
     confirming: bool,
     /// Control to highlight after the next redraw, so toggles keep the user's place.
     focus: Option<String>,
+    /// Where the person is inside the starter library, if they are browsing it.
+    starter: Option<StarterView>,
+}
+
+/// A page of the starter library. Only identifiers are kept; every page is
+/// rebuilt from the static registry and the current saved actions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum StarterView {
+    Packs,
+    Pack(String),
+    Action(String),
+}
+
+impl Editor {
+    /// Leaves the starter library, used whenever the action list is shown again.
+    pub(super) fn clear_starter(&mut self) {
+        self.starter = None;
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -112,7 +134,9 @@ impl Screen<'_> {
         }
         match control {
             HELP_CONTROL_ID => self.show_quick_action_help(),
-            HELP_BACK_CONTROL_ID => self.return_to_action_center(),
+            BACK_TO_LIST_CONTROL_ID => self.return_to_action_center(),
+            STARTERS_CONTROL_ID => self.show_starter_packs(),
+            STARTER_UP_CONTROL_ID => self.starter_up(),
             "new-action" => self.new_quick_action(false),
             "new-workflow" => self.new_quick_action(true),
             "manage" => self.manage_quick_actions(),
@@ -291,6 +315,12 @@ impl Screen<'_> {
                     .and_then(|s| s.parse::<usize>().ok())
                 {
                     self.inspect_workflow_command(index);
+                } else if let Some(id) = control.strip_prefix(STARTER_PACK_PREFIX) {
+                    self.show_starter_pack(id);
+                } else if let Some(id) = control.strip_prefix(STARTER_ACTION_PREFIX) {
+                    self.show_starter_review(id);
+                } else if let Some(id) = control.strip_prefix(STARTER_ADD_PREFIX) {
+                    self.add_starter(id);
                 } else if let Some(id) = control.strip_prefix("edit:") {
                     self.load_action_editor(id);
                 } else if let Some(index) = control
@@ -638,7 +668,98 @@ impl Screen<'_> {
             .enter_action_page(HELP_PAGE_TITLE.into(), help_controls());
         self.renderer
             .command_palette
-            .focus_action_control(Some(HELP_BACK_CONTROL_ID));
+            .focus_action_control(Some(BACK_TO_LIST_CONTROL_ID));
+    }
+
+    fn saved_action_ids(&self) -> std::collections::HashSet<String> {
+        self.action_surface
+            .runtime
+            .service()
+            .map(|service| {
+                service
+                    .snapshot()
+                    .actions()
+                    .document()
+                    .actions
+                    .iter()
+                    .map(|action| action.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn show_starter_packs(&mut self) {
+        self.action_surface.editor.starter = Some(StarterView::Packs);
+        self.renderer
+            .command_palette
+            .enter_action_page(STARTERS_PAGE_TITLE.into(), starter_pack_controls());
+        self.renderer.command_palette.focus_action_control(None);
+    }
+
+    fn show_starter_pack(&mut self, pack_id: &str) {
+        let Some(pack) = automexia_command_productivity::actions::builtin_pack(pack_id)
+        else {
+            self.show_starter_packs();
+            return;
+        };
+        self.action_surface.editor.starter = Some(StarterView::Pack(pack.id.clone()));
+        let saved = self.saved_action_ids();
+        self.renderer.command_palette.enter_action_page(
+            pack.display_name.clone(),
+            starter_action_controls(pack, &|id| saved.contains(id)),
+        );
+        self.renderer.command_palette.focus_action_control(None);
+    }
+
+    fn show_starter_review(&mut self, action_id: &str) {
+        let Some((_, entry)) = find_starter(action_id) else {
+            self.show_starter_packs();
+            return;
+        };
+        self.action_surface.editor.starter =
+            Some(StarterView::Action(entry.action.id.clone()));
+        let added = self.saved_action_ids().contains(action_id);
+        self.renderer.command_palette.enter_action_page(
+            entry.action.display_name.clone(),
+            starter_review_controls(entry, added),
+        );
+        self.renderer.command_palette.focus_action_control(None);
+    }
+
+    /// Goes up one level in the starter library, or back to the list from its top.
+    fn starter_up(&mut self) {
+        match self.action_surface.editor.starter.take() {
+            Some(StarterView::Action(id)) => match find_starter(&id) {
+                Some((pack, _)) => self.show_starter_pack(&pack.id),
+                None => self.show_starter_packs(),
+            },
+            Some(StarterView::Pack(_)) => self.show_starter_packs(),
+            Some(StarterView::Packs) | None => self.return_to_action_center(),
+        }
+    }
+
+    /// Saves a reviewed starter as the person's own action. This is the same
+    /// validated, compare-and-swap save as the editor, and it never runs anything.
+    fn add_starter(&mut self, action_id: &str) {
+        let Some((pack, _)) = find_starter(action_id) else {
+            return;
+        };
+        let Ok(action) = materialize_pack_action(&pack.id, action_id) else {
+            self.show_starter_packs();
+            return;
+        };
+        let revision = self
+            .action_surface
+            .runtime
+            .service()
+            .map_or(0, |service| service.snapshot().revision());
+        // A failed save lands in the ordinary editor with the draft retained.
+        self.action_surface.editor = Editor {
+            revision,
+            draft: Some(action),
+            ..Editor::default()
+        };
+        self.save_quick_action(false);
     }
 
     fn edit_action_field(&mut self, field: Field) {
@@ -859,6 +980,10 @@ impl Screen<'_> {
             return false;
         }
         if self.action_surface.editor.pending.is_some() {
+            return true;
+        }
+        if self.action_surface.editor.starter.is_some() {
+            self.starter_up();
             return true;
         }
         if self.action_surface.editor.confirming {
