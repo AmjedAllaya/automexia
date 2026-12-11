@@ -5,6 +5,7 @@
 //! Secret material is represented only by opaque references.
 
 mod context_decode;
+pub mod integration;
 pub mod surface;
 mod text;
 

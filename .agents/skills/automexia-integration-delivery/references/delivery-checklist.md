@@ -31,6 +31,16 @@ Apply only the sections authorized by the user.
 - Current CI policy was consulted; the local hook's active or inactive status was verified rather than assumed, and hosted results identify the exact commit and jobs separately.
 - Native and external evidence names only environments actually exercised.
 
+## Pull request policy
+
+Apply when preparing a pull request; the owner is `../../../../tools/ci/check_pr_policy.py` and its `Pull request policy` CI job (see `../../../../CONTRIBUTING.md`).
+
+- The title is Conventional Commits compatible, for example `docs(agents): align skills with repository CI`.
+- A `changes/` fragment exists, or an exempt label (`documentation`, `tests-only`, `internal-maintenance`) applies and is set on the pull request. Re-run only the policy check after editing the title or labels.
+- The description follows `../../../../.github/pull_request_template.md`. When the contributor's machine must not run the local gate, state that the `cargo ready` item was covered by the hosted `CI` run instead, and tick it only after that run on the head commit passes; never tick it for a run that did not happen.
+- Every commit carries a DCO `Signed-off-by` line (`git commit -s`).
+- Protected paths changed in the diff require independent approvals bound to the head commit; the default mode reports rather than blocks, so state which mode the run showed.
+
 ## Commit
 
 - User authorized commits.

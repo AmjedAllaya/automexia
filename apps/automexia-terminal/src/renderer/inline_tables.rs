@@ -1,4 +1,5 @@
 //! Shared-edge inline table paint. Geometry and glyphs are clipped to the pane.
+use super::table_style::{Rule, TableStyle};
 use super::ui_theme::{self, color_u8, UiTheme};
 use crate::automexia::api::SemanticSeverity;
 use crate::context::renderable::RenderableContent;
@@ -47,26 +48,34 @@ fn clipped_rect(
 /// Typographic colors for value shapes, derived from the terminal palette so a
 /// theme change retargets them. Explicit table, status, ANSI and selection
 /// colors always keep priority over these.
-struct RoleColors {
+pub(super) struct RoleColors {
     muted: [f32; 4],
     number: [f32; 4],
     network: [f32; 4],
+    path: [f32; 4],
 }
 
 impl RoleColors {
-    fn new(theme: &UiTheme) -> Self {
+    pub(super) fn new(theme: &UiTheme) -> Self {
+        // A path is mostly plain text with a cool lean toward the accent, so it
+        // reads as one unit without competing with status and number colors.
+        let path = std::array::from_fn(|channel| {
+            theme.text[channel] * 0.62 + theme.accent[channel] * 0.38
+        });
         Self {
             muted: theme.muted_text,
             number: theme.blue,
             network: theme.purple,
+            path,
         }
     }
-    fn color(&self, role: CellRole) -> Option<[f32; 4]> {
+    pub(super) fn color(&self, role: CellRole) -> Option<[f32; 4]> {
         match role {
             CellRole::Plain => None,
             CellRole::Id | CellRole::Time => Some(self.muted),
             CellRole::Number => Some(self.number),
             CellRole::Network => Some(self.network),
+            CellRole::Path => Some(self.path),
         }
     }
 }
@@ -164,6 +173,19 @@ impl Default for PaintOptions<'_> {
     }
 }
 
+/// Where one line of one cell starts and ends, and whether its first and last
+/// grapheme are selected. Only gathered while a selection exists: it lets the
+/// gutter between two selected cells be filled so a selection reads as one band.
+struct SelectionEdge {
+    line: usize,
+    left: f32,
+    right: f32,
+    top: f32,
+    height: f32,
+    first: bool,
+    last: bool,
+}
+
 pub(super) fn draw(
     canvas: &mut impl Canvas,
     content: &RenderableContent,
@@ -191,11 +213,12 @@ pub(super) fn draw(
         x + content.columns as f32 * cell_w,
         y + content.screen_lines as f32 * cell_h,
     ];
-    let table_style = super::table_style::TableStyle::new(options.tables, colors);
-    let semantic = options.tables.semantic_colors.unwrap_or(true);
+    let table_style = TableStyle::new(options.tables, colors);
+    let semantic = options.tables.semantic_colors_on();
     let role_colors = RoleColors::new(&theme);
     let stroke = table_style.stroke(scale);
     let snap = |v: f32| (v * scale).round() / scale;
+    let mut selection_edges: Vec<SelectionEdge> = Vec::new();
     for (si, surface) in content.inline_tables.surfaces.iter().enumerate() {
         let mut classifier = crate::automexia::output_semantics::RowClassifier::default();
         let width = surface.layout.width as f32 * cell_w;
@@ -225,7 +248,10 @@ pub(super) fn draw(
             let is_rule = row.kind == TableRowKind::Rule;
             // One bounded classification per visible logical source row, never
             // a wrapped fragment. Explicit ANSI and selection still win below.
-            let classification = (!is_rule).then_some(classification).flatten();
+            // Headers and rulers are structure, never a status: every table's header
+            // looks the same whatever its first words classify as.
+            let classification =
+                (!is_rule && !is_header).then_some(classification).flatten();
             let row_colors = classification.and_then(|classification| {
                 use crate::automexia::output_semantics::OutputDomain;
                 let appearance = match classification.domain {
@@ -331,18 +357,25 @@ pub(super) fn draw(
                     .checked_sub(1)
                     .and_then(|previous| surface.layout.rows.get(previous))
                     .is_some_and(|previous| previous.kind == TableRowKind::Header);
-                if if ri == 0 || ri + 1 == surface.layout.rows.len() {
-                    options.tables.outer_border.unwrap_or(true)
+                let framing = ri == 0 || ri + 1 == surface.layout.rows.len();
+                if if framing {
+                    options.tables.outer_border_on()
                 } else if after_header {
-                    options.tables.header_separator.unwrap_or(true)
+                    options.tables.header_separator_on()
                 } else {
-                    options.tables.row_lines.unwrap_or(true)
+                    options.tables.row_lines_on()
                 } {
                     table_style.line(
                         [x, edge, width, stroke],
                         clip,
                         false,
-                        after_header,
+                        if framing {
+                            Rule::Frame
+                        } else if after_header {
+                            Rule::Header
+                        } else {
+                            Rule::Hairline
+                        },
                         |rect, color| canvas.rect(rect, color),
                     );
                 }
@@ -384,7 +417,7 @@ pub(super) fn draw(
                     None => row_foreground,
                 };
                 let foreground_override = if is_header {
-                    custom_foreground.or(row_foreground)
+                    custom_foreground
                 } else {
                     status_tint.or(custom_foreground).or_else(|| {
                         semantic
@@ -485,8 +518,7 @@ pub(super) fn draw(
                                 font_size: font,
                                 color: color_u8(fg),
                                 bold: style.flags.contains(StyleFlags::BOLD)
-                                    || (is_header
-                                        && options.tables.header_bold.unwrap_or(false)),
+                                    || (is_header && options.tables.header_bold_on()),
                                 italic: style.flags.contains(StyleFlags::ITALIC),
                                 ..DrawOpts::default()
                             };
@@ -551,6 +583,8 @@ pub(super) fn draw(
                             }
                         };
                     let mut cells = 0usize;
+                    let mut first_selected: Option<bool> = None;
+                    let mut last_selected = false;
                     let mut run: Option<(usize, usize, Style, bool, bool)> = None;
                     for (byte, grapheme) in value.grapheme_indices(true) {
                         let Some((mut pos, style)) = content.inline_tables.source_cell(
@@ -577,6 +611,8 @@ pub(super) fn draw(
                                     })
                             })
                         });
+                        first_selected.get_or_insert(selected);
+                        last_selected = selected;
                         let hovered = options.active
                             && content
                                 .highlighted_hint
@@ -613,6 +649,17 @@ pub(super) fn draw(
                             selected,
                             hovered,
                         );
+                    }
+                    if let Some(first) = first_selected {
+                        selection_edges.push(SelectionEdge {
+                            line,
+                            left: cell_left,
+                            right: cell_left + cells as f32 * cell_w,
+                            top: bounds[1],
+                            height: bounds[3],
+                            first,
+                            last: last_selected,
+                        });
                     }
                     // A clipped value ends with one generated cell. It stands in
                     // for hidden source text and shares its selection state.
@@ -664,29 +711,54 @@ pub(super) fn draw(
                     }
                 }
             }
+            // Fill the gutter between two neighbouring selected cells, and the
+            // empty cells between them, so a selected row is one band instead
+            // of one chip per column. Nothing here is source text.
+            for line in 0..row.height {
+                let mut carry: Option<f32> = None;
+                for edge in selection_edges.iter().filter(|edge| edge.line == line) {
+                    if let Some(end) = carry.filter(|end| edge.first && edge.left > *end)
+                    {
+                        if let Some(rect) = clipped_rect(
+                            [end, edge.top, edge.left - end, edge.height],
+                            clip,
+                        ) {
+                            canvas.rect(rect, colors.selection_background);
+                        }
+                    }
+                    carry = edge.last.then_some(edge.right);
+                }
+            }
+            selection_edges.clear();
             let last = ri + 1 == surface.layout.rows.len();
             let boundary_enabled = if last {
-                options.tables.outer_border.unwrap_or(true)
+                options.tables.outer_border_on()
             } else if is_header {
-                options.tables.header_separator.unwrap_or(true)
+                options.tables.header_separator_on()
             } else {
-                options.tables.row_lines.unwrap_or(true)
+                options.tables.row_lines_on()
             };
             if !next_is_rule && boundary_enabled {
                 table_style.line(
                     [x, snap(bottom - stroke), width, stroke],
                     clip,
                     false,
-                    is_header,
+                    if last {
+                        Rule::Frame
+                    } else if is_header {
+                        Rule::Header
+                    } else {
+                        Rule::Hairline
+                    },
                     |rect, color| canvas.rect(rect, color),
                 );
             }
-            if ri == 0 && options.tables.outer_border.unwrap_or(true) {
+            if ri == 0 && options.tables.outer_border_on() {
                 table_style.line(
                     [x, snap(top), width, stroke],
                     clip,
                     false,
-                    false,
+                    Rule::Frame,
                     |rect, color| canvas.rect(rect, color),
                 );
             }
@@ -697,9 +769,9 @@ pub(super) fn draw(
             {
                 let outer = boundary == 0 || boundary == surface.layout.width;
                 if !if outer {
-                    options.tables.outer_border.unwrap_or(true)
+                    options.tables.outer_border_on()
                 } else {
-                    options.tables.column_lines.unwrap_or(true)
+                    options.tables.column_lines_on()
                 } {
                     continue;
                 }
@@ -715,7 +787,7 @@ pub(super) fn draw(
                     [border_x, top, stroke, bottom - top],
                     clip,
                     true,
-                    false,
+                    if outer { Rule::Frame } else { Rule::Hairline },
                     |rect, color| canvas.rect(rect, color),
                 );
             }
