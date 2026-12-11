@@ -20,7 +20,7 @@ this page.
 
 ## Try it in two minutes
 
-1. Open Quick Actions and choose **New Quick Action**.
+1. Open Quick Actions, choose **New Quick Action**, then **One command**.
 2. Open **Name** and type a name. Open **Command** and type a command for your
    shell. Leave **Risk level** as it is unless the command only reads
    information.
@@ -69,10 +69,56 @@ terminal uses the same shell. When actions exist only for other shells, the list
 says how many and where they appear. **Manage saved actions** always lists every
 action, including disabled ones.
 
+## Choose what to make
+
+**New Quick Action** (`Ctrl/Cmd+N` inside the action list) asks what you want
+to make. Each choice is explained on the page.
+
+| Choice | Use it for |
+| --- | --- |
+| One command | A line you type often. It is inserted exactly as you wrote it. |
+| Command with blanks | A program with values that change, such as `git switch {branch}`. |
+| Several steps | A workflow: commands that run one after another after you approve. |
+| Start from a ready-made one | The starter actions above. |
+
+`Ctrl/Cmd+Shift+N` skips the question and starts a workflow.
+
+## Make a command that asks for values
+
+Choose **Command with blanks** and write the command the way you would type it,
+with `{name}` where a value goes:
+
+```text
+git switch {branch}
+```
+
+A blank is its own word, and its name uses lowercase letters, digits, `-` and
+`_`. Use the same name twice to ask for it once. After you accept the command
+the editor shows each blank with the question Automexia will ask, for example
+**Question for {branch}**. Open it to change the wording. Editing the command
+later keeps the questions for blanks that are still there.
+
+When you use the action Automexia asks for each value, then shows the exact
+command before anything reaches your terminal. Each value is passed as one
+word, quoted for your shell, so a value such as `x; rm -rf y` stays text and
+cannot add a second command.
+
+Every word is passed exactly as written, so pipes, redirects, quotes, `$` and
+backticks are not expanded. Automexia says so instead of saving something that
+would quietly do nothing; choose **One command** for a line that needs shell
+syntax. Names, descriptions and questions never run anything and should not
+contain passwords or tokens.
+
+A command with blanks is offered in every shell because it is quoted for the
+shell that uses it. **Works in** limits it to the shell of the terminal where you
+are creating it, and back again. An action that already exists with a word the
+one-line form cannot hold, such as a word with a space, keeps the editor that
+lists its arguments one by one.
+
 ## Save a command
 
-Choose **New Quick Action** (`Ctrl/Cmd+N` inside the action list). Enter a name,
-the command text and its shell. Description is optional. The shell selector
+Choose **New Quick Action** (`Ctrl/Cmd+N` inside the action list), then **One
+command**. Enter a name, the command text and its shell. Description is optional. The shell selector
 keeps PowerShell, CMD, Bash, Zsh and Fish commands separate; the same text can
 have different meanings in different shells.
 
@@ -107,7 +153,8 @@ action, or discard it and reopen the saved version.
 
 ## Build a workflow
 
-Choose **New workflow** (`Ctrl/Cmd+Shift+N` inside Quick Actions). Name it and
+Choose **Several steps** under **New Quick Action**, or **New workflow**
+(`Ctrl/Cmd+Shift+N` inside Quick Actions). Name it and
 open **Step 1**. Each step has:
 
 - **Command:** one command line, at most 4,096 bytes. The selected shell parses

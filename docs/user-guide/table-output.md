@@ -109,6 +109,38 @@ no table or it exceeds the capture limits, nothing is copied and the focused
 viewer opens to explain why. Selecting text with the pointer and copying keeps
 working as usual and never includes decoration either.
 
+## Copy a table as TSV, CSV, Markdown or JSON
+
+Plain text stays the default, everywhere. When you want the table's structure
+for a spreadsheet, a script or an issue, open the focused viewer below and press
+**F** (or click **Format**) to choose how **Copy all** writes it. **F** steps
+forward through the formats this table supports and **Shift+F** steps back;
+nothing is copied until you press **Copy all** or **Ctrl+C**.
+
+| Format | What you get |
+|---|---|
+| Plain text | The terminal's own rows, one per line. The default. |
+| TSV | One row per line, cells separated by a tab. |
+| CSV | RFC 4180 fields. Only a value with a comma, a quote or a line break is quoted. |
+| Markdown | A GitHub pipe table. Source-right-aligned columns stay right aligned. Text Markdown would interpret is backslash-escaped. |
+| JSON | An array with one object per row, keyed by the header text. Every value is a string, exactly as printed. A blank header cell is keyed `column 1`, `column 2` and so on. |
+
+Markdown escapes the backslash, backtick, asterisk, underscore, square
+brackets, `<`, pipe and tilde, so `<none>` still reads `<none>` once rendered.
+Every format uses the terminal's own cell text, with only the padding between
+columns trimmed. Borders and rule rows such as `-----` are never included, empty
+cells stay empty, and nothing is typed, reordered or reformatted: `1.2Gi` and
+`0.0.0.0:8080->80/tcp` arrive as printed. TSV, CSV, Markdown and JSON need a
+recognized header, because the header is what shows that the columns are real. A
+table without one can still be copied as plain text, and **Format** does not
+appear for it. Each format starts as plain text again whenever the viewer opens.
+
+A spreadsheet may treat a value that begins with `=`, `+`, `-` or `@` as a
+formula when you paste or import it. Automexia does not change values to
+prevent that, because the same prefixes begin ordinary output such as
+`-rw-r--r--` and `-1`. Check data from an untrusted source before opening it in
+a spreadsheet.
+
 ## Focused table viewer
 
 Open **Ctrl+Shift+P → Tools → View Table Output**, or use **Ctrl+Shift+F7**
@@ -131,7 +163,8 @@ The viewer uses an inset opaque panel, leaving the live terminal visible around 
 | Shift+wheel; horizontal trackpad gesture | Pan horizontally. |
 | Wheel | Scroll vertically. |
 | Horizontal scrollbar | Click or drag to pan. |
-| Copy all; Ctrl+C or Cmd+C | Copy the snapshot text without decorative borders. |
+| Copy all; Ctrl+C or Cmd+C | Copy the snapshot text without decorative borders, in the chosen format. |
+| F / Shift+F; Format button | Choose the copy format: plain text, TSV, CSV, Markdown or JSON. |
 | Tab / Shift+Tab; Enter | Move between Back and Copy, then activate. |
 | Escape; Back arrow | Return to the terminal. |
 
