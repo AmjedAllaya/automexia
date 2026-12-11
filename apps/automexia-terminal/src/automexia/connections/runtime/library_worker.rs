@@ -25,6 +25,10 @@ impl ConnectionHubRuntime {
                 source_id.len() <= 128
             }
             LibraryEdit::RemoveProfile { profile_id, .. } => profile_id.len() <= 128,
+            LibraryEdit::SetPreferences { preferences } => {
+                crate::automexia::connections::library::validate_preferences(preferences)
+                    .is_ok()
+            }
             _ => false,
         };
         if !valid {

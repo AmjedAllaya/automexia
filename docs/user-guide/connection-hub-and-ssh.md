@@ -79,6 +79,14 @@ Backspace removes one visible character at a time in search and tag fields, so
 an accented letter, a flag or an emoji with a skin tone is deleted whole instead
 of leaving a stray mark behind.
 
+The Hub remembers your grouping and your favorites, recent and source filters
+when you close it and restores them the next time it opens, so it comes back the
+way you left it. The search text is never remembered, and neither is anything
+you type in the SSH picker. Press `X` to clear the filters; the cleared view is
+remembered the same way. The view is saved in the Hub's private library file
+when the Hub closes, never while you work, and it never changes your connections
+or approvals.
+
 `L` opens a single-host review with separate host, user and port fields. The
 host can be a name, an alias or a complete IPv6 address such as `2001:db8::1`.
 Paste a whole destination like `operator@host.example.test:2222` or
