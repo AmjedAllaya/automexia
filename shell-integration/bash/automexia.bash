@@ -15,6 +15,15 @@ export TERM_PROGRAM=Automexia
 export AUTOMEXIA_SHELL_INTEGRATION=1
 if [[ ${AUTOMEXIA_AMX:-1} != 0 ]] && ! builtin alias amx >/dev/null 2>&1 && ! declare -F amx >/dev/null; then
   amx() {
+    # Only the shell can change its own directory. `amx cd <place>` asks the
+    # helper for the folder, then enters it here; listing, --print and every
+    # other shape go to the helper unchanged.
+    if [[ ${1-} == cd && $# -eq 2 && $2 != -* ]]; then
+      local destination
+      destination=$(amx cd --print "$2") || return $?
+      builtin cd -- "$destination" || return $?
+      return 0
+    fi
     # Resolve external-name collisions only on use, not on WSL's startup path.
     local binary
     if binary=$(type -P amx 2>/dev/null); then

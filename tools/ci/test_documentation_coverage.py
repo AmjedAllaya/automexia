@@ -53,6 +53,7 @@ pub entries: Vec<String>,
                 "actions",
                 "agent",
                 "aliases",
+                "cd",
                 "docs",
                 "edit",
                 "explain",
@@ -69,7 +70,7 @@ pub entries: Vec<String>,
                 "workspaces",
             },
         )
-        self.assertEqual(counts["cli_commands"], 18)
+        self.assertEqual(counts["cli_commands"], 19)
         self.assertGreaterEqual(counts["xtask_commands"], 20)
 
     def test_missing_config_key_is_rejected(self) -> None:
