@@ -43,8 +43,10 @@
 mod credentials;
 mod lexer;
 mod lines;
+mod progress;
 mod prompts;
 mod shapes;
+mod traces;
 
 use lexer::Word;
 

@@ -699,3 +699,370 @@ fn a_quote_marker_needs_two_options_to_be_a_menu() {
     let far = screen(&["\u{276f} npm", "      yarn", "      pnpm"]);
     assert_ne!(far.kind(0), LineKind::Prompt);
 }
+
+#[test]
+fn a_progress_bar_marks_its_fill_and_mutes_the_rest() {
+    let s = screen(&[
+        "Downloading  [=========>          ] 45% 3.2MB/s",
+        "45%|\u{2588}\u{2588}\u{2588}\u{2588}\u{258c}     | 450/1000 [00:12<00:14, 38.2it/s]",
+        "\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}\u{2591}\u{2591} 60%",
+        "[#####     ] 50%",
+        "[----->    ] 33%",
+    ]);
+    assert!(s.has(0, "=========>", FieldRole::Percent));
+    assert!(s.has(0, "[", FieldRole::Muted));
+    assert!(s.has(0, "]", FieldRole::Muted));
+    assert!(s.has(0, "45%", FieldRole::Percent));
+    assert!(s.has(0, "3.2MB/s", FieldRole::Size));
+    assert!(s.has(1, "45%", FieldRole::Percent));
+    assert!(s.has(
+        1,
+        "\u{2588}\u{2588}\u{2588}\u{2588}\u{258c}",
+        FieldRole::Percent
+    ));
+    assert!(s.has(1, "450/1000", FieldRole::Counter));
+    assert!(s.has(1, "00:12<00:14", FieldRole::Duration));
+    assert!(s.has(1, "38.2it/s", FieldRole::Number));
+    assert!(s.has(
+        2,
+        "\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}",
+        FieldRole::Percent
+    ));
+    assert!(s.has(2, "\u{2591}\u{2591}\u{2591}\u{2591}", FieldRole::Muted));
+    assert!(s.has(3, "#####", FieldRole::Percent));
+    assert!(s.has(4, "----->", FieldRole::Percent));
+}
+
+#[test]
+fn a_bracketed_word_is_a_bar_only_when_it_is_filled_like_one() {
+    let s = screen(&[
+        "[INFO] starting",
+        "[x] shipped",
+        "[ ] pending",
+        "|------|------|",
+        "|======|======|",
+        "[***] hidden",
+        "[==] short",
+        "[=====> never closed",
+        "| name | size |",
+        "[ 45%] Building object",
+    ]);
+    for row in 0..10 {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| !matches!(role, FieldRole::Percent)
+                    || s.rows[row].contains('%')),
+            "{}",
+            s.rows[row]
+        );
+    }
+    assert_eq!(s.role_of(3, "|------|------|"), None);
+    assert_eq!(s.role_of(4, "|======|======|"), None);
+    assert_eq!(s.role_of(5, "***"), None);
+    assert_eq!(s.role_of(6, "=="), None);
+    assert_eq!(s.role_of(7, "=====>"), None);
+}
+
+#[test]
+fn a_spinner_glyph_marks_work_in_progress_and_its_action() {
+    let s = screen(&[
+        "\u{280b} Installing dependencies...",
+        "\u{25d0} Fetching metadata",
+        "\u{280b}",
+    ]);
+    assert_eq!(s.kind(0), LineKind::Action);
+    assert!(s.has(0, "\u{280b}", FieldRole::Info));
+    assert!(s.has(0, "Installing", FieldRole::Phase));
+    assert!(s.has(1, "\u{25d0}", FieldRole::Info));
+    assert!(s.has(1, "Fetching", FieldRole::Phase));
+    assert_ne!(s.kind(2), LineKind::Action);
+}
+
+#[test]
+fn a_step_prefix_names_the_action_that_follows() {
+    let s = screen(&[
+        "[1/4] Resolving packages...",
+        "(2/3) Installing widget (1.2.3-1)",
+        "[ 45%] Building CXX object src/main.o",
+        "#5 [2/4] RUN apt-get update",
+        "#5 CACHED",
+        "Resolving packages...",
+        "3/8 Resolving packages",
+    ]);
+    for (row, word) in [
+        (0, "Resolving"),
+        (1, "Installing"),
+        (2, "Building"),
+        (3, "RUN"),
+        (4, "CACHED"),
+    ] {
+        assert_eq!(s.kind(row), LineKind::Action, "{}", s.rows[row]);
+        assert!(s.has(row, word, FieldRole::Phase), "{}", s.rows[row]);
+    }
+    // Without a prefix a bare verb is still left alone.
+    assert_eq!(s.role_of(5, "Resolving"), None);
+    assert_eq!(s.role_of(6, "Resolving"), None);
+}
+
+#[test]
+fn a_step_word_with_a_counter_is_the_phase() {
+    let s = screen(&[
+        "Step 3/9 : RUN apt-get update",
+        "Attempt 2/5",
+        "Step one is to wait.",
+        "Step 3",
+        " ---> Running in 4f2a9c1b7d3e",
+    ]);
+    assert!(s.has(0, "Step", FieldRole::Phase));
+    assert!(s.has(1, "Attempt", FieldRole::Phase));
+    assert_eq!(s.role_of(2, "Step"), None);
+    assert_eq!(s.role_of(3, "Step"), None);
+    assert!(s.has(4, "--->", FieldRole::Marker));
+}
+
+#[test]
+fn rates_and_size_ratios_are_values_and_paths_stay_paths() {
+    let s = screen(&[
+        "Speed 3.2MB/s 38.2it/s 12.3MB/45.6MB 00:12<00:14 450/1000",
+        "Speed 2000 req/s and 1.5 GiB/s",
+        "See src/main.rs and docs/a/b and 2026/12/10",
+    ]);
+    assert!(s.has(0, "3.2MB/s", FieldRole::Size));
+    assert!(s.has(0, "38.2it/s", FieldRole::Number));
+    assert!(s.has(0, "12.3MB/45.6MB", FieldRole::Size));
+    assert!(s.has(0, "00:12<00:14", FieldRole::Duration));
+    assert!(s.has(0, "450/1000", FieldRole::Counter));
+    assert!(s.has(1, "2000 req/s", FieldRole::Number));
+    assert!(s.has(1, "1.5 GiB/s", FieldRole::Size));
+    assert!(s.has(2, "src/main.rs", FieldRole::Path));
+    assert!(s.has(2, "docs/a/b", FieldRole::Path));
+    assert_ne!(s.role_of(2, "2026/12/10"), Some(FieldRole::Size));
+}
+
+#[test]
+fn completion_words_are_success_only_where_they_report_an_end() {
+    let s = screen(&[
+        "Done in 3.4s.",
+        "All done!",
+        "Pull complete",
+        "Installation complete",
+        "transferring context: 2B done",
+        "a1b2c3d4e5f6: Pull complete",
+        "Complete the following steps:",
+        "Please complete the form below.",
+        "I am done.",
+        "Done with that, thanks",
+    ]);
+    assert!(s.has(0, "Done", FieldRole::Success));
+    assert!(s.has(1, "done", FieldRole::Success));
+    assert!(s.has(2, "complete", FieldRole::Success));
+    assert!(s.has(3, "complete", FieldRole::Success));
+    assert!(s.has(4, "done", FieldRole::Success));
+    assert!(s.has(5, "complete", FieldRole::Success));
+    for row in 6..10 {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| *role != FieldRole::Success),
+            "{}",
+            s.rows[row]
+        );
+    }
+}
+
+#[test]
+fn a_python_frame_names_its_file_line_and_function() {
+    let s = screen(&[
+        "  File \"/srv/app/main.py\", line 7, in main",
+        "  File \"app.py\", line 12, in <module>",
+        "  File \"app.py\", line 12",
+    ]);
+    for row in 0..3 {
+        assert_eq!(s.kind(row), LineKind::Diagnostic, "{}", s.rows[row]);
+        assert!(s.has(row, "File", FieldRole::Muted));
+        assert!(s.has(row, "line", FieldRole::Muted));
+    }
+    assert!(s.has(0, "/srv/app/main.py", FieldRole::Path));
+    assert!(s.has(0, "7", FieldRole::Number));
+    assert!(s.has(0, "main", FieldRole::Subject));
+    assert!(s.has(1, "<module>", FieldRole::Subject));
+    assert_eq!(s.role_of(2, "in"), None);
+}
+
+#[test]
+fn a_python_frame_function_never_starts_or_ends_on_whitespace() {
+    // Found by the property test: extra spaces before the function name.
+    let s = screen(&["  File \"x.py\", line 3, in  2707 "]);
+    assert!(s.has(0, "2707", FieldRole::Subject));
+    for (text, _) in s.fields(0) {
+        assert_eq!(text, text.trim());
+    }
+}
+
+#[test]
+fn an_at_frame_names_its_callee_and_its_place() {
+    let s = screen(&[
+        "\tat com.example.Main.run(Main.java:42)",
+        "    at handler (/srv/app/index.js:14:22)",
+        "    at Layer.handle [as handle_request] (/srv/app/layer.js:95:5)",
+        "    at new Promise (<anonymous>)",
+        "\tat jdk.internal.Native.invoke0(Native Method)",
+        "    at /srv/app/server.js:3:1",
+        "   at App.Program.Main(String[] args) in /srv/app/Program.cs:line 14",
+        "             at ./src/main.rs:12:5",
+    ]);
+    for row in 0..8 {
+        assert_eq!(s.kind(row), LineKind::Diagnostic, "{}", s.rows[row]);
+        assert!(s.has(row, "at", FieldRole::Muted), "{}", s.rows[row]);
+    }
+    assert!(s.has(0, "com.example.Main.run", FieldRole::Subject));
+    assert!(s.has(0, "Main.java", FieldRole::Path));
+    assert!(s.has(0, "42", FieldRole::Number));
+    assert!(s.has(1, "handler", FieldRole::Subject));
+    assert!(s.has(1, "/srv/app/index.js", FieldRole::Path));
+    assert!(s.has(1, "14", FieldRole::Number));
+    assert!(s.has(1, "22", FieldRole::Number));
+    assert!(s.has(2, "Layer.handle [as handle_request]", FieldRole::Subject));
+    assert!(s.has(3, "<anonymous>", FieldRole::Muted));
+    assert!(s.has(4, "Native Method", FieldRole::Muted));
+    assert!(s.has(5, "/srv/app/server.js", FieldRole::Path));
+    assert!(s.has(6, "App.Program.Main(String[] args)", FieldRole::Subject));
+    assert!(s.has(6, "/srv/app/Program.cs", FieldRole::Path));
+    assert!(s.has(6, "14", FieldRole::Number));
+    assert!(s.has(7, "./src/main.rs", FieldRole::Path));
+}
+
+#[test]
+fn at_is_only_a_frame_marker_when_a_place_follows() {
+    let s = screen(&[
+        "at the end of the day we ship",
+        "at least 3 files changed",
+        "at foo (bar:1)",
+        "at",
+    ]);
+    for row in 0..4 {
+        assert_ne!(s.kind(row), LineKind::Diagnostic, "{}", s.rows[row]);
+        assert_eq!(s.role_of(row, "at"), None, "{}", s.rows[row]);
+    }
+}
+
+#[test]
+fn an_error_type_that_opens_a_report_is_an_error() {
+    let s = screen(&[
+        "ValueError: bad input",
+        "Caused by: java.io.IOException: disk full",
+        "Unhandled exception. System.NullReferenceException: boom",
+        "FAILED tests/test_api.py::test_login - AssertionError: 401 != 200",
+        "DeprecationWarning: the imp module is deprecated",
+        "Error: plain",
+    ]);
+    assert!(s.has(0, "ValueError:", FieldRole::Error));
+    assert!(s.has(1, "java.io.IOException:", FieldRole::Error));
+    assert!(s.has(2, "System.NullReferenceException:", FieldRole::Error));
+    assert!(s.has(3, "AssertionError:", FieldRole::Error));
+    assert!(s.has(4, "DeprecationWarning:", FieldRole::Warning));
+    assert!(s.has(5, "Error:", FieldRole::Error));
+}
+
+#[test]
+fn a_word_that_only_ends_like_an_error_type_is_not_one() {
+    let s = screen(&[
+        "Error: plain",
+        "error: lower",
+        "Errors: 3",
+        "Terror: scary movie",
+        "NoError: fine",
+        "Failure: unclear",
+        "myerror: lowercase name",
+    ]);
+    // `Terror:` and `Failure:` are ordinary labels; only a name that is an
+    // error type (capitalised, longer than its suffix) takes the role.
+    assert_ne!(s.role_of(3, "Terror:"), Some(FieldRole::Error));
+    assert_ne!(s.role_of(5, "Failure:"), Some(FieldRole::Error));
+    assert_ne!(s.role_of(6, "myerror:"), Some(FieldRole::Error));
+    assert_ne!(s.role_of(2, "Errors:"), Some(FieldRole::Error));
+}
+
+#[test]
+fn exit_codes_are_green_at_zero_and_red_otherwise() {
+    let s = screen(&[
+        "exit status 2",
+        "Process exited with code 1",
+        "Command failed with exit code 127",
+        "Process completed with exit code 0",
+        "exit code: 3",
+        "The exit status is documented",
+        "exit status",
+        "status code 404",
+    ]);
+    assert!(s.has(0, "2", FieldRole::Error));
+    assert!(s.has(1, "1", FieldRole::Error));
+    assert!(s.has(2, "127", FieldRole::Error));
+    assert!(s.has(3, "0", FieldRole::Success));
+    assert!(s.has(4, "3", FieldRole::Error));
+    for row in [5, 6, 7] {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| !matches!(role, FieldRole::Error | FieldRole::Success)),
+            "{}",
+            s.rows[row]
+        );
+    }
+}
+
+#[test]
+fn how_a_program_was_stopped_is_styled_when_it_is_the_whole_row() {
+    let s = screen(&[
+        "Segmentation fault (core dumped)",
+        "Aborted (core dumped)",
+        "Killed",
+        "Terminated",
+        "Cancelled by user",
+        "Killed the process after 5s",
+        "Aborted merge, nothing changed",
+        "Terminated: 3 workers",
+    ]);
+    assert!(s.has(0, "Segmentation fault", FieldRole::Error));
+    assert!(s.has(0, "(core dumped)", FieldRole::Muted));
+    assert!(s.has(1, "Aborted", FieldRole::Error));
+    assert!(s.has(2, "Killed", FieldRole::Error));
+    assert!(s.has(3, "Terminated", FieldRole::Error));
+    assert!(s.has(4, "Cancelled", FieldRole::Warning));
+    for row in [5, 6, 7] {
+        assert_ne!(s.kind(row), LineKind::Diagnostic, "{}", s.rows[row]);
+    }
+}
+
+#[test]
+fn a_make_failure_and_a_rust_panic_are_errors_and_masks_are_not() {
+    let s = screen(&[
+        "make: *** [Makefile:12: all] Error 2",
+        "thread 'main' panicked at src/main.rs:12:5:",
+        "[***] masked value",
+        "Error 2 occurred in the second pass",
+        "the panicked parrot",
+    ]);
+    assert!(s.has(0, "***", FieldRole::Error));
+    assert!(s.has(0, "Error 2", FieldRole::Error));
+    assert!(s.has(1, "panicked", FieldRole::Error));
+    assert_eq!(s.role_of(2, "***"), None);
+    assert_eq!(s.role_of(3, "Error 2"), None);
+    assert_eq!(s.role_of(4, "panicked"), None);
+}
+
+#[test]
+fn a_goroutine_header_and_a_backtrace_index_open_a_frame() {
+    let s = screen(&[
+        "goroutine 1 [running]:",
+        "   2: app::main",
+        "   0: rust_begin_unwind",
+    ]);
+    assert_eq!(s.kind(0), LineKind::Heading);
+    assert!(s.has(0, "goroutine 1 [running]:", FieldRole::Heading));
+    assert!(s.has(1, "2:", FieldRole::Muted));
+    assert!(s.has(1, "app::main", FieldRole::Subject));
+    // Without a `::` symbol it is an ordinary numbered fact.
+    assert_ne!(s.kind(2), LineKind::Diagnostic);
+}

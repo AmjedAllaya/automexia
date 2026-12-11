@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2dca5eb282ef1e7fb7b29aa62e1ebfdd05a733224f738dfa3d5e059aac0e851e # shrinks to opener = "  File \"x.py\", line 3, in", tail = " 2707 ", next = []
