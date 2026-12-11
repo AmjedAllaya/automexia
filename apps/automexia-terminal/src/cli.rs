@@ -158,6 +158,9 @@ pub enum CliCommand {
     /// Connect using system OpenSSH, with optional session-only remote integration.
     #[command(name = "+ssh", visible_alias = "ssh")]
     Ssh(crate::automexia::ssh_wrapper::Command),
+    /// List or forget the destinations whose remote terminal definition `+ssh --terminfo` checked.
+    #[command(name = "+ssh-cache")]
+    SshCache(crate::automexia::ssh_cache::Command),
     /// Search and manage typed Quick Actions without opening a window.
     Actions(ActionsCommand),
     /// Preview, publish, reload, diagnose, or roll back opt-in aliases.

@@ -161,6 +161,14 @@ the bare system client. Set `AUTOMEXIA_SSH=0` before the integration loads, or
 environment offer while keeping the `TERM` repair, run
 `automexia +ssh --integration terminal --forward-env=false -- host` directly.
 
+The function also carries the opt-in remote terminal definition: with
+`AUTOMEXIA_SSH_TERMINFO=1` in the shell, the first `ssh` to each host installs
+Automexia's terminfo entry into that account's `~/.terminfo` and the host then
+receives `xterm-automexia` unchanged. The install is off by default, bounded,
+remembered per host and never blocks the connection; see
+[terminal compatibility](CLI-REFERENCE.md#ssh-integration-planning) and
+`automexia +ssh-cache`.
+
 ### Icon-aware listings
 
 Enhanced listings preserve native objects and bytes in pipelines. Explicit
