@@ -37,7 +37,10 @@ configuration in the non-interactive account shell and the new interactive
 child; an interactive-only profile hook runs in the interactive child.
 
 Enhanced PTYs use the portable `xterm-256color` terminal type. No custom terminfo
-database or remote package is installed. Local settings still control rendering,
+database or remote package is installed. Native sessions started through the
+wrapper get the same terminal type whenever the pane's own `xterm-automexia` would
+otherwise be sent to the remote host; see
+[terminal compatibility](CLI-REFERENCE.md#interactive-ssh-wrapper). Local settings still control rendering,
 tables, output colors and status presentation. Each shell's native input editor
 retains ownership of editing and native syntax colors.
 
