@@ -42,6 +42,7 @@
 
 mod credentials;
 mod data;
+mod diagnostics;
 mod lexer;
 mod lines;
 mod progress;
