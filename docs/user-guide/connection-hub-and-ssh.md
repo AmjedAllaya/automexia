@@ -46,7 +46,9 @@ and host-key policy remain with system OpenSSH.
 
 Open **Connection Hub** with `Ctrl+Shift+H` on Windows/Linux or `Cmd+Shift+H`
 on macOS. Choose SSH configuration files, review the exact file list, then
-confirm the local scan. The Hub does not scan your home folder automatically.
+confirm the local scan. The file chooser opens in your `.ssh` folder when it
+exists, because most file choosers hide it; Automexia reads nothing from it until you
+choose files. The Hub does not scan your home folder automatically.
 Choose only files you are authorized to inspect; do not select private keys or
 vault exports. Included files remain subject to the explicitly granted scope.
 
