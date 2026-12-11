@@ -35,6 +35,7 @@ mod user_var_chronology_tests;
 #[cfg(test)]
 mod user_vars_tests;
 
+use crate::ansi::device_status;
 use crate::ansi::graphics::Graphics;
 use crate::ansi::graphics::KittyPlacement;
 use crate::ansi::graphics::UpdateQueues;
@@ -2120,6 +2121,22 @@ impl<U: EventListener> Crosswords<U> {
         self.grid
             .total_lines()
             .saturating_sub(self.grid.screen_lines())
+    }
+
+    /// The cursor position as a program addresses it: 1-based, and relative to
+    /// the top margin while origin mode is set, so a position read back with
+    /// CPR can be fed straight into CUP.
+    fn reported_cursor_position(&self) -> (usize, usize) {
+        let pos = self.grid.cursor.pos;
+        let top = if self.mode.contains(Mode::ORIGIN) {
+            self.scroll_region.start.0
+        } else {
+            0
+        };
+        // The cursor can sit above the margin after the region was changed
+        // under it; never report a position before the first row.
+        let row = (pos.row.0 - top).max(0) as usize + 1;
+        (row, pos.col.0 + 1)
     }
 
     /// Damage the entire line at the cursor position
@@ -6099,13 +6116,36 @@ impl<U: EventListener> Handler for Crosswords<U> {
                     .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
             }
             6 => {
-                let pos = self.grid.cursor.pos;
-                let text = format!("\x1b[{};{}R", pos.row + 1, pos.col + 1);
+                let (row, col) = self.reported_cursor_position();
+                let text = format!("\x1b[{row};{col}R");
                 self.event_proxy
                     .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
             }
             _ => debug!("unknown device status query: {}", arg),
         };
+    }
+
+    #[inline]
+    fn extended_cursor_position(&mut self) {
+        // DECXCPR adds the page number. The terminal has a single page.
+        let (row, col) = self.reported_cursor_position();
+        let text = format!("\x1b[?{row};{col};1R");
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
+    fn private_device_status(&mut self, request: usize, id: u16) {
+        let text = if request == 63 {
+            device_status::memory_checksum_report(id)
+        } else if let Some(status) = device_status::FixedStatus::from_request(request) {
+            status.report().to_owned()
+        } else {
+            debug!("unknown private device status query: {}", request);
+            return;
+        };
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
     }
 
     #[inline]
@@ -7997,6 +8037,9 @@ mod color_scheme_tests;
 
 #[cfg(test)]
 mod input_color_tests;
+
+#[cfg(test)]
+mod device_status_tests;
 
 #[cfg(test)]
 mod command_actions_tests;

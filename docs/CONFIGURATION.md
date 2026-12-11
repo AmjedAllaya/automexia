@@ -860,6 +860,20 @@ two always agree. It describes the window's palette: a program that changes its
 own colors with OSC 11 does not change it, and with per-profile themes the answer
 follows the theme currently shown. Nothing is sent unless a program asked.
 
+### Status reports
+
+Programs that probe the terminal before relying on it get an answer instead of a
+timeout. `CSI 6 n` reports the cursor position, relative to the top margin while
+origin mode is set so the reply can be sent straight back as a cursor move, and
+`CSI ? 6 n` (DECXCPR) reports the same position followed by the page, which is
+always `1`. The other DEC private status requests describe hardware a terminal
+window does not have: no printer (`CSI ? 15 n`), locked user-defined keys
+(`CSI ? 25 n`), a keyboard of unknown language (`CSI ? 26 n`), no locator
+(`CSI ? 55 n` and `CSI ? 56 n`), no macro space (`CSI ? 62 n`), a zero macro
+checksum that echoes the request id (`CSI ? 63 ; id n`), no communication errors
+(`CSI ? 75 n`) and a single session (`CSI ? 85 n`). Requests the terminal does not
+know are ignored, and nothing is sent unless a program asked.
+
 ## Hints
 
 Hints discover URLs/paths without executing terminal text as a shell command.
