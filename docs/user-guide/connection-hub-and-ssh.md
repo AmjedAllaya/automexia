@@ -68,6 +68,13 @@ Confirm the resulting metadata review to save it. Escape cancels the current
 edit or review before closing the Hub. An edit stays attached to its original
 connection even if the catalog changes; conflicting changes require a new review.
 
+The line at the bottom of the Hub lists the keys that work in the view you are
+in. It changes between the connection list, search, host entry, tag editing,
+file review and the connection review, and it never lists a key that would do
+nothing there, such as an approval that is currently unavailable. On narrow
+windows it shortens itself instead of clipping. The command palette lists the
+Hub as **Connection Hub**.
+
 Backspace removes one visible character at a time in search and tag fields, so
 an accented letter, a flag or an emoji with a skin tone is deleted whole instead
 of leaving a stray mark behind.
