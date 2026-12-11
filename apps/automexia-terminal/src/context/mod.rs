@@ -880,6 +880,16 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             &mut launch_environment,
         );
 
+        // Let any extension that offers a pane environment add its variables.
+        // The host validates what it is offered; this reads memory only.
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        crate::automexia::extension_host::host().apply_pane_environment(
+            route_id,
+            &mut launch_environment,
+            std::env::var("WSLENV").ok().as_deref(),
+            cfg!(windows),
+        );
+
         let launch_descriptor = SessionLaunchDescriptor::new(
             launch_program,
             launch_args,

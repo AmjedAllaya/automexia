@@ -13,9 +13,13 @@
 //!   `[presentation.structure]` switches.
 //!
 //! Nothing here rewrites terminal text. Painting only recolors default-style
-//! cells, so colors an application chose always win.
+//! cells, so colors an application chose always win. A credential prompt also
+//! gets an [`OutputIcon`]: one glyph the renderer draws over an empty cell after
+//! the prompt, in the frame it paints, never in the terminal's grid.
 
-use automexia_ui_model::output_structure::{Analyzer, Field, FieldRole, RoleGroup};
+use automexia_ui_model::output_structure::{
+    Analyzer, CredentialKind, Field, FieldRole, RoleGroup,
+};
 use automexia_ui_model::{ensure_contrast, MIN_TEXT_CONTRAST};
 use rio_backend::config::presentation::StructureAppearance;
 
@@ -43,18 +47,52 @@ struct AccentRow {
     len: u32,
 }
 
+/// One icon the renderer draws over an empty cell of a physical row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OutputIcon {
+    pub column: u16,
+    pub kind: CredentialKind,
+}
+
+impl OutputIcon {
+    /// The ink role of the icon, so it matches its prompt's label.
+    pub(crate) const fn role(self) -> FieldRole {
+        match self.kind {
+            CredentialKind::Secret | CredentialKind::Code => FieldRole::Credential,
+            CredentialKind::Identity => FieldRole::Identity,
+        }
+    }
+
+    /// Nerd Font glyphs (Font Awesome range): lock, shield, user.
+    pub(crate) const fn glyph(self) -> char {
+        match self.kind {
+            CredentialKind::Secret => '\u{f023}',
+            CredentialKind::Code => '\u{f132}',
+            CredentialKind::Identity => '\u{f007}',
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct IconRow {
+    row: u32,
+    icon: OutputIcon,
+}
+
 /// Accent spans for the visible rows, stored flat to avoid one allocation per
 /// row. Rows are addressed by viewport row index.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct OutputAccents {
     rows: Vec<AccentRow>,
     spans: Vec<OutputAccent>,
+    icons: Vec<IconRow>,
 }
 
 impl OutputAccents {
     pub(crate) fn clear(&mut self) {
         self.rows.clear();
         self.spans.clear();
+        self.icons.clear();
     }
 
     #[cfg(test)]
@@ -78,6 +116,21 @@ impl OutputAccents {
         let entry = self.rows[index];
         let first = entry.first as usize;
         self.spans.get(first..first + entry.len as usize)
+    }
+
+    /// The icon of one physical row, if it has one.
+    pub(crate) fn icon(&self, row: usize) -> Option<OutputIcon> {
+        let index = self
+            .icons
+            .binary_search_by_key(&u32::try_from(row).ok()?, |entry| entry.row)
+            .ok()?;
+        Some(self.icons[index].icon)
+    }
+
+    pub(crate) fn push_icon(&mut self, row: usize, icon: OutputIcon) {
+        if let Ok(row) = u32::try_from(row) {
+            self.icons.push(IconRow { row, icon });
+        }
     }
 
     /// Position to hand back to [`Self::finish_row`].
@@ -106,6 +159,9 @@ impl OutputAccents {
     pub(crate) fn sort_rows(&mut self) {
         if !self.rows.windows(2).all(|pair| pair[0].row < pair[1].row) {
             self.rows.sort_unstable_by_key(|entry| entry.row);
+        }
+        if !self.icons.windows(2).all(|pair| pair[0].row < pair[1].row) {
+            self.icons.sort_unstable_by_key(|entry| entry.row);
         }
     }
 }
@@ -184,12 +240,25 @@ impl OutputStructure {
         }
     }
 
-    /// Visit every analyzed logical row that produced fields.
-    pub(crate) fn for_each(&self, mut visit: impl FnMut(usize, usize, &[Field])) {
+    /// Visit every analyzed logical row that produced fields. A credential
+    /// prompt that should carry an icon reports the kind of its icon.
+    pub(crate) fn for_each(
+        &self,
+        mut visit: impl FnMut(usize, usize, &[Field], Option<CredentialKind>),
+    ) {
+        let icons = self
+            .setting
+            .is_some_and(|setting| setting.icons && setting.headings);
         for logical in &self.logical {
-            let fields = self.analyzer.fields(logical.row as usize);
-            if !fields.is_empty() {
-                visit(logical.first as usize, logical.last as usize, fields);
+            let row = logical.row as usize;
+            let fields = self.analyzer.fields(row);
+            let icon = self
+                .analyzer
+                .credential(row)
+                .filter(|prompt| icons && prompt.icon)
+                .map(|prompt| prompt.kind);
+            if !fields.is_empty() || icon.is_some() {
+                visit(logical.first as usize, logical.last as usize, fields, icon);
             }
         }
     }
@@ -296,6 +365,7 @@ impl Palette {
             | FieldRole::Info
             | FieldRole::Hunk => self.accent,
             FieldRole::Subject
+            | FieldRole::Identity
             | FieldRole::Number
             | FieldRole::Counter
             | FieldRole::Size
@@ -303,7 +373,7 @@ impl Palette {
             | FieldRole::Percent => self.blue,
             FieldRole::Version | FieldRole::Network | FieldRole::Flag => self.purple,
             FieldRole::Quoted | FieldRole::Success | FieldRole::Added => self.success,
-            FieldRole::Warning => self.warning,
+            FieldRole::Warning | FieldRole::Credential => self.warning,
             FieldRole::Error | FieldRole::Removed => self.danger,
             FieldRole::Item => self.item,
             FieldRole::Label => self.label,
@@ -408,6 +478,7 @@ mod tests {
             diffs: false,
             emphasis: false,
             dim_zero: false,
+            icons: false,
         };
         let none = StructureInk::new(&theme, &off);
         for role in FieldRole::ALL {
@@ -475,6 +546,12 @@ mod tests {
         let mark = accents.mark();
         accents.push_span(span(0, 1));
         accents.finish_row(5, mark);
+        let icon = |column| OutputIcon {
+            column,
+            kind: CredentialKind::Secret,
+        };
+        accents.push_icon(7, icon(11));
+        accents.push_icon(5, icon(4));
         accents.sort_rows();
 
         assert_eq!(accents.len(), 3);
@@ -483,9 +560,45 @@ mod tests {
         assert_eq!(accents.row(3), Some(&[][..]));
         assert_eq!(accents.row(4), None);
         assert_eq!(accents.row(usize::MAX), None);
+        assert_eq!(accents.icon(7), Some(icon(11)));
+        assert_eq!(accents.icon(5), Some(icon(4)));
+        assert_eq!(accents.icon(6), None);
+        assert_eq!(accents.icon(usize::MAX), None);
         accents.clear();
         assert!(accents.is_empty());
         assert_eq!(accents.row(7), None);
+        assert_eq!(accents.icon(7), None);
+    }
+
+    #[test]
+    fn credential_roles_have_their_own_ink_and_the_icon_follows_its_prompt() {
+        let theme = theme(false);
+        let ink = StructureInk::new(&theme, &StructureAppearance::default());
+        assert!(ink.bold(FieldRole::Credential));
+        assert_ne!(
+            ink.color(FieldRole::Credential),
+            ink.color(FieldRole::Heading)
+        );
+        let secret = OutputIcon {
+            column: 3,
+            kind: CredentialKind::Secret,
+        };
+        let code = OutputIcon {
+            kind: CredentialKind::Code,
+            ..secret
+        };
+        let user = OutputIcon {
+            kind: CredentialKind::Identity,
+            ..secret
+        };
+        assert_eq!(secret.role(), FieldRole::Credential);
+        assert_eq!(code.role(), FieldRole::Credential);
+        assert_eq!(user.role(), FieldRole::Identity);
+        let glyphs = [secret.glyph(), code.glyph(), user.glyph()];
+        assert!(glyphs
+            .iter()
+            .all(|glyph| ('\u{f000}'..='\u{f2e0}').contains(glyph)));
+        assert!(glyphs[0] != glyphs[1] && glyphs[1] != glyphs[2]);
     }
 
     #[test]
@@ -497,7 +610,7 @@ mod tests {
         structure.skip();
         structure.finish();
         let mut visited = 0;
-        structure.for_each(|_, _, _| visited += 1);
+        structure.for_each(|_, _, _, _| visited += 1);
         assert_eq!(visited, 0);
     }
 
@@ -514,7 +627,8 @@ mod tests {
         structure.push(4, 4, "just some quiet words here");
         structure.finish();
         let mut seen = Vec::new();
-        structure.for_each(|first, last, fields| seen.push((first, last, fields.len())));
+        structure
+            .for_each(|first, last, fields, _| seen.push((first, last, fields.len())));
         assert!(seen
             .iter()
             .any(|&(first, last, count)| first == 1 && last == 2 && count >= 2));

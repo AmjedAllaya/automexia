@@ -344,7 +344,7 @@ fn cell_fg_hinted(tag: HintTag, renderer: &Renderer) -> [u8; 4] {
 }
 
 pub(crate) use crate::output_structure::{
-    output_accents_at, OutputAccent, OutputAccents, OutputStructure,
+    output_accents_at, OutputAccent, OutputAccents, OutputIcon, OutputStructure,
 };
 
 #[cfg(test)]
@@ -458,6 +458,7 @@ pub(crate) fn classify_visible_output_structured(
                     cols,
                     &fields[..count],
                     false,
+                    None,
                     accents,
                 );
                 Some(operational.classification())
@@ -484,8 +485,25 @@ pub(crate) fn classify_visible_output_structured(
     // Block context (headings over item lists, repeated actions) resolves
     // once every logical row is known; then fields are projected onto columns.
     structure.finish();
-    structure.for_each(|first, last, fields| {
-        project_output_accents(&rows[first..=last], first, cols, fields, true, accents);
+    structure.for_each(|first, last, fields, icon| {
+        // An icon goes on the last physical row of its prompt, over an empty
+        // cell that no text, answer or style occupies.
+        let icon = icon.and_then(|kind| {
+            let column = credential_icon_column(rows.get(last)?, cols)?;
+            Some(OutputIcon { column, kind })
+        });
+        project_output_accents(
+            &rows[first..=last],
+            first,
+            cols,
+            fields,
+            true,
+            icon,
+            accents,
+        );
+        if let Some(icon) = icon {
+            accents.push_icon(last, icon);
+        }
     });
     accents.sort_rows();
 }
@@ -567,6 +585,7 @@ fn project_output_accents(
     cols: usize,
     fields: &[Field],
     structure: bool,
+    icon: Option<OutputIcon>,
     accents: &mut OutputAccents,
 ) {
     fn close(
@@ -619,10 +638,64 @@ fn project_output_accents(
             }
             close(accents, fields, open.take(), structure);
         }
+        // The icon's own cell takes the prompt's ink; it lies right of every
+        // text span, so the row's spans stay sorted.
+        if let Some(icon) = icon.filter(|_| row_offset + 1 == rows.len()) {
+            accents.push_span(OutputAccent {
+                start: icon.column,
+                end: icon.column.saturating_add(1),
+                role: icon.role(),
+                structure: true,
+            });
+        }
         if !structure || accents.mark() > mark {
             accents.finish_row(first_row + row_offset, mark);
         }
     }
+}
+
+/// Gap between the end of a credential prompt and its icon: the cell a cursor
+/// rests on after the prompt's trailing space, then one cell of air.
+const CREDENTIAL_ICON_GAP: usize = 3;
+
+/// The column of the icon for a prompt ending on `row`: [`CREDENTIAL_ICON_GAP`]
+/// cells past the last printed character, only when that cell is empty and on
+/// screen.
+fn credential_icon_column(row: &Row<Square>, cols: usize) -> Option<u16> {
+    let count = cols.min(row.len());
+    let last = (0..count).rev().find(|&column| {
+        semantic_cell_character(row[Column(column)]).is_some_and(|ch| ch != ' ')
+    })?;
+    let column = last + CREDENTIAL_ICON_GAP;
+    (column < count && is_empty_cell(row[Column(column)]))
+        .then(|| u16::try_from(column).ok())
+        .flatten()
+}
+
+/// A cell with nothing in it: no character (or a printed space), the default
+/// style, no combining marks, link or wide-character state.
+fn is_empty_cell(square: Square) -> bool {
+    let mut bare = square;
+    bare.set_c('\0');
+    matches!(square.c(), ' ' | '\0') && bare.is_default()
+}
+
+/// A copy of `row` with the icon glyph in its empty cell, for painting only.
+/// `None` when there is no icon, or the cell is no longer empty (a program has
+/// written there since the prompt was analyzed). The terminal's own row, its
+/// text and everything copied or searched are never touched.
+pub fn overlay_output_icon(
+    row: &Row<Square>,
+    icon: Option<OutputIcon>,
+) -> Option<Row<Square>> {
+    let icon = icon?;
+    let column = usize::from(icon.column);
+    if column >= row.len() || !is_empty_cell(row[Column(column)]) {
+        return None;
+    }
+    let mut out = row.clone();
+    out[Column(column)] = Square::from_char(icon.glyph());
+    Some(out)
 }
 
 #[cfg(test)]

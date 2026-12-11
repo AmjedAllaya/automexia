@@ -227,6 +227,7 @@ mutating by their nature. Review their current help before use.
 | `AUTOMEXIA_CONFIG_HOME` | Override the complete writable product root. |
 | `AUTOMEXIA_LOG_LEVEL` | Override configured log level. |
 | `AUTOMEXIA_SHELL_INTEGRATION` | Marker used for child-shell integration. |
+| `AUTOMEXIA_SSH` | Set to `0` before Bash, Zsh or Fish integration loads to keep `ssh` as the plain system command. |
 | `CARGO_TARGET_DIR` | Relocate Cargo artifacts; keep it native to the active OS. |
 | `AUTOMEXIA_KEEP_VERIFY_TARGET` | Retain an isolated verification target for diagnosis. |
 | `AUTOMEXIA_VERIFY_MIN_FREE_GIB` | Override the exhaustive-gate free-space minimum. |

@@ -1746,6 +1746,12 @@ Linux needs Noto CJK, Noto Color Emoji and Noto Core fonts. Font file hashes are
 part of the evidence, including native fallbacks. No fonts are downloaded by the
 application.
 
+Variable-font weight belongs to one glyph run. The sugarloaf test
+`regular_glyphs_keep_their_weight_after_a_bold_glyph_was_rasterized` pins that a
+regular glyph first drawn after a bold one keeps its regular weight; the
+reviewed settings references were refreshed when that defect was fixed, because
+they had captured regular description text in bold.
+
 The mutation campaign changes actual emitted glyphs, cell backgrounds, cursor
 sprites or grid uniforms. It verifies detection of a one-pixel baseline, missing
 or clipped ink, wrong foreground, cell shift, cursor shift/hiding/low contrast,
@@ -2675,3 +2681,30 @@ choice, reset to inheritance, launch timing and reopen, while comparing config
 bytes. Its native pixel assertion requires visible decrement, value and increment
 ink inside the numeric control on both CPU and WGPU runs. It requires exclusive desktop input. Native results are reported per run;
 model and CPU raster success do not establish Linux/macOS or screen-reader proof.
+
+## Extension hosting points
+
+The pane environment and extension command contracts live in
+`automexia_extension_api::integration`, and the application registry that
+validates and applies them is `automexia::extension_host`. Run the contract and
+registry tests, and require a nonzero count:
+
+```text
+cargo test -p automexia-extension-api --lib --locked integration
+cargo test -p automexia-terminal --lib --locked extension_host
+cargo bench -p automexia-terminal --bench automexia_services --locked -- extension_host --noplot
+```
+
+The registry tests use fictional extensions. They cover declared and undeclared
+names, the person's own switches, case rules and `WSLENV` merging per platform,
+inherited-variable clearing, command dispatch with arguments passed through
+untouched (including hyphenated and, on Unix, non-UTF-8 values), refusal of
+duplicate or badly named registrations, and a check that no registered command
+shares a name with a core command. The benchmark group measures what a new pane
+pays: no extension registered, one extension adding three variables, and the
+same with the WSL forwarding list merged, plus the command-dispatch miss that
+every ordinary start-up now performs. On the development machine used to add it
+(a reduced bench profile without link-time optimization), the cases took about
+2.3, 3.6 and 4.8 microseconds against a 40-variable environment copy, and the
+dispatch miss about 8 nanoseconds. Re-measure on the CI profile before quoting
+a budget.
