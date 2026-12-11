@@ -429,6 +429,25 @@ impl Screen<'_> {
                 .report_direct_openssh_diagnostic(managed_publish_diagnostic(error)),
         }
     }
+    /// Copy the exact reviewed command for the user to run in a terminal of
+    /// their choice. Keyboard `C` and the Copy command button share this one
+    /// path, so both report a failed clipboard write instead of a success.
+    pub fn copy_reviewed_openssh_command(&mut self, clipboard: &mut Clipboard) {
+        if let Some(preparation) = self.connection_hub.direct_openssh_preparation() {
+            let copied = clipboard
+                .try_set(ClipboardType::Clipboard, preparation.user_owned_command())
+                .is_ok();
+            self.connection_hub
+                .report_direct_openssh_diagnostic(if copied {
+                    "connection-trust-command-copied"
+                } else {
+                    "connection-trust-copy-failed"
+                });
+        }
+        self.sync_connection_hub();
+        self.mark_dirty();
+    }
+
     pub fn connection_hub_is_active(&self) -> bool {
         self.connection_hub.is_active()
     }
@@ -851,24 +870,7 @@ impl Screen<'_> {
                     return true;
                 }
                 Some(ManagedApprovalAction::CopyReviewedCommand) => {
-                    if let Some(preparation) =
-                        self.connection_hub.direct_openssh_preparation()
-                    {
-                        let copied = clipboard
-                            .try_set(
-                                ClipboardType::Clipboard,
-                                preparation.user_owned_command(),
-                            )
-                            .is_ok();
-                        self.connection_hub
-                            .report_direct_openssh_diagnostic(if copied {
-                                "connection-trust-command-copied"
-                            } else {
-                                "connection-trust-copy-failed"
-                            });
-                    }
-                    self.sync_connection_hub();
-                    self.mark_dirty();
+                    self.copy_reviewed_openssh_command(clipboard);
                     return true;
                 }
                 Some(ManagedApprovalAction::Deny) => {
@@ -1152,6 +1154,9 @@ impl Screen<'_> {
             ConnectionHubHit::CancelReviewedScan => {
                 self.connection_hub.cancel_grant_review();
             }
+            // Copying needs the clipboard, so the pointer handler routes it
+            // through `copy_reviewed_openssh_command` before reaching here.
+            ConnectionHubHit::CopyCommand => {}
             ConnectionHubHit::ApproveOnce => {
                 self.attempt_managed_openssh(Decision::AllowOnce);
             }
