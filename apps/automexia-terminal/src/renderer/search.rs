@@ -12,6 +12,9 @@
 //! before terminal, split, tab, or window-chrome input.
 
 use crate::renderer::responsive::{Density, Viewport};
+use crate::renderer::ui_theme::{
+    BODY_FONT_SIZE, CAPTION_FONT_SIZE, POPOVER_RADIUS, POPOVER_SHADOW,
+};
 use rio_backend::config::colors::Colors;
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
@@ -33,9 +36,9 @@ const SCOPE_GAP: f32 = 2.0;
 const PANE_SCOPE_WIDTH: f32 = 48.0;
 const WORKSPACE_SCOPE_WIDTH: f32 = 72.0;
 const RESULT_WIDTH: f32 = 70.0;
-const INPUT_FONT_SIZE: f32 = 13.0;
-const SCOPE_FONT_SIZE: f32 = 10.0;
-const RESULT_FONT_SIZE: f32 = 9.0;
+const INPUT_FONT_SIZE: f32 = BODY_FONT_SIZE;
+const SCOPE_FONT_SIZE: f32 = CAPTION_FONT_SIZE;
+const RESULT_FONT_SIZE: f32 = CAPTION_FONT_SIZE;
 const BUTTON_FONT_SIZE: f32 = 14.0;
 const CARET_WIDTH: f32 = 1.5;
 const CARET_BLINK_MS: u128 = 500;
@@ -713,7 +716,7 @@ impl SearchOverlay {
         let input_background = theme.background;
         let hover_background = theme.raised;
         let dim_text = theme.muted_text;
-        let surface_radius = if layout.floating { 12.0 } else { 0.0 };
+        let surface_radius = if layout.floating { POPOVER_RADIUS } else { 0.0 };
 
         if layout.floating {
             sugarloaf.rounded_rect(
@@ -722,7 +725,7 @@ impl SearchOverlay {
                 layout.surface.y + 4.0,
                 layout.surface.width,
                 layout.surface.height,
-                [0.0, 0.0, 0.0, 0.38],
+                POPOVER_SHADOW,
                 DEPTH_SHADOW,
                 surface_radius,
                 ORDER,
@@ -804,11 +807,12 @@ impl SearchOverlay {
                     ..DrawOpts::default()
                 };
                 let label_width = sugarloaf.text_mut().measure(label, &scope_opts);
-                sugarloaf.text_mut().draw(
-                    rect.x + (rect.width - label_width) / 2.0,
+                sugarloaf.text_mut().draw_clipped(
+                    rect.x + ((rect.width - label_width) / 2.0).max(0.0),
                     rect.y + (rect.height - SCOPE_FONT_SIZE) / 2.0,
                     label,
                     &scope_opts,
+                    [rect.x, rect.y, rect.width, rect.height],
                 );
             }
         }
@@ -910,7 +914,8 @@ impl SearchOverlay {
             (layout.next, SearchOverlayAction::Next, "↓"),
             (layout.close, SearchOverlayAction::Close, "×"),
         ] {
-            if self.hovered_button == Some(action) {
+            let hovered = self.hovered_button == Some(action);
+            if hovered {
                 sugarloaf.rounded_rect(
                     None,
                     rect.x,
@@ -923,12 +928,13 @@ impl SearchOverlay {
                     ORDER,
                 );
             }
+            // Close is not destructive: stay neutral until the pointer commits to it.
             let button_opts = DrawOpts {
                 font_size: BUTTON_FONT_SIZE,
-                color: color_u8(if action == SearchOverlayAction::Close {
-                    theme.danger
-                } else {
-                    theme.text
+                color: color_u8(match (action, hovered) {
+                    (SearchOverlayAction::Close, true) => theme.danger,
+                    (SearchOverlayAction::Close, false) => dim_text,
+                    _ => theme.text,
                 }),
                 ..DrawOpts::default()
             };

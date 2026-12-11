@@ -3,18 +3,18 @@
 :root {
   color-scheme: dark;
   --terminal: #020b16;
-  --chrome: #0e1821;
-  --raised: #152d3b;
-  --card: #070c11;
-  --edge: #29414f;
-  --text: #d8dee9;
-  --quiet: #9aabb8;
-  --focus: #16e0ff;
+  --chrome: #121921;
+  --raised: #1b2530;
+  --card: #0b1016;
+  --edge: #273441;
+  --text: #e6eaf0;
+  --quiet: #94a0b0;
+  --focus: #5bb8f5;
   --cursor: #39ff88;
   --selection: #244762;
-  --found: #ffd43b;
+  --found: #fbbf24;
   --found-text: #020b16;
-  --error: #ff7b86;
+  --error: #f87171;
   --grid-font: var(--vscode-editor-font-family, Consolas, 'Liberation Mono', monospace);
   --grid-size: var(--vscode-editor-font-size, 13px);
   --row-size: 1.42;
@@ -82,7 +82,7 @@ button, input {
   color: var(--text);
   border: 1px solid var(--edge);
   background: var(--chrome);
-  border-radius: 5px;
+  border-radius: 8px;
   font: inherit;
 }
 
@@ -369,10 +369,10 @@ dialog {
   overflow: auto;
   padding: 9px;
   border: 1px solid var(--edge);
-  border-radius: 8px;
+  border-radius: 12px;
   color: var(--text);
   background: var(--card);
-  box-shadow: 0 10px 23px #0008;
+  box-shadow: 0 12px 28px rgb(0 0 0 / 28%);
 }
 
 dialog::backdrop { background: transparent; }
