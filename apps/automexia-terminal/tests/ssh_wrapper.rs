@@ -277,7 +277,11 @@ if [ "$1" = -G ]; then
   failed) exit 42 ;;
   malformed) printf 'unsupported\n'; exit 0 ;;
  esac
- printf '%s\n' 'requesttty auto' 'sessiontype default' 'stdinnull no' 'forkafterauthentication no'
+ printf '%s\n' 'requesttty auto'
+ # OpenSSH before 8.7 does not print these three options at all.
+ if [ "$AMX_SSH_FIXTURE_CONFIG" != legacy ]; then
+  printf '%s\n' 'sessiontype default' 'stdinnull no' 'forkafterauthentication no'
+ fi
  if [ "$AMX_SSH_FIXTURE_CONFIG" = persistent ]; then
   printf '%s\n' 'controlmaster auto' 'controlpersist yes'
  else
@@ -640,4 +644,47 @@ fn explicit_ssh_configured_remote_command_remains_unscoped_native() {
     assert_eq!(output.status.code(), Some(37));
     assert_eq!(std::fs::read(record).unwrap(), b"fixture\x00");
     assert!(output.stderr.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_ssh_classifies_the_effective_configuration_of_openssh_before_8_7() {
+    // OpenSSH 8.6 and older (Ubuntu 20.04, Debian 11, RHEL 8, macOS 12) omit
+    // SessionType, StdinNull and ForkAfterAuthentication from `ssh -G`.
+    // Automatic mode must still connect, with and without an enhanced shell.
+    for (shell, enhanced) in [("auto", false), ("bash", true)] {
+        let directory = tempfile::tempdir().unwrap();
+        enhanced_fake(directory.path());
+        let record = directory.path().join("argv");
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_automexia"))
+            .args([
+                "+ssh",
+                "--shell",
+                shell,
+                "--force-tty",
+                "--",
+                "-p",
+                "2222",
+                "fixture",
+            ])
+            .env("PATH", directory.path())
+            .env("AMX_SSH_FIXTURE_RECORD", &record)
+            .env("AMX_SSH_FIXTURE_CONFIG", "legacy")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(37), "{shell}: {stderr}");
+        assert!(
+            !stderr.contains("unable to determine safe interactive SSH mode"),
+            "{shell}: {stderr}"
+        );
+        let argv = std::fs::read(record).unwrap();
+        if enhanced {
+            // The adapter is appended after the exact native arguments.
+            assert!(argv.starts_with(b"-tt\x00-p\x002222\x00fixture\x00amx_plain()"));
+        } else {
+            assert_eq!(argv, b"-p\x002222\x00fixture\x00");
+        }
+    }
 }

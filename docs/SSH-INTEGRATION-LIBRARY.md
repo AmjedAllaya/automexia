@@ -21,6 +21,11 @@ cannot be read or classified, automatic mode stops before connecting;
 declared assumptions; it does not evaluate configuration, contact a server or
 authorize a managed launch. The explicit wrapper evaluates bounded `ssh -G`
 output on demand; user-configured OpenSSH `Match exec` behavior remains native.
+OpenSSH before 8.7 (for example Ubuntu 20.04, Debian 11, RHEL 8 and older Windows
+or macOS clients) neither supports nor prints `SessionType`, `StdinNull` and
+`ForkAfterAuthentication`, so the wrapper treats all three as their defaults for
+those clients. Output that has only some of the three, or lacks `RequestTTY` or
+`ControlMaster`, is still rejected as incomplete and stops automatic mode.
 
 ## Contracts
 

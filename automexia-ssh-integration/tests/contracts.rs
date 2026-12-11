@@ -380,6 +380,98 @@ fn effective_configuration_keeps_commands_and_noninteractive_modes_native() {
     }
 }
 
+/// What `ssh -G` prints before OpenSSH 8.7, which does not know the options
+/// SessionType, StdinNull or ForkAfterAuthentication (fictional values).
+const LEGACY_CONFIG: &str =
+    "host fixture\nhostname fixture.invalid\nrequesttty auto\ncontrolmaster false\n";
+
+#[test]
+fn effective_configuration_accepts_openssh_before_8_7_without_newer_options() {
+    // The three options added in 8.7 take their defaults together.
+    assert_eq!(
+        EffectiveConfig::parse(LEGACY_CONFIG.as_bytes())
+            .unwrap()
+            .passthrough_reason(),
+        None
+    );
+    assert!(EffectiveConfig::parse(LEGACY_CONFIG.as_bytes())
+        .unwrap()
+        .native_interactive_eligible());
+    // Everything an older client does print still decides the classification.
+    for (before, after, reason) in [
+        (
+            "requesttty auto",
+            "requesttty no",
+            PassReason::NotInteractive,
+        ),
+        (
+            "controlmaster false",
+            "controlmaster yes",
+            PassReason::TransportOrControl,
+        ),
+    ] {
+        let text = LEGACY_CONFIG.replace(before, after);
+        assert_eq!(
+            EffectiveConfig::parse(text.as_bytes())
+                .unwrap()
+                .passthrough_reason(),
+            Some(reason)
+        );
+    }
+    let command = format!("{LEGACY_CONFIG}remotecommand uptime\n");
+    assert_eq!(
+        EffectiveConfig::parse(command.as_bytes())
+            .unwrap()
+            .passthrough_reason(),
+        Some(PassReason::ExplicitCommand)
+    );
+    let persistent = LEGACY_CONFIG.replace(
+        "controlmaster false",
+        "controlmaster auto\ncontrolpersist 600",
+    );
+    let observed = EffectiveConfig::parse(persistent.as_bytes()).unwrap();
+    assert_eq!(
+        observed.passthrough_reason(),
+        Some(PassReason::TransportOrControl)
+    );
+    assert!(observed.native_interactive_eligible());
+}
+
+#[test]
+fn effective_configuration_rejects_a_partial_set_of_the_8_7_options() {
+    // A real client prints all three or none. Any other mix is truncated or
+    // foreign output and must not be classified from guessed defaults.
+    for present in [
+        "sessiontype default\n",
+        "stdinnull no\n",
+        "forkafterauthentication no\n",
+        "sessiontype default\nstdinnull no\n",
+        "stdinnull no\nforkafterauthentication no\n",
+        "sessiontype default\nforkafterauthentication no\n",
+    ] {
+        let text = format!("{LEGACY_CONFIG}{present}");
+        assert_eq!(
+            EffectiveConfig::parse(text.as_bytes()),
+            Err(Error::InvalidConfiguration),
+            "{present:?}"
+        );
+    }
+}
+
+#[test]
+fn effective_configuration_still_requires_the_options_every_client_prints() {
+    for line in ["requesttty auto\n", "controlmaster false\n"] {
+        for base in [INTERACTIVE_CONFIG, LEGACY_CONFIG] {
+            let missing = base.replace(line, "");
+            assert_eq!(
+                EffectiveConfig::parse(missing.as_bytes()),
+                Err(Error::InvalidConfiguration),
+                "{line:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn effective_configuration_rejects_incomplete_duplicate_unknown_or_malformed_facts() {
     for line in INTERACTIVE_CONFIG.lines() {
