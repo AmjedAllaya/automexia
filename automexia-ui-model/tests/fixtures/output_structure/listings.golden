@@ -1,0 +1,40 @@
+Plain	$ ls [flag|-l]
+Plain	[muted|total] [number|48]
+Plain	[info|drwxr-xr-x]  [number|5] user user [number|4096] [timestamp|Dec 10 09:12] [heading|src]
+Plain	[muted|-rw-r--r--]  [number|1] user user  [number|220] [timestamp|Dec 10 09:12] .bashrc
+Plain	[identifier|lrwxrwxrwx]  [number|1] user user   [number|11] [timestamp|Dec 10 09:12] [identifier|link] [muted|->] [path|target]
+Plain	[muted|-rwxr-xr-x]  [number|1] user user [number|8120] [timestamp|Dec 10 09:12] [success|run.sh]
+Plain	[muted|-rw-r--r--]  [number|1] user user [size|1.2K] [timestamp|2026-12-10 09:12] notes.txt
+Plain	[muted|-rw-r--r--]  [number|1] user user [number|4096] [timestamp|Dec  9  2025] old file.txt
+Plain	[info|drwxr-xr-x]. [number|2] user user [number|4096] [timestamp|Dec 10 09:12] [heading|selinux] [heading|dir]
+Plain	[muted|-rw-r--r--@] [number|1] user staff [number|4096] [timestamp|Dec 10 09:12] mac.txt
+Plain	[muted|crw-rw----] [number|1] root tty [number|4], [zero|0] [timestamp|Dec 10 09:12] tty0
+Plain	[muted|-rw-r--r--]  [number|1] user user [number|4096] [timestamp|Dec 10 09:12] 2024
+Plain	[muted|-rw-r--r--]  [number|1] user user [number|4096] [timestamp|Dec 10 09:12] v1.2.3.tar.gz
+Blank	
+Plain	$ tree
+Plain	.
+ListItem	[muted|├──] [heading|src]
+ListItem	[muted|│   ├──] main.rs
+ListItem	[muted|│   └──] lib.rs
+ListItem	[muted|├──] [heading|docs]
+ListItem	[muted|│   └──] [identifier|link] [muted|->] [path|../README.md]
+ListItem	[muted|├──] empty
+ListItem	[muted|└──] Cargo.toml
+Blank	
+Plain	[number|2] directories, [number|4] files
+Blank	
+Plain	$ tree [flag|--charset=ascii]
+Plain	.
+ListItem	[muted||--] [heading|src]
+ListItem	[muted||   `--] main.rs
+ListItem	[muted|`--] Cargo.toml
+Blank	
+Plain	Not listings:
+Plain	drwxr-xr-x is how a directory looks
+Plain	The mode -rw-r--r-- means read and write
+Plain	-rw-r--r-- [number|1] user user
+Plain	total [number|48] files were counted
+Plain	|-- a flag-like row with no tree above
+Plain	|---|---|
+Plain	total

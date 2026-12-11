@@ -1,0 +1,40 @@
+$ ls -l
+total 48
+drwxr-xr-x  5 user user 4096 Dec 10 09:12 src
+-rw-r--r--  1 user user  220 Dec 10 09:12 .bashrc
+lrwxrwxrwx  1 user user   11 Dec 10 09:12 link -> target
+-rwxr-xr-x  1 user user 8120 Dec 10 09:12 run.sh
+-rw-r--r--  1 user user 1.2K 2026-12-10 09:12 notes.txt
+-rw-r--r--  1 user user 4096 Dec  9  2025 old file.txt
+drwxr-xr-x. 2 user user 4096 Dec 10 09:12 selinux dir
+-rw-r--r--@ 1 user staff 4096 Dec 10 09:12 mac.txt
+crw-rw---- 1 root tty 4, 0 Dec 10 09:12 tty0
+-rw-r--r--  1 user user 4096 Dec 10 09:12 2024
+-rw-r--r--  1 user user 4096 Dec 10 09:12 v1.2.3.tar.gz
+
+$ tree
+.
+├── src
+│   ├── main.rs
+│   └── lib.rs
+├── docs
+│   └── link -> ../README.md
+├── empty
+└── Cargo.toml
+
+2 directories, 4 files
+
+$ tree --charset=ascii
+.
+|-- src
+|   `-- main.rs
+`-- Cargo.toml
+
+Not listings:
+drwxr-xr-x is how a directory looks
+The mode -rw-r--r-- means read and write
+-rw-r--r-- 1 user user
+total 48 files were counted
+|-- a flag-like row with no tree above
+|---|---|
+total

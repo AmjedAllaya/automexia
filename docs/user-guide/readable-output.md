@@ -35,6 +35,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | JSON, YAML and TOML (`"name": "widget"`, `enabled: true`, `host = "0.0.0.0"`) | Accent keys, quoted strings, blue numbers, and `true`, `false` and `null` in their own colors |
 | Test and build results (`5 passed, 1 failed`, `..F.s..`, `ok 1 - adds`, `--- PASS: TestAdd`, `Failures: 1`) | Green passes, red failures, amber skips, dim zeros, one color per test in a progress run |
 | Infrastructure plans (`# aws_instance.web will be created`, `+ resource "…" {`, `Plan: 1 to add, 0 to change, 1 to destroy.`) | Green creates, amber updates, red destroys and replacements, quiet placeholders, colored counts and apply progress |
+| File listings and trees (`ls -l`, `tree`) | Quiet permissions, bold blue directories, green executables, purple links and quiet tree lines |
 | Disk and socket tables (`df -h`, `lsblk`, `netstat -tulpn`) | Heading-colored column titles, amber usage from 75% and red from 90%, colored socket states |
 | Environment variables and volume mappings (`HOME=/home/user`, `PATH=/usr/bin:/bin`, `-v /host:/data`) | Accent names, path colors for the values, one color for a whole `PATH` list |
 | SQL, Markdown and box-drawing tables (` id \| name` over `----+----`, `+----+` borders, `\|---\|---\|`, `│`, `-[ RECORD 1 ]`) | Heading-colored column titles, quiet borders and separators, quiet `NULL`, labeled keys in expanded records |
@@ -192,6 +193,16 @@ from 90% (`95%` on `/data`), so a filling disk stands out. `lsblk` and
 `netstat` get headings too, and `netstat` colors its states (`ESTABLISHED` green,
 `TIME_WAIT` amber, `LISTEN` quiet). A percentage in another column and rows of
 capitalised words that do not line up are left alone.
+
+## File listings and trees
+
+`ls -l` rows have quiet permission strings and names that show what they are:
+directories are bold and colored, executables are green, links are purple with
+their target as a path. A file name is never colored as a number or a version
+(`2024`, `v1.2.3.tar.gz` stay plain). `tree` output has quiet connectors, and a
+name with entries below it is a directory. A word like `drwxr-xr-x` in a
+sentence, or `|--` with no tree above it, is left alone, and colors your own `ls`
+already prints are kept.
 
 ## What it never does
 
