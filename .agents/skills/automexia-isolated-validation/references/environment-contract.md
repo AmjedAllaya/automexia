@@ -16,6 +16,8 @@ Read this when selecting or preparing an execution environment. Discover the act
 
 Run containers inside an approved guest or ephemeral runner. Their suitability for userland checks does not permit executing project tests on the personal host.
 
+Repository CI on the exact commit is an ephemeral runner for the rows its workflows cover. A row no workflow exercises, such as native desktop, clean-customer upgrade, or assistive-technology behavior, stays not run until a guest or native runner provides it.
+
 A disposable VM needs a trusted baseline. Record installation-media provenance and available official integrity verification; do not call an arbitrary existing ISO trusted. Licensing, hardware and required user setup remain prerequisites. Guest additions/agents are declared test infrastructure, not proof of customer defaults.
 
 ## Baseline separation

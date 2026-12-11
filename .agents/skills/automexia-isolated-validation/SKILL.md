@@ -14,6 +14,7 @@ Bind every executable check to a verified disposable environment and exact input
 3. Use [references/environment-contract.md](references/environment-contract.md) to select a builder, clean customer, native desktop, or controlled performance environment. Record what it can and cannot prove.
 4. Reuse a repository-owned driver when it meets the contract. If one is missing, implementation belongs in tracked tooling with focused tests, not `.automexia-private/`. Do not disguise a sequence of manual commands as an existing automated harness.
 5. Use existing user authorization for routine setup and cleanup within scope. If an unavailable ISO, license, hardware, permission, or interactive setup is required, give the exact prerequisite and continue safe source work. Do not fall back to execution on the personal workstation.
+6. Treat the repository's hosted `CI` workflow as an ephemeral runner and the default route when no verified guest driver exists. Its inputs are a pushed branch or pull request, so use it only when push is authorized; otherwise report runtime evidence as not run. See "Use hosted CI" below.
 
 Host-side file inspection, source packaging, result inspection, and hypervisor orchestration are allowed. Run application code, project builds/tests, fuzzers, and benchmarks inside the selected guest/ephemeral runner. A new host user, changed HOME, cleared cache, container label, or CI environment variable alone does not establish a clean OS boundary.
 
@@ -23,6 +24,16 @@ Host-side file inspection, source packaging, result inspection, and hypervisor o
 - Stage an explicit source allowlist or reviewed patch with a digest. Exclude private documentation, personal profiles, credentials, signing material, `.git` credentials/configuration, build caches, and unrelated work. Reject unexpected links and path escapes.
 - Transfer through a bounded, dedicated staging location or authenticated guest channel. Prefer a read-only input mapping and a separate owned output directory; never map the user's home or whole checkout read-write.
 - Verify the manifest/digests inside the guest. Record the exact source identity used to build and the artifact identity used for package probes. No commit or push is required to test a local candidate.
+
+## Use hosted CI
+
+Hosted CI is the repository's automatic pull-request gate (`../../../.github/workflows/ci.yml`; see `../../../docs/CI-ASSURANCE.md`), so a pull-request run on the exact commit is how the required checks run without touching the contributor's machine. Read the workflow for what it actually covers instead of assuming it matches `cargo ready` step for step.
+
+- Bind the run to the exact head commit. A run on an older commit, a different trigger, or a rebased tree is not evidence for the current candidate.
+- Inspect the job and step results, executed and skipped counts, and artifacts rather than only the overall status. A skipped, cancelled, or absent required job is not a pass.
+- Diagnose a failure with `$automexia-systematic-debugging` from the job log. Never re-run, skip, quarantine, or weaken a required job to reach green, and never spoof CI variables to run its steps elsewhere.
+- CI covers only the jobs and platforms its workflows declare. Native desktop, clean-customer, upgrade, and accessibility claims that no workflow exercises remain **not run**.
+- Prose-only and instruction-only changes still pass the repository's documentation, policy, and format jobs; run their validators where they are lightweight and available, and let CI confirm.
 
 ## Execute with owned state
 
