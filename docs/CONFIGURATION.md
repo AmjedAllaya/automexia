@@ -620,7 +620,7 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 | `column-lines` | `true` | Draw separators between columns. |
 | `header-separator` | `true` | Draw the line beneath the header. |
 | `header-bold` | `false` | Use bold header text. |
-| `overflow` | `"smart"` | How a value that does not fit its column is shown. `"smart"` keeps whole words, gives every column room by priority and ends a clipped value with `…`; `"wrap"` wraps every value onto as many lines as it needs; `"truncate"` keeps one line per value. Also under Customizations → Inline tables → Long values. |
+| `overflow` | `"smart"` | How a value that does not fit its column is shown. `"smart"` shows every value in full: words stay whole, a long word breaks at its natural separators (`/`, `,`, `:`, `-` and similar), and column widths keep the table short; `"wrap"` wraps every value between any two characters; `"truncate"` keeps one line per value and ends a clipped value with `…`. Also under Customizations → Inline tables → Long values. |
 | `semantic-colors` | `true` | Tint a status cell and color identifiers, numbers, times and addresses by their shape. Set `false` for plain text. Explicit terminal colors and selection always win. Also under Customizations → Inline tables → Value colors. |
 | `banding` | `"none"` | `"none"`, `"rows"`, `"columns"`, `"checkerboard"`. |
 | `border-color` | Theme outline | `#RRGGBBAA`; alpha controls border opacity. |
@@ -633,8 +633,8 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 
 `overflow` and `semantic-colors` change only how a table is drawn. The terminal
 grid, copy, selection and scrollback keep the original text, so copied values
-are never shortened or recolored. Set `overflow = "wrap"` to restore the earlier
-layout that wraps every long value.
+are never shortened or recolored. Set `overflow = "truncate"` for one compact line
+per row, or `"wrap"` for the earlier layout that wraps between any two characters.
 
 For a striped table without internal rules:
 

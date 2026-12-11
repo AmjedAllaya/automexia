@@ -3,10 +3,14 @@
 //! ink is a one-cell ellipsis that has no source byte and is never copied.
 //!
 //! The classic [`Table::wrap`] splits an over-long identifier between graphemes
-//! and lets one value grow a row to many lines. This layout instead keeps a
-//! token whole, caps a cell at a few lines, shrinks the least important columns
-//! first and marks clipped values with an ellipsis. It is a pure function of
-//! the detected table and the pane width, so it is bounded by the same row,
+//! with no regard for where a reader would break it. The default layout here
+//! never hides a value: it keeps words whole, breaks an over-long word at its
+//! natural separators (`/`, `:`, `,`, `=`, `.`, `-` and similar) and only then
+//! between graphemes, and it picks column widths that keep the whole table as
+//! short as possible, giving long values the room and shrinking short columns
+//! last. The opt-in [`OverflowPolicy::Truncate`] keeps one line per cell and
+//! marks clipped values with an ellipsis instead. Both are pure functions of
+//! the detected table and the pane width, so they are bounded by the same row,
 //! cell and fragment ceilings as the classic layout.
 
 use super::{
@@ -14,46 +18,70 @@ use super::{
     WrappedFragment, WrappedRow, WrappedTable, MAX_TABLE_CELLS,
     MAX_WRAPPED_TABLE_FRAGMENTS, MAX_WRAPPED_TABLE_LINES,
 };
+use std::collections::HashMap;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Generated overflow marker. One terminal cell wide in every supported font
 /// metric; it is presentation only and never part of a selection or copy.
 pub const ELLIPSIS: &str = "\u{2026}";
-/// Ceiling for lines in one cell; keeps per-cell flow state on the stack.
-pub const MAX_CELL_LINES: usize = 8;
-/// Product default: rows stay compact and even instead of growing unbounded.
+/// Ceiling for lines in one cell; keeps per-cell flow state on the stack. A
+/// full-value layout that would need more falls back to the classic wrap, which
+/// still shows every character.
+pub const MAX_CELL_LINES: usize = 32;
+/// Product default: the compactness target. Rows stay this short while a
+/// shorter arrangement exists, and growing past it is weighted more heavily.
 const DEFAULT_MAX_CELL_LINES: usize = 2;
+/// Extra weight for each line a row grows beyond the compactness target, so
+/// wrapping is spread across columns instead of piling onto one.
+const TALL_ROW_PENALTY: usize = 2;
+/// Weight for each line a cell gains by wrapping, by column priority: a long
+/// list may wrap freely, while a status, an age or an identifier reads best on
+/// one line, so wrapping one is a last resort even when its row is already tall.
+const WRAP_NOISE: [usize; 3] = [0, 1, 2];
 /// Narrowest column that is still worth clipping; below this the table falls
 /// back to the classic grapheme wrap rather than showing unreadable stubs.
 const MIN_CLIPPED_WIDTH: usize = 6;
 /// Width every long column keeps before any more important column wraps more
 /// or is clipped; narrower clipping is the last resort.
 const READABLE_CLIPPED_WIDTH: usize = 16;
+/// Narrowest column a full-value layout cuts inside a word. Only used when the
+/// columns cannot fit with their words kept whole at a natural break.
+const MIN_SPLIT_WIDTH: usize = 8;
 /// Headers up to this width stay on one line while another column absorbs
 /// the shortage.
 const MAX_HEADER_FLOOR: usize = 12;
 /// Longest value considered for typographic roles; anything longer is Plain.
 const MAX_CLASSIFIED_BYTES: usize = 256;
+/// Bound on allocation steps; each one narrows a column, so this is never the
+/// limit in practice and only guards against a logic error.
+const MAX_ALLOCATION_STEPS: usize = 1024;
+/// How many successively narrower options of a column the allocation compares.
+const STEP_LOOKAHEAD: usize = 3;
 
 /// How values that do not fit their column are presented.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OverflowPolicy {
-    /// Wrap at spaces, keep tokens whole, cap lines per cell and end clipped
-    /// values with an ellipsis. Falls back to `Wrap` when a pane is too narrow.
+    /// Show every value in full. Words stay whole, an over-long word breaks at
+    /// its natural separators and then between graphemes, and column widths are
+    /// chosen to keep the table short. Falls back to `Wrap` when the pane is
+    /// too narrow for any readable arrangement. Never clips.
     #[default]
     Smart,
     /// Classic layout: wrap at spaces and between graphemes, never clip.
     Wrap,
-    /// One line per cell; clipped values end with an ellipsis.
+    /// One line per cell; clipped values end with an ellipsis. This is the
+    /// opt-in compact layout and the only one that hides part of a value.
     Truncate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutOptions {
     pub overflow: OverflowPolicy,
-    /// Presentation lines one cell may use before it is clipped (1..=8). The
-    /// `Wrap` policy ignores it, and `Truncate` always uses one line.
+    /// Compactness target in presentation lines per cell (1..=32). `Smart`
+    /// prefers rows no taller than this and exceeds it only when that is the
+    /// way to show every value; `Wrap` ignores it, and `Truncate` always uses
+    /// one line.
     pub max_cell_lines: usize,
 }
 
@@ -393,99 +421,281 @@ impl FlowLine {
     }
 }
 
-#[derive(Default)]
 struct Flow {
     lines: [FlowLine; MAX_CELL_LINES],
     len: usize,
     truncated: bool,
 }
 
-/// Greedy word flow with whole tokens. A token wider than the column, or text
-/// that needs more than `max_lines`, is clipped and `truncated` is set. The
-/// result is monotone: a wider column never needs more lines or clips more.
+impl Default for Flow {
+    fn default() -> Self {
+        Self {
+            lines: [FlowLine::default(); MAX_CELL_LINES],
+            len: 0,
+            truncated: false,
+        }
+    }
+}
+
+/// What a flow does with a word that is wider than the whole column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Overlong {
+    /// Keep the word whole: the line is clipped there and `truncated` is set.
+    Clip,
+    /// Break the word at its natural separators, then between graphemes, so
+    /// every character is shown.
+    Break,
+}
+
+/// How strongly a character invites a line break after it: 2 for a separator
+/// that divides a value into parts (`/`, `,`, `;`, `|`, `&`, `>` …), 1 for one
+/// that usually joins closely related text (`:`, `=`, `.`, `-`, `_` …), 0 for
+/// anything else. A host and its port, or a key and its value, break last.
+fn break_class(grapheme: &str) -> u8 {
+    match grapheme.chars().next() {
+        Some(
+            '/' | '\\' | ',' | ';' | '|' | '&' | '?' | '#' | '@' | '>' | '\u{2192}'
+            | '\u{21d2}' | '\u{00bb}',
+        ) => 2,
+        Some(':' | '=' | '.' | '-' | '_' | '+' | '~' | '%') => 1,
+        _ => 0,
+    }
+}
+
+/// Split `span` after each separator of at least `threshold` strength that is
+/// not itself followed by another separator, so `://` and `->` stay together.
+fn for_each_segment(
+    source: &str,
+    span: FlowLine,
+    threshold: u8,
+    cell_width: &impl Fn(&str) -> usize,
+    emit: &mut impl FnMut(FlowLine),
+) {
+    let mut graphemes = source[span.bytes.0..span.bytes.1]
+        .grapheme_indices(true)
+        .peekable();
+    let mut segment = FlowLine {
+        bytes: (span.bytes.0, span.bytes.0),
+        cells: (span.cells.0, span.cells.0),
+    };
+    let mut column = span.cells.0;
+    while let Some((offset, grapheme)) = graphemes.next() {
+        column += cell_width(grapheme);
+        segment.bytes.1 = span.bytes.0 + offset + grapheme.len();
+        segment.cells.1 = column;
+        let breaks = break_class(grapheme) >= threshold
+            && graphemes
+                .peek()
+                .is_some_and(|(_, next)| break_class(next) < threshold);
+        if breaks {
+            emit(segment);
+            segment = FlowLine {
+                bytes: (segment.bytes.1, segment.bytes.1),
+                cells: (column, column),
+            };
+        }
+    }
+    if segment.bytes.1 > segment.bytes.0 {
+        emit(segment);
+    }
+}
+
+/// Cut `span` between complete graphemes into pieces of at most `width` cells.
+/// A grapheme wider than `width` becomes a piece of its own.
+fn hard_split(
+    source: &str,
+    span: FlowLine,
+    width: usize,
+    cell_width: &impl Fn(&str) -> usize,
+    emit: &mut impl FnMut(FlowLine),
+) {
+    let mut piece = FlowLine {
+        bytes: (span.bytes.0, span.bytes.0),
+        cells: (span.cells.0, span.cells.0),
+    };
+    let mut column = span.cells.0;
+    for (offset, grapheme) in source[span.bytes.0..span.bytes.1].grapheme_indices(true) {
+        let byte = span.bytes.0 + offset;
+        let glyph = cell_width(grapheme);
+        if piece.bytes.1 > piece.bytes.0 && column + glyph - piece.cells.0 > width {
+            emit(piece);
+            piece = FlowLine {
+                bytes: (byte, byte),
+                cells: (column, column),
+            };
+        }
+        column += glyph;
+        piece.bytes.1 = byte + grapheme.len();
+        piece.cells.1 = column;
+    }
+    if piece.bytes.1 > piece.bytes.0 {
+        emit(piece);
+    }
+}
+
+/// Break a word that is wider than the column into pieces that each fit: first
+/// at strong separators, a piece that is still too wide at weak ones, and only
+/// then between graphemes. Pieces are contiguous in the source and cover it.
+fn split_word(
+    source: &str,
+    word: FlowLine,
+    width: usize,
+    cell_width: &impl Fn(&str) -> usize,
+    emit: &mut impl FnMut(FlowLine),
+) {
+    for_each_segment(source, word, 2, cell_width, &mut |segment| {
+        if segment.width() <= width {
+            emit(segment);
+            return;
+        }
+        for_each_segment(source, segment, 1, cell_width, &mut |piece| {
+            if piece.width() <= width {
+                emit(piece);
+            } else {
+                hard_split(source, piece, width, cell_width, emit);
+            }
+        });
+    });
+}
+
+/// Where a cell flow stands while words are placed.
+#[derive(Default)]
+struct Cursor {
+    line: Option<FlowLine>,
+    stopped: bool,
+}
+
+/// Place one atom, a word or a piece of an over-long word, on the current line
+/// or the next one. After the first clip nothing more is placed, which is what
+/// the trailing ellipsis announces.
+fn place(
+    atom: FlowLine,
+    cursor: &mut Cursor,
+    flow: &mut Flow,
+    width: usize,
+    max_lines: usize,
+) {
+    if cursor.stopped {
+        return;
+    }
+    let Some(current) = cursor.line.as_mut() else {
+        if atom.width() > width {
+            flow.truncated = true;
+            cursor.stopped = true;
+        }
+        cursor.line = Some(atom);
+        return;
+    };
+    if atom.width() > width {
+        // The atom cannot fit anywhere. Give it its own line when one is
+        // left; otherwise the current line is the clipped last line.
+        if flow.len + 1 < max_lines {
+            flow.lines[flow.len] = *current;
+            flow.len += 1;
+            cursor.line = Some(atom);
+        }
+        flow.truncated = true;
+        cursor.stopped = true;
+    } else if atom.cells.1 - current.cells.0 <= width {
+        current.bytes.1 = atom.bytes.1;
+        current.cells.1 = atom.cells.1;
+    } else if flow.len + 1 < max_lines {
+        flow.lines[flow.len] = *current;
+        flow.len += 1;
+        cursor.line = Some(atom);
+    } else {
+        flow.truncated = true;
+        cursor.stopped = true;
+    }
+}
+
+/// Greedy word flow into `flow`. With [`Overlong::Clip`] a word wider than the
+/// column, or text that needs more than `max_lines`, is clipped and
+/// `truncated` is set. With [`Overlong::Break`] a word wider than the column is
+/// broken instead, so `truncated` is set only for a glyph wider than the column
+/// or text that needs more than `max_lines`. The result is monotone for whole
+/// words: a wider column never needs more lines or clips more.
 fn flow_cell(
     source: &str,
     cell: &SourceCell,
     width: usize,
     max_lines: usize,
+    overlong: Overlong,
     cell_width: &impl Fn(&str) -> usize,
-) -> Result<Flow, WrapError> {
+    flow: &mut Flow,
+) -> Result<(), WrapError> {
     let max_lines = max_lines.clamp(1, MAX_CELL_LINES);
+    flow.len = 0;
+    flow.truncated = false;
     let text = &source[cell.bytes.clone()];
-    let mut flow = Flow::default();
-    let mut line: Option<FlowLine> = None;
+    let mut cursor = Cursor::default();
     let mut word: Option<FlowLine> = None;
     let mut column = cell.cells.start;
-    let mut stopped = false;
 
-    // Place a finished word. Returns after the first clip: later words are not
-    // shown, which is what the trailing ellipsis announces.
-    let place = |word: FlowLine,
-                 line: &mut Option<FlowLine>,
-                 flow: &mut Flow,
-                 stopped: &mut bool| {
-        if *stopped {
-            return;
-        }
-        let Some(current) = line.as_mut() else {
-            if word.width() > width {
-                flow.truncated = true;
-                *stopped = true;
-            }
-            *line = Some(word);
-            return;
-        };
-        if word.width() > width {
-            // The token cannot fit anywhere. Give it its own line when one is
-            // left; otherwise the current line is the clipped last line.
-            if flow.len + 1 < max_lines {
-                flow.lines[flow.len] = *current;
-                flow.len += 1;
-                *line = Some(word);
-            }
-            flow.truncated = true;
-            *stopped = true;
-        } else if word.cells.1 - current.cells.0 <= width {
-            current.bytes.1 = word.bytes.1;
-            current.cells.1 = word.cells.1;
-        } else if flow.len + 1 < max_lines {
-            flow.lines[flow.len] = *current;
-            flow.len += 1;
-            *line = Some(word);
+    let finish = |word: FlowLine, cursor: &mut Cursor, flow: &mut Flow| {
+        if overlong == Overlong::Break && word.width() > width && !cursor.stopped {
+            split_word(source, word, width, cell_width, &mut |atom| {
+                place(atom, cursor, flow, width, max_lines);
+            });
         } else {
-            flow.truncated = true;
-            *stopped = true;
+            place(word, cursor, flow, width, max_lines);
         }
     };
 
-    for (offset, grapheme) in text.grapheme_indices(true) {
-        let byte = cell.bytes.start + offset;
-        let glyph = cell_width(grapheme);
-        let end = column
-            .checked_add(glyph)
-            .filter(|end| *end <= cell.cells.end)
-            .ok_or(WrapError::Capacity)?;
-        if grapheme == " " {
-            if let Some(finished) = word.take() {
-                place(finished, &mut line, &mut flow, &mut stopped);
+    // Printable ASCII is one cell per glyph in every width convention, and each
+    // byte is a whole grapheme, so the common case skips segmentation and the
+    // width callback.
+    let ascii = text.bytes().all(|byte| (0x20..0x7f).contains(&byte));
+    debug_assert!(!ascii || text.is_empty() || cell_width(&text[..1]) == 1);
+    // Returns true when nothing later can matter: a full-value flow that no
+    // longer fits is discarded by every caller, so reading on is wasted.
+    let mut feed =
+        |offset: usize, grapheme: &str, glyph: usize| -> Result<bool, WrapError> {
+            let byte = cell.bytes.start + offset;
+            let end = column
+                .checked_add(glyph)
+                .filter(|end| *end <= cell.cells.end)
+                .ok_or(WrapError::Capacity)?;
+            if grapheme == " " {
+                if let Some(finished) = word.take() {
+                    finish(finished, &mut cursor, flow);
+                }
+            } else {
+                let open = word.get_or_insert(FlowLine {
+                    bytes: (byte, byte),
+                    cells: (column, column),
+                });
+                open.bytes.1 = byte + grapheme.len();
+                open.cells.1 = end;
             }
-        } else {
-            let open = word.get_or_insert(FlowLine {
-                bytes: (byte, byte),
-                cells: (column, column),
-            });
-            open.bytes.1 = byte + grapheme.len();
-            open.cells.1 = end;
+            column = end;
+            Ok(overlong == Overlong::Break && cursor.stopped)
+        };
+    let mut scanned = true;
+    if ascii {
+        for offset in 0..text.len() {
+            if feed(offset, &text[offset..=offset], 1)? {
+                scanned = false;
+                break;
+            }
         }
-        column = end;
+    } else {
+        for (offset, grapheme) in text.grapheme_indices(true) {
+            if feed(offset, grapheme, cell_width(grapheme))? {
+                scanned = false;
+                break;
+            }
+        }
     }
-    if column != cell.cells.end {
-        return Err(WrapError::Capacity);
+    if scanned {
+        if column != cell.cells.end {
+            return Err(WrapError::Capacity);
+        }
+        if let Some(finished) = word.take() {
+            finish(finished, &mut cursor, flow);
+        }
     }
-    if let Some(finished) = word.take() {
-        place(finished, &mut line, &mut flow, &mut stopped);
-    }
-    if let Some(last) = line {
+    if let Some(last) = cursor.line {
         flow.lines[flow.len] = last;
         flow.len += 1;
     }
@@ -493,7 +703,7 @@ fn flow_cell(
         let last = flow.len - 1;
         flow.lines[last] = clip_for_ellipsis(source, flow.lines[last], width, cell_width);
     }
-    Ok(flow)
+    Ok(())
 }
 
 /// Shorten a line so a following ellipsis fits: keep whole words when any fit,
@@ -533,14 +743,35 @@ fn clip_for_ellipsis(
     }
 }
 
-fn token_width(token: &str, cell_width: &impl Fn(&str) -> usize) -> usize {
-    token.graphemes(true).map(cell_width).sum()
+/// Width of a word and of its widest piece when split after strong separators.
+fn word_metrics(word: &str, cell_width: &impl Fn(&str) -> usize) -> (usize, usize) {
+    let mut total = 0;
+    let mut segment = 0;
+    let mut widest = 0;
+    let mut graphemes = word.graphemes(true).peekable();
+    while let Some(grapheme) = graphemes.next() {
+        let glyph = cell_width(grapheme);
+        total += glyph;
+        segment += glyph;
+        if break_class(grapheme) >= 2
+            && graphemes.peek().is_some_and(|next| break_class(next) < 2)
+        {
+            widest = widest.max(segment);
+            segment = 0;
+        }
+    }
+    (total, widest.max(segment))
 }
 
 struct Profile {
     desired: Vec<usize>,
     header: Vec<usize>,
+    /// Widest word of the column, in terminal cells.
     token: Vec<usize>,
+    /// Widest piece of any word when split after strong separators.
+    segment: Vec<usize>,
+    /// Widest single glyph; no column may be narrower.
+    unit: Vec<usize>,
     priority: Vec<ColumnPriority>,
 }
 
@@ -576,6 +807,8 @@ impl Table {
         let mut desired = vec![1; columns];
         let mut header = vec![0; columns];
         let mut token = vec![1; columns];
+        let mut segment = vec![1; columns];
+        let mut unit = vec![1; columns];
         let mut body_max = vec![0; columns];
         let mut multiword = vec![false; columns];
         let mut numeric = vec![true; columns];
@@ -592,10 +825,13 @@ impl Table {
                 }
                 let text = &source[cell.bytes.clone()];
                 desired[column] = desired[column].max(cell.cells.len());
+                unit[column] = unit[column].max(cell.minimum_width);
                 let mut words = 0;
                 for word in text.split(' ').filter(|word| !word.is_empty()) {
                     words += 1;
-                    token[column] = token[column].max(token_width(word, cell_width));
+                    let (whole, piece) = word_metrics(word, cell_width);
+                    token[column] = token[column].max(whole);
+                    segment[column] = segment[column].max(piece);
                 }
                 if *kind == TableRowKind::Header {
                     header[column] = cell.cells.len();
@@ -635,6 +871,8 @@ impl Table {
             desired,
             header,
             token,
+            segment,
+            unit,
             priority,
         }
     }
@@ -648,6 +886,132 @@ impl Table {
         self.profile(&cell_width).priority
     }
 
+    /// Lines `column` of `row` needs at `width`, or `cap + 1` when a glyph is
+    /// wider than the column or the text needs more than `cap` lines. Rule rows
+    /// and empty cells need none. Words that are too wide are broken.
+    fn lines_at(
+        &self,
+        row: usize,
+        column: usize,
+        width: usize,
+        cap: usize,
+        cell_width: &impl Fn(&str) -> usize,
+        flow: &mut Flow,
+    ) -> usize {
+        let cell = &self.cells[row][column];
+        if self.kinds[row] == TableRowKind::Rule || cell.bytes.is_empty() {
+            return 0;
+        }
+        if cell.cells.len() <= width {
+            // The whole value fits on one line; there is nothing to flow.
+            return 1;
+        }
+        match flow_cell(
+            &self.source[row],
+            cell,
+            width,
+            cap,
+            Overlong::Break,
+            cell_width,
+            flow,
+        ) {
+            Ok(()) if !flow.truncated => flow.len,
+            _ => cap + 1,
+        }
+    }
+
+    /// The distinct values of every column, widest first. Equal values flow
+    /// alike, so a column of repeated statuses or image names is measured once,
+    /// and a value that fits on one line ends the search for the rest.
+    fn distinct_cells(&self) -> Vec<DistinctCells> {
+        let rows = self.source.len();
+        (0..self.starts.len())
+            .map(|column| {
+                let mut seen: HashMap<&str, u32> = HashMap::new();
+                let mut rows_of: Vec<usize> = Vec::new();
+                let mut index = vec![NO_CELL; rows];
+                for (row, slot) in index.iter_mut().enumerate() {
+                    let cell = &self.cells[row][column];
+                    if self.kinds[row] == TableRowKind::Rule || cell.bytes.is_empty() {
+                        continue;
+                    }
+                    let text = &self.source[row][cell.bytes.clone()];
+                    let next = rows_of.len() as u32;
+                    *slot = *seen.entry(text).or_insert_with(|| {
+                        rows_of.push(row);
+                        next
+                    });
+                }
+                // Widest first: a failing width is found at once, and a value
+                // no wider than the width ends the walk for every later one.
+                let mut order: Vec<u32> = (0..rows_of.len() as u32).collect();
+                order.sort_by_key(|slot| {
+                    std::cmp::Reverse(
+                        self.cells[rows_of[*slot as usize]][column].cells.len(),
+                    )
+                });
+                let mut rank = vec![0u32; order.len()];
+                for (position, slot) in order.iter().enumerate() {
+                    rank[*slot as usize] = position as u32;
+                }
+                for slot in &mut index {
+                    if *slot != NO_CELL {
+                        *slot = rank[*slot as usize];
+                    }
+                }
+                DistinctCells {
+                    rows: order.iter().map(|slot| rows_of[*slot as usize]).collect(),
+                    index,
+                }
+            })
+            .collect()
+    }
+
+    /// Lines every row of `column` needs at `width`, as a vector indexed by row.
+    fn column_lines(
+        &self,
+        column: usize,
+        distinct: &DistinctCells,
+        width: usize,
+        cell_width: &impl Fn(&str) -> usize,
+        flow: &mut Flow,
+    ) -> Vec<u8> {
+        let lines: Vec<u8> = distinct
+            .rows
+            .iter()
+            .map(|row| {
+                self.lines_at(*row, column, width, MAX_CELL_LINES, cell_width, flow) as u8
+            })
+            .collect();
+        distinct
+            .index
+            .iter()
+            .map(|slot| lines.get(*slot as usize).copied().unwrap_or(0))
+            .collect()
+    }
+
+    /// Whether every value of `column` shows in full within `lines` lines at
+    /// `width`, breaking words that are too wide.
+    fn column_fits_in(
+        &self,
+        column: usize,
+        distinct: &DistinctCells,
+        width: usize,
+        lines: usize,
+        cell_width: &impl Fn(&str) -> usize,
+        flow: &mut Flow,
+    ) -> bool {
+        for row in &distinct.rows {
+            if self.cells[*row][column].cells.len() <= width {
+                return true;
+            }
+            if self.lines_at(*row, column, width, lines, cell_width, flow) > lines {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Whether every value of `column` shows in full at `width`.
     fn column_fits(
         &self,
@@ -655,13 +1019,22 @@ impl Table {
         width: usize,
         max_lines: usize,
         cell_width: &impl Fn(&str) -> usize,
+        flow: &mut Flow,
     ) -> bool {
         self.source.iter().zip(&self.cells).zip(&self.kinds).all(
             |((source, cells), kind)| {
                 *kind == TableRowKind::Rule
                     || cells[column].bytes.is_empty()
-                    || flow_cell(source, &cells[column], width, max_lines, cell_width)
-                        .is_ok_and(|flow| !flow.truncated)
+                    || flow_cell(
+                        source,
+                        &cells[column],
+                        width,
+                        max_lines,
+                        Overlong::Clip,
+                        cell_width,
+                        flow,
+                    )
+                    .is_ok_and(|()| !flow.truncated)
             },
         )
     }
@@ -673,6 +1046,7 @@ impl Table {
         profile: &Profile,
         max_lines: usize,
         cell_width: &impl Fn(&str) -> usize,
+        flow: &mut Flow,
     ) -> usize {
         let high = profile.desired[column];
         let mut low = profile.token[column]
@@ -682,7 +1056,7 @@ impl Table {
         // `column_fits` is monotone in width, so bisection finds the minimum.
         while low < high {
             let middle = low + (high - low) / 2;
-            if self.column_fits(column, middle, max_lines, cell_width) {
+            if self.column_fits(column, middle, max_lines, cell_width, flow) {
                 high = middle;
             } else {
                 low = middle + 1;
@@ -692,10 +1066,11 @@ impl Table {
     }
 
     /// Lay out a header-bearing table according to `options`. `Wrap` is the
-    /// classic layout; the other policies keep tokens whole, cap cell height
-    /// and mark clipped values. If a pane is too narrow for readable clipped
-    /// cells, the classic layout is used so the table never disappears sooner
-    /// than it did before.
+    /// classic layout. `Smart` shows every value, breaking over-long words at
+    /// natural separators, and picks widths that keep the table short.
+    /// `Truncate` keeps words whole, one line per cell, and marks clipped
+    /// values. When a pane is too narrow for a readable arrangement the classic
+    /// layout is used, so the table never disappears sooner than it did before.
     pub fn layout(
         &self,
         width: usize,
@@ -705,75 +1080,32 @@ impl Table {
         if self.header == super::HeaderConfidence::None {
             return Err(WrapError::UncertainHeader);
         }
-        if options.overflow == OverflowPolicy::Wrap {
-            return self.wrap(width, cell_width);
-        }
-        match self.smart_layout(width, options.lines(), &cell_width)? {
+        let laid_out = match options.overflow {
+            OverflowPolicy::Wrap => return self.wrap(width, cell_width),
+            OverflowPolicy::Smart => {
+                self.full_layout(width, options.lines(), &cell_width)?
+            }
+            OverflowPolicy::Truncate => {
+                self.clipped_layout(width, options.lines(), &cell_width)?
+            }
+        };
+        match laid_out {
             Some(table) => Ok(table),
             None => self.wrap(width, cell_width),
         }
     }
 
-    fn smart_layout(
+    /// Place every cell at the given column content widths. Returns `None`
+    /// when `overlong` is [`Overlong::Break`] and a value still did not fit,
+    /// which only happens for a glyph wider than its column or text that needs
+    /// more than [`MAX_CELL_LINES`] lines; the caller then uses another layout.
+    fn build(
         &self,
-        width: usize,
+        widths: &[usize],
         max_lines: usize,
+        overlong: Overlong,
         cell_width: &impl Fn(&str) -> usize,
     ) -> Result<Option<WrappedTable>, WrapError> {
-        let columns = self.starts.len();
-        let available = width.min(MAX_TABLE_CELLS);
-        let Some(budget) = available.checked_sub(columns * 2).filter(|b| *b > 0) else {
-            return Ok(None);
-        };
-        let profile = self.profile(cell_width);
-        let mut widths = profile.desired.clone();
-        let mut need = widths.iter().sum::<usize>().saturating_sub(budget);
-        if need > 0 {
-            let comfort: Vec<usize> = (0..columns)
-                .map(|column| {
-                    self.comfortable_width(column, &profile, max_lines, cell_width)
-                })
-                .collect();
-            // A column keeps its header on one line, up to a point, at every
-            // stage. `readable` clips long values to a still-useful stub;
-            // `minimum` is the narrowest clipped column worth drawing.
-            let floor = |previous: &[usize], target: usize| -> Vec<usize> {
-                previous
-                    .iter()
-                    .zip(&profile.header)
-                    .map(|(previous, header)| {
-                        (*previous).min(target.max((*header).min(MAX_HEADER_FLOOR)))
-                    })
-                    .collect()
-            };
-            let readable = floor(&comfort, READABLE_CLIPPED_WIDTH);
-            let minimum = floor(&readable, MIN_CLIPPED_WIDTH);
-            // Lower priority columns give up width before more important ones,
-            // down to a readable stub; only then do the others wrap or clip.
-            for (priority, floors) in [
-                (ColumnPriority::Low, &comfort),
-                (ColumnPriority::Low, &readable),
-                (ColumnPriority::Normal, &comfort),
-                (ColumnPriority::High, &comfort),
-                (ColumnPriority::Normal, &readable),
-                (ColumnPriority::High, &readable),
-                (ColumnPriority::Low, &minimum),
-                (ColumnPriority::Normal, &minimum),
-                (ColumnPriority::High, &minimum),
-            ] {
-                let members: Vec<usize> = (0..columns)
-                    .filter(|column| profile.priority[*column] == priority)
-                    .collect();
-                need = shrink_widest(&mut widths, floors, &members, need);
-                if need == 0 {
-                    break;
-                }
-            }
-            if need > 0 {
-                return Ok(None);
-            }
-        }
-
         let right_aligned = self.right_aligned_columns();
         let mut x = 0;
         let table_columns: Vec<_> = widths
@@ -792,6 +1124,7 @@ impl Table {
         let mut rows = Vec::with_capacity(self.source.len());
         let mut remaining_fragments = MAX_WRAPPED_TABLE_FRAGMENTS;
         let mut total_lines = 0usize;
+        let mut flow = Flow::default();
         for ((source, source_cells), kind) in
             self.source.iter().zip(&self.cells).zip(&self.kinds)
         {
@@ -800,8 +1133,18 @@ impl Table {
             for ((cell, column), right_aligned) in
                 source_cells.iter().zip(&table_columns).zip(&right_aligned)
             {
-                let flow =
-                    flow_cell(source, cell, column.content_width, max_lines, cell_width)?;
+                flow_cell(
+                    source,
+                    cell,
+                    column.content_width,
+                    max_lines,
+                    overlong,
+                    cell_width,
+                    &mut flow,
+                )?;
+                if flow.truncated && overlong == Overlong::Break {
+                    return Ok(None);
+                }
                 let mut fragments = Vec::with_capacity(flow.len);
                 for line in &flow.lines[..flow.len] {
                     remaining_fragments = remaining_fragments
@@ -850,6 +1193,433 @@ impl Table {
             columns: table_columns,
             rows,
         }))
+    }
+
+    /// Show every value. Columns start at the width their longest value needs.
+    /// When the pane is narrower, the allocation below takes the cheapest width
+    /// available, measured in lines added to the table per cell saved, until the
+    /// table fits. Whole words are kept first, then over-long words break at
+    /// separators, and only a pane too narrow for that falls back to the
+    /// classic wrap. Nothing is ever clipped.
+    fn full_layout(
+        &self,
+        width: usize,
+        soft_lines: usize,
+        cell_width: &impl Fn(&str) -> usize,
+    ) -> Result<Option<WrappedTable>, WrapError> {
+        let columns = self.starts.len();
+        let available = width.min(MAX_TABLE_CELLS);
+        let Some(budget) = available.checked_sub(columns * 2).filter(|b| *b > 0) else {
+            return Ok(None);
+        };
+        let profile = self.profile(cell_width);
+        if profile.desired.iter().sum::<usize>() <= budget {
+            return self.build(
+                &profile.desired,
+                MAX_CELL_LINES,
+                Overlong::Break,
+                cell_width,
+            );
+        }
+        for floors in [profile.words_floor(), profile.split_floor()] {
+            let Some(widths) =
+                self.allocate(&profile, &floors, budget, soft_lines, cell_width)
+            else {
+                continue;
+            };
+            if let Some(table) =
+                self.build(&widths, MAX_CELL_LINES, Overlong::Break, cell_width)?
+            {
+                return Ok(Some(table));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Choose content widths that fit `budget` with every column at or above
+    /// its floor. The table starts at its natural width. Each step narrows the
+    /// column that adds the least height per cell saved: a column whose values
+    /// are short keeps its width because narrowing it would wrap every row,
+    /// while a long value gives up width at the cost of lines in one row.
+    /// Returns `None` when the floors do not fit.
+    fn allocate(
+        &self,
+        profile: &Profile,
+        floors: &[usize],
+        budget: usize,
+        soft_lines: usize,
+        cell_width: &impl Fn(&str) -> usize,
+    ) -> Option<Vec<usize>> {
+        let columns = self.starts.len();
+        let rows = self.source.len();
+        if floors.iter().sum::<usize>() > budget {
+            return None;
+        }
+        let soft = soft_lines.clamp(1, MAX_CELL_LINES);
+        let distinct = self.distinct_cells();
+        let cost =
+            |height: usize| height + TALL_ROW_PENALTY * height.saturating_sub(soft);
+        let mut flow = Flow::default();
+        let mut widths = profile.desired.clone();
+        let mut need = widths.iter().sum::<usize>().saturating_sub(budget);
+        // Lines each cell needs at the current width, indexed `column * rows + row`.
+        // Every cell fits on one line at its column's natural width.
+        let mut current = vec![0u8; columns * rows];
+        for (column, line) in current.chunks_mut(rows.max(1)).enumerate() {
+            for (row, slot) in line.iter_mut().enumerate() {
+                let populated = self.kinds[row] != TableRowKind::Rule
+                    && !self.cells[row][column].bytes.is_empty();
+                *slot = u8::from(populated);
+            }
+        }
+        let mut steps: Vec<Option<Vec<Step>>> = vec![None; columns];
+        for _ in 0..MAX_ALLOCATION_STEPS {
+            if need == 0 {
+                return Some(widths);
+            }
+            for column in 0..columns {
+                if steps[column].is_none() {
+                    let tallest = current[column * rows..(column + 1) * rows]
+                        .iter()
+                        .copied()
+                        .max()
+                        .map_or(1, usize::from)
+                        .max(1);
+                    steps[column] = Some(self.next_steps(
+                        column,
+                        &distinct[column],
+                        ColumnBounds {
+                            width: widths[column],
+                            floor: floors[column],
+                            tallest,
+                        },
+                        cell_width,
+                        &mut flow,
+                    ));
+                }
+            }
+            // The two tallest cells of each row tell what a row would measure
+            // without one column.
+            let mut row_tallest = vec![(1usize, usize::MAX, 1usize); rows];
+            for (row, entry) in row_tallest.iter_mut().enumerate() {
+                for column in 0..columns {
+                    let lines = usize::from(current[column * rows + row]);
+                    if lines > entry.0 {
+                        *entry = (lines, column, entry.0);
+                    } else if lines > entry.2 {
+                        entry.2 = lines;
+                    }
+                }
+            }
+            let mut best: Option<Candidate> = None;
+            let mut cheapest_enough: Option<Candidate> = None;
+            for column in 0..columns {
+                let Some(options) = &steps[column] else {
+                    continue;
+                };
+                for (index, step) in options.iter().enumerate() {
+                    let saved = widths[column] - step.width;
+                    let mut delta = 0i64;
+                    for (row, (first, owner, second)) in row_tallest.iter().enumerate() {
+                        let others = if *owner == column { *second } else { *first };
+                        let after = others.max(usize::from(step.lines[row])).max(1);
+                        let before = (*first).max(1);
+                        delta += cost(after) as i64 - cost(before) as i64;
+                        let gained = usize::from(step.lines[row])
+                            .saturating_sub(usize::from(current[column * rows + row]));
+                        delta += (gained * WRAP_NOISE[profile.priority[column] as usize])
+                            as i64;
+                    }
+                    let candidate = Candidate {
+                        column,
+                        step: index,
+                        saved,
+                        delta,
+                        priority: profile.priority[column],
+                    };
+                    if best.is_none_or(|best| candidate.cheaper_per_cell(&best)) {
+                        best = Some(candidate);
+                    }
+                    if saved >= need
+                        && cheapest_enough
+                            .is_none_or(|chosen| candidate.cheaper_overall(&chosen))
+                    {
+                        cheapest_enough = Some(candidate);
+                    }
+                }
+            }
+            let chosen = match (best, cheapest_enough) {
+                (Some(best), Some(enough)) if best.saved >= need => enough,
+                (Some(best), _) => best,
+                (None, _) => return None,
+            };
+            let column = chosen.column;
+            let step = steps[column]
+                .take()
+                .and_then(|options| options.into_iter().nth(chosen.step))?;
+            let take = chosen.saved.min(need);
+            let mut lines = step.lines;
+            let mut width = step.width;
+            if take < chosen.saved {
+                // Only part of the step is needed: stop above the narrowest
+                // width so the column keeps as much room as the pane allows.
+                let partial = widths[column] - take;
+                let measured = self.column_lines(
+                    column,
+                    &distinct[column],
+                    partial,
+                    cell_width,
+                    &mut flow,
+                );
+                if measured
+                    .iter()
+                    .all(|lines| usize::from(*lines) <= MAX_CELL_LINES)
+                {
+                    lines = measured;
+                    width = partial;
+                }
+            }
+            need = need.saturating_sub(widths[column] - width);
+            widths[column] = width;
+            current[column * rows..(column + 1) * rows].copy_from_slice(&lines);
+        }
+        None
+    }
+
+    /// The next narrower widths worth taking for `column`, widest first: for
+    /// each taller cap on a cell, the narrowest width that keeps every value
+    /// within it, and the lines every row would then need. Looking a few caps
+    /// ahead lets the allocator prefer one deep narrowing over several shallow
+    /// ones that each wrap many rows. Empty when the column cannot narrow.
+    fn next_steps(
+        &self,
+        column: usize,
+        distinct: &DistinctCells,
+        bounds: ColumnBounds,
+        cell_width: &impl Fn(&str) -> usize,
+        flow: &mut Flow,
+    ) -> Vec<Step> {
+        let ColumnBounds {
+            width,
+            floor,
+            tallest,
+        } = bounds;
+        let mut found: Vec<Step> = Vec::new();
+        if width <= floor {
+            return found;
+        }
+        let mut reached = width;
+        for lines in tallest..=MAX_CELL_LINES {
+            // One cell narrower must still fit, or this cap saves nothing.
+            if !self.column_fits_in(
+                column,
+                distinct,
+                reached - 1,
+                lines,
+                cell_width,
+                flow,
+            ) {
+                continue;
+            }
+            let mut low = floor;
+            let mut high = reached;
+            // Fitting is monotone in width for the same cap, so bisect.
+            while low < high {
+                let middle = low + (high - low) / 2;
+                if self.column_fits_in(column, distinct, middle, lines, cell_width, flow)
+                {
+                    high = middle;
+                } else {
+                    low = middle + 1;
+                }
+            }
+            if high >= reached {
+                continue;
+            }
+            let measured = self.column_lines(column, distinct, high, cell_width, flow);
+            if measured
+                .iter()
+                .any(|lines| usize::from(*lines) > MAX_CELL_LINES)
+            {
+                break;
+            }
+            found.push(Step {
+                width: high,
+                lines: measured,
+            });
+            reached = high;
+            if found.len() == STEP_LOOKAHEAD || reached <= floor {
+                break;
+            }
+        }
+        found
+    }
+
+    /// Keep words whole and truncate to one line per cell, with an ellipsis.
+    /// Columns give up width in stages from the least to the most important.
+    /// The opt-in compact layout; it is the only one that hides part of a value.
+    fn clipped_layout(
+        &self,
+        width: usize,
+        max_lines: usize,
+        cell_width: &impl Fn(&str) -> usize,
+    ) -> Result<Option<WrappedTable>, WrapError> {
+        let columns = self.starts.len();
+        let available = width.min(MAX_TABLE_CELLS);
+        let Some(budget) = available.checked_sub(columns * 2).filter(|b| *b > 0) else {
+            return Ok(None);
+        };
+        let profile = self.profile(cell_width);
+        let mut widths = profile.desired.clone();
+        let mut need = widths.iter().sum::<usize>().saturating_sub(budget);
+        if need > 0 {
+            let mut flow = Flow::default();
+            let comfort: Vec<usize> = (0..columns)
+                .map(|column| {
+                    self.comfortable_width(
+                        column, &profile, max_lines, cell_width, &mut flow,
+                    )
+                })
+                .collect();
+            // A column keeps its header on one line, up to a point, at every
+            // stage. `readable` clips long values to a still-useful stub;
+            // `minimum` is the narrowest clipped column worth drawing.
+            let floor = |previous: &[usize], target: usize| -> Vec<usize> {
+                previous
+                    .iter()
+                    .zip(&profile.header)
+                    .map(|(previous, header)| {
+                        (*previous).min(target.max((*header).min(MAX_HEADER_FLOOR)))
+                    })
+                    .collect()
+            };
+            let readable = floor(&comfort, READABLE_CLIPPED_WIDTH);
+            let minimum = floor(&readable, MIN_CLIPPED_WIDTH);
+            // Lower priority columns give up width before more important ones,
+            // down to a readable stub; only then do the others wrap or clip.
+            for (priority, floors) in [
+                (ColumnPriority::Low, &comfort),
+                (ColumnPriority::Low, &readable),
+                (ColumnPriority::Normal, &comfort),
+                (ColumnPriority::High, &comfort),
+                (ColumnPriority::Normal, &readable),
+                (ColumnPriority::High, &readable),
+                (ColumnPriority::Low, &minimum),
+                (ColumnPriority::Normal, &minimum),
+                (ColumnPriority::High, &minimum),
+            ] {
+                let members: Vec<usize> = (0..columns)
+                    .filter(|column| profile.priority[*column] == priority)
+                    .collect();
+                need = shrink_widest(&mut widths, floors, &members, need);
+                if need == 0 {
+                    break;
+                }
+            }
+            if need > 0 {
+                return Ok(None);
+            }
+        }
+        self.build(&widths, max_lines, Overlong::Clip, cell_width)
+    }
+}
+
+/// Where a column stands when the next narrowing is sought: its width now, the
+/// narrowest it may be, and the most lines any of its cells uses.
+#[derive(Clone, Copy)]
+struct ColumnBounds {
+    width: usize,
+    floor: usize,
+    tallest: usize,
+}
+
+/// Marks a row with no cell in a column.
+const NO_CELL: u32 = u32::MAX;
+
+/// One column's distinct values: a representative row for each, widest first,
+/// and for every row the position of its value in that order.
+struct DistinctCells {
+    rows: Vec<usize>,
+    index: Vec<u32>,
+}
+
+/// A column narrowing worth taking: the width it would reach and the lines
+/// every row then needs, indexed by row.
+#[derive(Clone)]
+struct Step {
+    width: usize,
+    lines: Vec<u8>,
+}
+
+#[derive(Clone, Copy)]
+struct Candidate {
+    column: usize,
+    /// Which of the column's narrowing options this is.
+    step: usize,
+    saved: usize,
+    /// Change in the table's weighted height if the step is taken.
+    delta: i64,
+    priority: ColumnPriority,
+}
+
+impl Candidate {
+    /// Lower cost per cell saved wins. Ties go to the less important column,
+    /// then to the rightmost one.
+    fn cheaper_per_cell(&self, other: &Self) -> bool {
+        let mine = i128::from(self.delta) * other.saved as i128;
+        let theirs = i128::from(other.delta) * self.saved as i128;
+        (mine, self.priority, std::cmp::Reverse(self.column))
+            < (theirs, other.priority, std::cmp::Reverse(other.column))
+    }
+
+    /// Lower total cost wins; ties as above. Used for the step that finishes
+    /// the job, where saving more than needed has no value.
+    fn cheaper_overall(&self, other: &Self) -> bool {
+        (self.delta, self.priority, std::cmp::Reverse(self.column))
+            < (other.delta, other.priority, std::cmp::Reverse(other.column))
+    }
+}
+
+impl Profile {
+    /// Narrowest width of each column that keeps words whole. A long free-text
+    /// column may still break at a strong separator, which keeps `host:port`,
+    /// path and list pieces whole; every other column keeps its longest word.
+    fn words_floor(&self) -> Vec<usize> {
+        (0..self.desired.len())
+            .map(|column| {
+                let natural = if self.priority[column] == ColumnPriority::Low {
+                    self.segment[column]
+                } else {
+                    self.token[column]
+                };
+                self.floor(column, natural)
+            })
+            .collect()
+    }
+
+    /// Narrowest width when words may be cut: free text and ordinary columns
+    /// shrink to a stub, while identifiers, counts and times keep their words.
+    fn split_floor(&self) -> Vec<usize> {
+        let words = self.words_floor();
+        (0..self.desired.len())
+            .map(|column| {
+                let natural = if self.priority[column] == ColumnPriority::High {
+                    self.token[column]
+                } else {
+                    self.token[column].min(MIN_SPLIT_WIDTH)
+                };
+                self.floor(column, natural).min(words[column])
+            })
+            .collect()
+    }
+
+    /// A floor never drops below the widest glyph or a short header, and never
+    /// exceeds the column's natural width.
+    fn floor(&self, column: usize, natural: usize) -> usize {
+        natural
+            .max(self.unit[column])
+            .max(self.header[column].min(MAX_HEADER_FLOOR))
+            .clamp(1, self.desired[column])
     }
 }
 

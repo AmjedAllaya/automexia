@@ -454,8 +454,9 @@ fn core_table_view(c: &mut Criterion) {
             });
         });
     }
-    // Smart layout: column priority, whole tokens and ellipsis clipping must stay
-    // within one pane for tables of the same bounded sizes as the classic wrap.
+    // Full-value layout: column priority, natural breaks and height-aware widths
+    // must stay within one pane for tables of the same bounded sizes as the
+    // classic wrap, and must never clip a value.
     for count in [6, 256] {
         use automexia_ui_model::tables::LayoutOptions;
         let line = |id: &str, image: &str, status: &str, ports: &str, name: &str| {
@@ -485,12 +486,72 @@ fn core_table_view(c: &mut Criterion) {
                     assert_eq!(layout.rows.len(), count);
                     assert!(layout.width <= width);
                     for row in &layout.rows {
-                        assert!(row.height <= 2, "width {width}");
+                        assert!(
+                            row.height <= automexia_ui_model::tables::MAX_CELL_LINES,
+                            "width {width}"
+                        );
                         for (column, cell) in layout.columns.iter().zip(&row.cells) {
+                            assert!(!cell.ellipsis, "width {width}");
                             assert!(cell.fragments.iter().all(|fragment| {
                                 cell.leading_cells + fragment.source_cells.len()
                                     <= column.content_width
                             }));
+                        }
+                    }
+                    black_box(layout);
+                }
+            });
+        });
+    }
+    // The same, for the case the allocation exists for: seven columns whose last
+    // one is a long port list, in panes far narrower than the table.
+    for count in [6, 256] {
+        use automexia_ui_model::tables::LayoutOptions;
+        let widths = [14, 50, 24, 13, 25, 130, 17];
+        let line = |cells: [&str; 7]| {
+            cells
+                .iter()
+                .zip(widths)
+                .map(|(cell, width)| format!("{cell:<width$}"))
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        };
+        let source: Vec<String> = std::iter::once(line([
+            "CONTAINER ID",
+            "IMAGE",
+            "COMMAND",
+            "CREATED",
+            "STATUS",
+            "PORTS",
+            "NAMES",
+        ]))
+        .chain((1..count).map(|row| {
+            line([
+                &format!("{:012x}", 0x3af0_e324_9391u64 + row as u64),
+                "registry.example.com/team/service/api:v1.2.3",
+                "\"/entrypoint.sh redp…\"",
+                "5 weeks ago",
+                "Up 30 minutes (healthy)",
+                "8081-8082/tcp, 127.0.0.1:9644->9644/tcp, 9092/tcp, 127.0.0.1:18081->18081/tcp, 127.0.0.1:19092->19092/tcp",
+                &format!("shop-api-{row}"),
+            ])
+        }))
+        .collect();
+        group.bench_function(format!("full_layout_checked_busy_{count}"), |b| {
+            b.iter(|| {
+                let table = Table::detect(black_box(source.clone()), cell_width).unwrap();
+                assert_eq!(table.source(), source);
+                for width in [110, 150, 190] {
+                    let layout = table
+                        .layout(black_box(width), LayoutOptions::default(), cell_width)
+                        .unwrap();
+                    assert_eq!(layout.columns.len(), 7);
+                    assert_eq!(layout.rows.len(), count);
+                    assert!(layout.width <= width);
+                    for row in &layout.rows {
+                        for cell in &row.cells {
+                            assert!(!cell.ellipsis, "width {width}");
                         }
                     }
                     black_box(layout);

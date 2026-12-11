@@ -34,8 +34,8 @@ impl TableBorderWeight {
     }
 }
 choices!(TableOverflow, Smart,
-    Smart => ("smart", "Compact rows"), Wrap => ("wrap", "Wrap everything"),
-    Truncate => ("truncate", "One line per cell"),
+    Smart => ("smart", "Show in full"), Wrap => ("wrap", "Wrap anywhere"),
+    Truncate => ("truncate", "One line, clipped"),
 );
 choices!(TableBanding, None,
     None => ("none", "Off"), Rows => ("rows", "Alternating rows"),
@@ -73,9 +73,11 @@ pub struct TableAppearance {
     pub header_bold: Option<bool>,
     #[serde(rename = "banding", skip_serializing_if = "Option::is_none")]
     pub banding: Option<TableBanding>,
-    /// `smart` keeps tokens whole, caps rows at two lines and ends clipped
-    /// values with an ellipsis; `wrap` is the classic full wrap; `truncate`
-    /// keeps every cell on one line. The terminal's text is never changed.
+    /// `smart` shows every value in full: words stay whole, a long word breaks
+    /// at its natural separators, and column widths keep the table short;
+    /// `wrap` is the classic wrap between any two characters; `truncate` keeps
+    /// every cell on one line and ends a clipped value with an ellipsis. The
+    /// terminal's text is never changed, so copying always gives the original.
     #[serde(rename = "overflow", skip_serializing_if = "Option::is_none")]
     pub overflow: Option<TableOverflow>,
     /// Color ids, sizes, ages and addresses by shape, and limit a calm status

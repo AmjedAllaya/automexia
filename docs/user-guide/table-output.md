@@ -1,33 +1,44 @@
 # Table output
 
-Header tables in normal terminal output can appear inline with borders. Rows
-stay compact when a pane narrows, and every cell in a row keeps the same height.
-Words stay whole, spaces provide preferred breaks in values such as
-`94 (17s ago)`, and a value that still does not fit ends with `…` instead of
-spilling into the next column. The terminal's original text, VT grid, cursor and
-reflow remain the source of truth.
+Header tables in normal terminal output can appear inline with borders. Every
+value is shown in full: a value that does not fit its column wraps onto more
+lines inside its cell instead of being cut, and every cell in a row keeps the
+same height. Words stay whole, and spaces provide the preferred breaks in values
+such as `94 (17s ago)`. The terminal's original text, VT grid, cursor and reflow
+remain the source of truth.
 
-## Compact layout and colors
+## Full values and colors
 
 By default (`overflow = "smart"`) a column is as wide as its content needs. When
-the pane is narrower than the table, columns give up width in this order:
+the pane is narrower than the table, Automexia picks the column widths that keep
+the whole table shortest, so one long list wraps in its own row instead of every
+short value wrapping in every row:
 
-1. Long free text, paths, image names and lists shrink first.
+1. Long free text, paths, image names and lists give up width first.
 2. Ordinary short text follows.
-3. Short identifiers, counts, sizes, ages and right-aligned values are protected
-   until last.
+3. Short identifiers, counts, sizes, ages and right-aligned values keep their
+   width and stay on one line for as long as possible.
 
-A cell uses at most two lines. A value that needs more is clipped at a word
-boundary and ends with `…`. Headers stay on one line while another column can
-absorb the shortage. If the pane is too narrow for readable columns, Automexia
-falls back to wrapping between characters, and if even that cannot fit, the
-original terminal output stays on screen.
+A value wider than its column breaks where a reader would: at spaces first, then
+after separators such as `/`, `,`, `;`, `|`, `&` and `>`, then after `:`, `=`,
+`.`, `-` and `_`, and only then between characters. A registry path such as
+`registry.example.com/team/broker/broker:v1.2.3` wraps after its slashes, and a
+list of published ports wraps between mappings. Continuation lines stay aligned
+in their column. Headers stay on one line while another column can absorb the
+shortage. If the pane is too narrow for that, Automexia cuts inside words of free
+text columns, then wraps between any two characters, and if even that cannot
+fit, the original terminal output stays on screen. Widening the pane brings the
+compact layout back.
 
-The `…` is only drawn. It is not text in the terminal, so selecting and copying
-a clipped value gives the complete original value, and widening the pane
-restores it. Selecting also does not include borders or extra line breaks. To
-inspect or copy a whole table as plain text, select it in the terminal or open
-the focused viewer below.
+Nothing is drawn that is not in the terminal, and nothing is hidden, so
+selecting and copying gives the original text. Selecting also does not include
+borders or extra line breaks. To inspect or copy a whole table as plain text,
+select it in the terminal or open the focused viewer below.
+
+Some commands shorten a value before it reaches the terminal, for example the
+`COMMAND` column of `docker ps`, which ends at 20 characters with `…`. That text
+never reaches Automexia, so it cannot be restored. Ask the command for the
+complete value, such as `docker ps --no-trunc`.
 
 Values are colored by their shape, never by the command that produced them:
 hexadecimal ids and UUIDs, counts and sizes, ages and times, and ports or
@@ -42,12 +53,14 @@ Both choices are optional. Change them under **Customizations → Inline tables*
 
 ```toml
 [presentation.tables]
-overflow = "wrap"        # "smart" (default), "wrap" or "truncate" (one line)
+overflow = "truncate"    # "smart" (default, show in full), "wrap" or "truncate"
 semantic-colors = false  # plain text, no per-value colors
 ```
 
-`overflow = "wrap"` restores the earlier layout that wraps every long value onto
-as many lines as it needs. `"truncate"` keeps one line per row. Setting
+`overflow = "truncate"` (**One line, clipped**) is the compact layout: one line
+per row, where a value that does not fit ends with a drawn `…`. The `…` is not
+text in the terminal, so copying still gives the full value. `"wrap"` (**Wrap
+anywhere**) wraps every long value between any two characters, as before. Setting
 `presentation.inline-tables = false` turns the whole feature off. See
 [configuration](../CONFIGURATION.md).
 

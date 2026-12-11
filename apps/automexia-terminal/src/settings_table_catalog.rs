@@ -61,7 +61,7 @@ pub(super) fn descriptors(
         "tables.overflow",
         "Long values",
         TableOverflow,
-        "Compact rows clip with an ellipsis. Copied text is always the original."
+        "Show in full never hides text; one line clips with an ellipsis. Copied text is always the original."
     );
     choice!(
         banding,

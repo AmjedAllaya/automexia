@@ -179,8 +179,8 @@ needs recognizable headers, resource prefixes or condition fields; arbitrary
 JSON/YAML and custom-resource semantics are not inferred.
 **Inline tables** has separate controls for border style (solid, dashed, dotted,
 double or none), thickness, outer frame and row/column/header separators.
-**Long values** chooses compact rows that clip with an ellipsis (the default),
-wrapping everything, or one line per row, and **Value colors** turns the
+**Long values** chooses to show every value in full (the default), wrap between
+any two characters, or keep one clipped line per row, and **Value colors** turns the
 per-value colors on or off; copying and selecting always use the original text.
 See [table output](table-output.md). Choose
 **Alternating backgrounds → Alternating rows** for zebra stripes like a file
