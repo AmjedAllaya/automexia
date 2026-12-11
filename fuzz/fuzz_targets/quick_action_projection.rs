@@ -116,6 +116,7 @@ fuzz_target!(|data: &[u8]| {
             mutating_acknowledged: false,
             enabled: true,
         }),
+        table_row: None,
     };
     let actions = validate_quick_actions(QuickActionDocument {
         schema_version: 1,

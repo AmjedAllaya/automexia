@@ -155,6 +155,7 @@ fn workflow_roundtrip_and_legacy_actions_keep_distinct_execution_contracts() {
         provenance: ActionProvenance::User,
         enabled: true,
         alias_projection: None,
+        table_row: None,
     };
     let document = QuickActionDocument {
         schema_version: QUICK_ACTION_SCHEMA_VERSION,
