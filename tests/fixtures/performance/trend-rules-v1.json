@@ -9,8 +9,7 @@
       "source": "extensions/agent-workspace/benches/hook_path.rs",
       "paths": [
         "extensions/agent-workspace/",
-        "apps/automexia-terminal/src/automexia/agent_workspace.rs",
-        "apps/automexia-terminal/src/automexia/agent_workspace/",
+        "apps/automexia-terminal/src/automexia/builtins/agent_workspace.rs",
         "apps/automexia-terminal/src/bin/amx.rs"
       ]
     },

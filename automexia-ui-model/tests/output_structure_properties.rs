@@ -77,6 +77,58 @@ const SOUP: &[&str] = &[
     "]",
     "(",
     ")",
+    "Press",
+    "Enter",
+    "Select",
+    "Type",
+    "any",
+    "key",
+    "Ctrl-C",
+    "^C",
+    "<Enter>",
+    "to",
+    "or",
+    "?",
+    "Continue?",
+    "Do",
+    "you",
+    "want",
+    "continue?",
+    "(default:",
+    "8080):",
+    "[1-4]:",
+    "[y,n,q,/,?]",
+    "[y/d/N]",
+    "[x]",
+    "(*)",
+    "\u{25ef}",
+    "\u{276f}",
+    ">",
+    "'yes'",
+    "confirm:",
+    "(Use",
+    "keys)",
+    "[=====>",
+    "]",
+    "45%|\u{2588}\u{2588}\u{258c}",
+    "|",
+    "\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}",
+    "[#####]",
+    "\u{280b}",
+    "3.2MB/s",
+    "38.2it/s",
+    "12.3MB/45.6MB",
+    "00:12<00:14",
+    "req/s",
+    "Step",
+    "3/9",
+    "[1/4]",
+    "(2/3)",
+    "#5",
+    "RUN",
+    "--->",
+    "Done",
+    "complete",
 ];
 
 fn soup() -> impl Strategy<Value = String> {
@@ -149,7 +201,62 @@ const CREDENTIAL_LABELS: &[&str] = &[
     "Enter PIN:",
 ];
 
+/// Words that open the prompt rules, so random rows reach them often.
+const PROMPT_OPENERS: &[&str] = &[
+    "Press",
+    "Hit",
+    "Enter",
+    "Select",
+    "Type",
+    "Please",
+    "Do you want",
+    "Are you",
+    "Continue",
+    "?",
+    "[x]",
+    "- [ ]",
+    "( )",
+    "\u{276f}",
+    ">",
+    "  \u{25ef}",
+];
+
 proptest! {
+    #[test]
+    fn prompt_rules_return_well_formed_fields_for_any_continuation(
+        opener in prop::sample::select(PROMPT_OPENERS),
+        tail in prop_oneof![soup(), "[ -~]{0,60}", "\\PC{0,30}"],
+        next in prop::collection::vec(soup(), 0..4),
+    ) {
+        let row = format!("{opener} {tail}");
+        let mut analyzer = Analyzer::new();
+        analyzer.push_row(&row);
+        for other in &next {
+            analyzer.push_row(other);
+        }
+        analyzer.finish();
+        check(&row, analyzer.fields(0))?;
+        for (index, other) in next.iter().enumerate() {
+            check(other, analyzer.fields(index + 1))?;
+        }
+    }
+
+    #[test]
+    fn a_highlighted_entry_with_no_option_rows_is_never_promoted(
+        marker in prop::sample::select(vec!["\u{276f}", ">", "\u{25b8}", "\u{203a}"]),
+        label in "[A-Za-z][A-Za-z ]{0,20}",
+        gap in 1usize..3,
+        after in prop_oneof![Just(String::new()), Just("x".to_owned())],
+    ) {
+        // Nothing indented follows, so there are no options to choose from.
+        let row = format!("{marker}{}{label}", " ".repeat(gap));
+        let mut analyzer = Analyzer::new();
+        analyzer.push_row(&row);
+        analyzer.push_row(&after);
+        analyzer.finish();
+        prop_assert_ne!(analyzer.kind(0), LineKind::Prompt, "{:?}", row);
+    }
+
     #[test]
     fn nothing_typed_after_a_credential_label_is_ever_styled(
         label in prop::sample::select(CREDENTIAL_LABELS),

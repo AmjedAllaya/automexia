@@ -8,8 +8,9 @@
 use super::{
     credentials,
     lexer::{self, Word},
-    shapes, Analyzer, Field, FieldRole, LineKind, Row, FLAG_HEADING_CANDIDATE,
-    FLAG_ITEM_CANDIDATE, FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
+    progress, prompts, shapes, Analyzer, Field, FieldRole, LineKind, Row,
+    FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT,
+    FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -67,7 +68,7 @@ fn rule_line(text: &str, words: &[Word]) -> Option<char> {
     (count >= 3 && words.len() <= 3).then_some(lead)
 }
 
-fn push_field(out: &mut Vec<Field>, start: u32, end: u32, role: FieldRole) {
+pub(super) fn push_field(out: &mut Vec<Field>, start: u32, end: u32, role: FieldRole) {
     if end > start && out.len() < MAX_FIELDS_PER_ROW {
         out.push(Field { start, end, role });
     }
@@ -167,32 +168,6 @@ fn diff_row(
     None
 }
 
-/// `Proceed (y/n)?` and `Overwrite [y/N]:` end their choice group with
-/// punctuation that is not part of it.
-fn trim_prompt_tail(raw: &str) -> &str {
-    raw.trim_end_matches(['?', ':', '.'])
-}
-
-fn is_choice_group(raw: &str) -> bool {
-    let mut buffer = [0u8; 24];
-    if raw.len() > buffer.len() || !raw.is_ascii() {
-        return false;
-    }
-    for (slot, byte) in buffer.iter_mut().zip(raw.bytes()) {
-        *slot = byte.to_ascii_lowercase();
-    }
-    matches!(
-        &buffer[..raw.len()],
-        b"[y/n]"
-            | b"(y/n)"
-            | b"[yes/no]"
-            | b"(yes/no)"
-            | b"[y/n/q]"
-            | b"[y/n/a]"
-            | b"(yes/no/[fingerprint])"
-    )
-}
-
 fn is_bullet(raw: &str) -> bool {
     matches!(
         raw,
@@ -207,6 +182,7 @@ fn is_bullet(raw: &str) -> bool {
             | ">"
             | "="
             | "|"
+            | "--->"
     ) || shapes::is_glue(raw) && raw != "..." && raw != "\u{2026}" && raw != "|"
 }
 
@@ -461,6 +437,12 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
             w += 1;
             continue;
         }
+        // Progress bars: `[=====>    ]`, `45%|████▌     |`.
+        let used = progress::bar(text, words, w, toks);
+        if used > 0 {
+            w += used;
+            continue;
+        }
         // Timestamps may span several words (`2026-12-10 09:36:35 UTC`).
         let first = core.as_bytes()[0];
         if first.is_ascii_digit() || first.is_ascii_uppercase() {
@@ -488,6 +470,8 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                     Some(FieldRole::Size)
                 } else if shapes::duration_unit_word(unit) {
                     Some(FieldRole::Duration)
+                } else if shapes::rate_unit_word(unit) {
+                    Some(FieldRole::Number)
                 } else {
                     None
                 };
@@ -668,6 +652,92 @@ pub(super) fn merge(
     toks[first].comma = tail.comma;
     toks[first].quoted = false;
     toks.drain(first + 1..=last);
+}
+
+/// Replace whatever tokens overlap `start..end` with one token of `role`, and
+/// return its index. Tokens are kept sorted by position.
+fn cover(toks: &mut Vec<Tok>, start: u32, end: u32, role: FieldRole) -> usize {
+    let first = toks
+        .iter()
+        .position(|t| t.end > start)
+        .unwrap_or(toks.len());
+    let mut last = first;
+    while last < toks.len() && toks[last].start < end {
+        last += 1;
+    }
+    toks.drain(first..last);
+    toks.insert(
+        first,
+        Tok {
+            start,
+            end,
+            role: Some(role),
+            colon: false,
+            comma: false,
+            quoted: false,
+        },
+    );
+    first
+}
+
+/// Words that open a numbered step: `Step 3/9`, `Attempt 2/5`.
+const STEP_WORDS: [&str; 9] = [
+    "Step", "Stage", "Phase", "Task", "Attempt", "Pass", "Round", "Layer", "Retry",
+];
+
+/// A bracketed counter or percent at the start of a row (`[1/4]`, `(2/3)`,
+/// `[ 45%]`) or a `#5` step number: the prefix of a progress line.
+fn step_prefix(text: &str, tok: &Tok, index: usize) -> bool {
+    if !matches!(tok.role, Some(FieldRole::Counter | FieldRole::Percent)) {
+        return false;
+    }
+    let before = text.get(..tok.start as usize).unwrap_or("").trim_end();
+    let after = text.get(tok.end as usize..).unwrap_or("");
+    if before.ends_with(['[', '(']) && after.starts_with([']', ')']) {
+        return true;
+    }
+    index == 0 && tok_str(text, tok).starts_with('#')
+}
+
+/// Completion words that no log level covers: `Done.`, `Done in 3.4s.`,
+/// `All done!`, `Pull complete`, `transferring context: 2B done`.
+fn completion(text: &str, toks: &mut [Tok]) {
+    if toks.is_empty() || toks.len() > 6 {
+        return;
+    }
+    let last = toks.len() - 1;
+    let word = tok_str(text, &toks[0]);
+    if toks[0].plain()
+        && word == "Done"
+        && (toks.len() == 1 || tok_str(text, &toks[1]) == "in")
+    {
+        toks[0].role = Some(FieldRole::Success);
+        return;
+    }
+    if !toks[last].plain() || toks[last].colon {
+        return;
+    }
+    let tail = tok_str(text, &toks[last]);
+    let capitalised = toks
+        .iter()
+        .find(|t| t.plain())
+        .and_then(|t| tok_str(text, t).chars().next())
+        .is_some_and(char::is_uppercase);
+    let ends_a_phrase = match tail {
+        "complete" | "completed" | "finished" => toks.len() <= 4 && capitalised,
+        "done" => {
+            (toks.len() <= 3 && word == "All")
+                || (last > 0
+                    && matches!(
+                        toks[last - 1].role,
+                        Some(FieldRole::Size | FieldRole::Duration | FieldRole::Number)
+                    ))
+        }
+        _ => false,
+    };
+    if ends_a_phrase {
+        toks[last].role = Some(FieldRole::Success);
+    }
 }
 
 /// `Label: value` facts and comma lists of them. Returns whether any label was
@@ -891,7 +961,9 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         .enumerate()
         .rev()
         .take(2)
-        .find(|(_, word)| is_choice_group(trim_prompt_tail(word.raw(text))))
+        .find(|(_, word)| {
+            prompts::is_choice_group(prompts::trim_prompt_tail(word.raw(text)))
+        })
         .map(|(index, _)| index);
     if let Some(choice) = choice {
         let word = a.words[choice];
@@ -902,9 +974,19 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         if (1..=14).contains(&choice) {
             push_field(&mut out, first.start, question_end, FieldRole::Phase);
         }
-        let group_end = word.start + trim_prompt_tail(word.raw(text)).len() as u32;
+        let group_end =
+            word.start + prompts::trim_prompt_tail(word.raw(text)).len() as u32;
         push_field(&mut out, word.start, group_end, FieldRole::Prompt);
         row.kind = LineKind::Prompt;
+        finish_with(a, &mut row, &out);
+        a.toks = toks;
+        return row;
+    }
+
+    // 4b. Other prompts: requests, key presses, questions, `? question`.
+    if prompts::prompt_row(text, &a.words, &mut out) {
+        row.kind = LineKind::Prompt;
+        a.gutter = false;
         finish_with(a, &mut row, &out);
         a.toks = toks;
         return row;
@@ -964,6 +1046,67 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
             if raw == "-->" || (raw == "=" && was_gutter) {
                 kind = LineKind::Diagnostic;
             }
+        }
+    }
+
+    // A checkbox or radio marker, alone or after a bullet: `[x] done`,
+    // `- [ ] todo`, `( ) other`.
+    let box_at = usize::from(marker_row);
+    if let Some((mark, last_word)) = prompts::checkbox(text, &a.words, box_at) {
+        let (start, end) = (a.words[box_at].start, a.words[last_word].end);
+        let role = match mark {
+            prompts::Mark::On => FieldRole::Success,
+            prompts::Mark::Off => FieldRole::Muted,
+        };
+        lead = cover(&mut toks, start, end, role) + 1;
+        marker_row = true;
+    }
+
+    // Progress prefixes: a spinner glyph, `[1/4]`, `(2/3)`, `[ 45%]`, `#5`. What
+    // follows one is the step's action.
+    let mut prefix = false;
+    if !marker_row {
+        if words_len >= 2
+            && first.raw(text).chars().count() == 1
+            && first
+                .raw(text)
+                .chars()
+                .next()
+                .is_some_and(progress::is_spinner)
+        {
+            lead = 1;
+            prefix = true;
+        } else {
+            while lead < 3 && toks.get(lead).is_some_and(|t| step_prefix(text, t, lead)) {
+                lead += 1;
+                prefix = true;
+            }
+        }
+    }
+
+    // A highlighted menu entry (`❯ React`). Whether it really is one depends on
+    // its neighbours; `Analyzer::finish` decides. See `promote_menus`.
+    let mut menu = false;
+    if let Some(need) = prompts::selection_marker(first.raw(text)) {
+        if words_len >= 2 && a.alt.len() + 2 <= u32::MAX as usize {
+            let start = a.alt.len() as u32;
+            let rest = a.words[1];
+            a.alt.push(Field {
+                start: first.start,
+                end: first.end,
+                role: FieldRole::Prompt,
+            });
+            a.alt.push(Field {
+                start: rest.start,
+                end: last.end,
+                role: FieldRole::Prompt,
+            });
+            row.alt = (start, a.alt.len() as u32);
+            row.flags |= FLAG_MENU_SELECTED;
+            if need > 1 {
+                row.flags |= FLAG_MENU_STRICT;
+            }
+            menu = true;
         }
     }
 
@@ -1065,8 +1208,27 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
                 action = true;
             } else if tok.plain()
                 && !tok.colon
+                && STEP_WORDS.contains(&word)
+                && toks
+                    .get(lead + 1)
+                    .is_some_and(|next| next.role == Some(FieldRole::Counter))
+            {
+                // `Step 3/9`, `Attempt 2/5`.
+                toks[lead].role = Some(FieldRole::Phase);
+                action = true;
+            } else if prefix
+                && tok.plain()
+                && !tok.colon
+                && (3..=12).contains(&word.len())
+                && word.bytes().all(|b| b.is_ascii_uppercase())
+            {
+                // `RUN` in `[2/4] RUN apt-get update`, `CACHED` in `#5 CACHED`.
+                toks[lead].role = Some(FieldRole::Phase);
+                action = true;
+            } else if tok.plain()
+                && !tok.colon
                 && morphology_is_verb(word)
-                && has_structure(&toks[lead + 1..])
+                && (prefix || has_structure(&toks[lead + 1..]))
             {
                 let mut end_tok = lead;
                 // Particles extend the phrase (`Setting up`, `Preparing to unpack`).
@@ -1089,6 +1251,9 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         }
     }
     attach_subjects(text, &mut toks, lead);
+    if !heading_row {
+        completion(text, &mut toks);
+    }
 
     if action {
         kind = LineKind::Action;
@@ -1151,6 +1316,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         }
     }
     if all_plain
+        && !menu
         && row.indent > 0
         && kind == LineKind::Plain
         && !prose_like(text, &toks)

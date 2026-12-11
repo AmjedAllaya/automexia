@@ -92,7 +92,6 @@ pub fn setup_environment_variables(
     std::env::set_var("COLORTERM", "truecolor");
     std::env::set_var(product::SHELL_INTEGRATION_ENV, "1");
     // Panes of an outer Automexia must not make this one report to it.
-    automexia::agent_workspace::clear_inherited_environment();
     automexia::extension_host::host().clear_inherited_environment();
     std::env::remove_var("DESKTOP_STARTUP_ID");
     std::env::remove_var("XDG_ACTIVATION_TOKEN");
@@ -136,6 +135,9 @@ fn execute_cli_command(
         }
         CliCommand::Explain(command) => {
             automexia::local_tools::execute_explain(command, session).map_err(Into::into)
+        }
+        CliCommand::Cd(command) => {
+            automexia::places::execute(command, session).map_err(Into::into)
         }
         CliCommand::Open(command) => {
             automexia::directory_open::execute(command, session).map_err(Into::into)
@@ -228,7 +230,6 @@ fn execute_cli_command(
         CliCommand::Workspaces(command) => {
             automexia::connections::execute_workspaces_command(command)
         }
-        CliCommand::Agent(command) => automexia::agent_workspace::execute(command),
     }
 }
 
