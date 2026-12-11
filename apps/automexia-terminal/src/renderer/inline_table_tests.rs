@@ -179,6 +179,8 @@ fn compact_disk_table_keeps_numeric_alignment_ansi_selection_and_source_mapping(
 
 #[path = "table_appearance_tests.rs"]
 mod table_appearance_tests;
+#[path = "table_preview_tests.rs"]
+mod table_preview_tests;
 
 #[test]
 fn non_pod_kubernetes_tables_keep_their_palette_after_tabulation() {
@@ -925,7 +927,24 @@ fn inline_table_pixels_have_single_shared_edges_at_wide_narrow_and_fractional_si
         ] {
             let content = simple(columns);
             assert_eq!(content.inline_tables.surfaces.len(), 1);
-            let mut canvas = render(&content, scale, 8.0, 14.0);
+            // The default look is quieter than a full grid; ask for the grid so
+            // that every shared edge is exercised.
+            let grid = rio_backend::config::presentation::TableAppearance {
+                column_lines: Some(true),
+                row_lines: Some(true),
+                banding: Some(rio_backend::config::presentation::TableBanding::None),
+                ..Default::default()
+            };
+            let mut canvas = render_with_options(
+                &content,
+                scale,
+                8.0,
+                14.0,
+                PaintOptions {
+                    tables: grid,
+                    ..Default::default()
+                },
+            );
             let stroke = 1.0 / scale;
             let vertical: Vec<_> = canvas
                 .rects
