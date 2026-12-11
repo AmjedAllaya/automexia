@@ -59,9 +59,11 @@ mod window_controls_preview;
 use theme_gallery::{Gallery, GalleryTarget};
 pub(crate) use theme_gallery::{ThemeContext, ThemeIntent};
 use ui::{
-    action_button, centered_label, color_swatch, control, hint_accent, label,
-    numeric_zones, rect, rounded_fill, rounded_surface, shortcut_hint, wrapped, Canvas,
-    Rect, Row,
+    action_button, centered_label, color_swatch, control, control_column, hint_accent,
+    label, layout_row, numeric_zones, paint_caption, paint_row_text, paint_scroll_cue,
+    paint_select_chevrons, paint_stepper_frame, paint_toggle, rect, rounded_fill,
+    rounded_surface, shortcut_hint, wrapped, Canvas, ControlStyle, Metrics, Rect, Row,
+    RowInput,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -3810,16 +3812,7 @@ impl SettingsView {
             close,
             status,
         };
-        let opts = DrawOpts {
-            font_size: self.font.max(10.0),
-            ..DrawOpts::default()
-        };
-        let help_font = (self.font.max(10.0) * 0.76).max(9.0);
-        let help_line = help_font * 1.35;
-        let help_opts = DrawOpts {
-            font_size: help_font,
-            ..DrawOpts::default()
-        };
+        let metrics = Metrics::new(self.font, card.width);
         let mut rows = Vec::new();
         let mut top = 0.0;
         let mut previous_section = None;
@@ -3829,105 +3822,30 @@ impl SettingsView {
             .and_then(|navigation| navigation.active_key.as_ref())
             .is_some_and(|key| key.as_str() == "interface.header.background");
         if let Some((view, catalog)) = self.view.as_ref().zip(self.catalog.as_ref()) {
+            let is_navigation = |id: &SettingId| {
+                self.is_category_root() || slot_id_from_page(id).is_some()
+            };
+            // One control column for the whole page keeps every control on the
+            // same left edge, whatever mix of switches, choices and numbers.
+            let column = control_column(
+                text,
+                &metrics,
+                view.filtered_ids()
+                    .iter()
+                    .filter(|id| !is_navigation(id))
+                    .filter_map(|id| catalog.get(id)),
+                (body.width - 2.0 * metrics.pad).max(1.0),
+            );
             for id in view.filtered_ids() {
                 let Some(entry) = catalog.get(id) else {
                     continue;
                 };
-                let width = (body.width - 2.0 * pad).max(1.0);
-                let navigation =
-                    self.is_category_root() || slot_id_from_page(id).is_some();
-                let value = if navigation {
+                let navigation = is_navigation(id);
+                let caption = if navigation {
                     "›".into()
                 } else {
-                    display_value(entry)
+                    control_caption(entry)
                 };
-                let desired_control = if navigation {
-                    36.0
-                } else {
-                    match entry.kind {
-                        SettingKind::Boolean => self.font * 5.2 + 16.0,
-                        SettingKind::Number { .. }
-                        | SettingKind::ContinuousNumber { .. } => self.font * 10.0,
-                        SettingKind::Color { .. } => {
-                            text.measure(&value, &opts) + line + pad + 12.0
-                        }
-                        _ => (text.measure(&value, &opts) + 24.0)
-                            .clamp(self.font * 7.0, self.font * 15.0),
-                    }
-                };
-                let min_label = self.font
-                    * if matches!(entry.kind, SettingKind::Boolean) {
-                        8.0
-                    } else {
-                        10.0
-                    };
-                let inline = navigation || width - desired_control - pad >= min_label;
-                let control_width = if inline {
-                    desired_control.min(width)
-                } else {
-                    width
-                };
-                let text_width = if inline {
-                    (width - control_width - pad).max(1.0)
-                } else {
-                    width
-                };
-                let label_opts = DrawOpts {
-                    bold: navigation,
-                    ..opts
-                };
-                let mut lines =
-                    wrapped(&entry.label, text_width - 8.0, text, &label_opts);
-                let label_lines = lines.len();
-                lines.extend(visual_description_lines(
-                    entry,
-                    text_width - 8.0,
-                    text,
-                    &help_opts,
-                ));
-                if let Some(reason) = entry.availability.reason() {
-                    lines.extend(wrapped(reason, text_width - 8.0, text, &help_opts));
-                }
-                let value_width = if matches!(entry.kind, SettingKind::Color { .. }) {
-                    (control_width - line - pad - 8.0).max(1.0)
-                } else if matches!(entry.kind, SettingKind::Boolean) {
-                    (control_width - 40.0).max(1.0)
-                } else {
-                    (control_width - 16.0).max(1.0)
-                };
-                let value_lines = wrapped(&value, value_width, text, &opts);
-                let control_h = (value_lines.len().max(1) as f32 * line + 8.0).max(32.0);
-                let help_lines = lines.len().saturating_sub(label_lines);
-                let label_height = label_lines as f32 * line;
-                let text_height = label_height + 4.0 + help_lines as f32 * help_line;
-                let ownership_lines = if matches!(entry.kind, SettingKind::Action)
-                    && entry.scope
-                        != automexia_ui_model::settings::ChangeScope::ConfigOnly
-                {
-                    Vec::new()
-                } else {
-                    let badge = format!(
-                        "{} · {}",
-                        entry.origin.label(),
-                        entry.scope.compact_label()
-                    );
-                    wrapped(&badge, control_width - 8.0, text, &help_opts)
-                };
-                let ownership_count = ownership_lines.len();
-                lines.extend(ownership_lines);
-                let ownership_height = ownership_count as f32 * help_line;
-                let ownership_extra = if ownership_count == 0 {
-                    0.0
-                } else {
-                    ownership_height + 4.0
-                };
-                let block_height = if inline {
-                    text_height.max(control_h + ownership_extra)
-                } else {
-                    // Keep the input and ownership ahead of secondary prose.
-                    text_height + control_h + pad + ownership_extra
-                };
-                let height = block_height + pad * 2.0;
                 let group = if grouped_header {
                     crate::settings_catalog::interface_control_section(id.as_str())
                 } else if self.customizations.is_none()
@@ -3946,80 +3864,30 @@ impl SettingsView {
                         .filter(|group| previous_section != Some(*group))
                         .map(|group| {
                             let bounds = Rect {
-                                x: body.x + pad,
+                                x: body.x + metrics.pad,
                                 y: top,
-                                width: (body.width - 2.0 * pad).max(0.0),
-                                height: line + pad,
+                                width: (body.width - 2.0 * metrics.pad).max(0.0),
+                                height: metrics.line + metrics.pad,
                             };
-                            top += bounds.height + pad * 0.5;
+                            top += bounds.height + metrics.pad * 0.5;
                             (group, bounds)
                         });
                 previous_section = group;
-                rows.push(Row {
-                    id: id.clone(),
-                    section,
-                    bounds: Rect {
-                        x: body.x,
-                        y: top,
-                        width: body.width,
-                        height,
+                let mut row = layout_row(
+                    text,
+                    &metrics,
+                    body,
+                    top,
+                    &RowInput {
+                        entry,
+                        caption: &caption,
+                        navigation,
+                        column,
                     },
-                    control: Rect {
-                        x: if inline {
-                            body.x + body.width - pad - control_width
-                        } else {
-                            body.x + pad
-                        },
-                        y: if inline {
-                            top + pad
-                        } else {
-                            top + pad * 2.0 + label_height
-                        },
-                        width: control_width,
-                        height: control_h,
-                    },
-                    label: Rect {
-                        x: body.x + pad,
-                        y: top + pad,
-                        width: text_width,
-                        height: label_lines as f32 * line,
-                    },
-                    help: Rect {
-                        x: body.x + pad,
-                        y: top
-                            + pad
-                            + label_height
-                            + 4.0
-                            + if inline {
-                                0.0
-                            } else {
-                                pad + control_h + ownership_extra
-                            },
-                        width: text_width,
-                        height: help_lines as f32 * help_line,
-                    },
-                    ownership: Rect {
-                        x: if inline {
-                            body.x + body.width - pad - control_width
-                        } else {
-                            body.x + pad
-                        },
-                        y: top
-                            + pad
-                            + control_h
-                            + 4.0
-                            + if inline { 0.0 } else { pad + label_height },
-                        width: control_width,
-                        height: ownership_height,
-                    },
-                    ownership_lines: ownership_count,
-                    navigation,
-                    lines,
-                    label_lines,
-                    value_lines,
-                    help_line,
-                });
-                top += height + 4.0;
+                );
+                row.section = section;
+                top += row.bounds.height + 4.0;
+                rows.push(row);
             }
         }
         self.content_height = top;
@@ -4178,7 +4046,6 @@ impl SettingsView {
         rounded_surface(canvas, g.card, theme.surface, g.viewport);
         let font = self.font.max(10.0);
         let line = font * 1.45;
-        let help_font = (font * 0.76).max(9.0);
         let pad = 12.0_f32.min(g.card.width * 0.1);
         if self.requires_larger_window() {
             for (index, value) in self.compact_lines.iter().enumerate() {
@@ -4251,6 +4118,7 @@ impl SettingsView {
             "Search settings"
         };
         self.paint_search_field(canvas, theme, placeholder);
+        let metrics = Metrics::new(self.font, g.card.width);
         for row in &self.rows {
             if let Some((title, bounds)) = row.section {
                 label(
@@ -4305,49 +4173,18 @@ impl SettingsView {
                     g.body,
                 );
             }
-            for (index, value) in row.lines.iter().enumerate() {
-                let heading = index < row.label_lines;
-                let ownership_start = row.lines.len() - row.ownership_lines;
-                let is_ownership = index >= ownership_start;
-                let area = if heading {
-                    row.label
-                } else if is_ownership {
-                    row.ownership
-                } else {
-                    row.help
-                };
-                let bounds = Rect {
-                    y: if heading {
-                        area.y + index as f32 * line
-                    } else {
-                        let start = if is_ownership {
-                            ownership_start
-                        } else {
-                            row.label_lines
-                        };
-                        area.y + (index - start) as f32 * row.help_line
-                    },
-                    height: if heading { line } else { row.help_line },
-                    ..area
-                };
-                label(
-                    canvas,
-                    bounds,
-                    value,
-                    if index < row.label_lines {
-                        font
-                    } else {
-                        help_font
-                    },
-                    if index < row.label_lines {
-                        theme.text
-                    } else {
-                        theme.muted_text
-                    },
-                    heading && row.navigation,
-                    g.body,
-                );
-            }
+            let entry = self
+                .catalog
+                .as_ref()
+                .and_then(|catalog| catalog.get(&row.id));
+            paint_row_text(
+                canvas,
+                theme,
+                &metrics,
+                row,
+                entry.map_or(ValueOrigin::Default, |entry| entry.origin),
+                g.body,
+            );
             if row.navigation {
                 label(
                     canvas,
@@ -4365,87 +4202,45 @@ impl SettingsView {
                 continue;
             }
             control(canvas, row.control, selected, theme, g.body);
-            let swatch_width = if let Some(SettingValue::Color(color)) = self
-                .catalog
-                .as_ref()
-                .and_then(|catalog| catalog.get(&row.id))
-                .map(|entry| &entry.value)
-            {
-                let size = (line - 4.0).min(row.control.height - 8.0);
-                color_swatch(
-                    canvas,
-                    Rect {
-                        x: row.control.x + 4.0,
-                        y: row.control.y + (row.control.height - size) * 0.5,
-                        width: size,
-                        height: size,
-                    },
-                    *color,
-                    theme,
-                    g.body,
-                );
-                line + pad
-            } else {
-                0.0
+            let Some(entry) = entry else {
+                continue;
             };
-            if let Some(entry) = self
-                .catalog
-                .as_ref()
-                .and_then(|catalog| catalog.get(&row.id))
-            {
-                if let SettingValue::Boolean(enabled) = entry.value {
-                    let switch = Rect {
-                        x: row.control.x + 8.0,
-                        y: row.control.y + (row.control.height - 14.0) * 0.5,
-                        width: 26.0,
-                        height: 14.0,
-                    };
-                    rounded_fill(
+            let control_active = selected
+                || self.pointer.is_some_and(|(x, y)| {
+                    g.body.contains(x, y) && row.control.contains(x, y)
+                });
+            match ControlStyle::of(entry) {
+                ControlStyle::Toggle => paint_toggle(
+                    canvas,
+                    theme,
+                    &metrics,
+                    row.control,
+                    matches!(entry.value, SettingValue::Boolean(true)),
+                    g.body,
+                ),
+                ControlStyle::Select => {
+                    paint_select_chevrons(
                         canvas,
-                        switch,
-                        7.0,
-                        if enabled { theme.outline } else { theme.raised },
+                        theme,
+                        &metrics,
+                        row.control,
+                        control_active,
                         g.body,
                     );
-                    rounded_fill(
+                    paint_caption(
                         canvas,
-                        Rect {
-                            x: switch.x + if enabled { 14.0 } else { 2.0 },
-                            y: switch.y + 2.0,
-                            width: 10.0,
-                            height: 10.0,
-                        },
-                        5.0,
-                        if enabled {
-                            theme.background
-                        } else {
-                            theme.muted_text
-                        },
+                        theme,
+                        &metrics,
+                        row.control,
+                        &row.value_lines,
+                        row.value_scale,
+                        (metrics.zone(), metrics.zone()),
+                        true,
                         g.body,
                     );
-                    label(
-                        canvas,
-                        centered_label(
-                            Rect {
-                                x: row.control.x + 38.0,
-                                width: (row.control.width - 42.0).max(0.0),
-                                ..row.control
-                            },
-                            font,
-                        ),
-                        if enabled { "On" } else { "Off" },
-                        font,
-                        theme.text,
-                        false,
-                        g.body,
-                    );
-                    continue;
                 }
-                if matches!(
-                    entry.kind,
-                    SettingKind::Number { .. } | SettingKind::ContinuousNumber { .. }
-                ) {
-                    let (decrement, input, increment) = numeric_zones(row.control, font);
+                ControlStyle::Stepper => {
+                    let (_, input, _) = numeric_zones(row.control, font);
                     let editor = self
                         .numeric_editor
                         .as_ref()
@@ -4453,74 +4248,57 @@ impl SettingsView {
                     if editor.is_some() {
                         rect(canvas, input, theme.raised, g.body);
                     }
-                    label(
-                        canvas,
-                        centered_label(decrement, font),
-                        "−",
-                        font,
-                        theme.text,
-                        false,
-                        g.body,
-                    );
-                    label(
-                        canvas,
-                        centered_label(increment, font),
-                        "+",
-                        font,
-                        theme.text,
-                        false,
-                        g.body,
-                    );
-                    let value = editor.map_or_else(
-                        || match &entry.value {
-                            SettingValue::Number(value) => number_label(entry, *value),
-                            _ => String::new(),
-                        },
-                        |editor| editor.draft.clone(),
-                    );
+                    paint_stepper_frame(canvas, theme, &metrics, row.control, g.body);
+                    let Some(editor) = editor else {
+                        paint_caption(
+                            canvas,
+                            theme,
+                            &metrics,
+                            input,
+                            &row.value_lines,
+                            1.0,
+                            (0.0, 0.0),
+                            true,
+                            g.body,
+                        );
+                        continue;
+                    };
+                    let value = editor.draft.clone();
                     let opts = DrawOpts {
                         font_size: font,
                         color: color_u8(theme.text),
                         ..DrawOpts::default()
                     };
-                    let caret = editor.map_or(value.len(), |editor| editor.caret);
+                    let caret = editor.caret;
                     let prefix = &value[..caret.min(value.len())];
                     let shift = (canvas.text().measure(prefix, &opts)
                         - (input.width - 16.0))
                         .max(0.0);
-                    if let Some(editor) = editor {
-                        if let Some(anchor) =
-                            editor.anchor.filter(|anchor| *anchor != caret)
-                        {
-                            let left =
-                                canvas.text().measure(&value[..anchor.min(caret)], &opts);
-                            let right =
-                                canvas.text().measure(&value[..anchor.max(caret)], &opts);
-                            rect(
-                                canvas,
-                                Rect {
-                                    x: input.x + 8.0 + left - shift,
-                                    y: input.y + 3.0,
-                                    width: (right - left).max(0.0),
-                                    height: (input.height - 6.0).max(0.0),
-                                },
-                                theme.outline,
-                                input.intersect(g.body).unwrap_or_default(),
-                            );
-                        }
-                        self.caret_rect = Rect {
-                            x: input.x + 8.0 + canvas.text().measure(prefix, &opts)
-                                - shift,
-                            y: input.y + 3.0,
-                            width: 1.0,
-                            height: (input.height - 6.0).max(0.0),
-                        };
+                    if let Some(anchor) = editor.anchor.filter(|anchor| *anchor != caret)
+                    {
+                        let left =
+                            canvas.text().measure(&value[..anchor.min(caret)], &opts);
+                        let right =
+                            canvas.text().measure(&value[..anchor.max(caret)], &opts);
+                        rect(
+                            canvas,
+                            Rect {
+                                x: input.x + 8.0 + left - shift,
+                                y: input.y + 3.0,
+                                width: (right - left).max(0.0),
+                                height: (input.height - 6.0).max(0.0),
+                            },
+                            theme.outline,
+                            input.intersect(g.body).unwrap_or_default(),
+                        );
                     }
-                    let shown = if editor.is_some() {
-                        format!("{}{}{}", prefix, self.preedit, &value[caret..])
-                    } else {
-                        value.clone()
+                    self.caret_rect = Rect {
+                        x: input.x + 8.0 + canvas.text().measure(prefix, &opts) - shift,
+                        y: input.y + 3.0,
+                        width: 1.0,
+                        height: (input.height - 6.0).max(0.0),
                     };
+                    let shown = format!("{}{}{}", prefix, self.preedit, &value[caret..]);
                     if let Some(clip) = input.intersect(g.body) {
                         canvas.text().draw_clipped(
                             input.x + 8.0 - shift,
@@ -4530,7 +4308,7 @@ impl SettingsView {
                             clip.array(),
                         );
                     }
-                    if editor.is_some() && self.preedit.is_empty() {
+                    if self.preedit.is_empty() {
                         rect(
                             canvas,
                             self.caret_rect,
@@ -4538,29 +4316,63 @@ impl SettingsView {
                             input.intersect(g.body).unwrap_or_default(),
                         );
                     }
-                    continue;
                 }
-            }
-            for (index, value) in row.value_lines.iter().enumerate() {
-                label(
+                ControlStyle::Color => {
+                    let swatch_width = if let SettingValue::Color(color) = &entry.value {
+                        let size = (line - 4.0).min(row.control.height - 8.0);
+                        color_swatch(
+                            canvas,
+                            Rect {
+                                x: row.control.x + 4.0,
+                                y: row.control.y + (row.control.height - size) * 0.5,
+                                width: size,
+                                height: size,
+                            },
+                            *color,
+                            theme,
+                            g.body,
+                        );
+                        line + pad
+                    } else {
+                        0.0
+                    };
+                    paint_caption(
+                        canvas,
+                        theme,
+                        &metrics,
+                        row.control,
+                        &row.value_lines,
+                        1.0,
+                        (swatch_width + 4.0, 4.0),
+                        false,
+                        g.body,
+                    );
+                }
+                ControlStyle::Text => paint_caption(
                     canvas,
-                    Rect {
-                        x: row.control.x + swatch_width + 4.0,
-                        y: row.control.y
-                            + (row.control.height - row.value_lines.len() as f32 * line)
-                                * 0.5
-                            + index as f32 * line,
-                        width: (row.control.width - swatch_width - 8.0).max(0.0),
-                        height: line,
-                    },
-                    value,
-                    font,
-                    theme.text,
+                    theme,
+                    &metrics,
+                    row.control,
+                    &row.value_lines,
+                    row.value_scale,
+                    (4.0, 4.0),
                     false,
                     g.body,
-                );
+                ),
+                ControlStyle::Button => paint_caption(
+                    canvas,
+                    theme,
+                    &metrics,
+                    row.control,
+                    &row.value_lines,
+                    row.value_scale,
+                    (4.0, 4.0),
+                    true,
+                    g.body,
+                ),
             }
         }
+        paint_scroll_cue(canvas, theme, g.body, self.scroll, self.content_height);
         if self.rows.is_empty() {
             label(
                 canvas,
@@ -6556,6 +6368,19 @@ fn display_value(entry: &SettingDescriptor) -> String {
         SettingValue::Action => "Open".into(),
     }
 }
+/// Text painted inside a control. Chevrons, steppers and switches are drawn as
+/// shapes, so the caption is the bare value. `display_value` stays the
+/// accessible text and spells the arrows and signs out.
+fn control_caption(entry: &SettingDescriptor) -> String {
+    match (&entry.value, &entry.kind) {
+        (SettingValue::Choice(value), SettingKind::Choice { options }) => options
+            .iter()
+            .find(|option| &option.value == value)
+            .map_or_else(|| value.clone(), |option| option.label.clone()),
+        (SettingValue::Number(value), _) => number_label(entry, *value),
+        _ => display_value(entry),
+    }
+}
 fn number_label(entry: &SettingDescriptor, value: f64) -> String {
     // Font preferences are f32; preserve their shortest round-trip label.
     // Other continuous f64 values retain their full representation.
@@ -6580,37 +6405,6 @@ fn parse_color(value: &str, alpha: bool) -> Option<[u8; 4]> {
         (color.alpha * 255.0).round() as u8,
     ])
 }
-/// Keep untrusted extension prose compact in the sheet while retaining the
-/// complete descriptor for search and accessibility. Availability reasons are
-/// laid out separately and never clipped by this helper.
-fn visual_description_lines(
-    entry: &SettingDescriptor,
-    width: f32,
-    text: &mut Text,
-    opts: &DrawOpts,
-) -> Vec<String> {
-    use automexia_ui_model::settings::SettingOwner;
-
-    let is_extension = matches!(&entry.owner, SettingOwner::Extension(_));
-    let mut lines = wrapped(&entry.description, width, text, opts);
-    if is_extension && lines.len() > 2 {
-        lines.truncate(2);
-        if let Some(last) = lines.last_mut() {
-            while !last.is_empty() && text.measure(&format!("{last}…"), opts) > width {
-                let end = last
-                    .grapheme_indices(true)
-                    .next_back()
-                    .map_or(0, |(start, _)| start);
-                last.truncate(end);
-            }
-            if text.measure("…", opts) <= width {
-                last.push('…');
-            }
-        }
-    }
-    lines
-}
-
 #[cfg(test)]
 #[path = "settings_view_tests.rs"]
 mod tests;
