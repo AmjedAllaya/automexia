@@ -43,6 +43,24 @@ function __automexia_initialize
             end
         end
     end
+    # Keep `ssh` usable: this pane's TERM is xterm-automexia, which most hosts do
+    # not know. The helper makes the system client send a terminal type every
+    # host knows and does nothing else; it never changes your ssh configuration.
+    # A user alias or function wins, and AUTOMEXIA_SSH=0 before loading disables it.
+    if not set -q AUTOMEXIA_SSH; or test "$AUTOMEXIA_SSH" != 0
+        if not functions -q ssh
+            function ssh --description 'OpenSSH with a terminal type every host knows'
+                # A Windows executable reached from WSL cannot carry input and
+                # resizing across its process bridge, and WSL panes carry no
+                # private terminal type.
+                if set -q AUTOMEXIA_CLI; and test -x "$AUTOMEXIA_CLI"; and not string match -q '*.exe' -- "$AUTOMEXIA_CLI"
+                    command "$AUTOMEXIA_CLI" +ssh --integration terminal -- $argv
+                else
+                    command ssh $argv
+                end
+            end
+        end
+    end
     set -g __automexia_fish_prompt_generation 0
 
     # SetUserVar values are base64-encoded by Fish itself: a base64|tr pipeline
