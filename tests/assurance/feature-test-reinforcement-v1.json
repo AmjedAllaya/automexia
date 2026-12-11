@@ -876,8 +876,9 @@
         "extensions/agent-workspace/src/service.rs",
         "extensions/agent-workspace/src/host.rs",
         "extensions/agent-workspace/benches/hook_path.rs",
-        "apps/automexia-terminal/src/automexia/agent_workspace.rs",
-        "apps/automexia-terminal/src/automexia/agent_workspace/command.rs",
+        "extensions/agent-workspace/src/integration/environment.rs",
+        "extensions/agent-workspace/src/integration/command.rs",
+        "apps/automexia-terminal/tests/agent_command.rs",
         "rio-backend/src/config/agents.rs",
         "tools/xtask/src/main.rs"
       ],
@@ -939,8 +940,8 @@
         "extensions/agent-workspace/src/worktree.rs",
         "extensions/agent-workspace/src/host.rs",
         "extensions/agent-workspace/benches/agent_tools.rs",
-        "apps/automexia-terminal/src/automexia/agent_workspace/tools.rs",
-        "apps/automexia-terminal/src/automexia/agent_workspace/command.rs"
+        "extensions/agent-workspace/src/integration/tools.rs",
+        "extensions/agent-workspace/src/integration/command.rs"
       ],
       "exit_criteria": [
         "Library and application tests, clippy, the benchmark run and the repository checks pass on the supported CI platform.",

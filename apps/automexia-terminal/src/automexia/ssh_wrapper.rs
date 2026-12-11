@@ -1,6 +1,6 @@
 //! Explicit system-OpenSSH CLI adapter. The terminal keeps its existing PTY;
 //! OpenSSH owns authentication, trust, configuration, proxies and networking.
-use super::{cli_process, local_tools::ToolSession, ssh_terminal::Compat};
+use super::{cli_process, local_tools::ToolSession, ssh_terminal::Compat, ssh_terminfo};
 use automexia_ssh_integration::{
     self as integration, Invocation, InvocationClass, PassReason,
 };
@@ -33,6 +33,16 @@ pub struct Command {
         default_missing_value = "true"
     )]
     pub forward_env: Option<bool>,
+    /// Install Automexia's terminal definition in the remote account's ~/.terminfo so the host receives xterm-automexia unchanged. Opt in, off by default; AUTOMEXIA_SSH_TERMINFO=1 does the same.
+    #[arg(
+        long,
+        value_name = "BOOL",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        long_help = "Compile Automexia's terminal definition into the remote account's own ~/.terminfo with tic, over one separate SSH connection that has no terminal, forwarding or local command, and send the host the terminal type xterm-automexia unchanged instead of replacing it with xterm-256color. Applies only to a plain interactive login whose TERM is Automexia's own, and needs sh and tic on the host. The result is remembered per user@host[:port] in a private file under the product's state directory (installed hosts for 30 days, hosts that cannot take it for a day). It may ask you to authenticate twice, unless your configuration already multiplexes connections. A failure never stops the connection: xterm-256color is used instead. Off by default; AUTOMEXIA_SSH_TERMINFO=1 turns it on, and the flag overrides the variable. Requires terminal compatibility (see --forward-env); ignored with --helper-upload."
+    )]
+    pub terminfo: Option<bool>,
     /// Request a remote TTY for integration, like OpenSSH -tt; bridged signals and resizing remain limited.
     #[arg(long)]
     pub force_tty: bool,
@@ -54,6 +64,7 @@ impl std::fmt::Debug for Command {
             .field("shell", &self.shell)
             .field("integration", &self.integration)
             .field("forward_env", &self.forward_env)
+            .field("terminfo", &self.terminfo)
             .field("force_tty", &self.force_tty)
             .field("helper_upload", &self.helper_upload.is_some())
             .field("argument_count", &self.arguments.len())
@@ -105,6 +116,60 @@ impl Command {
     }
 }
 
+/// Whether this launch installs the terminal definition before connecting: it
+/// was requested, compatibility would otherwise replace Automexia's terminal
+/// type, and OpenSSH is about to open a remote terminal for a plain login.
+fn wants_terminfo(command: &Command, session: &ToolSession, interactive: bool) -> bool {
+    interactive
+        && command.helper_upload.is_none()
+        && ssh_terminfo::requested(
+            command.terminfo,
+            std::env::var_os(ssh_terminfo::ENVIRONMENT).as_deref(),
+        )
+        && command
+            .compat()
+            .term(
+                std::env::var_os("TERM").as_deref(),
+                session.has_guest_hints(),
+            )
+            .is_some()
+}
+
+/// Terminal compatibility for a session that is about to start: the command's
+/// settings plus the outcome of the opt-in terminfo install. A cancellation is
+/// the only error; the caller that owns it restores signal semantics.
+fn session_compat(
+    command: &Command,
+    session: &ToolSession,
+    invocation: &Invocation,
+    interactive: bool,
+    cancellation: &cli_process::Cancellation,
+) -> io::Result<Compat> {
+    let compat = command.compat();
+    if !wants_terminfo(command, session, interactive) {
+        return Ok(compat);
+    }
+    Ok(compat.with_terminfo(ssh_terminfo::ensure(session, invocation, cancellation)?))
+}
+
+/// The same for a route that owns no cancellation yet.
+fn standalone_compat(
+    command: &Command,
+    session: &ToolSession,
+    invocation: &Invocation,
+    interactive: bool,
+) -> io::Result<Compat> {
+    if !wants_terminfo(command, session, interactive) {
+        return Ok(command.compat());
+    }
+    let cancellation = cli_process::Cancellation::install()?;
+    let compat = session_compat(command, session, invocation, interactive, &cancellation);
+    if compat.is_err() {
+        propagate_cancellation(cancellation);
+    }
+    compat
+}
+
 fn unavailable(reason: &str) -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported,
         format!("required SSH integration is unavailable: {reason}; check --shell and interactive SSH options, or choose --integration off"))
@@ -113,6 +178,8 @@ fn unavailable(reason: &str) -> io::Error {
 fn native_or_required(
     command: &Command,
     session: &ToolSession,
+    invocation: &Invocation,
+    interactive: bool,
     terminal: bool,
     reason: &str,
 ) -> io::Result<ExitStatus> {
@@ -122,11 +189,8 @@ fn native_or_required(
     if command.integration == Integration::Required {
         return Err(unavailable(reason));
     }
-    run_native(
-        command
-            .compat()
-            .native_command(session, &command.arguments, terminal)?,
-    )
+    let compat = standalone_compat(command, session, invocation, interactive)?;
+    run_native(compat.native_command(session, &command.arguments, terminal)?)
 }
 
 /// Whether OpenSSH may open a remote terminal for these arguments: an
@@ -209,11 +273,19 @@ pub fn execute(command: &Command, session: &ToolSession) -> io::Result<ExitStatu
         command.force_tty || (io::stdout().is_terminal() && io::stderr().is_terminal()),
     );
     let terminal = may_open_terminal(&invocation, interactive);
+    let plain_login = matches!(interactive, InvocationClass::Interactive { .. });
     if matches!(
         command.integration,
         Integration::Off | Integration::Terminal
     ) {
-        return native_or_required(command, session, terminal, "integration is disabled");
+        return native_or_required(
+            command,
+            session,
+            &invocation,
+            plain_login,
+            terminal,
+            "integration is disabled",
+        );
     }
     if !matches!(interactive, InvocationClass::Interactive { .. }) {
         let reason = if !command.force_tty
@@ -225,7 +297,14 @@ pub fn execute(command: &Command, session: &ToolSession) -> io::Result<ExitStatu
         } else {
             "this OpenSSH invocation requires native behavior"
         };
-        return native_or_required(command, session, terminal, reason);
+        return native_or_required(
+            command,
+            session,
+            &invocation,
+            false,
+            terminal,
+            reason,
+        );
     }
 
     // This explicit user command alone evaluates config. The bounded observation
@@ -288,6 +367,7 @@ pub fn execute(command: &Command, session: &ToolSession) -> io::Result<ExitStatu
         return native_from_config(
             command,
             session,
+            &invocation,
             cancellation,
             configuration.native_interactive_eligible(),
             reason,
@@ -319,17 +399,32 @@ pub fn execute(command: &Command, session: &ToolSession) -> io::Result<ExitStatu
             return native_from_config(
                 command,
                 session,
+                &invocation,
                 cancellation,
                 configuration.native_interactive_eligible(),
                 "the remote shell adapter exceeds its supported limits",
             );
         }
     };
-    // xterm-256color is the portable fallback; no remote package/profile install.
+    let compat = match session_compat(command, session, &invocation, true, &cancellation)
+    {
+        Ok(compat) => compat,
+        Err(error) => {
+            propagate_cancellation(cancellation);
+            return Err(error);
+        }
+    };
+    // xterm-256color is the portable fallback unless the host was given the
+    // terminal definition on request; no remote profile edit either way.
+    let environment: &[(&str, &str)] = if compat.terminfo_ready() {
+        &[]
+    } else {
+        &[("TERM", super::ssh_terminal::PORTABLE_TERM)]
+    };
     let process = session.interactive_command_with_environment(
         "ssh",
         prepared.arguments(),
-        &[("TERM", super::ssh_terminal::PORTABLE_TERM)],
+        environment,
     )?;
     run_scoped(process, key, command.shell.remote(), cancellation, false)
 }
@@ -337,6 +432,7 @@ pub fn execute(command: &Command, session: &ToolSession) -> io::Result<ExitStatu
 fn native_from_config(
     command: &Command,
     session: &ToolSession,
+    invocation: &Invocation,
     cancellation: cli_process::Cancellation,
     native_interactive: bool,
     reason: &str,
@@ -347,11 +443,21 @@ fn native_from_config(
     if command.integration == Integration::Required {
         return Err(unavailable(reason));
     }
-    let process = command.compat().native_command(
+    let compat = match session_compat(
+        command,
         session,
-        &command.arguments,
+        invocation,
         native_interactive,
-    )?;
+        &cancellation,
+    ) {
+        Ok(compat) => compat,
+        Err(error) => {
+            propagate_cancellation(cancellation);
+            return Err(error);
+        }
+    };
+    let process =
+        compat.native_command(session, &command.arguments, native_interactive)?;
     if native_interactive {
         run_scoped(
             process,

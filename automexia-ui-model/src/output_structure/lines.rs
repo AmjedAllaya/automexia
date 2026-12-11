@@ -6,6 +6,7 @@
 //! of words that are still unstyled.
 
 use super::{
+    credentials,
     lexer::{self, Word},
     shapes, Analyzer, Field, FieldRole, LineKind, Row, FLAG_HEADING_CANDIDATE,
     FLAG_ITEM_CANDIDATE, FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
@@ -24,7 +25,7 @@ pub(super) struct Tok {
 }
 
 impl Tok {
-    fn plain(&self) -> bool {
+    pub(super) fn plain(&self) -> bool {
         self.role.is_none() && !self.quoted
     }
 }
@@ -173,7 +174,7 @@ fn trim_prompt_tail(raw: &str) -> &str {
 }
 
 fn is_choice_group(raw: &str) -> bool {
-    let mut buffer = [0u8; 12];
+    let mut buffer = [0u8; 24];
     if raw.len() > buffer.len() || !raw.is_ascii() {
         return false;
     }
@@ -182,7 +183,13 @@ fn is_choice_group(raw: &str) -> bool {
     }
     matches!(
         &buffer[..raw.len()],
-        b"[y/n]" | b"(y/n)" | b"[yes/no]" | b"(yes/no)" | b"[y/n/q]" | b"[y/n/a]"
+        b"[y/n]"
+            | b"(y/n)"
+            | b"[yes/no]"
+            | b"(yes/no)"
+            | b"[y/n/q]"
+            | b"[y/n/a]"
+            | b"(yes/no/[fingerprint])"
     )
 }
 
@@ -427,7 +434,7 @@ fn split_word(word: &Word, core: &str, comma: bool, toks: &mut Vec<Tok>) -> bool
     false
 }
 
-fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
+pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
     toks.clear();
     let mut w = 0;
     while w < words.len() {
@@ -644,7 +651,13 @@ fn has_structure(toks: &[Tok]) -> bool {
 }
 
 /// Merge toks `first..=last` into one token with `role`, ending at `end`.
-fn merge(toks: &mut Vec<Tok>, first: usize, last: usize, role: FieldRole, end: u32) {
+pub(super) fn merge(
+    toks: &mut Vec<Tok>,
+    first: usize,
+    last: usize,
+    role: FieldRole,
+    end: u32,
+) {
     if first > last || last >= toks.len() {
         return;
     }
@@ -849,10 +862,28 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     }
 
     let mut toks = std::mem::take(&mut a.toks);
+
+    // 3. Credential prompts. Only the label is read; see `credentials`.
+    if let Some(found) = credentials::credential_prompt(text, &a.words, &mut toks) {
+        out.clear();
+        for tok in &toks {
+            if let Some(role) = tok.role {
+                push_field(&mut out, tok.start, tok.end, role);
+            }
+        }
+        row.kind = LineKind::Credential;
+        row.credential = Some(found.prompt);
+        a.gutter = false;
+        a.diag = None;
+        finish_with(a, &mut row, &out);
+        a.toks = toks;
+        return row;
+    }
+
     build_toks(text, &a.words, &mut toks);
     let words_len = a.words.len();
 
-    // 3. Confirmation prompts: `Proceed? [Y/n]`.
+    // 4. Confirmation prompts: `Proceed? [Y/n]`.
     let mut kind = LineKind::Plain;
     let choice = a
         .words
@@ -879,7 +910,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         return row;
     }
 
-    // 4. Diagnostics: `--> path:line:col`, gutters, carets.
+    // 5. Diagnostics: `--> path:line:col`, gutters, carets.
     let raw_first = first.raw(text);
     let numbered_gutter = words_len >= 2
         && raw_first.bytes().all(|b| b.is_ascii_digit())
@@ -913,7 +944,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     let locator = raw_first == "-->" && words_len >= 2;
     a.gutter = locator;
 
-    // 5. Leading markers: bullets, arrows, numbered steps, `=>`, `-->`.
+    // 6. Leading markers: bullets, arrows, numbered steps, `=>`, `-->`.
     let mut lead = 0;
     let mut marker_row = false;
     // The first word may have an empty core (`(`); only a token that starts
@@ -936,7 +967,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         }
     }
 
-    // 6. Heading markers: `# Title`, `==> Title`, `=== Title ===`, `[section]`.
+    // 7. Heading markers: `# Title`, `==> Title`, `=== Title ===`, `[section]`.
     let mut heading_row = false;
     {
         let raw = first.raw(text);
@@ -1002,7 +1033,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         }
     }
 
-    // 7. `Label: value` facts.
+    // 8. `Label: value` facts.
     let facts = key_values(text, &mut toks, lead);
     if facts {
         kind = LineKind::KeyValue;
@@ -1017,7 +1048,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         kind = LineKind::KeyValue;
     }
 
-    // 8. Leading action verb, then subjects beside versions.
+    // 9. Leading action verb, then subjects beside versions.
     let mut action = false;
     if !facts && !heading_row {
         if let Some(tok) = toks.get(lead).copied() {
