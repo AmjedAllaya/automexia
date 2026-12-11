@@ -356,6 +356,12 @@ pub trait Handler {
     /// Reset terminal state.
     fn reset_state(&mut self) {}
 
+    /// DECSTR (`CSI ! p`): soft terminal reset.
+    ///
+    /// Resets modes, margins, the pen, character sets and the saved cursor to
+    /// their defaults without clearing the screen or moving the cursor.
+    fn soft_reset(&mut self) {}
+
     /// Reverse Index.
     ///
     /// Move the active position to the same horizontal position on the
@@ -1603,6 +1609,16 @@ impl<U: Handler> Perform for Performer<'_, U> {
                 _ => csi_unhandled!(),
             },
             ('P', []) => handler.delete_chars(next_param_or(1) as usize),
+            ('p', [b'!']) => {
+                // DECSTR (CSI ! p) -- Soft Terminal Reset. It takes no
+                // parameters, so a sequence carrying any is not DECSTR. The
+                // parser reports a bare `CSI ! p` as one defaulted parameter.
+                if params.len() <= 1 && next_param_or(0) == 0 {
+                    handler.soft_reset();
+                } else {
+                    csi_unhandled!();
+                }
+            }
             ('p', [b'$']) => {
                 let mode = next_param_or(0);
                 handler.report_mode(Mode::new(mode));

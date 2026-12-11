@@ -342,6 +342,38 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         return (Get-Location).Path
     }
 
+    # A directory name is attacker-controlled on Unix-like hosts: a cloned
+    # repository or an unpacked archive can contain one with an ESC or BEL
+    # byte, which would end an OSC sequence early and let the rest run as
+    # terminal output. Report the path percent-encoded for OSC 7: every UTF-8
+    # byte RFC 3986 does not keep literal becomes %XX, so `;`, `?`, `#` and `%`
+    # cannot truncate or misread it either.
+    function script:ConvertTo-AutomexiaOsc7Path {
+        param([Parameter(Mandatory)][string]$Path)
+
+        if ($Path -cmatch '\A[A-Za-z0-9/._~:-]*\z') { return $Path }
+        $encoded = [Text.StringBuilder]::new($Path.Length + 32)
+        foreach ($byte in [Text.Encoding]::UTF8.GetBytes($Path)) {
+            if (($byte -ge 48 -and $byte -le 58) -or ($byte -ge 65 -and $byte -le 90) -or
+                ($byte -ge 97 -and $byte -le 122) -or $byte -eq 45 -or $byte -eq 46 -or
+                $byte -eq 47 -or $byte -eq 95 -or $byte -eq 126) {
+                [void]$encoded.Append([char]$byte)
+            }
+            else {
+                [void]$encoded.Append('%').Append($byte.ToString('X2', [Globalization.CultureInfo]::InvariantCulture))
+            }
+        }
+        return $encoded.ToString()
+    }
+
+    # Replace every control character, C0, DEL and C1, so text printed into
+    # the prompt or the window title can never run as a terminal sequence.
+    function script:Remove-AutomexiaControlCharacters {
+        param([Parameter(Mandatory)][string]$Text, [string]$Replacement = '')
+
+        return [regex]::Replace($Text, '[\p{Cc}]', $Replacement)
+    }
+
     function script:Format-AutomexiaPromptPath {
         param([Parameter(Mandatory)][string]$Path)
 
@@ -362,7 +394,7 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         $leafColor = "$script:AutomexiaEsc[38;2;184;243;107m"
         $separatorColor = "$script:AutomexiaEsc[38;2;88;113;141m"
         $resetColor = "$script:AutomexiaEsc[0m"
-        $tokens = [regex]::Split($Path, '([\\/]+)')
+        $tokens = [regex]::Split((Remove-AutomexiaControlCharacters -Text $Path -Replacement '?'), '([\\/]+)')
         $componentCount = 0
         foreach ($token in $tokens) {
             if ($token.Length -gt 0 -and $token[0] -ne [char]92 -and $token[0] -ne [char]47) {
@@ -410,8 +442,8 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         $script:AutomexiaPromptGeneration++
         $promptPath = Get-AutomexiaPromptPath
         $path = $promptPath.Replace('\', '/')
-        $osc7 = "$script:AutomexiaEsc]7;file://localhost/$path$script:AutomexiaBel"
-        $titleText = "PowerShell - {0}" -f $path
+        $osc7 = "$script:AutomexiaEsc]7;file://localhost/$(ConvertTo-AutomexiaOsc7Path -Path $path)$script:AutomexiaBel"
+        $titleText = "PowerShell - {0}" -f (Remove-AutomexiaControlCharacters -Text $path)
         $title = "$script:AutomexiaEsc]2;$titleText$script:AutomexiaBel"
         # PSReadLine may invoke prompt again for Ctrl+L without accepting a
         # command. Only pair D with a preceding C; otherwise a repaint looks
