@@ -58,6 +58,14 @@ Confirm the resulting metadata review to save it. Escape cancels the current
 edit or review before closing the Hub. An edit stays attached to its original
 connection even if the catalog changes; conflicting changes require a new review.
 
+The Hub remembers your grouping and your favorites, recent and source filters
+when you close it and restores them the next time it opens, so it comes back the
+way you left it. The search text is never remembered, and neither is anything
+you type in the SSH picker. Press `X` to clear the filters; the cleared view is
+remembered the same way. The view is saved in the Hub's private library file
+when the Hub closes, never while you work, and it never changes your connections
+or approvals.
+
 `L` opens a single-host review with separate host, user and port fields. Tab and
 Shift+Tab move between fields and actions. Paste works with `Ctrl+V`,
 `Ctrl+Shift+V`, `Cmd+V`, or Shift+Insert in text fields. Unsupported control

@@ -634,3 +634,100 @@ fn ssh_picker_favorite_review_preserves_recent_metadata_and_selected_identity() 
     );
     assert!(!controller.execution_requested());
 }
+
+fn open_at(root: &std::path::Path) -> (ConnectionHubRuntime, ConnectionHubController) {
+    let runtime = ConnectionHubRuntime::open_at_root(root);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime.clone());
+    controller.open("terminal-grid");
+    controller.sync();
+    (runtime, controller)
+}
+
+#[test]
+fn hub_view_is_remembered_across_launches_but_search_text_is_not() {
+    let temporary = tempfile::tempdir().unwrap();
+    {
+        let (runtime, mut controller) = open_at(temporary.path());
+        assert_eq!(runtime.snapshot().library.revision, 0);
+        controller.toggle_favorites_filter();
+        controller.toggle_recent_filter();
+        controller.cycle_grouping();
+        controller.cycle_source_filter();
+        controller.set_search_text("never remembered");
+        let chosen = controller.catalog_query().clone();
+        assert!(chosen.favorites_only && chosen.recent_only);
+        controller.close();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let library = runtime.snapshot().library;
+        assert_eq!(library.revision, 1);
+        assert_eq!(library.preferences.grouping, chosen.grouping);
+        assert_eq!(library.preferences.source, chosen.source);
+        assert!(library.preferences.favorites_only && library.preferences.recent_only);
+    }
+    // A new launch reads the same library from disk.
+    let (_runtime, controller) = open_at(temporary.path());
+    let restored = controller.catalog_query();
+    assert!(restored.favorites_only);
+    assert!(restored.recent_only);
+    assert_ne!(restored.grouping, HubCatalogGrouping::None);
+    assert!(restored.source.is_some());
+    assert_eq!(restored.text, "");
+}
+
+#[test]
+fn unchanged_views_the_picker_and_early_closes_never_write_the_library() {
+    let temporary = tempfile::tempdir().unwrap();
+    let (runtime, mut controller) = open_at(temporary.path());
+
+    // Opening and closing without a change writes nothing.
+    controller.close();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    assert_eq!(runtime.snapshot().library.revision, 0);
+
+    // The picker works on its own clean query and restores the Hub's, so
+    // searching in it cannot become the remembered view.
+    controller.open("hub");
+    controller.sync();
+    controller.toggle_favorites_filter();
+    controller.open_ssh_picker("picker");
+    assert!(controller.set_search_text("picker only"));
+    controller.close();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let library = runtime.snapshot().library;
+    // The Hub's own favorites filter is what was remembered, not the picker's.
+    assert_eq!(library.revision, 1);
+    assert!(library.preferences.favorites_only);
+    assert_eq!(library.preferences.grouping, HubCatalogGrouping::None);
+
+    // Closing before the saved view was ever read must not replace it with the
+    // defaults.
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    let mut early = ConnectionHubController::new(runtime.clone());
+    early.open("hub");
+    early.close();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    assert!(runtime.snapshot().library.preferences.favorites_only);
+    assert_eq!(runtime.snapshot().library.revision, 1);
+}
+
+#[test]
+fn editors_opened_after_a_remembered_view_start_from_the_saved_revision() {
+    let temporary = tempfile::tempdir().unwrap();
+    {
+        let (runtime, mut controller) = open_at(temporary.path());
+        controller.toggle_recent_filter();
+        controller.close();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert_eq!(runtime.snapshot().library.revision, 1);
+    }
+    let (runtime, mut controller) = open_at(temporary.path());
+    assert!(controller.catalog_query().recent_only);
+    // A saved-connection edit is guarded by the library revision, so it must
+    // start from the revision the view save produced, not the one before.
+    assert!(controller.open_profiles());
+    let editor = controller.profile_editor().expect("the editor opens");
+    assert_eq!(editor.library.revision, runtime.snapshot().library.revision);
+    assert_eq!(editor.library.revision, 1);
+    assert!(editor.library.preferences.recent_only);
+}
