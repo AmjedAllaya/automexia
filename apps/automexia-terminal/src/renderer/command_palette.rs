@@ -2018,6 +2018,36 @@ impl CommandPalette {
             })
     }
 
+    /// Highlights the control with `id` (or the first actionable control when
+    /// `id` is absent or missing) so a freshly drawn page never starts on an
+    /// explanatory row, and a toggled control keeps the highlight.
+    pub fn focus_action_control(&mut self, id: Option<&str>) {
+        let index = {
+            let rows = self.filtered_rows();
+            let position = |wanted: Option<&str>| {
+                rows.iter().position(|(_, row)| match row {
+                    PaletteRow::ActionControl { id: row_id, .. } => match wanted {
+                        Some(wanted) => *row_id == wanted,
+                        None => !row_id.is_empty(),
+                    },
+                    _ => false,
+                })
+            };
+            id.and_then(|wanted| position(Some(wanted)))
+                .or_else(|| position(None))
+        };
+        let Some(index) = index else {
+            return;
+        };
+        self.selected_index = index;
+        let visible = self.visible_results.max(1);
+        if index < self.scroll_offset {
+            self.scroll_offset = index;
+        } else if index >= self.scroll_offset + visible {
+            self.scroll_offset = index + 1 - visible;
+        }
+    }
+
     pub fn update_action_items(
         &mut self,
         items: Vec<QuickActionListItem>,
@@ -2717,7 +2747,27 @@ impl CommandPalette {
             }
             PaletteMode::QuickActions { items, notice } => {
                 let mut rows: Vec<_> = if items.is_empty() {
-                    vec![(1, PaletteRow::QuickActionNotice { message: notice })]
+                    // A notice may carry several short lines (first-run guidance);
+                    // each becomes its own single-line, non-actionable row, in order.
+                    let lines: Vec<&str> = notice
+                        .lines()
+                        .filter(|line| !line.trim().is_empty())
+                        .collect();
+                    if lines.is_empty() {
+                        vec![(1, PaletteRow::QuickActionNotice { message: notice })]
+                    } else {
+                        let total = lines.len();
+                        lines
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, message)| {
+                                (
+                                    i32::try_from(total - index).unwrap_or(1),
+                                    PaletteRow::QuickActionNotice { message },
+                                )
+                            })
+                            .collect()
+                    }
                 } else {
                     items
                         .iter()
@@ -2732,6 +2782,14 @@ impl CommandPalette {
                         .collect()
                 };
                 let controls = [
+                    (
+                        0,
+                        PaletteRow::ActionControl {
+                            id: automexia_ui_model::quick_actions::HELP_CONTROL_ID,
+                            title: automexia_ui_model::quick_actions::HELP_PAGE_TITLE,
+                            detail: "Short guide",
+                        },
+                    ),
                     (
                         0,
                         PaletteRow::ActionControl {
@@ -4508,6 +4566,77 @@ mod tests {
             "No matching Quick Actions"
         );
         assert!(palette.get_selected_action_item_id().is_none());
+    }
+
+    #[test]
+    fn first_run_guidance_is_one_row_per_line_and_never_actionable() {
+        use automexia_ui_model::quick_actions::{empty_list_notice, EmptyListReason};
+        let mut palette = CommandPalette::new();
+        palette.enter_action_search(Vec::new(), String::new());
+        palette.update_action_items(
+            Vec::new(),
+            empty_list_notice(EmptyListReason::NothingSaved),
+        );
+        let rows = palette.filtered_rows();
+        let notices: Vec<&str> = rows
+            .iter()
+            .filter(|(_, row)| matches!(row, PaletteRow::QuickActionNotice { .. }))
+            .map(|(_, row)| row.title())
+            .collect();
+        assert_eq!(notices.len(), 3);
+        assert!(notices[0].contains("saved command"), "{notices:?}");
+        assert!(notices[1].contains("New Quick Action"), "{notices:?}");
+        // Guidance precedes every control and is never an activation target.
+        assert!(matches!(rows[0].1, PaletteRow::QuickActionNotice { .. }));
+        assert!(palette.get_selected_action_item_id().is_none());
+        assert!(palette.selected_action_control().is_none());
+    }
+
+    #[test]
+    fn the_guide_is_the_first_management_control_and_always_searchable() {
+        let mut palette = CommandPalette::new();
+        palette.enter_action_search(Vec::new(), String::new());
+        palette.update_action_items(Vec::new(), "No matching Quick Actions".into());
+        let controls: Vec<(&str, &str)> = palette
+            .filtered_rows()
+            .iter()
+            .filter_map(|(_, row)| match row {
+                PaletteRow::ActionControl { id, title, .. } => Some((*id, *title)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            controls.first().copied(),
+            Some(("help", "How Quick Actions work"))
+        );
+        assert_eq!(controls.len(), 5, "{controls:?}");
+
+        palette.set_query("how quick".into());
+        assert_eq!(palette.selected_action_control().as_deref(), Some("help"));
+    }
+
+    #[test]
+    fn focus_skips_explanatory_rows_and_keeps_a_toggled_control_selected() {
+        use automexia_ui_model::quick_actions::QuickActionControl as Control;
+        let mut palette = CommandPalette::new();
+        palette.enter_action_page(
+            "Edit Quick Action".into(),
+            vec![
+                Control::new("", "Name it, add the command, then Save.", ""),
+                Control::new("name", "Name", "Required"),
+                Control::new("risk", "Risk level", "Mutating"),
+                Control::new("save", "Save", "Ctrl+S"),
+            ],
+        );
+        // A page always opens on the explanation; focus moves past it.
+        assert!(palette.selected_action_control().is_none());
+        palette.focus_action_control(None);
+        assert_eq!(palette.selected_action_control().as_deref(), Some("name"));
+        palette.focus_action_control(Some("risk"));
+        assert_eq!(palette.selected_action_control().as_deref(), Some("risk"));
+        // A control that no longer exists falls back to the first actionable one.
+        palette.focus_action_control(Some("gone"));
+        assert_eq!(palette.selected_action_control().as_deref(), Some("name"));
     }
 
     #[test]
