@@ -26,7 +26,9 @@ The existing configuration-editor shortcut remains unchanged.
 **Ctrl+Shift+F7** opens the [focused table view](user-guide/table-output.md)
 with the Automexia profile on all platforms, including macOS. The configurable
 action is `ViewTableOutput`; Escape returns to the terminal. The command is
-also available under the command palette's Tools category.
+also available under the command palette's Tools category. Inside the view,
+**F** (**Shift+F** backwards) chooses whether Copy all writes plain text, TSV,
+CSV, Markdown or JSON.
 
 **Ctrl+Shift+F9** copies the selected table, or the most recent one, straight to
 the clipboard as the terminal's original plain text, without opening the view.
