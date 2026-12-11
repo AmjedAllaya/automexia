@@ -192,6 +192,96 @@ fn settings_golden_page(page: &str, name: &str) {
                     }
                     view
                 }
+                "tag-page"
+                | "output-severity"
+                | "output-band"
+                | "kubernetes-severity" => {
+                    let (category, slot) = match page {
+                        "tag-page" => ("tags.enabled", "tags.slot.kubernetes.page"),
+                        "output-severity" => (
+                            "terminal.command_output_highlighting",
+                            "output.severity.error",
+                        ),
+                        "output-band" => (
+                            "terminal.command_output_highlighting",
+                            "command_output.band.success",
+                        ),
+                        _ => (
+                            "terminal.kubernetes_highlighting",
+                            "kubernetes.severity.warning",
+                        ),
+                    };
+                    let mut view =
+                        dependent_settings_view(&base, &Default::default(), category);
+                    view.fit(width, height, 16.0);
+                    // One paint publishes the preview roster the sub-page opens from.
+                    view.paint(&mut ActualCanvas::new(scale), theme);
+                    view.enter_preview_item(SettingId::new(slot).unwrap());
+                    view
+                }
+                "profiles" | "profile-edit" => {
+                    use rio_backend::config::profiles::{NamedProfile, ProfileDocument};
+                    let profile = |id: &str, name: &str| NamedProfile {
+                        id: id.into(),
+                        name: name.into(),
+                        program: None,
+                        args: Vec::new(),
+                        platform: Default::default(),
+                        directory: Default::default(),
+                        theme: None,
+                        icon: None,
+                        color: None,
+                        environment: Vec::new(),
+                    };
+                    let mut document = ProfileDocument::default();
+                    document.profiles =
+                        vec![profile("work", "Work"), profile("personal", "Personal")];
+                    let mut view = SettingsView::default();
+                    view.open_profiles(ProfileDocument::default());
+                    view.receive_profiles(crate::automexia::profiles::ProfileSnapshot {
+                        document,
+                        bytes: None,
+                    });
+                    if page == "profile-edit" {
+                        view.profile_action("new");
+                    }
+                    view
+                }
+                "package-root" | "package-page" => {
+                    let committed = example_committed_packages();
+                    let pages = crate::automexia::package_customizations::PackageCustomizationPages::from_committed(
+                        7,
+                        &committed,
+                        &[],
+                    )
+                    .unwrap();
+                    let source = crate::settings_catalog::catalog(
+                        7,
+                        &base,
+                        &Default::default(),
+                        &[],
+                    )
+                    .unwrap();
+                    let mut view = SettingsView::default();
+                    view.fit(width, height, 16.0);
+                    view.open_customizations(source, Some(pages));
+                    if page == "package-page" {
+                        let key = view
+                            .catalog
+                            .as_ref()
+                            .unwrap()
+                            .entries()
+                            .iter()
+                            .find(|entry| entry.label == "example.inspect")
+                            .unwrap()
+                            .id
+                            .clone();
+                        assert!(view.view.as_mut().unwrap().focus(&key));
+                        view.focus = Focus::List;
+                        named(&mut view, NamedKey::Enter);
+                    }
+                    view
+                }
                 _ => dependent_settings_view(&base, &Default::default(), page),
             };
             view.fit(width, height, 16.0);
@@ -300,4 +390,12 @@ settings_cases! {
     visual_quality_settings_gallery => ("gallery", "theme-gallery"),
     visual_quality_settings_color_picker => ("color", "color-picker"),
     visual_quality_settings_font_picker => ("font", "font-picker"),
+    visual_quality_settings_tag_page => ("tag-page", "tag-page"),
+    visual_quality_settings_output_severity => ("output-severity", "output-severity"),
+    visual_quality_settings_output_band => ("output-band", "output-band"),
+    visual_quality_settings_kubernetes_severity => ("kubernetes-severity", "kubernetes-severity"),
+    visual_quality_settings_profiles => ("profiles", "profiles"),
+    visual_quality_settings_profile_edit => ("profile-edit", "profile-edit"),
+    visual_quality_settings_package_root => ("package-root", "package-root"),
+    visual_quality_settings_package_page => ("package-page", "package-page"),
 }

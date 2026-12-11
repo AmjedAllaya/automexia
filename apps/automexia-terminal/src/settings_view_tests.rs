@@ -584,8 +584,9 @@ fn git_preview_tag_edits_only_the_git_feature_and_repaints_its_saved_value() {
     assert!(view.take_edit().is_none());
 }
 
-#[test]
-fn signed_package_feature_uses_bounded_nested_pages_and_uninstall_closes_stale_detail() {
+/// One signed example package, shared by the package page tests and captures.
+fn example_committed_packages() -> automexia_ecosystem_runtime::CommittedSettingsSnapshot
+{
     use automexia_ecosystem::{
         decode_settings_metadata, Compatibility, EcosystemManifest, ExtensionKind,
         WIT_WORLD,
@@ -616,7 +617,7 @@ fn signed_package_feature_uses_bounded_nested_pages_and_uninstall_closes_stale_d
         &manifest,
     )
     .unwrap();
-    let committed = CommittedSettingsSnapshot {
+    CommittedSettingsSnapshot {
         revision: 4,
         packages: vec![InstalledPackageSettings {
             extension_id: manifest.extension_id.clone(),
@@ -625,7 +626,13 @@ fn signed_package_feature_uses_bounded_nested_pages_and_uninstall_closes_stale_d
             package_sha256: "a".repeat(64),
             metadata: Ok(Some(metadata)),
         }],
-    };
+    }
+}
+
+#[test]
+fn signed_package_feature_uses_bounded_nested_pages_and_uninstall_closes_stale_detail() {
+    use automexia_ecosystem_runtime::CommittedSettingsSnapshot;
+    let committed = example_committed_packages();
     let pages = crate::automexia::package_customizations::PackageCustomizationPages::from_committed(
         7,
         &committed,
