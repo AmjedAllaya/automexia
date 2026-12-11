@@ -392,6 +392,56 @@ fn extension_host(c: &mut Criterion) {
             black_box(environment)
         })
     });
+    // The real extension, as the application registers it. The first pane of an
+    // enabled workspace also discovers the machine once; the benchmark primes
+    // that before measuring, because later panes are what a user feels.
+    let real = ExtensionHost::new(vec![
+        automexia_terminal::automexia::builtins::agent_workspace::registration(),
+    ])
+    .unwrap();
+    let publish = |enabled: bool| {
+        automexia_terminal::automexia::builtins::agent_workspace::publish_settings(
+            &rio_backend::config::agents::Agents {
+                enabled,
+                on_error: rio_backend::config::agents::AgentErrorMode::Defer,
+            },
+        )
+    };
+    group.bench_function("pane_environment/agent_workspace_disabled", |b| {
+        publish(false);
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            real.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function("pane_environment/agent_workspace_enabled", |b| {
+        publish(true);
+        let mut primed = base.clone();
+        real.apply_pane_environment(1, &mut primed, None, false);
+        b.iter(|| {
+            let mut environment = black_box(base.clone());
+            real.apply_pane_environment(black_box(7), &mut environment, None, false);
+            black_box(environment)
+        })
+    });
+    group.bench_function(
+        "pane_environment/agent_workspace_enabled_windows_wslenv",
+        |b| {
+            publish(true);
+            b.iter(|| {
+                let mut environment = black_box(base.clone());
+                real.apply_pane_environment(
+                    black_box(7),
+                    &mut environment,
+                    Some("EXAMPLE_ONE/p:EXAMPLE_TWO:EXAMPLE_THREE/u"),
+                    true,
+                );
+                black_box(environment)
+            })
+        },
+    );
+    publish(false);
     group.bench_function("command_dispatch/no_match", |b| {
         let arguments: Vec<std::ffi::OsString> =
             ["automexia", "about"].iter().map(Into::into).collect();
@@ -1152,10 +1202,15 @@ fn output_structure(c: &mut Criterion) {
     };
 
     let mut group = c.benchmark_group("output_structure");
-    let corpora: [(&str, Vec<String>, bool); 5] = [
+    let corpora: [(&str, Vec<String>, bool); 6] = [
         ("package_manager", screen(&[corpus!("apt")], 50, 120), true),
         ("logs", screen(&[corpus!("logs")], 50, 120), true),
         ("prose", screen(&[corpus!("prose")], 50, 120), false),
+        (
+            "interactive_prompts",
+            screen(&[corpus!("prompts"), corpus!("credentials")], 50, 120),
+            true,
+        ),
         (
             "mixed",
             screen(

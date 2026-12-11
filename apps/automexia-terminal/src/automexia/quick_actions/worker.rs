@@ -1423,6 +1423,73 @@ mod tests {
     }
 
     #[test]
+    fn every_reviewed_starter_saves_through_the_editor_mutation_path() {
+        use automexia_command_productivity::actions::{
+            builtin_packs, materialize_pack_action,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let runtime = QuickActionRuntime::open(root.path().join("actions")).unwrap();
+        let mut revision = 0;
+        let mut expected = 0;
+        for pack in builtin_packs() {
+            for entry in &pack.actions {
+                let starter = materialize_pack_action(&pack.id, &entry.action.id)
+                    .expect("starter materializes");
+                let (sender, receiver) = mpsc::channel();
+                let id = runtime
+                    .submit_mutation(
+                        8,
+                        revision,
+                        ActionMutation::Create(starter),
+                        Box::new(move || {
+                            let _ = sender.send(());
+                        }),
+                    )
+                    .unwrap();
+                receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+                revision = runtime
+                    .take_mutation_result(8, id)
+                    .unwrap()
+                    .result
+                    .unwrap_or_else(|code| {
+                        panic!("{} was rejected: {code:?}", entry.action.id)
+                    });
+                expected += 1;
+            }
+        }
+        let saved = runtime.service().unwrap().snapshot();
+        assert_eq!(saved.actions().document().actions.len(), expected);
+        assert!(expected > 0);
+
+        // Adding the same starter again is rejected and changes nothing.
+        let again = materialize_pack_action("git", "git.status").unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let id = runtime
+            .submit_mutation(
+                8,
+                revision,
+                ActionMutation::Create(again),
+                Box::new(move || {
+                    let _ = sender.send(());
+                }),
+            )
+            .unwrap();
+        receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(runtime.take_mutation_result(8, id).unwrap().result.is_err());
+        assert_eq!(
+            runtime
+                .service()
+                .unwrap()
+                .snapshot()
+                .actions()
+                .document()
+                .actions
+                .len(),
+            expected
+        );
+    }
+
+    #[test]
     fn dropping_quick_actions_does_not_join_a_blocked_worker() {
         let root = tempfile::tempdir().unwrap();
         let runtime = QuickActionRuntime::open(root.path().join("actions")).unwrap();

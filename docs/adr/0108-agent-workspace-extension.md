@@ -84,12 +84,48 @@ hook settings on request, and pulls in `ed25519-dalek`, `sha2`, `glob` and
 | Stage | Change | State |
 |---|---|---|
 | 1 | Move the crate to `extensions/agent-workspace`, add `ID` and `MANIFEST` | In source |
-| 2 | Add the generic pane environment and extension command contracts and the application registry | Planned |
-| 3 | Move the application seam into the extension and use the generic points | Planned |
+| 2 | Add the generic pane environment and extension command contracts and the application registry | In source |
+| 3 | Move the application seam into the extension and use the generic points | In source |
 | 4 | Move `[agents]` out of the core configuration, register the manifest in the catalog, document enablement | Planned |
 
 Each stage is a separate pull request that keeps `automexia agent` and the hook
 contract working.
+
+## Stage 3: how the extension connects to the application
+
+The roughly 3,300 lines that were the application's agent seam now live in the
+extension's `integration` module, and the application contains no agent type,
+command or environment name outside one binding file.
+
+- **Facts, not imports.** The extension needs five things from the host: its
+  configuration-home variable name, its application identity and command name
+  (they pick the state folder), where the configuration directory is, the
+  terminal width, and whether the configuration turns the workspace on. The
+  application passes them as a `HostFacts` value of plain data and function
+  pointers. The extension imports nothing from `rio-backend` or the
+  application, and its tests run against a made-up host.
+- **Settings through a handle.** The application copies the `[agents]` section
+  into a shared `SettingsHandle` whenever it applies a configuration (window
+  creation, reload, a new split). A new pane reads the latest copy from memory.
+  This copy is the one temporary link to the core `Config`; stage 4 removes it
+  by letting the extension read its own table.
+- **Pane variables.** The extension declares `AUTOMEXIA_AGENT_SPOOL`, `_PANE`,
+  `_ON_ERROR` and `_CLI` as assigned (cleared at startup) and `_DEBUG` as the
+  person's switch (forwarded into WSL, never set and never cleared). Paths
+  cross into WSL with `/p`; the others are copied. This is the same set of
+  names, values and `WSLENV` entries as before the move.
+- **Command line.** The extension parses its own arguments with clap, prints
+  its own help (wrapped by the application's help presenter so it matches the
+  rest of the program) and returns the exit code. A failure still prints one
+  `Error: ...` line and exits with 1; a usage mistake exits with clap's code 2.
+  The command word must be the first argument, as in the hooks users have
+  installed and in every documented example.
+- **`amx` fast path.** The console launcher calls the extension's `serve_hook`
+  for exactly `agent hook --agent <id>` and forwards everything else, so a hook
+  still starts without loading the desktop image.
+- **Dependencies.** `clap`, `dirs`, `getrandom` and `tracing` move into the
+  extension's own footprint. The application still uses them for other
+  features, so the lock file only gains the extension as a new dependent.
 
 ## Consequences
 
@@ -97,7 +133,8 @@ contract working.
   environment name, and the feature can be disabled or compiled out like the
   other extensions.
 - The extension gains `clap` as a dependency for its command line, and the
-  `amx` console launcher links it.
+  `amx` console launcher links it. The launcher only calls the hook entry, so
+  the command-line code is not on its path.
 - Documentation and assurance entries that named the old directory now name
   `extensions/agent-workspace`.
 

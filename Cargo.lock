@@ -526,8 +526,11 @@ name = "automexia-agent-workspace"
 version = "0.0.4-alpha"
 dependencies = [
  "automexia-extension-api",
+ "clap",
  "criterion",
+ "dirs",
  "ed25519-dalek",
+ "getrandom 0.4.3",
  "glob",
  "proptest",
  "serde",
@@ -535,6 +538,7 @@ dependencies = [
  "sha2 0.11.0",
  "tempfile",
  "toml 1.1.4+spec-1.1.0",
+ "tracing",
 ]
 
 [[package]]

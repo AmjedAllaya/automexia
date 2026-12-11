@@ -1,5 +1,7 @@
 use super::api::ExtensionManifest;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod agent_workspace;
 pub mod aws;
 pub mod azure;
 pub mod devops;
@@ -31,7 +33,7 @@ pub const MANIFESTS: &[ExtensionManifest] = &[];
 /// [`super::extension_host`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn registrations() -> Vec<super::extension_host::Registration> {
-    Vec::new()
+    vec![agent_workspace::registration()]
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

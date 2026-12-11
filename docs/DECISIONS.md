@@ -99,6 +99,10 @@ copy/insertion, exact-launch and connection-hook authority remain separate.
 first-party optional extension under `extensions/agent-workspace`. Core keeps
 only generic hosting points that name no agent, and hooks already installed in
 agent settings, the `AUTOMEXIA_AGENT_*` variables and `[agents]` keep working.
+The application's agent code (paths, pane variables and the `automexia agent`
+command line) now lives in the extension's `integration` module and reaches the
+application only through `HostFacts`, a settings handle and the two hosting
+points.
 
 ## Table row actions
 
@@ -139,3 +143,10 @@ recognized header, and the 256-row capture limit is unchanged.
 output one tool-agnostic structure engine: it classifies the shape of plain
 output rows and paints only default-styled cells with a theme-aware palette. It
 never rewrites, reflows or changes copied text, and it can be turned off.
+
+## Named places for directory changes
+
+[ADR 0108](adr/0108-named-places-for-directory-changes.md) adds `amx cd <place>`:
+the helper resolves a named folder from the platform's own answers and each
+integrated shell enters it. It stores nothing and adds no startup or prompt work;
+a learned, history-based jump is a separate opt-in decision.

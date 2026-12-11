@@ -37,6 +37,16 @@ Everything after the explicit program is passed as an exact argument. Do not
 use this option as a replacement for shell pipelines, redirects, aliases,
 functions, or expansion; enter those in the real shell.
 
+## Go to a place
+
+`automexia cd [place[/subfolder]]` lists the named places (home, desktop,
+documents, downloads, pictures, music, videos, and `winhome` in Windows-backed
+WSL) or resolves one. `--print` prints the folder without changing anything; a
+bare `cd <place>` only works in an integrated shell, whose `amx` function enters
+the printed folder (in Command Prompt, the `amxcd <place>` macro does). Names are
+not case sensitive and a unique prefix works. See
+[places and their limits](user-guide/places.md).
+
 ## Open a directory
 
 `automexia open [directory]` opens an existing directory in the desktop file
@@ -95,10 +105,12 @@ evaluation are outside these command contracts.
 
 ## Agent workspace
 
-These commands follow AI coding agents (Claude Code and Codex) that run in your
-panes and let you answer their approvals in one place. They do nothing until
-`[agents] enabled = true` is set; see the
-[agent workspace guide](user-guide/agent-workspace.md) for the whole flow.
+These commands are served by the optional agent workspace extension, which
+parses its own arguments and prints its own help. They follow AI coding agents
+(Claude Code and Codex) that run in your panes and let you answer their
+approvals in one place. They do nothing until `[agents] enabled = true` is set;
+see the [agent workspace guide](user-guide/agent-workspace.md) for the whole
+flow. Write `agent` as the first argument, as the installed hooks do.
 
 | Command | Behavior |
 |---|---|

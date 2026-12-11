@@ -100,6 +100,7 @@ impl Screen<'_> {
     }
 
     pub fn open_action_center(&mut self) {
+        self.action_surface.editor.clear_starter();
         self.close_settings_view();
         self.search_state.dfas = None;
         self.exit_search();

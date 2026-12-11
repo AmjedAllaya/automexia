@@ -26,6 +26,12 @@ pub fn terminal_width() -> usize {
     branding::help_width()
 }
 
+/// Clap's own help text, wrapped for the destination terminal. Commands served
+/// by extensions use it so their help reads like the rest of the application's.
+pub fn present_help(help: &str) -> String {
+    branding::wrap_help(help, branding::help_width())
+}
+
 pub fn write_about() -> io::Result<()> {
     branding::write_about(&mut io::stdout().lock(), io::stdout().is_terminal())
 }
@@ -145,6 +151,8 @@ pub enum CliCommand {
     Find(FindCommand),
     /// Show offline usage examples from installed tealdeer; never execute them.
     Explain(ExplainCommand),
+    /// Go to a named place such as home, desktop or downloads (also available as amx cd).
+    Cd(CdCommand),
     /// Open an existing directory in the desktop file manager, never execute a file.
     Open(OpenCommand),
     /// Open an existing file in the configured desktop editor (default: VS Code).
@@ -171,8 +179,6 @@ pub enum CliCommand {
     Migrate(MigrationCommand),
     /// Inspect and manage declarative multi-environment workspaces.
     Workspaces(WorkspacesCommand),
-    /// Watch AI coding agents in your panes and answer their approvals.
-    Agent(crate::automexia::agent_workspace::Command),
 }
 
 #[derive(Args)]
@@ -184,6 +190,18 @@ pub struct FindCommand {
     /// Show exact arguments without searching or launching a tool.
     #[clap(long)]
     pub preview: bool,
+}
+
+#[derive(Args)]
+pub struct CdCommand {
+    /// Place such as home, desktop, documents, downloads, pictures, music or videos,
+    /// optionally followed by a subfolder (desktop/projects). A unique prefix works.
+    /// Lists the places when omitted.
+    #[clap(value_hint = ValueHint::Other)]
+    pub place: Option<String>,
+    /// Print the folder instead of changing to it; integrated shells use this.
+    #[clap(long)]
+    pub print: bool,
 }
 
 #[derive(Args)]
@@ -247,6 +265,14 @@ impl std::fmt::Debug for EditCommand {
         f.debug_struct("EditCommand")
             .field("editor", &self.editor)
             .field("preview", &self.preview)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for CdCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CdCommand")
+            .field("print", &self.print)
             .finish_non_exhaustive()
     }
 }
