@@ -84,6 +84,16 @@ impl ToolSession {
         self.distribution.as_deref()
     }
 
+    /// The guest's home directory once every guest hint has been validated.
+    pub(crate) fn guest_home(&self) -> io::Result<&str> {
+        self.validate_guest_hints()?;
+        self.home.as_deref().ok_or_else(|| {
+            super::invalid(
+                "incomplete or invalid guest session hints; reopen an updated Automexia session",
+            )
+        })
+    }
+
     fn validate_guest_hints(&self) -> io::Result<()> {
         let hints = [&self.distribution, &self.cwd, &self.path, &self.home];
         if !hints.iter().all(|hint| {

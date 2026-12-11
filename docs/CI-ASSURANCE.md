@@ -194,6 +194,12 @@ out of a hand-maintained list. Platform-specific `.ps1`, shell, native GUI,
 hardware, fuzz, sanitizer, and packaging tests remain explicit because their
 environments are not portable Python unit-test environments.
 
+The documentation coverage suite keeps an explicit, reviewed set of top-level
+`automexia` commands so a parser regression cannot silently shrink both the
+source registry and the documented inventory. The expected command count is
+derived from that reviewed set, so adding a command means adding it to the set
+once rather than also editing a separate number.
+
 The ordinary Rust job preserves complete all-feature Clippy, Nextest, and
 documentation coverage within the standard private GitHub Free Linux runner.
 That runner currently provides 2 CPUs, 8 GiB of memory, and 14 GB of storage.
