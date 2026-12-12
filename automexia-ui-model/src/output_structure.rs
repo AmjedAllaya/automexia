@@ -45,6 +45,7 @@ mod data;
 mod diagnostics;
 mod lexer;
 mod lines;
+mod listings;
 mod network;
 mod pipes;
 mod plans;
@@ -340,6 +341,10 @@ const FLAG_DENSE_HEADER: u16 = 2048;
 /// The row lines up under such titles; `Row::cells` holds what it adds (state
 /// words, a usage percentage by its severity).
 const FLAG_DENSE_DATA: u16 = 4096;
+/// The row is a row of `tree` output; `Row::depth` is its connector's column and
+/// `Row::pipe_head` holds the name's directory styling, used when the next row
+/// is deeper.
+const FLAG_TREE_ROW: u16 = 8192;
 /// The row is a `key | value` row of expanded output; `Row::pipe_head` holds
 /// the key and the separator.
 const FLAG_PIPE_KEY: u16 = 1024;
@@ -369,6 +374,8 @@ struct Row {
     cells: (u32, u32),
     /// Separators in the row (see `pipes`).
     seps: u8,
+    /// Character column of the connector of a tree row (see `listings`).
+    depth: u8,
     /// Quiet separators and empty values of a table row, or the quiet border,
     /// in the alt pool.
     pipe_data: (u32, u32),
@@ -394,6 +401,7 @@ impl Row {
             cols: 0,
             cells: (0, 0),
             seps: 0,
+            depth: 0,
             pipe_data: (0, 0),
             pipe_head: (0, 0),
         }
@@ -421,6 +429,9 @@ pub struct Analyzer {
     record: bool,
     /// The titles that the rows being read may line up under by their ends.
     dense: Option<tables::Dense>,
+    /// The previous row was a row of `tree` output, or one word that may be its
+    /// root.
+    tree: bool,
     scratch: Vec<Field>,
 }
 
@@ -441,6 +452,7 @@ impl Analyzer {
         self.pipe_table = false;
         self.record = false;
         self.dense = None;
+        self.tree = false;
     }
 
     /// Reset cross-row state (a prompt or other hard boundary) without
@@ -453,6 +465,7 @@ impl Analyzer {
         self.pipe_table = false;
         self.record = false;
         self.dense = None;
+        self.tree = false;
     }
 
     pub fn len(&self) -> usize {
@@ -490,6 +503,7 @@ impl Analyzer {
         self.promote_tables();
         self.promote_pipes();
         self.promote_dense_tables();
+        self.promote_trees();
         self.promote_menus();
         self.promote_setext_headings();
         self.promote_indented_headings();
@@ -876,6 +890,37 @@ impl Analyzer {
                 self.set_alt(row, &scratch, kind);
             }
             index = last;
+        }
+        self.scratch = scratch;
+    }
+
+    /// A name in a tree is a directory when the next row sits deeper.
+    fn promote_trees(&mut self) {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        for index in 0..self.rows.len() {
+            let row = self.rows[index];
+            if row.flags & FLAG_TREE_ROW == 0
+                || row.use_alt
+                || row.pipe_head.0 == row.pipe_head.1
+            {
+                continue;
+            }
+            let deeper = self.rows[index + 1..]
+                .iter()
+                .find(|next| next.kind != LineKind::Opaque)
+                .is_some_and(|next| {
+                    next.flags & FLAG_TREE_ROW != 0 && next.depth > row.depth
+                });
+            if !deeper {
+                continue;
+            }
+            scratch.clear();
+            merge_over(
+                self.fields(index),
+                self.pipe_fields(row.pipe_head),
+                &mut scratch,
+            );
+            self.set_alt(index, &scratch, row.kind);
         }
         self.scratch = scratch;
     }
