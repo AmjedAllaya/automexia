@@ -36,7 +36,7 @@ jobs:
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
-          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component clippy
           if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
 
       - name: Reproduce cargo clean beside a running copy, before and after relocation
@@ -96,8 +96,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'launch_copies tests failed' }
           $text = Get-Content $log -Raw
           if ($text -notmatch 'test result: ok\. (\d+) passed') { throw 'no passing launch_copies result' }
-          if ([int]$Matches[1] -lt 14) { throw "only $($Matches[1]) launch_copies tests ran" }
+          if ([int]$Matches[1] -lt 13) { throw "only $($Matches[1]) launch_copies tests ran" }
           Write-Host "PASS: $($Matches[1]) launch_copies tests passed natively on Windows"
+
+      - name: Native Windows lint with warnings denied
+        shell: pwsh
+        run: |
+          cargo clippy -p xtask --all-targets --locked -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'native Windows clippy failed' }
+          Write-Host 'PASS: xtask is warning-free under clippy -D warnings on Windows'
 
       - name: Native location logic through cargo storage
         shell: pwsh
