@@ -404,6 +404,13 @@ available. See `docs/PUBLIC-RELEASE-DISTRIBUTION.md`.
 
 `nightly.yml` is manual-only in this edition. Daily scheduled fuzz/Miri/sanitizer runs can consume a private Free repository's allowance rapidly. Run **Deep assurance (manual)** before major releases when desired. Its `scope` input also offers `windows-packaging` (only the Windows package candidates) and `performance` (only the performance trend job, plus the self-hosted performance jobs whose runner variables are set), so a performance check never has to start fuzzing, Miri or packaging. The specialized S1/S2/F5 workflows are also manual/self-hosted controls.
 
+The one scheduled workflow is `dependency-watch.yml`. It runs the RustSec audit
+once a day, compiles nothing, and keeps a single tracking issue so a yanked crate
+or new advisory is reported before it fails every pull request. It needs no
+secret or repository setting. To stop it, set the repository variable
+`AUTOMEXIA_DEPENDENCY_WATCH` to `off`; see
+[Dependency watch](../docs/CI-ASSURANCE.md#dependency-watch).
+
 ## 9.1 Optional local assurance
 
 GitHub's free hosted `CI` workflow is the automatic push and pull-request

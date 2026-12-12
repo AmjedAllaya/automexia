@@ -42,6 +42,7 @@ evidence does not change the separate private-plan branch-protection limit.
 | Workflow | Trigger and owner |
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
+| `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
@@ -70,6 +71,46 @@ All workflows default to read-only contents. External Actions must use a
 reviewed repository and a full lowercase 40-character commit. Only the final
 publication job receives `contents: write`; signing credentials stay in their
 dedicated jobs.
+
+## Dependency watch
+
+A crate can be yanked, or a RustSec advisory published, at any time without a
+change in this repository. The `Dependency security` job in `ci.yml` audits the
+live registry state, so one such event fails that job on every open pull request
+at once, whatever the pull request changed. It has happened twice: `wide` 1.6.0
+(see [Security debt](SECURITY-DEBT.md)) and `owned_ttf_parser` 0.25.1.
+
+`dependency-watch.yml` runs the same `cargo audit --deny warnings` against the
+default branch once a day and on manual dispatch, so the failure is reported
+before a pull request meets it:
+
+- It keeps at most one open tracking issue. The first failing run opens it, each
+  later failing run refreshes it instead of adding another, and the first
+  passing run closes it. The issue lists the audit output and the usual
+  remedies: update a yanked crate with `cargo update -p <crate> --precise
+  <version>` and move its Cargo Vet exemption, or record a reviewed exception in
+  `.cargo/audit.toml`, `deny.toml` and `docs/SECURITY-DEBT.md`.
+- A failing audit is retried once after a minute, so a short advisory-database
+  or registry outage does not open an issue.
+- It compiles nothing and installs no Rust toolchain: it downloads the same
+  pinned `cargo-audit` binary as `ci.yml`. A run takes about two minutes of
+  hosted Linux time, which is the reason a scheduled run is acceptable on the
+  Free/private edition where the fuzz and sanitizer workflows stay manual.
+- A pull request that changes the workflow file runs the audit once without
+  touching any issue, so the workflow is exercised before it reaches `main`.
+- Setting the repository variable `AUTOMEXIA_DEPENDENCY_WATCH` to `off` skips the
+  job. Removing the variable turns it back on.
+
+The watch covers the RustSec audit only. Cargo Deny and Cargo Vet stay in the
+pull-request job: Cargo Vet reads only the lockfile and the repository's own
+records, and Cargo Deny reads the same advisory database, so an advisory shows
+up in the watch first. A difference between the two ignore lists would still show
+first on a pull request.
+
+`check_free_plan_contract.py` and its mutation tests freeze the boundary: it is
+the only workflow allowed to run on a schedule, it runs exactly once a day, it
+keeps the off switch and the pull-request exception, it may write only its
+tracking issue, and it must stay compile-free.
 
 ## Build performance and artifact isolation
 

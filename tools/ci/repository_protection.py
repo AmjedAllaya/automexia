@@ -32,6 +32,7 @@ EXPECTED_REPOSITORY = "AmjedAllaya/automexia-terminal"
 EXPECTED_WORKFLOWS = {
     "accessibility-native.yml": "Native accessibility API assurance",
     "ci.yml": "CI",
+    "dependency-watch.yml": "Dependency watch",
     "f5-openssh-assurance.yml": "F5 controlled native OpenSSH assurance",
     "linux-early-access.yml": "Linux Early Access release",
     "nightly.yml": "Deep assurance (manual)",
