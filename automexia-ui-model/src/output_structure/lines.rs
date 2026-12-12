@@ -6,7 +6,7 @@
 //! of words that are still unstyled.
 
 use super::{
-    credentials, data,
+    credentials, data, diagnostics,
     lexer::{self, Word},
     progress, prompts, results, shapes, tables, traces, vcs, Analyzer, Field, FieldRole,
     LineKind, Row, FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED,
@@ -285,7 +285,7 @@ fn key_like(word: &str) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn push_tok(
+pub(super) fn push_tok(
     toks: &mut Vec<Tok>,
     start: usize,
     end: usize,
@@ -575,6 +575,10 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
         }
         // Single-word shapes.
         if vcs::stat_bar(text, &word, toks) {
+            w += 1;
+            continue;
+        }
+        if diagnostics::paren_locator(text, &word, toks) {
             w += 1;
             continue;
         }
@@ -1076,16 +1080,16 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         let bar = if numbered_gutter { a.words[1] } else { first };
         out.clear();
         push_field(&mut out, first.start, bar.end, FieldRole::Muted);
-        // A caret/tilde run after the bar is the underline of the problem.
-        if let Some(next) = a.words.get(if numbered_gutter { 2 } else { 1 }) {
+        let severity = a.diag.unwrap_or(FieldRole::Error);
+        if bare_gutter {
+            // The underline row: `^^^` under the problem, `---` under related
+            // code, then the label.
+            diagnostics::underline_runs(text, &a.words, 1, severity, &mut out);
+        } else if let Some(next) = a.words.get(2) {
+            // A caret/tilde run after a numbered line's bar.
             let run = next.raw(text);
             if !run.is_empty() && run.chars().all(|c| matches!(c, '^' | '~')) {
-                push_field(
-                    &mut out,
-                    next.start,
-                    next.end,
-                    a.diag.unwrap_or(FieldRole::Error),
-                );
+                push_field(&mut out, next.start, next.end, severity);
             }
         }
         a.gutter = true;
@@ -1263,6 +1267,11 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     // 8. `Label: value` facts.
     if lead == 0 {
         vcs::changed_file(text, &a.words, &mut toks);
+        if !diagnostics::stylish(text, &a.words, &mut toks) {
+            if let Some(role) = diagnostics::locator_tail(text, &mut toks) {
+                a.diag = Some(role);
+            }
+        }
     }
     let mut facts = key_values(text, &mut toks, lead);
     if !facts && lead == 0 && !heading_row && data::assignment(text, &a.words, &mut toks)

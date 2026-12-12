@@ -58,6 +58,16 @@ const SOUP: &[&str] = &[
     "^",
     "=",
     "*",
+    "main.c:12:5:",
+    "app.ts(12,5):",
+    "Widget.cs(30)",
+    "TS2322:",
+    "F401",
+    "^^^",
+    "---",
+    "12:5",
+    "no-undef",
+    "error",
     "x",
     "the",
     "and",
@@ -359,6 +369,11 @@ const PROMPT_OPENERS: &[&str] = &[
     " src/main.rs | 12",
     "NAME    READY   STATUS",
     "----    -----   ------",
+    "main.c:12:5: error:",
+    "src/app.ts(12,5): error TS2322:",
+    "  12:5  error  message  no-undef",
+    "   |   ---   ^^^ label",
+    " 4 |   let x = 1;",
 ];
 
 proptest! {

@@ -36,6 +36,7 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Credential prompts | `credentials` | A short, request-shaped label that asks for a secret, a code or an account name (`[sudo] password for alice:`, `Enter passphrase for key '…':`, `Verification code:`, `Username for '…':`). See [Credential prompts](#credential-prompts). |
 | Traces | `traces` | Stack frames (`File "app.py", line 12, in main`, `at handler (/srv/app/index.js:14:22)`, `at pkg.Class.method(Main.java:42)`), error type labels (`ValueError:`, `java.io.IOException:`), exit codes (`exit status 2`), signal deaths (`Segmentation fault (core dumped)`, `Killed`). See [Stack traces and exit states](#stack-traces-and-exit-states). |
 | Tables | `tables` | Column titles over aligned rows (`NAME   READY   STATUS`, `CONTAINER ID   IMAGE`, a dashed underline), and state words in the cells (`Running`, `CrashLoopBackOff`, `Up`, `Exited`). See [Tables](#tables). |
+| Diagnostics | `diagnostics` | Compiler and linter locations (`main.c:12:5:`, `app.ts(12,5):`), severity and code (`error TS2322:`, `C0114:`), stylish linter rows (`12:5  error  message  rule`), and the underline runs of a source excerpt (`^^^`, `---`). See [Compiler and linter messages](#compiler-and-linter-messages). |
 | Version control | `vcs` | Changed-file labels (`modified:   path`, `new file:`, `both modified:`), short status codes (` M path`, `?? path`, `UU path`), push and fetch results (`! [rejected]`, `[new branch]`), commit ranges (`1a2b3c4..5d6e7f8`), and diffstat bars and summaries. See [Version control](#version-control). |
 | Data | `data` | Quoted keys (`"name": "widget"`), the literals `true`, `false` and `null` as values, and `key = value` pairs. See [Data formats](#data-formats). |
 | Results | `results` | Counts beside a result word (`5 passed`, `1 failed`, `2 warnings`, `0 Error(s)`), test progress runs (`..F.s..x`), counted labels (`Failures: 1`, `errors=2`), and how a test or package ended (`... ok`, `ok 3 - adds`, `not ok`, `--- PASS:`, `test result: ok.`). See [Test and build results](#test-and-build-results). |
@@ -264,6 +265,26 @@ styling, so `The pod is Running` stays plain and a verb-led row keeps its phase.
 titles row with no rows under it, two-cell listings (`Name  Value`), rows that do
 not line up, and prose with double spaces are left as they were.
 
+## Compiler and linter messages
+
+Build output is mostly locations, severities and codes. The rules read those
+shapes, so any compiler, type checker or linter that prints them benefits.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Bare source file | A file name with one of the common source or configuration extensions (`c`, `h`, `cpp`, `rs`, `go`, `py`, `js`, `ts`, `java`, `cs`, `rb`, `php`, `sh`, `tf`, `json`, `toml`, …), followed by `:line` or `:line:col`. Without the suffix it is not a location | `path`, the numbers `number` |
+| Parenthesised location | A file name (any path, or a bare source file) followed by `(line)` or `(line,col)`, as in `src/app.ts(12,5):` | `path`, the numbers `number` |
+| Severity and code | After a location ending in a colon: `error`, `warning`, `note` or `info` in lower case, followed by a code of one to four capitals and two to five digits (`error TS2322:`) | severity by level, the code `identifier` |
+| Bare code | A code of that shape right after a location (`C0114:`, `F401`) | `identifier` |
+| Stylish row | An indented row whose first word is `line:col`, then a severity word, with two or more spaces between the cells: `  12:5  error  'x' is not defined  no-undef` | position and trailing lower-case rule `muted`, severity by level |
+| Underline row | After a numbered or bare gutter bar, a run of `^` or `~` (the problem) and a run of two or more `-` (related code). Reading stops at the first other word | `^` run in the severity of the message above, `-` run `info` |
+
+The severity of the message above reaches the underline row, so a warning's carets
+are amber and an error's are red. A severity that is not followed by a code
+(`src/app.ts(1,1): error something`), a location without an extension that is
+known to be source (`notes.xyz:12:`), a host and port (`example.com:443`), prose that
+names a file, and a stylish row with one space between cells are left as they were.
+
 ## Adding or changing a rule
 
 1. Put a fictional, representative screen in
@@ -313,7 +334,7 @@ Rejected, with reasons:
 
 ## Verification
 
-* `automexia-ui-model/tests/output_structure_corpus.rs`: 16 reviewed corpora,
+* `automexia-ui-model/tests/output_structure_corpus.rs`: 25 reviewed corpora,
   prose negatives, padding invariance.
 * `automexia-ui-model/tests/output_structure_rules.rs`: rule-level behavior and
   past regressions.
@@ -326,6 +347,7 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `diagnostics` corpus, and the bare source file, parenthesised location, severity and code, caret row, underline row and stylish row rules in `output_structure_rules.rs`.
 * `tables` corpus, and the column title, underline, state word and negative rules in `output_structure_rules.rs`.
 * `vcs` corpus, and the changed-file, short status, ref result, commit range and diffstat rules in `output_structure_rules.rs`.
 * `data` corpus, and the quoted key, literal and pair rules in `output_structure_rules.rs`.

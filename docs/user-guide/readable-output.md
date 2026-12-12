@@ -26,7 +26,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | Timestamps and separators | Muted |
 | `error`, `warning`, `ok`, `✓`, `✗` | Bold red, amber, green |
 | Unified diffs | Green added lines, red removed lines, accent hunk headers |
-| Compiler diagnostics (`-->`, gutters, `^^^`) | Muted gutter, colored caret and locator |
+| Compiler and linter messages (`-->`, gutters, `^^^`, `main.c:12:5: error:`, `src/app.ts(12,5): error TS2322:`, `12:5  error  message  rule`) | Muted gutter, carets in the message's color, blue underline of related code, path and line colors, quiet codes and positions |
 | Confirmation prompts (`Continue? [Y/n]`, `[y/d/N]`, `Do you want to continue?`) | Bold question, accent choice group |
 | Requests and key presses (`Enter a value (default: 8080):`, `Press any key to continue`) | Bold verb, accent keys and choices, muted hints |
 | Progress bars, spinners, rates (`[=====>    ] 45%`, `⠋ Installing…`, `3.2MB/s`, `[1/4] Resolving…`) | Colored bar fill with quiet brackets, accent action word, blue rates |
@@ -131,6 +131,19 @@ applies to `kubectl get`, `docker ps`, `helm list`, `systemctl list-units` and a
 other tool that prints a titles row with rows lined up beneath it, including
 listings with a dashed underline. The words are only colored inside such a table,
 so a sentence like `The pod is Running` stays plain.
+
+## Compiler and linter messages
+
+Compiler output is mostly locations and severities, and both now stand out. A
+location such as `main.c:12:5:`, `Widget.java:30:` or `src/app.ts(12,5):` gets the
+path colors with the line and column as numbers, `error` and `warning` take their
+colors even without a colon (`error TS2322:`), and the message code (`TS2322`,
+`C0114`, `F401`) is picked out. Under a source excerpt, the carets of the problem
+(`^^^`) take the color of the message above them and the dashes under related code
+(`---`) are blue. Linter rows laid out in columns (`  12:5  error  'x' is not defined
+no-undef`) quiet the position and the rule and color the severity. A file name
+without a line (`see main.c for details`), a host and port (`example.com:443`) and a
+row with single-space gaps are left alone.
 
 ## What it never does
 

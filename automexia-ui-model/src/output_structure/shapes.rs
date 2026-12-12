@@ -237,7 +237,7 @@ pub(super) fn path_len(text: &str) -> Option<usize> {
         // `C:\dir` and `C:/dir`, or a `\\server\share` UNC path.
         true
     } else {
-        relative_path_shape(body)
+        relative_path_shape(body) || (with_line && source_file_name(body))
     };
     if !path {
         return None;
@@ -245,6 +245,32 @@ pub(super) fn path_len(text: &str) -> Option<usize> {
     // A bare `12:5` suffix on a non-path must not make a path.
     let len = if with_line { body.len() } else { bytes.len() };
     Some(len)
+}
+
+/// File extensions of source and configuration files that compilers, linters
+/// and test runners name with a line: `main.c:12:5`, `Widget.java:30`.
+const SOURCE_EXTENSIONS: [&str; 62] = [
+    "asm", "bash", "c", "cc", "cfg", "cjs", "clj", "cmake", "conf", "cpp", "cs", "css",
+    "cxx", "dart", "erl", "ex", "exs", "fs", "gradle", "go", "h", "hcl", "hh", "hpp",
+    "hs", "html", "hxx", "java", "jl", "js", "json", "jsx", "kt", "kts", "less", "lua",
+    "m", "md", "mjs", "mk", "mm", "nim", "php", "proto", "ps1", "py", "pyi", "rb", "rs",
+    "scala", "scss", "sh", "sol", "sql", "svelte", "swift", "tf", "toml", "ts", "tsx",
+    "vue", "zig",
+];
+
+/// A bare source file name such as `main.c`, `app.ts` or `Widget.java`: only
+/// meaningful where a `:line` or `(line,col)` suffix says it is a location.
+pub(super) fn source_file_name(text: &str) -> bool {
+    let Some((stem, ext)) = text.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty()
+        && stem.len() <= 96
+        && stem.bytes().all(is_path_byte)
+        && stem.bytes().any(|b| b.is_ascii_alphanumeric())
+        && SOURCE_EXTENSIONS
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(ext))
 }
 
 /// `src/main.rs`, `resolute-updates/main`, `a/b/c`, but not `and/or`, `3/12`,

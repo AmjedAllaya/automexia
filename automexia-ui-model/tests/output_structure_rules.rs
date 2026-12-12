@@ -1682,3 +1682,125 @@ fn a_banner_never_carries_whitespace_inside_its_heading_fields() {
     // The text between the counts is still the heading's.
     assert!(s.has(1, "in", FieldRole::Heading));
 }
+
+#[test]
+fn a_bare_source_file_is_a_path_only_with_a_line() {
+    let s = screen(&[
+        "main.c:12:5: error: 'foo' undeclared",
+        "Widget.java:30: error: cannot find symbol",
+        "In file included from util.h:3,",
+        "                 from main.c:1:",
+        "see main.c for details",
+        "example.com:443 is open",
+        "notes.xyz:12: not a source file",
+    ]);
+    assert!(s.has(0, "main.c", FieldRole::Path));
+    assert!(s.has(0, "12", FieldRole::Number));
+    assert!(s.has(0, "5", FieldRole::Number));
+    assert!(s.has(0, "error:", FieldRole::Error));
+    assert!(s.has(1, "Widget.java", FieldRole::Path));
+    assert!(s.has(2, "util.h", FieldRole::Path));
+    assert!(s.has(3, "main.c", FieldRole::Path));
+    // No line, no location; a host and port is a network address.
+    assert_eq!(s.role_of(4, "main.c"), None);
+    assert!(s.has(5, "example.com:443", FieldRole::Network));
+    assert_eq!(s.role_of(6, "notes.xyz"), None);
+}
+
+#[test]
+fn a_location_in_parentheses_is_a_path_with_numbers() {
+    let s = screen(&[
+        "src/app.ts(12,5): error TS2322: Type 'string' is not assignable",
+        "Widget.cs(30): warning CS0168: unused [/work/demo/demo.csproj]",
+        "f(3,4): not a file",
+        "log.txt(2)",
+    ]);
+    assert!(s.has(0, "src/app.ts", FieldRole::Path));
+    assert!(s.has(0, "12", FieldRole::Number));
+    assert!(s.has(0, "5", FieldRole::Number));
+    assert!(s.has(0, "error", FieldRole::Error));
+    assert!(s.has(0, "TS2322", FieldRole::Identifier));
+    assert!(s.has(1, "Widget.cs", FieldRole::Path));
+    assert!(s.has(1, "30", FieldRole::Number));
+    assert!(s.has(1, "warning", FieldRole::Warning));
+    assert!(s.has(1, "CS0168", FieldRole::Identifier));
+    // A call-looking word is not a location, and `.txt` is not source.
+    assert_eq!(s.role_of(2, "f"), None);
+    assert_eq!(s.role_of(3, "log.txt"), None);
+}
+
+#[test]
+fn a_lower_case_severity_needs_a_code_after_a_location() {
+    let s = screen(&[
+        "src/app.ts(1,1): error something went wrong",
+        "src/app.ts(1,1): error TS1005: ';' expected.",
+        "demo.py:3:0: C0114: Missing module docstring",
+        "demo.py:1:1: F401 'os' imported but unused",
+        "demo.py:1:1: plain words here",
+    ]);
+    assert_eq!(s.role_of(0, "error"), None);
+    assert!(s.has(1, "error", FieldRole::Error));
+    assert!(s.has(2, "C0114", FieldRole::Identifier));
+    assert!(s.has(3, "F401", FieldRole::Identifier));
+    assert_eq!(s.role_of(4, "plain"), None);
+}
+
+#[test]
+fn caret_rows_take_the_severity_of_the_message_above() {
+    let s = screen(&[
+        "main.c:12:5: warning: unused variable 'x'",
+        "   12 |   int x;",
+        "      |       ^",
+        "other.c:3:1: error: expected ';'",
+        "    3 |   foo()",
+        "      |        ^",
+    ]);
+    assert!(s.has(2, "^", FieldRole::Warning));
+    assert!(s.has(5, "^", FieldRole::Error));
+    assert!(s.has(1, "12 |", FieldRole::Muted));
+}
+
+#[test]
+fn underline_rows_color_the_problem_and_the_related_code() {
+    let s = screen(&[
+        "error[E0308]: mismatched types",
+        "  --> src/main.rs:4:18",
+        "   |",
+        " 4 |     let x: u32 = \"a\";",
+        "   |            ---   ^^^ expected `u32`, found `&str`",
+        "   |            |",
+        "   |            expected due to this",
+    ]);
+    assert!(s.has(4, "---", FieldRole::Info));
+    assert!(s.has(4, "^^^", FieldRole::Error));
+    // The label after the runs is plain text, and so is a source line.
+    assert_eq!(s.role_of(4, "expected"), None);
+    assert!(!s.fields(3).iter().any(|(text, _)| text.contains("let")));
+    // A dash run inside a message is not an underline.
+    let s = screen(&["   |      ^^^ a -- b ---"]);
+    assert!(s.fields(0).iter().all(|(text, _)| *text != "---"));
+}
+
+#[test]
+fn stylish_linter_rows_quiet_the_position_and_color_the_severity() {
+    let s = screen(&[
+        "/work/demo/src/a.js",
+        "  12:5  error    'x' is not defined            no-undef",
+        "  14:1  warning  Unexpected console statement  no-console",
+        "  16:2  error    Parsing error: Unexpected token",
+        "  12:5 error only one space",
+        "12:5  error  not indented enough  rule",
+        "  12:5  maybe  an unknown word  rule",
+    ]);
+    assert!(s.has(1, "12:5", FieldRole::Muted));
+    assert!(s.has(1, "error", FieldRole::Error));
+    assert!(s.has(1, "no-undef", FieldRole::Muted));
+    assert!(s.has(2, "warning", FieldRole::Warning));
+    assert!(s.has(2, "no-console", FieldRole::Muted));
+    assert!(s.has(3, "error", FieldRole::Error));
+    // A row without a rule cell keeps its last word plain.
+    assert_eq!(s.role_of(3, "token"), None);
+    assert_eq!(s.role_of(4, "error"), None);
+    assert_eq!(s.role_of(5, "error"), None);
+    assert_eq!(s.role_of(6, "maybe"), None);
+}
