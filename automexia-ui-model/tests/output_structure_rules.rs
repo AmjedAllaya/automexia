@@ -2187,3 +2187,89 @@ fn colon_joined_words_are_paths_only_when_every_part_is_rooted() {
     assert_ne!(s.role_of(1, "/a:b"), Some(FieldRole::Path));
     assert_ne!(s.role_of(2, "//x:/y"), Some(FieldRole::Path));
 }
+
+#[test]
+fn a_table_with_right_aligned_numbers_has_headings_and_usage_severity() {
+    let s = screen(&[
+        "Filesystem      Size  Used Avail Use% Mounted on",
+        "/dev/sda1        50G   30G   18G  63% /",
+        "/dev/sdb1       100G   80G   20G  80% /srv",
+        "/dev/sdc1       100G   95G  5.0G  95% /data",
+        "tmpfs           3.9G     0  3.9G   0% /dev/shm",
+    ]);
+    assert!(s.has(0, "Filesystem", FieldRole::Heading));
+    assert!(s.has(0, "Size", FieldRole::Heading));
+    assert!(s.has(0, "Used Avail Use% Mounted on", FieldRole::Heading));
+    // Under the usage title only: below 75% stays a percentage.
+    assert_eq!(s.role_of(1, "63%"), Some(FieldRole::Percent));
+    assert_eq!(s.role_of(2, "80%"), Some(FieldRole::Warning));
+    assert_eq!(s.role_of(3, "95%"), Some(FieldRole::Error));
+    assert_eq!(s.role_of(4, "0%"), Some(FieldRole::Percent));
+    assert_eq!(s.role_of(3, "100G"), Some(FieldRole::Size));
+}
+
+#[test]
+fn a_percentage_outside_the_usage_column_keeps_its_color() {
+    let s = screen(&[
+        "Filesystem      Size  Used Avail Use% Mounted on",
+        "/dev/sda1        50G   30G   18G  63% /",
+        "/dev/sdb1       100G   80G   20G  96% /srv",
+        "Coverage 95% 80% 75% 90%",
+    ]);
+    assert_eq!(s.role_of(2, "96%"), Some(FieldRole::Error));
+    assert_eq!(s.role_of(3, "95%"), Some(FieldRole::Percent));
+}
+
+#[test]
+fn socket_states_are_colored_under_dense_titles() {
+    let s = screen(&[
+        "Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name",
+        "tcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN      1234/sshd",
+        "tcp        0      0 10.0.0.2:22             10.0.0.9:51234          ESTABLISHED 1300/sshd",
+        "tcp        0      0 10.0.0.2:80             10.0.0.9:51235          TIME_WAIT   -",
+    ]);
+    assert!(s.has(0, "State", FieldRole::Heading));
+    assert_eq!(s.role_of(1, "LISTEN"), Some(FieldRole::Muted));
+    assert_eq!(s.role_of(2, "ESTABLISHED"), Some(FieldRole::Success));
+    assert_eq!(s.role_of(3, "TIME_WAIT"), Some(FieldRole::Warning));
+}
+
+#[test]
+fn title_case_prose_is_not_a_dense_table() {
+    let s = screen(&[
+        "Hello World From Rust",
+        "This line is prose and should not match anything at all",
+        "Plain Title Case Words Only",
+        "Another Title Case Words Row",
+        "Name Size Used Avail",
+        "a b c d",
+        "Total Used Free Shared",
+    ]);
+    for row in 0..7 {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| *role != FieldRole::Heading),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn a_table_after_many_other_cells_still_has_its_headings() {
+    // Every state word of a row is a field in a shared pool; a long screen of
+    // them must not leave later tables without headings.
+    let mut rows: Vec<String> = (0..80)
+        .map(|i| format!("pod-{i}   1/1   Running"))
+        .collect();
+    rows.push(String::new());
+    rows.push("NAME    READY   STATUS".to_owned());
+    rows.push("web-0   1/1     Running".to_owned());
+    rows.push("web-1   1/1     Failed".to_owned());
+    let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+    let s = screen(&refs);
+    let header = 81;
+    assert!(s.has(header, "NAME", FieldRole::Heading));
+    assert!(s.has(header + 2, "Failed", FieldRole::Error));
+}

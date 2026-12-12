@@ -35,6 +35,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | JSON, YAML and TOML (`"name": "widget"`, `enabled: true`, `host = "0.0.0.0"`) | Accent keys, quoted strings, blue numbers, and `true`, `false` and `null` in their own colors |
 | Test and build results (`5 passed, 1 failed`, `..F.s..`, `ok 1 - adds`, `--- PASS: TestAdd`, `Failures: 1`) | Green passes, red failures, amber skips, dim zeros, one color per test in a progress run |
 | Infrastructure plans (`# aws_instance.web will be created`, `+ resource "…" {`, `Plan: 1 to add, 0 to change, 1 to destroy.`) | Green creates, amber updates, red destroys and replacements, quiet placeholders, colored counts and apply progress |
+| Disk and socket tables (`df -h`, `lsblk`, `netstat -tulpn`) | Heading-colored column titles, amber usage from 75% and red from 90%, colored socket states |
 | Environment variables and volume mappings (`HOME=/home/user`, `PATH=/usr/bin:/bin`, `-v /host:/data`) | Accent names, path colors for the values, one color for a whole `PATH` list |
 | SQL, Markdown and box-drawing tables (` id \| name` over `----+----`, `+----+` borders, `\|---\|---\|`, `│`, `-[ RECORD 1 ]`) | Heading-colored column titles, quiet borders and separators, quiet `NULL`, labeled keys in expanded records |
 | HTTP, ping and sockets (`HTTP/1.1 404 Not Found`, `GET /index.html HTTP/1.1`, `0% packet loss`, `ESTAB`, `TIME-WAIT`) | Status codes colored by class (green 2xx, blue 1xx and 3xx, amber 4xx, red 5xx), quiet protocol versions, packet loss and connection states colored by health |
@@ -182,6 +183,15 @@ between cells are quiet, an empty value (`NULL`) is quiet, and in expanded
 starts with a number (` 1 | alice`) is a data row, not a code excerpt. A pipe in a
 shell command (`cat a | grep b`), a pipe in a sentence and a header with no
 border under it are left alone.
+
+## Disk and socket tables
+
+Tables that right-align their numbers read like the others. In `df -h` the
+column titles are headings and the usage column turns amber from 75% and red
+from 90% (`95%` on `/data`), so a filling disk stands out. `lsblk` and
+`netstat` get headings too, and `netstat` colors its states (`ESTABLISHED` green,
+`TIME_WAIT` amber, `LISTEN` quiet). A percentage in another column and rows of
+capitalised words that do not line up are left alone.
 
 ## What it never does
 

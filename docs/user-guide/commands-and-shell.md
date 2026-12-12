@@ -176,7 +176,10 @@ These display settings do not depend on DevOps context detection. The original
 words and columns are not rewritten.
 
 Plain paths from `pwd`, `No resources found` notices, and `logout`/`exit` messages
-use the general **Information** colour (cyan by default), including in WSL.
+use the general **Information** colour (cyan by default), including in WSL. A row
+that starts with a path but continues in columns separated by two or more spaces
+(`/dev/sda1   50G   30G   63%   /`, a `df` row) is a listing, not a lone path, so
+[readable output](readable-output.md) colors its parts instead.
 Change this in **Terminal output colors** by editing the Information preview.
 **Highlight recognized output** and the text/background style apply across shells;
 explicit ANSI colours from applications remain authoritative. Unrecognized prose
