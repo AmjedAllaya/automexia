@@ -1202,7 +1202,7 @@ fn output_structure(c: &mut Criterion) {
     };
 
     let mut group = c.benchmark_group("output_structure");
-    let corpora: [(&str, Vec<String>, bool); 17] = [
+    let corpora: [(&str, Vec<String>, bool); 18] = [
         ("package_manager", screen(&[corpus!("apt")], 50, 120), true),
         ("logs", screen(&[corpus!("logs")], 50, 120), true),
         ("prose", screen(&[corpus!("prose")], 50, 120), false),
@@ -1218,6 +1218,7 @@ fn output_structure(c: &mut Criterion) {
         ("http_network", screen(&[corpus!("http")], 50, 120), true),
         ("sql_tables", screen(&[corpus!("sql")], 50, 120), true),
         ("system_tables", screen(&[corpus!("system")], 50, 120), true),
+        ("listings", screen(&[corpus!("listings")], 50, 120), true),
         (
             "test_build_results",
             screen(&[corpus!("results")], 50, 120),

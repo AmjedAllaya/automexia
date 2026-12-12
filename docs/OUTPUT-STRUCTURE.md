@@ -39,6 +39,7 @@ renderer-independent. Layers run in this order, and the first match wins:
 | Diagnostics | `diagnostics` | Compiler and linter locations (`main.c:12:5:`, `app.ts(12,5):`), severity and code (`error TS2322:`, `C0114:`), stylish linter rows (`12:5  error  message  rule`), and the underline runs of a source excerpt (`^^^`, `---`). See [Compiler and linter messages](#compiler-and-linter-messages). |
 | Plans | `plans` | The outcome of a planned change (`# aws_instance.web will be created`), the symbols of a plan (`+`, `-`, `~`, `-/+`, `<=`), counted outcomes (`Plan: 1 to add, 0 to change, 1 to destroy.`, `Resources: 2 added, 1 changed`), placeholders (`(known after apply)`), and apply progress (`Creating...`, `Creation complete after 12s`). See [Infrastructure plans](#infrastructure-plans). |
 | Separated tables | `pipes` | Tables drawn with separators: `psql` (` id \| name` over `----+----`), MySQL (`+----+` borders), Markdown (`\|---\|---\|`), box drawing (`│`, `├──┼──┤`), and the `-[ RECORD 1 ]` rows of expanded `psql` output. See [Separated tables](#separated-tables). |
+| Listings | `listings` | The rows of `ls -l` (a permission string, then a name that is a directory, a link, an executable or a plain file) and of `tree` (trunks, a connector, a name). See [File listings](#file-listings). |
 | Network | `network` | HTTP status lines (`HTTP/1.1 404 Not Found`), request lines (`GET /index.html HTTP/1.1`), the status in an access log (`"GET / HTTP/1.1" 200 1234`), ping statistics (`rtt min/avg/max = 12.1/12.4/12.8 ms`, `0% packet loss`), and connection states in a table (`ESTAB`, `TIME-WAIT`, `LISTEN`). See [HTTP and network output](#http-and-network-output). |
 | Version control | `vcs` | Changed-file labels (`modified:   path`, `new file:`, `both modified:`), short status codes (` M path`, `?? path`, `UU path`), push and fetch results (`! [rejected]`, `[new branch]`), commit ranges (`1a2b3c4..5d6e7f8`), and diffstat bars and summaries. See [Version control](#version-control). |
 | Data | `data` | Quoted keys (`"name": "widget"`), the literals `true`, `false` and `null` as values, and `key = value` pairs. See [Data formats](#data-formats). |
@@ -369,6 +370,26 @@ prose, a header with no border, a border with no rows, and a row with a
 different number of separators are left as they were. Colors never change the
 text.
 
+## File listings
+
+`ls -l` and `tree` print the same few shapes whatever the system, and they are
+plain text on a remote shell, in a container, or with colors off. The rules read
+those shapes, so any tool that prints them benefits.
+
+| Shape | Rule | Styled |
+|---|---|---|
+| Long listing row | A permission string (a type, nine of `rwxsStT-`, optionally `.`, `+` or `@`) and later a date (the timestamp rule). A permission string without a date is a word in a sentence | the permissions `muted`, `info` for a directory, `identifier` for a link |
+| Name | Everything after the date. A directory's is `heading`, an executable's (any `x` bit on a plain file) `success`, a link's `identifier`, a plain file's stays plain: a name is never a number or a version, whatever it looks like (`2024`, `v1.2.3.tar.gz`) | as listed |
+| Link target | The words after `->` | `path`, the arrow `muted` |
+| Total | `total 48`, `total 4.0K` alone in a row | `total` `muted` |
+| Tree row | Zero or more trunks (`│`), a connector (`├──`, `└──`, `├─`, `└─`) and a name | the trunks and connector `muted` |
+| ASCII tree row | The same with `\|--` and `` `-- ``, read only when the row above is a tree row or one word (the root), so `\|-- text` alone stays text | as above |
+| Tree directory | A tree name whose next row has a deeper connector | `heading` |
+| Tree link | `name -> target` | `identifier`, arrow `muted`, target `path` |
+
+Colors never change the text, and a terminal that already colors `ls` output is
+left alone (only text in the default color is recolored).
+
 ## Adding or changing a rule
 
 1. Put a fictional, representative screen in
@@ -418,7 +439,7 @@ Rejected, with reasons:
 
 ## Verification
 
-* `automexia-ui-model/tests/output_structure_corpus.rs`: 30 reviewed corpora,
+* `automexia-ui-model/tests/output_structure_corpus.rs`: 31 reviewed corpora,
   prose negatives, padding invariance.
 * `automexia-ui-model/tests/output_structure_rules.rs`: rule-level behavior and
   past regressions.
@@ -431,6 +452,7 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `listings` corpus, and the long listing, permission word, tree connector, tree directory and ASCII tree rules in `output_structure_rules.rs`.
 * `system` corpus, and the dense title, usage severity, socket state, title-case prose and shared-pool table rules in `output_structure_rules.rs`.
 * `environment` corpus, and the assignment and path list rules in `output_structure_rules.rs`.
 * `sql` corpus, and the psql table, bordered table, Markdown and box-drawing table, expanded record, negative and code gutter rules in `output_structure_rules.rs`.
