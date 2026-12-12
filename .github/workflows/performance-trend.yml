@@ -1,0 +1,125 @@
+name: Performance trend (scheduled)
+# A weekly, bounded run of the same-run speedup rules in
+# tests/fixtures/performance/trend-rules-v1.json on a hosted Linux runner. Each
+# passing run is appended to a history that travels from run to run as an
+# artifact, and a speedup that has lost most of its advantage over the recent
+# runs fails the run, so the failure notification is the alarm. It is separate
+# from the manual "Deep assurance" workflow, which stays manual-only, and it
+# never uses a self-hosted runner, a secret or a write permission.
+#
+# Pause it without a code change by setting the repository variable
+# AUTOMEXIA_SCHEDULED_PERFORMANCE to 0. A manual dispatch always runs.
+on:
+  schedule:
+  - cron: '23 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      new_baseline:
+        description: Discard the recorded history and start a new baseline with this run, after an intended change or a runner change
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read # lists and downloads the history artifact that the previous run kept
+concurrency:
+  group: performance-trend
+  cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUSTUP_TOOLCHAIN: '1.96.1'
+jobs:
+  performance-trend:
+    name: Weekly performance trend and drift check on hosted Linux
+    if: github.event_name == 'workflow_dispatch' || vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Select Python for compiler-policy bootstrap
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - name: Verify effective Rust compiler and Cargo
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        python tools/ci/rust_toolchain.py verify --kind development
+    - name: Install benchmark build dependencies
+      run: sudo apt-get update && sudo apt-get install -y glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-xcb-dev
+    - name: Fetch the history that the earlier runs recorded
+      id: history
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPOSITORY: ${{ github.repository }}
+        NEW_BASELINE: ${{ inputs.new_baseline }}
+      run: |
+        set -euo pipefail
+        directory=target/performance/previous
+        mkdir -p "$directory"
+        # fresh: a new baseline was requested. none: no history exists yet.
+        # fetched: the newest history was downloaded. failed: it could not be
+        # read, and this run must not replace what an earlier run kept.
+        state=fetched
+        if [ "$NEW_BASELINE" = "true" ]; then
+          echo "A new baseline was requested, so no history is fetched."
+          state=fresh
+        elif ! artifact="$(gh api "repos/$REPOSITORY/actions/artifacts?name=performance-trend-history&per_page=30" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')"; then
+          echo "::warning title=History unavailable::The artifact list could not be read."
+          state=failed
+        elif [ -z "$artifact" ]; then
+          echo "No earlier history exists, so this run starts the baseline."
+          state=none
+        elif [[ ! "$artifact" =~ ^[0-9]+$ ]]; then
+          echo "::warning title=History unavailable::The artifact list returned an unexpected identifier."
+          state=failed
+        elif gh api "repos/$REPOSITORY/actions/artifacts/$artifact/zip" > "$directory/history.zip" \
+            && unzip -q -o -j "$directory/history.zip" history.json -d "$directory"; then
+          echo "Fetched the history from artifact $artifact."
+        else
+          echo "::warning title=History unavailable::The previous history could not be downloaded."
+          state=failed
+        fi
+        echo "state=$state" >> "$GITHUB_OUTPUT"
+    - name: Run the performance fixes' benchmarks and check each against the behavior it replaced
+      run: python tools/ci/perf_trend.py run --output target/performance/trend.json --summary "$GITHUB_STEP_SUMMARY"
+    - name: Compare with the recorded history and keep it for the next run
+      if: ${{ !cancelled() && hashFiles('target/performance/trend.json') != '' }}
+      env:
+        NEW_BASELINE: ${{ inputs.new_baseline }}
+      run: |
+        set -euo pipefail
+        fresh=()
+        if [ "$NEW_BASELINE" = "true" ]; then
+          fresh=(--fresh)
+        fi
+        python tools/ci/perf_trend.py assess --trend target/performance/trend.json \
+          --history target/performance/previous/history.json "${fresh[@]}" \
+          --output-history target/performance/history/history.json \
+          --measured-on "$(date -u +%F)" --summary "$GITHUB_STEP_SUMMARY" --annotate
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: ${{ !cancelled() }}
+      with:
+        name: performance-trend
+        path: target/performance/trend.json
+        if-no-files-found: ignore
+        retention-days: 30
+        overwrite: true
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (steps.history.outputs.state == 'fetched' || steps.history.outputs.state == 'none' || steps.history.outputs.state == 'fresh') }}
+      with:
+        name: performance-trend-history
+        path: target/performance/history/history.json
+        if-no-files-found: ignore
+        retention-days: 90
+        overwrite: true
+    - name: Fail when the history could not be read
+      if: ${{ !cancelled() && steps.history.outputs.state == 'failed' }}
+      run: |
+        echo "::error title=History unavailable::The recorded history could not be read, so this run had no baseline and was not kept. Re-run the job."
+        exit 1
