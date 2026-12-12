@@ -50,7 +50,7 @@ except (OSError, ValueError, KeyError, TypeError):
     minimum = None
     errors.append('MSRV authority must be a regular bounded Cargo.toml with an exact version')
 
-compiler_workflows = ('ci.yml', 'linux-early-access.yml', 'release.yml', 'nightly.yml', 'accessibility-native.yml', 'first-alpha.yml', 'windows-package-review.yml', 'windows-editor-native.yml')
+compiler_workflows = ('ci.yml', 'linux-early-access.yml', 'release.yml', 'nightly.yml', 'accessibility-native.yml', 'first-alpha.yml', 'windows-package-review.yml', 'windows-editor-native.yml', 'performance-trend.yml')
 for workflow_name in compiler_workflows:
     workflow_text = (wf / workflow_name).read_text(encoding='utf-8')
     selectors = re.findall(r'(?m)^[ \t]*RUSTUP_TOOLCHAIN:[^\n]*$', workflow_text)
@@ -91,6 +91,7 @@ EXPECTED_WORKFLOWS = {
     's2-assurance.yml',
     'windows-package-review.yml',
     'windows-editor-native.yml',
+    'performance-trend.yml',
 }
 actual_workflows = {p.name for p in wf.iterdir() if p.is_file() and p.suffix in {'.yml', '.yaml'}}
 if actual_workflows != EXPECTED_WORKFLOWS:
@@ -426,6 +427,55 @@ if re.search(r'(?m)^    (?:needs|continue-on-error):', pr_policy):
 nightly = (wf/'nightly.yml').read_text(encoding='utf-8')
 if re.search(r'^\s*schedule:\s*$', nightly, re.MULTILINE):
     errors.append('deep/nightly assurance must be manual-only on the Free/private edition')
+
+# The Free/private edition allows one scheduled workflow: a weekly, read-only,
+# hosted performance trend that stops after an hour. Every other workflow stays
+# manual, event-driven or release-driven.
+SCHEDULED_WORKFLOW = 'performance-trend.yml'
+for scheduled_path in sorted(wf.iterdir()):
+    if (scheduled_path.suffix in {'.yml', '.yaml'} and scheduled_path.name != SCHEDULED_WORKFLOW
+            and re.search(r'(?m)^\s*schedule:\s*$', scheduled_path.read_text(encoding='utf-8'))):
+        errors.append(f'{scheduled_path.name} must not run on a schedule; only {SCHEDULED_WORKFLOW} may')
+
+scheduled = (wf/SCHEDULED_WORKFLOW).read_text(encoding='utf-8')
+scheduled_live = '\n'.join(line for line in scheduled.splitlines() if not line.lstrip().startswith('#'))
+scheduled_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', scheduled_live)
+if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', scheduled_triggers.group('body')) if scheduled_triggers else ())
+        != {'schedule', 'workflow_dispatch'}):
+    errors.append('the scheduled performance trend must run only on its schedule and on manual dispatch')
+scheduled_crons = re.findall(r"(?m)^\s*-\s*cron:\s*'([^']*)'\s*$", scheduled_live)
+if (scheduled_live.count('cron:') != 1 or len(scheduled_crons) != 1
+        or not re.fullmatch(r'[0-9]{1,2} [0-9]{1,2} \* \* [0-6]', scheduled_crons[0])):
+    errors.append(
+        'the scheduled performance trend must run at most weekly: exactly one cron '
+        'with a fixed minute, hour and weekday'
+    )
+scheduled_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', scheduled_live)
+if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', scheduled_jobs.group('body') if scheduled_jobs else '')
+        != ['performance-trend']):
+    errors.append('the scheduled performance trend must contain exactly one job')
+for required, boundary in (
+    ('concurrency:\n  group: performance-trend\n  cancel-in-progress: false\n', 'a single in-flight run'),
+    ("    if: github.event_name == 'workflow_dispatch' || vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'\n",
+     'its manual-dispatch exception and repository-variable pause switch'),
+    ('    runs-on: ubuntu-24.04\n', 'the GitHub-Free Ubuntu runner'),
+    ('    timeout-minutes: 60\n', 'its 60-minute hard timeout'),
+    ('        persist-credentials: false\n', 'disabled credential persistence'),
+    ("steps.history.outputs.state == 'fetched'", 'the guard that keeps an unread history from replacing the kept one'),
+    ("steps.history.outputs.state == 'failed'", 'the failure when the recorded history could not be read'),
+    ('python tools/ci/perf_trend.py run ', 'the same-run speedup rules'),
+    ('python tools/ci/perf_trend.py assess ', 'the comparison with the recorded history'),
+):
+    if required not in scheduled_live:
+        errors.append(f'the scheduled performance trend is missing {boundary}')
+if not re.search(r'(?m)^permissions:\n  contents: read\n  actions: read(?: #[^\n]*)?\n(?!  )', scheduled_live):
+    errors.append('the scheduled performance trend is missing read-only contents and actions permissions')
+if re.search(
+    r'(?m)^\s*(?:continue-on-error|environment):|\bsecrets\.|\bself-hosted\b'
+    r'|\b(?:contents|actions|id-token|packages|pull-requests|issues|checks|statuses):\s*write',
+    scheduled_live,
+):
+    errors.append('the scheduled performance trend must stay read-only, hosted and unable to ignore failures')
 
 native_accessibility = (wf/'accessibility-native.yml').read_text(encoding='utf-8')
 trigger = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', native_accessibility)

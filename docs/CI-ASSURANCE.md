@@ -43,6 +43,7 @@ evidence does not change the separate private-plan branch-protection limit.
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
+| `.github/workflows/performance-trend.yml` | Weekly hosted Linux run of the same-run speedup rules, with the trend history and drift check (also manual) |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
 | `.github/workflows/s2-assurance.yml` | Manual independently reviewed performance-baseline activation |
@@ -65,6 +66,63 @@ speedup rules and collect `trend.json` on any branch; the self-hosted jobs it
 includes stay skipped, exactly as in `all`, until their
 `AUTOMEXIA_*_RUNNER` repository variables are set. Every job must be assigned to
 a scope on purpose, so a new job cannot silently join the cheap scopes.
+
+## Scheduled performance trend
+
+The manual deep workflow is the only place the performance fixes' benchmarks
+used to run, and only when someone dispatched it, so nothing noticed a fix
+getting lost between releases. `.github/workflows/performance-trend.yml` is the
+one scheduled workflow in this edition and runs the same `perf_trend.py run`
+command as the deep workflow's `performance-trend` job. It exists to answer one
+question regularly: is each performance fix still doing its job?
+
+| Property | Value |
+|---|---|
+| Schedule | Mondays at 04:23 UTC, plus manual dispatch on any branch |
+| Cost | One hosted Linux job, about 16 minutes (the first hosted run of the same job), hard-stopped at 60 minutes: roughly 70 minutes a month of the free allowance |
+| Permissions | `contents: read` and `actions: read` (to list and download the previous history); no secrets, no self-hosted runner, no write access |
+| Pause | Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `0`. A manual dispatch ignores the variable |
+| Single flight | One run at a time, because each run reads and rewrites the history |
+
+Each run does three things:
+
+1. Runs the speedup rules. A rule that falls below its floor fails the run, as
+   in the deep workflow (see [Performance fix evidence](TESTING.md#performance-fix-evidence)).
+2. Compares each speedup with the median of the newest eight recorded runs
+   (`perf_trend.py assess`). A speedup under 60% of that baseline is drift: the
+   fix is still above its floor but has lost most of its margin, so the run
+   fails and names the rule in the job summary and as an error annotation.
+   Median times are listed with the same baseline, and a median more than 25%
+   above it is only a warning, because shared runners are noisy and a single
+   machine generation change can move every absolute time. A baseline needs at
+   least three recorded runs; until then a rule shows `collecting`.
+3. Appends the run to the history when every rule passed and nothing drifted,
+   and uploads it as the `performance-trend-history` artifact (90 days, one
+   `history.json` of at most 52 runs). The next run downloads the newest
+   unexpired one. Only runs on the default branch upload the history; a manual
+   dispatch on another branch is compared with it but never recorded.
+
+A failing scheduled run is the alarm: GitHub notifies the person who last
+changed the schedule when a scheduled run fails, so keep Actions notifications
+on for that person. Because a drifted run is not recorded, the baseline keeps
+describing the last good state and the run stays red every week until the
+cause is fixed. When the new level is intended, or the runner image changed,
+dispatch the workflow with **new_baseline** checked: it discards the recorded
+history and starts again from that run.
+
+Limits to know about:
+
+- The history lives in an artifact, not in the repository. If no run uploads one
+  for 90 days (the workflow was paused, or GitHub disabled the schedule of a public
+  repository after 60 days without activity), the next run finds none and starts a new
+  baseline; that run says so in its summary. A history that is missing, too
+  large, or fails validation is never trusted: the run names the problem and
+  starts a new baseline.
+- The speedup rules cover only the fixes listed in
+  `tests/fixtures/performance/trend-rules-v1.json`. Idle CPU, startup time and
+  frame pacing still need controlled hardware.
+- Hosted runners vary. The drift test therefore compares speedups measured side
+  by side in one process, never absolute times, and it needs a large drop.
 
 All workflows default to read-only contents. External Actions must use a
 reviewed repository and a full lowercase 40-character commit. Only the final
