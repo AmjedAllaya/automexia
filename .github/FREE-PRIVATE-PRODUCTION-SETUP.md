@@ -19,6 +19,7 @@ ci.yml
 f5-openssh-assurance.yml
 linux-early-access.yml
 nightly.yml
+performance-trend.yml
 release.yml
 s1-assurance.yml
 s2-assurance.yml
@@ -403,6 +404,8 @@ available. See `docs/PUBLIC-RELEASE-DISTRIBUTION.md`.
 ## 9. Deep assurance
 
 `nightly.yml` is manual-only in this edition. Daily scheduled fuzz/Miri/sanitizer runs can consume a private Free repository's allowance rapidly. Run **Deep assurance (manual)** before major releases when desired. Its `scope` input also offers `windows-packaging` (only the Windows package candidates) and `performance` (only the performance trend job, plus the self-hosted performance jobs whose runner variables are set), so a performance check never has to start fuzzing, Miri or packaging. The specialized S1/S2/F5 workflows are also manual/self-hosted controls.
+
+`performance-trend.yml` is the one scheduled workflow: one hosted Linux job of about 16 minutes (hard stop at 60) every Monday, read-only, with no secrets. It records the performance-fix speedups and fails when one drifts well below its recent baseline. Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `0` to pause it; a manual dispatch still runs. See [Scheduled performance trend](../docs/CI-ASSURANCE.md#scheduled-performance-trend).
 
 ## 9.1 Optional local assurance
 

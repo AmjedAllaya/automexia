@@ -2187,3 +2187,195 @@ fn colon_joined_words_are_paths_only_when_every_part_is_rooted() {
     assert_ne!(s.role_of(1, "/a:b"), Some(FieldRole::Path));
     assert_ne!(s.role_of(2, "//x:/y"), Some(FieldRole::Path));
 }
+
+#[test]
+fn a_table_with_right_aligned_numbers_has_headings_and_usage_severity() {
+    let s = screen(&[
+        "Filesystem      Size  Used Avail Use% Mounted on",
+        "/dev/sda1        50G   30G   18G  63% /",
+        "/dev/sdb1       100G   80G   20G  80% /srv",
+        "/dev/sdc1       100G   95G  5.0G  95% /data",
+        "tmpfs           3.9G     0  3.9G   0% /dev/shm",
+    ]);
+    assert!(s.has(0, "Filesystem", FieldRole::Heading));
+    assert!(s.has(0, "Size", FieldRole::Heading));
+    assert!(s.has(0, "Used Avail Use% Mounted on", FieldRole::Heading));
+    // Under the usage title only: below 75% stays a percentage.
+    assert_eq!(s.role_of(1, "63%"), Some(FieldRole::Percent));
+    assert_eq!(s.role_of(2, "80%"), Some(FieldRole::Warning));
+    assert_eq!(s.role_of(3, "95%"), Some(FieldRole::Error));
+    assert_eq!(s.role_of(4, "0%"), Some(FieldRole::Percent));
+    assert_eq!(s.role_of(3, "100G"), Some(FieldRole::Size));
+}
+
+#[test]
+fn a_percentage_outside_the_usage_column_keeps_its_color() {
+    let s = screen(&[
+        "Filesystem      Size  Used Avail Use% Mounted on",
+        "/dev/sda1        50G   30G   18G  63% /",
+        "/dev/sdb1       100G   80G   20G  96% /srv",
+        "Coverage 95% 80% 75% 90%",
+    ]);
+    assert_eq!(s.role_of(2, "96%"), Some(FieldRole::Error));
+    assert_eq!(s.role_of(3, "95%"), Some(FieldRole::Percent));
+}
+
+#[test]
+fn socket_states_are_colored_under_dense_titles() {
+    let s = screen(&[
+        "Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name",
+        "tcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN      1234/sshd",
+        "tcp        0      0 10.0.0.2:22             10.0.0.9:51234          ESTABLISHED 1300/sshd",
+        "tcp        0      0 10.0.0.2:80             10.0.0.9:51235          TIME_WAIT   -",
+    ]);
+    assert!(s.has(0, "State", FieldRole::Heading));
+    assert_eq!(s.role_of(1, "LISTEN"), Some(FieldRole::Muted));
+    assert_eq!(s.role_of(2, "ESTABLISHED"), Some(FieldRole::Success));
+    assert_eq!(s.role_of(3, "TIME_WAIT"), Some(FieldRole::Warning));
+}
+
+#[test]
+fn title_case_prose_is_not_a_dense_table() {
+    let s = screen(&[
+        "Hello World From Rust",
+        "This line is prose and should not match anything at all",
+        "Plain Title Case Words Only",
+        "Another Title Case Words Row",
+        "Name Size Used Avail",
+        "a b c d",
+        "Total Used Free Shared",
+    ]);
+    for row in 0..7 {
+        assert!(
+            s.fields(row)
+                .iter()
+                .all(|(_, role)| *role != FieldRole::Heading),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn a_table_after_many_other_cells_still_has_its_headings() {
+    // Every state word of a row is a field in a shared pool; a long screen of
+    // them must not leave later tables without headings.
+    let mut rows: Vec<String> = (0..80)
+        .map(|i| format!("pod-{i}   1/1   Running"))
+        .collect();
+    rows.push(String::new());
+    rows.push("NAME    READY   STATUS".to_owned());
+    rows.push("web-0   1/1     Running".to_owned());
+    rows.push("web-1   1/1     Failed".to_owned());
+    let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+    let s = screen(&refs);
+    let header = 81;
+    assert!(s.has(header, "NAME", FieldRole::Heading));
+    assert!(s.has(header + 2, "Failed", FieldRole::Error));
+}
+
+#[test]
+fn a_long_listing_names_what_each_entry_is() {
+    let s = screen(&[
+        "total 48",
+        "drwxr-xr-x  5 user user 4096 Dec 10 09:12 src",
+        "-rw-r--r--  1 user user  220 Dec 10 09:12 .bashrc",
+        "lrwxrwxrwx  1 user user   11 Dec 10 09:12 link -> target",
+        "-rwxr-xr-x  1 user user 8120 Dec 10 09:12 run.sh",
+        "drwxr-xr-x. 2 user user 4096 Dec 10 09:12 selinux dir",
+        "-rw-r--r--  1 user user 4096 Dec 10 09:12 2024",
+        "-rw-r--r--  1 user user 4096 Dec 10 09:12 v1.2.3.tar.gz",
+    ]);
+    assert!(s.has(0, "total", FieldRole::Muted));
+    assert!(s.has(1, "drwxr-xr-x", FieldRole::Info));
+    assert!(s.has(1, "src", FieldRole::Heading));
+    assert!(s.has(2, "-rw-r--r--", FieldRole::Muted));
+    assert_eq!(s.role_of(2, ".bashrc"), None);
+    assert!(s.has(3, "lrwxrwxrwx", FieldRole::Identifier));
+    assert!(s.has(3, "link", FieldRole::Identifier));
+    assert!(s.has(3, "->", FieldRole::Muted));
+    assert!(s.has(3, "target", FieldRole::Path));
+    assert!(s.has(4, "-rwxr-xr-x", FieldRole::Muted));
+    assert!(s.has(4, "run.sh", FieldRole::Success));
+    assert!(s.has(5, "drwxr-xr-x", FieldRole::Info));
+    assert!(s.has(5, "selinux", FieldRole::Heading));
+    assert!(s.has(5, "dir", FieldRole::Heading));
+    // A name is never a number or a version, whatever it looks like.
+    assert_eq!(s.role_of(6, "2024"), None);
+    assert_eq!(s.role_of(7, "v1.2.3.tar.gz"), None);
+    assert!(s.has(7, "4096", FieldRole::Number));
+}
+
+#[test]
+fn permission_words_outside_a_listing_row_are_left_alone() {
+    let s = screen(&[
+        "drwxr-xr-x is how a directory looks",
+        "The mode -rw-r--r-- means read and write",
+        "-rw-r--r-- 1 user user",
+        "total 48 files were counted",
+        "total",
+    ]);
+    for row in 0..5 {
+        assert!(
+            s.fields(row).iter().all(|(_, role)| !matches!(
+                role,
+                FieldRole::Info | FieldRole::Muted | FieldRole::Identifier
+            )),
+            "row {row}: {:?}",
+            s.fields(row)
+        );
+    }
+}
+
+#[test]
+fn tree_connectors_are_quiet_and_directories_have_children() {
+    let s = screen(&[
+        ".",
+        "├── src",
+        "│   ├── main.rs",
+        "│   └── lib.rs",
+        "├── docs",
+        "│   └── link -> ../README.md",
+        "├── empty",
+        "└── Cargo.toml",
+        "",
+        "2 directories, 4 files",
+    ]);
+    assert_eq!(s.kind(1), LineKind::ListItem);
+    assert!(s.has(1, "├──", FieldRole::Muted));
+    assert!(s.has(1, "src", FieldRole::Heading));
+    assert!(s.has(2, "│   ├──", FieldRole::Muted));
+    assert_eq!(s.role_of(2, "main.rs"), None);
+    assert!(s.has(4, "docs", FieldRole::Heading));
+    assert!(s.has(5, "link", FieldRole::Identifier));
+    assert!(s.has(5, "../README.md", FieldRole::Path));
+    // Nothing is deeper below an empty directory or a file.
+    assert_eq!(s.role_of(6, "empty"), None);
+    assert_eq!(s.role_of(7, "Cargo.toml"), None);
+    assert!(s.has(9, "2", FieldRole::Number));
+}
+
+#[test]
+fn ascii_tree_connectors_are_only_read_inside_a_tree() {
+    let s = screen(&[
+        ".",
+        "|-- src",
+        "|   `-- main.rs",
+        "`-- Cargo.toml",
+        "",
+        "see below for details",
+        "|-- a row that is not part of any tree",
+        "`-- neither is this one",
+    ]);
+    assert!(s.has(1, "|--", FieldRole::Muted));
+    assert!(s.has(1, "src", FieldRole::Heading));
+    assert!(s.has(2, "|   `--", FieldRole::Muted));
+    assert!(s.has(3, "`--", FieldRole::Muted));
+    for row in [6, 7] {
+        assert_ne!(s.kind(row), LineKind::ListItem, "row {row}");
+        assert!(s
+            .fields(row)
+            .iter()
+            .all(|(_, role)| *role != FieldRole::Heading));
+    }
+}
