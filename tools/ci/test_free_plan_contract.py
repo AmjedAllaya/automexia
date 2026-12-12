@@ -111,7 +111,7 @@ class FreePlanContractTests(unittest.TestCase):
             self.deep_job_runs_in_scope({"if": "inputs.scope == 'all' && (vars.X == '1')"}, "performance")
         )
 
-    def test_only_the_performance_trend_runs_on_a_schedule_and_it_is_weekly_and_read_only(self):
+    def test_only_the_watch_and_the_trend_run_on_a_schedule_and_the_trend_is_weekly_and_read_only(self):
         import re
         import yaml
 
@@ -121,7 +121,7 @@ class FreePlanContractTests(unittest.TestCase):
             trigger = workflow.get("on", workflow.get(True))
             if "schedule" in trigger:
                 scheduled.append(path.name)
-        self.assertEqual(scheduled, ["performance-trend.yml"])
+        self.assertEqual(scheduled, ["dependency-watch.yml", "performance-trend.yml"])
 
         workflow = yaml.safe_load((ROOT / ".github/workflows/performance-trend.yml").read_text(encoding="utf-8"))
         trigger = workflow.get("on", workflow.get(True))
@@ -724,6 +724,53 @@ class FreePlanContractTests(unittest.TestCase):
                 completed = self.run_checker_with_replacement(old, new)
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertRegex(completed.stderr, r"automatic free hosted|scheduled")
+
+    def test_the_reviewed_scheduled_workflows_are_exactly_the_watch_and_the_trend(self) -> None:
+        completed = self.run_checker(
+            ("workflows/s1-assurance.yml", "\nschedule:\n  - cron: '0 0 * * *'\n")
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("s1-assurance.yml must not run on a schedule", completed.stderr)
+        self.assertIn("dependency-watch.yml and performance-trend.yml", completed.stderr)
+
+    def test_dependency_watch_stays_daily_compile_free_and_switchable(self) -> None:
+        cases = (
+            ("'17 5 * * *'", "'17 * * * *'", "exactly once a day"),
+            (
+                "    if: ${{ vars.AUTOMEXIA_DEPENDENCY_WATCH != 'off' }}\n",
+                "",
+                "repository-variable off switch",
+            ),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            ("cargo-audit audit --deny warnings", "cargo-audit audit", "warnings-denied"),
+            (
+                "        if: ${{ github.event_name != 'pull_request' }}\n",
+                "",
+                "skipped for pull requests",
+            ),
+            (
+                "permissions:\n  contents: read\nconcurrency:",
+                "permissions:\n  contents: write\nconcurrency:",
+                "may only write its tracking issue",
+            ),
+            (
+                "        id: audit\n",
+                "        id: audit\n        continue-on-error: true\n",
+                "must not ignore failures",
+            ),
+            (
+                "      - name: Fail the run when the audit failed\n",
+                "      - run: cargo build --locked\n      - name: Fail the run when the audit failed\n",
+                "compile-free",
+            ),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected):
+                completed = self.run_checker_with_replacement(
+                    old, new, "dependency-watch.yml"
+                )
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
 
     def test_private_environment_is_rejected(self) -> None:
         completed = self.run_checker(
