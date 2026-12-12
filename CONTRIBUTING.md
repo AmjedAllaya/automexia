@@ -69,7 +69,7 @@ cargo automexia # fast incremental build and launch
 cargo ready     # complete local gate without launching
 cargo storage   # report target size, free space, and largest target children
 cargo xtask cache status # inventory shared and per-worktree generated caches
-cargo purge     # remove Cargo artifacts after closing Automexia windows
+cargo purge     # remove Cargo artifacts; launch copies live outside target
 ```
 
 Windows launch and packaging commands prepare the pinned Microsoft console
@@ -120,6 +120,15 @@ worktree. Inspect the complete ownership model with `cargo xtask cache status`;
 preview cleanup with `cargo xtask cache gc --scope automatic`, and add
 `--apply` only after reviewing the exact candidates. See
 [Development cache and build storage](docs/DEVELOPMENT-CACHE.md).
+
+On Windows, `cargo automexia` runs a copy of the debug executable from your
+local application data rather than from `target`, because Windows refuses to
+delete a running executable and the WSL keep-warm helper can keep a copy running
+after the last window closes. `cargo purge` therefore needs no closed windows.
+`cargo storage` reports the copies' size and location, and
+`AUTOMEXIA_LAUNCH_DIR` chooses another absolute directory. See
+[Troubleshooting](docs/TROUBLESHOOTING.md) for a clean that still reports
+"Access is denied".
 
 Set `CARGO_TARGET_DIR` to place both persistent and isolated artifacts on a
 different filesystem. Diagnostic reproductions may set

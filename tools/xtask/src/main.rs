@@ -1,6 +1,7 @@
 mod chrome_contract;
 mod completion;
 mod keybindings;
+mod launch_copies;
 mod launch_profile;
 #[cfg(test)]
 mod portable_package_tests;
@@ -661,6 +662,24 @@ fn storage_report() -> TaskResult {
     println!("filesystem free    {}", format_bytes(available));
     println!("filesystem total   {}", format_bytes(total));
     println!("warning threshold  {}", format_bytes(warn_bytes));
+    // Launch copies outside the target are not part of `target used`, and
+    // `cargo clean` never removes them; the next launch reclaims what stopped.
+    match launch_copies::locate(&target, RUNTIME_TARGET_NAME).and_then(|launch| {
+        let size = directory_size(&launch.path)?;
+        Ok((launch, size))
+    }) {
+        Ok((launch, size))
+            if launch.placement != launch_copies::Placement::CargoTarget =>
+        {
+            println!(
+                "launch copies      {} ({})",
+                format_bytes(size),
+                launch.path.display()
+            );
+        }
+        Ok(_) => {}
+        Err(error) => println!("launch copies      unavailable ({error})"),
+    }
 
     let mut children = Vec::new();
     for entry in fs::read_dir(&target)
@@ -1192,29 +1211,23 @@ fn stage_runtime_binary(
     build_binary: &Path,
 ) -> TaskResult<PathBuf> {
     let target = canonical_target_dir()?;
-    let runtime = verified_target_child(&target, RUNTIME_TARGET_NAME)?;
-    if runtime.exists() {
-        require(
-            !path_is_reparse_point(&runtime)?,
-            "refusing to use a symlink/reparse point as the runtime directory",
-        )?;
-    } else {
-        fs::create_dir(&runtime).map_err(|error| {
-            format!(
-                "could not create runtime directory {}: {error}",
-                runtime.display()
-            )
-        })?;
-    }
+    // Earlier versions kept the copies in this child of the target, where a
+    // running copy made `cargo clean` fail with "Access is denied".
+    let legacy = verified_target_child(&target, RUNTIME_TARGET_NAME)?;
+    let launch = launch_copies::locate(&target, RUNTIME_TARGET_NAME)?;
+    launch_copies::prepare_directory(&launch)?;
+    let runtime = launch.path.clone();
 
     if cfg!(windows) {
         prepare_windows_runtime(&runtime, std::env::consts::ARCH)?;
     }
-    let (removed, retained) = cleanup_runtime_copies(&runtime, &identity.executable)?;
-    if removed > 0 || retained > 0 {
-        println!(
-            "runtime copies      removed {removed} stale, retained {retained} still in use"
-        );
+    let reclaimed = launch_copies::reclaim_stale_copies(&runtime, &identity.executable)?;
+    let swept =
+        launch_copies::sweep_legacy_directory(&legacy, &runtime, &identity.executable)?;
+    for line in
+        launch_copies::report_lines(&launch, &reclaimed, swept.as_ref(), cfg!(windows))
+    {
+        println!("{line}");
     }
 
     let generation = SystemTime::now()
@@ -1248,43 +1261,6 @@ fn generation_binary_name(
         "{executable}-{process_id}-{generation}{}",
         if windows { ".exe" } else { "" }
     )
-}
-
-fn cleanup_runtime_copies(
-    runtime: &Path,
-    executable: &str,
-) -> TaskResult<(usize, usize)> {
-    let prefix = format!("{executable}-");
-    let mut removed = 0;
-    let mut retained = 0;
-    for entry in fs::read_dir(runtime)
-        .map_err(|error| format!("could not read {}: {error}", runtime.display()))?
-    {
-        let entry = entry.map_err(|error| format!("runtime entry failed: {error}"))?;
-        let file_type = entry.file_type().map_err(|error| {
-            format!("could not inspect {}: {error}", entry.path().display())
-        })?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if !file_type.is_file() || !name.starts_with(&prefix) {
-            continue;
-        }
-        match fs::remove_file(entry.path()) {
-            Ok(()) => removed += 1,
-            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-                // Windows keeps running executable images locked. They are
-                // intentionally retained and retried on the next launch.
-                retained += 1;
-            }
-            Err(error) => {
-                return Err(format!(
-                    "could not remove stale runtime copy {}: {error}",
-                    entry.path().display()
-                ));
-            }
-        }
-    }
-    Ok((removed, retained))
 }
 
 fn smoke_debug_app() -> TaskResult {

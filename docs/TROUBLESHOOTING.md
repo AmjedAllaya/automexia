@@ -272,6 +272,38 @@ Move Linux work to a WSL-native checkout such as `~/src/automexia-terminal` and
 keep Windows/MSVC work in the NTFS checkout. Do not share `target/` between
 them. The complete workflow is in [Windows and WSL development](WSL-DEVELOPMENT.md).
 
+## `cargo clean` or `cargo purge` reports "Access is denied" on Windows
+
+Windows does not let Cargo delete an executable while a process runs it.
+Earlier versions of `cargo automexia` ran a copy of the debug build from
+`target\automexia-runtime`, so `cargo clean` failed on that copy for as long as
+it ran. A copy can run after the last window closes: with keep-warm on, the
+default, a hidden `automexia.exe --automexia-wsl-warm-up` helper keeps running
+from the same copy. The [`wsl` section](#wsl-takes-a-long-time-to-open)
+describes the helper.
+
+Current `cargo automexia` runs its copies from a directory beside your other
+local Automexia data, outside the Cargo target, so `cargo clean` no longer
+meets a running copy. The first launch after you update removes the earlier
+`target\automexia-runtime` folder once nothing in it runs. If a launch reports
+copies it retained, or `cargo clean` still fails, release the process that
+holds the old copy, then clean again:
+
+1. End the helper. With an Automexia window open, set `keep-warm = false` under
+   `[wsl]` in the [configuration](CONFIGURATION.md#wsl); Automexia then stops
+   the helper. Or run `wsl --shutdown`, which stops every running distro and
+   ends the helper with them.
+2. Close every Automexia window you started from the checkout. If the failing
+   path is still in use, open Task Manager, find the `automexia.exe` whose
+   file location is that path, and end it.
+3. Run `cargo clean` or `cargo purge` again. Or run `cargo automexia` once
+   more, which removes copies that no longer run.
+
+To see the launch copies' location and size, run `cargo storage`; set
+`AUTOMEXIA_LAUNCH_DIR` to an absolute directory to keep them elsewhere. The
+directory holds only copies of the debug build and the console runtime, so you
+can delete it whenever Automexia is not running.
+
 ## C: or D: is filling up
 
 First inspect rather than delete:
@@ -280,11 +312,14 @@ First inspect rather than delete:
 cargo storage
 ```
 
-Close Automexia windows, then remove workspace build artifacts with:
+Remove workspace build artifacts with:
 
 ```text
 cargo purge
 ```
+
+The copies that `cargo automexia` runs are outside the target and are not
+removed by it; `cargo storage` shows their size and location.
 
 The complete gate uses an isolated target and removes it after ordinary success
 or failure. If `AUTOMEXIA_KEEP_VERIFY_TARGET=1` was set for diagnosis, unset it
