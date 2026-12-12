@@ -1918,3 +1918,104 @@ fn apply_progress_names_the_phase_and_the_completion() {
     assert_eq!(s.role_of(4, "Creating..."), None);
     assert_eq!(s.role_of(5, "migration complete"), None);
 }
+
+#[test]
+fn a_status_line_colors_the_code_and_reason_by_class() {
+    let s = screen(&[
+        "HTTP/1.1 200 OK",
+        "< HTTP/2 404",
+        "HTTP/1.1 301 Moved Permanently",
+        "< HTTP/1.1 503 Service Unavailable",
+        "HTTP/1.1 100 Continue",
+        "HTTP/1.1 999 Nope",
+        "Status 404 means not found",
+    ]);
+    assert!(s.has(0, "HTTP/1.1", FieldRole::Version));
+    assert!(s.has(0, "200", FieldRole::Success));
+    assert!(s.has(0, "OK", FieldRole::Success));
+    assert!(s.has(1, "404", FieldRole::Warning));
+    assert!(s.has(2, "301 Moved Permanently", FieldRole::Info));
+    assert!(s.has(3, "503 Service Unavailable", FieldRole::Error));
+    assert!(s.has(4, "100 Continue", FieldRole::Info));
+    // Not a status class, and a number in a sentence is a number.
+    assert_eq!(s.role_of(5, "999 Nope"), None);
+    assert_eq!(s.role_of(6, "404"), Some(FieldRole::Number));
+}
+
+#[test]
+fn a_request_line_names_the_method_and_keeps_the_version_off_the_path_color() {
+    let s = screen(&["> GET /api/v1/users HTTP/1.1", "", "POST /submit HTTP/2"]);
+    assert!(s.has(0, "GET", FieldRole::Phase));
+    assert!(s.has(0, "/api/v1/users", FieldRole::Path));
+    assert!(s.has(0, "HTTP/1.1", FieldRole::Version));
+    assert!(s.has(2, "POST", FieldRole::Phase));
+    // Exactly method, target and version make a request line.
+    for (index, row) in [
+        "GET /x HTTP/1.1 and more",
+        "The GET /x HTTP/1.1 request",
+        "FETCH /x HTTP/1.1",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let s = screen(&[row]);
+        let word = row
+            .split(' ')
+            .find(|w| w.chars().all(|c| c.is_ascii_uppercase()));
+        assert_eq!(
+            s.role_of(0, word.unwrap_or("")),
+            None,
+            "negative {index}: {row}"
+        );
+    }
+}
+
+#[test]
+fn an_access_log_status_takes_its_class_color() {
+    let s = screen(&[
+        "192.0.2.7 - - [11/Dec/2026:10:00:00 +0000] \"GET /a HTTP/1.1\" 200 1234",
+        "192.0.2.7 - - [11/Dec/2026:10:00:01 +0000] \"POST /b HTTP/1.1\" 502 0",
+        "192.0.2.8 - - [11/Dec/2026:10:00:02 +0000] \"GET /c HTTP/2.0\" 404 153",
+        "192.0.2.8 \"just a quote\" 404 153",
+    ]);
+    assert!(s.has(0, "200", FieldRole::Success));
+    assert!(s.has(1, "502", FieldRole::Error));
+    assert!(s.has(2, "404", FieldRole::Warning));
+    // Only a quoted request is followed by a status.
+    assert_eq!(s.role_of(3, "404"), Some(FieldRole::Number));
+}
+
+#[test]
+fn ping_statistics_are_durations_not_paths() {
+    let s = screen(&[
+        "rtt min/avg/max/mdev = 12.1/12.4/12.8/0.3 ms",
+        "round-trip min/avg/max = 12.1/12.4/12.8 ms",
+        "3 packets transmitted, 3 received, 0% packet loss, time 2003ms",
+        "3 packets transmitted, 2 received, 33.3% packet loss, time 2003ms",
+        "3 packets transmitted, 0 received, 100% packet loss, time 2003ms",
+        "50% of the packet loss was ignored",
+    ]);
+    assert!(s.has(0, "min/avg/max/mdev", FieldRole::Muted));
+    assert!(s.has(0, "12.1/12.4/12.8/0.3 ms", FieldRole::Duration));
+    assert!(s.has(1, "12.1/12.4/12.8 ms", FieldRole::Duration));
+    assert!(s.has(2, "0% packet loss", FieldRole::Success));
+    assert!(s.has(3, "33.3% packet loss", FieldRole::Warning));
+    assert!(s.has(4, "100% packet loss", FieldRole::Error));
+    assert_eq!(s.role_of(5, "50% of"), None);
+}
+
+#[test]
+fn connection_states_are_colored_inside_a_table_only() {
+    let s = screen(&[
+        "State      Recv-Q  Send-Q  Local Address:Port",
+        "ESTAB      0       0       10.0.0.2:22",
+        "LISTEN     0       4096    127.0.0.1:5432",
+        "TIME-WAIT  0       0       10.0.0.2:80",
+        "",
+        "ESTAB is a state and LISTEN is another",
+    ]);
+    assert!(s.has(1, "ESTAB", FieldRole::Success));
+    assert!(s.has(2, "LISTEN", FieldRole::Muted));
+    assert!(s.has(3, "TIME-WAIT", FieldRole::Warning));
+    assert_eq!(s.role_of(5, "ESTAB"), None);
+}

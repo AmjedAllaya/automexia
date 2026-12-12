@@ -2,5 +2,5 @@ Log	[timestamp|2026-12-10T09:36:35.123Z] [info|INFO]  server listening on [netwo
 Log	[timestamp|2026-12-10 09:36:36] [[error|ERROR]] connection to [network|10.0.0.5:5432] refused after [duration|30s]
 KeyValue	[label|level]=[warning|warn] [label|msg]=[quoted|"retrying"] [label|attempt]=[number|3] [label|backoff]=[duration|2s]
 Plain	[timestamp|Dec 10 09:36:35] host sshd[1234]: Accepted publickey for user from [network|192.168.1.20] port [number|51234]
-Plain	[network|127.0.0.1] - - [[timestamp|10/Dec/2026:09:36:35 +0000]] [quoted|"GET /index.html HTTP/1.1"] [number|200] [number|1024]
+Plain	[network|127.0.0.1] - - [[timestamp|10/Dec/2026:09:36:35 +0000]] [quoted|"GET /index.html HTTP/1.1"] [success|200] [number|1024]
 Log	[[timestamp|2026-12-10 09:36:37]] [warning|WARN] cache miss ratio [number|0.42] above threshold
