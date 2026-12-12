@@ -1,6 +1,9 @@
 //! Visual editing composes the existing validated model and asynchronous store.
 use super::*;
-use crate::automexia::quick_actions::ActionMutation;
+use crate::automexia::quick_actions::{
+    resolve_transfer_path, ActionMutation, ImportPreview, TransferError, TransferReport,
+    TransferRequest, DEFAULT_EXPORT_FILE_NAME,
+};
 use automexia_command_productivity::actions::{
     materialize_pack_action, validate_quick_actions, ActionProvenance, ActionScope,
     ActionTemplate, QuickActionDocument, QuickActionError, ValidationCode,
@@ -9,14 +12,18 @@ use automexia_command_productivity::actions::{
 };
 use automexia_ui_model::quick_actions::{
     blank_question_label, blanks_summary, command_with_blanks_line,
-    create_choice_controls, find_starter, help_controls, new_draft_hint,
+    create_choice_controls, export_done_controls, find_starter, help_controls,
+    import_done_controls, import_review_controls, new_draft_hint,
     parse_command_with_blanks, preview_body, preview_controls, risk_hint, risk_label,
-    sample_value, save_problem_message, shell_hint, starter_action_controls,
-    starter_pack_controls, starter_review_controls, NewActionKind, PreviewInput,
+    sample_value, save_problem_message, share_menu_controls, shell_hint,
+    starter_action_controls, starter_pack_controls, starter_review_controls,
+    ExportSummary, ImportSummary, NewActionKind, PreviewInput,
     QuickActionControl as Control, BACK_TO_LIST_CONTROL_ID, BLANK_QUESTION_PREFIX,
     CREATE_BLANKS_CONTROL_ID, CREATE_COMMAND_CONTROL_ID, CREATE_PAGE_TITLE,
     CREATE_STEPS_CONTROL_ID, HELP_CONTROL_ID, HELP_PAGE_TITLE, PREVIEW_CONTROL_ID,
-    PREVIEW_PAGE_TITLE, SAMPLE_VALUE_PREFIX, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
+    PREVIEW_PAGE_TITLE, SAMPLE_VALUE_PREFIX, SHARE_APPLY_CONTROL_ID, SHARE_CONTROL_ID,
+    SHARE_EXPORT_CONTROL_ID, SHARE_IMPORT_CONTROL_ID, SHARE_MENU_CONTROL_ID,
+    SHARE_PAGE_TITLE, SHARE_REPLACE_CONTROL_ID, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
     STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX, STARTER_PACK_PREFIX,
     STARTER_UP_CONTROL_ID,
 };
@@ -42,6 +49,27 @@ pub(super) struct Editor {
     preview: bool,
     /// Example values the person typed in the preview, by blank name.
     samples: Vec<(String, String)>,
+    /// Where the person is in import and export, if they are using it.
+    share: Option<Share>,
+}
+
+/// Import and export state. Only the view and the file the person chose are
+/// kept; every page is rebuilt from them.
+struct Share {
+    view: ShareView,
+    /// The file being exported to or imported from.
+    file: Option<std::path::PathBuf>,
+    /// The saved-actions revision a previewed import was checked against.
+    revision: u64,
+}
+
+enum ShareView {
+    /// The first page, with why the last try failed, if it did.
+    Menu(Option<String>),
+    /// A previewed import file.
+    Import(ImportPreview),
+    ImportDone(ImportPreview),
+    ExportDone(crate::automexia::quick_actions::ExportPreview),
 }
 
 /// A page of the starter library. Only identifiers are kept; every page is
@@ -54,9 +82,11 @@ enum StarterView {
 }
 
 impl Editor {
-    /// Leaves the starter library, used whenever the action list is shown again.
-    pub(super) fn clear_starter(&mut self) {
+    /// Leaves the starter library and import/export, used whenever the action
+    /// list is shown again.
+    pub(super) fn clear_guides(&mut self) {
         self.starter = None;
+        self.share = None;
     }
 }
 
@@ -73,6 +103,10 @@ enum Field {
     BlankQuestion(usize),
     /// The example value tried for the blank at this position in the preview.
     SampleValue(usize),
+    /// Where to save an export.
+    ExportPath,
+    /// Which file to import.
+    ImportPath,
 }
 
 impl Field {
@@ -88,6 +122,8 @@ impl Field {
             Self::AddArgument => "add-argument".into(),
             Self::BlankQuestion(index) => format!("{BLANK_QUESTION_PREFIX}{index}"),
             Self::SampleValue(index) => format!("{SAMPLE_VALUE_PREFIX}{index}"),
+            Self::ExportPath => SHARE_EXPORT_CONTROL_ID.into(),
+            Self::ImportPath => SHARE_IMPORT_CONTROL_ID.into(),
         }
     }
 }
@@ -234,6 +270,13 @@ impl Screen<'_> {
                 self.show_quick_action_editor();
             }
             PREVIEW_CONTROL_ID => self.show_preview(),
+            SHARE_CONTROL_ID | SHARE_MENU_CONTROL_ID => {
+                self.show_share(ShareView::Menu(None))
+            }
+            SHARE_EXPORT_CONTROL_ID => self.ask_share_path(true),
+            SHARE_IMPORT_CONTROL_ID => self.ask_share_path(false),
+            SHARE_APPLY_CONTROL_ID => self.apply_share_import(false),
+            SHARE_REPLACE_CONTROL_ID => self.apply_share_import(true),
             "name" => self.edit_action_field(Field::Name),
             "description" => self.edit_action_field(Field::Description),
             "command" => self.edit_action_field(Field::Command),
@@ -826,7 +869,9 @@ impl Screen<'_> {
     /// Shows whichever page of the draft the person is on: the editor, or the
     /// preview they opened from it.
     fn show_current_draft_page(&mut self) {
-        if self.action_surface.editor.preview {
+        if self.action_surface.editor.share.is_some() {
+            self.show_share_page();
+        } else if self.action_surface.editor.preview {
             self.show_preview();
         } else {
             self.show_quick_action_editor();
@@ -863,6 +908,223 @@ impl Screen<'_> {
         self.renderer
             .command_palette
             .focus_action_control(focus.as_deref());
+    }
+
+    fn show_share(&mut self, view: ShareView) {
+        let editor = &mut self.action_surface.editor;
+        let (file, revision) = editor
+            .share
+            .take()
+            .map_or((None, 0), |share| (share.file, share.revision));
+        editor.share = Some(Share {
+            view,
+            file,
+            revision,
+        });
+        self.show_share_page();
+    }
+
+    fn show_share_page(&mut self) {
+        let editor = &mut self.action_surface.editor;
+        let Some(share) = editor.share.as_ref() else {
+            return;
+        };
+        let file = share
+            .file
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
+        let controls = match &share.view {
+            ShareView::Menu(notice) => share_menu_controls(notice.as_deref()),
+            ShareView::Import(preview) => import_review_controls(ImportSummary {
+                actions: preview.imported_actions,
+                existing: preview.conflicts.len(),
+            }),
+            ShareView::ImportDone(preview) => {
+                import_done_controls(preview.imported_actions)
+            }
+            ShareView::ExportDone(preview) => export_done_controls(
+                ExportSummary {
+                    exported: preview.exported_actions,
+                    not_shareable: preview.excluded_session_or_builtin,
+                    tied_to_a_folder: preview.excluded_machine_paths,
+                },
+                &file,
+            ),
+        };
+        let focus = editor.focus.take();
+        self.renderer
+            .command_palette
+            .enter_action_page(SHARE_PAGE_TITLE.into(), controls);
+        self.renderer
+            .command_palette
+            .focus_action_control(focus.as_deref());
+    }
+
+    /// The terminal's folder when it is a local one, which is where a relative
+    /// path or the suggested export name belongs. A remote session's folder is
+    /// not a folder on this computer, so it is never used.
+    fn local_action_directory(&self) -> Option<std::path::PathBuf> {
+        let current = self.context_manager.current();
+        (!current.terminal.lock().integration_scope_active())
+            .then(|| current.renderable_content.current_directory.clone())
+            .flatten()
+    }
+
+    /// Asks which file to export to, or import from.
+    fn ask_share_path(&mut self, export: bool) {
+        let suggested = if export {
+            self.local_action_directory()
+                .filter(|directory| directory.is_absolute())
+                .map(|directory| directory.join(DEFAULT_EXPORT_FILE_NAME))
+                .map(|path| path.display().to_string())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let field = if export {
+            Field::ExportPath
+        } else {
+            Field::ImportPath
+        };
+        let editor = &mut self.action_surface.editor;
+        editor.field = Some(field);
+        editor.focus = Some(field.control_id());
+        self.renderer.command_palette.enter_action_text(
+            if export {
+                "Save to · full path of a new file"
+            } else {
+                "Import from · full path of the file"
+            }
+            .into(),
+            suggested,
+        );
+    }
+
+    fn submit_share_path(&mut self, export: bool, value: String) {
+        let home = value
+            .trim_start()
+            .starts_with('~')
+            .then(dirs::home_dir)
+            .flatten();
+        let directory = self.local_action_directory();
+        let path =
+            match resolve_transfer_path(&value, home.as_deref(), directory.as_deref()) {
+                Ok(path) => path,
+                Err(problem) => {
+                    self.show_share(ShareView::Menu(Some(problem.into())));
+                    return;
+                }
+            };
+        let request = if export {
+            TransferRequest::Export {
+                destination: path.clone(),
+            }
+        } else {
+            TransferRequest::PreviewImport {
+                source: path.clone(),
+            }
+        };
+        self.start_share_transfer(path, request);
+    }
+
+    fn apply_share_import(&mut self, replace_conflicts: bool) {
+        let Some(file) = self
+            .action_surface
+            .editor
+            .share
+            .as_ref()
+            .and_then(|share| share.file.clone())
+        else {
+            self.show_share(ShareView::Menu(None));
+            return;
+        };
+        self.start_share_transfer(
+            file.clone(),
+            TransferRequest::ApplyImport {
+                source: file,
+                replace_conflicts,
+            },
+        );
+    }
+
+    /// Queues a transfer on the Quick Actions worker. File work never runs on
+    /// the terminal's own threads, and nothing in an imported file is executed.
+    fn start_share_transfer(
+        &mut self,
+        file: std::path::PathBuf,
+        request: TransferRequest,
+    ) {
+        let previewed_revision = self
+            .action_surface
+            .editor
+            .share
+            .as_ref()
+            .map_or(0, |share| share.revision);
+        // A preview or export reads the current actions. Applying a previewed
+        // import must find them unchanged, so it keeps the previewed revision.
+        let revision = if matches!(request, TransferRequest::ApplyImport { .. }) {
+            previewed_revision
+        } else {
+            self.action_surface
+                .runtime
+                .service()
+                .map_or(0, |service| service.snapshot().revision())
+        };
+        let route = self.context_manager.current().route_id;
+        let wake = self.context_manager.devops_refresh_completion(route);
+        match self.action_surface.runtime.submit_mutation(
+            route,
+            revision,
+            ActionMutation::Transfer(request),
+            wake,
+        ) {
+            Ok(id) => {
+                let editor = &mut self.action_surface.editor;
+                editor.pending = Some((route, id));
+                let view = editor
+                    .share
+                    .take()
+                    .map_or(ShareView::Menu(None), |share| share.view);
+                editor.share = Some(Share {
+                    view,
+                    file: Some(file),
+                    revision,
+                });
+                self.renderer.command_palette.enter_action_page(
+                    SHARE_PAGE_TITLE.into(),
+                    vec![Control::new("", "Working…", "Please wait")],
+                );
+            }
+            Err(message) => self.show_share(ShareView::Menu(Some(message.into()))),
+        }
+    }
+
+    fn finish_share(&mut self, transfer: Result<TransferReport, TransferError>) {
+        if self.action_surface.editor.share.is_none() {
+            // The person left import and export while it worked.
+            if self.renderer.command_palette.is_action_page() {
+                self.return_to_action_center();
+            }
+            return;
+        }
+        let view = match transfer {
+            Ok(TransferReport::Exported(preview)) => ShareView::ExportDone(preview),
+            Ok(TransferReport::Previewed(preview)) => ShareView::Import(preview),
+            Ok(TransferReport::Imported(preview)) => ShareView::ImportDone(preview),
+            Err(error) => ShareView::Menu(Some(error.advice().into())),
+        };
+        // Land on the choice that goes ahead, except when going ahead would
+        // replace the person's actions: then the safe row has the highlight.
+        self.action_surface.editor.focus = match &view {
+            ShareView::Import(preview) if !preview.conflicts.is_empty() => {
+                Some(SHARE_MENU_CONTROL_ID.into())
+            }
+            _ => None,
+        };
+        if self.renderer.command_palette.is_action_page() {
+            self.show_share(view);
+        }
     }
 
     fn show_quick_action_help(&mut self) {
@@ -991,6 +1253,7 @@ impl Screen<'_> {
                 _ => return,
             },
             Field::AddArgument => ("New argument value", String::new()),
+            Field::ExportPath | Field::ImportPath => return,
             Field::SampleValue(i) => match action.placeholders.get(i) {
                 Some(placeholder) => (
                     "Example value to try",
@@ -1052,6 +1315,11 @@ impl Screen<'_> {
         let Some(field) = editor.field else {
             return;
         };
+        if matches!(field, Field::ExportPath | Field::ImportPath) {
+            editor.field = None;
+            self.submit_share_path(matches!(field, Field::ExportPath), value);
+            return;
+        }
         let Some(action) = editor.draft.as_mut() else {
             return;
         };
@@ -1085,6 +1353,7 @@ impl Screen<'_> {
                     placeholder.prompt = value;
                 }
             }
+            Field::ExportPath | Field::ImportPath => {}
             Field::SampleValue(i) => {
                 if let Some(name) = action.placeholders.get(i).map(|p| p.name.clone()) {
                     match editor.samples.iter_mut().find(|(known, _)| *known == name) {
@@ -1193,6 +1462,10 @@ impl Screen<'_> {
             return;
         };
         self.action_surface.editor.pending = None;
+        if let Some(transfer) = result.transfer {
+            self.finish_share(transfer);
+            return;
+        }
         match result.result {
             Ok(_) => {
                 self.action_surface.editor = Editor::default();
@@ -1242,6 +1515,14 @@ impl Screen<'_> {
         }
         if self.action_surface.editor.starter.is_some() {
             self.starter_up();
+            return true;
+        }
+        if let Some(share) = &self.action_surface.editor.share {
+            if matches!(share.view, ShareView::Menu(_)) {
+                self.return_to_action_center();
+            } else {
+                self.show_share(ShareView::Menu(None));
+            }
             return true;
         }
         if self.action_surface.editor.preview {

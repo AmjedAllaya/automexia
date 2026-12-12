@@ -2839,6 +2839,14 @@ impl CommandPalette {
                     (
                         0,
                         PaletteRow::ActionControl {
+                            id: automexia_ui_model::quick_actions::SHARE_CONTROL_ID,
+                            title: automexia_ui_model::quick_actions::SHARE_PAGE_TITLE,
+                            detail: "Share or back up",
+                        },
+                    ),
+                    (
+                        0,
+                        PaletteRow::ActionControl {
                             id: "progress",
                             title: "Workflow progress",
                             detail: "Pause · Resume · Cancel",
@@ -4647,8 +4655,10 @@ mod tests {
             controls.first().copied(),
             Some(("help", "How Quick Actions work"))
         );
-        assert_eq!(controls.len(), 6, "{controls:?}");
+        assert_eq!(controls.len(), 7, "{controls:?}");
         assert_eq!(controls[1].0, "starters");
+        // Import and export is findable by name even with nothing saved.
+        assert!(controls.contains(&("share", "Import and export")));
 
         palette.set_query("how quick".into());
         assert_eq!(palette.selected_action_control().as_deref(), Some("help"));

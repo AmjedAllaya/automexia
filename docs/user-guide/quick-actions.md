@@ -294,9 +294,29 @@ The example above is also saved as a test fixture,
 
 ## Portable files and compatibility
 
+**Import and export** in the Quick Actions list moves your own actions between
+computers or keeps a backup. Both work on files on the computer Automexia runs on.
+
+- **Export my actions** asks where to save a new file. It suggests
+  `automexia-quick-actions.toml` in the terminal's folder when that is a folder on
+  this computer; you can type any path, and `~/` means your home folder. It never
+  overwrites an existing file. Built-in and session actions, and actions with a fixed
+  working folder (which only mean something on their own machine), are left out, and
+  the result says how many.
+- **Import actions from a file** asks for the file, then shows what is in it before
+  anything changes: how many actions, and how many already exist here. **Import**
+  saves them; if some already exist, the only way forward is the plainly named
+  **Replace and import**, and the highlight starts on the safe row. If your actions
+  change in another window between the preview and the import, the import is refused
+  and you preview again. A changed, oversized, non-text, linked or otherwise
+  malformed file is refused with a one-line reason.
+
+Imported actions are saved, never run: review each one before you use it, as with
+any other. Files and paths stay on this computer; nothing is uploaded.
+
 The existing `automexia actions import` and `automexia actions export` commands
-handle portable files; use their `--help` for preview/apply and revision options.
-Import does not run an action. Review any imported command before Run.
+handle the same portable files and offer overwrite and machine-path options; use
+their `--help` for preview/apply and revision options.
 
 The action document remains schema 1. Workflows add a `workflow` template with
 its own `version = 1`, explicit ordered steps, and `mode = "run-workflow"`.

@@ -22,8 +22,9 @@ use automexia_extension_runtime::{
 };
 
 use super::{
+    apply_import, export_to_path, preview_import, ExportPreview, ImportPreview,
     QuickActionMonitor, QuickActionService, QuickActionStore, ServiceStatus, StoreError,
-    StoreErrorCode, WorkspaceActionStore, WorkspaceTrustStore,
+    StoreErrorCode, TransferError, WorkspaceActionStore, WorkspaceTrustStore,
     WORKSPACE_ACTION_DIRECTORY_NAME, WORKSPACE_ACTION_FILE_NAME,
 };
 
@@ -161,6 +162,55 @@ pub enum ActionMutation {
     Create(QuickAction),
     Update(QuickAction),
     Delete(String),
+    /// Portable-file work. It shares the one-per-route queue with edits, so file
+    /// reads and writes run on the worker and never on a terminal thread.
+    Transfer(TransferRequest),
+}
+
+/// An import or export the person asked for in the app. Machine-specific
+/// working directories are always left out of an export and refused on import,
+/// the safe default the command line also uses.
+#[derive(Clone, Debug)]
+pub enum TransferRequest {
+    /// Write the person's own actions to a new file.
+    Export { destination: PathBuf },
+    /// Read a file and report what importing it would do, changing nothing.
+    PreviewImport { source: PathBuf },
+    /// Import a previously previewed file, if the actions are unchanged.
+    ApplyImport {
+        source: PathBuf,
+        replace_conflicts: bool,
+    },
+}
+
+/// What a finished transfer produced.
+#[derive(Clone, Debug)]
+pub enum TransferReport {
+    Exported(ExportPreview),
+    Previewed(ImportPreview),
+    Imported(ImportPreview),
+}
+
+fn run_transfer(
+    service: &QuickActionService,
+    revision: u64,
+    request: TransferRequest,
+) -> Result<TransferReport, TransferError> {
+    match request {
+        TransferRequest::Export { destination } => {
+            export_to_path(&service.snapshot(), &destination, false, false)
+                .map(TransferReport::Exported)
+        }
+        TransferRequest::PreviewImport { source } => {
+            preview_import(&service.snapshot(), &source, false)
+                .map(|(_, preview)| TransferReport::Previewed(preview))
+        }
+        TransferRequest::ApplyImport {
+            source,
+            replace_conflicts,
+        } => apply_import(service, &source, revision, false, replace_conflicts)
+            .map(|(_, preview)| TransferReport::Imported(preview)),
+    }
 }
 
 struct MutationRequest {
@@ -174,7 +224,11 @@ struct MutationRequest {
 #[derive(Clone, Debug)]
 pub struct MutationResult {
     pub request_id: u64,
+    /// For an edit, the new revision or why it was refused. For a transfer, the
+    /// current revision; its own outcome is in `transfer`.
     pub result: Result<u64, StoreErrorCode>,
+    /// Set only for transfers.
+    pub transfer: Option<Result<TransferReport, TransferError>>,
 }
 
 struct WorkerShared {
@@ -807,6 +861,7 @@ fn run_worker(run: WorkerRun) {
         let mutation = lock(&pending.0).mutations.pop_front();
         if let Some(request) = mutation {
             let service = monitor.service();
+            let mut transfer = None;
             let saved = match request.operation {
                 ActionMutation::Create(action) => {
                     service.create(request.revision, action)
@@ -815,6 +870,10 @@ fn run_worker(run: WorkerRun) {
                     service.update(request.revision, &action.id.clone(), action)
                 }
                 ActionMutation::Delete(id) => service.delete(request.revision, &id),
+                ActionMutation::Transfer(operation) => {
+                    transfer = Some(run_transfer(service, request.revision, operation));
+                    Ok(service.snapshot())
+                }
             };
             let result = saved
                 .map(|snapshot| snapshot.revision())
@@ -832,6 +891,7 @@ fn run_worker(run: WorkerRun) {
                     MutationResult {
                         request_id: request.request_id,
                         result,
+                        transfer,
                     },
                 );
                 drop(state);
@@ -1576,6 +1636,284 @@ mod tests {
             &PlaceholderBindings::default()
         )
         .is_err());
+    }
+
+    /// Queues one operation on the worker and waits for its result.
+    fn run_on_worker(
+        runtime: &QuickActionRuntime,
+        revision: u64,
+        operation: ActionMutation,
+    ) -> MutationResult {
+        let (sender, receiver) = mpsc::channel();
+        let id = runtime
+            .submit_mutation(
+                8,
+                revision,
+                operation,
+                Box::new(move || {
+                    let _ = sender.send(());
+                }),
+            )
+            .unwrap();
+        receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+        runtime.take_mutation_result(8, id).unwrap()
+    }
+
+    fn transfer(
+        runtime: &QuickActionRuntime,
+        revision: u64,
+        request: TransferRequest,
+    ) -> Result<TransferReport, TransferError> {
+        run_on_worker(runtime, revision, ActionMutation::Transfer(request))
+            .transfer
+            .expect("a transfer reports its own outcome")
+    }
+
+    fn saved_ids(runtime: &QuickActionRuntime) -> Vec<String> {
+        runtime
+            .service()
+            .unwrap()
+            .snapshot()
+            .actions()
+            .document()
+            .actions
+            .iter()
+            .map(|action| action.id.clone())
+            .collect()
+    }
+
+    #[test]
+    fn actions_export_to_a_file_and_import_into_another_installation() {
+        let root = tempfile::tempdir().unwrap();
+        let source_root = tempfile::tempdir().unwrap();
+        let source =
+            QuickActionRuntime::open(source_root.path().join("actions")).unwrap();
+        let mut revision = 0;
+        for index in 0..3 {
+            revision =
+                run_on_worker(&source, revision, ActionMutation::Create(action(index)))
+                    .result
+                    .unwrap();
+        }
+        // A fixed working folder only means something on its own machine.
+        let mut pinned = action(9);
+        pinned.working_directory_policy = WorkingDirectoryPolicy::Fixed {
+            path: "/somewhere/else".into(),
+        };
+        revision = run_on_worker(&source, revision, ActionMutation::Create(pinned))
+            .result
+            .unwrap();
+        let file = root.path().join("shared.toml");
+        let Ok(TransferReport::Exported(exported)) = transfer(
+            &source,
+            revision,
+            TransferRequest::Export {
+                destination: file.clone(),
+            },
+        ) else {
+            panic!("the export should succeed");
+        };
+        assert_eq!(exported.exported_actions, 3);
+        assert_eq!(exported.excluded_machine_paths, 1);
+        // A transfer never changes the source's actions.
+        assert_eq!(saved_ids(&source).len(), 4);
+        // Exporting again does not overwrite the file.
+        assert_eq!(
+            transfer(
+                &source,
+                revision,
+                TransferRequest::Export {
+                    destination: file.clone()
+                }
+            )
+            .unwrap_err(),
+            TransferError::DestinationExists
+        );
+
+        let target_root = tempfile::tempdir().unwrap();
+        let target =
+            QuickActionRuntime::open(target_root.path().join("actions")).unwrap();
+        let Ok(TransferReport::Previewed(preview)) = transfer(
+            &target,
+            0,
+            TransferRequest::PreviewImport {
+                source: file.clone(),
+            },
+        ) else {
+            panic!("the preview should succeed");
+        };
+        assert_eq!(preview.imported_actions, 3);
+        assert!(preview.conflicts.is_empty());
+        // Previewing imports nothing.
+        assert!(saved_ids(&target).is_empty());
+        let Ok(TransferReport::Imported(imported)) = transfer(
+            &target,
+            0,
+            TransferRequest::ApplyImport {
+                source: file.clone(),
+                replace_conflicts: false,
+            },
+        ) else {
+            panic!("the import should succeed");
+        };
+        assert_eq!(imported.imported_actions, 3);
+        let mut ids = saved_ids(&target);
+        ids.sort();
+        assert_eq!(
+            ids,
+            ["search.action-0", "search.action-1", "search.action-2"]
+        );
+        // Imported actions record where they came from and are never built-in.
+        let snapshot = target.service().unwrap().snapshot();
+        assert!(snapshot.actions().document().actions.iter().all(|action| {
+            matches!(action.provenance, ActionProvenance::Imported { .. })
+        }));
+    }
+
+    #[test]
+    fn an_import_that_would_replace_actions_needs_the_explicit_choice() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = QuickActionRuntime::open(root.path().join("actions")).unwrap();
+        let mut revision = run_on_worker(&runtime, 0, ActionMutation::Create(action(0)))
+            .result
+            .unwrap();
+        let file = root.path().join("shared.toml");
+        transfer(
+            &runtime,
+            revision,
+            TransferRequest::Export {
+                destination: file.clone(),
+            },
+        )
+        .unwrap();
+
+        let Ok(TransferReport::Previewed(preview)) = transfer(
+            &runtime,
+            revision,
+            TransferRequest::PreviewImport {
+                source: file.clone(),
+            },
+        ) else {
+            panic!("the preview should succeed");
+        };
+        assert_eq!(preview.conflicts, ["search.action-0"]);
+        // Without replace the import is refused and nothing changes.
+        assert_eq!(
+            transfer(
+                &runtime,
+                revision,
+                TransferRequest::ApplyImport {
+                    source: file.clone(),
+                    replace_conflicts: false
+                }
+            )
+            .unwrap_err(),
+            TransferError::Conflict
+        );
+        assert_eq!(runtime.service().unwrap().snapshot().revision(), revision);
+        // Replacing is allowed when asked for, and keeps one copy.
+        transfer(
+            &runtime,
+            revision,
+            TransferRequest::ApplyImport {
+                source: file.clone(),
+                replace_conflicts: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(saved_ids(&runtime), ["search.action-0"]);
+        assert!(runtime.service().unwrap().snapshot().revision() > revision);
+
+        // The actions changed after the preview: the old preview is refused.
+        revision = runtime.service().unwrap().snapshot().revision() - 1;
+        assert_eq!(
+            transfer(
+                &runtime,
+                revision,
+                TransferRequest::ApplyImport {
+                    source: file,
+                    replace_conflicts: true
+                }
+            )
+            .unwrap_err(),
+            TransferError::Store(StoreErrorCode::StaleRevision)
+        );
+    }
+
+    #[test]
+    fn unusable_files_are_refused_with_a_reason_and_change_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = QuickActionRuntime::open(root.path().join("actions")).unwrap();
+        let preview = |path: PathBuf| {
+            transfer(&runtime, 0, TransferRequest::PreviewImport { source: path })
+        };
+        let missing = root.path().join("missing.toml");
+        assert!(preview(missing).is_err());
+
+        let garbage = root.path().join("garbage.toml");
+        std::fs::write(&garbage, "this is [not a quick action export").unwrap();
+        assert_eq!(
+            preview(garbage).unwrap_err(),
+            TransferError::InvalidDocument
+        );
+
+        let binary = root.path().join("binary.toml");
+        std::fs::write(&binary, [0xff, 0xfe, 0x00, 0x12]).unwrap();
+        assert_eq!(preview(binary).unwrap_err(), TransferError::InvalidUtf8);
+
+        let huge = root.path().join("huge.toml");
+        std::fs::write(&huge, vec![b'a'; 1_048_577]).unwrap();
+        assert_eq!(preview(huge).unwrap_err(), TransferError::SourceTooLarge);
+
+        // A file changed after export no longer matches its digest.
+        let source_root = tempfile::tempdir().unwrap();
+        let source =
+            QuickActionRuntime::open(source_root.path().join("actions")).unwrap();
+        let revision = run_on_worker(&source, 0, ActionMutation::Create(action(0)))
+            .result
+            .unwrap();
+        let exported = root.path().join("exported.toml");
+        transfer(
+            &source,
+            revision,
+            TransferRequest::Export {
+                destination: exported.clone(),
+            },
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(&exported).unwrap();
+        let tampered = root.path().join("tampered.toml");
+        std::fs::write(
+            &tampered,
+            text.replace("Search action 0", "Search action X"),
+        )
+        .unwrap();
+        assert_eq!(
+            preview(tampered).unwrap_err(),
+            TransferError::DigestMismatch
+        );
+
+        #[cfg(unix)]
+        {
+            let link = root.path().join("link.toml");
+            std::os::unix::fs::symlink(&exported, &link).unwrap();
+            assert_eq!(
+                preview(link).unwrap_err(),
+                TransferError::LinkedOrSpecialFile
+            );
+        }
+        assert!(saved_ids(&runtime).is_empty());
+        assert_eq!(
+            transfer(
+                &runtime,
+                0,
+                TransferRequest::Export {
+                    destination: root.path().join("no-such-folder").join("out.toml")
+                }
+            )
+            .unwrap_err(),
+            TransferError::InvalidDestination
+        );
     }
 
     #[test]
