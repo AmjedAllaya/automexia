@@ -414,6 +414,13 @@ secret or repository setting. To stop it, set the repository variable
 `AUTOMEXIA_DEPENDENCY_WATCH` to `off`; see
 [Dependency watch](../docs/CI-ASSURANCE.md#dependency-watch).
 
+`main-policy.yml` also runs on every push to `main`. It executes only the Python
+policy suite, once per commit and never cancelled, so a merge of two passing pull
+requests that is red is reported on its own commit even when the full `CI` run
+of that commit was replaced by a newer one. Set the repository variable
+`AUTOMEXIA_MAIN_POLICY` to `off` to stop it; see
+[Main policy](../docs/CI-ASSURANCE.md#main-policy).
+
 ## 9.1 Optional local assurance
 
 GitHub's free hosted `CI` workflow is the automatic push and pull-request
