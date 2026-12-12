@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -212,22 +213,62 @@ class RefreshVisualBaselinesTests(unittest.TestCase):
         self.assertIn('corrupt', err)
         self.assertEqual(self.snapshot(), before)
 
-    def test_recompression_is_optional_and_cannot_change_the_image_header(self):
+    def test_recompression_is_optional_and_cannot_change_the_image_header_or_pixels(self):
         shrink = lambda data: data[:-1]
-        for label, optimizer, stored in (('missing', None, None), ('smaller', shrink, shrink),
-                                         ('resized', lambda data: data[:19] + b'\x51' + data[20:-1], None)):
-            with self.subTest(label), patch.object(refresh, 'lossless_optimizer', return_value=optimizer):
-                self.baselines = self.root / f'baselines-{label}'
+        resize = lambda data: data[:19] + b'\x51' + data[20:-1]
+        # (label, optimizer, decoded-pixel verdict, whether the smaller image is kept)
+        for label, optimizer, pixels, keep in (('missing', None, None, False), ('smaller', shrink, None, True),
+                                               ('verified', shrink, True, True), ('resized', resize, None, False),
+                                               ('different pixels', shrink, False, False)):
+            with self.subTest(label), patch.object(refresh, 'lossless_optimizer', return_value=optimizer), \
+                    patch.object(refresh, 'decoded_pixels_equal', return_value=pixels):
+                self.baselines = self.root / f'baselines-{label.replace(" ", "-")}'
                 self.baselines.mkdir()
-                code, out, _ = self.run_tool(f'windows-2022={self.candidates("recompress-" + label)}', '--recompress')
+                code, out, _ = self.run_tool(f'windows-2022={self.candidates("recompress-" + label.replace(" ", "-"))}', '--recompress')
                 self.assertEqual(code, 0, out)
                 self.assertEqual('pyoxipng is not installed' in out, optimizer is None)
-                name = CHANGED
-                metadata = json.loads((self.baselines / 'windows-2022.json').read_text(encoding='utf8'))['captures'][name]
-                original = fixture_png(name)
-                expected = stored(original) if stored else original
+                metadata = json.loads((self.baselines / 'windows-2022.json').read_text(encoding='utf8'))['captures'][CHANGED]
+                original = fixture_png(CHANGED)
+                expected = shrink(original) if keep else original
                 self.assertEqual(metadata['image_sha256'], hashlib.sha256(expected).hexdigest())
                 self.assertEqual((self.baselines / 'images' / (metadata['image_sha256'] + '.png')).read_bytes(), expected)
+
+    def test_a_new_encoding_of_unchanged_pixels_keeps_the_reviewed_image_and_receipt(self):
+        self.assertEqual(self.run_tool(f'windows-2022={self.candidates()}')[0], 0)
+        before = self.snapshot()
+        reencoded = self.candidates('reencoded', commit='b' * 40, changed=self.scenes)
+        for pixels, outcome in ((None, 'refreshed'), (False, 'refreshed'), (True, 'retained')):
+            with self.subTest(pixels=pixels), patch.object(refresh, 'decoded_pixels_equal', return_value=pixels):
+                code, out, _ = self.run_tool(f'windows-2022={reencoded}', '--dry-run')
+                self.assertEqual(code, 0, out)
+                self.assertIn(f'{len(self.scenes)} scenes ({len(self.scenes)} unchanged, 0 refreshed); 0 new images'
+                              if outcome == 'retained' else f'(0 unchanged, {len(self.scenes)} refreshed)', out)
+        with patch.object(refresh, 'decoded_pixels_equal', return_value=True):
+            self.assertEqual(self.run_tool(f'windows-2022={reencoded}')[0], 0)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_decoded_pixel_comparison_ignores_encoding_and_nothing_else(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            with self.assertRaises(ImportError):
+                import PIL  # noqa: F401  (documents why the remaining checks are skipped)
+            self.skipTest('Pillow is optional and not installed')
+
+        def encode(pixels, level, size=(4, 3)):
+            image = Image.new('RGB', size, (10, 20, 30))
+            for point, color in pixels.items():
+                image.putpixel(point, color)
+            stream = io.BytesIO()
+            image.save(stream, 'PNG', compress_level=level)
+            return stream.getvalue()
+        base = encode({(1, 1): (200, 0, 0)}, 0)
+        self.assertNotEqual(base, encode({(1, 1): (200, 0, 0)}, 9))
+        self.assertIs(refresh.decoded_pixels_equal(base, encode({(1, 1): (200, 0, 0)}, 9)), True)
+        for other in (encode({(1, 1): (201, 0, 0)}, 9), encode({(1, 1): (200, 0, 0)}, 9, (5, 3)), b'not a png'):
+            self.assertIs(refresh.decoded_pixels_equal(base, other), False)
+        with patch.dict(sys.modules, {'PIL': None}):
+            self.assertIsNone(refresh.decoded_pixels_equal(base, base))
 
     def test_every_reviewed_receipt_names_a_stored_image_with_matching_bytes(self):
         directory = visual.ROOT / 'tests/fixtures/visual-baselines'

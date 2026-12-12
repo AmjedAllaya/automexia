@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -130,11 +131,25 @@ def read_receipts(path: Path) -> dict[str, dict]:
     return value['captures']
 
 
+def decoded_pixels_equal(first: bytes, second: bytes) -> bool | None:
+    """Exact decoded RGBA equality; None when the optional Pillow module is not installed."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    try:
+        with Image.open(io.BytesIO(first)) as one, Image.open(io.BytesIO(second)) as two:
+            return one.size == two.size and one.convert('RGBA').tobytes() == two.convert('RGBA').tobytes()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return False
+
+
 def smaller_png(data: bytes, optimize: Optimizer | None) -> bytes:
-    """Accept a recompressed PNG only when its size, depth and color type are unchanged."""
+    """Accept a recompressed PNG only when size, depth, color type and pixels are unchanged."""
     if optimize:
         candidate = optimize(data)
-        if len(candidate) < len(data) and candidate[:8] == data[:8] and candidate[16:26] == data[16:26]:
+        if len(candidate) < len(data) and candidate[:8] == data[:8] and candidate[16:26] == data[16:26] \
+                and decoded_pixels_equal(data, candidate) is not False:
             return candidate
     return data
 
@@ -146,6 +161,22 @@ def stored_image(directory: Path, digest: str) -> Path | None:
     if hashlib.sha256(visual.read(path, visual.MAX_IMAGE)).hexdigest() != digest:
         raise ValueError('stored reference image is corrupt; restore it before refreshing')
     return path
+
+
+def retained(store: Path, old: dict, metadata: dict, candidate: Path) -> bool:
+    """The reviewed scene is the same record and its stored image has identical decoded pixels.
+
+    A new PNG encoding of unchanged pixels is not a visual change, so the reviewed
+    receipt and image stay and nothing is duplicated. Without Pillow only
+    byte-identical captures are recognized.
+    """
+    if any(old.get(key) != metadata[key] for key in ('identity', 'geometry', 'frame_generation')):
+        return False
+    reviewed = stored_image(store, old['image_sha256'])
+    if reviewed is None:
+        return False
+    return old['image_sha256'] == metadata['image_sha256'] or decoded_pixels_equal(
+        visual.read(reviewed, visual.MAX_IMAGE), visual.read(candidate, visual.MAX_IMAGE)) is True
 
 
 class Plan:
@@ -164,9 +195,13 @@ def plan_runner(runner: str, root: Path, baselines: Path, optimize: Optimizer | 
     store = baselines / 'images'
     new_images: dict[str, bytes] = {}
     stored: dict[str, str] = {}
-    receipts, kept, reused = {}, 0, 0
+    receipts, kept = {}, 0
     for name in sorted(scenes):
-        metadata = dict(scenes[name])
+        metadata, old = dict(scenes[name]), previous.get(name)
+        if old is not None and retained(store, old, metadata, paths[name]):
+            receipts[name] = old  # Unchanged scenes keep their reviewed receipt and image.
+            kept += 1
+            continue
         raw = metadata['image_sha256']
         if raw not in stored:
             if stored_image(store, raw):  # Byte-identical capture already stored: reuse it.
@@ -178,12 +213,11 @@ def plan_runner(runner: str, root: Path, baselines: Path, optimize: Optimizer | 
                     new_images[digest] = data
                 stored[raw] = digest
         metadata['image_sha256'] = stored[raw]
-        old = previous.get(name)
         unchanged = old is not None and all(old.get(key) == metadata[key]
                                             for key in ('identity', 'geometry', 'image_sha256', 'frame_generation'))
         kept += unchanged
-        reused += stored[raw] not in new_images
-        receipts[name] = old if unchanged else metadata  # Unchanged scenes keep their reviewed receipt.
+        receipts[name] = old if unchanged else metadata
+    reused = sum(1 for metadata in receipts.values() if metadata['image_sha256'] not in new_images)
     return Plan(runner, receipts, new_images, kept, reused)
 
 
