@@ -1,0 +1,131 @@
+name: Windows launch-copy probe
+
+# Disposable evidence for the launch-copy change. It lives only on a probe
+# branch and never merges: it reproduces the reported cargo clean failure on a
+# native Windows runner, shows the relocated layout avoids it, and runs the
+# launch-copy tests and location logic natively.
+on:
+  push:
+    branches: [ci-probe/windows-launch-copies]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUSTUP_TOOLCHAIN: '1.96.1'
+
+jobs:
+  probe:
+    name: Windows launch-copy probe
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Install pinned Python policy dependency
+        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
+
+      - name: Reproduce cargo clean beside a running copy, before and after relocation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = Join-Path $env:RUNNER_TEMP 'clean-probe'
+          New-Item -ItemType Directory -Force "$project\src" | Out-Null
+          Set-Content "$project\Cargo.toml" "[package]`nname = `"clean-probe`"`nversion = `"0.0.0`"`nedition = `"2021`"`n"
+          Set-Content "$project\src\main.rs" 'fn main() {}'
+          $manifest = "$project\Cargo.toml"
+          $exe = Join-Path $env:SystemRoot 'System32\ping.exe'
+
+          function Start-Copy([string]$directory, [string]$name) {
+            New-Item -ItemType Directory -Force $directory | Out-Null
+            $copy = Join-Path $directory $name
+            Copy-Item $exe $copy
+            Start-Process -FilePath $copy -ArgumentList '-n', '300', '127.0.0.1' -WindowStyle Hidden -PassThru
+          }
+
+          Write-Host '== Earlier layout: a running copy inside the Cargo target =='
+          cargo build --manifest-path $manifest
+          if ($LASTEXITCODE -ne 0) { throw 'probe project build failed' }
+          $legacy = Join-Path $project 'target\automexia-runtime'
+          $running = Start-Copy $legacy 'automexia-29260-1796984305410.exe'
+          Start-Sleep -Seconds 2
+          $output = (cargo clean --manifest-path $manifest 2>&1 | Out-String)
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -eq 0) { throw 'cargo clean unexpectedly succeeded beside a running copy in the target' }
+          if ($output -notmatch 'os error 5') { throw 'cargo clean failed, but not with os error 5' }
+          Write-Host 'REPRODUCED: cargo clean fails with os error 5 on the running copy in target'
+          Stop-Process -Id $running.Id -Force
+          Start-Sleep -Seconds 2
+          cargo clean --manifest-path $manifest
+          if ($LASTEXITCODE -ne 0) { throw 'cargo clean should succeed once the copy stopped' }
+
+          Write-Host '== Relocated layout: the running copy outside the Cargo target =='
+          cargo build --manifest-path $manifest
+          if ($LASTEXITCODE -ne 0) { throw 'probe project rebuild failed' }
+          $moved = Join-Path $env:LOCALAPPDATA 'Automexia\dev-launch\probe0123456789ab'
+          $running = Start-Copy $moved 'automexia-29260-1796984305410.exe'
+          Start-Sleep -Seconds 2
+          cargo clean --manifest-path $manifest
+          $code = $LASTEXITCODE
+          Stop-Process -Id $running.Id -Force
+          if ($code -ne 0) { throw 'cargo clean failed beside a running copy outside the target' }
+          if (Test-Path "$project\target") { throw 'target survived cargo clean' }
+          Write-Host 'PASS: cargo clean succeeds while a copy runs outside the target'
+
+      - name: Native launch-copy unit tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:RUNNER_TEMP 'launch-copies-tests.txt'
+          cargo test -p xtask --locked launch_copies 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'launch_copies tests failed' }
+          $text = Get-Content $log -Raw
+          if ($text -notmatch 'test result: ok\. (\d+) passed') { throw 'no passing launch_copies result' }
+          if ([int]$Matches[1] -lt 14) { throw "only $($Matches[1]) launch_copies tests ran" }
+          Write-Host "PASS: $($Matches[1]) launch_copies tests passed natively on Windows"
+
+      - name: Native location logic through cargo storage
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item Env:AUTOMEXIA_LAUNCH_DIR -ErrorAction SilentlyContinue
+          $default = (cargo run -q -p xtask --locked -- storage 2>&1 | Out-String)
+          Write-Host $default
+          $local = [regex]::Escape((Join-Path $env:LOCALAPPDATA 'Automexia\dev-launch'))
+          if ($default -notmatch "launch copies\s+0 B \($local\\[0-9a-f]{16}\)") { throw 'default launch directory is not under local application data' }
+          Write-Host 'PASS: default launch directory is under local application data'
+
+          $chosen = Join-Path $env:RUNNER_TEMP 'chosen-launch'
+          $env:AUTOMEXIA_LAUNCH_DIR = $chosen
+          $override = (cargo run -q -p xtask --locked -- storage 2>&1 | Out-String)
+          Write-Host $override
+          if ($override -notmatch ('launch copies\s+0 B \(' + [regex]::Escape($chosen) + '\\[0-9a-f]{16}\)')) { throw 'AUTOMEXIA_LAUNCH_DIR was not honored' }
+          Write-Host 'PASS: AUTOMEXIA_LAUNCH_DIR is honored'
+
+          $env:AUTOMEXIA_LAUNCH_DIR = 'relative\launch'
+          $bad = (cargo run -q -p xtask --locked -- storage 2>&1 | Out-String)
+          Write-Host $bad
+          if ($bad -notmatch 'launch copies\s+unavailable \(AUTOMEXIA_LAUNCH_DIR must be an absolute directory\)') { throw 'relative AUTOMEXIA_LAUNCH_DIR was not rejected' }
+          Write-Host 'PASS: a relative AUTOMEXIA_LAUNCH_DIR is rejected'
+
+      - name: Full xtask suite natively on Windows
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          cargo test -p xtask --locked 2>&1 | Select-String -Pattern '^test result|FAILED|panicked|failures:' 
+          if ($LASTEXITCODE -ne 0) { Write-Host 'xtask suite exit code' $LASTEXITCODE }
