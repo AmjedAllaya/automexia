@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-12
-- Updated: 2026-09-05
+- Updated: 2026-12-12
 
 ## Context
 
@@ -13,7 +13,11 @@ local Automexia target to grow to roughly 30.8 GiB. CI also uploaded compiled
 target trees even though runner, toolchain, feature, and compiler-flag changes
 make those caches expensive and fragile. On Windows, launching the canonical
 debug executable additionally prevented Cargo from replacing or cleaning it
-while Automexia was open.
+while Automexia was open. Running a per-launch copy inside the Cargo target
+moved the same lock to the copy: `cargo clean` failed with "Access is denied"
+while a copy ran, and a copy can run after the last window closes because the
+WSL keep-warm helper (ADR 0101) is a detached `automexia.exe` that outlives
+every window.
 
 WSL adds a separate performance boundary. Linux tools operating on a checkout
 or Cargo target under `/mnt/<drive>` pay the Windows/WSL filesystem bridge
@@ -42,9 +46,19 @@ Reducing coverage is not an acceptable storage optimization.
 5. Verification requires 12 GiB free and an app build requires 4 GiB free by
    default. `cargo storage` reports usage; `cargo purge` delegates to Cargo's
    supported clean operation.
-6. A launch copies the debug executable to a process/time-named generation in
-   `automexia-runtime`. Unlocked stale generations are reclaimed on the next
-   launch; a running Windows generation is retained until a later launch.
+6. A launch copies the debug executable to a process/time-named generation and
+   runs the copy. On Windows the generations and the pinned console runtime
+   live in the user's local application data, in a child keyed by the Cargo
+   target, so `cargo clean` and `cargo purge` never meet a running copy.
+   Platforms that can delete a running executable, and a Windows machine with
+   no safe local application directory, keep them in the target's
+   `automexia-runtime` as before. `AUTOMEXIA_LAUNCH_DIR` chooses an absolute
+   directory on any platform. Unlocked stale generations are reclaimed on the
+   next launch, which also removes an earlier `target/automexia-runtime` once
+   nothing in it runs; a running Windows generation is retained until a later
+   launch and the launch explains what may still be running. Reclaiming
+   removes only names `automexia-<process>-<generation>`, and a link is never
+   used or entered.
 7. CI, nightly, and release jobs disable incremental compilation. CI caches
    Cargo registry and Git downloads, never compiled `target` products.
 8. The test profile disables incremental compilation even when contributors
@@ -72,8 +86,13 @@ Reducing coverage is not an acceptable storage optimization.
   cache speed. Daily `cargo automexia` builds remain incremental and fast.
 - Diagnostics that require build artifacts can opt in with
   `AUTOMEXIA_KEEP_VERIFY_TARGET=1`; retention is visible and deliberate.
-- Contributors must close running Automexia windows before `cargo purge` can
-  remove active runtime generations on Windows.
+- `cargo purge` does not need Automexia closed for the launch copies, and does
+  not remove them. `cargo storage` reports their size and location; the next
+  launch reclaims stopped ones, and a contributor can delete the directory
+  whenever Automexia is not running. A copy kept by a still-running keep-warm
+  helper is released by turning keep-warm off or by `wsl --shutdown`.
+- The first launch after upgrading cannot remove an earlier in-target copy that
+  a running helper still holds; `cargo clean` fails until that helper exits.
 - The repository retains every required verification and test; only artifact
   lifetime and caching policy change.
 - Contributors who validate both Windows and Linux maintain two checkouts, but
