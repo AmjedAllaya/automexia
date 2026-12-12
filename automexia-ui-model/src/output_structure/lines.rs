@@ -8,10 +8,10 @@
 use super::{
     credentials, data, diagnostics,
     lexer::{self, Word},
-    progress, prompts, results, shapes, tables, traces, vcs, Analyzer, Field, FieldRole,
-    LineKind, Row, FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED,
-    FLAG_MENU_STRICT, FLAG_RULE_UNDERLINE, FLAG_TABLE_DATA, FLAG_TABLE_HEADER,
-    FLAG_TABLE_RULE, MAX_FIELDS_PER_ROW,
+    plans, progress, prompts, results, shapes, tables, traces, vcs, Analyzer, Field,
+    FieldRole, LineKind, Row, FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE,
+    FLAG_MENU_SELECTED, FLAG_MENU_STRICT, FLAG_RULE_UNDERLINE, FLAG_TABLE_DATA,
+    FLAG_TABLE_HEADER, FLAG_TABLE_RULE, MAX_FIELDS_PER_ROW,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -1014,6 +1014,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     build_toks(text, &a.words, &mut toks);
     traces::exit_states(text, &mut toks);
     results::result_row(text, &a.words, &mut toks);
+    plans::row(text, &a.words, &mut toks);
     if !vcs::ref_result(text, &a.words, &mut toks) {
         vcs::short_status(text, &a.words, &mut toks);
     }
@@ -1263,6 +1264,9 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
             }
         }
     }
+
+    // 7b. The symbols of an infrastructure plan, after the markers above.
+    plans::symbols(&mut a.plan, text, &a.words, row.indent, &mut toks);
 
     // 8. `Label: value` facts.
     if lead == 0 {
