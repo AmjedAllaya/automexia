@@ -35,6 +35,7 @@ build and test logs, and for any tool Automexia has never heard of.
 | JSON, YAML and TOML (`"name": "widget"`, `enabled: true`, `host = "0.0.0.0"`) | Accent keys, quoted strings, blue numbers, and `true`, `false` and `null` in their own colors |
 | Test and build results (`5 passed, 1 failed`, `..F.s..`, `ok 1 - adds`, `--- PASS: TestAdd`, `Failures: 1`) | Green passes, red failures, amber skips, dim zeros, one color per test in a progress run |
 | Infrastructure plans (`# aws_instance.web will be created`, `+ resource "…" {`, `Plan: 1 to add, 0 to change, 1 to destroy.`) | Green creates, amber updates, red destroys and replacements, quiet placeholders, colored counts and apply progress |
+| SQL, Markdown and box-drawing tables (` id \| name` over `----+----`, `+----+` borders, `\|---\|---\|`, `│`, `-[ RECORD 1 ]`) | Heading-colored column titles, quiet borders and separators, quiet `NULL`, labeled keys in expanded records |
 | HTTP, ping and sockets (`HTTP/1.1 404 Not Found`, `GET /index.html HTTP/1.1`, `0% packet loss`, `ESTAB`, `TIME-WAIT`) | Status codes colored by class (green 2xx, blue 1xx and 3xx, amber 4xx, red 5xx), quiet protocol versions, packet loss and connection states colored by health |
 | Stack traces and how a program ended (`at handler (index.js:14:22)`, `File "app.py", line 12`, `ValueError:`, `exit status 2`, `Killed`) | Quiet markers, blue function names, path colors, red error types and non-zero exit codes |
 | Checkboxes and selection menus (`[x]`, `[ ]`, `❯ npm` with its options) | Green ticks, quiet empty boxes, accent highlighted entry |
@@ -170,6 +171,16 @@ The protocol version (`HTTP/2`) is a version, not a path. In `ping`, the
 quiet and the winding-down states (`TIME-WAIT`, `CLOSE-WAIT`) are amber. A number
 in a sentence (`status 404 means not found`) and a state word outside a table are
 left alone.
+
+## SQL, Markdown and box-drawing tables
+
+Tables that a database client or Markdown draws with separators read like the
+aligned ones. The column titles are headings, the borders and the `|` or `│`
+between cells are quiet, an empty value (`NULL`) is quiet, and in expanded
+`psql` output each key is a label under its `-[ RECORD 1 ]` line. A row that
+starts with a number (` 1 | alice`) is a data row, not a code excerpt. A pipe in a
+shell command (`cat a | grep b`), a pipe in a sentence and a header with no
+border under it are left alone.
 
 ## What it never does
 

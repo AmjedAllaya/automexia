@@ -2019,3 +2019,134 @@ fn connection_states_are_colored_inside_a_table_only() {
     assert!(s.has(3, "TIME-WAIT", FieldRole::Warning));
     assert_eq!(s.role_of(5, "ESTAB"), None);
 }
+
+#[test]
+fn a_psql_table_has_headings_quiet_borders_and_data_rows() {
+    let s = screen(&[
+        " id |  name  | active",
+        "----+--------+--------",
+        "  1 | alice  | t",
+        " 10 | carol  | NULL",
+        "(2 rows)",
+    ]);
+    assert!(s.has(0, "id", FieldRole::Heading));
+    assert!(s.has(0, "name", FieldRole::Heading));
+    assert!(s.has(0, "active", FieldRole::Heading));
+    assert_eq!(s.kind(1), LineKind::Rule);
+    assert!(s.has(1, "----+--------+--------", FieldRole::Muted));
+    // A row that starts with a number is a data row, not a code gutter.
+    assert_eq!(s.kind(2), LineKind::Plain);
+    assert!(s.has(2, "1", FieldRole::Number));
+    assert!(s.has(2, "|", FieldRole::Muted));
+    assert!(s.has(3, "NULL", FieldRole::Muted));
+    assert!(s.has(4, "2", FieldRole::Number));
+}
+
+#[test]
+fn a_bordered_table_has_headings_between_its_borders() {
+    let s = screen(&[
+        "+----+-------+",
+        "| id | name  |",
+        "+----+-------+",
+        "|  1 | alice |",
+        "|  2 | NULL  |",
+        "+----+-------+",
+        "2 rows in set (0.00 sec)",
+    ]);
+    for row in [0, 2, 5] {
+        assert_eq!(s.kind(row), LineKind::Rule, "row {row}");
+        assert!(s.has(row, "+----+-------+", FieldRole::Muted), "row {row}");
+    }
+    assert!(s.has(1, "id", FieldRole::Heading));
+    assert!(s.has(1, "name", FieldRole::Heading));
+    // The leading bar is a separator, not a bullet.
+    assert_eq!(s.role_of(3, "|"), Some(FieldRole::Muted));
+    assert!(s.has(3, "1", FieldRole::Number));
+    assert!(s.has(4, "NULL", FieldRole::Muted));
+}
+
+#[test]
+fn markdown_and_box_drawing_tables_read_like_the_others() {
+    let s = screen(&[
+        "| Name  | Count |",
+        "|:------|------:|",
+        "| alice |    12 |",
+        "",
+        "\u{250c}\u{2500}\u{2500}\u{252c}\u{2500}\u{2500}\u{2510}",
+        "\u{2502} a \u{2502} b \u{2502}",
+        "\u{251c}\u{2500}\u{2500}\u{253c}\u{2500}\u{2500}\u{2524}",
+        "\u{2502} 1 \u{2502} 2 \u{2502}",
+        "\u{251c}\u{2500}\u{2500}\u{253c}\u{2500}\u{2500}\u{2524}",
+        "\u{2502} 3 \u{2502} 4 \u{2502}",
+        "\u{2514}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{2518}",
+    ]);
+    assert!(s.has(0, "Name", FieldRole::Heading));
+    assert!(s.has(0, "Count", FieldRole::Heading));
+    assert!(s.has(1, "|:------|------:|", FieldRole::Muted));
+    assert!(s.has(2, "12", FieldRole::Number));
+    assert!(s.has(5, "a", FieldRole::Heading));
+    assert!(s.has(5, "b", FieldRole::Heading));
+    // A border between rows continues the table; only the first row is titles.
+    assert!(!s.has(7, "1", FieldRole::Heading));
+    assert!(!s.has(9, "3", FieldRole::Heading));
+    assert_eq!(s.role_of(9, "\u{2502}"), Some(FieldRole::Muted));
+}
+
+#[test]
+fn expanded_psql_records_have_labels_for_their_keys() {
+    let s = screen(&[
+        "-[ RECORD 1 ]--+------",
+        "id             | 1",
+        "name           | alice",
+        "deleted_at     | NULL",
+        "-[ RECORD 2 ]--+------",
+        "id             | 2",
+        "",
+        "id             | 3",
+    ]);
+    assert_eq!(s.kind(0), LineKind::Heading);
+    assert!(s.has(0, "RECORD 1", FieldRole::Heading));
+    assert!(s.has(1, "id", FieldRole::Label));
+    assert!(s.has(1, "|", FieldRole::Muted));
+    assert!(s.has(2, "name", FieldRole::Label));
+    assert!(s.has(3, "NULL", FieldRole::Muted));
+    assert!(s.has(4, "RECORD 2", FieldRole::Heading));
+    assert!(s.has(5, "id", FieldRole::Label));
+    // A blank row ends the record.
+    assert_ne!(s.role_of(7, "id"), Some(FieldRole::Label));
+}
+
+#[test]
+fn separators_outside_a_table_are_left_alone() {
+    let s = screen(&[
+        "cat users.txt | grep alice | wc -l",
+        "use a | b to pick one of two",
+        " id | name",
+        "no border and no rows",
+        "+----+-------+",
+        "| 1 | alice |",
+        "| a | b || c |",
+    ]);
+    for row in [0, 1, 2, 3] {
+        assert_ne!(s.kind(row), LineKind::Heading, "row {row}");
+        assert_eq!(s.role_of(row, "id"), None);
+    }
+    // A header needs a border and rows with as many separators under it.
+    assert!(!s.has(2, "id", FieldRole::Heading));
+    assert!(!s.has(5, "1", FieldRole::Heading));
+    assert!(!s.has(6, "a", FieldRole::Heading));
+}
+
+#[test]
+fn a_code_gutter_after_a_locator_is_still_a_gutter() {
+    // A numbered row is a data row only inside a table.
+    let s = screen(&[
+        "  --> src/lib.rs:3:5",
+        "   |",
+        " 3 | let x = 1 | 2;",
+        "   |             ^",
+    ]);
+    for row in 0..4 {
+        assert_eq!(s.kind(row), LineKind::Diagnostic, "row {row}");
+    }
+}

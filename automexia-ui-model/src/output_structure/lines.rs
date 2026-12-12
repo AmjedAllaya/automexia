@@ -8,9 +8,10 @@
 use super::{
     credentials, data, diagnostics,
     lexer::{self, Word},
-    network, plans, progress, prompts, results, shapes, tables, traces, vcs, Analyzer,
-    Field, FieldRole, LineKind, Row, FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE,
-    FLAG_MENU_SELECTED, FLAG_MENU_STRICT, FLAG_RULE_UNDERLINE, FLAG_TABLE_DATA,
+    network, pipes, plans, progress, prompts, results, shapes, tables, traces, vcs,
+    Analyzer, Field, FieldRole, LineKind, Row, FLAG_HEADING_CANDIDATE,
+    FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT, FLAG_PIPE_KEY,
+    FLAG_PIPE_ROW, FLAG_PIPE_RULE, FLAG_RULE_UNDERLINE, FLAG_TABLE_DATA,
     FLAG_TABLE_HEADER, FLAG_TABLE_RULE, MAX_FIELDS_PER_ROW,
 };
 
@@ -933,11 +934,42 @@ fn shape_signature(toks: &[Tok], lead: usize) -> u32 {
     }
 }
 
+/// Record what a row could be in a table drawn with separators: a border, a
+/// row of cells, or the `key | value` row of expanded output. `finish` decides.
+fn pipe_candidate(a: &mut Analyzer, row: &mut Row, text: &str, rule: bool, key: bool) {
+    let mut fields = Vec::new();
+    let store = |a: &mut Analyzer, fields: &[Field]| {
+        let start = a.alt.len() as u32;
+        a.alt.extend_from_slice(fields);
+        (start, a.alt.len() as u32)
+    };
+    if rule {
+        row.flags |= FLAG_PIPE_RULE;
+        push_field(&mut fields, row.text.0, row.text.1, FieldRole::Muted);
+        row.pipe_data = store(a, &fields);
+    } else if row.seps > 0 && a.words.len() >= 2 {
+        if key {
+            row.flags |= FLAG_PIPE_KEY;
+            pipes::cell_fields(text, &a.words, pipes::Cells::Key, &mut fields);
+            row.pipe_head = store(a, &fields);
+        } else {
+            row.flags |= FLAG_PIPE_ROW;
+            pipes::cell_fields(text, &a.words, pipes::Cells::Header, &mut fields);
+            row.pipe_head = store(a, &fields);
+            fields.clear();
+            pipes::cell_fields(text, &a.words, pipes::Cells::Data, &mut fields);
+            row.pipe_data = store(a, &fields);
+        }
+    }
+}
+
 pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     if !lexer::split_words(text, &mut a.words) {
         return Row::blank(LineKind::Opaque);
     }
     let (Some(&first), Some(&last)) = (a.words.first(), a.words.last()) else {
+        a.pipe_table = false;
+        a.record = false;
         return Row::blank(LineKind::Blank);
     };
     let mut row = Row::blank(LineKind::Plain);
@@ -950,9 +982,18 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         row.base = (base_start, a.base.len() as u32);
     };
 
+    // Tables drawn with separators (see `pipes`): what the rows above were
+    // decides how this one reads; a border starts or continues a table.
+    row.seps = pipes::separators(text, &a.words);
+    let pipe_rule = pipes::is_rule(text, &first, &last);
+    let (in_table, in_record) = (a.pipe_table, a.record);
+    a.pipe_table = (in_table && row.seps > 0) || pipe_rule;
+    a.record = in_record && row.seps > 0;
+
     // 1. Rule lines.
     if let Some(ch) = rule_line(text, &a.words) {
         row.kind = LineKind::Rule;
+        pipe_candidate(a, &mut row, text, pipe_rule, false);
         row.rule_len = text
             .get(first.start as usize..last.end as usize)
             .map_or(0, |t| {
@@ -988,6 +1029,17 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         if let Some(field) = field {
             push_field(&mut out, field.start, field.end, field.role);
         }
+        finish_with(a, &mut row, &out);
+        return row;
+    }
+
+    // A border or a row of cells; the record line of expanded output.
+    pipe_candidate(a, &mut row, text, pipe_rule, in_record);
+    if pipes::record_header(text, &a.words, &mut out) {
+        a.record = true;
+        a.pipe_table = false;
+        row.kind = LineKind::Heading;
+        row.seps = 0;
         finish_with(a, &mut row, &out);
         return row;
     }
@@ -1071,9 +1123,12 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
 
     // 5. Diagnostics: `--> path:line:col`, gutters, carets.
     let raw_first = first.raw(text);
+    // A numbered row inside a table drawn with separators is a data row.
     let numbered_gutter = words_len >= 2
         && raw_first.bytes().all(|b| b.is_ascii_digit())
-        && a.words[1].raw(text) == "|";
+        && a.words[1].raw(text) == "|"
+        && !in_table
+        && !in_record;
     // A bare `|` only continues a gutter that a locator or numbered line began;
     // otherwise it is a table border or a pipe in prose.
     let was_gutter = a.gutter;
