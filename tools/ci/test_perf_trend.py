@@ -1,13 +1,19 @@
 """Contract tests for the same-run speedup checker and its manifest."""
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 import importlib
+import io
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+import zipfile
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parents[1]
@@ -344,6 +350,370 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(trend.human(1_500), "1.5 us")
         self.assertEqual(trend.human(24_200_000), "24.2 ms")
         self.assertEqual(trend.human(2_000_000_000), "2 s")
+
+
+
+def trend_document(speedups, metrics=None, commit="a" * 40, status="pass"):
+    """A trend file whose rules measured the given speedups (None means unmeasured)."""
+    rules = [{"id": name, "fix": "a fix", "slow": "g/slow", "fast": "g/fast", "min_speedup": 2.0,
+              "speedup": value, "status": status if value is not None else "fail", "reason": ""}
+             for name, value in speedups.items()]
+    return trend.build_document([{"id": "one"}], rules, metrics or {}, commit)
+
+
+def recorded(*speedups, metric=None):
+    """A history whose records carry ``rule-one`` speedups, oldest first."""
+    records = [{"commit": f"{index:040x}", "measured_on": "2026-01-05",
+                "speedups": {"rule-one": value}, "metrics": {"g/fast": metric or 100.0}}
+               for index, value in enumerate(speedups, 1)]
+    return {"schema": 1, "kind": "performance-trend-history", "records": records}
+
+
+class HistoryTests(unittest.TestCase):
+    def test_a_history_round_trips_and_the_empty_one_is_valid(self):
+        document = recorded(10.0, 12.0)
+        self.assertEqual(trend.validate_history(deepcopy(document)), document)
+        self.assertEqual(trend.validate_history(trend.empty_history())["records"], [])
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "history.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            self.assertEqual(trend.load_history(path), document)
+
+    def test_malformed_histories_are_rejected(self):
+        def mutate(change):
+            document = recorded(10.0)
+            change(document)
+            return document
+        record = lambda d: d["records"][0]
+        for name, broken in {
+            "unknown field": mutate(lambda d: d.update(extra=1)),
+            "wrong kind": mutate(lambda d: d.update(kind="performance-trend")),
+            "wrong schema": mutate(lambda d: d.update(schema=2)),
+            "boolean schema": mutate(lambda d: d.update(schema=True)),
+            "short commit": mutate(lambda d: record(d).update(commit="abc")),
+            "upper case commit": mutate(lambda d: record(d).update(commit="A" * 40)),
+            "text date": mutate(lambda d: record(d).update(measured_on="last week")),
+            "impossible date": mutate(lambda d: record(d).update(measured_on="2026-13-40")),
+            "zero speedup": mutate(lambda d: record(d)["speedups"].update({"rule-one": 0})),
+            "negative median": mutate(lambda d: record(d)["metrics"].update({"g/fast": -1.0})),
+            "boolean speedup": mutate(lambda d: record(d)["speedups"].update({"rule-one": True})),
+            "traversing name": mutate(lambda d: record(d)["metrics"].update({"../x": 1.0})),
+            "bad rule id": mutate(lambda d: record(d)["speedups"].update({"Rule One": 1.0})),
+            "extra record field": mutate(lambda d: record(d).update(note="x")),
+            "too many records": recorded(*([5.0] * (trend.HISTORY_LIMIT + 1))),
+            "records not a list": mutate(lambda d: d.update(records={})),
+        }.items():
+            with self.subTest(name), self.assertRaises(trend.TrendError):
+                trend.validate_history(broken)
+
+    def test_history_files_must_be_small_regular_non_duplicated_json(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            big = root / "big.json"
+            big.write_bytes(b" " * (trend.MAX_HISTORY_BYTES + 1))
+            duplicate = root / "duplicate.json"
+            duplicate.write_text('{"schema": 1, "schema": 1}', encoding="utf-8")
+            real = root / "real.json"
+            real.write_text(json.dumps(recorded(10.0)), encoding="utf-8")
+            link = root / "link.json"
+            link.symlink_to(real)
+            for path in (big, duplicate, link, root / "missing.json", root):
+                with self.subTest(path=path.name), self.assertRaises(trend.TrendError):
+                    trend.load_history(path)
+
+    def test_a_trend_file_with_a_malformed_rule_is_rejected(self):
+        document = trend_document({"rule-one": 10.0})
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "trend.json"
+            for mutate in (lambda d: d["rules"][0].update(speedup=0), lambda d: d["rules"][0].update(status="skip"),
+                           lambda d: d["rules"][0].update(id="Bad Id"), lambda d: d["rules"][0].pop("reason"),
+                           lambda d: d.update(commit="short"), lambda d: d.update(runs="one")):
+                broken = deepcopy(document)
+                mutate(broken)
+                path.write_text(json.dumps(broken), encoding="utf-8")
+                with self.assertRaises(trend.TrendError):
+                    trend.load_trend(path)
+            path.write_text(json.dumps(document), encoding="utf-8")
+            self.assertEqual(trend.load_trend(path)["rules"][0]["id"], "rule-one")
+
+
+class AssessTests(unittest.TestCase):
+    def assessed(self, speedup, history, metrics=None):
+        document = trend_document({"rule-one": speedup}, metrics)
+        return document, trend.assess_trend(document, history)
+
+    def test_too_few_records_only_collect(self):
+        for history in (recorded(), recorded(10.0, 10.0)):
+            _, assessment = self.assessed(1.0, history)
+            self.assertEqual(assessment["rules"][0]["status"], "collecting")
+            self.assertEqual(assessment["rules"][0]["samples"], len(history["records"]))
+            self.assertIsNone(assessment["rules"][0]["baseline"])
+
+    def test_a_speedup_near_its_baseline_is_steady(self):
+        _, assessment = self.assessed(9.0, recorded(10.0, 12.0, 8.0))
+        row = assessment["rules"][0]
+        self.assertEqual((row["status"], row["baseline"]), ("steady", 10.0))
+        self.assertAlmostEqual(row["change_percent"], -10.0)
+
+    def test_a_speedup_that_lost_most_of_its_advantage_is_drift(self):
+        _, assessment = self.assessed(5.9, recorded(10.0, 10.0, 10.0))
+        self.assertEqual(assessment["rules"][0]["status"], "drift")
+
+    def test_the_drift_boundary_is_exclusive(self):
+        _, assessment = self.assessed(6.0, recorded(10.0, 10.0, 10.0))
+        self.assertEqual(assessment["rules"][0]["status"], "steady")
+
+    def test_a_faster_run_is_never_drift(self):
+        _, assessment = self.assessed(500.0, recorded(10.0, 10.0, 10.0))
+        self.assertEqual(assessment["rules"][0]["status"], "steady")
+
+    def test_the_baseline_is_a_median_so_one_outlier_does_not_move_it(self):
+        _, assessment = self.assessed(9.0, recorded(10.0, 10.0, 1000.0, 10.0, 10.0))
+        self.assertEqual(assessment["rules"][0]["baseline"], 10.0)
+
+    def test_only_the_newest_records_form_the_baseline(self):
+        old = [100.0] * 20
+        _, assessment = self.assessed(9.0, recorded(*old, *([10.0] * trend.BASELINE_WINDOW)))
+        self.assertEqual(assessment["rules"][0]["baseline"], 10.0)
+        self.assertEqual(assessment["records"], trend.BASELINE_WINDOW)
+
+    def test_a_rule_without_history_collects_while_others_are_judged(self):
+        document = trend_document({"rule-one": 1.0, "rule-new": 50.0})
+        assessment = trend.assess_trend(document, recorded(10.0, 10.0, 10.0))
+        self.assertEqual([row["status"] for row in assessment["rules"]], ["drift", "collecting"])
+
+    def test_an_unmeasured_rule_is_reported_and_never_judged_as_drift(self):
+        document = trend_document({"rule-one": None})
+        assessment = trend.assess_trend(document, recorded(10.0, 10.0, 10.0))
+        self.assertEqual(assessment["rules"][0]["status"], "unmeasured")
+
+    def test_median_times_are_only_flagged_not_failed(self):
+        _, assessment = self.assessed(10.0, recorded(10.0, 10.0, 10.0, metric=100.0), {"g/fast": 130.0, "g/other": 1.0})
+        rows = {row["benchmark"]: row for row in assessment["metrics"]}
+        self.assertTrue(rows["g/fast"]["slower"])
+        self.assertAlmostEqual(rows["g/fast"]["change_percent"], 30.0)
+        self.assertEqual((rows["g/other"]["slower"], rows["g/other"]["baseline_ns"]), (False, None))
+        _, assessment = self.assessed(10.0, recorded(10.0, 10.0, 10.0, metric=100.0), {"g/fast": 125.0})
+        self.assertFalse(assessment["metrics"][0]["slower"])
+
+
+class RecordingTests(unittest.TestCase):
+    def decision(self, speedups, history, status="pass"):
+        document = trend_document(speedups, status=status)
+        return trend.record_decision(document, trend.assess_trend(document, history))
+
+    def test_a_passing_steady_run_is_recorded(self):
+        self.assertEqual(self.decision({"rule-one": 10.0}, recorded(10.0, 10.0, 10.0)), (True, ""))
+        self.assertTrue(self.decision({"rule-one": 10.0}, recorded())[0])
+
+    def test_a_failing_drifting_or_empty_run_is_not_recorded(self):
+        self.assertFalse(self.decision({"rule-one": 1.5}, recorded(), status="fail")[0])
+        self.assertFalse(self.decision({"rule-one": None}, recorded())[0])
+        drifted = self.decision({"rule-one": 1.0}, recorded(10.0, 10.0, 10.0))
+        self.assertEqual(drifted[0], False)
+        self.assertIn("drift", drifted[1])
+        self.assertFalse(self.decision({}, recorded())[0])
+
+    def test_a_record_keeps_only_passing_speedups_and_validates(self):
+        document = trend_document({"rule-one": 10.0, "rule-two": 4.0}, {"g/fast": 5.0})
+        document["rules"][1]["status"] = "fail"
+        record = trend.history_record(document, "2026-02-03")
+        self.assertEqual(record, {"commit": "a" * 40, "measured_on": "2026-02-03",
+                                  "speedups": {"rule-one": 10.0}, "metrics": {"g/fast": 5.0}})
+        trend.validate_history({"schema": 1, "kind": "performance-trend-history", "records": [record]})
+        with self.assertRaises(trend.TrendError):
+            trend.history_record(document, "2026-02-30")
+
+
+class AssessCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.enterContext(redirect_stdout(io.StringIO()))
+
+    def write(self, name, document):
+        path = self.root / name
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return str(path)
+
+    def assess(self, speedup, history=None, *extra, status="pass"):
+        arguments = ["assess", "--trend", self.write("trend.json", trend_document({"rule-one": speedup}, {"g/fast": 100.0}, status=status)),
+                     "--output-history", str(self.root / "out" / "history.json"),
+                     "--summary", str(self.root / "summary.md"), "--measured-on", "2026-03-02", *extra]
+        if history is not None:
+            arguments += ["--history", self.write("history.json", history)]
+        return trend.main(arguments)
+
+    def output(self):
+        return json.loads((self.root / "out" / "history.json").read_text(encoding="utf-8"))
+
+    def test_the_first_run_starts_the_history(self):
+        self.assertEqual(self.assess(10.0), 0)
+        records = self.output()["records"]
+        self.assertEqual([item["measured_on"] for item in records], ["2026-03-02"])
+        self.assertEqual(records[0]["speedups"], {"rule-one": 10.0})
+        text = (self.root / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("collecting (0 of 3 runs)", text)
+        self.assertIn("Recorded this run in the history (1 in total)", text)
+
+    def test_a_steady_run_extends_the_history(self):
+        self.assertEqual(self.assess(10.0, recorded(10.0, 11.0, 9.0)), 0)
+        self.assertEqual(len(self.output()["records"]), 4)
+
+    def test_drift_fails_names_the_rule_and_leaves_the_history_unchanged(self):
+        history = recorded(10.0, 10.0, 10.0)
+        with redirect_stdout(io.StringIO()) as captured:
+            self.assertEqual(self.assess(2.0, history, "--annotate"), 1)
+        self.assertEqual(self.output(), history)
+        self.assertIn("::error title=Performance drift::rule-one speedup 2x is under 60% of its baseline 10x",
+                      captured.getvalue())
+        self.assertIn("DRIFT", (self.root / "summary.md").read_text(encoding="utf-8"))
+        self.assertIn("not recorded", captured.getvalue())
+
+    def test_a_failed_rule_fails_and_is_not_recorded(self):
+        self.assertEqual(self.assess(1.5, recorded(), status="fail"), 1)
+        self.assertEqual(self.output()["records"], [])
+
+    def test_a_new_baseline_ignores_the_history_and_accepts_the_new_level(self):
+        history = recorded(10.0, 10.0, 10.0)
+        self.assertEqual(self.assess(2.0, history, "--fresh"), 0)
+        self.assertEqual([item["speedups"] for item in self.output()["records"]], [{"rule-one": 2.0}])
+        self.assertIn("new baseline was requested", (self.root / "summary.md").read_text(encoding="utf-8"))
+
+    def test_a_broken_history_is_named_and_replaced_not_trusted(self):
+        broken = recorded(10.0)
+        broken["records"][0]["commit"] = "nope"
+        with redirect_stdout(io.StringIO()) as captured:
+            self.assertEqual(self.assess(10.0, broken), 0)
+        self.assertIn("recorded history was ignored", captured.getvalue())
+        self.assertEqual(len(self.output()["records"]), 1)
+
+    def test_a_missing_history_file_is_the_normal_first_run(self):
+        arguments = ["assess", "--trend", self.write("trend.json", trend_document({"rule-one": 10.0})),
+                     "--history", str(self.root / "absent.json"), "--output-history", str(self.root / "history.json")]
+        with redirect_stdout(io.StringIO()) as captured:
+            self.assertEqual(trend.main(arguments), 0)
+        self.assertNotIn("ignored", captured.getvalue())
+
+    def test_the_history_is_bounded(self):
+        history = recorded(*([10.0] * trend.HISTORY_LIMIT))
+        self.assertEqual(self.assess(10.0, history), 0)
+        records = self.output()["records"]
+        self.assertEqual(len(records), trend.HISTORY_LIMIT)
+        self.assertEqual(records[-1]["measured_on"], "2026-03-02")
+        self.assertEqual(records[0]["commit"], history["records"][1]["commit"])
+
+    def test_bad_inputs_exit_with_the_input_error_code(self):
+        good = self.write("trend.json", trend_document({"rule-one": 10.0}))
+        for arguments in (["assess", "--trend", str(self.root / "missing.json")],
+                          ["assess", "--trend", good, "--measured-on", "yesterday"]):
+            with self.subTest(arguments=arguments), redirect_stderr(io.StringIO()):
+                self.assertEqual(trend.main(arguments), 2)
+
+    def test_annotations_flag_slower_medians_without_failing(self):
+        history = recorded(10.0, 10.0, 10.0, metric=50.0)
+        with redirect_stdout(io.StringIO()) as captured:
+            self.assertEqual(self.assess(10.0, history, "--annotate"), 0)
+        self.assertIn("::warning title=Slower median::g/fast median 100 ns against a baseline of 50 ns",
+                      captured.getvalue())
+
+
+
+WORKFLOW = ROOT / ".github/workflows/performance-trend.yml"
+FAKE_GH = """#!/bin/sh
+# Stands in for the GitHub CLI: the endpoint decides the answer.
+case "$2" in
+  */actions/artifacts\\?name=*)
+    [ -z "$FAKE_LIST_FAILS" ] || exit 1
+    printf '%s\\n' "$FAKE_LIST"
+    ;;
+  */zip)
+    [ -z "$FAKE_ZIP_FAILS" ] || exit 1
+    cat "$FAKE_ZIP"
+    ;;
+  *) exit 2 ;;
+esac
+"""
+
+
+@unittest.skipUnless(sys.platform == "linux" and shutil.which("bash") and shutil.which("unzip"),
+                     "the workflow step is Bash on a hosted Linux runner and needs unzip")
+class HistoryFetchStepTests(unittest.TestCase):
+    """Runs the workflow's own fetch step against a stand-in for the GitHub CLI."""
+
+    def setUp(self):
+        import yaml
+        job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["performance-trend"]
+        (self.step,) = [step for step in job["steps"] if step.get("id") == "history"]
+        self.directory = TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        bin_directory = self.root / "bin"
+        bin_directory.mkdir()
+        gh = bin_directory / "gh"
+        gh.write_text(FAKE_GH, encoding="utf-8")
+        gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
+        self.work = self.root / "work"
+        self.work.mkdir()
+
+    def archive(self, members):
+        path = self.root / "artifact.zip"
+        with zipfile.ZipFile(path, "w") as stream:
+            for name, content in members.items():
+                stream.writestr(name, content)
+        return path
+
+    def run_step(self, **fake):
+        output = self.root / "github-output"
+        output.write_text("", encoding="utf-8")
+        environment = {"PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "token",
+                       "REPOSITORY": "owner/name", "NEW_BASELINE": "false", "GITHUB_OUTPUT": str(output)}
+        environment.update({key: str(value) for key, value in fake.items()})
+        completed = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", self.step["run"]],
+                                   cwd=self.work, env=environment, capture_output=True, text=True,
+                                   timeout=60, check=False)
+        return completed, output.read_text(encoding="utf-8").strip()
+
+    def test_the_step_is_bash_and_never_fails_the_job_itself(self):
+        self.assertEqual(self.step["shell"], "bash")
+        completed, state = self.run_step(FAKE_LIST_FAILS="1")
+        self.assertEqual((completed.returncode, state), (0, "state=failed"))
+
+    def test_a_requested_new_baseline_fetches_nothing(self):
+        completed, state = self.run_step(NEW_BASELINE="true", FAKE_LIST_FAILS="1")
+        self.assertEqual((completed.returncode, state), (0, "state=fresh"))
+        self.assertFalse((self.work / "target/performance/previous/history.json").exists())
+
+    def test_no_earlier_history_is_the_normal_first_run(self):
+        completed, state = self.run_step(FAKE_LIST="")
+        self.assertEqual((completed.returncode, state), (0, "state=none"))
+        self.assertNotIn("::warning", completed.stdout)
+
+    def test_the_newest_history_is_extracted_without_trusting_other_members(self):
+        archive = self.archive({"history.json": '{"kept": true}', "../escape.txt": "x", "other.txt": "y"})
+        completed, state = self.run_step(FAKE_LIST="42", FAKE_ZIP=archive)
+        self.assertEqual((completed.returncode, state), (0, "state=fetched"))
+        previous = self.work / "target/performance/previous"
+        self.assertEqual((previous / "history.json").read_text(encoding="utf-8"), '{"kept": true}')
+        self.assertFalse((previous / "other.txt").exists())
+        self.assertFalse((self.work / "escape.txt").exists())
+        self.assertFalse((self.root / "escape.txt").exists())
+
+    def test_every_way_of_not_getting_the_history_is_named_and_marked_failed(self):
+        for name, fake in {
+            "listing fails": {"FAKE_LIST_FAILS": "1"},
+            "unexpected identifier": {"FAKE_LIST": "../../x"},
+            "download fails": {"FAKE_LIST": "7", "FAKE_ZIP": "unused", "FAKE_ZIP_FAILS": "1"},
+            "no history member": {"FAKE_LIST": "7", "FAKE_ZIP": None},
+        }.items():
+            with self.subTest(name):
+                if name == "no history member":
+                    fake = {"FAKE_LIST": "7", "FAKE_ZIP": self.archive({"other.txt": "y"})}
+                completed, state = self.run_step(**fake)
+                self.assertEqual((completed.returncode, state), (0, "state=failed"))
+                self.assertIn("::warning title=History unavailable::", completed.stdout)
+                self.assertFalse((self.work / "target/performance/previous/history.json").exists())
 
 
 if __name__ == "__main__":

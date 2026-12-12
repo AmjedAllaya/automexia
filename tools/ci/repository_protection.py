@@ -41,6 +41,7 @@ EXPECTED_WORKFLOWS = {
     "s2-assurance.yml": "S2 controlled activation",
     "windows-package-review.yml": "Published package review",
     "windows-editor-native.yml": "Windows editor native checks",
+    "performance-trend.yml": "Performance trend (scheduled)",
 }
 EXPECTED_DEFAULT_BRANCH_EVIDENCE_WORKFLOWS = [
     "ci.yml",
