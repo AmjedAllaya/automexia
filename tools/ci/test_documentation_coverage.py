@@ -19,6 +19,22 @@ COVERAGE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(COVERAGE)
 
 
+def assert_reviewed_commands(
+    case: unittest.TestCase, discovered: set[str], reviewed: set[str]
+) -> None:
+    """Fail with the exact difference and the one place that needs editing."""
+    case.assertEqual(
+        discovered,
+        reviewed,
+        "top-level commands differ from the reviewed set in this test: "
+        f"new in source={sorted(discovered - reviewed)}, "
+        f"missing from source={sorted(reviewed - discovered)}. "
+        "Add a new command to reviewed_commands (the expected count is derived "
+        "from it) and document it in docs/CLI-REFERENCE.md. A missing command "
+        "means the command registry stopped listing it.",
+    )
+
+
 class DocumentationCoverageTests(unittest.TestCase):
     def test_skipped_runtime_fields_are_not_advertised_as_input_settings(self) -> None:
         source = '''
@@ -42,7 +58,12 @@ pub entries: Vec<String>,
         self.assertGreaterEqual(counts["pages"], 13)
         self.assertGreaterEqual(counts["config_keys"], 100)
         self.assertGreaterEqual(counts["binding_actions"], 60)
-        self.assertEqual(counts["cli_flags"], 17)
+        # Registry sizes are floors, not exact counts. Two pull requests that each
+        # add one flag would both edit an exact number and merge cleanly into a
+        # wrong one, so main fails although both passed. The checker above already
+        # requires every discovered flag to be documented; the floor only catches
+        # discovery shrinking.
+        self.assertGreaterEqual(counts["cli_flags"], 17)
         # Keep this reviewed inventory explicit: the coverage checker proves that
         # every registered command is documented, while this assertion catches a
         # parser regression that could otherwise make both sides silently shrink.
@@ -68,9 +89,21 @@ pub entries: Vec<String>,
             "ssh-integration",
             "workspaces",
         }
-        self.assertEqual(COVERAGE.application_cli_commands(), reviewed_commands)
+        assert_reviewed_commands(
+            self, COVERAGE.application_cli_commands(), reviewed_commands
+        )
         self.assertEqual(counts["cli_commands"], len(reviewed_commands))
         self.assertGreaterEqual(counts["xtask_commands"], 20)
+
+    def test_a_reviewed_command_mismatch_names_what_changed(self) -> None:
+        reviewed = {"actions", "agent", "docs"}
+        with self.assertRaises(AssertionError) as raised:
+            assert_reviewed_commands(self, reviewed | {"cd"}, reviewed | {"gone"})
+        message = str(raised.exception)
+        self.assertIn("new in source=['cd']", message)
+        self.assertIn("missing from source=['gone']", message)
+        self.assertIn("docs/CLI-REFERENCE.md", message)
+        assert_reviewed_commands(self, reviewed, set(reviewed))
 
     def test_extension_commands_are_part_of_the_documented_inventory(self) -> None:
         self.assertIn("agent", COVERAGE.extension_cli_commands())
