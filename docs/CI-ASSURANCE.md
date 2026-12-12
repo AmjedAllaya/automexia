@@ -198,7 +198,20 @@ The documentation coverage suite keeps an explicit, reviewed set of top-level
 `automexia` commands so a parser regression cannot silently shrink both the
 source registry and the documented inventory. The expected command count is
 derived from that reviewed set, so adding a command means adding it to the set
-once rather than also editing a separate number.
+once rather than also editing a separate number. When the set and the source
+differ, the failure names the commands that are new and the ones that went
+missing, and says which file to edit.
+
+Policy tests must not pin an exact count of something a checker discovers, such
+as CLI flags, benchmarks, fuzz targets or feature entries. Two pull requests that
+each add one item pass on their own base, both edit the same number to the same
+value, and merge without a conflict into a count that is one short, so `main`
+fails although neither pull request did. Use a floor (`assertGreaterEqual`) to
+catch discovery shrinking, compare an explicit reviewed set, or derive the
+expectation from that set. The checker itself already requires evidence or
+documentation for every item it finds, so growth is reviewed there. Exact counts
+remain appropriate for a frozen, accepted contract that only changes by a
+deliberate contract revision.
 
 The ordinary Rust job preserves complete all-feature Clippy, Nextest, and
 documentation coverage within the standard private GitHub Free Linux runner.
