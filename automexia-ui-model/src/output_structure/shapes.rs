@@ -220,6 +220,9 @@ fn is_path_byte(b: u8) -> bool {
 /// `:line[:column]`. `None` when `text` is not path-shaped.
 pub(super) fn path_len(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
+    if bytes.first() == Some(&b'/') && text.contains(':') && path_list(text) {
+        return Some(bytes.len());
+    }
     let (body, with_line) = split_line_suffix(text);
     let b = body.as_bytes();
     let path = if body.len() >= 2 && b[0] == b'/' && b[1] != b'/' {
@@ -237,7 +240,8 @@ pub(super) fn path_len(text: &str) -> Option<usize> {
         // `C:\dir` and `C:/dir`, or a `\\server\share` UNC path.
         true
     } else {
-        relative_path_shape(body) || (with_line && source_file_name(body))
+        (relative_path_shape(body) && !assignment(body))
+            || (with_line && source_file_name(body))
     };
     if !path {
         return None;
@@ -271,6 +275,35 @@ pub(super) fn source_file_name(text: &str) -> bool {
         && SOURCE_EXTENSIONS
             .iter()
             .any(|known| known.eq_ignore_ascii_case(ext))
+}
+
+/// `/usr/local/bin:/usr/bin:/bin`, `/host/data:/data`: two or more rooted paths
+/// joined by colons (`PATH`, volume mappings).
+fn path_list(text: &str) -> bool {
+    let mut count = 0;
+    for part in text.split(':') {
+        let bytes = part.as_bytes();
+        if bytes.len() < 2
+            || bytes[0] != b'/'
+            || bytes[1] == b'/'
+            || !bytes.iter().all(|c| *c == b'/' || is_path_byte(*c))
+        {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 2
+}
+
+/// `HOME=/home/user`, `year=2024/month=01`: a name, `=`, and a value that has
+/// slashes. The value is a path, the word is not.
+fn assignment(text: &str) -> bool {
+    let Some(eq) = text.find('=') else {
+        return false;
+    };
+    eq > 0
+        && !text[..eq].contains(['/', '\\'])
+        && text[eq + 1..].bytes().next().is_some_and(|b| b != b'=')
 }
 
 /// `src/main.rs`, `resolute-updates/main`, `a/b/c`, but not `and/or`, `3/12`,

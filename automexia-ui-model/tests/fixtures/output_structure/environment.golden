@@ -1,0 +1,19 @@
+Plain	$ env
+KeyValue	[label|HOME]=[path|/home/user]
+KeyValue	[label|PWD]=[path|/home/user/project]
+KeyValue	[label|SHELL]=[path|/bin/bash]
+KeyValue	[label|LANG]=en_US.UTF-8
+KeyValue	[label|PATH]=[path|/usr/local/bin:/usr/bin:/bin]
+KeyValue	[label|EDITOR]=vim
+KeyValue	[label|DATABASE_URL]=[url|postgres://user:pass@localhost:5432/db]
+KeyValue	[label|API_URL]=[url|https://example.invalid/v1]
+KeyValue	[label|PORT]=[number|8080]
+KeyValue	[label|SSH_AUTH_SOCK]=[path|/run/user/1000/keyring/ssh]
+KeyValue	[label|EMPTY]=
+KeyValue	$ export [label|FOO]=[path|/tmp/foo]
+KeyValue	declare [flag|-x] [label|BAR]=[path|"/opt/bar"]
+KeyValue	$ docker run [flag|-v] [path|/srv/data:/data] [flag|-e] [label|TMPDIR]=[path|/tmp] app
+Plain	$ cp [flag|--backup=numbered] a.txt [path|/backup/a.txt]
+Plain	[url|s3://bucket/year=2024/month=01/part-0.parquet]
+Plain	$ build [flag|--out-dir=/tmp/out] [flag|--jobs=4]
+KeyValue	[label|Notes:] see [path|/usr/bin/env] and the PATH variable, or and/or both

@@ -31,8 +31,8 @@ renderer-independent. Layers run in this order, and the first match wins:
 |---|---|---|
 | Eligibility | `lexer` | Rows over budget or with control characters are opaque. Tabs are whitespace. |
 | Lexing | `lexer` | Whitespace words, quoted spans kept whole (`'…'`, `"…"`, `` `…` ``), wrapping punctuation trimmed. At most 192 words per row. |
-| Token shapes | `shapes` | URL, path (`rooted`, `relative`, Windows, UNC, `:line:col`), flag, network (IPv4/6, CIDR, MAC, `host:port`), timestamp (ISO, syslog, `date`, access-log, git), size, duration, percent, counter (`3/8`), identifier (hash, UUID, pointer), number and zero, version, architecture. |
-| Adjacency | `lines` | A word beside a version is the *subject* (`tar (1.35)`, `lodash@4`, `name==1.2`, `tool-1.0.2`, optionally past an architecture). `key=value` yields a label. |
+| Token shapes | `shapes` | URL, path (`rooted`, `relative`, Windows, UNC, `:line:col`, colon-joined rooted lists such as `PATH` and `/host:/container`), flag, network (IPv4/6, CIDR, MAC, `host:port`), timestamp (ISO, syslog, `date`, access-log, git), size, duration, percent, counter (`3/8`), identifier (hash, UUID, pointer), number and zero, version, architecture. |
+| Adjacency | `lines` | A word beside a version is the *subject* (`tar (1.35)`, `lodash@4`, `name==1.2`, `tool-1.0.2`, optionally past an architecture). `key=value` yields a label, and its value is read on its own (`HOME=/home/user` is a label and a path; `--out-dir=/tmp/out` stays one flag). |
 | Credential prompts | `credentials` | A short, request-shaped label that asks for a secret, a code or an account name (`[sudo] password for alice:`, `Enter passphrase for key '…':`, `Verification code:`, `Username for '…':`). See [Credential prompts](#credential-prompts). |
 | Traces | `traces` | Stack frames (`File "app.py", line 12, in main`, `at handler (/srv/app/index.js:14:22)`, `at pkg.Class.method(Main.java:42)`), error type labels (`ValueError:`, `java.io.IOException:`), exit codes (`exit status 2`), signal deaths (`Segmentation fault (core dumped)`, `Killed`). See [Stack traces and exit states](#stack-traces-and-exit-states). |
 | Tables | `tables` | Column titles over aligned rows (`NAME   READY   STATUS`, `CONTAINER ID   IMAGE`, a dashed underline), and state words in the cells (`Running`, `CrashLoopBackOff`, `Up`, `Exited`). See [Tables](#tables). |
@@ -401,7 +401,7 @@ Rejected, with reasons:
 
 ## Verification
 
-* `automexia-ui-model/tests/output_structure_corpus.rs`: 28 reviewed corpora,
+* `automexia-ui-model/tests/output_structure_corpus.rs`: 29 reviewed corpora,
   prose negatives, padding invariance.
 * `automexia-ui-model/tests/output_structure_rules.rs`: rule-level behavior and
   past regressions.
@@ -414,6 +414,7 @@ Rejected, with reasons:
   list, checkbox and menu rules in `output_structure_rules.rs`, with properties
   for well-formed fields on every prompt opener and for menu markers that have no
   options.
+* `environment` corpus, and the assignment and path list rules in `output_structure_rules.rs`.
 * `sql` corpus, and the psql table, bordered table, Markdown and box-drawing table, expanded record, negative and code gutter rules in `output_structure_rules.rs`.
 * `http` corpus, and the status line, request line, access log, ping statistics and connection state rules in `output_structure_rules.rs`.
 * `plans` corpus, and the outcome comment, symbol, legend, counted outcome and apply progress rules in `output_structure_rules.rs`.
