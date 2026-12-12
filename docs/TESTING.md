@@ -1836,6 +1836,10 @@ using the candidates the failed jobs retain.
    A runner whose references are stale or incomplete fails its **Controlled raster**
    job and retains every capture and its metadata as `visual-candidates-RUNNER`
    for three days. Linux in regular CI retains `visual-regression-candidates`.
+   The macOS shell prerequisites install only after the controlled raster
+   evidence, with their own 20-minute deadline, so Homebrew compiling from
+   source (it publishes no bottles for Intel Macs) cannot prevent the retained
+   candidates; the job still fails when that step cannot finish.
 2. Download each artifact to be replaced into its own new, empty directory, for
    example `gh run download RUN_ID --name visual-candidates-windows-2022 --dir DIRECTORY`,
    and review it as described above. Explain every intended difference and never
