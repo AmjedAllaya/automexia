@@ -82,6 +82,7 @@ for workflow_name in ('ci.yml', 'linux-early-access.yml'):
 EXPECTED_WORKFLOWS = {
     'accessibility-native.yml',
     'ci.yml',
+    'dependency-watch.yml',
     'f5-openssh-assurance.yml',
     'linux-early-access.yml',
     'nightly.yml',
@@ -426,6 +427,41 @@ if re.search(r'(?m)^    (?:needs|continue-on-error):', pr_policy):
 nightly = (wf/'nightly.yml').read_text(encoding='utf-8')
 if re.search(r'^\s*schedule:\s*$', nightly, re.MULTILINE):
     errors.append('deep/nightly assurance must be manual-only on the Free/private edition')
+
+# A scheduled run spends allowance with nobody watching. The one exception is
+# the dependency watch: a daily RustSec audit that compiles nothing, so a yanked
+# crate or new advisory is reported before it fails every open pull request.
+for scheduled_path in sorted([*wf.glob('*.yml'), *wf.glob('*.yaml')]):
+    if scheduled_path.name != 'dependency-watch.yml' and re.search(
+        r'^\s*schedule:\s*$', scheduled_path.read_text(encoding='utf-8'), re.MULTILINE
+    ):
+        errors.append(
+            f'{scheduled_path.name} must not be scheduled; only dependency-watch.yml may run unattended'
+        )
+watch = (wf/'dependency-watch.yml').read_text(encoding='utf-8')
+watch_crons = re.findall(r"(?m)^\s*-\s*cron:\s*'([^']+)'\s*$", watch)
+if len(watch_crons) != 1 or not re.fullmatch(r'[0-9]{1,2} [0-9]{1,2} \* \* \*', watch_crons[0]):
+    errors.append('dependency watch must be scheduled exactly once a day')
+for required, boundary in (
+    ('  workflow_dispatch:\n', 'manual dispatch'),
+    ('  pull_request:\n    branches: [main]\n    paths:\n      - .github/workflows/dependency-watch.yml\n',
+     'a pull-request trigger limited to its own file'),
+    ("    if: ${{ vars.AUTOMEXIA_DEPENDENCY_WATCH != 'off' }}\n", 'its repository-variable off switch'),
+    ('    runs-on: ubuntu-24.04\n', 'the GitHub-Free Ubuntu runner'),
+    ('    timeout-minutes: 15\n', 'its 15-minute timeout'),
+    ('          persist-credentials: false\n', 'disabled credential persistence'),
+    ('cargo-audit audit --deny warnings', 'the same warnings-denied RustSec audit that ci.yml runs'),
+    ("if: ${{ github.event_name != 'pull_request' }}", 'issue changes skipped for pull requests'),
+):
+    if required not in watch:
+        errors.append(f'dependency watch is missing {boundary}')
+watch_live = '\n'.join(line for line in watch.splitlines() if not line.lstrip().startswith('#'))
+if watch_live.count('issues: write') != 1 or re.search(
+    r'\bcontents:\s*write\b|\bsecrets\.|^\s*(?:continue-on-error|environment):', watch_live, re.MULTILINE
+):
+    errors.append('dependency watch may only write its tracking issue and must not ignore failures or use secrets')
+if re.search(r'\bcargo\s+(?:build|check|test|clippy|run|install|doc|bench)\b|\brustup\b|\bRUSTUP_TOOLCHAIN\b', watch_live):
+    errors.append('dependency watch must stay compile-free')
 
 native_accessibility = (wf/'accessibility-native.yml').read_text(encoding='utf-8')
 trigger = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', native_accessibility)

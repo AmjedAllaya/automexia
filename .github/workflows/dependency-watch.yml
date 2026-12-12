@@ -1,0 +1,121 @@
+name: Dependency watch
+# A crate can be yanked, or an advisory published, at any time without a change
+# in this repository. The pull-request audit then fails every open branch at
+# once and the first contributor to notice has to diagnose it. This workflow
+# runs the same RustSec audit once a day on the default branch's lockfile so
+# the failure is reported here, in one tracking issue, before it blocks a pull
+# request. It needs no Rust toolchain and compiles nothing, so it stays within
+# a few minutes of hosted time a day. Set the repository variable
+# AUTOMEXIA_DEPENDENCY_WATCH to `off` to stop it. See docs/CI-ASSURANCE.md.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+  # Changing this file runs the audit once, without touching any issue, so the
+  # workflow is exercised before it reaches the default branch.
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/dependency-watch.yml
+permissions:
+  contents: read
+concurrency:
+  group: dependency-watch-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  audit:
+    name: RustSec audit and tracking issue
+    if: ${{ vars.AUTOMEXIA_DEPENDENCY_WATCH != 'off' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Nothing else in this workflow can write, and no step runs code from
+      # the repository.
+      issues: write # open, refresh and close the single tracking issue
+    steps:
+      # Install before checkout so rustup never sees the repository's
+      # rust-toolchain.toml and downloads a compiler this job does not need.
+      - name: Install pinned RustSec audit tool
+        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+        with:
+          tool: cargo-audit@0.22.0
+          fallback: none
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # The same command as the Dependency security job in ci.yml. One retry
+      # keeps a transient advisory-database or registry outage from opening an
+      # issue; a real finding fails both attempts.
+      - name: RustSec audit
+        id: audit
+        shell: bash
+        run: |
+          set -uo pipefail
+          report="$RUNNER_TEMP/audit.txt"
+          status=fail
+          for attempt in 1 2; do
+            if cargo-audit audit --deny warnings >"$report" 2>&1; then
+              status=pass
+              break
+            fi
+            if [ "$attempt" = 1 ]; then
+              sleep 60
+            fi
+          done
+          cat "$report"
+          printf 'status=%s\n' "$status" >> "$GITHUB_OUTPUT"
+
+      # One open issue at most: refreshed while the audit keeps failing and
+      # closed by the first passing run. Pull-request runs never touch issues.
+      - name: Open, refresh or close the tracking issue
+        if: ${{ github.event_name != 'pull_request' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AUDIT_STATUS: ${{ steps.audit.outputs.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          title='Dependency watch: the RustSec audit is failing on main'
+          number="$(gh issue list --state open --limit 100 --json number,title \
+            | jq -r --arg title "$title" 'map(select(.title == $title)) | .[0].number // empty')"
+          if [ "$AUDIT_STATUS" = pass ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "The RustSec audit passes again on ${COMMIT}. Run: ${RUN_URL}"
+            fi
+            exit 0
+          fi
+          body="$RUNNER_TEMP/issue.md"
+          {
+            printf 'The scheduled RustSec audit failed on main at commit %s.\n\n' "$COMMIT"
+            printf 'Run: %s\n\n' "$RUN_URL"
+            printf '%s\n' '~~~text'
+            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/audit.txt" | tr -d '~' | head -c 6000
+            printf '\n%s\n\n' '~~~'
+            cat <<'GUIDE'
+          Every pull request fails the Dependency security check until this is resolved.
+
+          - A yanked crate: `cargo update -p <crate> --precise <newer-version>`, then move the matching `supply-chain/config.toml` exemption to the new version.
+          - A new advisory with no compatible fix: record a reviewed exception in `.cargo/audit.toml`, `deny.toml` and `docs/SECURITY-DEBT.md`.
+
+          This issue is refreshed daily and closes itself when the audit passes again. See the "Dependency watch" section of `docs/CI-ASSURANCE.md`.
+          GUIDE
+          } > "$body"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body"
+          fi
+
+      - name: Fail the run when the audit failed
+        if: ${{ steps.audit.outputs.status != 'pass' }}
+        shell: bash
+        run: |
+          echo '::error title=RustSec audit failed::See the audit output above.'
+          exit 1
