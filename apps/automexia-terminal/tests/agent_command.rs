@@ -167,3 +167,63 @@ fn a_hook_with_no_host_defers_and_says_nothing_when_the_desktop_executable_serve
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
 }
+
+fn status_json(home: &Path) -> serde_json::Value {
+    let spool = tempfile::tempdir().unwrap();
+    let output = automexia(
+        home,
+        &[
+            "agent",
+            "status",
+            "--json",
+            "--spool",
+            spool.path().to_str().unwrap(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    serde_json::from_slice(&output.stdout).expect("a JSON status report")
+}
+
+#[test]
+fn the_agents_table_of_the_configuration_is_read_by_the_extension() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        home.path().join("config.toml"),
+        "[agents]\nenabled = true\non-error = \"deny\"\n",
+    )
+    .unwrap();
+    let report = status_json(home.path());
+    assert_eq!(report["enabled"], true, "{report}");
+    assert!(report.get("configuration_error").is_none(), "{report}");
+}
+
+#[test]
+fn an_absent_agents_table_means_the_workspace_is_off() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("config.toml"), "[window]\n").unwrap();
+    assert_eq!(status_json(home.path())["enabled"], false);
+}
+
+#[test]
+fn a_malformed_agents_table_is_explained_and_does_not_break_the_command() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("config.toml"), "[agents]\nsurprise = 1\n").unwrap();
+    let report = status_json(home.path());
+    assert!(report["enabled"].is_null(), "{report}");
+    let reason = report["configuration_error"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("[agents]") && reason.contains("surprise"),
+        "{report}"
+    );
+    // The plain-text form says the same in words.
+    let spool = tempfile::tempdir().unwrap();
+    let plain = automexia(
+        home.path(),
+        &["agent", "status", "--spool", spool.path().to_str().unwrap()],
+    );
+    assert_eq!(plain.status.code(), Some(0), "{plain:?}");
+    assert!(
+        text(&plain.stdout).contains("the configuration could not be read"),
+        "{plain:?}"
+    );
+}

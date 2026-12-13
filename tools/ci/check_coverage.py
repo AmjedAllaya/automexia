@@ -44,7 +44,7 @@ OWNED_PREFIXES = (
     "tools/xtask/src/",
 )
 OWNED_FILES = frozenset(
-    {"rio-backend/src/config/agents.rs", "rio-backend/src/config/product.rs"}
+    {"rio-backend/src/config/extension_tables.rs", "rio-backend/src/config/product.rs"}
 )
 
 

@@ -500,8 +500,11 @@ fn run_board(host: &HostFacts, args: &BoardArgs) -> Result<(), Box<dyn Error>> {
 
 #[derive(Serialize)]
 struct StatusReport {
-    /// `None` when the configuration could not be read.
+    /// `None` when the configuration could not be read; the reason is in
+    /// `configuration_error`.
     enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    configuration_error: Option<String>,
     board_running: bool,
     board_pid: Option<u32>,
     state: Option<StateSnapshot>,
@@ -516,8 +519,10 @@ fn run_status(host: &HostFacts, args: &StatusArgs) -> Result<(), Box<dyn Error>>
     let spool = Spool::new(spool_dir);
     let running = spool.host(HOST_STALE_AFTER);
     let state = running.as_ref().and_then(|_| spool.read_state().ok());
+    let configured = host.configured_settings();
     let report = StatusReport {
-        enabled: (host.configured_enabled)(),
+        enabled: configured.as_ref().ok().map(|settings| settings.enabled),
+        configuration_error: configured.err(),
         board_running: running.is_some(),
         board_pid: running.as_ref().map(|info| info.pid),
         state,
@@ -533,7 +538,11 @@ fn run_status(host: &HostFacts, args: &StatusArgs) -> Result<(), Box<dyn Error>>
             Some(false) =>
                 "Agent workspace: off. Set `enabled = true` under `[agents]` in the configuration to let new panes report to it."
                     .to_owned(),
-            None => "Agent workspace: the configuration could not be read.".to_owned(),
+            None => format!(
+                "Agent workspace: the configuration could not be read: {}",
+                report.configuration_error.as_deref().unwrap_or("unknown reason")
+            )
+            + ".",
         }
     );
     match (&report.board_pid, &report.state) {

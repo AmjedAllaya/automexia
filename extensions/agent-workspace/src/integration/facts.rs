@@ -7,6 +7,9 @@
 
 use std::path::PathBuf;
 
+use super::configuration::{settings_from_table, TABLE};
+use super::settings::Settings;
+
 /// Facts about the host application and its configuration.
 ///
 /// The functions are called from the command line and, for
@@ -26,9 +29,10 @@ pub struct HostFacts {
     pub config_dir: fn() -> Option<PathBuf>,
     /// The width of the destination terminal in columns, for readable output.
     pub terminal_width: fn() -> usize,
-    /// Whether the configuration turns the workspace on, or `None` when the
-    /// configuration cannot be read.
-    pub configured_enabled: fn() -> Option<bool>,
+    /// The table of the configuration file called `name`: `Ok(None)` when the
+    /// file has no such table, and an explanation when the configuration cannot
+    /// be read at all. The extension validates the table itself.
+    pub configuration_table: fn(&str) -> Result<Option<toml::Table>, String>,
     /// Wrap the help text clap produced for the destination terminal.
     pub present_help: fn(&str) -> String,
 }
@@ -52,6 +56,14 @@ impl HostFacts {
             dirs::data_local_dir(),
             &product_subdirectory(self.application_id, self.executable_name),
         )
+    }
+
+    /// What the configuration file says about the workspace. The host only
+    /// supplies the table; the extension's own schema decides what it means,
+    /// and a table that does not fit is reported with the reason.
+    pub fn configured_settings(&self) -> Result<Settings, String> {
+        let table = (self.configuration_table)(TABLE)?;
+        settings_from_table(table.as_ref()).map_err(|error| error.to_string())
     }
 
     /// The directory hook processes and the board exchange files through.
@@ -154,7 +166,7 @@ pub(super) mod test_support {
             executable_name: "testterm",
             config_dir: || None,
             terminal_width: || 80,
-            configured_enabled: || None,
+            configuration_table: |_| Ok(None),
             present_help: |text| text.to_owned(),
         }
     }

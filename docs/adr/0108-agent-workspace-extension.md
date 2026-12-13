@@ -86,7 +86,8 @@ hook settings on request, and pulls in `ed25519-dalek`, `sha2`, `glob` and
 | 1 | Move the crate to `extensions/agent-workspace`, add `ID` and `MANIFEST` | In source |
 | 2 | Add the generic pane environment and extension command contracts and the application registry | In source |
 | 3 | Move the application seam into the extension and use the generic points | In source |
-| 4 | Move `[agents]` out of the core configuration, register the manifest in the catalog, document enablement | Planned |
+| 4 | Move `[agents]` out of the core configuration; the extension reads its own table | In source |
+| 5 | Optional: list the manifest in the extension catalog with an enable toggle that respects `[agents] enabled` | Deferred |
 
 Each stage is a separate pull request that keeps `automexia agent` and the hook
 contract working.
@@ -127,11 +128,42 @@ command or environment name outside one binding file.
   extension's own footprint. The application still uses them for other
   features, so the lock file only gains the extension as a new dependent.
 
+## Stage 4: the extension reads its own table
+
+`rio-backend` no longer has an `Agents` type or an `agents` field. The core
+configuration keeps every unrecognised top-level table as opaque data
+(`ExtensionTables`: tables only, at most 32, never written back by the core).
+The extension parses `[agents]` with its own `deny_unknown_fields` schema:
+
+- A missing table is the default: off, and `on-error = "defer"`.
+- A table that does not fit (a misspelt key, a wrong type, an unknown mode) no
+  longer fails the whole configuration, which used to fall back to defaults for
+  every setting. The workspace stays off, the reason is logged once and shown by
+  `automexia agent status` (`configuration_error` in its JSON), and the rest of
+  the file applies. Failing closed is unchanged for a valid `on-error = "deny"`.
+- The settings screen still shows the group; its values come from the
+  extension's reading of the table.
+- `[agents] enabled` and `[agents] on-error` keep their names and meaning, and
+  no file is rewritten.
+
+### Why the catalog listing is deferred
+
+The extension catalog, its inventory and its settings projection currently
+describe provider adapters whose activation is release-gated, and they show
+every other entry as unavailable. Listing the agent workspace there would mean
+teaching that screen a second kind of entry and defining how an explicit
+enable marker combines with `[agents] enabled`, which is a separate decision.
+Other first-party extension crates (for example SSH) are not listed either.
+Until then the extension is enabled by `[agents] enabled = true` and disabled
+by leaving it off or setting `false`; its manifest (`ID`, `MANIFEST`) is ready
+for the catalog when that decision is made.
+
 ## Consequences
 
 - After stage 4 the terminal core contains no agent type, command, setting or
-  environment name, and the feature can be disabled or compiled out like the
-  other extensions.
+  environment name. The application's one binding file
+  (`automexia/builtins/agent_workspace.rs`) names the extension, and the
+  feature stays off unless `[agents] enabled = true`.
 - The extension gains `clap` as a dependency for its command line, and the
   `amx` console launcher links it. The launcher only calls the hook entry, so
   the command-line code is not on its path.

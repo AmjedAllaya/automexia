@@ -1406,7 +1406,8 @@
             "extensions/agent-workspace/src/integration/command.rs",
             "apps/automexia-terminal/tests/amx_agent_hook.rs",
             "apps/automexia-terminal/tests/agent_command.rs",
-            "rio-backend/src/config/agents.rs"
+            "extensions/agent-workspace/src/integration/configuration.rs",
+            "rio-backend/src/config/extension_tables.rs"
           ]
         },
         "security": {
