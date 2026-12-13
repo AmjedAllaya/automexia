@@ -17,6 +17,7 @@ Use this guide for shells, command-line tools, workspaces, and system OpenSSH.
 - [Commands and shell workflows](commands-and-shell.md)
 - [Browser and official-documentation search](google-search.md)
 - [Local search and offline examples](local-tools.md)
+- [Go to a named place](places.md)
 - [Open a directory](open-directory.md)
 - [Edit a file](edit-file.md)
 - [Open a repository](open-repository.md)

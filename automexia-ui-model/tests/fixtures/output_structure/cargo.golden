@@ -12,4 +12,4 @@ Blank
 KeyValue	[error|error[E0308]:] mismatched types
 Action	    [phase|Finished] [quoted|`dev`] profile [unoptimized + debuginfo] target(s) in [duration|4.21s]
 Action	     [phase|Running] [path|`target/debug/my-app`]
-Plain	test result: ok. [number|12] passed; [zero|0] failed; [number|1] ignored; [zero|0] measured; [zero|0] filtered out; finished in [duration|0.31s]
+Plain	test result: [success|ok]. [success|12 passed]; [zero|0 failed]; [warning|1 ignored]; [zero|0] measured; [zero|0] filtered out; finished in [duration|0.31s]

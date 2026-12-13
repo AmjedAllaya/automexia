@@ -111,6 +111,103 @@ class FreePlanContractTests(unittest.TestCase):
             self.deep_job_runs_in_scope({"if": "inputs.scope == 'all' && (vars.X == '1')"}, "performance")
         )
 
+    def test_only_the_watch_and_the_trend_run_on_a_schedule_and_the_trend_is_weekly_and_read_only(self):
+        import re
+        import yaml
+
+        scheduled = []
+        for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+            workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+            trigger = workflow.get("on", workflow.get(True))
+            if "schedule" in trigger:
+                scheduled.append(path.name)
+        self.assertEqual(scheduled, ["dependency-watch.yml", "performance-trend.yml"])
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/performance-trend.yml").read_text(encoding="utf-8"))
+        trigger = workflow.get("on", workflow.get(True))
+        self.assertEqual(set(trigger), {"schedule", "workflow_dispatch"})
+        (entry,) = trigger["schedule"]
+        # One run a week: a fixed minute, hour and weekday, every month.
+        self.assertRegex(entry["cron"], r"^[0-9]{1,2} [0-9]{1,2} \* \* [0-6]$")
+        self.assertEqual(workflow["permissions"], {"contents": "read", "actions": "read"})
+        self.assertEqual(set(workflow["jobs"]), {"performance-trend"})
+        job = workflow["jobs"]["performance-trend"]
+        self.assertEqual(job["runs-on"], "ubuntu-24.04")
+        self.assertLessEqual(job["timeout-minutes"], 60)
+        self.assertFalse(job.get("continue-on-error", False))
+        # A manual dispatch always runs; the schedule can be paused by a variable.
+        self.assertIn("github.event_name == 'workflow_dispatch'", job["if"])
+        self.assertIn("vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'", job["if"])
+        # An unreadable history must fail the run and must never replace the kept one.
+        uploads = [step for step in job["steps"] if step.get("with", {}).get("name") == "performance-trend-history"]
+        self.assertEqual(len(uploads), 1)
+        for state in ("fetched", "none", "fresh"):
+            self.assertIn(f"steps.history.outputs.state == '{state}'", uploads[0]["if"])
+        self.assertNotIn("'failed'", uploads[0]["if"])
+        self.assertIn("default_branch", uploads[0]["if"])
+        (failure,) = [step for step in job["steps"] if step.get("name") == "Fail when the history could not be read"]
+        self.assertIn("steps.history.outputs.state == 'failed'", failure["if"])
+        for step in job["steps"]:
+            self.assertFalse(step.get("continue-on-error", False), step.get("name"))
+            if step.get("uses", "").startswith("actions/checkout@"):
+                self.assertEqual(step["with"], {"persist-credentials": False})
+        source = (ROOT / ".github/workflows/performance-trend.yml").read_text(encoding="utf-8")
+        live = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotRegex(live, re.compile(r"secrets\.|self-hosted", re.MULTILINE))
+
+    def test_the_scheduled_trend_runs_the_same_rules_as_the_manual_performance_scope(self):
+        import yaml
+
+        def commands(path, job):
+            workflow = yaml.safe_load((ROOT / ".github/workflows" / path).read_text(encoding="utf-8"))
+            return [step["run"] for step in workflow["jobs"][job]["steps"] if "perf_trend.py run" in step.get("run", "")]
+
+        self.assertEqual(commands("performance-trend.yml", "performance-trend"),
+                         commands("nightly.yml", "performance-trend"))
+        self.assertEqual(len(commands("nightly.yml", "performance-trend")), 1)
+
+    def test_scheduled_performance_trend_mutations_are_rejected(self) -> None:
+        cron = "  - cron: '23 4 * * 1'"
+        for old, new, expected in (
+            (cron, "  - cron: '23 4 * * *'", "at most weekly"),
+            (cron, "  - cron: '*/30 * * * 1'", "at most weekly"),
+            (cron, cron + "\n  - cron: '23 4 * * 4'", "at most weekly"),
+            ("  workflow_dispatch:\n    inputs:", "  push:\n  workflow_dispatch:\n    inputs:", "only on its schedule"),
+            ("  schedule:\n", "  pull_request:\n  schedule:\n", "only on its schedule"),
+            ("  actions: read", "  actions: write", "read-only contents and actions permissions"),
+            ("  actions: read", "  actions: read\n  id-token: read", "read-only contents and actions permissions"),
+            ("  contents: read\n", "  contents: write\n", "read-only contents and actions permissions"),
+            ("    runs-on: ubuntu-24.04\n", "    runs-on: [self-hosted, Linux]\n", "GitHub-Free Ubuntu runner"),
+            ("    timeout-minutes: 60\n", "    timeout-minutes: 360\n", "60-minute hard timeout"),
+            ("    if: github.event_name == 'workflow_dispatch' || vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'\n", "",
+             "pause switch"),
+            ("  group: performance-trend\n", "  group: other\n", "single in-flight run"),
+            ("        persist-credentials: false\n", "        persist-credentials: true\n", "credential persistence"),
+            ("python tools/ci/perf_trend.py assess ", "echo skipped ", "comparison with the recorded history"),
+            ("steps.history.outputs.state == 'fetched'", "true", "keeps an unread history from replacing"),
+            ("steps.history.outputs.state == 'failed'", "false", "when the recorded history could not be read"),
+            ("    timeout-minutes: 60\n", "    timeout-minutes: 60\n    continue-on-error: true\n", "unable to ignore failures"),
+            ("      shell: bash\n", "      shell: bash\n      env:\n        TOKEN: ${{ secrets.TOKEN }}\n",
+             "unable to ignore failures"),
+            ("\njobs:\n", "\njobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n", "exactly one job"),
+        ):
+            with self.subTest(old=old, new=new):
+                result = self.run_checker_with_replacement(old, new, "performance-trend.yml")
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(expected, result.stderr)
+
+    def test_a_schedule_cannot_be_added_to_another_workflow(self) -> None:
+        for workflow, old in (
+            ("s2-assurance.yml", "on:\n  workflow_dispatch:\n"),
+            ("linux-early-access.yml", "name: Linux Early Access release\n"),
+        ):
+            with self.subTest(workflow=workflow):
+                result = self.run_checker_with_replacement(
+                    old, old + "  schedule:\n  - cron: '0 0 * * 1'\n" if old.startswith("on:") else
+                    old + "on:\n  schedule:\n  - cron: '0 0 * * 1'\n", workflow)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"{workflow} must not run on a schedule", result.stderr)
+
     def test_native_windows_process_ownership_has_real_ci_coverage(self):
         import yaml
 
@@ -238,7 +335,7 @@ class FreePlanContractTests(unittest.TestCase):
         import yaml
 
         pin = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
-        for name in ("ci.yml", "release.yml", "nightly.yml", "linux-early-access.yml", "accessibility-native.yml", "windows-editor-native.yml"):
+        for name in ("ci.yml", "release.yml", "nightly.yml", "linux-early-access.yml", "accessibility-native.yml", "windows-editor-native.yml", "performance-trend.yml"):
             with self.subTest(workflow=name):
                 workflow = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
                 # A global default cannot override the checkout's toolchain file.
@@ -627,6 +724,121 @@ class FreePlanContractTests(unittest.TestCase):
                 completed = self.run_checker_with_replacement(old, new)
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertRegex(completed.stderr, r"automatic free hosted|scheduled")
+
+    def test_the_reviewed_scheduled_workflows_are_exactly_the_watch_and_the_trend(self) -> None:
+        completed = self.run_checker(
+            ("workflows/s1-assurance.yml", "\nschedule:\n  - cron: '0 0 * * *'\n")
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("s1-assurance.yml must not run on a schedule", completed.stderr)
+        self.assertIn("dependency-watch.yml and performance-trend.yml", completed.stderr)
+
+    def test_dependency_watch_stays_daily_compile_free_and_switchable(self) -> None:
+        cases = (
+            ("'17 5 * * *'", "'17 * * * *'", "exactly once a day"),
+            (
+                "    if: ${{ vars.AUTOMEXIA_DEPENDENCY_WATCH != 'off' }}\n",
+                "",
+                "repository-variable off switch",
+            ),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            ("cargo-audit audit --deny warnings", "cargo-audit audit", "warnings-denied"),
+            (
+                "        if: ${{ github.event_name != 'pull_request' }}\n",
+                "",
+                "skipped for pull requests",
+            ),
+            (
+                "permissions:\n  contents: read\nconcurrency:",
+                "permissions:\n  contents: write\nconcurrency:",
+                "may only write its tracking issue",
+            ),
+            (
+                "        id: audit\n",
+                "        id: audit\n        continue-on-error: true\n",
+                "must not ignore failures",
+            ),
+            (
+                "      - name: Fail the run when the audit failed\n",
+                "      - run: cargo build --locked\n      - name: Fail the run when the audit failed\n",
+                "compile-free",
+            ),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected):
+                completed = self.run_checker_with_replacement(
+                    old, new, "dependency-watch.yml"
+                )
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_main_policy_runs_for_every_main_commit_and_stays_cheap_and_read_only(self) -> None:
+        group = "main-policy-${{ github.event.pull_request.number || github.sha }}"
+        cases = (
+            (group, "main-policy-${{ github.ref }}", "a concurrency group per commit"),
+            (
+                "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                "cancel-in-progress: true",
+                "a concurrency group per commit",
+            ),
+            ("  push:\n    branches: [main]\n", "  push:\n", "push trigger limited to main"),
+            ("  workflow_dispatch:\n", "  workflow_dispatch:\n  merge_group:\n", "only on pushes to main"),
+            (
+                "    if: ${{ vars.AUTOMEXIA_MAIN_POLICY != 'off' }}\n",
+                "",
+                "repository-variable off switch",
+            ),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            (
+                "        run: python3 -m unittest discover -s tools/ci -p 'test_*.py'\n",
+                "        run: echo skipped\n",
+                "complete Python contract suite",
+            ),
+            (
+                "        run: python3 tools/ci/validate_repository.py\n",
+                "        run: echo skipped\n",
+                "repository validator",
+            ),
+            (
+                "permissions:\n  contents: read\nconcurrency:",
+                "permissions:\n  contents: write\nconcurrency:",
+                "read-only, hosted and unable to ignore failures",
+            ),
+            (
+                "      - name: Select Python\n",
+                "      - name: Compile\n        run: cargo build --locked\n      - name: Select Python\n",
+                "compile-free",
+            ),
+            (
+                "jobs:\n  policy:\n",
+                "jobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n  policy:\n",
+                "exactly one job",
+            ),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, old=old[:40]):
+                completed = self.run_checker_with_replacement(old, new, "main-policy.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_main_policy_matches_the_policy_steps_of_ci(self) -> None:
+        import yaml
+
+        def commands(path: str, job: str) -> list[str]:
+            workflow = yaml.safe_load((ROOT / ".github/workflows" / path).read_text(encoding="utf-8"))
+            return [
+                line.strip()
+                for step in workflow["jobs"][job]["steps"]
+                for line in step.get("run", "").splitlines()
+                if line.strip().startswith(("python3 ", "python "))
+            ]
+
+        watched = commands("ci.yml", "policy")
+        for command in commands("main-policy.yml", "policy"):
+            if command.startswith("python3 -m pip"):
+                continue
+            with self.subTest(command=command):
+                self.assertIn(command, watched)
 
     def test_private_environment_is_rejected(self) -> None:
         completed = self.run_checker(

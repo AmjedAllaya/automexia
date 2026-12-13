@@ -188,10 +188,16 @@ impl Route<'_> {
     }
 
     pub fn choose_connection_hub_files(&mut self) {
-        let selected = rfd::FileDialog::new()
+        let mut dialog = rfd::FileDialog::new()
             .set_title("Choose SSH configuration files")
-            .set_parent(&self.window.winit_window)
-            .pick_files();
+            .set_parent(&self.window.winit_window);
+        // Start where OpenSSH keeps a person's configuration, because that
+        // folder is hidden in most file choosers. Nothing is read from it.
+        if let Some(folder) = crate::automexia::connections::openssh_file_chooser_folder()
+        {
+            dialog = dialog.set_directory(folder);
+        }
+        let selected = dialog.pick_files();
         if let Some(paths) = selected {
             self.window.screen.review_connection_files(paths);
         }

@@ -25,6 +25,10 @@ pub struct StructureAppearance {
     pub emphasis: bool,
     /// Show zero counts quietly so non-zero counts stand out.
     pub dim_zero: bool,
+    /// Mark a prompt for a password, passphrase, code or account name with an
+    /// icon after the prompt. The icon is drawn over an empty cell and never
+    /// changes the terminal's text. Needs `headings`.
+    pub icons: bool,
 }
 
 impl Default for StructureAppearance {
@@ -36,6 +40,7 @@ impl Default for StructureAppearance {
             diffs: true,
             emphasis: true,
             dim_zero: true,
+            icons: true,
         }
     }
 }
@@ -54,17 +59,19 @@ mod tests {
                 && appearance.diffs
                 && appearance.emphasis
                 && appearance.dim_zero
+                && appearance.icons
         );
     }
 
     #[test]
     fn partial_config_keeps_other_defaults_and_round_trips() {
         let parsed: StructureAppearance =
-            toml::from_str("values = false\nemphasis = false\n").unwrap();
-        assert!(!parsed.values && !parsed.emphasis);
+            toml::from_str("values = false\nemphasis = false\nicons = false\n").unwrap();
+        assert!(!parsed.values && !parsed.emphasis && !parsed.icons);
         assert!(parsed.headings && parsed.status && parsed.diffs && parsed.dim_zero);
         let encoded = toml::to_string(&parsed).unwrap();
         assert!(encoded.contains("dim-zero = true"));
+        assert!(encoded.contains("icons = false"));
         assert_eq!(
             toml::from_str::<StructureAppearance>(&encoded).unwrap(),
             parsed

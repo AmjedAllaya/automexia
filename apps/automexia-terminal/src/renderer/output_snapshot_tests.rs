@@ -659,3 +659,108 @@ fn output_snapshot_idle_frames_reuse_cache_and_mode_changes_repaint_only_its_own
     assert_eq!(other_pane.frame_damage, TerminalDamage::Noop);
     assert!(other_pane.visible_rows.iter().all(|row| !row.dirty));
 }
+
+#[test]
+fn a_credential_icon_follows_its_prompt_through_the_snapshot_owner() {
+    use rio_backend::config::presentation::StructureAppearance;
+
+    let mut terminal = Crosswords::new(
+        CrosswordsSize::new(40, 8),
+        rio_backend::ansi::CursorShape::Block,
+        VoidListener,
+        WindowId::from(0),
+        7,
+        64,
+    );
+    let mut parser = Processor::default();
+    parser.advance(
+        &mut terminal,
+        b"building widget...\r\n\x1b]133;C\x07[sudo] password for alice: ",
+    );
+    let mut content = RenderableContent {
+        columns: 40,
+        screen_lines: 8,
+        ..Default::default()
+    };
+    snapshot(&mut terminal, &mut content, TerminalDamage::Full);
+    let on = Some(StructureAppearance::default());
+    refresh_output_classifications(&mut content, TerminalDamage::Full, true, on, false);
+    let icon = content
+        .output_accents
+        .icon(1)
+        .expect("the prompt is marked");
+    assert_eq!(content.output_accents.icon(0), None);
+
+    // Idle frames keep the published icon and repaint nothing.
+    consumed_rows(&mut content);
+    for damage in [TerminalDamage::Noop, TerminalDamage::CursorOnly] {
+        refresh_output_classifications(&mut content, damage, true, on, false);
+        assert_eq!(content.output_accents.icon(1), Some(icon));
+        assert!(content.visible_rows.iter().all(|row| !row.dirty));
+    }
+
+    // A program that echoes what was typed writes right after the label. The
+    // answer is never styled, the icon of a request-worded prompt stays past
+    // it, and only that row repaints.
+    parser.advance(&mut terminal, b"hunter2");
+    snapshot(&mut terminal, &mut content, TerminalDamage::Partial);
+    refresh_output_classifications(
+        &mut content,
+        TerminalDamage::Partial,
+        true,
+        on,
+        false,
+    );
+    let moved = content.output_accents.icon(1).expect("still a request");
+    assert_eq!(
+        usize::from(moved.column),
+        "[sudo] password for alice: hunter2".len() - 1 + 3
+    );
+    assert!(content.visible_rows[1].dirty);
+    assert!(!content.visible_rows[0].dirty);
+    let spans = content
+        .output_accents
+        .row(1)
+        .expect("the label stays styled");
+    assert!(
+        spans
+            .iter()
+            .all(|span| span.end <= 25 || span.start == moved.column),
+        "{spans:?}"
+    );
+
+    // Turning icons off repaints the viewport and drops every icon.
+    let (_, mut content) = {
+        let mut terminal = Crosswords::new(
+            CrosswordsSize::new(40, 8),
+            rio_backend::ansi::CursorShape::Block,
+            VoidListener,
+            WindowId::from(0),
+            7,
+            64,
+        );
+        Processor::default().advance(&mut terminal, b"Password: ");
+        let mut content = RenderableContent {
+            columns: 40,
+            screen_lines: 8,
+            ..Default::default()
+        };
+        snapshot(&mut terminal, &mut content, TerminalDamage::Full);
+        (terminal, content)
+    };
+    refresh_output_classifications(&mut content, TerminalDamage::Full, true, on, false);
+    assert!(content.output_accents.icon(0).is_some());
+    consumed_rows(&mut content);
+    refresh_output_classifications(
+        &mut content,
+        TerminalDamage::Noop,
+        true,
+        Some(StructureAppearance {
+            icons: false,
+            ..StructureAppearance::default()
+        }),
+        false,
+    );
+    assert_eq!(content.frame_damage, TerminalDamage::Full);
+    assert_eq!(content.output_accents.icon(0), None);
+}

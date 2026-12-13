@@ -2090,6 +2090,7 @@ mod tests {
                     mutating_acknowledged: false,
                     enabled: true,
                 }),
+                table_row: None,
             }],
         })
         .unwrap()

@@ -34,6 +34,18 @@ commands, and recolors matching spans in the terminal grid.
    the master off switch. Alternate-screen and mouse-capturing programs are
    never touched.
 
+## Addendum: credential prompts
+
+Password, passphrase, PIN, code and username prompts are recognized from the
+label the program printed (`credentials` in the engine) and styled with their
+own roles. The engine is structurally unable to style or report anything after
+the label, so a typed answer is never an input. The renderer may add one icon
+glyph over an empty cell after the prompt, in the painted frame only
+(`[presentation.structure] icons`). Detection by wording, not by terminal echo
+state, is deliberate: the local PTY cannot see the echo state of a remote
+session, so only the printed prompt works through `ssh`, containers, WSL and
+ConPTY alike.
+
 ## Why not
 
 * **Per-command rules** (grc-style) are never complete and never general.

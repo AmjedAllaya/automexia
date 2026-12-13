@@ -52,38 +52,21 @@ pub(crate) use profiles::ProfileIntent;
 use profiles::{ProfileConfirmation, ProfilesView};
 #[path = "settings_timestamp_preview.rs"]
 mod timestamp_preview;
+#[path = "settings_ui.rs"]
+mod ui;
 #[path = "settings_window_controls_preview.rs"]
 mod window_controls_preview;
 use theme_gallery::{Gallery, GalleryTarget};
 pub(crate) use theme_gallery::{ThemeContext, ThemeIntent};
+use ui::{
+    abbreviated, action_button, centered_label, color_swatch, control, control_column,
+    hint_accent, label, layout_row, numeric_zones, paint_caption, paint_chevron,
+    paint_empty_state, paint_row_text, paint_scroll_cue, paint_search_icon,
+    paint_select_chevrons, paint_stepper_frame, paint_toggle, rect, rounded_fill,
+    rounded_surface, shortcut_hint, wrapped, Canvas, ControlStyle, Metrics, Rect, Row,
+    RowInput,
+};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Rect {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-}
-impl Rect {
-    fn array(self) -> [f32; 4] {
-        [self.x, self.y, self.width, self.height]
-    }
-    fn contains(self, x: f32, y: f32) -> bool {
-        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
-    }
-    fn intersect(self, other: Self) -> Option<Self> {
-        let x = self.x.max(other.x);
-        let y = self.y.max(other.y);
-        let width = (self.x + self.width).min(other.x + other.width) - x;
-        let height = (self.y + self.height).min(other.y + other.height) - y;
-        (width > 0.0 && height > 0.0).then_some(Self {
-            x,
-            y,
-            width,
-            height,
-        })
-    }
-}
 #[derive(Clone, Copy, Debug, Default)]
 struct Geometry {
     viewport: Rect,
@@ -96,22 +79,6 @@ struct Geometry {
     restore: Rect,
     close: Rect,
     status: Rect,
-}
-#[derive(Clone, Debug)]
-struct Row {
-    id: SettingId,
-    section: Option<(&'static str, Rect)>,
-    bounds: Rect,
-    control: Rect,
-    label: Rect,
-    help: Rect,
-    ownership: Rect,
-    ownership_lines: usize,
-    navigation: bool,
-    lines: Vec<String>,
-    label_lines: usize,
-    help_line: f32,
-    value_lines: Vec<String>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Focus {
@@ -179,26 +146,6 @@ fn numeric_fragment(value: &str) -> bool {
         && value.bytes().all(|byte| {
             byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'+' | b'e' | b'E')
         })
-}
-
-fn numeric_zones(bounds: Rect, _font: f32) -> (Rect, Rect, Rect) {
-    let button = bounds.width * 0.25;
-    (
-        Rect {
-            width: button,
-            ..bounds
-        },
-        Rect {
-            x: bounds.x + button,
-            width: (bounds.width - button * 2.0).max(0.0),
-            ..bounds
-        },
-        Rect {
-            x: bounds.x + bounds.width - button,
-            width: button,
-            ..bounds
-        },
-    )
 }
 
 fn safe_editor_text(value: &str, max_bytes: usize, allow_empty: bool) -> bool {
@@ -296,56 +243,6 @@ pub(crate) struct EventResult {
     pub(crate) redraw: bool,
     pub(crate) closed: bool,
 }
-trait Canvas {
-    fn text(&mut self) -> &mut Text;
-    fn rect(&mut self, bounds: [f32; 4], color: [f32; 4]);
-    fn rounded_rect(&mut self, bounds: [f32; 4], radius: f32, color: [f32; 4]);
-    fn polygon(&mut self, points: &[(f32, f32)], color: [f32; 4]);
-    fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: [f32; 4]);
-    fn arc(
-        &mut self,
-        center: (f32, f32),
-        radius: f32,
-        angles: (f32, f32),
-        width: f32,
-        color: [f32; 4],
-    );
-}
-impl Canvas for Sugarloaf<'_> {
-    fn text(&mut self) -> &mut Text {
-        self.text_mut()
-    }
-    fn rect(&mut self, [x, y, width, height]: [f32; 4], color: [f32; 4]) {
-        Sugarloaf::rect(self, None, x, y, width, height, color, 0.0, 30);
-    }
-    fn rounded_rect(
-        &mut self,
-        [x, y, width, height]: [f32; 4],
-        radius: f32,
-        color: [f32; 4],
-    ) {
-        Sugarloaf::rounded_rect(self, None, x, y, width, height, color, 0.0, radius, 30);
-    }
-    fn polygon(&mut self, points: &[(f32, f32)], color: [f32; 4]) {
-        Sugarloaf::polygon_with_order(self, points, 0.0, color, 30);
-    }
-    fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: [f32; 4]) {
-        Sugarloaf::line(self, from.0, from.1, to.0, to.1, width, 0.0, color, 30);
-    }
-    fn arc(
-        &mut self,
-        center: (f32, f32),
-        radius: f32,
-        angles: (f32, f32),
-        width: f32,
-        color: [f32; 4],
-    ) {
-        Sugarloaf::arc(
-            self, center.0, center.1, radius, angles.0, angles.1, width, 0.0, color,
-        );
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct SettingsView {
     back_to_menu: bool,
@@ -3916,16 +3813,7 @@ impl SettingsView {
             close,
             status,
         };
-        let opts = DrawOpts {
-            font_size: self.font.max(10.0),
-            ..DrawOpts::default()
-        };
-        let help_font = (self.font.max(10.0) * 0.76).max(9.0);
-        let help_line = help_font * 1.35;
-        let help_opts = DrawOpts {
-            font_size: help_font,
-            ..DrawOpts::default()
-        };
+        let metrics = Metrics::new(self.font, card.width);
         let mut rows = Vec::new();
         let mut top = 0.0;
         let mut previous_section = None;
@@ -3935,105 +3823,30 @@ impl SettingsView {
             .and_then(|navigation| navigation.active_key.as_ref())
             .is_some_and(|key| key.as_str() == "interface.header.background");
         if let Some((view, catalog)) = self.view.as_ref().zip(self.catalog.as_ref()) {
+            let is_navigation = |id: &SettingId| {
+                self.is_category_root() || slot_id_from_page(id).is_some()
+            };
+            // One control column for the whole page keeps every control on the
+            // same left edge, whatever mix of switches, choices and numbers.
+            let column = control_column(
+                text,
+                &metrics,
+                view.filtered_ids()
+                    .iter()
+                    .filter(|id| !is_navigation(id))
+                    .filter_map(|id| catalog.get(id)),
+                (body.width - 2.0 * metrics.pad).max(1.0),
+            );
             for id in view.filtered_ids() {
                 let Some(entry) = catalog.get(id) else {
                     continue;
                 };
-                let width = (body.width - 2.0 * pad).max(1.0);
-                let navigation =
-                    self.is_category_root() || slot_id_from_page(id).is_some();
-                let value = if navigation {
+                let navigation = is_navigation(id);
+                let caption = if navigation {
                     "›".into()
                 } else {
-                    display_value(entry)
+                    control_caption(entry)
                 };
-                let desired_control = if navigation {
-                    36.0
-                } else {
-                    match entry.kind {
-                        SettingKind::Boolean => self.font * 5.2 + 16.0,
-                        SettingKind::Number { .. }
-                        | SettingKind::ContinuousNumber { .. } => self.font * 10.0,
-                        SettingKind::Color { .. } => {
-                            text.measure(&value, &opts) + line + pad + 12.0
-                        }
-                        _ => (text.measure(&value, &opts) + 24.0)
-                            .clamp(self.font * 7.0, self.font * 15.0),
-                    }
-                };
-                let min_label = self.font
-                    * if matches!(entry.kind, SettingKind::Boolean) {
-                        8.0
-                    } else {
-                        10.0
-                    };
-                let inline = navigation || width - desired_control - pad >= min_label;
-                let control_width = if inline {
-                    desired_control.min(width)
-                } else {
-                    width
-                };
-                let text_width = if inline {
-                    (width - control_width - pad).max(1.0)
-                } else {
-                    width
-                };
-                let label_opts = DrawOpts {
-                    bold: navigation,
-                    ..opts
-                };
-                let mut lines =
-                    wrapped(&entry.label, text_width - 8.0, text, &label_opts);
-                let label_lines = lines.len();
-                lines.extend(visual_description_lines(
-                    entry,
-                    text_width - 8.0,
-                    text,
-                    &help_opts,
-                ));
-                if let Some(reason) = entry.availability.reason() {
-                    lines.extend(wrapped(reason, text_width - 8.0, text, &help_opts));
-                }
-                let value_width = if matches!(entry.kind, SettingKind::Color { .. }) {
-                    (control_width - line - pad - 8.0).max(1.0)
-                } else if matches!(entry.kind, SettingKind::Boolean) {
-                    (control_width - 40.0).max(1.0)
-                } else {
-                    (control_width - 16.0).max(1.0)
-                };
-                let value_lines = wrapped(&value, value_width, text, &opts);
-                let control_h = (value_lines.len().max(1) as f32 * line + 8.0).max(32.0);
-                let help_lines = lines.len().saturating_sub(label_lines);
-                let label_height = label_lines as f32 * line;
-                let text_height = label_height + 4.0 + help_lines as f32 * help_line;
-                let ownership_lines = if matches!(entry.kind, SettingKind::Action)
-                    && entry.scope
-                        != automexia_ui_model::settings::ChangeScope::ConfigOnly
-                {
-                    Vec::new()
-                } else {
-                    let badge = format!(
-                        "{} · {}",
-                        entry.origin.label(),
-                        entry.scope.compact_label()
-                    );
-                    wrapped(&badge, control_width - 8.0, text, &help_opts)
-                };
-                let ownership_count = ownership_lines.len();
-                lines.extend(ownership_lines);
-                let ownership_height = ownership_count as f32 * help_line;
-                let ownership_extra = if ownership_count == 0 {
-                    0.0
-                } else {
-                    ownership_height + 4.0
-                };
-                let block_height = if inline {
-                    text_height.max(control_h + ownership_extra)
-                } else {
-                    // Keep the input and ownership ahead of secondary prose.
-                    text_height + control_h + pad + ownership_extra
-                };
-                let height = block_height + pad * 2.0;
                 let group = if grouped_header {
                     crate::settings_catalog::interface_control_section(id.as_str())
                 } else if self.customizations.is_none()
@@ -4052,80 +3865,30 @@ impl SettingsView {
                         .filter(|group| previous_section != Some(*group))
                         .map(|group| {
                             let bounds = Rect {
-                                x: body.x + pad,
+                                x: body.x + metrics.pad,
                                 y: top,
-                                width: (body.width - 2.0 * pad).max(0.0),
-                                height: line + pad,
+                                width: (body.width - 2.0 * metrics.pad).max(0.0),
+                                height: metrics.line + metrics.pad,
                             };
-                            top += bounds.height + pad * 0.5;
+                            top += bounds.height + metrics.pad * 0.5;
                             (group, bounds)
                         });
                 previous_section = group;
-                rows.push(Row {
-                    id: id.clone(),
-                    section,
-                    bounds: Rect {
-                        x: body.x,
-                        y: top,
-                        width: body.width,
-                        height,
+                let mut row = layout_row(
+                    text,
+                    &metrics,
+                    body,
+                    top,
+                    &RowInput {
+                        entry,
+                        caption: &caption,
+                        navigation,
+                        column,
                     },
-                    control: Rect {
-                        x: if inline {
-                            body.x + body.width - pad - control_width
-                        } else {
-                            body.x + pad
-                        },
-                        y: if inline {
-                            top + pad
-                        } else {
-                            top + pad * 2.0 + label_height
-                        },
-                        width: control_width,
-                        height: control_h,
-                    },
-                    label: Rect {
-                        x: body.x + pad,
-                        y: top + pad,
-                        width: text_width,
-                        height: label_lines as f32 * line,
-                    },
-                    help: Rect {
-                        x: body.x + pad,
-                        y: top
-                            + pad
-                            + label_height
-                            + 4.0
-                            + if inline {
-                                0.0
-                            } else {
-                                pad + control_h + ownership_extra
-                            },
-                        width: text_width,
-                        height: help_lines as f32 * help_line,
-                    },
-                    ownership: Rect {
-                        x: if inline {
-                            body.x + body.width - pad - control_width
-                        } else {
-                            body.x + pad
-                        },
-                        y: top
-                            + pad
-                            + control_h
-                            + 4.0
-                            + if inline { 0.0 } else { pad + label_height },
-                        width: control_width,
-                        height: ownership_height,
-                    },
-                    ownership_lines: ownership_count,
-                    navigation,
-                    lines,
-                    label_lines,
-                    value_lines,
-                    help_line,
-                });
-                top += height + 4.0;
+                );
+                row.section = section;
+                top += row.bounds.height + 4.0;
+                rows.push(row);
             }
         }
         self.content_height = top;
@@ -4199,6 +3962,24 @@ impl SettingsView {
         let font = self.font.max(10.0);
         let pad = 12.0_f32.min(g.card.width * 0.1);
         control(canvas, g.search, self.focus == Focus::Search, theme, g.card);
+        // The magnifier says what the field is for; the text starts after it.
+        let icon = (font * 0.9).min(g.search.height);
+        paint_search_icon(
+            canvas,
+            Rect {
+                x: g.search.x + pad,
+                y: g.search.y + (g.search.height - icon) * 0.5,
+                width: icon,
+                height: icon,
+            },
+            if self.focus == Focus::Search {
+                theme.text
+            } else {
+                theme.muted_text
+            },
+            g.search,
+        );
+        let inset = pad + icon + pad * 0.5;
         let query = self.query();
         let display = if query.is_empty() && self.preedit.is_empty() {
             placeholder.into()
@@ -4220,7 +4001,7 @@ impl SettingsView {
             ..DrawOpts::default()
         };
         let caret_width = canvas.text().measure(&query[..self.caret], &opts);
-        let shift = (caret_width - (g.search.width - pad * 3.0)).max(0.0);
+        let shift = (caret_width - (g.search.width - inset - pad * 2.0)).max(0.0);
         let selection =
             self.anchor
                 .filter(|anchor| *anchor != self.caret)
@@ -4230,14 +4011,14 @@ impl SettingsView {
                     let left = canvas.text().measure(&query[..start], &opts);
                     let right = canvas.text().measure(&query[..end], &opts);
                     Rect {
-                        x: g.search.x + pad + left - shift,
+                        x: g.search.x + inset + left - shift,
                         y: g.search.y + 3.0,
                         width: (right - left).max(0.0),
                         height: (g.search.height - 6.0).max(0.0),
                     }
                 });
         self.caret_rect = Rect {
-            x: g.search.x + pad + caret_width - shift,
+            x: g.search.x + inset + caret_width - shift,
             y: g.search.y + 3.0,
             width: 1.0,
             height: (g.search.height - 6.0).max(0.0),
@@ -4248,7 +4029,7 @@ impl SettingsView {
 
         if let Some(clip) = g.search.intersect(g.card) {
             canvas.text().draw_clipped(
-                g.search.x + pad - shift,
+                g.search.x + inset - shift,
                 g.search.y + font.min(g.search.height) * 0.15,
                 &display,
                 &opts,
@@ -4284,7 +4065,6 @@ impl SettingsView {
         rounded_surface(canvas, g.card, theme.surface, g.viewport);
         let font = self.font.max(10.0);
         let line = font * 1.45;
-        let help_font = (font * 0.76).max(9.0);
         let pad = 12.0_f32.min(g.card.width * 0.1);
         if self.requires_larger_window() {
             for (index, value) in self.compact_lines.iter().enumerate() {
@@ -4346,7 +4126,15 @@ impl SettingsView {
                 g.card,
             );
         }
-        label(canvas, title, self.title(), font, theme.text, true, g.card);
+        label(
+            canvas,
+            title,
+            self.title(),
+            font * 1.1,
+            theme.text,
+            true,
+            g.card,
+        );
         let placeholder = if self.is_category_root() {
             "Search customizations"
         } else if self.is_category_detail() {
@@ -4357,6 +4145,7 @@ impl SettingsView {
             "Search settings"
         };
         self.paint_search_field(canvas, theme, placeholder);
+        let metrics = Metrics::new(self.font, g.card.width);
         for row in &self.rows {
             if let Some((title, bounds)) = row.section {
                 label(
@@ -4411,147 +4200,79 @@ impl SettingsView {
                     g.body,
                 );
             }
-            for (index, value) in row.lines.iter().enumerate() {
-                let heading = index < row.label_lines;
-                let ownership_start = row.lines.len() - row.ownership_lines;
-                let is_ownership = index >= ownership_start;
-                let area = if heading {
-                    row.label
-                } else if is_ownership {
-                    row.ownership
-                } else {
-                    row.help
-                };
-                let bounds = Rect {
-                    y: if heading {
-                        area.y + index as f32 * line
-                    } else {
-                        let start = if is_ownership {
-                            ownership_start
-                        } else {
-                            row.label_lines
-                        };
-                        area.y + (index - start) as f32 * row.help_line
-                    },
-                    height: if heading { line } else { row.help_line },
-                    ..area
-                };
-                label(
-                    canvas,
-                    bounds,
-                    value,
-                    if index < row.label_lines {
-                        font
-                    } else {
-                        help_font
-                    },
-                    if index < row.label_lines {
-                        theme.text
-                    } else {
-                        theme.muted_text
-                    },
-                    heading && row.navigation,
-                    g.body,
-                );
-            }
+            let entry = self
+                .catalog
+                .as_ref()
+                .and_then(|catalog| catalog.get(&row.id));
+            paint_row_text(
+                canvas,
+                theme,
+                &metrics,
+                row,
+                entry.map_or(ValueOrigin::Default, |entry| entry.origin),
+                g.body,
+            );
             if row.navigation {
-                label(
+                // Drawn, not typed: the arrow looks the same in every font.
+                paint_chevron(
                     canvas,
-                    centered_label(row.control, font),
-                    "›",
-                    font,
+                    (
+                        row.bounds.x + row.bounds.width
+                            - metrics.pad
+                            - metrics.font * 0.5,
+                        row.bounds.y + row.bounds.height * 0.5,
+                    ),
+                    metrics.font * 0.75,
+                    true,
                     if selected || hovered {
                         theme.outline
                     } else {
                         theme.muted_text
                     },
-                    false,
                     g.body,
                 );
                 continue;
             }
             control(canvas, row.control, selected, theme, g.body);
-            let swatch_width = if let Some(SettingValue::Color(color)) = self
-                .catalog
-                .as_ref()
-                .and_then(|catalog| catalog.get(&row.id))
-                .map(|entry| &entry.value)
-            {
-                let size = (line - 4.0).min(row.control.height - 8.0);
-                color_swatch(
-                    canvas,
-                    Rect {
-                        x: row.control.x + 4.0,
-                        y: row.control.y + (row.control.height - size) * 0.5,
-                        width: size,
-                        height: size,
-                    },
-                    *color,
-                    theme,
-                    g.body,
-                );
-                line + pad
-            } else {
-                0.0
+            let Some(entry) = entry else {
+                continue;
             };
-            if let Some(entry) = self
-                .catalog
-                .as_ref()
-                .and_then(|catalog| catalog.get(&row.id))
-            {
-                if let SettingValue::Boolean(enabled) = entry.value {
-                    let switch = Rect {
-                        x: row.control.x + 8.0,
-                        y: row.control.y + (row.control.height - 14.0) * 0.5,
-                        width: 26.0,
-                        height: 14.0,
-                    };
-                    rounded_fill(
+            let control_active = selected
+                || self.pointer.is_some_and(|(x, y)| {
+                    g.body.contains(x, y) && row.control.contains(x, y)
+                });
+            match ControlStyle::of(entry) {
+                ControlStyle::Toggle => paint_toggle(
+                    canvas,
+                    theme,
+                    &metrics,
+                    row.control,
+                    matches!(entry.value, SettingValue::Boolean(true)),
+                    g.body,
+                ),
+                ControlStyle::Select => {
+                    paint_select_chevrons(
                         canvas,
-                        switch,
-                        7.0,
-                        if enabled { theme.outline } else { theme.raised },
+                        theme,
+                        &metrics,
+                        row.control,
+                        control_active,
                         g.body,
                     );
-                    rounded_fill(
+                    paint_caption(
                         canvas,
-                        Rect {
-                            x: switch.x + if enabled { 14.0 } else { 2.0 },
-                            y: switch.y + 2.0,
-                            width: 10.0,
-                            height: 10.0,
-                        },
-                        5.0,
-                        if enabled {
-                            theme.background
-                        } else {
-                            theme.muted_text
-                        },
+                        theme,
+                        &metrics,
+                        row.control,
+                        &row.value_lines,
+                        row.value_scale,
+                        (metrics.zone(), metrics.zone()),
+                        true,
                         g.body,
                     );
-                    label(
-                        canvas,
-                        centered_label(
-                            Rect {
-                                x: row.control.x + 38.0,
-                                width: (row.control.width - 42.0).max(0.0),
-                                ..row.control
-                            },
-                            font,
-                        ),
-                        if enabled { "On" } else { "Off" },
-                        font,
-                        theme.text,
-                        false,
-                        g.body,
-                    );
-                    continue;
                 }
-                if matches!(
-                    entry.kind,
-                    SettingKind::Number { .. } | SettingKind::ContinuousNumber { .. }
-                ) {
-                    let (decrement, input, increment) = numeric_zones(row.control, font);
+                ControlStyle::Stepper => {
+                    let (_, input, _) = numeric_zones(row.control, font);
                     let editor = self
                         .numeric_editor
                         .as_ref()
@@ -4559,74 +4280,57 @@ impl SettingsView {
                     if editor.is_some() {
                         rect(canvas, input, theme.raised, g.body);
                     }
-                    label(
-                        canvas,
-                        centered_label(decrement, font),
-                        "−",
-                        font,
-                        theme.text,
-                        false,
-                        g.body,
-                    );
-                    label(
-                        canvas,
-                        centered_label(increment, font),
-                        "+",
-                        font,
-                        theme.text,
-                        false,
-                        g.body,
-                    );
-                    let value = editor.map_or_else(
-                        || match &entry.value {
-                            SettingValue::Number(value) => number_label(entry, *value),
-                            _ => String::new(),
-                        },
-                        |editor| editor.draft.clone(),
-                    );
+                    paint_stepper_frame(canvas, theme, &metrics, row.control, g.body);
+                    let Some(editor) = editor else {
+                        paint_caption(
+                            canvas,
+                            theme,
+                            &metrics,
+                            input,
+                            &row.value_lines,
+                            1.0,
+                            (0.0, 0.0),
+                            true,
+                            g.body,
+                        );
+                        continue;
+                    };
+                    let value = editor.draft.clone();
                     let opts = DrawOpts {
                         font_size: font,
                         color: color_u8(theme.text),
                         ..DrawOpts::default()
                     };
-                    let caret = editor.map_or(value.len(), |editor| editor.caret);
+                    let caret = editor.caret;
                     let prefix = &value[..caret.min(value.len())];
                     let shift = (canvas.text().measure(prefix, &opts)
                         - (input.width - 16.0))
                         .max(0.0);
-                    if let Some(editor) = editor {
-                        if let Some(anchor) =
-                            editor.anchor.filter(|anchor| *anchor != caret)
-                        {
-                            let left =
-                                canvas.text().measure(&value[..anchor.min(caret)], &opts);
-                            let right =
-                                canvas.text().measure(&value[..anchor.max(caret)], &opts);
-                            rect(
-                                canvas,
-                                Rect {
-                                    x: input.x + 8.0 + left - shift,
-                                    y: input.y + 3.0,
-                                    width: (right - left).max(0.0),
-                                    height: (input.height - 6.0).max(0.0),
-                                },
-                                theme.outline,
-                                input.intersect(g.body).unwrap_or_default(),
-                            );
-                        }
-                        self.caret_rect = Rect {
-                            x: input.x + 8.0 + canvas.text().measure(prefix, &opts)
-                                - shift,
-                            y: input.y + 3.0,
-                            width: 1.0,
-                            height: (input.height - 6.0).max(0.0),
-                        };
+                    if let Some(anchor) = editor.anchor.filter(|anchor| *anchor != caret)
+                    {
+                        let left =
+                            canvas.text().measure(&value[..anchor.min(caret)], &opts);
+                        let right =
+                            canvas.text().measure(&value[..anchor.max(caret)], &opts);
+                        rect(
+                            canvas,
+                            Rect {
+                                x: input.x + 8.0 + left - shift,
+                                y: input.y + 3.0,
+                                width: (right - left).max(0.0),
+                                height: (input.height - 6.0).max(0.0),
+                            },
+                            theme.outline,
+                            input.intersect(g.body).unwrap_or_default(),
+                        );
                     }
-                    let shown = if editor.is_some() {
-                        format!("{}{}{}", prefix, self.preedit, &value[caret..])
-                    } else {
-                        value.clone()
+                    self.caret_rect = Rect {
+                        x: input.x + 8.0 + canvas.text().measure(prefix, &opts) - shift,
+                        y: input.y + 3.0,
+                        width: 1.0,
+                        height: (input.height - 6.0).max(0.0),
                     };
+                    let shown = format!("{}{}{}", prefix, self.preedit, &value[caret..]);
                     if let Some(clip) = input.intersect(g.body) {
                         canvas.text().draw_clipped(
                             input.x + 8.0 - shift,
@@ -4636,7 +4340,7 @@ impl SettingsView {
                             clip.array(),
                         );
                     }
-                    if editor.is_some() && self.preedit.is_empty() {
+                    if self.preedit.is_empty() {
                         rect(
                             canvas,
                             self.caret_rect,
@@ -4644,37 +4348,84 @@ impl SettingsView {
                             input.intersect(g.body).unwrap_or_default(),
                         );
                     }
-                    continue;
                 }
-            }
-            for (index, value) in row.value_lines.iter().enumerate() {
-                label(
+                ControlStyle::Color => {
+                    let swatch_width = if let SettingValue::Color(color) = &entry.value {
+                        let size = (line - 4.0).min(row.control.height - 8.0);
+                        color_swatch(
+                            canvas,
+                            Rect {
+                                x: row.control.x + 4.0,
+                                y: row.control.y + (row.control.height - size) * 0.5,
+                                width: size,
+                                height: size,
+                            },
+                            *color,
+                            theme,
+                            g.body,
+                        );
+                        line + pad
+                    } else {
+                        0.0
+                    };
+                    paint_caption(
+                        canvas,
+                        theme,
+                        &metrics,
+                        row.control,
+                        &row.value_lines,
+                        1.0,
+                        (swatch_width + 4.0, 4.0),
+                        false,
+                        g.body,
+                    );
+                }
+                ControlStyle::Text => paint_caption(
                     canvas,
-                    Rect {
-                        x: row.control.x + swatch_width + 4.0,
-                        y: row.control.y
-                            + (row.control.height - row.value_lines.len() as f32 * line)
-                                * 0.5
-                            + index as f32 * line,
-                        width: (row.control.width - swatch_width - 8.0).max(0.0),
-                        height: line,
-                    },
-                    value,
-                    font,
-                    theme.text,
+                    theme,
+                    &metrics,
+                    row.control,
+                    &row.value_lines,
+                    row.value_scale,
+                    (4.0, 4.0),
                     false,
                     g.body,
-                );
+                ),
+                ControlStyle::Button => paint_caption(
+                    canvas,
+                    theme,
+                    &metrics,
+                    row.control,
+                    &row.value_lines,
+                    row.value_scale,
+                    (4.0, 4.0),
+                    true,
+                    g.body,
+                ),
             }
         }
+        paint_scroll_cue(canvas, theme, g.body, self.scroll, self.content_height);
         if self.rows.is_empty() {
-            label(
+            let query = self.query().trim();
+            let headline = if query.is_empty() {
+                "No settings to show".to_string()
+            } else {
+                format!(
+                    "No settings match \u{201c}{}\u{201d}",
+                    abbreviated(query, 28)
+                )
+            };
+            paint_empty_state(
                 canvas,
+                theme,
+                &metrics,
                 g.body,
-                "No settings match this search.",
-                font,
-                theme.muted_text,
-                false,
+                &headline,
+                if query.is_empty() {
+                    "Go back to choose another page."
+                } else {
+                    "Clear the search to see every setting on this page."
+                },
                 g.body,
             );
         }
@@ -4941,6 +4692,7 @@ impl SettingsView {
         if sample.width <= 0.0 || sample.height <= 0.0 {
             return;
         }
+        let mut tag_layout: Option<TagSample> = None;
         if self.preview_selector_available() && self.is_tag_preview() {
             if self
                 .customizations
@@ -4973,17 +4725,31 @@ impl SettingsView {
                 .map_or(0, |tags| tags.len())
                 + 1;
             let columns = if sample.width >= 340.0 { 2 } else { 1 };
-            let list_height = (tag_count.div_ceil(columns) as f32 * row_height)
-                .min(sample.height * 0.70)
-                .min((sample.height - row_height * 1.5).max(0.0));
+            tag_layout = self.tag_layout(canvas.text(), sample.width);
+            // Tags first, the list right under them. The sample is only as
+            // tall as its rows (never under two, so it never looks empty) and
+            // the list takes what is left, up to what its own rows need; any
+            // spare room sits below the list instead of between the two.
+            let gap = 4.0;
+            let room = (sample.height - gap).max(0.0);
+            let chip_row = TagSample::row_height(font);
+            let chips_wanted =
+                tag_layout.as_ref().map_or(2, TagSample::rows).max(2) as f32 * chip_row
+                    + 2.0;
+            let list_wanted = tag_count.div_ceil(columns) as f32 * row_height;
+            let list_floor = list_wanted.min(row_height * 3.0);
+            let chips_height = chips_wanted
+                .min((room - list_floor).max(0.0))
+                .max(chip_row.min(room));
+            let list_height = (room - chips_height).clamp(0.0, list_wanted);
             if list_height > 0.0 {
                 self.preview_tag_list_area = Rect {
-                    y: sample.y + sample.height - list_height,
+                    y: sample.y + chips_height + gap,
                     height: list_height,
                     ..sample
                 };
-                sample.height = (sample.height - list_height - 4.0).max(0.0);
             }
+            sample.height = chips_height;
         }
         let key = self
             .customizations
@@ -4993,7 +4759,10 @@ impl SettingsView {
         let mut interactive = Vec::new();
         match key {
             Some("tags.enabled") => {
-                self.paint_tag_preview(canvas, sample, theme, &mut interactive)
+                let layout = tag_layout
+                    .take()
+                    .or_else(|| self.tag_layout(canvas.text(), sample.width));
+                self.paint_tag_preview(canvas, sample, theme, &mut interactive, layout)
             }
             Some(automexia_ui_model::settings::COMMAND_OUTPUT_HIGHLIGHTING) => {
                 self.paint_output_preview(canvas, sample, theme, &mut interactive)
@@ -5054,11 +4823,31 @@ impl SettingsView {
         self.preview_reveal_selection = false;
     }
 
+    /// The tag sample packed for `width`, when this page has one to show.
+    fn tag_layout(&self, text: &mut Text, width: f32) -> Option<TagSample> {
+        let snapshot = self
+            .customizations
+            .as_ref()
+            .and_then(|navigation| navigation.slot_pages.as_ref())?;
+        TagSample::new(snapshot, text, self.font, width)
+    }
+
     fn paint_tag_roster(&mut self, canvas: &mut impl Canvas, theme: UiTheme) {
         let area = self.preview_tag_list_area;
         if area.width <= 0.0 || area.height <= 0.0 {
             return;
         }
+        // A hairline separates the sample from the list that edits it.
+        rect(
+            canvas,
+            Rect {
+                y: area.y - 2.0,
+                height: 1.0,
+                ..area
+            },
+            theme.border,
+            self.geometry.preview,
+        );
         let Some(snapshot) = self
             .customizations
             .as_ref()
@@ -5223,21 +5012,22 @@ impl SettingsView {
         sample: Rect,
         theme: UiTheme,
         interactive: &mut Vec<(SettingId, Rect)>,
+        layout: Option<TagSample>,
     ) {
-        let Some(snapshot) = self
-            .customizations
-            .as_ref()
-            .and_then(|navigation| navigation.slot_pages.as_ref())
-            .cloned()
+        let Some(TagSample {
+            recipe,
+            appearance,
+            foreground,
+            terminal_background,
+            row_height,
+            tag_font,
+            items,
+            band,
+        }) = layout
         else {
             self.paint_generic_preview(canvas, sample, theme);
             return;
         };
-        let configured_recipe = snapshot.preview_recipe();
-        let recipe = configured_recipe.with_context(snapshot.preview_context());
-        let appearance = snapshot.preview_appearance();
-        let foreground = snapshot.preview_foreground();
-        let (terminal_background, _) = snapshot.preview_terminal_colors();
         let enabled = self.preview_bool("tags.enabled") && appearance.enabled;
         if !enabled {
             label(
@@ -5254,62 +5044,6 @@ impl SettingsView {
         // Paint the sample on the actual terminal canvas color; application
         // chrome intentionally uses a different palette.
         rect(canvas, sample, terminal_background, sample);
-        let row_height = (self.font * 1.8).clamp(18.0, 30.0);
-        let metrics = prompt_tag_metrics(row_height);
-        // Fictional context uses the same visibility projection as terminal
-        // bands; toggling discovery never changes the saved recipe.
-        let mut items = preview_items(&recipe, &appearance);
-        if matches!(
-            recipe.arrangement,
-            BarArrangement::Split | BarArrangement::TwoLine
-        ) {
-            items.sort_by_key(|item| {
-                item.lane == automexia_ui_model::information_bar::BarLane::Trailing
-            });
-        }
-        let available_width = (sample.width - 4.0).max(1.0);
-        let (padding, gap, break_before, trailing_start) =
-            bar_layout_hints(&recipe, &items, metrics, available_width);
-        let labels: Vec<_> = items
-            .iter()
-            .map(|item| {
-                let m = item.style.metrics(row_height);
-                Label {
-                    text: &item.value,
-                    leading: item.icon.map_or(0.0, |_| m.icon_slot + m.icon_gap),
-                    padding: item.style.layout_padding(
-                        recipe.visual,
-                        row_height,
-                        padding,
-                    ),
-                    align_end: false,
-                }
-            })
-            .collect();
-        let Some(band) = pack_with_tag_joins(
-            &labels,
-            available_width,
-            gap,
-            &break_before,
-            trailing_start,
-            automexia_ui_model::information_bar::styled_tag_join_overlap(
-                recipe.visual,
-                &items,
-                row_height,
-                available_width,
-            ),
-            |index, value| {
-                let item = &items[index];
-                let opts = crate::automexia::presentation::tag_text_options(
-                    canvas.text(),
-                    &item.style,
-                    item.style.metrics(row_height).font_size,
-                );
-                canvas.text().measure(value, &opts)
-            },
-        ) else {
-            return;
-        };
         self.preview_total_rows = band
             .fragments
             .iter()
@@ -5481,7 +5215,7 @@ impl SettingsView {
                 canvas,
                 sample,
                 "No visible sample tags",
-                metrics.font_size,
+                tag_font,
                 theme.muted_text,
                 false,
                 sample,
@@ -6388,6 +6122,117 @@ fn preview_rounded_outline(
 /// The resolved items of the live sample. It applies the same Kubernetes and
 /// cloud label choices as the terminal's prompt bands, so the preview shows
 /// what the next prompt will.
+/// The fictional tag sample packed for one width. The panel asks for it first
+/// to learn how many rows the tags need, so the tag list can sit right under
+/// them instead of being pinned to the bottom of the panel with a hole between.
+struct TagSample {
+    recipe: automexia_ui_model::information_bar::BarRecipe,
+    appearance: rio_backend::config::presentation::TagAppearance,
+    foreground: [u8; 3],
+    terminal_background: [f32; 4],
+    row_height: f32,
+    tag_font: f32,
+    items: Vec<automexia_ui_model::information_bar::ResolvedBarItem>,
+    band: crate::automexia::ui::command_info::Band,
+}
+
+impl TagSample {
+    /// Height of one row of sample tags at the interface font size.
+    fn row_height(font: f32) -> f32 {
+        (font * 1.8).clamp(18.0, 30.0)
+    }
+
+    fn new(
+        snapshot: &SlotPageSnapshot,
+        text: &mut Text,
+        font: f32,
+        width: f32,
+    ) -> Option<Self> {
+        let configured = snapshot.preview_recipe();
+        let recipe = configured
+            .with_context(snapshot.preview_context())
+            .into_owned();
+        let appearance = snapshot.preview_appearance();
+        let foreground = snapshot.preview_foreground();
+        let (terminal_background, _) = snapshot.preview_terminal_colors();
+        let row_height = Self::row_height(font);
+        let metrics = prompt_tag_metrics(row_height);
+        // Fictional context uses the same visibility projection as terminal
+        // bands; toggling discovery never changes the saved recipe.
+        let mut items = preview_items(&recipe, &appearance);
+        if matches!(
+            recipe.arrangement,
+            BarArrangement::Split | BarArrangement::TwoLine
+        ) {
+            items.sort_by_key(|item| {
+                item.lane == automexia_ui_model::information_bar::BarLane::Trailing
+            });
+        }
+        let available_width = (width - 4.0).max(1.0);
+        let (padding, gap, break_before, trailing_start) =
+            bar_layout_hints(&recipe, &items, metrics, available_width);
+        let labels: Vec<_> = items
+            .iter()
+            .map(|item| {
+                let m = item.style.metrics(row_height);
+                Label {
+                    text: &item.value,
+                    leading: item.icon.map_or(0.0, |_| m.icon_slot + m.icon_gap),
+                    padding: item.style.layout_padding(
+                        recipe.visual,
+                        row_height,
+                        padding,
+                    ),
+                    align_end: false,
+                }
+            })
+            .collect();
+        let band = pack_with_tag_joins(
+            &labels,
+            available_width,
+            gap,
+            &break_before,
+            trailing_start,
+            automexia_ui_model::information_bar::styled_tag_join_overlap(
+                recipe.visual,
+                &items,
+                row_height,
+                available_width,
+            ),
+            |index, value| {
+                let item = &items[index];
+                let opts = crate::automexia::presentation::tag_text_options(
+                    text,
+                    &item.style,
+                    item.style.metrics(row_height).font_size,
+                );
+                text.measure(value, &opts)
+            },
+        )?;
+        drop(labels);
+        Some(Self {
+            recipe,
+            appearance,
+            foreground,
+            terminal_background,
+            row_height,
+            tag_font: metrics.font_size,
+            items,
+            band,
+        })
+    }
+
+    /// Rows the tags occupy, never fewer than one.
+    fn rows(&self) -> usize {
+        self.band
+            .fragments
+            .iter()
+            .map(|fragment| fragment.row + 1)
+            .max()
+            .unwrap_or(1)
+    }
+}
+
 fn preview_items(
     recipe: &automexia_ui_model::information_bar::BarRecipe,
     appearance: &rio_backend::config::presentation::TagAppearance,
@@ -6662,6 +6507,19 @@ fn display_value(entry: &SettingDescriptor) -> String {
         SettingValue::Action => "Open".into(),
     }
 }
+/// Text painted inside a control. Chevrons, steppers and switches are drawn as
+/// shapes, so the caption is the bare value. `display_value` stays the
+/// accessible text and spells the arrows and signs out.
+fn control_caption(entry: &SettingDescriptor) -> String {
+    match (&entry.value, &entry.kind) {
+        (SettingValue::Choice(value), SettingKind::Choice { options }) => options
+            .iter()
+            .find(|option| &option.value == value)
+            .map_or_else(|| value.clone(), |option| option.label.clone()),
+        (SettingValue::Number(value), _) => number_label(entry, *value),
+        _ => display_value(entry),
+    }
+}
 fn number_label(entry: &SettingDescriptor, value: f64) -> String {
     // Font preferences are f32; preserve their shortest round-trip label.
     // Other continuous f64 values retain their full representation.
@@ -6686,331 +6544,6 @@ fn parse_color(value: &str, alpha: bool) -> Option<[u8; 4]> {
         (color.alpha * 255.0).round() as u8,
     ])
 }
-fn color_swatch(
-    canvas: &mut impl Canvas,
-    bounds: Rect,
-    color: [u8; 4],
-    theme: UiTheme,
-    clip: Rect,
-) {
-    control(canvas, bounds, false, theme, clip);
-    let inner = Rect {
-        x: bounds.x + 2.0,
-        y: bounds.y + 2.0,
-        width: (bounds.width - 4.0).max(0.0),
-        height: (bounds.height - 4.0).max(0.0),
-    };
-    for y in 0..2 {
-        for x in 0..2 {
-            rect(
-                canvas,
-                Rect {
-                    x: inner.x + inner.width * x as f32 * 0.5,
-                    y: inner.y + inner.height * y as f32 * 0.5,
-                    width: inner.width * 0.5,
-                    height: inner.height * 0.5,
-                },
-                if (x + y) % 2 == 0 {
-                    [0.75, 0.75, 0.75, 1.0]
-                } else {
-                    [0.3, 0.3, 0.3, 1.0]
-                },
-                clip,
-            );
-        }
-    }
-    rect(
-        canvas,
-        inner,
-        color.map(|channel| f32::from(channel) / 255.0),
-        clip,
-    );
-}
-fn wrapped(value: &str, width: f32, text: &mut Text, opts: &DrawOpts) -> Vec<String> {
-    let mut result = Vec::new();
-    let mut line = String::new();
-    for word in value.split_inclusive(char::is_whitespace) {
-        let mut next = line.clone();
-        next.push_str(word);
-        if text.measure(&next, opts) <= width {
-            line = next;
-            continue;
-        }
-        if !line.trim_end().is_empty() {
-            result.push(line.trim_end().to_owned());
-        }
-        line.clear();
-        let word = word.trim_start();
-        if text.measure(word, opts) <= width {
-            line = word.into();
-            continue;
-        }
-        for grapheme in word.graphemes(true) {
-            let mut next = line.clone();
-            next.push_str(grapheme);
-            if !line.is_empty() && text.measure(&next, opts) > width {
-                result.push(line);
-                line = grapheme.into();
-            } else {
-                line = next;
-            }
-        }
-    }
-    if !line.trim_end().is_empty() {
-        result.push(line.trim_end().to_owned());
-    }
-    result
-}
-
-/// Keep untrusted extension prose compact in the sheet while retaining the
-/// complete descriptor for search and accessibility. Availability reasons are
-/// laid out separately and never clipped by this helper.
-fn visual_description_lines(
-    entry: &SettingDescriptor,
-    width: f32,
-    text: &mut Text,
-    opts: &DrawOpts,
-) -> Vec<String> {
-    use automexia_ui_model::settings::SettingOwner;
-
-    let is_extension = matches!(&entry.owner, SettingOwner::Extension(_));
-    let mut lines = wrapped(&entry.description, width, text, opts);
-    if is_extension && lines.len() > 2 {
-        lines.truncate(2);
-        if let Some(last) = lines.last_mut() {
-            while !last.is_empty() && text.measure(&format!("{last}…"), opts) > width {
-                let end = last
-                    .grapheme_indices(true)
-                    .next_back()
-                    .map_or(0, |(start, _)| start);
-                last.truncate(end);
-            }
-            if text.measure("…", opts) <= width {
-                last.push('…');
-            }
-        }
-    }
-    lines
-}
-
-fn rect(canvas: &mut impl Canvas, bounds: Rect, color: [f32; 4], clip: Rect) {
-    if let Some(bounds) = bounds.intersect(clip) {
-        canvas.rect(bounds.array(), color);
-    }
-}
-fn rounded_fill(
-    canvas: &mut impl Canvas,
-    bounds: Rect,
-    radius: f32,
-    color: [f32; 4],
-    clip: Rect,
-) {
-    if let Some(visible) = bounds.intersect(clip) {
-        // Subtracting intersected edges can change a fully contained f32 width
-        // by one ULP. Test containment directly so fractional DPI stays rounded.
-        if bounds.x >= clip.x
-            && bounds.y >= clip.y
-            && bounds.x + bounds.width <= clip.x + clip.width
-            && bounds.y + bounds.height <= clip.y + clip.height
-        {
-            canvas.rounded_rect(
-                bounds.array(),
-                radius.min(bounds.height * 0.5).min(bounds.width * 0.5),
-                color,
-            );
-        } else {
-            // Canvas rounded primitives have no scissor. Keep a partially
-            // scrolled control inside its panel instead of leaking its corners.
-            canvas.rect(visible.array(), color);
-        }
-    }
-}
-fn rounded_surface(canvas: &mut impl Canvas, bounds: Rect, color: [f32; 4], clip: Rect) {
-    rounded_fill(
-        canvas,
-        bounds,
-        crate::renderer::ui_theme::CONTROL_RADIUS,
-        color,
-        clip,
-    );
-}
-fn centered_label(bounds: Rect, font: f32) -> Rect {
-    Rect {
-        y: bounds.y + ((bounds.height - font * 1.45) * 0.5).max(0.0),
-        height: (font * 1.45).min(bounds.height),
-        ..bounds
-    }
-}
-fn control(
-    canvas: &mut impl Canvas,
-    bounds: Rect,
-    focused: bool,
-    theme: UiTheme,
-    clip: Rect,
-) {
-    rounded_surface(
-        canvas,
-        bounds,
-        if focused { theme.outline } else { theme.raised },
-        clip,
-    );
-    let border = if focused { 2.0 } else { 1.0 };
-    rounded_fill(
-        canvas,
-        Rect {
-            x: bounds.x + border,
-            y: bounds.y + border,
-            width: (bounds.width - 2.0 * border).max(0.0),
-            height: (bounds.height - 2.0 * border).max(0.0),
-        },
-        crate::renderer::ui_theme::CONTROL_RADIUS - border,
-        theme.background,
-        clip,
-    );
-}
-fn hint_accent(theme: UiTheme, color: [f32; 4]) -> [f32; 4] {
-    automexia_ui_model::ensure_contrast(
-        color,
-        theme.raised,
-        automexia_ui_model::MIN_TEXT_CONTRAST + 0.1,
-    )
-}
-
-fn action_button(
-    canvas: &mut impl Canvas,
-    bounds: Rect,
-    text: (&str, &str),
-    font: f32,
-    state: (bool, bool),
-    theme: UiTheme,
-    clip: Rect,
-) {
-    control(canvas, bounds, state.0, theme, clip);
-    let font = font * 0.9;
-    let opts = DrawOpts {
-        font_size: font * 0.8,
-        bold: true,
-        ..DrawOpts::default()
-    };
-    let key_width = canvas.text().measure(text.1, &opts) + 12.0;
-    let caption_width = (bounds.width - key_width - 20.0).max(0.0);
-    let mut caption = text.0;
-    let caption_opts = DrawOpts {
-        font_size: font,
-        ..DrawOpts::default()
-    };
-    if canvas.text().measure(caption, &caption_opts) + 8.0 > caption_width {
-        caption = match caption {
-            "Reset all" | "Reset default" | "Reset to inherit" | "Reset tag"
-            | "Reset colors" => "Reset",
-            "Export patch" => "Export",
-            "Restore saved" => "Restore",
-            other => other,
-        };
-    }
-    let measured = canvas.text().measure(caption, &caption_opts) + 8.0;
-    let caption_font = (font * (caption_width / measured).min(1.0))
-        .max(9.0)
-        .min(font);
-    label(
-        canvas,
-        centered_label(
-            Rect {
-                x: bounds.x + 6.0,
-                width: caption_width,
-                ..bounds
-            },
-            caption_font,
-        ),
-        caption,
-        caption_font,
-        if state.1 {
-            theme.text
-        } else {
-            theme.muted_text
-        },
-        false,
-        clip,
-    );
-    let key = Rect {
-        x: bounds.x + (bounds.width - key_width - 7.0).max(0.0),
-        y: bounds.y + (bounds.height - font * 1.4) * 0.5,
-        width: key_width.min(bounds.width),
-        height: font * 1.4,
-    };
-    rounded_fill(
-        canvas,
-        key,
-        crate::renderer::ui_theme::KEYCAP_RADIUS,
-        theme.surface,
-        clip,
-    );
-    label(
-        canvas,
-        centered_label(key, font * 0.8),
-        text.1,
-        font * 0.8,
-        if state.1 {
-            hint_accent(theme, theme.accent)
-        } else {
-            theme.muted_text
-        },
-        true,
-        clip,
-    );
-}
-
-// Only call with UI-owned hints; save errors and other feedback stay ordinary text.
-fn shortcut_hint(
-    canvas: &mut impl Canvas,
-    bounds: Rect,
-    value: &str,
-    font: f32,
-    theme: UiTheme,
-    clip: Rect,
-) {
-    if let Some(bounds) = bounds.intersect(clip) {
-        crate::renderer::ui_theme::draw_shortcut_hint(
-            canvas.text(),
-            [
-                bounds.x + 4.0,
-                bounds.y + 2.0,
-                (bounds.width - 4.0).max(0.0),
-                (bounds.height - 2.0).max(0.0),
-            ],
-            value,
-            font,
-            theme,
-        );
-    }
-}
-
-fn label(
-    canvas: &mut impl Canvas,
-    bounds: Rect,
-    value: &str,
-    font: f32,
-    color: [f32; 4],
-    bold: bool,
-    clip: Rect,
-) {
-    if let Some(clip) = bounds.intersect(clip) {
-        let opts = DrawOpts {
-            font_size: font,
-            color: color_u8(color),
-            bold,
-            ..DrawOpts::default()
-        };
-        canvas.text().draw_clipped(
-            bounds.x + 4.0,
-            bounds.y + 2.0,
-            value,
-            &opts,
-            clip.array(),
-        );
-    }
-}
-
 #[cfg(test)]
 #[path = "settings_view_tests.rs"]
 mod tests;

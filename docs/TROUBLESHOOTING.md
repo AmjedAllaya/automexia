@@ -93,6 +93,33 @@ Automexia package. In a source checkout, the [WSL guide](user-guide/remote-and-w
 also describes how to install the hooks inside one distro. Open a new WSL
 shell after installation so its startup files load the adapter.
 
+## A remote host reports an unknown terminal type
+
+Messages such as `'xterm-automexia': unknown terminal type` or a broken `clear`,
+`less` or `vim` on the remote host mean the host has no terminfo entry for the
+terminal type your pane advertises. OpenSSH forwards the local `TERM` by default.
+
+1. In Bash, Zsh or Fish inside Automexia, run `type ssh`. It should report a
+   function from the Automexia shell integration. If it reports a file or alias,
+   load the integration again (see [Shell integration](SHELL-INTEGRATION.md#typed-ssh))
+   or use `automexia +ssh -- host` directly.
+2. Check that `AUTOMEXIA_SSH` is not set to `0` and that a custom `ssh` alias or
+   function is not taking precedence.
+3. For other shells, run `TERM=xterm-256color ssh host` or
+   `automexia +ssh --integration terminal -- host`.
+4. As a last resort on the remote side, set `TERM=xterm-256color` in that
+   session.
+
+Another `TERM` that you or a multiplexer chose is never changed.
+
+If you turned on `AUTOMEXIA_SSH_TERMINFO=1` or `--terminfo` and a host that was
+rebuilt under the same name now reports the unknown terminal, Automexia still
+remembers that it installed the definition there. Run
+`automexia +ssh-cache --remove user@host` (add `:port` for a port other than 22)
+and connect again, or `automexia +ssh-cache --prune` to drop expired records.
+A host that cannot take the definition (no `sh` or `tic`) keeps using
+`xterm-256color`.
+
 ## `wsl` takes a long time to open
 
 Most of the wait usually comes from WSL and the distro rather than the
@@ -245,6 +272,38 @@ Move Linux work to a WSL-native checkout such as `~/src/automexia-terminal` and
 keep Windows/MSVC work in the NTFS checkout. Do not share `target/` between
 them. The complete workflow is in [Windows and WSL development](WSL-DEVELOPMENT.md).
 
+## `cargo clean` or `cargo purge` reports "Access is denied" on Windows
+
+Windows does not let Cargo delete an executable while a process runs it.
+Earlier versions of `cargo automexia` ran a copy of the debug build from
+`target\automexia-runtime`, so `cargo clean` failed on that copy for as long as
+it ran. A copy can run after the last window closes: with keep-warm on, the
+default, a hidden `automexia.exe --automexia-wsl-warm-up` helper keeps running
+from the same copy. The [`wsl` section](#wsl-takes-a-long-time-to-open)
+describes the helper.
+
+Current `cargo automexia` runs its copies from a directory beside your other
+local Automexia data, outside the Cargo target, so `cargo clean` no longer
+meets a running copy. The first launch after you update removes the earlier
+`target\automexia-runtime` folder once nothing in it runs. If a launch reports
+copies it retained, or `cargo clean` still fails, release the process that
+holds the old copy, then clean again:
+
+1. End the helper. With an Automexia window open, set `keep-warm = false` under
+   `[wsl]` in the [configuration](CONFIGURATION.md#wsl); Automexia then stops
+   the helper. Or run `wsl --shutdown`, which stops every running distro and
+   ends the helper with them.
+2. Close every Automexia window you started from the checkout. If the failing
+   path is still in use, open Task Manager, find the `automexia.exe` whose
+   file location is that path, and end it.
+3. Run `cargo clean` or `cargo purge` again. Or run `cargo automexia` once
+   more, which removes copies that no longer run.
+
+To see the launch copies' location and size, run `cargo storage`; set
+`AUTOMEXIA_LAUNCH_DIR` to an absolute directory to keep them elsewhere. The
+directory holds only copies of the debug build and the console runtime, so you
+can delete it whenever Automexia is not running.
+
 ## C: or D: is filling up
 
 First inspect rather than delete:
@@ -253,11 +312,14 @@ First inspect rather than delete:
 cargo storage
 ```
 
-Close Automexia windows, then remove workspace build artifacts with:
+Remove workspace build artifacts with:
 
 ```text
 cargo purge
 ```
+
+The copies that `cargo automexia` runs are outside the target and are not
+removed by it; `cargo storage` shows their size and location.
 
 The complete gate uses an isolated target and removes it after ordinary success
 or failure. If `AUTOMEXIA_KEEP_VERIFY_TARGET=1` was set for diagnosis, unset it

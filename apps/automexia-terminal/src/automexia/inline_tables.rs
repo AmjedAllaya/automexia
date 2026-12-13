@@ -9,7 +9,7 @@ pub fn cell_width(text: &str) -> usize {
         .sum()
 }
 /// Translate the configured overflow choice into the model's layout policy.
-/// Unset follows the product default, which is the compact smart layout.
+/// Unset follows the product default, which shows every value in full.
 pub fn layout_options(tables: &TableAppearance) -> LayoutOptions {
     LayoutOptions {
         overflow: match tables.overflow.unwrap_or_default() {

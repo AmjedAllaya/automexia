@@ -1,0 +1,68 @@
+$ terraform plan
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+  ~ update in-place
+  - destroy
+-/+ destroy and then create replacement
+
+Terraform will perform the following actions:
+
+  # aws_instance.web will be created
+  + resource "aws_instance" "web" {
+      + ami           = "ami-123456"
+      + id            = (known after apply)
+      + instance_type = "t2.micro"
+      + tags          = {
+          + "Name" = "web"
+        }
+    }
+
+  # aws_instance.db will be updated in-place
+  ~ resource "aws_instance" "db" {
+      ~ instance_type = "t2.small" -> "t2.micro"
+        id            = "i-0abc"
+        # (3 unchanged attributes hidden)
+    }
+
+  # aws_s3_bucket.logs will be destroyed
+  - resource "aws_s3_bucket" "logs" {
+      - bucket = "logs" -> null
+    }
+
+  # aws_instance.cache must be replaced
+-/+ resource "aws_instance" "cache" {
+      ~ id = "i-1" -> (known after apply)
+    }
+
+Plan: 2 to add, 1 to change, 2 to destroy.
+
+Changes to Outputs:
+  + address = (known after apply)
+  - old     = "x" -> null
+
+aws_instance.web: Creating...
+aws_instance.web: Still creating... [10s elapsed]
+aws_instance.web: Creation complete after 12s [id=i-0abc]
+aws_s3_bucket.logs: Destroying... [id=logs]
+aws_s3_bucket.logs: Destruction complete after 1s
+
+Apply complete! Resources: 2 added, 1 changed, 2 destroyed.
+
+$ pulumi up
+Previewing update (dev):
+     Type                 Name       Plan
+ +   pulumi:pulumi:Stack  demo-dev   create
+Resources:
+    + 3 created
+    ~ 1 updated
+    - 1 deleted
+    5 unchanged
+
+Duration: 12s
+
+- a normal bullet
++ another plus row
+3 added to the list
+  - an indented bullet after a plan
+  # a comment that will be created later

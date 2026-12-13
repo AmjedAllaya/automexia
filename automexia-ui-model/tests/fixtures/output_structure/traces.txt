@@ -1,0 +1,54 @@
+Traceback (most recent call last):
+  File "/srv/app/app.py", line 12, in <module>
+    main()
+  File "/srv/app/main.py", line 7, in main
+    raise ValueError("bad input")
+ValueError: bad input
+DeprecationWarning: the imp module is deprecated
+Exception in thread "main" java.lang.IllegalStateException: boom
+	at com.example.Main.run(Main.java:42)
+	at com.example.Main.main(Main.java:10)
+	at java.base/java.util.ArrayList.get(ArrayList.java:427)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+Caused by: java.io.IOException: disk full
+	at com.example.Io.write(Io.java:88)
+	... 2 more
+TypeError: Cannot read properties of undefined (reading 'id')
+    at handler (/srv/app/index.js:14:22)
+    at Layer.handle [as handle_request] (/srv/app/node_modules/express/lib/router/layer.js:95:5)
+    at new Promise (<anonymous>)
+    at /srv/app/server.js:3:1
+panic: runtime error: index out of range [3] with length 3
+
+goroutine 1 [running]:
+main.main()
+	/srv/app/main.go:12 +0x1d
+exit status 2
+thread 'main' panicked at src/main.rs:12:5:
+index out of bounds: the len is 3 but the index is 7
+stack backtrace:
+   0: rust_begin_unwind
+             at /rustc/abc123/library/std/src/panicking.rs:645:5
+   1: core::panicking::panic_fmt
+   2: app::main
+             at ./src/main.rs:12:5
+Unhandled exception. System.NullReferenceException: Object reference not set to an instance of an object.
+   at App.Program.Main(String[] args) in /srv/app/Program.cs:line 14
+Process exited with code 1
+Command failed with exit code 127
+Process exited with code 0
+Segmentation fault (core dumped)
+Aborted (core dumped)
+Killed
+Terminated
+Cancelled by user
+make: *** [Makefile:12: all] Error 2
+[***] masked value
+at the end of the day we ship
+at least 3 files changed
+File "notes" is missing
+Killed the process after 5s
+Aborted merge, nothing changed
+Error 2 occurred in the second pass
+The exit status is documented in the manual.
+exit status

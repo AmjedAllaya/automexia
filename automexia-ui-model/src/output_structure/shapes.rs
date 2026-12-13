@@ -90,6 +90,45 @@ pub(super) fn duration_unit_word(word: &str) -> bool {
     DURATION_WORDS.contains(&word)
 }
 
+/// A rate unit that follows a number: `req/s`, `it/s`, `files/min`.
+pub(super) fn rate_unit_word(word: &str) -> bool {
+    word.split_once('/')
+        .is_some_and(|(unit, per)| rate_unit(unit, per))
+}
+
+fn rate_unit(unit: &str, per: &str) -> bool {
+    (1..=8).contains(&unit.len())
+        && unit.bytes().all(|b| b.is_ascii_alphabetic())
+        && matches!(per, "s" | "sec" | "min" | "m" | "h")
+}
+
+/// `3.2MB/s` and `38.2it/s` (a number, a unit and a period), and `12.3MB/45.6MB`
+/// (progress of one size against another).
+fn rate_or_ratio(text: &str) -> Option<FieldRole> {
+    let (left, right) = text.split_once('/')?;
+    if is_attached_size(left) && !left.ends_with("/s") && is_attached_size(right) {
+        return Some(FieldRole::Size);
+    }
+    let split = left
+        .bytes()
+        .position(|b| !(b.is_ascii_digit() || b == b'.'))?;
+    let (number, unit) = left.split_at(split);
+    if !is_number(number) || !rate_unit(unit, right) {
+        return None;
+    }
+    Some(if size_unit_word(unit) || is_attached_size(left) {
+        FieldRole::Size
+    } else {
+        FieldRole::Number
+    })
+}
+
+/// `00:12<00:14`, `01:02:03<?`.
+fn is_timer_pair(text: &str) -> bool {
+    text.split_once('<')
+        .is_some_and(|(done, left)| is_clock(done) && (left == "?" || is_clock(left)))
+}
+
 /// `512B`, `1.5GB`, `968G`, `256Mi`, `3MB/s`.
 fn is_attached_size(text: &str) -> bool {
     let text = text.strip_suffix("/s").unwrap_or(text);
@@ -181,6 +220,9 @@ fn is_path_byte(b: u8) -> bool {
 /// `:line[:column]`. `None` when `text` is not path-shaped.
 pub(super) fn path_len(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
+    if bytes.first() == Some(&b'/') && text.contains(':') && path_list(text) {
+        return Some(bytes.len());
+    }
     let (body, with_line) = split_line_suffix(text);
     let b = body.as_bytes();
     let path = if body.len() >= 2 && b[0] == b'/' && b[1] != b'/' {
@@ -198,7 +240,8 @@ pub(super) fn path_len(text: &str) -> Option<usize> {
         // `C:\dir` and `C:/dir`, or a `\\server\share` UNC path.
         true
     } else {
-        relative_path_shape(body)
+        (relative_path_shape(body) && !assignment(body))
+            || (with_line && source_file_name(body))
     };
     if !path {
         return None;
@@ -206,6 +249,61 @@ pub(super) fn path_len(text: &str) -> Option<usize> {
     // A bare `12:5` suffix on a non-path must not make a path.
     let len = if with_line { body.len() } else { bytes.len() };
     Some(len)
+}
+
+/// File extensions of source and configuration files that compilers, linters
+/// and test runners name with a line: `main.c:12:5`, `Widget.java:30`.
+const SOURCE_EXTENSIONS: [&str; 62] = [
+    "asm", "bash", "c", "cc", "cfg", "cjs", "clj", "cmake", "conf", "cpp", "cs", "css",
+    "cxx", "dart", "erl", "ex", "exs", "fs", "gradle", "go", "h", "hcl", "hh", "hpp",
+    "hs", "html", "hxx", "java", "jl", "js", "json", "jsx", "kt", "kts", "less", "lua",
+    "m", "md", "mjs", "mk", "mm", "nim", "php", "proto", "ps1", "py", "pyi", "rb", "rs",
+    "scala", "scss", "sh", "sol", "sql", "svelte", "swift", "tf", "toml", "ts", "tsx",
+    "vue", "zig",
+];
+
+/// A bare source file name such as `main.c`, `app.ts` or `Widget.java`: only
+/// meaningful where a `:line` or `(line,col)` suffix says it is a location.
+pub(super) fn source_file_name(text: &str) -> bool {
+    let Some((stem, ext)) = text.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty()
+        && stem.len() <= 96
+        && stem.bytes().all(is_path_byte)
+        && stem.bytes().any(|b| b.is_ascii_alphanumeric())
+        && SOURCE_EXTENSIONS
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(ext))
+}
+
+/// `/usr/local/bin:/usr/bin:/bin`, `/host/data:/data`: two or more rooted paths
+/// joined by colons (`PATH`, volume mappings).
+fn path_list(text: &str) -> bool {
+    let mut count = 0;
+    for part in text.split(':') {
+        let bytes = part.as_bytes();
+        if bytes.len() < 2
+            || bytes[0] != b'/'
+            || bytes[1] == b'/'
+            || !bytes.iter().all(|c| *c == b'/' || is_path_byte(*c))
+        {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 2
+}
+
+/// `HOME=/home/user`, `year=2024/month=01`: a name, `=`, and a value that has
+/// slashes. The value is a path, the word is not.
+fn assignment(text: &str) -> bool {
+    let Some(eq) = text.find('=') else {
+        return false;
+    };
+    eq > 0
+        && !text[..eq].contains(['/', '\\'])
+        && text[eq + 1..].bytes().next().is_some_and(|b| b != b'=')
 }
 
 /// `src/main.rs`, `resolute-updates/main`, `a/b/c`, but not `and/or`, `3/12`,
@@ -493,8 +591,13 @@ pub(super) fn level_word(text: &str) -> Option<FieldRole> {
     match text {
         "ERROR" | "FATAL" | "CRITICAL" | "PANIC" | "FAILED" | "FAIL" | "ERR"
         | "SEVERE" => Some(FieldRole::Error),
-        "WARN" | "WARNING" | "WRN" => Some(FieldRole::Warning),
-        "OK" | "PASS" | "PASSED" | "SUCCESS" | "DONE" => Some(FieldRole::Success),
+        "FAILURE" | "CONFLICT" => Some(FieldRole::Error),
+        "WARN" | "WARNING" | "WRN" | "SKIP" | "SKIPPED" | "XFAIL" | "XPASS" => {
+            Some(FieldRole::Warning)
+        }
+        "OK" | "PASS" | "PASSED" | "SUCCESS" | "SUCCESSFUL" | "SUCCEEDED" | "DONE" => {
+            Some(FieldRole::Success)
+        }
         "INFO" | "NOTICE" | "INF" => Some(FieldRole::Info),
         "DEBUG" | "TRACE" | "DBG" | "TRC" if upper => Some(FieldRole::Debug),
         _ => None,
@@ -524,6 +627,32 @@ pub(super) fn label_level(text: &str) -> Option<FieldRole> {
     }
 }
 
+/// `ValueError`, `java.io.IOException`, `System.NullReferenceException`,
+/// `DeprecationWarning`: the type name that opens an error report.
+pub(super) fn exception_label(core: &str) -> Option<FieldRole> {
+    if !(6..=120).contains(&core.len())
+        || !core
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'))
+    {
+        return None;
+    }
+    let name = core.rsplit('.').next()?;
+    if !name.as_bytes().first()?.is_ascii_uppercase() {
+        return None;
+    }
+    [
+        ("Error", FieldRole::Error),
+        ("Exception", FieldRole::Error),
+        ("Failure", FieldRole::Error),
+        ("Fault", FieldRole::Error),
+        ("Warning", FieldRole::Warning),
+    ]
+    .into_iter()
+    .find(|(suffix, _)| name.len() > suffix.len() && name.ends_with(suffix))
+    .map(|(_, role)| role)
+}
+
 pub(super) fn status_glyph(ch: char) -> Option<FieldRole> {
     match ch {
         '\u{2713}' | '\u{2714}' | '\u{2705}' | '\u{2611}' => Some(FieldRole::Success),
@@ -532,6 +661,7 @@ pub(super) fn status_glyph(ch: char) -> Option<FieldRole> {
         }
         '\u{26a0}' => Some(FieldRole::Warning),
         '\u{2139}' => Some(FieldRole::Info),
+        ch if super::progress::is_spinner(ch) => Some(FieldRole::Info),
         _ => None,
     }
 }
@@ -729,6 +859,20 @@ pub(super) fn classify_word(core: &str) -> Option<FieldRole> {
     if is_ipv4(core) {
         return Some(FieldRole::Network);
     }
+    // Before paths: `3.2MB/s`, `38.2it/s` and `12.3MB/45.6MB` are not `a/b`.
+    if core.contains('/') {
+        if let Some(role) = rate_or_ratio(core) {
+            return Some(role);
+        }
+    }
+    // `00:12<00:14`: elapsed and remaining time of a progress meter.
+    if core.contains('<') && is_timer_pair(core) {
+        return Some(FieldRole::Duration);
+    }
+    // Before paths: `HTTP/1.1` is a protocol version, not `a/b`.
+    if super::network::http_version(core) {
+        return Some(FieldRole::Version);
+    }
     if path_len(core).is_some() {
         return Some(FieldRole::Path);
     }
@@ -753,7 +897,11 @@ pub(super) fn classify_word(core: &str) -> Option<FieldRole> {
     if is_counter(core) {
         return Some(FieldRole::Counter);
     }
-    if is_uuid(core) || is_pointer(core) || is_hash_id(core) {
+    if is_uuid(core)
+        || is_pointer(core)
+        || is_hash_id(core)
+        || super::vcs::is_commit_range(core)
+    {
         return Some(FieldRole::Identifier);
     }
     if is_number(core) {
