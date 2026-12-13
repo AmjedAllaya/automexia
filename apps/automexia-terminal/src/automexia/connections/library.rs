@@ -152,6 +152,10 @@ pub enum LibraryEdit {
         expected_entity_revision: u64,
         workspace_id: String,
     },
+    /// Replace the remembered Hub view (grouping and filters). The document
+    /// revision is the only guard: preferences hold no entity, approval or
+    /// credential, so a save never invalidates anything.
+    SetPreferences { preferences: HubPreferences },
 }
 
 impl LibraryEdit {
@@ -676,7 +680,9 @@ fn validate_document(document: &ConnectionLibraryDocument) -> Result<(), Library
     }
     validate_preferences(&document.preferences)
 }
-fn validate_preferences(preferences: &HubPreferences) -> Result<(), LibraryError> {
+pub(crate) fn validate_preferences(
+    preferences: &HubPreferences,
+) -> Result<(), LibraryError> {
     if let Some(tag) = preferences.tag.as_deref() {
         if tag.trim().is_empty()
             || tag.len() > MAX_PREFERENCE_TEXT_BYTES
@@ -1314,6 +1320,10 @@ pub fn preview_library_edit(
                 .ok_or_else(|| LibraryError::new(LibraryErrorCode::EntityNotFound))?;
             document.workspaces.workspaces.remove(index);
             format!("workspace:{workspace_id}")
+        }
+        LibraryEdit::SetPreferences { preferences } => {
+            document.preferences = preferences;
+            "preferences".to_owned()
         }
     };
     validate_document(&document)?;
