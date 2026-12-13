@@ -1862,7 +1862,18 @@ $wallpaperConfig
     # Require the complete fixed context before using it as the later CMD
     # comparison oracle; comparing a partial startup snapshot races discovery.
     # Namespace freshness remains metadata; the visible label has no decoration.
-    $fixtureSegments = @('main', 'platform', 'eu-west-1', 'local', 'workspace', 'demo')
+    # The published segment is the whole label: the Kubernetes tag and the cloud
+    # tag each carry two parts joined by " <middle dot> "; which part a tag
+    # shows is chosen later, at presentation time, by the user's settings.
+    $tagPartSeparator = ' ' + [string][char]0x00B7 + ' '
+    $fixtureSegments = @(
+        'main',
+        ('automexia-lab' + $tagPartSeparator + 'platform'),
+        ('development' + $tagPartSeparator + 'eu-west-1'),
+        'local',
+        'workspace',
+        'demo'
+    )
     $fixtureDeadline = [DateTime]::UtcNow.AddSeconds(15)
     while (@($fixtureSegments | Where-Object { $_ -notin @($initialPanel.context_segments) }).Count -gt 0 -and
            [DateTime]::UtcNow -lt $fixtureDeadline) {
