@@ -34,8 +34,10 @@ These guides cover current behavior, configuration, development, and release sta
 | Configuration | [Configuration](CONFIGURATION.md) |
 | Keyboard | [Keyboard](KEYBOARD.md) |
 | Table output | [Focused core table view](user-guide/table-output.md) |
+| Readable output | [Colored structure of ordinary output](user-guide/readable-output.md), [rule reference](OUTPUT-STRUCTURE.md) |
 | Keyboard hyperlinks | [Link review, opening and copying](user-guide/hyperlinks.md) |
 | Command line | [CLI](CLI-REFERENCE.md) |
+| Named places | [Go to desktop, home or downloads by name](user-guide/places.md) |
 | Directory opening | [Desktop handoff and preview](user-guide/open-directory.md) |
 | File editing | [Editor choice, file position and preview](user-guide/edit-file.md) |
 | Repository navigation | [Git remote and issue-page opening](user-guide/open-repository.md) |

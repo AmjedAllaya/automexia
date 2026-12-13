@@ -1,0 +1,51 @@
+Action	[phase|Downloading]  [muted|[][percent|=========>]          [muted|]] [percent|45%] [size|12.3MB/27.1MB] [size|3.2MB/s] eta [duration|5s]
+Plain	[percent|45%][muted|[][percent|===========>]        [muted|]] [size|12.3M]  [size|3.2MB/s]    eta [duration|5s]
+Plain	 [percent|45%][muted||][percent|████▌]     [muted||] [counter|450/1000] [[duration|00:12<00:14], [number|38.2it/s]]
+Plain	[percent|100%][muted||][percent|██████████][muted||] [counter|1000/1000] [[duration|00:26<00:00], [number|38.2it/s]]
+Plain	  [percent|0%][muted||]          [muted||] [counter|0/1000] [00:00<?, ?it/s]
+Plain	[percent|████████████][muted|░░░░░░░░] [percent|60%]
+Plain	[muted|[][percent|#####]     [muted|]] [percent|50%]
+Plain	[muted|[][percent|====>]     [muted|]] [percent|40%]
+Plain	[muted|[][percent|----->]    [muted|]] [percent|33%]
+KeyValue	[label|Progress:] [muted|[][percent|##########][muted|]] [percent|100%]
+Action	[info|⠋] [phase|Installing] dependencies...
+Action	[info|⠙] [phase|Fetching] metadata
+Plain	[success|✔] Installed [number|124] packages in [duration|3.2s]
+Action	[[counter|1/4]] [phase|Resolving] packages...
+Action	[[counter|2/4]] [phase|Fetching] packages...
+Action	([counter|1/3]) [phase|Installing] [subject|widget] ([version|1.2.3-1])
+Action	([counter|2/3]) [phase|Installing] [subject|gadget] ([version|4.5.6-2])
+Action	[ [percent|45%]] [phase|Building] CXX object [path|src/CMakeFiles/app.dir/main.cpp.o]
+Action	[ [percent|90%]] [phase|Linking] CXX executable app
+Plain	[[percent|100%]] Built target app
+Action	[phase|Step] [counter|3/9] : RUN apt-get update
+Action	 [marker|--->] [phase|Running in] [identifier|4f2a9c1b7d3e]
+ListItem	 [marker|--->] [identifier|8c1d2e3f4a5b]
+Action	[phase|Removing] intermediate container [identifier|4f2a9c1b7d3e]
+Action	[counter|#5] [[counter|2/4]] [phase|RUN] apt-get update
+Plain	[counter|#5] transferring context: [size|2B] [success|done]
+Action	[counter|#5] [phase|CACHED]
+Plain	[counter|#5] [success|DONE] [duration|3.2s]
+KeyValue	[identifier|a1b2c3d4e5f6]: Downloading [muted|[][percent|=====>]     [muted|]]  [size|12.3MB/45.6MB]
+KeyValue	[identifier|a1b2c3d4e5f6]: Pull [success|complete]
+Plain	Download [success|complete]
+Action	[phase|Uploading] build context [size|2.048kB]
+Action	[phase|Fetching] [number|3] of [number|10] files...
+Action	[phase|Retrying in] 5s... (attempt [counter|2/5])
+Action	[phase|Attempt] [counter|2/5]
+KeyValue	[label|Elapsed:] [timestamp|00:01:23]
+KeyValue	[label|Speed:] [size|3.2MB/s], [number|2000 req/s], [number|38.2it/s]
+Plain	[success|Done] in [duration|3.4s].
+Plain	All [success|done]!
+Plain	Please complete the form below.
+Plain	Complete the following steps:
+Plain	Press release notes are published Monday.
+ListItem	[marker||] name [muted||] size [muted||]
+Plain	|------|------|
+Plain	|======|======|
+Plain	[***] hidden
+Plain	[[info|INFO]] starting
+ListItem	[success|[x]] shipped
+ListItem	[muted|[ ]] pending
+Plain	See [path|docs/a/b] and [path|notes/1/2] for details.
+Plain	Step one is to wait.

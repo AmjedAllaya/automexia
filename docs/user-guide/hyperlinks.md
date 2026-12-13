@@ -32,6 +32,24 @@ accidentally paste or activate a covered pane. Normal modifier-click opening is
 unchanged outside keyboard review. Table/image/search surfaces retain their
 own input; this feature does not rewrite terminal cells or selection.
 
+## What the default rule matches
+
+Outside OSC 8 links, the default rule finds URLs with a known scheme and local
+file paths (`/abs`, `./rel`, `../rel`, `~/x`, `$VAR/x`, `.hidden/x`, and bare
+relative paths such as `src/main.rs`). Text around a match is not part of it:
+
+- A URL does not end in `.` or `,`, and unbalanced closing brackets are left out.
+- A path does not end in sentence punctuation (`:` `.` `;` `!` `?`), so
+  `See /etc/hosts.` opens `/etc/hosts`. The dots of a final `.` or `..` segment
+  are kept, so `cd ../..` still matches in full.
+- A path does not include trailing spaces. Full-screen programs often leave blank
+  cells after a path, and those cells are no longer opened as part of its name.
+- A path may contain single spaces (`/tmp/my notes/a.txt`), but a space that
+  follows `:` `;` `!` or `?` ends it.
+
+The pattern follows the one in Ghostty's `src/config/url.zig` and is kept in step
+with it. Rules you list under `[[hints.rules]]` replace the default rule.
+
 ## Safety and limits
 
 Explicit OSC 8 destinations retain their punctuation exactly, including any `;`

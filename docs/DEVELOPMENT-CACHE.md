@@ -10,6 +10,7 @@ assurance tools own it, and deleting it changes only the next build time.
 |---|---|
 | Final Cargo artifacts | The workspace `target` directory; kept for normal development and removable with `cargo purge`. |
 | Cargo intermediate artifacts | `target/build`; separated from final artifacts through Cargo's `build-dir` setting. |
+| Launch copies | `cargo automexia` runs a copy of the debug executable and, on Windows, the pinned console runtime. On Windows they live in local application data, keyed by Cargo target, and are never removed by `cargo clean`; the next launch reclaims stopped copies. `AUTOMEXIA_LAUNCH_DIR` chooses another absolute directory. `cargo storage` reports their size. |
 | Complete-gate artifacts | Final outputs and `build` intermediates inside a uniquely named verification target; removed after success or ordinary failure. |
 | Assurance executables | A platform- and version-addressed immutable toolset in the shared Automexia cache. |
 | Package-manager downloads and runtime state | Separate mutable `downloads` and `runtime` directories in the shared cache. |
@@ -141,7 +142,8 @@ manual command. Never overwrite an unrelated existing hook.
 - Use `AUTOMEXIA_KEEP_VERIFY_TARGET=1` only for diagnosis. The owner marker is
   released before retaining the target so a later reviewed cleanup can find it.
 - `cargo purge` remains the Cargo-owned way to remove the current checkout's
-  target after closing running Automexia processes.
+  target. It does not remove launch copies outside the target; delete their
+  directory, shown by `cargo storage`, when Automexia is not running.
 
 Local `sccache`, alternative Rust backends, nightly toolchains, and a mandatory
 Python tool manager are deliberately not part of the default contributor path.

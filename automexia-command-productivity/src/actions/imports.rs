@@ -536,6 +536,7 @@ fn action_from_record(
         },
         enabled: true,
         alias_projection: None,
+        table_row: None,
     };
     validate_quick_actions(QuickActionDocument {
         schema_version: QUICK_ACTION_SCHEMA_VERSION,
@@ -853,6 +854,7 @@ pub fn build_trusted_task_bridge(
         },
         enabled: true,
         alias_projection: None,
+        table_row: None,
     };
     validate_quick_actions(QuickActionDocument {
         schema_version: QUICK_ACTION_SCHEMA_VERSION,

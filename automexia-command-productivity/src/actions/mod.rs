@@ -10,6 +10,7 @@ mod model;
 mod packs;
 mod projection;
 mod provider;
+mod table_row;
 mod validation;
 mod workflow;
 pub use workflow::{
@@ -34,9 +35,10 @@ pub use imports::{
 };
 pub use model::{
     ActionProvenance, ActionScope, ActionTemplate, AliasArgumentPolicy, AliasProjection,
-    AliasProjectionMode, ArgumentToken, CompletionMode, ExecutionMode, OverridePolicy,
-    Placeholder, PlaceholderSensitivity, QuickAction, QuickActionDocument, RiskClass,
-    ShellKind, TaskRunner, WorkingDirectoryPolicy, QUICK_ACTION_SCHEMA_VERSION,
+    AliasProjectionMode, ArgumentToken, ColumnBinding, CompletionMode, ExecutionMode,
+    OverridePolicy, Placeholder, PlaceholderSensitivity, QuickAction,
+    QuickActionDocument, RiskClass, ShellKind, TableRowBinding, TaskRunner,
+    WorkingDirectoryPolicy, QUICK_ACTION_SCHEMA_VERSION,
 };
 pub use packs::{
     action_digest, builtin_pack, builtin_packs, evaluate_pack_health,
@@ -68,6 +70,10 @@ pub use provider::{
     ProviderActionReview, ProviderActionSnapshot, ProviderActionSpec,
     MAX_PROVIDER_ACTIONS, MAX_PROVIDER_ACTIONS_PER_PROVIDER,
     MAX_PROVIDER_PRESENTATION_FIELDS, PROVIDER_ACTION_SCHEMA_VERSION,
+};
+pub use table_row::{
+    is_unset_cell, normalize_column_name, RowBindError, MAX_TABLE_COLUMN_NAME_BYTES,
+    MAX_TABLE_REQUIRED_COLUMNS, MAX_TABLE_ROW_BINDINGS,
 };
 pub use validation::{
     ValidationCode, ValidationError, MAX_ACTIONS, MAX_ARGUMENTS_PER_ACTION,

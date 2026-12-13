@@ -38,6 +38,7 @@ fn minimal_action(index: usize) -> QuickAction {
         provenance: ActionProvenance::User,
         enabled: true,
         alias_projection: None,
+        table_row: None,
     }
 }
 

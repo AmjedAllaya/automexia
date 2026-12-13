@@ -51,6 +51,7 @@ use rio_backend::config::colors::{
     term::List, AnsiColor, ColorArray, Colors, NamedColor,
 };
 use rio_backend::config::navigation::Navigation;
+use rio_backend::config::presentation::StructureAppearance;
 use rio_backend::config::Config;
 use rio_backend::event::EventProxy;
 use rio_backend::sugarloaf::Sugarloaf;
@@ -109,9 +110,17 @@ fn refresh_output_classifications(
     content: &mut RenderableContent,
     damage: TerminalDamage,
     output_eligible: bool,
+    structure: Option<StructureAppearance>,
     first_continues: bool,
 ) {
     let eligibility_changed = content.output_colors_eligible != output_eligible;
+    // Turning the structure engine on or off, or changing what it colors,
+    // repaints the whole viewport.
+    let structure_changed = content.output_structure.setting != structure;
+    content.output_structure.setting = structure;
+    if structure_changed {
+        content.frame_damage = TerminalDamage::Full;
+    }
     if eligibility_changed {
         content.output_colors_eligible = output_eligible;
         content.frame_damage = TerminalDamage::Full;
@@ -122,6 +131,7 @@ fn refresh_output_classifications(
         }
     }
     if eligibility_changed
+        || structure_changed
         || !matches!(damage, TerminalDamage::Noop | TerminalDamage::CursorOnly)
     {
         content.input_accents.refresh(
@@ -130,22 +140,22 @@ fn refresh_output_classifications(
             output_eligible,
         );
         if output_eligible {
-            crate::grid_emit::classify_visible_output_with_accents(
+            crate::grid_emit::classify_visible_output_structured(
                 &content.visible_rows,
                 content.columns,
                 first_continues,
                 &mut content.output_classification_pending,
                 &mut content.output_accents_pending,
                 &mut content.output_classification_scratch,
+                &mut content.output_structure,
             );
             // A write to the final softwrapped fragment can change the entire
             // logical row's status or move fields on retained source fragments.
-            let mut previous_accents = content.output_accents.iter().peekable();
-            let mut pending_accents = content.output_accents_pending.iter().peekable();
             for (index, row) in content.visible_rows.iter_mut().enumerate() {
-                let accents_changed = previous_accents
-                    .next_if(|accent| accent.row == index)
-                    != pending_accents.next_if(|accent| accent.row == index);
+                let accents_changed = content.output_accents.row(index)
+                    != content.output_accents_pending.row(index)
+                    || content.output_accents.icon(index)
+                        != content.output_accents_pending.icon(index);
                 if content.output_classifications.get(index)
                     != content.output_classification_pending.get(index)
                     || accents_changed
@@ -1246,6 +1256,14 @@ impl Renderer {
         }
     }
 
+    /// Whether the palette in effect is light or dark, judged by the default
+    /// background. Programs read this through `CSI ? 996 n` and mode 2031, so the
+    /// answer follows whatever theme the window shows, built in or user-defined.
+    pub fn color_scheme(&self) -> rio_backend::ansi::color_scheme::ColorScheme {
+        let [red, green, blue, _] = self.named_colors.background.0;
+        rio_backend::ansi::color_scheme::ColorScheme::from_srgb([red, green, blue])
+    }
+
     /// Apply live configuration without replacing the renderer object.
     ///
     /// Renderer replacement is unsafe for runtime UI: it resets the command
@@ -1868,6 +1886,9 @@ impl Renderer {
                     &mut context.renderable_content,
                     damage,
                     output_eligible,
+                    (self.presentation.output_highlighting
+                        && self.presentation.output_structure)
+                        .then_some(self.presentation.structure),
                     first_continues,
                 );
             }
@@ -2979,6 +3000,31 @@ mod prompt_visual_anchor_tests {
         assert_eq!(
             renderer.island.as_ref().unwrap().appearance,
             base.presentation.interface.header
+        );
+    }
+
+    #[test]
+    fn color_scheme_follows_the_live_theme_background() {
+        use rio_backend::ansi::color_scheme::ColorScheme;
+        use rio_backend::config::theme::AppearanceTheme;
+        let mut config = Config::default();
+        let mut renderer = Renderer::new(&config);
+        let mut seen = [false; 2];
+        for entry in crate::automexia::theme_gallery::builtins() {
+            let theme = entry.theme.unwrap();
+            config.colors = theme.colors;
+            renderer.update_config(&config);
+            // Programs hear what the gallery shows for the same theme.
+            let expected = match theme.appearance() {
+                AppearanceTheme::Light => ColorScheme::Light,
+                AppearanceTheme::Dark => ColorScheme::Dark,
+            };
+            assert_eq!(renderer.color_scheme(), expected, "{}", entry.name);
+            seen[(expected == ColorScheme::Light) as usize] = true;
+        }
+        assert!(
+            seen == [true, true],
+            "the built-in themes must cover both a dark and a light theme"
         );
     }
 

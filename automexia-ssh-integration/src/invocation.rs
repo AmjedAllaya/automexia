@@ -208,6 +208,52 @@ impl Invocation {
         Passthrough(PassReason::NoDestination)
     }
 
+    /// Whether the arguments ask OpenSSH for a remote terminal with `-t`/`-tt`,
+    /// the only way to get one for a command (`ssh -t host vim`). The last of
+    /// `-t` and `-T` wins, as in OpenSSH, and options may follow the
+    /// destination. This is a hint for display-only terminal compatibility,
+    /// never an authorization: `-o RequestTTY=...` is deliberately not read.
+    pub fn requests_terminal(&self) -> bool {
+        let mut requested = false;
+        let mut destination = false;
+        let mut index = 0;
+        while index < self.arguments.len() {
+            let Some(argument) = self.arguments[index].to_str() else {
+                return false;
+            };
+            index += 1;
+            if argument == "--" {
+                break;
+            }
+            let flags = argument.as_bytes();
+            if flags.len() < 2 || flags[0] != b'-' {
+                if destination {
+                    // The remote command starts here; its words are not options.
+                    break;
+                }
+                destination = true;
+                continue;
+            }
+            let mut offset = 1;
+            while offset < flags.len() {
+                match flags[offset] {
+                    b't' => requested = true,
+                    b'T' => requested = false,
+                    flag if b"BbcDEeFIiJLlmOoPpQRSWw".contains(&flag) => {
+                        // The value is the rest of this argument, or the next one.
+                        if offset + 1 == flags.len() {
+                            index += 1;
+                        }
+                        break;
+                    }
+                    _ => {}
+                }
+                offset += 1;
+            }
+        }
+        requested
+    }
+
     /// Recognize the native argument grammar for the explicit SSH wrapper.
     /// Interactive means eligible for a separate effective-configuration check,
     /// never permission to append a remote command. Values are neither split nor

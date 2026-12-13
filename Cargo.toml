@@ -1,6 +1,5 @@
 [workspace]
 members = [
-    "automexia-agent-workspace",
     "automexia-keybindings",
     "automexia-extension-api",
     "automexia-extension-runtime",
@@ -11,6 +10,7 @@ members = [
     "automexia-terminal-protocol",
     "automexia-command-productivity",
     "automexia-devops",
+    "extensions/agent-workspace",
     "extensions/devops-aws",
     "extensions/devops-azure",
     "extensions/devops-gcp",
@@ -79,7 +79,7 @@ shell-integration-environment = "AUTOMEXIA_SHELL_INTEGRATION"
 
 [workspace.dependencies]
 accesskit = "=0.25.1"
-automexia-agent-workspace = { path = "automexia-agent-workspace", version = "0.0.4-alpha" }
+automexia-agent-workspace = { path = "extensions/agent-workspace", version = "0.0.4-alpha" }
 automexia-keybindings = { path = "automexia-keybindings", version = "0.0.4-alpha" }
 automexia-extension-api = { path = "automexia-extension-api", version = "0.0.4-alpha" }
 automexia-extension-runtime = { path = "automexia-extension-runtime", version = "0.0.4-alpha" }

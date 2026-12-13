@@ -1,0 +1,9 @@
+Heading	[marker|==>] [heading|Installing wget]
+Heading	[marker|==>] [heading|Downloading] [url|https://example.com/wget-1.21.tar.gz]
+Heading	[marker|#] [heading|Release notes]
+Heading	[marker|##] [heading|Changes]
+Heading	[muted|===] [heading|Setup] [muted|===]
+Heading	[heading|[general]]
+Heading	[heading|Section Title]
+Rule	[muted|-------------]
+KeyValue	[label|Usage:] tool [OPTIONS] <FILE>

@@ -1,0 +1,51 @@
+On branch main
+Your branch is ahead of 'origin/main' by 2 commits.
+
+Changes to be committed:
+  (use "git restore --staged <file>..." to unstage)
+	new file:   docs/new.md
+	renamed:    old.rs -> src/new.rs
+
+Changes not staged for commit:
+	modified:   src/main.rs
+	deleted:    old.txt
+
+Unmerged paths:
+	both modified:   src/lib.rs
+	deleted by us:   gone.txt
+
+Untracked files:
+	notes.md
+
+ M src/main.rs
+M  src/staged.rs
+A  src/added.rs
+MM src/both.rs
+D  gone.rs
+R  old.rs -> new.rs
+UU src/conflict.rs
+?? notes.md
+!! target/
+A README.md
+M and N are letters
+To https://git.example.invalid/alice/widget.git
+   1a2b3c4..5d6e7f8  main -> main
+ ! [rejected]        main -> main (non-fast-forward)
+ * [new branch]      feature -> origin/feature
+ * [new tag]         v1.0 -> v1.0
+ - [deleted]         (none) -> old
+ = [up to date]      dev -> origin/dev
+ + 1a2b3c4...5d6e7f8 topic -> topic (forced update)
+CONFLICT (content): Merge conflict in src/main.rs
+ src/main.rs | 12 ++++++++----
+ docs/new.md |  4 ++++
+ old.txt     |  3 ---
+ 3 files changed, 12 insertions(+), 4 deletions(-)
+ 1 file changed, 1 insertion(+)
+ 1 file changed, 2 deletions(-)
+ create mode 100644 docs/new.md
+ delete mode 100644 old.txt
+Modified: yesterday
+  modified: nothing at all here
+a | b ++
+the 12 insertions(+) were a typo

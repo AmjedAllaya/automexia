@@ -525,6 +525,7 @@ shortcut still open the external editor.
 [presentation]
 inline-tables = true
 output-highlighting = true
+output-structure = true
 command-output-highlighting = true
 kubernetes-highlighting = true
 command-timestamps = true
@@ -535,8 +536,33 @@ command-timestamps = true
 | `presentation.inline-tables` | `true` | Add borders and compact, readable cells to recognized header tables. Disabled output uses the original terminal grid. |
 | `presentation.command-output-highlighting` | `true` | Tint ordinary completed-command output by exit status in Customizations → Terminal output colors. |
 | `presentation.output-highlighting` | `true` | Color detected logs, package progress and general statuses, independently of command backgrounds and Kubernetes. |
+| `presentation.output-structure` | `true` | Color the shape of ordinary output (headings, facts, lists, action words, sizes, versions, paths, URLs, diffs, diagnostics, prompts) without changing any text. Requires `output-highlighting`. See [Readable output](user-guide/readable-output.md). |
 | `presentation.kubernetes-highlighting` | `true` | Color recognized Kubernetes readiness and status rows in Customizations → Kubernetes status colors. |
 | `presentation.command-timestamps` | `true` | Show completion timestamps. Disabling this keeps exit status, duration and terminal-owned command metadata. |
+
+**Output structure groups.** `output-structure` can be tuned by group; every
+key defaults to `true`, and unknown keys are rejected.
+
+```toml
+[presentation.structure]
+headings = true
+values = true
+status = true
+diffs = true
+emphasis = true
+dim-zero = true
+icons = true
+```
+
+| Key | Effect |
+|---|---|
+| `presentation.structure.headings` | Headings, list items, labels, action words, subjects, confirmation prompts and the secret or account word of password and login prompts. |
+| `presentation.structure.values` | Sizes, durations, versions, paths, URLs, addresses, identifiers, numbers and timestamps. |
+| `presentation.structure.status` | `error`, `warning`, `ok`, `✓` and `✗` style status words and symbols. |
+| `presentation.structure.diffs` | Added, removed and hunk lines of a unified diff. |
+| `presentation.structure.emphasis` | Bold for headings, action words and statuses (never on cells a program already styled). |
+| `presentation.structure.dim-zero` | Quiet zero counts (`0 failed`) so counts that matter stand out. |
+| `presentation.structure.icons` | A lock, shield or person icon after a password, code or username prompt. Drawn over an empty cell, never part of the terminal's text. Needs `headings`. |
 
 **Command timestamps** customizes the date, time and result independently. Each
 can appear before/after the tags or on a row above/below them, aligned left or
@@ -592,13 +618,13 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 | `border-style` | `"solid"` | `"none"`, `"solid"`, `"dashed"`, `"dotted"`, `"double"`. |
 | `border-weight` | `"thin"` | `"thin"`, `"medium"`, `"thick"`. |
 | `outer-border` | `true` | Draw the table frame. |
-| `row-lines` | `true` | Draw separators between data rows. |
-| `column-lines` | `true` | Draw separators between columns. |
+| `row-lines` | Follows `banding` | Draw hairlines between data rows. Unset, they are drawn only when `banding` is `"none"`, because alternating rows already separate the rows. |
+| `column-lines` | `false` | Draw separators between columns. |
 | `header-separator` | `true` | Draw the line beneath the header. |
-| `header-bold` | `false` | Use bold header text. |
-| `overflow` | `"smart"` | How a value that does not fit its column is shown. `"smart"` keeps whole words, gives every column room by priority and ends a clipped value with `…`; `"wrap"` wraps every value onto as many lines as it needs; `"truncate"` keeps one line per value. Also under Customizations → Inline tables → Long values. |
-| `semantic-colors` | `true` | Tint a status cell and color identifiers, numbers, times and addresses by their shape. Set `false` for plain text. Explicit terminal colors and selection always win. Also under Customizations → Inline tables → Value colors. |
-| `banding` | `"none"` | `"none"`, `"rows"`, `"columns"`, `"checkerboard"`. |
+| `header-bold` | `true` | Use bold header text. |
+| `overflow` | `"smart"` | How a value that does not fit its column is shown. `"smart"` shows every value in full: words stay whole, a long word breaks at its natural separators (`/`, `,`, `:`, `-` and similar), and column widths keep the table short; `"wrap"` wraps every value between any two characters; `"truncate"` keeps one line per value and ends a clipped value with `…`. Also under Customizations → Inline tables → Long values. |
+| `semantic-colors` | `true` | Tint a status cell and color identifiers, numbers, times, addresses and file paths by their shape. Set `false` for plain text. Explicit terminal colors and selection always win. Also under Customizations → Inline tables → Value colors. |
+| `banding` | `"rows"` | `"none"`, `"rows"`, `"columns"`, `"checkerboard"`. |
 | `border-color` | Theme outline | `#RRGGBBAA`; alpha controls border opacity. |
 | `header-foreground` | Terminal foreground | `#RRGGBB`. |
 | `header-background` | Theme raised surface | `#RRGGBBAA`. |
@@ -609,10 +635,23 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 
 `overflow` and `semantic-colors` change only how a table is drawn. The terminal
 grid, copy, selection and scrollback keep the original text, so copied values
-are never shortened or recolored. Set `overflow = "wrap"` to restore the earlier
-layout that wraps every long value.
+are never shortened or recolored. Set `overflow = "truncate"` for one compact line
+per row, or `"wrap"` for the earlier layout that wraps between any two characters.
 
-For a striped table without internal rules:
+The default look is a bold header on a soft band with a clear rule beneath it,
+softly alternating rows, a faint frame and no column rules. The rules and stripes
+are derived from the active theme, so they stay quiet in light and dark themes.
+For the earlier look, which has no alternating rows but draws every rule:
+
+```toml
+[presentation.tables]
+banding = "none"
+row-lines = true
+column-lines = true
+header-bold = false
+```
+
+For a striped table with a dotted frame and your own colors:
 
 ```toml
 [presentation.tables]
@@ -822,6 +861,19 @@ echo the input. Failed theme reload retains the last working configuration.
 Semantic DevOps identities retain their distinct anchor
 hues and apply contrast correction against the context background; user theme
 colors still own terminal ANSI output, search, and selection precedence.
+
+### Light or dark, as programs see it
+
+Programs that pick their own palette, such as editors and TUIs, can ask the
+terminal whether it is light or dark. Automexia answers `CSI ? 996 n` with
+`CSI ? 997 ; 1 n` (dark) or `CSI ? 997 ; 2 n` (light), and a program that sets DEC
+private mode 2031 (`CSI ? 2031 h`) is told again whenever a theme change moves the
+window between the two. The answer comes from the default background of the theme
+in effect, built in or your own, by the same rule the Theme Gallery uses for a
+theme's light or dark label (Rec. 709 brightness above one half is light), so the
+two always agree. It describes the window's palette: a program that changes its
+own colors with OSC 11 does not change it, and with per-profile themes the answer
+follows the theme currently shown. Nothing is sent unless a program asked.
 
 ## Hints
 

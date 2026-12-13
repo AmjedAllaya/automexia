@@ -1,8 +1,8 @@
 use automexia_command_productivity::actions::{
     expand_for_shell, ActionIndex, ActionLayer, ActionProvenance, ActionScope,
-    ActionTemplate, ArgumentToken, ExecutionMode, LayerIdentity, Placeholder,
-    PlaceholderBindings, QuickAction, QuickActionDocument, RiskClass, SearchContext,
-    ShellKind,
+    ActionTemplate, ArgumentToken, ColumnBinding, ExecutionMode, LayerIdentity,
+    Placeholder, PlaceholderBindings, QuickAction, QuickActionDocument, RiskClass,
+    SearchContext, ShellKind, TableRowBinding,
 };
 use automexia_extension_api::{compact_label, compact_middle};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
@@ -28,6 +28,7 @@ fn source_with_actions(count: usize) -> String {
             provenance: ActionProvenance::User,
             enabled: true,
             alias_projection: None,
+            table_row: None,
         })
         .collect();
     toml::to_string(&QuickActionDocument {
@@ -136,6 +137,7 @@ fn quick_action_search_and_expansion(criterion: &mut Criterion) {
         provenance: ActionProvenance::User,
         enabled: true,
         alias_projection: None,
+        table_row: None,
     };
     let mut bindings = PlaceholderBindings::default();
     bindings.insert("namespace", "production worktree 项目");
@@ -148,6 +150,153 @@ fn quick_action_search_and_expansion(criterion: &mut Criterion) {
                     black_box(&bindings),
                 )
                 .expect("benchmark expansion must remain valid"),
+            )
+        })
+    });
+}
+
+/// The widest table the viewer shows (64 columns) against the most columns one
+/// action may bind (32): checking a header and reading one row into a quoted
+/// command, which is what opening the row action list and choosing one costs.
+fn quick_action_table_rows(criterion: &mut Criterion) {
+    const COLUMNS: usize = 64;
+    const BOUND: usize = 32;
+    let header: Vec<String> = (0..COLUMNS)
+        .map(|index| format!("Column Name {index}"))
+        .collect();
+    let row: Vec<String> = (0..COLUMNS)
+        .map(|index| format!("value {index} 项目 it's"))
+        .collect();
+    let placeholders: Vec<Placeholder> = (0..BOUND)
+        .map(|index| Placeholder {
+            name: format!("p{index}"),
+            prompt: format!("Value {index}"),
+            sensitivity: Default::default(),
+            required: true,
+            default: None,
+        })
+        .collect();
+    // The last bound column forces the longest header scan.
+    let binding = TableRowBinding {
+        requires: vec![header[COLUMNS - 1].to_uppercase()],
+        bindings: (0..BOUND)
+            .map(|index| ColumnBinding {
+                placeholder: format!("p{index}"),
+                column: header[COLUMNS - 1 - index].to_lowercase(),
+            })
+            .collect(),
+    };
+    let action = QuickAction {
+        id: "benchmark.table-row".into(),
+        display_name: "Table row benchmark".into(),
+        description: String::new(),
+        tags: Vec::new(),
+        scope: ActionScope::GlobalUser,
+        shells: vec![ShellKind::Bash],
+        template: ActionTemplate::TypedArgv {
+            executable_id: "tool".into(),
+            arguments: (0..BOUND)
+                .map(|index| ArgumentToken::Placeholder {
+                    name: format!("p{index}"),
+                })
+                .collect(),
+        },
+        placeholders,
+        working_directory_policy: Default::default(),
+        risk: RiskClass::ReadOnly,
+        execution: ExecutionMode::Insert,
+        provenance: ActionProvenance::User,
+        enabled: true,
+        alias_projection: None,
+        table_row: Some(binding.clone()),
+    };
+    criterion.bench_function("quick_action_table_row_matches_header_64", |bencher| {
+        bencher.iter(|| black_box(binding.matches_header(black_box(&header))))
+    });
+    criterion.bench_function("quick_action_table_row_bind_and_expand_32", |bencher| {
+        bencher.iter(|| {
+            let bindings = binding
+                .bind_row(black_box(&header), black_box(&row))
+                .expect("benchmark row must bind");
+            black_box(
+                expand_for_shell(black_box(&action), ShellKind::Bash, &bindings)
+                    .expect("benchmark row must expand"),
+            )
+        })
+    });
+}
+
+/// Listing the actions of one table when the index is as full as it can be:
+/// 1,024 actions, a quarter of them bound to columns, searched with a
+/// 16-column header. This is what opening the row action list costs the worker.
+fn quick_action_table_search(criterion: &mut Criterion) {
+    let mut actions = automexia_command_productivity::actions::parse_quick_actions(
+        &source_with_actions(1_024),
+    )
+    .unwrap()
+    .into_document()
+    .actions;
+    for (index, action) in actions.iter_mut().enumerate().filter(|(i, _)| i % 4 == 0) {
+        action.template = ActionTemplate::TypedArgv {
+            executable_id: "printf".into(),
+            arguments: vec![ArgumentToken::Placeholder {
+                name: "value".into(),
+            }],
+        };
+        action.placeholders = vec![Placeholder {
+            name: "value".into(),
+            prompt: "Value".into(),
+            sensitivity: Default::default(),
+            required: true,
+            default: None,
+        }];
+        action.table_row = Some(TableRowBinding {
+            // Half of them need a column this table does not have.
+            requires: if index % 8 == 0 {
+                vec!["Missing".into()]
+            } else {
+                vec![]
+            },
+            bindings: vec![ColumnBinding {
+                placeholder: "value".into(),
+                column: "column name 7".into(),
+            }],
+        });
+    }
+    let index = ActionIndex::build(vec![ActionLayer {
+        identity: LayerIdentity::Session { session_id: 7 },
+        revision: 3,
+        actions,
+    }])
+    .unwrap();
+    let context = SearchContext {
+        session_id: 7,
+        capsule_revision: 1,
+        workspace_identity: None,
+        workspace_trusted: false,
+        shell: ShellKind::Bash,
+    };
+    let header: Vec<String> = (0..16)
+        .map(|index| format!("Column Name {index}"))
+        .collect();
+    assert_eq!(
+        index
+            .search_for_table("", &context, &header)
+            .expect("benchmark search must remain valid")
+            .len(),
+        128,
+        "128 of the 256 bound actions match this header, and the rest must be filtered out"
+    );
+    criterion.bench_function("quick_action_table_search_1024", |bencher| {
+        bencher.iter(|| {
+            black_box(
+                index
+                    .search_for_table(
+                        black_box(""),
+                        black_box(&context),
+                        black_box(&header),
+                    )
+                    .expect("benchmark search must remain valid"),
             )
         })
     });
@@ -243,6 +392,7 @@ fn quick_action_projection_compile(criterion: &mut Criterion) {
                 mutating_acknowledged: false,
                 enabled: true,
             }),
+            table_row: None,
         })
         .collect();
     let actions = validate_quick_actions(QuickActionDocument {
@@ -489,6 +639,8 @@ criterion_group!(
     benches,
     quick_action_parsing,
     quick_action_search_and_expansion,
+    quick_action_table_rows,
+    quick_action_table_search,
     bounded_search_scoring,
     context_label_compaction,
     quick_action_projection_compile,

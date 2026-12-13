@@ -93,8 +93,10 @@ pub struct RenderableContent {
         Vec<Option<crate::automexia::output_semantics::OutputClassification>>,
     pub output_classification_pending:
         Vec<Option<crate::automexia::output_semantics::OutputClassification>>,
-    pub(crate) output_accents: Vec<crate::grid_emit::OutputAccentRow>,
-    pub(crate) output_accents_pending: Vec<crate::grid_emit::OutputAccentRow>,
+    pub(crate) output_accents: crate::output_structure::OutputAccents,
+    pub(crate) output_accents_pending: crate::output_structure::OutputAccents,
+    /// General structure-engine scratch and the switches it last applied.
+    pub(crate) output_structure: crate::output_structure::OutputStructure,
     pub output_classification_scratch: String,
     pub output_colors_eligible: bool,
     /// Source styles/semantic rows protected from optional command backgrounds.
@@ -225,8 +227,9 @@ impl RenderableContent {
             visible_rows: Vec::new(),
             output_classifications: Vec::new(),
             output_classification_pending: Vec::new(),
-            output_accents: Vec::new(),
-            output_accents_pending: Vec::new(),
+            output_accents: Default::default(),
+            output_accents_pending: Default::default(),
+            output_structure: Default::default(),
             output_classification_scratch: String::new(),
             output_colors_eligible: false,
             output_background_protected: Vec::new(),

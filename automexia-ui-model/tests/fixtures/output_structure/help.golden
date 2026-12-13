@@ -1,0 +1,11 @@
+Heading	[heading|Usage:]
+Items	  [item|tool] <[item|command]> [[item|flags]]
+Blank	
+Heading	[heading|Available Commands:]
+Plain	  build       Build the project
+Plain	  test        Run the tests
+Plain	  help        Help about any command
+Blank	
+Heading	[heading|Flags:]
+Plain	  [flag|-h], [flag|--help]   help for tool
+Plain	  [flag|-v], [flag|--verbose]    Verbose output

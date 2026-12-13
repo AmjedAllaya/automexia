@@ -258,6 +258,65 @@ fn fixed_cell_baseline_preserves_descenders_styles_and_fractional_scale() {
     }
 }
 
+/// The four production slots: regular, italic, bold and bold italic.
+fn styled_fonts() -> FontLibrary {
+    let mut data = FontLibraryData::default();
+    data.insert(FontData::from_static_slice(constants::FONT_CASCADIA_CODE_NF).unwrap());
+    data.insert(
+        FontData::from_static_slice(constants::FONT_CASCADIA_CODE_NF_ITALIC).unwrap(),
+    );
+    for font in [
+        constants::FONT_CASCADIA_CODE_NF,
+        constants::FONT_CASCADIA_CODE_NF_ITALIC,
+    ] {
+        data.insert(
+            FontData::from_static_slice_with_wght(font, Some(constants::WGHT_BOLD))
+                .unwrap(),
+        );
+    }
+    FontLibrary {
+        inner: Arc::new(parking_lot::RwLock::new(data)),
+    }
+}
+
+#[test]
+fn regular_glyphs_keep_their_weight_after_a_bold_glyph_was_rasterized() {
+    let fonts = styled_fonts();
+    let regular = DrawOpts::default();
+    let bold = DrawOpts {
+        bold: true,
+        ..DrawOpts::default()
+    };
+    let shapes = |text: &Text, from: usize| -> Vec<([u32; 2], [i16; 2])> {
+        text.instances[from..]
+            .iter()
+            .map(|glyph| (glyph.glyph_size, glyph.bearings))
+            .collect()
+    };
+    let make = || {
+        let mut text = Text::new(&fonts);
+        text.init_cpu();
+        text
+    };
+    let mut alone = make();
+    alone.draw(0.0, 0.0, "default", &regular);
+    let expected = shapes(&alone, 0);
+    assert!(!expected.is_empty());
+
+    // The fixture is only meaningful when bold really draws differently.
+    let mut heavy = make();
+    heavy.draw(0.0, 0.0, "default", &bold);
+    assert_ne!(shapes(&heavy, 0), expected, "bold must differ from regular");
+
+    // A scaler keeps its variation coordinates between glyphs; a regular glyph
+    // first rasterized after a bold one must not inherit its `wght`.
+    let mut mixed = make();
+    mixed.draw(0.0, 0.0, "NAMESPACE", &bold);
+    let from = mixed.instances.len();
+    mixed.draw(0.0, 0.0, "default", &regular);
+    assert_eq!(shapes(&mixed, from), expected);
+}
+
 fn fixture_library(font: FontData) -> FontLibrary {
     let mut data = FontLibraryData::default();
     data.insert(font);

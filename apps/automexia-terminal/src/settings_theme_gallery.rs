@@ -1035,40 +1035,35 @@ impl SettingsView {
                     .position(|a| a == target)
                     .unwrap_or(0);
                 let enabled = gallery.unavailable(*target).is_none();
-                control(canvas, *bounds, gallery.focus == index + 1, theme, g.card);
-                let caption = match target {
+                let (caption, key) = match target {
                     GalleryTarget::Apply => {
                         if gallery.draft.is_some() {
-                            "Save copy"
+                            ("Save copy", "")
                         } else {
-                            "Apply · Enter"
+                            ("Apply", "Enter")
                         }
                     }
-                    GalleryTarget::Customize => "Customize",
-                    GalleryTarget::Import => "Import…",
-                    GalleryTarget::Export => "Export…",
-                    GalleryTarget::Configuration => "Use configuration",
-                    GalleryTarget::Refresh => "Refresh",
+                    GalleryTarget::Customize => ("Customize", ""),
+                    GalleryTarget::Import => ("Import…", ""),
+                    GalleryTarget::Export => ("Export…", ""),
+                    GalleryTarget::Configuration => ("Use configuration", ""),
+                    GalleryTarget::Refresh => ("Refresh", ""),
                     GalleryTarget::Back => {
                         if gallery.draft.is_some() {
-                            "Cancel copy · Esc"
+                            ("Cancel copy", "Esc")
                         } else {
-                            "Back · Esc"
+                            ("Back", "Esc")
                         }
                     }
-                    _ => "",
+                    _ => ("", ""),
                 };
-                label(
+                action_button(
                     canvas,
                     *bounds,
-                    caption,
-                    f * 0.76,
-                    if enabled {
-                        theme.text
-                    } else {
-                        theme.muted_text
-                    },
-                    false,
+                    (caption, key),
+                    f,
+                    (gallery.focus == index + 1, enabled),
+                    theme,
                     g.card,
                 );
             }

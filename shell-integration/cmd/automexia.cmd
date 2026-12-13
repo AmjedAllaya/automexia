@@ -16,6 +16,17 @@ if not errorlevel 1 goto :automexia_amx_done
 where amx >nul 2>nul
 if errorlevel 1 doskey amx="%AUTOMEXIA_CLI_CMD%" $*
 :automexia_amx_done
+rem Only the shell can change its own directory. `amxcd <place>` reads the folder
+rem from `amx cd --print` and runs CMD's own cd, so the session moves. It has its
+rem own name so the amx macro above keeps parsing query text exactly once. The
+rem same opt-outs apply: AUTOMEXIA_AMX=0, an existing macro or an executable.
+if "%AUTOMEXIA_AMX%"=="0" goto :automexia_amxcd_done
+if not defined AUTOMEXIA_CLI_CMD goto :automexia_amxcd_done
+doskey /macros | findstr /B /I /L "amxcd=" >nul 2>nul
+if not errorlevel 1 goto :automexia_amxcd_done
+where amxcd >nul 2>nul
+if errorlevel 1 doskey amxcd=for /f "usebackq delims=" %%i in (`"%AUTOMEXIA_CLI_CMD%" cd --print $*`) do @cd /d "%%i"
+:automexia_amxcd_done
 set "AUTOMEXIA_CMD_ROOT=%~dp0"
 if not defined AUTOMEXIA_CMD_USER_BASE64 set "AUTOMEXIA_CMD_USER_BASE64=__AUTOMEXIA_CMD_USER_BASE64__"
 if not defined AUTOMEXIA_CMD_PATH_BASE64 set "AUTOMEXIA_CMD_PATH_BASE64=__AUTOMEXIA_CMD_PATH_BASE64__"

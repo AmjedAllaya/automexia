@@ -22,7 +22,7 @@ Use the smallest sufficient context without weakening correctness.
 
 ## Skill routing
 
-Skills live under [`.agents/skills`](.agents/skills). Invoke `$skill` only when its workflow is reached; do not preload downstream skills.
+Skills live under [`.agents/skills`](.agents/skills); a `$name` route is `.agents/skills/<name>/SKILL.md`. Tools that discover that folder load a skill by name. Tools that do not, such as Claude Code (it reads [`CLAUDE.md`](CLAUDE.md), which imports this file), open that `SKILL.md` and only the references it routes when the phase begins. Invoke `$skill` only when its workflow is reached; do not preload downstream skills.
 
 1. **`$automexia-feature-planning`** — non-trivial feature/behavior changes, contract-impacting bug fixes, refactors, dependencies, shared helpers/crates, protocols, persistence, capabilities/extensions, architecture, migration, or performance changes.
 2. **`$automexia-systematic-debugging`** — reported defects, unexplained failures, CI failures, hangs, crashes, flaky tests, or platform/package discrepancies; establish the cause before changing behavior.
@@ -56,7 +56,7 @@ Complete a change only after verifying the applicable criteria.
 
 A focused test does not prove every platform. A cross-compile is not a native runtime test. A later pass does not erase an unexplained earlier failure. A zero-test filtered success is not validation.
 
-Declare completion only when 100% of the required acceptance checks have current passing evidence. Run the checks yourself or direct and inspect an authorized delegated run against the exact candidate. Do not assign runnable validation to the user. Diagnose failures, fix in-scope causes, and retry recoverable checks. If any required check remains failed, skipped, or unavailable, finish independent checks and report incomplete validation with the exact blocker. Request user action only for an unavoidable permission, prerequisite, or human-only judgment.
+Declare completion only when 100% of the required acceptance checks have current passing evidence. Run the checks yourself or direct and inspect an authorized delegated run, such as repository CI, against the exact candidate. Do not assign runnable validation to the user. Diagnose failures, fix in-scope causes, and retry recoverable checks. If any required check remains failed, skipped, or unavailable, finish independent checks and report incomplete validation with the exact blocker. Request user action only for an unavoidable permission, prerequisite, or human-only judgment.
 
 ## Non-negotiable boundaries
 
@@ -119,7 +119,7 @@ For regressions, add or identify a real-path test that fails for the observed re
 
 ### Validate proportionately
 
-Keep application execution, builds, project tests, fuzzing, and benchmarks off the personal workstation. Use a verified disposable guest or ephemeral hosted runner through `$automexia-isolated-validation`. Host-side file inspection and VM orchestration are allowed; changing a profile directory alone is not OS isolation. Never clear personal caches or spoof CI variables to bypass a runner guard. If the required environment is unavailable, continue safe static work and report runtime evidence as not run.
+Keep application execution, builds, project tests, fuzzing, and benchmarks off the personal workstation. Use a verified disposable guest or ephemeral hosted runner through `$automexia-isolated-validation`. The hosted `CI` workflow is such a runner and the automatic pull-request gate: when no verified guest is available and a push or pull request is authorized, run the checks there and inspect the run for the exact commit instead of running them locally. Host-side file inspection and VM orchestration are allowed; changing a profile directory alone is not OS isolation. Never clear personal caches or spoof CI variables to bypass a runner guard. If the required environment is unavailable, continue safe static work and report runtime evidence as not run.
 
 For each change, identify the required checks and report the evidence for the final revision. Reuse the owning test harness and benchmark for executable changes. If coverage is missing, add the smallest runnable regression fixture and representative benchmark in the owning suite. For changes limited to prose, instructions, or other non-executable material, run the relevant documentation, policy, or format validators.
 

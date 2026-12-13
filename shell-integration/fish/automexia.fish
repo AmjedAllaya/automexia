@@ -20,6 +20,15 @@ function __automexia_initialize
     if not set -q AUTOMEXIA_AMX; or test "$AUTOMEXIA_AMX" != 0
         if not functions -q amx
             function amx --description 'Automexia commands, including google search'
+                # Only the shell can change its own directory. `amx cd <place>`
+                # asks the helper for the folder, then enters it here; listing,
+                # --print and every other shape go to the helper unchanged.
+                if test (count $argv) -eq 2; and test "$argv[1]" = cd; and not string match -q -- '-*' "$argv[2]"
+                    set -l destination (amx cd --print "$argv[2]")
+                    or return $status
+                    cd -- "$destination"
+                    return $status
+                end
                 set -l binary (command -s amx)
                 if test (count $binary) -gt 0
                     command "$binary" $argv
@@ -39,6 +48,24 @@ function __automexia_initialize
                     command "$binary" --amx-wsl-distribution "$WSL_DISTRO_NAME" --amx-wsl-cwd "$PWD" --amx-wsl-path (string join ':' -- $PATH) --amx-wsl-home "$HOME" $argv
                 else
                     command "$binary" $argv
+                end
+            end
+        end
+    end
+    # Keep `ssh` usable: this pane's TERM is xterm-automexia, which most hosts do
+    # not know. The helper makes the system client send a terminal type every
+    # host knows and does nothing else; it never changes your ssh configuration.
+    # A user alias or function wins, and AUTOMEXIA_SSH=0 before loading disables it.
+    if not set -q AUTOMEXIA_SSH; or test "$AUTOMEXIA_SSH" != 0
+        if not functions -q ssh
+            function ssh --description 'OpenSSH with a terminal type every host knows'
+                # A Windows executable reached from WSL cannot carry input and
+                # resizing across its process bridge, and WSL panes carry no
+                # private terminal type.
+                if set -q AUTOMEXIA_CLI; and test -x "$AUTOMEXIA_CLI"; and not string match -q '*.exe' -- "$AUTOMEXIA_CLI"
+                    command "$AUTOMEXIA_CLI" +ssh --integration terminal -- $argv
+                else
+                    command ssh $argv
                 end
             end
         end
@@ -355,6 +382,20 @@ function __automexia_initialize
     set -g __automexia_fish_user (__automexia_hint_encode "$USER")
     set -g __automexia_fish_shell (__automexia_hint_encode (status fish-path))
 
+    # A directory name is attacker-controlled: a cloned repository or an
+    # unpacked archive can contain one with an ESC or BEL byte, which would end
+    # an OSC sequence early and let the rest run as terminal output. Print the
+    # path percent-encoded for OSC 7: every byte RFC 3986 does not keep
+    # literal becomes %XX, `/` stays, so `;`, `?`, `#` and `%` cannot truncate
+    # or misread it either.
+    function __automexia_osc7_path --argument-names value
+        if string escape --style=url -- "$value" 2>/dev/null
+            return 0
+        end
+        # A Fish without URL escaping can still report a path that needs none.
+        string match -rq '^[A-Za-z0-9/._~:-]+$' -- "$value"; and printf '%s' "$value"
+    end
+
     function __automexia_fish_prompt --on-event fish_prompt
         printf '\e]1337;SetUserVar=automexia_env_pending=MQ==\a'
         printf '\e]1337;SetUserVar=automexia_distro=%s\a' "$__automexia_fish_distro"
@@ -369,8 +410,10 @@ function __automexia_initialize
         printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
         set -g __automexia_fish_prompt_generation \
             (math --scale 0 "$__automexia_fish_prompt_generation + 1")
-        set -l encoded_path (string replace -a ' ' '%20' -- "$PWD")
-        printf '\e]7;file://localhost%s\a' "$encoded_path"
+        set -l encoded_path (__automexia_osc7_path "$PWD")
+        if test -n "$encoded_path"
+            printf '\e]7;file://localhost%s\a' "$encoded_path"
+        end
         # Reserve one terminal-owned blank row before Fish paints its native
         # prompt. Keep Fish in charge of prompt text, editing, and redisplay.
         printf '\e]1337;SetUserVar=automexia_prompt_active=MQ==\a'

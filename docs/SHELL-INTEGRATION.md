@@ -140,6 +140,35 @@ PowerShell/PSReadLine, CMD, Bash/Readline, Zsh/ZLE, and Fish keep native command
 editing and completion. Disabling Automexia integration restores ordinary shell
 behavior.
 
+### Typed `ssh`
+
+Bash, Zsh and Fish sessions that run inside Automexia define an `ssh` function
+that starts the same system OpenSSH through `automexia +ssh --integration
+terminal`. The remote shell keeps working when the host has no `xterm-automexia`
+terminfo entry: the function makes `ssh` start with `TERM=xterm-256color` and
+offers `COLORTERM`, `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` to the host (see
+[terminal compatibility](CLI-REFERENCE.md#ssh-integration-planning) for the exact
+rules). It does not probe the configuration, inject a remote adapter or refuse
+to connect, and your arguments, standard streams and exit status reach OpenSSH
+unchanged.
+
+The function falls back to plain `command ssh` when the session's Automexia
+executable is unset, missing or not executable, and for the Windows executable
+seen from WSL. It never replaces an `ssh` alias or function you already
+defined. `type ssh` shows a function while it is active; use `command ssh` for
+the bare system client. Set `AUTOMEXIA_SSH=0` before the integration loads, or
+`AUTOMEXIA_SHELL_INTEGRATION=0`, to leave `ssh` untouched. To stop only the
+environment offer while keeping the `TERM` repair, run
+`automexia +ssh --integration terminal --forward-env=false -- host` directly.
+
+The function also carries the opt-in remote terminal definition: with
+`AUTOMEXIA_SSH_TERMINFO=1` in the shell, the first `ssh` to each host installs
+Automexia's terminfo entry into that account's `~/.terminfo` and the host then
+receives `xterm-automexia` unchanged. The install is off by default, bounded,
+remembered per host and never blocks the connection; see
+[terminal compatibility](CLI-REFERENCE.md#ssh-integration-planning) and
+`automexia +ssh-cache`.
+
 ### Icon-aware listings
 
 Enhanced listings preserve native objects and bytes in pipelines. Explicit
@@ -211,6 +240,26 @@ temporary resources.
 
 No integration hook presses Enter, launches an unrelated process, reads
 credentials, or contacts a network merely because the user types.
+
+### Directory names
+
+A directory name is as untrusted as any other shell output: a cloned repository
+or an unpacked archive can hold one containing an escape or bell byte. Printed
+raw, such a name would end the sequence that carries it and let the rest run as
+terminal output, for example an OSC 52 clipboard write. Bash, Zsh, Fish and
+PowerShell therefore never print the working directory raw:
+
+- The OSC 7 location report is percent-encoded. Every UTF-8 byte except letters,
+  digits and `- . _ ~ / :` becomes `%XX`, so `;`, `?`, `#` and `%` in a name can
+  no longer truncate or misread it. The terminal decodes it back to the exact
+  directory, and a name that is not valid UTF-8 simply reports no directory.
+- Control characters are removed from the window title.
+- Control characters in the prompt's path row are shown as `?`.
+
+This is done with shell builtins, so the prompt hook still starts no process.
+Windows `cmd.exe` paths cannot contain control characters and are not changed.
+`tools/ci/test_shell_escape_injection.py` runs each prompt hook in a directory
+with hostile names and inspects the exact bytes sent to the terminal.
 
 ## Testing
 

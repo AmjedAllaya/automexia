@@ -15,6 +15,15 @@ export TERM_PROGRAM=Automexia
 export AUTOMEXIA_SHELL_INTEGRATION=1
 if [[ ${AUTOMEXIA_AMX:-1} != 0 ]] && ! builtin alias amx >/dev/null 2>&1 && ! declare -F amx >/dev/null; then
   amx() {
+    # Only the shell can change its own directory. `amx cd <place>` asks the
+    # helper for the folder, then enters it here; listing, --print and every
+    # other shape go to the helper unchanged.
+    if [[ ${1-} == cd && $# -eq 2 && $2 != -* ]]; then
+      local destination
+      destination=$(amx cd --print "$2") || return $?
+      builtin cd -- "$destination" || return $?
+      return 0
+    fi
     # Resolve external-name collisions only on use, not on WSL's startup path.
     local binary
     if binary=$(type -P amx 2>/dev/null); then
@@ -31,6 +40,24 @@ if [[ ${AUTOMEXIA_AMX:-1} != 0 ]] && ! builtin alias amx >/dev/null 2>&1 && ! de
       command "$binary" --amx-wsl-distribution "$WSL_DISTRO_NAME" --amx-wsl-cwd "$PWD" --amx-wsl-path "$PATH" --amx-wsl-home "$HOME" "$@"
     else
       command "$binary" "$@"
+    fi
+  }
+fi
+# Keep `ssh` usable: this pane's TERM is xterm-automexia, which most hosts do not
+# know. The helper makes the system client send a terminal type every host knows
+# and does nothing else; it never changes your ssh configuration. A user alias or
+# function wins, and AUTOMEXIA_SSH=0 before loading disables the helper.
+if [[ ${AUTOMEXIA_SSH:-1} != 0 ]] && ! builtin alias ssh >/dev/null 2>&1 && ! declare -F ssh >/dev/null; then
+  # The `function` form keeps a user alias of the same name from being expanded
+  # inside this definition, which `ssh() {` would turn into a syntax error.
+  function ssh {
+    # A Windows executable reached from WSL cannot carry input and resizing
+    # across its process bridge, and WSL panes carry no private terminal type.
+    local binary=${AUTOMEXIA_CLI:-}
+    if [[ -n $binary && $binary != *.exe && -x $binary ]]; then
+      command "$binary" +ssh --integration terminal -- "$@"
+    else
+      command ssh "$@"
     fi
   }
 fi
@@ -426,18 +453,82 @@ elif [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 && $- == *i* && -t 2 &&
 fi
 unset -f __automexia_find_eza
 
+# A directory name is attacker-controlled: a cloned repository or an unpacked
+# archive can contain one with an ESC or BEL byte, which would end an OSC
+# sequence early and let the rest run as terminal output. Everything below
+# therefore encodes or removes control bytes before a path, host or user name
+# reaches the terminal. Builtins only, and plain text costs one pattern test.
+
+# Percent-encode every byte of $1 that RFC 3986 does not keep literal and store
+# the result in __automexia_osc7_path. `/` stays literal, so the path keeps its
+# shape, and `;`, `?`, `#` and `%` can no longer truncate or misread it.
+__automexia_osc7_encode() {
+  local LC_ALL=C value=$1 index length encoded='' character code
+  if [[ $value != *[!A-Za-z0-9/._~:-]* ]]; then
+    __automexia_osc7_path=$value
+    return 0
+  fi
+  length=${#value}
+  for (( index = 0; index < length; index++ )); do
+    character=${value:index:1}
+    case $character in
+      [A-Za-z0-9/._~:-]) encoded+=$character ;;
+      *)
+        # A leading quote makes printf report the character's code; the mask
+        # keeps the byte where a C library maps high bytes to a private range.
+        printf -v code '%d' "'$character"
+        printf -v code '%%%02X' "$(( code & 255 ))"
+        encoded+=$code
+        ;;
+    esac
+  done
+  __automexia_osc7_path=$encoded
+}
+
+# Store $1 in __automexia_clean with every control character replaced by $2.
+# C0 and DEL are removed by byte, which cannot split a multi-byte character.
+# C1 controls are two-byte characters in UTF-8, so the shell's own locale
+# removes those.
+__automexia_sanitize_text() {
+  __automexia_clean=$1
+  [[ $__automexia_clean == *[[:cntrl:]]* ]] || return 0
+  __automexia_strip_c0 "$__automexia_clean" "$2"
+  __automexia_clean=${__automexia_clean//[[:cntrl:]]/$2}
+}
+
+__automexia_strip_c0() {
+  local LC_ALL=C
+  __automexia_clean=${1//[$'\001'-$'\037'$'\177']/$2}
+}
+
 __automexia_osc7() {
-  local p=${PWD// /%20}
-  printf '\e]7;file://%s%s\a' "${HOSTNAME:-localhost}" "$p"
+  local host=${HOSTNAME:-localhost}
+  # A host name never holds a control byte or a slash; dropping them keeps a
+  # damaged value from shifting where the path begins.
+  __automexia_sanitize_text "$host" ''
+  host=${__automexia_clean//\//}
+  __automexia_osc7_encode "$PWD"
+  printf '\e]7;file://%s%s\a' "${host:-localhost}" "$__automexia_osc7_path"
 }
 
 __automexia_title() {
+  local user=${USER:-user} host=${HOSTNAME:-host} directory
+  __automexia_sanitize_text "$user" ''
+  user=$__automexia_clean
+  __automexia_sanitize_text "$host" ''
+  host=$__automexia_clean
+  __automexia_sanitize_text "$PWD" ''
+  directory=$__automexia_clean
   # Keep the terminal's raw title useful for passive WSL/session detection.
-  printf '\e]2;%s@%s: %s\a' "${USER:-user}" "${HOSTNAME:-host}" "$PWD"
+  printf '\e]2;%s@%s: %s\a' "$user" "$host" "$directory"
 }
 
 __automexia_print_colored_path() {
-  local remaining=$1 component separators color parent_index=0
+  # The path is printed into the prompt as text, so a control character in a
+  # directory name would otherwise run as a terminal sequence at every prompt.
+  # Show it as `?` instead, the way shells render unprintable prompt bytes.
+  __automexia_sanitize_text "$1" '?'
+  local remaining=$__automexia_clean component separators color parent_index=0
   local first_component=1
   local root_color=$'\e[38;2;98;176;255m'
   local parent_cyan=$'\e[38;2;80;213;255m'
