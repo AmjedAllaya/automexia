@@ -79,6 +79,11 @@ shipped Bash integration after configuring its prompt. No profile is rewritten.
 The macOS system Bash is supported without requiring a Homebrew replacement.
 Bash before 4.4 uses a session-local command-boundary hook that preserves an
 existing DEBUG hook and command exit status; newer Bash uses its native PS0.
+Either path marks the start of each accepted command line exactly once, and
+never before its prompt is drawn: the older hook is armed only when Readline
+shows the prompt, after every prompt hook has run, so a hook that follows the
+integration in `PROMPT_COMMAND` is not mistaken for a typed command. The
+shell integration contract test drives a real PTY through both paths.
 Neither path changes history settings or Readline bindings.
 
 On Linux, ordinary Bash, Zsh and Fish sessions also load the packaged integration
