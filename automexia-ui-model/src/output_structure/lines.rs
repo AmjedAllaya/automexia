@@ -8,11 +8,11 @@
 use super::{
     credentials, data, diagnostics,
     lexer::{self, Word},
-    network, pipes, plans, progress, prompts, results, shapes, tables, traces, vcs,
-    Analyzer, Field, FieldRole, LineKind, Row, FLAG_HEADING_CANDIDATE,
-    FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT, FLAG_PIPE_KEY,
-    FLAG_PIPE_ROW, FLAG_PIPE_RULE, FLAG_RULE_UNDERLINE, FLAG_TABLE_DATA,
-    FLAG_TABLE_HEADER, FLAG_TABLE_RULE, MAX_FIELDS_PER_ROW,
+    listings, network, pipes, plans, progress, prompts, results, shapes, tables, traces,
+    vcs, Analyzer, Field, FieldRole, LineKind, Row, FLAG_DENSE_DATA, FLAG_DENSE_HEADER,
+    FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT,
+    FLAG_PIPE_KEY, FLAG_PIPE_ROW, FLAG_PIPE_RULE, FLAG_RULE_UNDERLINE, FLAG_TABLE_DATA,
+    FLAG_TABLE_HEADER, FLAG_TABLE_RULE, FLAG_TREE_ROW, MAX_FIELDS_PER_ROW,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -970,6 +970,8 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     let (Some(&first), Some(&last)) = (a.words.first(), a.words.last()) else {
         a.pipe_table = false;
         a.record = false;
+        a.dense = None;
+        a.tree = false;
         return Row::blank(LineKind::Blank);
     };
     let mut row = Row::blank(LineKind::Plain);
@@ -1033,6 +1035,29 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         return row;
     }
 
+    // A row of `tree` output: trunks, a connector and a name.
+    out.clear();
+    let in_tree = a.tree;
+    a.tree = a.words.len() == 1;
+    if let Some(tree) = listings::tree_row(text, &a.words, in_tree, &mut out) {
+        a.tree = true;
+        row.kind = LineKind::ListItem;
+        row.seps = 0;
+        row.flags |= FLAG_TREE_ROW;
+        row.depth = tree.depth;
+        if let Some((start, end)) = tree.directory {
+            let at = a.alt.len() as u32;
+            a.alt.push(Field {
+                start,
+                end,
+                role: FieldRole::Heading,
+            });
+            row.pipe_head = (at, a.alt.len() as u32);
+        }
+        finish_with(a, &mut row, &out);
+        return row;
+    }
+
     // A border or a row of cells; the record line of expanded output.
     pipe_candidate(a, &mut row, text, pipe_rule, in_record);
     if pipes::record_header(text, &a.words, &mut out) {
@@ -1068,6 +1093,7 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     results::result_row(text, &a.words, &mut toks);
     plans::row(text, &a.words, &mut toks);
     network::row(text, &a.words, &mut toks);
+    listings::row(text, &a.words, &mut toks);
     if !vcs::ref_result(text, &a.words, &mut toks) {
         vcs::short_status(text, &a.words, &mut toks);
     }
@@ -1524,15 +1550,25 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
                 | LineKind::Log
         )
     {
-        let start = a.alt.len();
-        if let Some(scan) = tables::scan(text, &a.words, &toks, &mut a.alt) {
+        // A table's fields are kept apart from the pool until the row is
+        // known to have any: the pool also holds the fields of other rows.
+        let mut cell_fields = Vec::new();
+        if let Some(scan) =
+            tables::scan(text, &a.words, &toks, &mut cell_fields, &mut a.dense)
+        {
+            let start = a.alt.len();
+            a.alt.extend_from_slice(&cell_fields);
             row.cols = scan.cols;
             row.cells = (start as u32, a.alt.len() as u32);
             row.flags |= match scan.class {
                 tables::Class::Header => FLAG_TABLE_HEADER,
                 tables::Class::Data => FLAG_TABLE_DATA,
+                tables::Class::DenseHeader => FLAG_DENSE_HEADER,
+                tables::Class::DenseData => FLAG_DENSE_DATA,
             };
         }
+    } else {
+        a.dense = None;
     }
     a.toks = toks;
     row

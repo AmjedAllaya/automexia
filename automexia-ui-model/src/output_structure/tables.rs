@@ -27,6 +27,11 @@ pub(super) enum Class {
     Header,
     /// Any other row with two or more cells.
     Data,
+    /// Titles whose columns line up with the next rows by their ends as well
+    /// as their starts (`df`, `netstat`, `lsblk`), see [`Dense`].
+    DenseHeader,
+    /// A row under such titles.
+    DenseData,
 }
 
 pub(super) struct Scan {
@@ -152,6 +157,201 @@ pub(super) fn underline(text: &str, words: &[Word]) -> Option<u128> {
     Some(column_mask(text, words, &spans[..count]))
 }
 
+/// The columns of the titles of a table that has right-aligned numbers: the
+/// titles and the cells under them end in the same column even when they do not
+/// start in it (`Size`, `Used`, `Avail`, `Use%` over `50G`, `30G`, `18G`, `63%`).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Dense {
+    starts: u128,
+    ends: u128,
+    /// Character columns `[start, end)` of the title of a usage percentage
+    /// (`Use%`, `Capacity`).
+    usage: Option<(u16, u16)>,
+}
+
+/// Shared column boundaries needed for a row to sit under dense titles.
+const DENSE_ALIGNED: u32 = 3;
+/// Most words in dense titles.
+const MAX_DENSE_WORDS: usize = 16;
+/// A usage percentage at or above this is a warning, and at or above the next
+/// an error.
+const USAGE_WARNING: u32 = 75;
+const USAGE_ERROR: u32 = 90;
+
+/// The titles of a usage percentage.
+fn is_usage_title(word: &str) -> bool {
+    matches!(
+        word,
+        "Use%" | "Capacity" | "Usage" | "Used%" | "%Used" | "%Use"
+    )
+}
+
+/// Character columns of the starts and ends of the words of a row, and of the
+/// usage title if there is one.
+fn boundaries(text: &str, words: &[Word]) -> (u128, u128, Option<(u16, u16)>) {
+    let (mut starts, mut ends, mut usage) = (0u128, 0u128, None);
+    let (mut column, mut at) = (0usize, 0usize);
+    for word in words {
+        let start = word.start as usize;
+        column += text.get(at..start).map_or(0, |gap| gap.chars().count());
+        let first = column;
+        column += word.raw(text).chars().count();
+        at = word.end as usize;
+        if first < 128 {
+            starts |= 1 << first;
+        }
+        if column < 128 {
+            ends |= 1 << column;
+        }
+        if usage.is_none() && is_usage_title(word.core(text)) {
+            usage = Some((first.min(65535) as u16, column.min(65535) as u16));
+        }
+    }
+    (starts, ends, usage)
+}
+
+/// Capitalised titles, with the lowercase words that join them (`Mounted on`,
+/// `PID/Program name`): at least three capitalised words and half of all.
+fn dense_title_words(text: &str, words: &[Word]) -> bool {
+    let mut titles = 0;
+    for (index, word) in words.iter().enumerate() {
+        let core = word.core(text);
+        if is_title_word(core) {
+            titles += 1;
+        } else if index == 0
+            || core.len() > 12
+            || !core.bytes().all(|b| b.is_ascii_lowercase())
+        {
+            return false;
+        }
+    }
+    titles >= 3 && titles * 2 >= words.len()
+}
+
+/// The severity of a usage percentage such as `95%`: whole percent only.
+fn usage_role(word: &str) -> Option<FieldRole> {
+    let digits = word.strip_suffix('%')?;
+    let whole = digits.split('.').next()?;
+    if whole.is_empty() || whole.len() > 3 || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let value: u32 = whole.parse().ok()?;
+    if value >= USAGE_ERROR {
+        Some(FieldRole::Error)
+    } else if value >= USAGE_WARNING {
+        Some(FieldRole::Warning)
+    } else {
+        None
+    }
+}
+
+/// Fields of a cell that opens with a state word, for every cell of the row.
+fn state_fields(
+    text: &str,
+    words: &[Word],
+    toks: &[Tok],
+    spans: &[(u16, u16)],
+    out: &mut Vec<Field>,
+) {
+    for &(first, _) in spans {
+        let word = &words[first as usize];
+        let Some(role) = state_role(word.core(text)) else {
+            continue;
+        };
+        if toks
+            .iter()
+            .any(|t| t.start == word.core_start && t.plain() && !t.quoted)
+        {
+            push_field(out, word.core_start, word.core_end, role);
+        }
+    }
+}
+
+/// A row under dense titles: the fields it adds (state words, a usage
+/// percentage by its severity), or `None` when it does not line up.
+fn dense_row(
+    text: &str,
+    words: &[Word],
+    toks: &[Tok],
+    dense: &Dense,
+    out: &mut Vec<Field>,
+) -> Option<()> {
+    if words.len() < 2 {
+        return None;
+    }
+    let (starts, ends, _) = boundaries(text, words);
+    if (starts & dense.starts).count_ones() + (ends & dense.ends).count_ones()
+        < DENSE_ALIGNED
+    {
+        return None;
+    }
+    let mut spans = [(0u16, 0u16); MAX_CELLS];
+    if let Some(count) = cells(text, words, &mut spans) {
+        state_fields(text, words, toks, &spans[..count], out);
+    }
+    if let Some((from, to)) = dense.usage {
+        for tok in toks {
+            if tok.role != Some(FieldRole::Percent) {
+                continue;
+            }
+            let Some(role) = text
+                .get(tok.start as usize..tok.end as usize)
+                .and_then(usage_role)
+            else {
+                continue;
+            };
+            // Under the title: the percentage's columns meet the title's.
+            let before = text
+                .get(..tok.start as usize)
+                .map_or(0, |t| t.chars().count());
+            let width = text
+                .get(tok.start as usize..tok.end as usize)
+                .map_or(0, |t| t.chars().count());
+            if before < usize::from(to) && before + width > usize::from(from) {
+                push_field(out, tok.start, tok.end, role);
+            }
+        }
+    }
+    // State words and percentages were found in two passes.
+    out.sort_by_key(|field| field.start);
+    Some(())
+}
+
+/// Titles that a following row may line up under by their ends.
+fn dense_header(
+    text: &str,
+    words: &[Word],
+    toks: &[Tok],
+    out: &mut Vec<Field>,
+) -> Option<Dense> {
+    if !(4..=MAX_DENSE_WORDS).contains(&words.len())
+        || !toks.iter().all(Tok::plain)
+        || !dense_title_words(text, words)
+    {
+        return None;
+    }
+    let (starts, ends, usage) = boundaries(text, words);
+    // One heading per run of words that a gap of two spaces does not split.
+    let mut first = 0;
+    for index in 0..words.len() {
+        let last = index + 1 == words.len();
+        if last || is_wide_gap(text, &words[index], &words[index + 1]) {
+            push_field(
+                out,
+                words[first].start,
+                words[index].end,
+                FieldRole::Heading,
+            );
+            first = index + 1;
+        }
+    }
+    Some(Dense {
+        starts,
+        ends,
+        usage,
+    })
+}
+
 /// What a row could be in a table. Fields for the header cells or for state
 /// words are appended to `out`; the caller records their range.
 pub(super) fn scan(
@@ -159,14 +359,26 @@ pub(super) fn scan(
     words: &[Word],
     toks: &[Tok],
     out: &mut Vec<Field>,
+    dense: &mut Option<Dense>,
 ) -> Option<Scan> {
+    // A row under dense titles lines up with them by its ends.
+    if let Some(titles) = *dense {
+        if dense_row(text, words, toks, &titles, out).is_some() {
+            return Some(Scan {
+                class: Class::DenseData,
+                cols: 0,
+            });
+        }
+        *dense = None;
+        out.clear();
+    }
     if words.len() < 2 {
         return None;
     }
     let mut spans = [(0u16, 0u16); MAX_CELLS];
-    let count = cells(text, words, &mut spans)?;
-    let spans = &spans[..count];
-    let cols = column_mask(text, words, spans);
+    let cell_count = cells(text, words, &mut spans);
+    let spans = &spans[..cell_count.unwrap_or(0)];
+    let count = spans.len();
     let header = count >= 3
         && toks.iter().all(Tok::plain)
         && spans.iter().all(|&(first, last)| {
@@ -182,24 +394,23 @@ pub(super) fn scan(
         }
         return Some(Scan {
             class: Class::Header,
-            cols,
+            cols: column_mask(text, words, spans),
         });
     }
-    for &(first, _) in spans {
-        let word = &words[first as usize];
-        let Some(role) = state_role(word.core(text)) else {
-            continue;
-        };
-        if toks
-            .iter()
-            .any(|t| t.start == word.core_start && t.plain() && !t.quoted)
-        {
-            push_field(out, word.core_start, word.core_end, role);
-        }
+    if let Some(titles) = dense_header(text, words, toks, out) {
+        *dense = Some(titles);
+        return Some(Scan {
+            class: Class::DenseHeader,
+            cols: 0,
+        });
     }
+    if count < 2 {
+        return None;
+    }
+    state_fields(text, words, toks, spans, out);
     Some(Scan {
         class: Class::Data,
-        cols,
+        cols: column_mask(text, words, spans),
     })
 }
 
