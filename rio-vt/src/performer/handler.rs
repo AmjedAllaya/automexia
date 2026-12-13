@@ -252,6 +252,14 @@ pub trait Handler {
     /// Report device status.
     fn device_status(&mut self, _: usize) {}
 
+    /// `CSI ? 6 n` (DECXCPR): report the cursor position with its page number.
+    fn extended_cursor_position(&mut self) {}
+
+    /// `CSI ? Ps n`: a private status request (printer, keyboard, locator, ...)
+    /// that has a fixed reply, with the second parameter when there is one
+    /// (`CSI ? 63 ; Pid n` carries a request id).
+    fn private_device_status(&mut self, _request: usize, _id: u16) {}
+
     /// `CSI ? 996 n`: a program asks which colour scheme the terminal uses.
     /// Answer with `ColorScheme::report` on the same PTY.
     fn color_scheme_request(&mut self) {}
@@ -438,6 +446,22 @@ pub trait Handler {
 
     /// Report text area size in characters.
     fn text_area_size_chars(&mut self) {}
+
+    /// `CSI Pi ; Pg ; Pt ; Pl ; Pb ; Pr * y` (DECRQCRA): a program asks for the
+    /// checksum of a rectangle of the screen. Coordinates are 1-based and zero
+    /// means omitted; the page is ignored. Answered only when the host opted in.
+    fn checksum_rectangle(
+        &mut self,
+        _id: u16,
+        _top: u16,
+        _left: u16,
+        _bottom: u16,
+        _right: u16,
+    ) {
+    }
+
+    /// `CSI Ps # y` (XTCHECKSUM): choose how DECRQCRA calculates its checksum.
+    fn set_checksum_flags(&mut self, _flags: u16) {}
 
     /// Report a graphics attribute.
     fn graphics_attribute(&mut self, _: u16, _: u16) {}
@@ -1594,6 +1618,10 @@ impl<U: Handler> Perform for Performer<'_, U> {
             ('n', [b'?']) => match next_param_or(0) {
                 // Color scheme query (contour/Ghostty); answered with CSI ? 997 ; Ps n.
                 996 => handler.color_scheme_request(),
+                6 => handler.extended_cursor_position(),
+                request @ (15 | 25 | 26 | 55 | 56 | 62 | 63 | 75 | 85) => {
+                    handler.private_device_status(request as usize, next_param_or(0))
+                }
                 _ => csi_unhandled!(),
             },
             ('P', []) => handler.delete_chars(next_param_or(1) as usize),
@@ -1696,6 +1724,17 @@ impl<U: Handler> Perform for Performer<'_, U> {
             ('u', []) => handler.restore_cursor_position(),
             ('X', []) => handler.erase_chars(Column(next_param_or(1) as usize)),
             ('Z', []) => handler.move_backward_tabs(next_param_or(1)),
+            ('y', [b'*']) => {
+                let id = next_param_or(0);
+                // The second parameter is the page; there is only one.
+                let _page = next_param_or(0);
+                let top = next_param_or(0);
+                let left = next_param_or(0);
+                let bottom = next_param_or(0);
+                let right = next_param_or(0);
+                handler.checksum_rectangle(id, top, left, bottom, right);
+            }
+            ('y', [b'#']) => handler.set_checksum_flags(next_param_or(0)),
             _ => csi_unhandled!(),
         };
     }

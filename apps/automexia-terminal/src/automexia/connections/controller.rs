@@ -33,9 +33,9 @@ use automexia_ui_model::connection_hub::{
 use super::wheel::WheelAccumulator;
 use super::{
     platform_setup_guidance, review_library_workspace_restore, ConnectionHubRuntime,
-    GrantReviewState, HubLibrarySnapshot, HubMetadataChangeState, HubRuntimeErrorCode,
-    HubRuntimeSnapshot, HubRuntimeState, HubStoreState, MetadataChangeReview,
-    PlatformFamily, ProviderProductPublication, SetupGuidance,
+    GrantReviewState, HubLibrarySnapshot, HubMetadataChangeState, HubPreferences,
+    HubRuntimeErrorCode, HubRuntimeSnapshot, HubRuntimeState, HubStoreState, LibraryEdit,
+    MetadataChangeReview, PlatformFamily, ProviderProductPublication, SetupGuidance,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,6 +146,9 @@ pub struct ConnectionHubController {
     #[cfg(test)]
     projection_refresh_count: u64,
     library_preferences_applied: bool,
+    /// The view last handed to the library worker, so closing the Hub twice
+    /// before the first save is visible does not queue the same edit again.
+    preferences_submitted: Option<HubPreferences>,
     active: bool,
     workspace_selected_index: usize,
     workspace_restore: Option<WorkspaceRestorePlan>,
@@ -210,6 +213,7 @@ impl ConnectionHubController {
             #[cfg(test)]
             projection_refresh_count: 1,
             library_preferences_applied: false,
+            preferences_submitted: None,
             active: false,
             workspace_selected_index: 0,
             workspace_restore: None,
@@ -286,7 +290,56 @@ impl ConnectionHubController {
             self.query = query;
             self.refresh_projection();
         }
+        self.remember_view();
         self.interaction.opener_id.clone()
+    }
+
+    /// The part of the query that is a standing view rather than a search.
+    fn view_preferences(&self) -> HubPreferences {
+        HubPreferences {
+            grouping: self.query.grouping,
+            favorites_only: self.query.favorites_only,
+            recent_only: self.query.recent_only,
+            tag: self.query.tag.clone(),
+            source: self.query.source,
+        }
+    }
+
+    /// Remember grouping and filters for the next launch. This runs once when
+    /// the Hub closes, never while typing or toggling: the save goes to the
+    /// library worker, so it never touches the disk on an input path, and it
+    /// can never race an open editor because none is open at that point.
+    /// Search text is deliberately not remembered, and the SSH picker's own
+    /// clean query has already been swapped back out before this runs.
+    ///
+    /// Until the saved view has been read once, the in-memory view is only the
+    /// default, so saving then would erase the person's real settings.
+    fn remember_view(&mut self) {
+        if !self.library_preferences_applied {
+            return;
+        }
+        let view = self.view_preferences();
+        let stored = &self.runtime_snapshot.library.preferences;
+        let pending = self.preferences_submitted.as_ref();
+        if view == *stored && pending.is_none() || pending == Some(&view) {
+            return;
+        }
+        let revision = self.runtime_snapshot.library.revision;
+        // Best effort: a refused save (store unavailable, newer revision) is
+        // simply tried again the next time the Hub closes.
+        if self
+            .runtime
+            .apply_library_edit(
+                revision,
+                LibraryEdit::SetPreferences {
+                    preferences: view.clone(),
+                },
+                Box::new(|| {}),
+            )
+            .is_ok()
+        {
+            self.preferences_submitted = Some(view);
+        }
     }
 
     pub fn query(&self) -> &str {
@@ -1231,6 +1284,13 @@ impl ConnectionHubController {
             || self.runtime_snapshot.metadata_revision != next_snapshot.metadata_revision
             || catalog_changed;
         self.runtime_snapshot = next_snapshot;
+        if self
+            .preferences_submitted
+            .as_ref()
+            .is_some_and(|view| *view == self.runtime_snapshot.library.preferences)
+        {
+            self.preferences_submitted = None;
+        }
         if providers_changed {
             self.provider_review = None;
             self.provider_selected_index = self

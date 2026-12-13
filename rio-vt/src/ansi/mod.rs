@@ -2,8 +2,10 @@ use bitflags::bitflags;
 use serde::{Deserialize, Serialize};
 
 pub mod charset;
+pub mod checksum;
 pub mod color_scheme;
 pub mod control;
+pub mod device_status;
 pub mod glyph_protocol;
 pub mod graphics;
 pub mod iterm2_image_protocol;

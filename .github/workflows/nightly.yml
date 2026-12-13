@@ -290,6 +290,57 @@ jobs:
       run: cargo bench -p automexia-renderer-benchmarks --no-run --locked
     - name: Compile application observation hooks without GUI polling
       run: cargo check --locked -p automexia-terminal --bin automexia --features application-benchmarks
+  terminal-conformance:
+    if: inputs.scope == 'all'
+    name: Terminal conformance (esctest, report only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # esctest2 is GPL-2.0. It is fetched at this commit for the run, started as
+      # a separate program, and never vendored into or linked with Automexia.
+      ESCTEST2_COMMIT: 2798f12149a19c3295e9b4853ab2da4b2eff1b2b
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Select Python for compiler-policy bootstrap
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - name: Verify effective Rust compiler and Cargo
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        python tools/ci/rust_toolchain.py verify --kind development
+    - name: Build the headless terminal
+      run: cargo build -p rio-vt --example esctest_terminal --release --locked
+    - name: Fetch esctest2 at the pinned commit
+      shell: bash
+      run: |
+        set -euo pipefail
+        git init --quiet "$RUNNER_TEMP/esctest2"
+        git -C "$RUNNER_TEMP/esctest2" fetch --quiet --depth 1 https://github.com/ThomasDickey/esctest2.git "$ESCTEST2_COMMIT"
+        git -C "$RUNNER_TEMP/esctest2" checkout --quiet --detach FETCH_HEAD
+        test "$(git -C "$RUNNER_TEMP/esctest2" rev-parse HEAD)" = "$ESCTEST2_COMMIT"
+    - name: Run esctest and report the tally
+      shell: bash
+      run: |
+        set -euo pipefail
+        python tools/ci/esctest_report.py \
+          --esctest-directory "$RUNNER_TEMP/esctest2/esctest" \
+          --terminal target/release/examples/esctest_terminal \
+          --log "$RUNNER_TEMP/esctest.log" \
+          --summary "$GITHUB_STEP_SUMMARY" \
+          --commit "$ESCTEST2_COMMIT" \
+          --timeout 1200
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: always()
+      with:
+        name: esctest-log
+        path: ${{ runner.temp }}/esctest.log
+        if-no-files-found: ignore
+        retention-days: 14
   performance-trend:
     if: (inputs.scope == 'all' || inputs.scope == 'performance')
     name: Performance trend and same-run speedup checks on hosted Linux
