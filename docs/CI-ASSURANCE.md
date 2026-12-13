@@ -43,6 +43,7 @@ evidence does not change the separate private-plan branch-protection limit.
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
+| `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
 | `.github/workflows/performance-trend.yml` | Weekly hosted Linux run of the same-run speedup rules, with the trend history and drift check (also manual) |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
@@ -170,6 +171,39 @@ first on a pull request.
 one of the two workflows allowed to run on a schedule (the other is the
 performance trend), it runs exactly once a day, it keeps the off switch and the pull-request exception, it may write only its
 tracking issue, and it must stay compile-free.
+
+## Main policy
+
+`ci.yml` keeps one concurrency group per branch and never cancels a running run
+of `main`. GitHub still replaces an older *pending* run in a group with a newer
+one, so when merges land close together the older commit's run is cancelled
+before it starts. On 2026-12-11 five of the seven commits around the command-count
+failure had no completed run. Two pull requests had each passed on their own
+base, their merge was red, and no run on that merge commit said so; the failure
+surfaced several merges later on someone else's pull request.
+
+`main-policy.yml` closes that gap for the part of CI that catches this kind of
+failure. It runs on every push to `main` in a concurrency group named for the
+commit, so no run is ever replaced, and it executes the same Python policy
+commands as the `Repository and workflow policy` job in `ci.yml`: the Action pin
+check, the free-plan contract, the assurance policies, `validate_repository.py`
+and the complete `tools/ci` unittest suite. It leaves out the steps that download
+tools (actionlint, zizmor, Semgrep) and everything that compiles; the full CI run
+still covers those when it is not cancelled.
+
+- A red run is attached to the commit that caused it, so the culprit is the commit
+  shown, not the next pull request to fail.
+- It compiles nothing and installs only the pinned PyYAML. Expect about three
+  minutes of hosted Linux time per commit that reaches `main`.
+- A pull request that changes the workflow file runs it once, so the workflow is
+  exercised before it reaches `main`. Manual dispatch is also available.
+- Setting the repository variable `AUTOMEXIA_MAIN_POLICY` to `off` skips the job.
+  Removing the variable turns it back on.
+- `test_main_policy_matches_the_policy_steps_of_ci` fails if the workflow runs a
+  command that the policy job in `ci.yml` does not, so the two cannot drift.
+  `check_free_plan_contract.py` freezes the rest: push-to-`main` only, one job,
+  a concurrency group per commit that cancels nothing on `main`, read-only
+  permissions, no secrets, and compile-free.
 
 ## Build performance and artifact isolation
 

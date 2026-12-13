@@ -772,6 +772,74 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 
+    def test_main_policy_runs_for_every_main_commit_and_stays_cheap_and_read_only(self) -> None:
+        group = "main-policy-${{ github.event.pull_request.number || github.sha }}"
+        cases = (
+            (group, "main-policy-${{ github.ref }}", "a concurrency group per commit"),
+            (
+                "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                "cancel-in-progress: true",
+                "a concurrency group per commit",
+            ),
+            ("  push:\n    branches: [main]\n", "  push:\n", "push trigger limited to main"),
+            ("  workflow_dispatch:\n", "  workflow_dispatch:\n  merge_group:\n", "only on pushes to main"),
+            (
+                "    if: ${{ vars.AUTOMEXIA_MAIN_POLICY != 'off' }}\n",
+                "",
+                "repository-variable off switch",
+            ),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            (
+                "        run: python3 -m unittest discover -s tools/ci -p 'test_*.py'\n",
+                "        run: echo skipped\n",
+                "complete Python contract suite",
+            ),
+            (
+                "        run: python3 tools/ci/validate_repository.py\n",
+                "        run: echo skipped\n",
+                "repository validator",
+            ),
+            (
+                "permissions:\n  contents: read\nconcurrency:",
+                "permissions:\n  contents: write\nconcurrency:",
+                "read-only, hosted and unable to ignore failures",
+            ),
+            (
+                "      - name: Select Python\n",
+                "      - name: Compile\n        run: cargo build --locked\n      - name: Select Python\n",
+                "compile-free",
+            ),
+            (
+                "jobs:\n  policy:\n",
+                "jobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n  policy:\n",
+                "exactly one job",
+            ),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, old=old[:40]):
+                completed = self.run_checker_with_replacement(old, new, "main-policy.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_main_policy_matches_the_policy_steps_of_ci(self) -> None:
+        import yaml
+
+        def commands(path: str, job: str) -> list[str]:
+            workflow = yaml.safe_load((ROOT / ".github/workflows" / path).read_text(encoding="utf-8"))
+            return [
+                line.strip()
+                for step in workflow["jobs"][job]["steps"]
+                for line in step.get("run", "").splitlines()
+                if line.strip().startswith(("python3 ", "python "))
+            ]
+
+        watched = commands("ci.yml", "policy")
+        for command in commands("main-policy.yml", "policy"):
+            if command.startswith("python3 -m pip"):
+                continue
+            with self.subTest(command=command):
+                self.assertIn(command, watched)
+
     def test_private_environment_is_rejected(self) -> None:
         completed = self.run_checker(
             ("workflows/s2-assurance.yml", "\n  environment: stable-release\n")

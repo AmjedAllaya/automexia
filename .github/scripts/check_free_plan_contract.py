@@ -85,6 +85,7 @@ EXPECTED_WORKFLOWS = {
     'dependency-watch.yml',
     'f5-openssh-assurance.yml',
     'linux-early-access.yml',
+    'main-policy.yml',
     'nightly.yml',
     'release.yml',
     'first-alpha.yml',
@@ -509,6 +510,49 @@ if watch_live.count('issues: write') != 1 or re.search(
     errors.append('dependency watch may only write its tracking issue and must not ignore failures or use secrets')
 if re.search(r'\bcargo\s+(?:build|check|test|clippy|run|install|doc|bench)\b|\brustup\b|\bRUSTUP_TOOLCHAIN\b', watch_live):
     errors.append('dependency watch must stay compile-free')
+
+# Main policy: ci.yml shares one concurrency group per branch, so a run of main
+# that a newer merge replaces is cancelled and its failure is never reported on
+# its own commit. This second automatic workflow runs the cheap Python policy
+# suite for every main commit in a group of its own, and compiles nothing.
+main_policy = (wf/'main-policy.yml').read_text(encoding='utf-8')
+main_policy_live = '\n'.join(line for line in main_policy.splitlines() if not line.lstrip().startswith('#'))
+main_policy_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', main_policy_live)
+if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', main_policy_triggers.group('body')) if main_policy_triggers else ())
+        != {'push', 'workflow_dispatch', 'pull_request'}):
+    errors.append('main policy must run only on pushes to main, manual dispatch and changes to its own file')
+main_policy_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', main_policy_live)
+if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', main_policy_jobs.group('body') if main_policy_jobs else '')
+        != ['policy']):
+    errors.append('main policy must contain exactly one job')
+for required, boundary in (
+    ('  push:\n    branches: [main]\n', 'its push trigger limited to main'),
+    ('  pull_request:\n    branches: [main]\n    paths:\n      - .github/workflows/main-policy.yml\n',
+     'a pull-request trigger limited to its own file'),
+    ("concurrency:\n  group: main-policy-${{ github.event.pull_request.number || github.sha }}\n"
+     "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
+     'a concurrency group per commit that never cancels a main run'),
+    ("    if: ${{ vars.AUTOMEXIA_MAIN_POLICY != 'off' }}\n", 'its repository-variable off switch'),
+    ('    runs-on: ubuntu-24.04\n', 'the GitHub-Free Ubuntu runner'),
+    ('    timeout-minutes: 15\n', 'its 15-minute timeout'),
+    ('          persist-credentials: false\n', 'disabled credential persistence'),
+    ('python3 .github/scripts/check_action_pins.py', 'the Action pin check'),
+    ('python3 .github/scripts/check_free_plan_contract.py', 'the free-plan contract check'),
+    ('python tools/ci/github_free_assurance.py check-policy', 'the assurance policy check'),
+    ('python3 tools/ci/validate_repository.py', 'the repository validator'),
+    ("python3 -m unittest discover -s tools/ci -p 'test_*.py'", 'the complete Python contract suite'),
+):
+    if required not in main_policy_live:
+        errors.append(f'main policy is missing {boundary}')
+if re.search(
+    r'^\s*(?:continue-on-error|environment):|\bsecrets\.|\bself-hosted\b'
+    r'|\b(?:contents|actions|id-token|packages|pull-requests|issues|checks|statuses):\s*write',
+    main_policy_live,
+    re.MULTILINE,
+):
+    errors.append('main policy must stay read-only, hosted and unable to ignore failures')
+if re.search(r'\bcargo\b|\brustup\b|\bRUSTUP_TOOLCHAIN\b', main_policy_live):
+    errors.append('main policy must stay compile-free')
 
 native_accessibility = (wf/'accessibility-native.yml').read_text(encoding='utf-8')
 trigger = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', native_accessibility)
