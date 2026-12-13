@@ -1,0 +1,31 @@
+Plain	$ df [flag|-h]
+Plain	[heading|Filesystem]      [heading|Size]  [heading|Used Avail Use% Mounted on]
+Plain	[path|/dev/sda1]        [size|50G]   [size|30G]   [size|18G]  [percent|63%] /
+Plain	[path|/dev/sdb1]       [size|100G]   [size|80G]   [size|20G]  [warning|80%] [path|/srv]
+Plain	[path|/dev/sdc1]       [size|100G]   [size|95G]  [size|5.0G]  [error|95%] [path|/data]
+Plain	tmpfs           [size|3.9G]     [zero|0]  [size|3.9G]   [percent|0%] [path|/dev/shm]
+Blank	
+Plain	$ df [flag|-h] /
+Plain	[heading|Filesystem]     [heading|Size]   [heading|Used]  [heading|Avail Capacity]  [heading|Mounted on]
+Plain	[path|/dev/disk1s1]  [size|466Gi]  [size|400Gi]   [size|66Gi]    [warning|86%]    /
+Blank	
+Plain	$ lsblk
+Plain	[heading|NAME]   [heading|MAJ:MIN RM]  [heading|SIZE RO TYPE MOUNTPOINTS]
+Plain	sda      8:0    [zero|0]   [size|50G]  [zero|0] disk
+Plain	└─sda1   8:1    [zero|0]   [size|50G]  [zero|0] part /
+Blank	
+Plain	$ netstat [flag|-tulpn]
+Plain	[heading|Proto Recv-Q Send-Q Local Address]           [heading|Foreign Address]         [heading|State]       [heading|PID/Program name]
+Plain	tcp        [zero|0]      [zero|0] [network|0.0.0.0:22]              0.0.0.0:*               [muted|LISTEN]      1234/sshd
+Plain	tcp        [zero|0]      [zero|0] [network|10.0.0.2:22]             [network|10.0.0.9:51234]          [success|ESTABLISHED] 1300/sshd: user
+Plain	tcp        [zero|0]      [zero|0] [network|10.0.0.2:80]             [network|10.0.0.9:51235]          [warning|TIME_WAIT]   -
+Blank	
+Plain	Not tables:
+Plain	Hello World From Rust
+Plain	This line is prose and should not match anything at all
+Plain	Plain Title Case Words Only
+Plain	Another Title Case Words Row
+Plain	Name Size Used Avail
+Plain	a b c d
+Plain	Coverage [percent|95%] [percent|80%] [percent|75%] [percent|90%]
+Plain	Total Used Free Shared

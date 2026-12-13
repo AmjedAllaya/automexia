@@ -1115,11 +1115,26 @@ read as a pass.
   Miri, sanitizers or packaging (the default `all` scope runs it among the rest).
   It is not an ordinary pull-request check, because ordinary CI runs only its
   required checks.
+- The scheduled "Performance trend" workflow runs the same command every week
+  and keeps a history. `perf_trend.py assess --trend T --history H
+  --output-history O` compares a trend file with the median of the newest eight
+  recorded runs and exits 1 when a speedup is under 60% of its baseline (drift)
+  or a rule failed. A median time more than 25% above its baseline is only
+  reported. The run is appended to the history only when every rule passed and
+  nothing drifted, so a regression cannot become the baseline by repeating;
+  `--fresh` starts a new baseline after an intended change. The history is
+  validated like the manifest: at most 2 MiB and 52 records, exact fields,
+  finite positive numbers, regular file only, and one that fails validation is
+  reported and replaced, never trusted. `--annotate` also prints GitHub
+  annotations. See [Scheduled performance trend](CI-ASSURANCE.md#scheduled-performance-trend)
+  for the schedule, cost, notification and how to pause or reset it.
 - `tools/ci/test_perf_trend.py` runs in every pull request through the policy
   job. Besides the checker's own behavior, it asserts that every benchmark a rule
   names is still declared in its bench source, so renaming a benchmark without
   updating the rules fails before anything is measured, and that every threshold
-  keeps at least a 1.75x margin below the speedup measured when it was added.
+  keeps at least a 1.75x margin below the speedup measured when it was added. It
+  also covers the history (validation, baseline, drift boundary, recording and
+  bounds) and the `assess` command line.
 - Rule thresholds are set once: raise one when a fix gets faster for a stated
   reason, never to make a failing run pass. A new fix adds its benchmark pair and
   a rule in the same change.
@@ -1713,7 +1728,7 @@ accessibility or native presentation evidence.
 | Header, tabs, title buttons, active/inactive states, footer | `renderer/island.rs`, `renderer/session_footer.rs` | Geometry and hit bounds, contrast matrices, native theme/opacity/window checks |
 | Panes, separators, viewport padding and background | `layout/`, `screen/mod.rs`, `renderer/mod.rs` | Layout/resize tests, settings raster, native pane/opacity checks |
 | Command colors, timestamps, tags, inline tables and suggestions | `renderer/command_input.rs`, `renderer/command_info.rs`, `renderer/command_results.rs`, `renderer/devops_status.rs`, `renderer/inline_tables.rs`, `renderer/suggestions.rs` | Actual grid snapshots, narrow/scaled ink tests, shell boundary regressions, customization raster |
-| Settings, themes, fonts, shared color picker and extension settings | `settings_view.rs`, `settings_catalog.rs` | Every catalog control and dependency tests, keyboard/IME/focus tests, 17-surface raster matrix, native preview/save/cancel checks |
+| Settings, themes, fonts, shared color picker and extension settings | `settings_view.rs`, `settings_catalog.rs` | Every catalog control and dependency tests, keyboard/IME/focus tests, 25-surface raster matrix, native preview/save/cancel checks |
 | Palette, menu categories, marketplace, shortcuts and last-command actions | `renderer/command_palette.rs`, `renderer/command_palette/` | Navigation/geometry/contrast and key-label pixel tests, native category navigation |
 | Connections, credentials, profiles and workflow review | `renderer/connection_hub.rs`, `renderer/connection_hub/` | Bounded forms, focus/scroll and modal-isolation tests, native connection workflows |
 | Search and scrollbars | `renderer/search.rs`, `renderer/scrollbar.rs` | Geometry snapshots, search/input owner tests, native search and scroll scenarios |
@@ -1747,7 +1762,10 @@ The report binds the binary digest, commit and local source fingerprint and
 rejects source changes during capture.
 
 The matrix covers five built-in themes and 100/125/150/175/200% scale, including
-a narrow layout. It includes 17 settings surfaces, ANSI/truecolor, font styles,
+a narrow layout. It includes 25 settings surfaces (every Customizations category
+list and feature page, the tag, severity and band pages, Profiles and its editor,
+installed-package pages, the theme gallery and the color and font pickers),
+ANSI/truecolor, font styles,
 ligatures, combining marks, CJK/RTL logical cells, native emoji fallback,
 Powerline/Nerd symbols, box drawing, selection and cursor pixels. Terminal cells
 retain application order; these fixtures do not introduce paragraph bidi.
@@ -2438,6 +2456,12 @@ prompt editing, selection/copy, ANSI styles, program modes and theme/scale chang
 Run `cargo test -p automexia-ui-model --test tables --test table_export --test table_explore --locked`,
 `cargo test -p automexia-terminal --lib --locked table_output`, and
 `cargo test -p automexia-terminal --bin automexia --locked table_view`.
+Row actions add `cargo test -p automexia-command-productivity --test quick_action_table_rows --locked`
+(schema, matching, header-filtered search and shell quoting),
+`cargo test -p automexia-terminal --lib --locked a_table_search` (the runtime
+entry point) and `cargo test -p automexia-terminal --bin automexia --locked action_surface`
+(the row hand-over). Measure the model with
+`cargo bench -p automexia-command-productivity --bench quick_actions -- quick_action_table_row`.
 The parser test uses actual HT/tab stops and extreme VT resizing; the visual
 test traverses parser, capture, model, draw stream and real CPU font rendering.
 It asserts literal row edges, byte-exact source retention, exact restored pixels

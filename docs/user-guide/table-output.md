@@ -167,10 +167,11 @@ The viewer uses an inset opaque panel, leaving the live terminal visible around 
 | Space; A | Mark the row under the cursor and move down; mark every shown row, or clear the marks. |
 | Y; Shift+Y; C | Copy the cell; the marked rows, or the row under the cursor; the column. |
 | I | Insert the cell, or the marked rows' cells, at the prompt. |
+| Enter; Row actions button | List the Quick Actions you wrote for this table's rows, filled from the row under the cursor. See below. |
 | F / Shift+F; Format button | Choose the copy format: plain text, TSV, CSV, Markdown or JSON. |
 | R | Reset: printed order, no filter, no marks. |
 | Copy button; Ctrl+C or Cmd+C | Copy the table in the chosen format. See below for which rows. |
-| Tab / Shift+Tab; Enter or Space | Move focus between the rows, Back and Copy; activate the focused button. In the rows, Space marks. |
+| Tab / Shift+Tab; Enter or Space | Move focus between the rows, Back and Copy; activate the focused button. In the rows, Enter lists row actions and Space marks. |
 | Escape; Back; Backspace; Alt+Left | Return to the terminal. |
 | Click a row | Put the cursor on that row and cell. |
 
@@ -233,12 +234,32 @@ is inserted as shown, so quote a value that contains spaces yourself. Insertion
 goes to the pane the table came from; if that pane has closed, nothing is
 inserted.
 
+### Row actions
+
+**Enter**, or the **Row actions** button on a wide window, lists the Quick Actions
+that apply to the table you are viewing, for the row under the cursor. An action
+applies when you wrote it for tables with these columns; see
+[Fill an action from a table row](quick-actions.md#fill-an-action-from-a-table-row).
+The viewer closes and the Quick Actions list opens with only those actions.
+Choosing one fills its values from the row's cells, asks for any that the row
+did not supply (an empty cell, or `-`, `<none>` and similar, supplies nothing),
+and shows the finished command for review. **Insert without Enter** puts it at
+the prompt, **Copy** copies it, and nothing runs. Each cell is quoted for the
+shell, so a name with a space or a quote stays one argument.
+
+Nothing is offered until you write such an action, and the list then says how.
+Escape from the list returns to the terminal, not to the viewer; open the viewer
+again to choose another row. Row actions need a header, because they name
+columns, and they apply to the pane the table came from: if the list is still
+open when you change pane or shell, it forgets the row and shows the ordinary
+Quick Actions.
+
 ### Tables without a header
 
 Without a recognized header the columns are not reliable, so the explorer offers
 rows only: moving, filtering, marking and **Shift+Y**. Sorting, cell and column
-copy, insert and the copy formats need a header, and the viewer says so when you
-ask. A table is limited to the 256 rows described under Recognition and limits;
+copy, insert, row actions and the copy formats need a header, and the viewer says
+so when you ask. A table is limited to the 256 rows described under Recognition and limits;
 a larger one is not captured and the viewer says why.
 
 Columns never wrap in the focused view. Subtle separators mark rows and shared
@@ -250,7 +271,8 @@ from a fixed tab width. Copying in the terminal retains its normal semantics.
 The viewer neither reruns commands nor changes the terminal grid, selection,
 cursor, search history or scrollback. Typing, paste, IME commits and file drops
 are not forwarded to the shell while the view is open; only the explicit
-**I** action sends text, and never with Enter. Its snapshot stays only
+**I** action, or a row action you then review and insert, sends text, and never
+with Enter. Its snapshot stays only
 in memory and is released on close or active-session replacement. Nothing is
 saved, uploaded or fetched from a provider.
 

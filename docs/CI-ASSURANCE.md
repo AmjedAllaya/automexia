@@ -42,7 +42,10 @@ evidence does not change the separate private-plan branch-protection limit.
 | Workflow | Trigger and owner |
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
+| `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
+| `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
+| `.github/workflows/performance-trend.yml` | Weekly hosted Linux run of the same-run speedup rules, with the trend history and drift check (also manual) |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
 | `.github/workflows/s2-assurance.yml` | Manual independently reviewed performance-baseline activation |
@@ -66,10 +69,141 @@ includes stay skipped, exactly as in `all`, until their
 `AUTOMEXIA_*_RUNNER` repository variables are set. Every job must be assigned to
 a scope on purpose, so a new job cannot silently join the cheap scopes.
 
+## Scheduled performance trend
+
+The manual deep workflow is the only place the performance fixes' benchmarks
+used to run, and only when someone dispatched it, so nothing noticed a fix
+getting lost between releases. `.github/workflows/performance-trend.yml` is one
+of the two scheduled workflows in this edition (the other is the
+[dependency watch](#dependency-watch)) and runs the same `perf_trend.py run`
+command as the deep workflow's `performance-trend` job. It exists to answer one
+question regularly: is each performance fix still doing its job?
+
+| Property | Value |
+|---|---|
+| Schedule | Mondays at 04:23 UTC, plus manual dispatch on any branch |
+| Cost | One hosted Linux job, about 16 minutes (the first hosted run of the same job), hard-stopped at 60 minutes: roughly 70 minutes a month of the free allowance |
+| Permissions | `contents: read` and `actions: read` (to list and download the previous history); no secrets, no self-hosted runner, no write access |
+| Pause | Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `0`. A manual dispatch ignores the variable |
+| Single flight | One run at a time, because each run reads and rewrites the history |
+
+Each run does three things:
+
+1. Runs the speedup rules. A rule that falls below its floor fails the run, as
+   in the deep workflow (see [Performance fix evidence](TESTING.md#performance-fix-evidence)).
+2. Compares each speedup with the median of the newest eight recorded runs
+   (`perf_trend.py assess`). A speedup under 60% of that baseline is drift: the
+   fix is still above its floor but has lost most of its margin, so the run
+   fails and names the rule in the job summary and as an error annotation.
+   Median times are listed with the same baseline, and a median more than 25%
+   above it is only a warning, because shared runners are noisy and a single
+   machine generation change can move every absolute time. A baseline needs at
+   least three recorded runs; until then a rule shows `collecting`.
+3. Appends the run to the history when every rule passed and nothing drifted,
+   and uploads it as the `performance-trend-history` artifact (90 days, one
+   `history.json` of at most 52 runs). The next run downloads the newest
+   unexpired one. Only runs on the default branch upload the history; a manual
+   dispatch on another branch is compared with it but never recorded.
+
+A failing scheduled run is the alarm: GitHub notifies the person who last
+changed the schedule when a scheduled run fails, so keep Actions notifications
+on for that person. Because a drifted run is not recorded, the baseline keeps
+describing the last good state and the run stays red every week until the
+cause is fixed. When the new level is intended, or the runner image changed,
+dispatch the workflow with **new_baseline** checked: it discards the recorded
+history and starts again from that run.
+
+Limits to know about:
+
+- The history lives in an artifact, not in the repository. If no run uploads one
+  for 90 days (the workflow was paused, or GitHub disabled the schedule of a public
+  repository after 60 days without activity), the next run finds none and starts a new
+  baseline; that run says so in its summary. A history that is missing, too
+  large, or fails validation is never trusted: the run names the problem and
+  starts a new baseline.
+- The speedup rules cover only the fixes listed in
+  `tests/fixtures/performance/trend-rules-v1.json`. Idle CPU, startup time and
+  frame pacing still need controlled hardware.
+- Hosted runners vary. The drift test therefore compares speedups measured side
+  by side in one process, never absolute times, and it needs a large drop.
+
 All workflows default to read-only contents. External Actions must use a
 reviewed repository and a full lowercase 40-character commit. Only the final
 publication job receives `contents: write`; signing credentials stay in their
 dedicated jobs.
+
+## Dependency watch
+
+A crate can be yanked, or a RustSec advisory published, at any time without a
+change in this repository. The `Dependency security` job in `ci.yml` audits the
+live registry state, so one such event fails that job on every open pull request
+at once, whatever the pull request changed. It has happened twice: `wide` 1.6.0
+(see [Security debt](SECURITY-DEBT.md)) and `owned_ttf_parser` 0.25.1.
+
+`dependency-watch.yml` runs the same `cargo audit --deny warnings` against the
+default branch once a day and on manual dispatch, so the failure is reported
+before a pull request meets it:
+
+- It keeps at most one open tracking issue. The first failing run opens it, each
+  later failing run refreshes it instead of adding another, and the first
+  passing run closes it. The issue lists the audit output and the usual
+  remedies: update a yanked crate with `cargo update -p <crate> --precise
+  <version>` and move its Cargo Vet exemption, or record a reviewed exception in
+  `.cargo/audit.toml`, `deny.toml` and `docs/SECURITY-DEBT.md`.
+- A failing audit is retried once after a minute, so a short advisory-database
+  or registry outage does not open an issue.
+- It compiles nothing and installs no Rust toolchain: it downloads the same
+  pinned `cargo-audit` binary as `ci.yml`. A run takes about two minutes of
+  hosted Linux time, which is the reason a scheduled run is acceptable on the
+  Free/private edition where the fuzz and sanitizer workflows stay manual.
+- A pull request that changes the workflow file runs the audit once without
+  touching any issue, so the workflow is exercised before it reaches `main`.
+- Setting the repository variable `AUTOMEXIA_DEPENDENCY_WATCH` to `off` skips the
+  job. Removing the variable turns it back on.
+
+The watch covers the RustSec audit only. Cargo Deny and Cargo Vet stay in the
+pull-request job: Cargo Vet reads only the lockfile and the repository's own
+records, and Cargo Deny reads the same advisory database, so an advisory shows
+up in the watch first. A difference between the two ignore lists would still show
+first on a pull request.
+
+`check_free_plan_contract.py` and its mutation tests freeze the boundary: it is
+one of the two workflows allowed to run on a schedule (the other is the
+performance trend), it runs exactly once a day, it keeps the off switch and the pull-request exception, it may write only its
+tracking issue, and it must stay compile-free.
+
+## Main policy
+
+`ci.yml` keeps one concurrency group per branch and never cancels a running run
+of `main`. GitHub still replaces an older *pending* run in a group with a newer
+one, so when merges land close together the older commit's run is cancelled
+before it starts. On 2026-12-11 five of the seven commits around the command-count
+failure had no completed run. Two pull requests had each passed on their own
+base, their merge was red, and no run on that merge commit said so; the failure
+surfaced several merges later on someone else's pull request.
+
+`main-policy.yml` closes that gap for the part of CI that catches this kind of
+failure. It runs on every push to `main` in a concurrency group named for the
+commit, so no run is ever replaced, and it executes the same Python policy
+commands as the `Repository and workflow policy` job in `ci.yml`: the Action pin
+check, the free-plan contract, the assurance policies, `validate_repository.py`
+and the complete `tools/ci` unittest suite. It leaves out the steps that download
+tools (actionlint, zizmor, Semgrep) and everything that compiles; the full CI run
+still covers those when it is not cancelled.
+
+- A red run is attached to the commit that caused it, so the culprit is the commit
+  shown, not the next pull request to fail.
+- It compiles nothing and installs only the pinned PyYAML. Expect about three
+  minutes of hosted Linux time per commit that reaches `main`.
+- A pull request that changes the workflow file runs it once, so the workflow is
+  exercised before it reaches `main`. Manual dispatch is also available.
+- Setting the repository variable `AUTOMEXIA_MAIN_POLICY` to `off` skips the job.
+  Removing the variable turns it back on.
+- `test_main_policy_matches_the_policy_steps_of_ci` fails if the workflow runs a
+  command that the policy job in `ci.yml` does not, so the two cannot drift.
+  `check_free_plan_contract.py` freezes the rest: push-to-`main` only, one job,
+  a concurrency group per commit that cancels nothing on `main`, read-only
+  permissions, no secrets, and compile-free.
 
 ## Build performance and artifact isolation
 
@@ -198,7 +332,20 @@ The documentation coverage suite keeps an explicit, reviewed set of top-level
 `automexia` commands so a parser regression cannot silently shrink both the
 source registry and the documented inventory. The expected command count is
 derived from that reviewed set, so adding a command means adding it to the set
-once rather than also editing a separate number.
+once rather than also editing a separate number. When the set and the source
+differ, the failure names the commands that are new and the ones that went
+missing, and says which file to edit.
+
+Policy tests must not pin an exact count of something a checker discovers, such
+as CLI flags, benchmarks, fuzz targets or feature entries. Two pull requests that
+each add one item pass on their own base, both edit the same number to the same
+value, and merge without a conflict into a count that is one short, so `main`
+fails although neither pull request did. Use a floor (`assertGreaterEqual`) to
+catch discovery shrinking, compare an explicit reviewed set, or derive the
+expectation from that set. The checker itself already requires evidence or
+documentation for every item it finds, so growth is reviewed there. Exact counts
+remain appropriate for a frozen, accepted contract that only changes by a
+deliberate contract revision.
 
 The ordinary Rust job preserves complete all-feature Clippy, Nextest, and
 documentation coverage within the standard private GitHub Free Linux runner.

@@ -568,6 +568,18 @@ fn core_table_view(c: &mut Criterion) {
             assert_eq!(explorer.shown().len(), 255);
         })
     });
+    group.bench_function("explore_row_context_checked", |b| {
+        // What Enter copies out of a 256-row table for a Quick Action list.
+        let explorer = automexia_ui_model::tables::Explorer::new(&metrics).unwrap();
+        b.iter(|| {
+            let context = explorer
+                .row_context(black_box(&metrics))
+                .expect("a header and a row");
+            assert_eq!(context.header.len(), context.cells.len());
+            assert!(context.header.len() > 1);
+            black_box(context)
+        })
+    });
     group.bench_function("inline_wrap_checked", |b| {
         b.iter(|| {
             for width in [9, 37, 80, 256] {
@@ -1190,10 +1202,33 @@ fn output_structure(c: &mut Criterion) {
     };
 
     let mut group = c.benchmark_group("output_structure");
-    let corpora: [(&str, Vec<String>, bool); 7] = [
+    let corpora: [(&str, Vec<String>, bool); 18] = [
         ("package_manager", screen(&[corpus!("apt")], 50, 120), true),
         ("logs", screen(&[corpus!("logs")], 50, 120), true),
         ("prose", screen(&[corpus!("prose")], 50, 120), false),
+        ("data_formats", screen(&[corpus!("data")], 50, 120), true),
+        ("vcs_status", screen(&[corpus!("vcs")], 50, 120), true),
+        ("tables", screen(&[corpus!("tables")], 50, 120), true),
+        (
+            "diagnostics",
+            screen(&[corpus!("diagnostics")], 50, 120),
+            true,
+        ),
+        ("plans", screen(&[corpus!("plans")], 50, 120), true),
+        ("http_network", screen(&[corpus!("http")], 50, 120), true),
+        ("sql_tables", screen(&[corpus!("sql")], 50, 120), true),
+        ("system_tables", screen(&[corpus!("system")], 50, 120), true),
+        ("listings", screen(&[corpus!("listings")], 50, 120), true),
+        (
+            "test_build_results",
+            screen(&[corpus!("results")], 50, 120),
+            true,
+        ),
+        (
+            "traces_exit_states",
+            screen(&[corpus!("traces")], 50, 120),
+            true,
+        ),
         (
             "progress_status",
             screen(&[corpus!("progress")], 50, 120),

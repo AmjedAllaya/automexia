@@ -29,7 +29,8 @@ action is `ViewTableOutput`; Escape returns to the terminal. The command is
 also available under the command palette's Tools category. Inside the view the
 arrow keys move a row and cell cursor (**Shift+arrows** pan), **/** filters,
 **S** sorts, **Space** marks, **Y**, **Shift+Y** and **C** copy a cell, rows or
-a column, **I** inserts at the prompt without Enter, and **F** (**Shift+F**
+a column, **I** inserts at the prompt without Enter, **Enter** lists the Quick
+Actions you wrote for the row under the cursor, and **F** (**Shift+F**
 backwards) chooses whether Copy writes plain text, TSV, CSV, Markdown or JSON.
 These keys belong to the open view only.
 

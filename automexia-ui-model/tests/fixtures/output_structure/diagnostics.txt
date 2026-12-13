@@ -1,0 +1,61 @@
+$ cargo build
+   Compiling demo v0.1.0 (/work/demo)
+error[E0308]: mismatched types
+  --> src/main.rs:4:18
+   |
+ 4 |     let x: u32 = "a";
+   |            ---   ^^^ expected `u32`, found `&str`
+   |            |
+   |            expected due to this
+
+warning: unused variable: `y`
+ --> src/lib.rs:10:9
+   |
+10 |     let y = 5;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_y`
+   = note: `#[warn(unused_variables)]` on by default
+
+error: could not compile `demo` (bin "demo") due to 1 previous error
+$ gcc -Wall main.c
+In file included from util.h:3,
+                 from main.c:1:
+util.h:7:5: warning: implicit declaration of function 'bar' [-Wimplicit-function-declaration]
+main.c:12:5: error: 'foo' undeclared (first use in this function)
+   12 |   foo();
+      |   ^~~
+2 warnings and 1 error generated.
+$ tsc --noEmit
+src/app.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.
+src/util.ts(40,1): error TS1005: ';' expected.
+Found 2 errors in 2 files.
+$ dotnet build
+Widget.cs(30,9): warning CS0168: The variable 'e' is declared but never used [/work/demo/demo.csproj]
+Program.cs(5,13): error CS1002: ; expected [/work/demo/demo.csproj]
+    1 Warning(s)
+    1 Error(s)
+Build FAILED.
+$ javac Widget.java
+Widget.java:30: error: cannot find symbol
+  symbol:   variable total
+$ eslint src
+/work/demo/src/a.js
+  12:5  error    'x' is not defined               no-undef
+  14:1  warning  Unexpected console statement     no-console
+  16:2  error    Parsing error: Unexpected token
+
+✖ 3 problems (2 errors, 1 warning)
+$ pylint demo
+demo.py:3:0: C0114: Missing module docstring (missing-module-docstring)
+demo.py:9:4: W0612: Unused variable 'tmp' (unused-variable)
+$ ruff check .
+demo.py:1:1: F401 'os' imported but unused
+$ mypy demo.py
+demo.py:3: error: Incompatible types in assignment  [assignment]
+$ go build
+./main.go:7:2: undefined: foo
+$ make
+make: *** [Makefile:12: all] Error 1
+
+Meeting at 10:30 about app.ts, see main.c for details.
+example.com:443 is open
+  12:5 error only one space

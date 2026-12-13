@@ -220,6 +220,9 @@ fn is_path_byte(b: u8) -> bool {
 /// `:line[:column]`. `None` when `text` is not path-shaped.
 pub(super) fn path_len(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
+    if bytes.first() == Some(&b'/') && text.contains(':') && path_list(text) {
+        return Some(bytes.len());
+    }
     let (body, with_line) = split_line_suffix(text);
     let b = body.as_bytes();
     let path = if body.len() >= 2 && b[0] == b'/' && b[1] != b'/' {
@@ -237,7 +240,8 @@ pub(super) fn path_len(text: &str) -> Option<usize> {
         // `C:\dir` and `C:/dir`, or a `\\server\share` UNC path.
         true
     } else {
-        relative_path_shape(body)
+        (relative_path_shape(body) && !assignment(body))
+            || (with_line && source_file_name(body))
     };
     if !path {
         return None;
@@ -245,6 +249,61 @@ pub(super) fn path_len(text: &str) -> Option<usize> {
     // A bare `12:5` suffix on a non-path must not make a path.
     let len = if with_line { body.len() } else { bytes.len() };
     Some(len)
+}
+
+/// File extensions of source and configuration files that compilers, linters
+/// and test runners name with a line: `main.c:12:5`, `Widget.java:30`.
+const SOURCE_EXTENSIONS: [&str; 62] = [
+    "asm", "bash", "c", "cc", "cfg", "cjs", "clj", "cmake", "conf", "cpp", "cs", "css",
+    "cxx", "dart", "erl", "ex", "exs", "fs", "gradle", "go", "h", "hcl", "hh", "hpp",
+    "hs", "html", "hxx", "java", "jl", "js", "json", "jsx", "kt", "kts", "less", "lua",
+    "m", "md", "mjs", "mk", "mm", "nim", "php", "proto", "ps1", "py", "pyi", "rb", "rs",
+    "scala", "scss", "sh", "sol", "sql", "svelte", "swift", "tf", "toml", "ts", "tsx",
+    "vue", "zig",
+];
+
+/// A bare source file name such as `main.c`, `app.ts` or `Widget.java`: only
+/// meaningful where a `:line` or `(line,col)` suffix says it is a location.
+pub(super) fn source_file_name(text: &str) -> bool {
+    let Some((stem, ext)) = text.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty()
+        && stem.len() <= 96
+        && stem.bytes().all(is_path_byte)
+        && stem.bytes().any(|b| b.is_ascii_alphanumeric())
+        && SOURCE_EXTENSIONS
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(ext))
+}
+
+/// `/usr/local/bin:/usr/bin:/bin`, `/host/data:/data`: two or more rooted paths
+/// joined by colons (`PATH`, volume mappings).
+fn path_list(text: &str) -> bool {
+    let mut count = 0;
+    for part in text.split(':') {
+        let bytes = part.as_bytes();
+        if bytes.len() < 2
+            || bytes[0] != b'/'
+            || bytes[1] == b'/'
+            || !bytes.iter().all(|c| *c == b'/' || is_path_byte(*c))
+        {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 2
+}
+
+/// `HOME=/home/user`, `year=2024/month=01`: a name, `=`, and a value that has
+/// slashes. The value is a path, the word is not.
+fn assignment(text: &str) -> bool {
+    let Some(eq) = text.find('=') else {
+        return false;
+    };
+    eq > 0
+        && !text[..eq].contains(['/', '\\'])
+        && text[eq + 1..].bytes().next().is_some_and(|b| b != b'=')
 }
 
 /// `src/main.rs`, `resolute-updates/main`, `a/b/c`, but not `and/or`, `3/12`,
@@ -532,8 +591,13 @@ pub(super) fn level_word(text: &str) -> Option<FieldRole> {
     match text {
         "ERROR" | "FATAL" | "CRITICAL" | "PANIC" | "FAILED" | "FAIL" | "ERR"
         | "SEVERE" => Some(FieldRole::Error),
-        "WARN" | "WARNING" | "WRN" => Some(FieldRole::Warning),
-        "OK" | "PASS" | "PASSED" | "SUCCESS" | "DONE" => Some(FieldRole::Success),
+        "FAILURE" | "CONFLICT" => Some(FieldRole::Error),
+        "WARN" | "WARNING" | "WRN" | "SKIP" | "SKIPPED" | "XFAIL" | "XPASS" => {
+            Some(FieldRole::Warning)
+        }
+        "OK" | "PASS" | "PASSED" | "SUCCESS" | "SUCCESSFUL" | "SUCCEEDED" | "DONE" => {
+            Some(FieldRole::Success)
+        }
         "INFO" | "NOTICE" | "INF" => Some(FieldRole::Info),
         "DEBUG" | "TRACE" | "DBG" | "TRC" if upper => Some(FieldRole::Debug),
         _ => None,
@@ -561,6 +625,32 @@ pub(super) fn label_level(text: &str) -> Option<FieldRole> {
         b"debug" | b"trace" | b"dbg" | b"trc" => Some(FieldRole::Debug),
         _ => None,
     }
+}
+
+/// `ValueError`, `java.io.IOException`, `System.NullReferenceException`,
+/// `DeprecationWarning`: the type name that opens an error report.
+pub(super) fn exception_label(core: &str) -> Option<FieldRole> {
+    if !(6..=120).contains(&core.len())
+        || !core
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'))
+    {
+        return None;
+    }
+    let name = core.rsplit('.').next()?;
+    if !name.as_bytes().first()?.is_ascii_uppercase() {
+        return None;
+    }
+    [
+        ("Error", FieldRole::Error),
+        ("Exception", FieldRole::Error),
+        ("Failure", FieldRole::Error),
+        ("Fault", FieldRole::Error),
+        ("Warning", FieldRole::Warning),
+    ]
+    .into_iter()
+    .find(|(suffix, _)| name.len() > suffix.len() && name.ends_with(suffix))
+    .map(|(_, role)| role)
 }
 
 pub(super) fn status_glyph(ch: char) -> Option<FieldRole> {
@@ -779,6 +869,10 @@ pub(super) fn classify_word(core: &str) -> Option<FieldRole> {
     if core.contains('<') && is_timer_pair(core) {
         return Some(FieldRole::Duration);
     }
+    // Before paths: `HTTP/1.1` is a protocol version, not `a/b`.
+    if super::network::http_version(core) {
+        return Some(FieldRole::Version);
+    }
     if path_len(core).is_some() {
         return Some(FieldRole::Path);
     }
@@ -803,7 +897,11 @@ pub(super) fn classify_word(core: &str) -> Option<FieldRole> {
     if is_counter(core) {
         return Some(FieldRole::Counter);
     }
-    if is_uuid(core) || is_pointer(core) || is_hash_id(core) {
+    if is_uuid(core)
+        || is_pointer(core)
+        || is_hash_id(core)
+        || super::vcs::is_commit_range(core)
+    {
         return Some(FieldRole::Identifier);
     }
     if is_number(core) {

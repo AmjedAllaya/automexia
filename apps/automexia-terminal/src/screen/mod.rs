@@ -6666,6 +6666,12 @@ impl Screen<'_> {
                 }
             }
             crate::table_view::Effect::Insert => self.insert_table_text(),
+            crate::table_view::Effect::RowActions => {
+                if let Some(context) = self.table_view.row_context() {
+                    // The list closes the viewer; the row is copied out first.
+                    self.open_row_actions(context);
+                }
+            }
             _ => (),
         }
         if effect != crate::table_view::Effect::Pass {

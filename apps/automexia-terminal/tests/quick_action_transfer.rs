@@ -1,9 +1,9 @@
 use std::fs;
 
 use automexia_command_productivity::actions::{
-    ActionProvenance, ActionScope, ActionTemplate, ExecutionMode, QuickAction,
-    QuickActionDocument, RiskClass, ShellKind, WorkingDirectoryPolicy,
-    QUICK_ACTION_SCHEMA_VERSION,
+    ActionProvenance, ActionScope, ActionTemplate, ArgumentToken, ColumnBinding,
+    ExecutionMode, Placeholder, QuickAction, QuickActionDocument, RiskClass, ShellKind,
+    TableRowBinding, WorkingDirectoryPolicy, QUICK_ACTION_SCHEMA_VERSION,
 };
 use automexia_terminal::automexia::quick_actions::{
     apply_import, export_to_path, preview_import, QuickActionService, QuickActionStore,
@@ -29,6 +29,7 @@ fn action(id: &str, working_directory_policy: WorkingDirectoryPolicy) -> QuickAc
         provenance: ActionProvenance::User,
         enabled: true,
         alias_projection: None,
+        table_row: None,
     }
 }
 
@@ -168,5 +169,63 @@ fn linked_import_file_is_rejected_without_following_it() {
     assert_eq!(
         preview_import(&service.snapshot(), &link, false).unwrap_err(),
         TransferError::LinkedOrSpecialFile
+    );
+}
+
+#[test]
+fn a_table_row_action_survives_export_import_and_a_reopened_store() {
+    let mut row_action = action("pods.logs", WorkingDirectoryPolicy::Inherit);
+    row_action.template = ActionTemplate::TypedArgv {
+        executable_id: "kubectl".into(),
+        arguments: vec![
+            ArgumentToken::Literal {
+                value: "logs".into(),
+            },
+            ArgumentToken::Placeholder { name: "pod".into() },
+        ],
+    };
+    row_action.placeholders = vec![Placeholder {
+        name: "pod".into(),
+        prompt: "Pod".into(),
+        sensitivity: Default::default(),
+        required: true,
+        default: None,
+    }];
+    row_action.table_row = Some(TableRowBinding {
+        requires: vec!["Ready".into()],
+        bindings: vec![ColumnBinding {
+            placeholder: "pod".into(),
+            column: "NAME".into(),
+        }],
+    });
+
+    let source_root = tempfile::tempdir().unwrap();
+    let source = service(source_root.path());
+    source.create(0, row_action.clone()).unwrap();
+    let transfer = source_root.path().join("row-actions.toml");
+    let exported = export_to_path(&source.snapshot(), &transfer, false, false).unwrap();
+    assert_eq!(exported.exported_actions, 1);
+    assert!(fs::read_to_string(&transfer)
+        .unwrap()
+        .contains("[actions.table_row]"));
+
+    let target_root = tempfile::tempdir().unwrap();
+    {
+        let target = service(target_root.path());
+        let (saved, applied) = apply_import(&target, &transfer, 0, false, false).unwrap();
+        assert_eq!(applied.imported_actions, 1);
+        let imported = &saved.actions().document().actions[0];
+        assert_eq!(imported.table_row, row_action.table_row);
+        assert!(matches!(
+            imported.provenance,
+            ActionProvenance::Imported { .. }
+        ));
+    }
+    // A new process reads the same binding back from disk.
+    let reopened = service(target_root.path());
+    let snapshot = reopened.snapshot();
+    assert_eq!(
+        snapshot.actions().document().actions[0].table_row,
+        row_action.table_row
     );
 }

@@ -6,11 +6,13 @@
 //! of words that are still unstyled.
 
 use super::{
-    credentials,
+    credentials, data, diagnostics,
     lexer::{self, Word},
-    progress, prompts, shapes, Analyzer, Field, FieldRole, LineKind, Row,
+    listings, network, pipes, plans, progress, prompts, results, shapes, tables, traces,
+    vcs, Analyzer, Field, FieldRole, LineKind, Row, FLAG_DENSE_DATA, FLAG_DENSE_HEADER,
     FLAG_HEADING_CANDIDATE, FLAG_ITEM_CANDIDATE, FLAG_MENU_SELECTED, FLAG_MENU_STRICT,
-    FLAG_RULE_UNDERLINE, MAX_FIELDS_PER_ROW,
+    FLAG_PIPE_KEY, FLAG_PIPE_ROW, FLAG_PIPE_RULE, FLAG_RULE_UNDERLINE, FLAG_TABLE_DATA,
+    FLAG_TABLE_HEADER, FLAG_TABLE_RULE, FLAG_TREE_ROW, MAX_FIELDS_PER_ROW,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -284,7 +286,7 @@ fn key_like(word: &str) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn push_tok(
+pub(super) fn push_tok(
     toks: &mut Vec<Tok>,
     start: usize,
     end: usize,
@@ -426,7 +428,9 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
         let (start, end) = (word.core_start as usize, word.core_end as usize);
         if word.quoted {
             let inner = core.get(1..core.len().saturating_sub(1)).unwrap_or("");
-            let role = if shapes::classify_word(inner) == Some(FieldRole::Url) {
+            let role = if data::is_key(text, words, w, inner) {
+                FieldRole::Label
+            } else if shapes::classify_word(inner) == Some(FieldRole::Url) {
                 FieldRole::Url
             } else if shapes::path_len(inner).is_some() {
                 FieldRole::Path
@@ -473,12 +477,30 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                 } else if shapes::rate_unit_word(unit) {
                     Some(FieldRole::Number)
                 } else {
-                    None
+                    // `5, Failures: 1` is two labels, and a count and a word a
+                    // column apart (`2          failed`) are two cells.
+                    if comma || word.colon || next.colon || next.start != word.end + 1 {
+                        None
+                    } else {
+                        results::count_pair(core, unit).or_else(|| {
+                            core.bytes()
+                                .all(|b| b.is_ascii_digit())
+                                .then(|| vcs::change_word(unit))
+                                .flatten()
+                        })
+                    }
                 };
                 if let Some(role) = role {
                     toks.push(Tok {
                         start: word.core_start,
-                        end: next.core_end,
+                        end: next.core_end
+                            + u32::from(
+                                ["(s", "(+", "(-"]
+                                    .iter()
+                                    .any(|tail| unit.ends_with(tail))
+                                    && text.as_bytes().get(next.core_end as usize)
+                                        == Some(&b')'),
+                            ),
                         role: Some(role),
                         colon: next.colon,
                         comma: text
@@ -507,6 +529,9 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
         }
         if status.is_none() && (bracketed || (word.colon && w <= 2)) {
             status = shapes::label_level(core);
+        }
+        if status.is_none() && word.colon && w <= 3 {
+            status = shapes::exception_label(core);
         }
         if status.is_none() && word.colon && w <= 2 {
             let raw = word.raw(text);
@@ -550,6 +575,14 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
             continue;
         }
         // Single-word shapes.
+        if vcs::stat_bar(text, &word, toks) {
+            w += 1;
+            continue;
+        }
+        if diagnostics::paren_locator(text, &word, toks) {
+            w += 1;
+            continue;
+        }
         let role = shapes::classify_word(core);
         match role {
             Some(FieldRole::Path) => {
@@ -594,7 +627,24 @@ pub(super) fn build_toks(text: &str, words: &[Word], toks: &mut Vec<Tok>) {
                 false,
             ),
             None => {
-                if !split_word(&word, core, comma, toks) {
+                if let Some(role) = data::literal(text, &word, core, toks) {
+                    push_tok(
+                        toks,
+                        start,
+                        end,
+                        Some(role),
+                        &word,
+                        comma,
+                        word.colon,
+                        false,
+                    );
+                } else if !results::dot_progress(
+                    word.raw(text),
+                    word.start,
+                    words.len() == 1,
+                    toks,
+                ) && !split_word(&word, core, comma, toks)
+                {
                     push_tok(toks, start, end, None, &word, comma, word.colon, false);
                 }
             }
@@ -656,7 +706,7 @@ pub(super) fn merge(
 
 /// Replace whatever tokens overlap `start..end` with one token of `role`, and
 /// return its index. Tokens are kept sorted by position.
-fn cover(toks: &mut Vec<Tok>, start: u32, end: u32, role: FieldRole) -> usize {
+pub(super) fn cover(toks: &mut Vec<Tok>, start: u32, end: u32, role: FieldRole) -> usize {
     let first = toks
         .iter()
         .position(|t| t.end > start)
@@ -884,11 +934,44 @@ fn shape_signature(toks: &[Tok], lead: usize) -> u32 {
     }
 }
 
+/// Record what a row could be in a table drawn with separators: a border, a
+/// row of cells, or the `key | value` row of expanded output. `finish` decides.
+fn pipe_candidate(a: &mut Analyzer, row: &mut Row, text: &str, rule: bool, key: bool) {
+    let mut fields = Vec::new();
+    let store = |a: &mut Analyzer, fields: &[Field]| {
+        let start = a.alt.len() as u32;
+        a.alt.extend_from_slice(fields);
+        (start, a.alt.len() as u32)
+    };
+    if rule {
+        row.flags |= FLAG_PIPE_RULE;
+        push_field(&mut fields, row.text.0, row.text.1, FieldRole::Muted);
+        row.pipe_data = store(a, &fields);
+    } else if row.seps > 0 && a.words.len() >= 2 {
+        if key {
+            row.flags |= FLAG_PIPE_KEY;
+            pipes::cell_fields(text, &a.words, pipes::Cells::Key, &mut fields);
+            row.pipe_head = store(a, &fields);
+        } else {
+            row.flags |= FLAG_PIPE_ROW;
+            pipes::cell_fields(text, &a.words, pipes::Cells::Header, &mut fields);
+            row.pipe_head = store(a, &fields);
+            fields.clear();
+            pipes::cell_fields(text, &a.words, pipes::Cells::Data, &mut fields);
+            row.pipe_data = store(a, &fields);
+        }
+    }
+}
+
 pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     if !lexer::split_words(text, &mut a.words) {
         return Row::blank(LineKind::Opaque);
     }
     let (Some(&first), Some(&last)) = (a.words.first(), a.words.last()) else {
+        a.pipe_table = false;
+        a.record = false;
+        a.dense = None;
+        a.tree = false;
         return Row::blank(LineKind::Blank);
     };
     let mut row = Row::blank(LineKind::Plain);
@@ -901,9 +984,18 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         row.base = (base_start, a.base.len() as u32);
     };
 
+    // Tables drawn with separators (see `pipes`): what the rows above were
+    // decides how this one reads; a border starts or continues a table.
+    row.seps = pipes::separators(text, &a.words);
+    let pipe_rule = pipes::is_rule(text, &first, &last);
+    let (in_table, in_record) = (a.pipe_table, a.record);
+    a.pipe_table = (in_table && row.seps > 0) || pipe_rule;
+    a.record = in_record && row.seps > 0;
+
     // 1. Rule lines.
     if let Some(ch) = rule_line(text, &a.words) {
         row.kind = LineKind::Rule;
+        pipe_candidate(a, &mut row, text, pipe_rule, false);
         row.rule_len = text
             .get(first.start as usize..last.end as usize)
             .map_or(0, |t| {
@@ -921,12 +1013,58 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         return row;
     }
 
+    // 1b. The dashed underline of table titles: `----  ------  ----`.
+    if let Some(cols) = tables::underline(text, &a.words) {
+        for word in &a.words {
+            push_field(&mut out, word.start, word.end, FieldRole::Muted);
+        }
+        row.flags |= FLAG_TABLE_RULE;
+        row.cols = cols;
+        finish_with(a, &mut row, &out);
+        a.diag = None;
+        return row;
+    }
+
     // 2. Unified diffs.
     if let Some((kind, field)) = diff_row(a, text, &first, &last, row.indent) {
         row.kind = kind;
         if let Some(field) = field {
             push_field(&mut out, field.start, field.end, field.role);
         }
+        finish_with(a, &mut row, &out);
+        return row;
+    }
+
+    // A row of `tree` output: trunks, a connector and a name.
+    out.clear();
+    let in_tree = a.tree;
+    a.tree = a.words.len() == 1;
+    if let Some(tree) = listings::tree_row(text, &a.words, in_tree, &mut out) {
+        a.tree = true;
+        row.kind = LineKind::ListItem;
+        row.seps = 0;
+        row.flags |= FLAG_TREE_ROW;
+        row.depth = tree.depth;
+        if let Some((start, end)) = tree.directory {
+            let at = a.alt.len() as u32;
+            a.alt.push(Field {
+                start,
+                end,
+                role: FieldRole::Heading,
+            });
+            row.pipe_head = (at, a.alt.len() as u32);
+        }
+        finish_with(a, &mut row, &out);
+        return row;
+    }
+
+    // A border or a row of cells; the record line of expanded output.
+    pipe_candidate(a, &mut row, text, pipe_rule, in_record);
+    if pipes::record_header(text, &a.words, &mut out) {
+        a.record = true;
+        a.pipe_table = false;
+        row.kind = LineKind::Heading;
+        row.seps = 0;
         finish_with(a, &mut row, &out);
         return row;
     }
@@ -951,6 +1089,14 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
     }
 
     build_toks(text, &a.words, &mut toks);
+    traces::exit_states(text, &mut toks);
+    results::result_row(text, &a.words, &mut toks);
+    plans::row(text, &a.words, &mut toks);
+    network::row(text, &a.words, &mut toks);
+    listings::row(text, &a.words, &mut toks);
+    if !vcs::ref_result(text, &a.words, &mut toks) {
+        vcs::short_status(text, &a.words, &mut toks);
+    }
     let words_len = a.words.len();
 
     // 4. Confirmation prompts: `Proceed? [Y/n]`.
@@ -992,11 +1138,23 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         return row;
     }
 
+    // 4c. Stack frames and signal deaths.
+    if let Some(kind) = traces::trace_row(text, &a.words, &mut out) {
+        row.kind = kind;
+        a.gutter = false;
+        finish_with(a, &mut row, &out);
+        a.toks = toks;
+        return row;
+    }
+
     // 5. Diagnostics: `--> path:line:col`, gutters, carets.
     let raw_first = first.raw(text);
+    // A numbered row inside a table drawn with separators is a data row.
     let numbered_gutter = words_len >= 2
         && raw_first.bytes().all(|b| b.is_ascii_digit())
-        && a.words[1].raw(text) == "|";
+        && a.words[1].raw(text) == "|"
+        && !in_table
+        && !in_record;
     // A bare `|` only continues a gutter that a locator or numbered line began;
     // otherwise it is a table border or a pipe in prose.
     let was_gutter = a.gutter;
@@ -1005,16 +1163,16 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         let bar = if numbered_gutter { a.words[1] } else { first };
         out.clear();
         push_field(&mut out, first.start, bar.end, FieldRole::Muted);
-        // A caret/tilde run after the bar is the underline of the problem.
-        if let Some(next) = a.words.get(if numbered_gutter { 2 } else { 1 }) {
+        let severity = a.diag.unwrap_or(FieldRole::Error);
+        if bare_gutter {
+            // The underline row: `^^^` under the problem, `---` under related
+            // code, then the label.
+            diagnostics::underline_runs(text, &a.words, 1, severity, &mut out);
+        } else if let Some(next) = a.words.get(2) {
+            // A caret/tilde run after a numbered line's bar.
             let run = next.raw(text);
             if !run.is_empty() && run.chars().all(|c| matches!(c, '^' | '~')) {
-                push_field(
-                    &mut out,
-                    next.start,
-                    next.end,
-                    a.diag.unwrap_or(FieldRole::Error),
-                );
+                push_field(&mut out, next.start, next.end, severity);
             }
         }
         a.gutter = true;
@@ -1142,7 +1300,20 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
                 let before_last = a.words[words_len - 2];
                 out.clear();
                 push_field(&mut out, first.start, first.end, FieldRole::Muted);
-                push_field(&mut out, second.start, before_last.end, FieldRole::Heading);
+                if !results::banner_counts(
+                    text,
+                    &toks,
+                    second.start,
+                    before_last.end,
+                    &mut out,
+                ) {
+                    push_field(
+                        &mut out,
+                        second.start,
+                        before_last.end,
+                        FieldRole::Heading,
+                    );
+                }
                 push_field(&mut out, last.start, last.end, FieldRole::Muted);
                 row.kind = LineKind::Heading;
                 finish_with(a, &mut row, &out);
@@ -1176,8 +1347,24 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
         }
     }
 
+    // 7b. The symbols of an infrastructure plan, after the markers above.
+    plans::symbols(&mut a.plan, text, &a.words, row.indent, &mut toks);
+
     // 8. `Label: value` facts.
-    let facts = key_values(text, &mut toks, lead);
+    if lead == 0 {
+        vcs::changed_file(text, &a.words, &mut toks);
+        if !diagnostics::stylish(text, &a.words, &mut toks) {
+            if let Some(role) = diagnostics::locator_tail(text, &mut toks) {
+                a.diag = Some(role);
+            }
+        }
+    }
+    let mut facts = key_values(text, &mut toks, lead);
+    if !facts && lead == 0 && !heading_row && data::assignment(text, &a.words, &mut toks)
+    {
+        facts = true;
+    }
+    results::label_counts(text, &mut toks);
     if facts {
         kind = LineKind::KeyValue;
     }
@@ -1350,6 +1537,38 @@ pub(super) fn analyze_row(a: &mut Analyzer, text: &str) -> Row {
             row.first_word = Some((tok.start, tok.end));
             row.signature = shape_signature(&toks, 0);
         }
+    }
+    // Table candidates: a row of two or more cells is judged in `finish`.
+    if !menu
+        && matches!(
+            kind,
+            LineKind::Plain
+                | LineKind::Action
+                | LineKind::KeyValue
+                | LineKind::ListItem
+                | LineKind::Items
+                | LineKind::Log
+        )
+    {
+        // A table's fields are kept apart from the pool until the row is
+        // known to have any: the pool also holds the fields of other rows.
+        let mut cell_fields = Vec::new();
+        if let Some(scan) =
+            tables::scan(text, &a.words, &toks, &mut cell_fields, &mut a.dense)
+        {
+            let start = a.alt.len();
+            a.alt.extend_from_slice(&cell_fields);
+            row.cols = scan.cols;
+            row.cells = (start as u32, a.alt.len() as u32);
+            row.flags |= match scan.class {
+                tables::Class::Header => FLAG_TABLE_HEADER,
+                tables::Class::Data => FLAG_TABLE_DATA,
+                tables::Class::DenseHeader => FLAG_DENSE_HEADER,
+                tables::Class::DenseData => FLAG_DENSE_DATA,
+            };
+        }
+    } else {
+        a.dense = None;
     }
     a.toks = toks;
     row

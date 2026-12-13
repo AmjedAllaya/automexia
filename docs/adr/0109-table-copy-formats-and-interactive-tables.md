@@ -1,8 +1,8 @@
 # ADR 0109: Table copy formats, and a bounded path to interactive tables
 
-Status: Steps 1 and 2 implemented in source (copy formats and the explorer in the
-focused viewer). The templates in step 3 are accepted direction, not shipped
-behavior, and ship through their own change. Native compositor and
+Status: Steps 1 to 3 implemented in source (copy formats, the explorer in the
+focused viewer, and row actions on Quick Actions, which
+[ADR 0110](0110-table-row-quick-actions.md) records). Native compositor and
 assistive-technology evidence is platform-specific and reported separately.
 
 ## Context
@@ -82,9 +82,10 @@ recognized, while headerless listings (`ls -l`, `git log`, `git branch`, `du`,
      so instead of cutting silently.
    - No Explore chip on inline tables: the inline table stays exactly as it is,
      and the explorer opens from the existing View Table Output action.
-4. **Step 3 (conditional): row actions as user-authored templates** on the
-   existing Quick Actions, inserted and never executed, scoped by header
-   signature. No command-specific knowledge is built in.
+4. **Step 3: row actions as user-authored templates** on the existing Quick
+   Actions, inserted and never executed, scoped by the table's column names
+   rather than a command name. No command-specific knowledge is built in.
+   Implemented as described in [ADR 0110](0110-table-row-quick-actions.md).
 5. **Structured provider tables stay a separate track.** The semantic-surface
    contract of [ADR 0056](0056-bounded-semantic-surface-contracts.md) already
    models provider rows with stable handles and a selected index. Activating it

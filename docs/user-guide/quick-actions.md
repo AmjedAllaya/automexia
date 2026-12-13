@@ -244,6 +244,54 @@ Runs are tied to their original terminal identity and are never transferred to
 a replacement pane. Closing the terminal or restarting Automexia does not resume
 an old run, even when the workspace itself is recovered.
 
+## Fill an action from a table row
+
+A typed action can be written to apply to the rows of a table, such as `kubectl`
+pods or `docker ps` output, and to take its values from the row you choose
+instead of asking you to type them. Add a `table_row` section to the action in
+a portable file and import it with `automexia actions import`:
+
+```toml
+[actions.table_row]
+requires = ["Ready"]
+bindings = [
+  { placeholder = "pod", column = "NAME" },
+  { placeholder = "namespace", column = "NAMESPACE" },
+]
+```
+
+- **`bindings`** name the table column whose cell fills each placeholder. One
+  column may fill several placeholders. A placeholder with no binding is asked
+  for as usual.
+- **`requires`** lists further columns the table must have, to tell tables apart
+  that share the bound ones. Every bound column is required already.
+- Names ignore case and extra spaces. A table that repeats a needed name does
+  not match, because the action cannot tell which cell you mean. Column order
+  and extra columns do not matter, so `-o wide` keeps working.
+- A cell that says there is no value (empty, `-`, `--`, `<none>`, `<unknown>`,
+  `<nil>`, `n/a`) fills nothing. You are asked for that value as usual, and an
+  empty answer uses the placeholder's default; the marker is never inserted as
+  if it were an argument.
+
+To use one, open the [focused table viewer](table-output.md) (**Ctrl+Shift+P →
+Tools → View Table Output**), move to a row and press **Enter**, or choose **Row
+actions**. The list shows only the actions that apply to that table. Choosing
+one fills in the row's cells, asks for anything the row did not supply, and
+opens the usual review: **Insert without Enter** or **Copy**. A table needs a
+header for this, and an action list opened this way belongs to the pane the
+table came from.
+
+The action must be a typed action that you wrote or imported, and it can only
+**insert** or **copy**. It cannot run, start a workflow, project an alias, use a
+secret reference, or ship in a built-in pack. Each cell is quoted for the shell
+like any value you type, and a cell the shell cannot carry safely (control or
+direction characters, a `%` in CMD, or more than 4,096 bytes) stops the review
+rather than being changed. A fixed set of limits applies: 32 bound columns, 32
+required columns and 128 bytes per column name.
+
+The example above is also saved as a test fixture,
+`tests/fixtures/command-productivity/cp2-quick-actions/table-row-pod-logs.toml`.
+
 ## Portable files and compatibility
 
 **Import and export** in the Quick Actions list moves your own actions between
@@ -276,3 +324,8 @@ Existing insert/copy documents keep their behavior. Unknown workflow versions
 are rejected. Older builds cannot read workflow variants: export/back up the
 actions first and remove workflow entries before downgrading. Run progress and
 prompt receipts are temporary, content-free state; they are never persisted.
+
+Table row actions add an optional `table_row` section to the same schema 1
+document. Documents without it are written exactly as before. Older builds
+reject a document that has one and keep their last good copy, so before a
+downgrade export the actions and remove the `table_row` sections.

@@ -41,11 +41,21 @@
 //! once the [`Analyzer`] scratch buffers have grown.
 
 mod credentials;
+mod data;
+mod diagnostics;
 mod lexer;
 mod lines;
+mod listings;
+mod network;
+mod pipes;
+mod plans;
 mod progress;
 mod prompts;
+mod results;
 mod shapes;
+mod tables;
+mod traces;
+mod vcs;
 
 use lexer::Word;
 
@@ -304,14 +314,40 @@ pub enum LineKind {
     Rule,
 }
 
-const FLAG_HEADING_CANDIDATE: u8 = 1;
-const FLAG_ITEM_CANDIDATE: u8 = 2;
-const FLAG_RULE_UNDERLINE: u8 = 4;
+const FLAG_HEADING_CANDIDATE: u16 = 1;
+const FLAG_ITEM_CANDIDATE: u16 = 2;
+const FLAG_RULE_UNDERLINE: u16 = 4;
 /// The row starts with a highlighted-entry marker; its alt fields are the menu
 /// styling, used when neighbouring options confirm it.
-const FLAG_MENU_SELECTED: u8 = 8;
+const FLAG_MENU_SELECTED: u16 = 8;
 /// The marker is also used for quoting (`>`), so it needs two options.
-const FLAG_MENU_STRICT: u8 = 16;
+const FLAG_MENU_STRICT: u16 = 16;
+/// The row could be the column titles of a table; `Row::cells` holds their
+/// heading fields.
+const FLAG_TABLE_HEADER: u16 = 32;
+/// The row has two or more cells; `Row::cells` holds the state-word fields.
+const FLAG_TABLE_DATA: u16 = 64;
+/// The row is the dashed underline of column titles.
+const FLAG_TABLE_RULE: u16 = 128;
+/// The row has one or more separators (`|`); `Row::pipe_data` and
+/// `Row::pipe_head` hold its cell fields.
+const FLAG_PIPE_ROW: u16 = 256;
+/// The row is a border made of dashes and junctions (`----+----`); its
+/// `Row::pipe_data` field is the quiet border.
+const FLAG_PIPE_RULE: u16 = 512;
+/// The row could be the titles of a table whose columns line up by their ends
+/// (`df`); `Row::cells` holds their heading fields.
+const FLAG_DENSE_HEADER: u16 = 2048;
+/// The row lines up under such titles; `Row::cells` holds what it adds (state
+/// words, a usage percentage by its severity).
+const FLAG_DENSE_DATA: u16 = 4096;
+/// The row is a row of `tree` output; `Row::depth` is its connector's column and
+/// `Row::pipe_head` holds the name's directory styling, used when the next row
+/// is deeper.
+const FLAG_TREE_ROW: u16 = 8192;
+/// The row is a `key | value` row of expanded output; `Row::pipe_head` holds
+/// the key and the separator.
+const FLAG_PIPE_KEY: u16 = 1024;
 /// Longest row that still reads as one option of a menu.
 const MAX_OPTION_BYTES: u32 = 48;
 
@@ -319,7 +355,7 @@ const MAX_OPTION_BYTES: u32 = 48;
 struct Row {
     kind: LineKind,
     indent: u16,
-    flags: u8,
+    flags: u16,
     base: (u32, u32),
     alt: (u32, u32),
     use_alt: bool,
@@ -331,6 +367,21 @@ struct Row {
     /// Number of rule characters when the row is a rule line.
     rule_len: u16,
     credential: Option<CredentialPrompt>,
+    /// Character columns where a cell starts, for rows that look like table
+    /// rows (see `tables`).
+    cols: u128,
+    /// Header cells or state words of a table row, in the alt pool.
+    cells: (u32, u32),
+    /// Separators in the row (see `pipes`).
+    seps: u8,
+    /// Character column of the connector of a tree row (see `listings`).
+    depth: u8,
+    /// Quiet separators and empty values of a table row, or the quiet border,
+    /// in the alt pool.
+    pipe_data: (u32, u32),
+    /// Headings and quiet separators of a table row, or the key of an expanded
+    /// record, in the alt pool.
+    pipe_head: (u32, u32),
 }
 
 impl Row {
@@ -347,6 +398,12 @@ impl Row {
             text: (0, 0),
             rule_len: 0,
             credential: None,
+            cols: 0,
+            cells: (0, 0),
+            seps: 0,
+            depth: 0,
+            pipe_data: (0, 0),
+            pipe_head: (0, 0),
         }
     }
 }
@@ -364,6 +421,17 @@ pub struct Analyzer {
     diag: Option<FieldRole>,
     /// The previous row began or continued a diagnostic gutter.
     gutter: bool,
+    /// Where the rows being read sit in an infrastructure plan.
+    plan: plans::Plan,
+    /// The previous row was a border or a row of a table drawn with separators.
+    pipe_table: bool,
+    /// The previous row opened or continued a record of expanded output.
+    record: bool,
+    /// The titles that the rows being read may line up under by their ends.
+    dense: Option<tables::Dense>,
+    /// The previous row was a row of `tree` output, or one word that may be its
+    /// root.
+    tree: bool,
     scratch: Vec<Field>,
 }
 
@@ -380,6 +448,11 @@ impl Analyzer {
         self.diff_active = false;
         self.diag = None;
         self.gutter = false;
+        self.plan = plans::Plan::None;
+        self.pipe_table = false;
+        self.record = false;
+        self.dense = None;
+        self.tree = false;
     }
 
     /// Reset cross-row state (a prompt or other hard boundary) without
@@ -388,6 +461,11 @@ impl Analyzer {
         self.diff_active = false;
         self.diag = None;
         self.gutter = false;
+        self.plan = plans::Plan::None;
+        self.pipe_table = false;
+        self.record = false;
+        self.dense = None;
+        self.tree = false;
     }
 
     pub fn len(&self) -> usize {
@@ -411,8 +489,21 @@ impl Analyzer {
         index
     }
 
+    /// Record a row that another recognizer owns, or whose text is incomplete.
+    /// It is never styled, but a table continues across it (see
+    /// [`LineKind::Opaque`]); a blank row ends one.
+    pub fn push_skipped(&mut self) -> usize {
+        let index = self.rows.len();
+        self.rows.push(Row::blank(LineKind::Opaque));
+        index
+    }
+
     /// Resolve block context: headings, item lists and repeated action lines.
     pub fn finish(&mut self) {
+        self.promote_tables();
+        self.promote_pipes();
+        self.promote_dense_tables();
+        self.promote_trees();
         self.promote_menus();
         self.promote_setext_headings();
         self.promote_indented_headings();
@@ -598,6 +689,253 @@ impl Analyzer {
         }
     }
 
+    /// A header row of column titles followed by rows whose cells start in at
+    /// least two of the same columns is a table: its titles are headings and
+    /// its state words take their colors.
+    fn promote_tables(&mut self) {
+        let mut index = 0;
+        while index < self.rows.len() {
+            let head = self.rows[index];
+            if head.flags & FLAG_TABLE_HEADER == 0 || head.use_alt {
+                index += 1;
+                continue;
+            }
+            let mut end = index + 1;
+            if self
+                .rows
+                .get(end)
+                .is_some_and(|row| row.flags & FLAG_TABLE_RULE != 0)
+            {
+                end += 1;
+            }
+            let first = end;
+            // The last row that lines up under the titles. Rows another
+            // recognizer owns (`push_skipped`) do not end the table.
+            let mut last = first;
+            while let Some(row) = self.rows.get(end) {
+                if row.kind == LineKind::Opaque {
+                    end += 1;
+                } else if row.flags & FLAG_TABLE_DATA != 0
+                    && !row.use_alt
+                    && (row.cols & head.cols).count_ones() >= 2
+                {
+                    end += 1;
+                    last = end;
+                } else {
+                    break;
+                }
+            }
+            let end = last;
+            if end == first {
+                index += 1;
+                continue;
+            }
+            let mut scratch = std::mem::take(&mut self.scratch);
+            scratch.clear();
+            scratch.extend_from_slice(self.cell_fields(index));
+            self.set_alt(index, &scratch, head.kind);
+            for row in first..end {
+                if self.rows[row].cells.0 == self.rows[row].cells.1 {
+                    continue;
+                }
+                scratch.clear();
+                merge_fields(self.fields(row), self.cell_fields(row), &mut scratch);
+                let kind = self.rows[row].kind;
+                self.set_alt(row, &scratch, kind);
+            }
+            self.scratch = scratch;
+            index = end;
+        }
+    }
+
+    /// Tables drawn with separators (see `pipes`). A header row followed by a
+    /// border and by rows with as many separators is a table: its titles are
+    /// headings, its separators and borders are quiet. The rows of expanded
+    /// output were confirmed by the record line above them.
+    fn promote_pipes(&mut self) {
+        let count = self.rows.len();
+        let is_rule = |rows: &[Row], at: usize| {
+            rows.get(at)
+                .is_some_and(|row| row.flags & FLAG_PIPE_RULE != 0)
+        };
+        let is_row = |rows: &[Row], at: usize| {
+            rows.get(at)
+                .is_some_and(|row| row.flags & FLAG_PIPE_ROW != 0 && !row.use_alt)
+        };
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let mut claimed = 0;
+        let mut index = 0;
+        while index < count {
+            let row = self.rows[index];
+            if row.flags & FLAG_PIPE_KEY != 0 && !row.use_alt {
+                scratch.clear();
+                merge_over(
+                    self.fields(index),
+                    self.pipe_fields(row.pipe_head),
+                    &mut scratch,
+                );
+                self.set_alt(index, &scratch, row.kind);
+            }
+            if row.flags & FLAG_PIPE_RULE == 0 || index < claimed {
+                index += 1;
+                continue;
+            }
+            // The titles sit above a border (`psql`, Markdown) or between two
+            // borders (MySQL, box drawing).
+            let (header, mut next) =
+                if index > 0 && index > claimed && is_row(&self.rows, index - 1) {
+                    (index - 1, index + 1)
+                } else if is_row(&self.rows, index + 1) && is_rule(&self.rows, index + 2)
+                {
+                    (index + 1, index + 3)
+                } else {
+                    index += 1;
+                    continue;
+                };
+            let seps = self.rows[header].seps;
+            let mut end = next;
+            let mut data = 0;
+            while let Some(row) = self.rows.get(next) {
+                if row.kind == LineKind::Opaque {
+                    next += 1;
+                } else if row.flags & FLAG_PIPE_ROW != 0 && row.seps == seps {
+                    data += 1;
+                    next += 1;
+                    end = next;
+                } else if row.flags & FLAG_PIPE_RULE != 0 {
+                    // A border between rows continues the table; the last
+                    // one closes it.
+                    next += 1;
+                    if !is_row(&self.rows, next) {
+                        end = next;
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+            if data == 0 {
+                index += 1;
+                continue;
+            }
+            for at in header.min(index)..end {
+                let row = self.rows[at];
+                if row.use_alt || row.kind == LineKind::Opaque {
+                    continue;
+                }
+                scratch.clear();
+                if row.flags & FLAG_PIPE_RULE != 0 {
+                    if row.kind != LineKind::Rule {
+                        scratch.extend_from_slice(self.pipe_fields(row.pipe_data));
+                        self.set_alt(at, &scratch, LineKind::Rule);
+                    }
+                } else if at == header {
+                    scratch.extend_from_slice(self.pipe_fields(row.pipe_head));
+                    self.set_alt(at, &scratch, LineKind::Heading);
+                } else if row.flags & FLAG_PIPE_ROW != 0 && row.seps == seps {
+                    merge_over(
+                        self.fields(at),
+                        self.pipe_fields(row.pipe_data),
+                        &mut scratch,
+                    );
+                    self.set_alt(at, &scratch, LineKind::Plain);
+                }
+            }
+            claimed = end;
+            index = end.max(index + 1);
+        }
+        self.scratch = scratch;
+    }
+
+    /// Titles whose columns line up with the rows below by their ends, as in
+    /// `df`: a header followed by at least one row that lines up is a table.
+    /// The rows keep their fields; usage percentages and state words are
+    /// restyled.
+    fn promote_dense_tables(&mut self) {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let mut index = 0;
+        while index < self.rows.len() {
+            let head = self.rows[index];
+            if head.flags & FLAG_DENSE_HEADER == 0 || head.use_alt {
+                index += 1;
+                continue;
+            }
+            let first = index + 1;
+            let mut end = first;
+            let mut last = first;
+            while let Some(row) = self.rows.get(end) {
+                if row.kind == LineKind::Opaque {
+                    end += 1;
+                } else if row.flags & FLAG_DENSE_DATA != 0 && !row.use_alt {
+                    end += 1;
+                    last = end;
+                } else {
+                    break;
+                }
+            }
+            if last == first {
+                index += 1;
+                continue;
+            }
+            scratch.clear();
+            scratch.extend_from_slice(self.cell_fields(index));
+            self.set_alt(index, &scratch, head.kind);
+            for row in first..last {
+                if self.rows[row].cells.0 == self.rows[row].cells.1 {
+                    continue;
+                }
+                scratch.clear();
+                merge_over(self.fields(row), self.cell_fields(row), &mut scratch);
+                let kind = self.rows[row].kind;
+                self.set_alt(row, &scratch, kind);
+            }
+            index = last;
+        }
+        self.scratch = scratch;
+    }
+
+    /// A name in a tree is a directory when the next row sits deeper.
+    fn promote_trees(&mut self) {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        for index in 0..self.rows.len() {
+            let row = self.rows[index];
+            if row.flags & FLAG_TREE_ROW == 0
+                || row.use_alt
+                || row.pipe_head.0 == row.pipe_head.1
+            {
+                continue;
+            }
+            let deeper = self.rows[index + 1..]
+                .iter()
+                .find(|next| next.kind != LineKind::Opaque)
+                .is_some_and(|next| {
+                    next.flags & FLAG_TREE_ROW != 0 && next.depth > row.depth
+                });
+            if !deeper {
+                continue;
+            }
+            scratch.clear();
+            merge_over(
+                self.fields(index),
+                self.pipe_fields(row.pipe_head),
+                &mut scratch,
+            );
+            self.set_alt(index, &scratch, row.kind);
+        }
+        self.scratch = scratch;
+    }
+
+    fn pipe_fields(&self, range: (u32, u32)) -> &[Field] {
+        self.alt
+            .get(range.0 as usize..range.1 as usize)
+            .unwrap_or(&[])
+    }
+
+    fn cell_fields(&self, row: usize) -> &[Field] {
+        let (start, end) = self.rows[row].cells;
+        self.alt.get(start as usize..end as usize).unwrap_or(&[])
+    }
+
     fn activate_items(&mut self, row: usize) {
         // Item fields were precomputed into the alt pool by `analyze_row`.
         if self.rows[row].alt.0 < self.rows[row].alt.1 {
@@ -614,6 +952,50 @@ impl Analyzer {
         entry.alt = (start, self.alt.len() as u32);
         entry.use_alt = true;
         entry.kind = kind;
+    }
+}
+
+/// Merge two sorted field lists into `out`, keeping every field of `base` and
+/// only those of `extra` that overlap none of them.
+fn merge_fields(base: &[Field], extra: &[Field], out: &mut Vec<Field>) {
+    let (mut a, mut b) = (0, 0);
+    while a < base.len() || b < extra.len() {
+        let take_base =
+            b >= extra.len() || (a < base.len() && base[a].start <= extra[b].start);
+        if take_base {
+            out.push(base[a]);
+            a += 1;
+        } else {
+            let field = extra[b];
+            b += 1;
+            let last_end = out.last().map_or(0, |f| f.end);
+            let next_start = base.get(a).map_or(u32::MAX, |f| f.start);
+            if field.start >= last_end && field.end <= next_start {
+                out.push(field);
+            }
+        }
+    }
+}
+
+/// Merge two sorted field lists into `out`, keeping every field of `over` and
+/// only those of `base` that overlap none of them.
+fn merge_over(base: &[Field], over: &[Field], out: &mut Vec<Field>) {
+    let (mut a, mut b) = (0, 0);
+    while a < base.len() || b < over.len() {
+        let take_over =
+            a >= base.len() || (b < over.len() && over[b].start <= base[a].start);
+        if take_over {
+            out.push(over[b]);
+            b += 1;
+        } else {
+            let field = base[a];
+            a += 1;
+            let last_end = out.last().map_or(0, |f| f.end);
+            let next_start = over.get(b).map_or(u32::MAX, |f| f.start);
+            if field.start >= last_end && field.end <= next_start {
+                out.push(field);
+            }
+        }
     }
 }
 

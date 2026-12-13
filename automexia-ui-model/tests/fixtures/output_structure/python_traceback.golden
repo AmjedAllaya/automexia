@@ -1,4 +1,4 @@
 Heading	[heading|Traceback (most recent call last):]
-Plain	  File [path|"/srv/app/app.py"], line [number|12], in <module>
+Diagnostic	  [muted|File] "[path|/srv/app/app.py]", [muted|line] [number|12], [muted|in] [subject|<module>]
 Plain	    main()
-KeyValue	[label|ValueError:] invalid literal for int() with base [number|10]: [quoted|'abc']
+KeyValue	[error|ValueError:] invalid literal for int() with base [number|10]: [quoted|'abc']

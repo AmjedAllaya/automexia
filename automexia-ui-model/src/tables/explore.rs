@@ -66,6 +66,16 @@ pub enum CopyScope {
     Marked,
 }
 
+/// One row of a table with its header, copied out of the explorer so a
+/// Quick Action can be offered for it after the viewer has closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowContext {
+    /// The header's cell text, one entry per column.
+    pub header: Vec<String>,
+    /// The row's cell text, one entry per column.
+    pub cells: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Explorer {
     header: Option<usize>,
@@ -403,6 +413,24 @@ impl Explorer {
         }
     }
 
+    /// The header names and the cells of the row under the cursor, as printed,
+    /// for a Quick Action that applies to the rows of this table. `None`
+    /// without header evidence (its column names would be guesses) or when no
+    /// row is shown.
+    pub fn row_context(&self, table: &Table) -> Option<RowContext> {
+        let header = self.header?;
+        let row = self.cursor_row()?;
+        let cells = |source: usize| {
+            (0..self.columns)
+                .map(|column| table.cell_text(source, column).trim().to_owned())
+                .collect::<Vec<_>>()
+        };
+        Some(RowContext {
+            header: cells(header),
+            cells: cells(row),
+        })
+    }
+
     /// The exact text of the cell under the cursor.
     pub fn cell<'a>(&self, table: &'a Table) -> Option<&'a str> {
         if !self.has_columns() {
@@ -597,12 +625,10 @@ impl<'a> Key<'a> {
     }
 }
 
-/// Values that mean "nothing here" and sort after every real value.
+/// Values that mean "nothing here" and sort after every real value. Quick
+/// Actions owns the list, so a row action and a sort agree on what is empty.
 fn is_missing(text: &str) -> bool {
-    matches!(
-        text,
-        "" | "-" | "--" | "<none>" | "<unknown>" | "<nil>" | "n/a" | "N/A"
-    )
+    automexia_command_productivity::actions::is_unset_cell(text)
 }
 
 fn parse(kind: ColumnKind, text: &str) -> Option<f64> {

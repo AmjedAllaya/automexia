@@ -3,8 +3,8 @@ Plain	Your branch is up to date with [quoted|'origin/main'].
 Blank	
 Heading	[heading|Changes not staged for commit:]
 Plain	  (use [quoted|"git add <file>..."] to update what will be committed)
-KeyValue		[label|modified:]   [path|src/main.rs]
-KeyValue		[label|modified:]   [path|docs/guide.md]
+KeyValue		[warning|modified:]   [path|src/main.rs]
+KeyValue		[warning|modified:]   [path|docs/guide.md]
 Blank	
 Heading	[heading|Untracked files:]
 Items		[item|target/]
