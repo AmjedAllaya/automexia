@@ -1029,6 +1029,125 @@ export AUTOMEXIA_CONFIG_HOME="/$overlong_root"
 source "$root/shell-integration/completion/bash/automexia-completion.bash"
 automexia_completion_health | grep -qF 'state=unsafe-path/native-fallback'
 
+# One accepted command line is exactly one command-start boundary, in every Bash
+# the integration supports. Bash 4.4+ emits it from PS0; older Bash (macOS ships
+# 3.2) emits it from a DEBUG trap armed by PS1. This run drives a real PTY with the
+# integration as shipped and again with the version gate forced to the legacy
+# path, so the legacy path is exercised on whatever Bash the runner has. The
+# regression it guards: the prompt function armed the DEBUG latch itself, so the
+# trailing `:` of its PROMPT_COMMAND entry, or any user prompt hook after it, was
+# taken for a typed command and a second boundary appeared before the prompt.
+python3 - "$root" "$BASH" <<'PY_LEGACY_PREEXEC'
+import errno
+import os
+import pty
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+root, bash = Path(sys.argv[1]), sys.argv[2]
+if not sys.platform.startswith(("linux", "darwin")):
+    print("EXTERNAL: Bash command-boundary PTY test needs Linux or macOS")
+    raise SystemExit(0)
+
+GATE = "if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) )); then"
+COMMANDS = [
+    b"printf 'AMX_ONE\\n'\n",
+    b"\n",  # A blank Enter is not a command and must not emit a boundary.
+    b"false\n",
+    b"printf 'AMX_PIPE\\n' | cat\n",
+    b"amx_fixture() { printf 'AMX_FUNCTION\\n'; }; amx_fixture\n",
+    b"exit 0\n",
+]
+EXPECTED = sum(1 for command in COMMANDS if command.strip())
+
+
+def drive(integration_root, user_hook):
+    with tempfile.TemporaryDirectory(prefix="automexia-boundary-") as temporary:
+        home = Path(temporary)
+        hook = "PROMPT_COMMAND=\"${PROMPT_COMMAND:+$PROMPT_COMMAND;}printf 'AMX_USER_HOOK\\\\n'\"\n" if user_hook else ""
+        (home / ".bashrc").write_text("export AMX_TEST_USER_RC=loaded\n" + hook)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HISTFILE": "/dev/null",
+               "TERM": "xterm-256color", "TERM_PROGRAM": "Automexia", "AUTOMEXIA_SHELL_INTEGRATION": "1",
+               "AUTOMEXIA_SHELL_INTEGRATION_ROOT": str(integration_root), "AUTOMEXIA_ALIASES": "0",
+               "AUTOMEXIA_LS": "0", "AUTOMEXIA_AMX": "0", "XDG_CONFIG_HOME": str(home / ".config"),
+               "AUTOMEXIA_CONFIG_HOME": str(home / ".config/automexia")}
+        argv = [bash, "--rcfile", str(integration_root / "bash/session.bash"), "-i"]
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execvpe(argv[0], argv, env)
+        output = bytearray()
+        pending = list(COMMANDS)
+        prompts = 0
+        status = None
+        deadline = time.monotonic() + 20
+        try:
+            while time.monotonic() < deadline:
+                ready, _, _ = select.select([fd], [], [], 0.05)
+                if ready:
+                    try:
+                        chunk = os.read(fd, 4096)
+                    except OSError as error:
+                        if error.errno != errno.EIO:
+                            raise
+                        break
+                    if not chunk:
+                        break
+                    output.extend(chunk)
+                    if len(output) > 262144:
+                        raise AssertionError("shell probe output limit")
+                    seen = output.count(b"\x1b]133;B")
+                    if seen > prompts and pending:
+                        prompts = seen
+                        os.write(fd, pending.pop(0))
+                if status is None:
+                    done, state = os.waitpid(pid, os.WNOHANG)
+                    if done:
+                        status = state
+        finally:
+            if status is None:
+                done, state = os.waitpid(pid, os.WNOHANG)
+                if not done:
+                    os.kill(pid, signal.SIGKILL)
+                    os.waitpid(pid, 0)
+            os.close(fd)
+        return bytes(output)
+
+
+def check(label, output):
+    marks = [match.group(1).decode() for match in re.finditer(rb"\x1b\]133;([ABCD])", output)]
+    starts = marks.count("C")
+    assert starts == EXPECTED, (label, "command-start boundaries", starts, "expected", EXPECTED, " ".join(marks))
+    # A command starts only after its prompt is drawn: every C directly follows a B.
+    for index, mark in enumerate(marks):
+        assert mark != "C" or marks[index - 1] == "B", (label, "boundary before the prompt was drawn", " ".join(marks))
+    assert b"AMX_ONE" in output and b"AMX_FUNCTION" in output, (label, "commands did not run")
+
+
+with tempfile.TemporaryDirectory(prefix="automexia-legacy-gate-") as temporary:
+    legacy = Path(temporary) / "shell-integration"
+    shutil.copytree(root / "shell-integration", legacy)
+    script = legacy / "bash/automexia.bash"
+    text = script.read_text(encoding="utf-8")
+    # Force the Bash < 4.4 path and drop PS0, which such a Bash does not have, so
+    # the DEBUG-trap boundary is the only emitter. Fail loudly if the gate moves.
+    assert text.count(GATE) == 1, "the Bash version gate changed; update this test"
+    text = text.replace(GATE, "if true; then")
+    text, removed = re.subn(r"(?m)^PS0=.*\n", "", text)
+    assert removed == 1, "the PS0 assignment changed; update this test"
+    script.write_text(text, encoding="utf-8")
+    for label, integration_root in (("as shipped", root / "shell-integration"), ("legacy path", legacy)):
+        for user_hook in (False, True):
+            check(f"{label}, user prompt hook={user_hook}", drive(integration_root, user_hook))
+print("PASS: every accepted Bash command line emits exactly one command boundary, on the shipped and the legacy (<4.4) path")
+PY_LEGACY_PREEXEC
+
 python3 "$root/tools/ci/test_shell_artifact_validation.py" --shell bash
 echo 'PASS: Bash behavioral assertions completed'
 if (( performance_failed )); then exit 1; fi

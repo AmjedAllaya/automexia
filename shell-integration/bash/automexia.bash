@@ -594,7 +594,12 @@ __automexia_pre_prompt() {
   __automexia_osc7
   __automexia_title
   ((__automexia_prompt_generation += 1))
-  __automexia_prompt_is_active=1
+  # Bash before 4.4 arms its preexec latch from PS1 instead, once Readline shows
+  # the prompt and every prompt hook has finished. Arming it here would make any
+  # simple command that still follows this function in PROMPT_COMMAND (the
+  # trailing `:` of this entry, or a user's own hook) look like a typed command
+  # and emit a second command boundary before the prompt is even drawn.
+  [[ -n ${__automexia_preexec_from_ps1:-} ]] || __automexia_prompt_is_active=1
   # Automexia owns the stable context spacer and complete path rows. Readline
   # owns only the lambda, editable command, and cursor row, so its delayed
   # SIGWINCH repaint cannot erase or duplicate the terminal-owned path.
@@ -1169,6 +1174,8 @@ fi
 if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) )); then
   # Arm only when Readline displays PS1, after every user prompt hook.
   # The zero-valued arithmetic preserves the reset SGR and stays in-process.
+  # __automexia_pre_prompt must not arm the latch earlier; see its comment.
+  __automexia_preexec_from_ps1=1
   PS1='\[\e[0;$((__automexia_prompt_is_active=1,0))m\]'"$PS1"
   __automexia_legacy_preexec() {
     local status=$?
