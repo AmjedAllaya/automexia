@@ -1,0 +1,37 @@
+Plain	[heading|NAME]          [heading|READY]   [heading|STATUS]             [heading|RESTARTS]   [heading|AGE]
+Plain	web-0         [counter|1/1]     [success|Running]            [zero|0]          [duration|3d]
+Plain	web-1         [counter|0/1]     [error|CrashLoopBackOff]   [number|12]         [duration|3d]
+Plain	web-2         [counter|0/1]     [warning|Pending]            [zero|0]          [duration|5m]
+Plain	job-9         [counter|0/1]     [success|Completed]          [zero|0]          [duration|1h]
+Plain	worker-4      [counter|0/1]     [error|Init:Error]         [number|1]          [duration|2m]
+Plain	worker-5      [counter|0/1]     [error|ErrImagePull]       [zero|0]          [duration|1m]
+Blank	
+Plain	[heading|NAME]           [heading|STATUS]                     [heading|ROLES]           [heading|AGE]   [heading|VERSION]
+Plain	node-a         [success|Ready]                      control-plane   [duration|30d]   [version|v1.30.2]
+Plain	node-b         [error|NotReady]                   <none>          [duration|30d]   [version|v1.30.2]
+Plain	node-c         [success|Ready,SchedulingDisabled]   <none>          [duration|2d]    [version|v1.30.2]
+Blank	
+Plain	[heading|CONTAINER ID]   [heading|IMAGE]     [heading|COMMAND]   [heading|CREATED]       [heading|STATUS]                [heading|PORTS]                [heading|NAMES]
+Plain	[identifier|4f2a9c1b7d3e]   nginx     [quoted|"nginx"]   [duration|2 hours] ago   [success|Up] [duration|2 hours]            0.0.0.0:80->80/tcp   web
+Plain	[identifier|9a8b7c6d5e4f]   redis     [quoted|"redis"]   [duration|3 days] ago    [error|Exited] ([number|1]) [duration|3 days] ago                      cache
+Blank	
+Plain	[heading|NAME]      [heading|NAMESPACE]   [heading|REVISION]   [heading|UPDATED]                    [heading|STATUS]     [heading|CHART]          [heading|APP VERSION]
+Plain	api       prod        [number|4]          [timestamp|2026-12-01 10:00:00 UTC]    [success|deployed]   [subject|api]-[version|1.2.0]      [version|1.2.0]
+Plain	batch     prod        [number|2]          [timestamp|2026-11-20 09:30:00 UTC]    [error|failed]     [subject|batch]-[version|0.4.1]    [version|0.4.1]
+Blank	
+Heading	[heading|Events:]
+Plain	  [heading|Type]     [heading|Reason]     [heading|Age]   [heading|From]     [heading|Message]
+Plain	  [muted|----]     [muted|------]     [muted|----]  [muted|----]     [muted|-------]
+Action	  [phase|Warning]  [error|BackOff]    [duration|2m]    kubelet  Back-off restarting failed container
+Plain	  Normal   Pulled     [duration|3m]    kubelet  Container image already present
+Blank	
+Plain	[heading|UNIT]                 [heading|LOAD]     [heading|ACTIVE]   [heading|SUB]       [heading|DESCRIPTION]
+Plain	ssh.service          loaded   [success|active]   [success|running]   OpenBSD Secure Shell server
+Plain	cron.service         loaded   [error|failed]   [error|failed]    Regular background program processing
+Blank	
+Plain	Alice  Bob  Carol
+Plain	Dave   Eve  Frank
+Plain	This is   not a table   at all
+Plain	Some prose with  a double space  here
+Plain	Name  Value
+Plain	Alpha  [number|1]

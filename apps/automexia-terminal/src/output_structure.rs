@@ -212,10 +212,10 @@ impl OutputStructure {
     }
 
     /// A row owned by another recognizer, or one whose text is incomplete.
-    /// It still separates blocks.
+    /// A table continues across it; other blocks do not.
     pub(crate) fn skip(&mut self) {
         if self.enabled() {
-            self.analyzer.push_row("");
+            self.analyzer.push_skipped();
         }
     }
 

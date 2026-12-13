@@ -1,0 +1,68 @@
+Plain	$ terraform plan
+Plain	Terraform used the selected providers to generate the following execution
+Heading	[heading|plan. Resource actions are indicated with the following symbols:]
+ListItem	  [added|+] create
+Plain	  [warning|~] update in-place
+ListItem	  [removed|-] destroy
+Plain	[error|-/+] destroy and then create replacement
+Blank	
+Plain	Terraform will perform the following actions:
+Blank	
+Heading	  [marker|#] [heading|aws_instance.web] [success|will be created]
+ListItem	  [added|+] resource [quoted|"aws_instance"] [quoted|"web"] {
+ListItem	      [added|+] ami           = [quoted|"ami-123456"]
+ListItem	      [added|+] id            = [muted|(known after apply)]
+ListItem	      [added|+] instance_type = [quoted|"t2.micro"]
+ListItem	      [added|+] tags          = {
+ListItem	          [added|+] [quoted|"Name"] = [quoted|"web"]
+Plain	        }
+Plain	    }
+Blank	
+Heading	  [marker|#] [heading|aws_instance.db] [warning|will be updated in-place]
+Plain	  [warning|~] resource [quoted|"aws_instance"] [quoted|"db"] {
+Plain	      [warning|~] instance_type = [quoted|"t2.small"] -> [quoted|"t2.micro"]
+KeyValue	        [label|id]            [muted|=] [quoted|"i-0abc"]
+Heading	        [marker|#] ([muted|3 unchanged attributes hidden])
+Plain	    }
+Blank	
+Heading	  [marker|#] [heading|aws_s3_bucket.logs] [error|will be destroyed]
+ListItem	  [removed|-] resource [quoted|"aws_s3_bucket"] [quoted|"logs"] {
+ListItem	      [removed|-] bucket = [quoted|"logs"] -> null
+Plain	    }
+Blank	
+Heading	  [marker|#] [heading|aws_instance.cache] [error|must be replaced]
+Plain	[error|-/+] resource [quoted|"aws_instance"] [quoted|"cache"] {
+Plain	      [warning|~] id = [quoted|"i-1"] -> [muted|(known after apply)]
+Plain	    }
+Blank	
+KeyValue	[label|Plan:] [success|2 to add], [warning|1 to change], [error|2 to destroy].
+Blank	
+Heading	[heading|Changes to Outputs:]
+ListItem	  [added|+] address = [muted|(known after apply)]
+ListItem	  [removed|-] old     = [quoted|"x"] -> null
+Blank	
+KeyValue	[label|aws_instance.web:] [phase|Creating...]
+KeyValue	[label|aws_instance.web:] [phase|Still creating...] [[duration|10s] elapsed]
+KeyValue	[label|aws_instance.web:] [success|Creation complete] after [duration|12s] [[label|id]=i-0abc]
+KeyValue	[label|aws_s3_bucket.logs:] [phase|Destroying...] [[label|id]=logs]
+KeyValue	[label|aws_s3_bucket.logs:] [success|Destruction complete] after [duration|1s]
+Blank	
+KeyValue	[label|Apply complete! Resources:] [success|2 added], [warning|1 changed], [error|2 destroyed].
+Blank	
+Plain	$ pulumi up
+Heading	[heading|Previewing update (dev):]
+Plain	     [heading|Type]                 [heading|Name]       [heading|Plan]
+ListItem	 [marker|+]   pulumi:pulumi:Stack  demo-dev   create
+Heading	[heading|Resources:]
+ListItem	    [added|+] [success|3 created]
+Plain	    [warning|~] [warning|1 updated]
+ListItem	    [removed|-] [error|1 deleted]
+Plain	    [muted|5 unchanged]
+Blank	
+KeyValue	[label|Duration:] [duration|12s]
+Blank	
+ListItem	[marker|-] a normal bullet
+ListItem	[marker|+] another plus row
+Plain	[number|3] added to the list
+ListItem	  [marker|-] an indented bullet after a plan
+Heading	  [marker|#] [heading|a comment that will be created later]

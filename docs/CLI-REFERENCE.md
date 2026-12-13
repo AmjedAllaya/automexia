@@ -37,6 +37,16 @@ Everything after the explicit program is passed as an exact argument. Do not
 use this option as a replacement for shell pipelines, redirects, aliases,
 functions, or expansion; enter those in the real shell.
 
+## Go to a place
+
+`automexia cd [place[/subfolder]]` lists the named places (home, desktop,
+documents, downloads, pictures, music, videos, and `winhome` in Windows-backed
+WSL) or resolves one. `--print` prints the folder without changing anything; a
+bare `cd <place>` only works in an integrated shell, whose `amx` function enters
+the printed folder (in Command Prompt, the `amxcd <place>` macro does). Names are
+not case sensitive and a unique prefix works. See
+[places and their limits](user-guide/places.md).
+
 ## Open a directory
 
 `automexia open [directory]` opens an existing directory in the desktop file
@@ -171,7 +181,7 @@ See [Keyboard compatibility](GHOSTTY-KEYBOARD-COMPATIBILITY.md).
 | `cargo ci` | Repository CI alias. |
 | `cargo qa` | Deeper assurance profile. |
 | `cargo storage` | Report repository build-storage use. |
-| `cargo purge` | Remove verified workspace build artifacts after Automexia closes. |
+| `cargo purge` | Remove verified workspace build artifacts. It does not remove the launch copies that `cargo storage` reports. |
 | `cargo xtask doctor` | Report contributor prerequisites, storage, and platform placement. |
 | `cargo xtask check` | Locked metadata, formatting, contracts, lint, tests, build, and smoke. |
 | `cargo xtask verify architecture` | Enforce public architecture and capability boundaries. |
@@ -236,6 +246,7 @@ mutating by their nature. Review their current help before use.
 | `AUTOMEXIA_VERIFY_MIN_FREE_GIB` | Override the exhaustive-gate free-space minimum. |
 | `AUTOMEXIA_BUILD_MIN_FREE_GIB` | Override the app-build free-space minimum. |
 | `AUTOMEXIA_TARGET_WARN_GIB` | Override the target-size warning. |
+| `AUTOMEXIA_LAUNCH_DIR` | Absolute directory for the copies `cargo automexia` runs, in a child per Cargo target. Windows defaults to local application data, outside the target, so `cargo clean` meets no running copy. Choose a directory that only you can write. |
 
 Do not lower storage guards in routine development or CI. See
 [Configuration](CONFIGURATION.md), [Testing](TESTING.md), and

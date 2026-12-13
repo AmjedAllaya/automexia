@@ -20,6 +20,15 @@ function __automexia_initialize
     if not set -q AUTOMEXIA_AMX; or test "$AUTOMEXIA_AMX" != 0
         if not functions -q amx
             function amx --description 'Automexia commands, including google search'
+                # Only the shell can change its own directory. `amx cd <place>`
+                # asks the helper for the folder, then enters it here; listing,
+                # --print and every other shape go to the helper unchanged.
+                if test (count $argv) -eq 2; and test "$argv[1]" = cd; and not string match -q -- '-*' "$argv[2]"
+                    set -l destination (amx cd --print "$argv[2]")
+                    or return $status
+                    cd -- "$destination"
+                    return $status
+                end
                 set -l binary (command -s amx)
                 if test (count $binary) -gt 0
                     command "$binary" $argv

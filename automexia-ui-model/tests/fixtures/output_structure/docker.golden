@@ -1,5 +1,5 @@
-Plain	CONTAINER ID   IMAGE          COMMAND                  CREATED        STATUS        PORTS                    NAMES
-Plain	[identifier|3af0e3249391]   nginx:1.25     [path|"/docker-entrypoint.…"]   [duration|2 hours] ago    Up [duration|2 hours]    0.0.0.0:8080->80/tcp     web
+Plain	[heading|CONTAINER ID]   [heading|IMAGE]          [heading|COMMAND]                  [heading|CREATED]        [heading|STATUS]        [heading|PORTS]                    [heading|NAMES]
+Plain	[identifier|3af0e3249391]   nginx:1.25     [path|"/docker-entrypoint.…"]   [duration|2 hours] ago    [success|Up] [duration|2 hours]    0.0.0.0:8080->80/tcp     web
 Plain	[+] Building [duration|12.3s] ([counter|8/8]) FINISHED
 ListItem	 [marker|=>] [internal] load build definition from Dockerfile                        [duration|0.0s]
 ListItem	 [marker|=>] [[counter|2/5]] RUN apt-get update && apt-get install [flag|-y] curl                     [duration|9.8s]

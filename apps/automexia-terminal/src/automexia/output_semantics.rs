@@ -354,8 +354,11 @@ fn is_plain_path(text: &str) -> bool {
     } else {
         return false;
     };
+    // A path has single spaces at most; two together separate the columns of a
+    // listing (`/dev/sda1   50G   30G   63%   /`), which is not a lone path.
     !tail.starts_with(char::is_whitespace)
         && !tail.starts_with("/ ")
+        && !tail.contains("  ")
         && !tail
             .chars()
             .any(|c| c.is_control() || matches!(c, ':' | '|' | '<' | '>'))

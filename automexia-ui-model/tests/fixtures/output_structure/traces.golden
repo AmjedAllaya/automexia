@@ -1,0 +1,54 @@
+Heading	[heading|Traceback (most recent call last):]
+Diagnostic	  [muted|File] "[path|/srv/app/app.py]", [muted|line] [number|12], [muted|in] [subject|<module>]
+Plain	    main()
+Diagnostic	  [muted|File] "[path|/srv/app/main.py]", [muted|line] [number|7], [muted|in] [subject|main]
+Plain	    raise ValueError([quoted|"bad input"])
+KeyValue	[error|ValueError:] bad input
+KeyValue	[warning|DeprecationWarning:] the imp module is deprecated
+Plain	Exception in thread [quoted|"main"] java.lang.IllegalStateException: boom
+Diagnostic		[muted|at] [subject|com.example.Main.run]([path|Main.java]:[number|42])
+Diagnostic		[muted|at] [subject|com.example.Main.main]([path|Main.java]:[number|10])
+Diagnostic		[muted|at] [subject|java.base/java.util.ArrayList.get]([path|ArrayList.java]:[number|427])
+Diagnostic		[muted|at] [subject|java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0]([muted|Native Method])
+KeyValue	[label|Caused by:] [error|java.io.IOException:] disk full
+Diagnostic		[muted|at] [subject|com.example.Io.write]([path|Io.java]:[number|88])
+Plain		[muted|...] [number|2] more
+KeyValue	[error|TypeError:] Cannot read properties of undefined (reading [quoted|'id'])
+Diagnostic	    [muted|at] [subject|handler] ([path|/srv/app/index.js]:[number|14]:[number|22])
+Diagnostic	    [muted|at] [subject|Layer.handle [as handle_request]] ([path|/srv/app/node_modules/express/lib/router/layer.js]:[number|95]:[number|5])
+Diagnostic	    [muted|at] [subject|new Promise] ([muted|<anonymous>])
+Diagnostic	    [muted|at] [path|/srv/app/server.js]:[number|3]:[number|1]
+KeyValue	[error|panic:] runtime [error|error:] index out of range [[number|3]] with length [number|3]
+Blank	
+Heading	[heading|goroutine 1 [running]:]
+Plain	main.main()
+Plain		[path|/srv/app/main.go]:[number|12] [number|+0x1d]
+Plain	exit status [error|2]
+Plain	thread [quoted|'main'] [error|panicked] at [path|src/main.rs]:[number|12]:[number|5]:
+Plain	index out of bounds: the len is [number|3] but the index is [number|7]
+Heading	[heading|stack backtrace:]
+KeyValue	   [zero|0]: rust_begin_unwind
+Diagnostic	             [muted|at] [path|/rustc/abc123/library/std/src/panicking.rs]:[number|645]:[number|5]
+Diagnostic	   [muted|1:] [subject|core::panicking::panic_fmt]
+Diagnostic	   [muted|2:] [subject|app::main]
+Diagnostic	             [muted|at] [path|./src/main.rs]:[number|12]:[number|5]
+Plain	Unhandled exception. [error|System.NullReferenceException:] Object reference not set to an instance of an object.
+Diagnostic	   [muted|at] [subject|App.Program.Main(String[] args)] [muted|in] [path|/srv/app/Program.cs]:line [number|14]
+Plain	Process exited with code [error|1]
+Plain	Command failed with exit code [error|127]
+Plain	Process exited with code [success|0]
+Diagnostic	[error|Segmentation fault] [muted|(core dumped)]
+Diagnostic	[error|Aborted] [muted|(core dumped)]
+Diagnostic	[error|Killed]
+Diagnostic	[error|Terminated]
+Diagnostic	[warning|Cancelled] by user
+KeyValue	[label|make:] [error|***] [Makefile:12: all] [error|Error 2]
+Plain	[***] masked value
+Plain	at the end of the day we ship
+Plain	at least [number|3] files changed
+Plain	File [quoted|"notes"] is missing
+Action	[phase|Killed] the process after [duration|5s]
+Plain	Aborted merge, nothing changed
+Plain	Error [number|2] occurred in the second pass
+Plain	The exit status is documented in the manual.
+Plain	exit status

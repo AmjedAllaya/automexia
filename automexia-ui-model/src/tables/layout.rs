@@ -134,6 +134,8 @@ pub enum CellRole {
     Time,
     /// Port mapping, address or URL.
     Network,
+    /// Rooted, relative (`./`, `../`, `~/`), drive-letter or UNC path.
+    Path,
 }
 
 /// Classify one table value by shape. Pure, allocation-free and bounded.
@@ -150,9 +152,40 @@ pub fn classify_cell(text: &str) -> CellRole {
         CellRole::Network
     } else if is_number(text) {
         CellRole::Number
+    } else if is_path(text) {
+        CellRole::Path
     } else {
         CellRole::Plain
     }
+}
+
+/// Path syntax only: an explicit root or relative prefix, no whitespace and no
+/// characters that make it a URL, pipe or redirection. Nothing touches the
+/// filesystem, and a bare `a/b` stays plain because it may be an image name.
+fn is_path(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let tail = if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+    {
+        &text[3..]
+    } else if let Some(unc) = text.strip_prefix("\\\\") {
+        unc
+    } else if let Some(tail) = text
+        .strip_prefix("~/")
+        .or_else(|| text.strip_prefix("./"))
+        .or_else(|| text.strip_prefix("../"))
+        .or_else(|| text.strip_prefix('/'))
+    {
+        tail
+    } else {
+        return false;
+    };
+    let clean = !tail.chars().any(|c| {
+        c.is_whitespace() || c.is_control() || matches!(c, ':' | '|' | '<' | '>')
+    });
+    clean && (!tail.is_empty() || text == "/")
 }
 
 fn is_identifier(text: &str) -> bool {
