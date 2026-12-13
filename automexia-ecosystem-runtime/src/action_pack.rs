@@ -249,6 +249,7 @@ mod tests {
             provenance: ActionProvenance::User,
             enabled: false,
             alias_projection: None,
+            table_row: None,
         }
     }
 

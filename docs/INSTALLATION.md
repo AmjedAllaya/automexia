@@ -257,8 +257,9 @@ See how much space the project build directory uses:
 cargo storage
 ```
 
-After closing every Automexia window launched from the checkout, remove only
-the repository-owned Cargo build artifacts:
+Remove only the repository-owned Cargo build artifacts. Windows reports
+"Access is denied" if a program started from `target` still runs; see
+[Troubleshooting](TROUBLESHOOTING.md#cargo-clean-or-cargo-purge-reports-access-is-denied-on-windows):
 
 ```text
 cargo purge

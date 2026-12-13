@@ -525,6 +525,7 @@ pub fn build_provider_action_candidate(
         },
         enabled: true,
         alias_projection: None,
+        table_row: None,
     };
     validate_quick_actions(QuickActionDocument {
         schema_version: QUICK_ACTION_SCHEMA_VERSION,

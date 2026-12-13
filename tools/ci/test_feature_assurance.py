@@ -31,9 +31,11 @@ class FeatureAssuranceTests(unittest.TestCase):
         self.assertGreaterEqual(counts["features"], 12)
         self.assertGreaterEqual(counts["components"], 20)
         self.assertGreater(counts["evidence"], counts["features"] * 9)
-        # The count is a reviewed drift sentinel in addition to the production
-        # checker's requirement that every discovered benchmark has evidence.
-        self.assertEqual(counts["benchmarks"], 28)
+        # Floors, not exact counts: two pull requests that each add a benchmark or
+        # a fuzz target would both edit an exact number and merge cleanly into a
+        # wrong one. The production checker already requires evidence for every
+        # discovered item, so the floor only catches discovery shrinking.
+        self.assertGreaterEqual(counts["benchmarks"], 28)
         discovered = ASSURANCE.benchmark_targets(ASSURANCE.ROOT)
         self.assertIn(
             "automexia-extension-api/benches/text_compaction.rs", discovered
@@ -41,7 +43,7 @@ class FeatureAssuranceTests(unittest.TestCase):
         self.assertIn(
             "automexia-ui-model/benches/semantic_table_presentation.rs", discovered
         )
-        self.assertEqual(counts["fuzz_targets"], 19)
+        self.assertGreaterEqual(counts["fuzz_targets"], 19)
         self.assertGreaterEqual(counts["documentation"], counts["features"] * 3)
 
     def test_benchmark_inventory_ignores_private_generated_and_local_tool_copies(self) -> None:

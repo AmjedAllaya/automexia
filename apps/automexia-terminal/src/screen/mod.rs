@@ -6655,13 +6655,50 @@ impl Screen<'_> {
             }
             crate::table_view::Effect::Copy => {
                 if let Some(text) = self.table_view.copy_text() {
-                    clipboard.set(ClipboardType::Clipboard, text);
+                    // Say only what the clipboard reported, never the request.
+                    let summary = self.table_view.copy_summary();
+                    match clipboard.try_set(ClipboardType::Clipboard, text) {
+                        Ok(()) => self.table_view.set_notice(summary),
+                        Err(_) => self
+                            .table_view
+                            .set_notice("Clipboard unavailable. Nothing was copied."),
+                    }
+                }
+            }
+            crate::table_view::Effect::Insert => self.insert_table_text(),
+            crate::table_view::Effect::RowActions => {
+                if let Some(context) = self.table_view.row_context() {
+                    // The list closes the viewer; the row is copied out first.
+                    self.open_row_actions(context);
                 }
             }
             _ => (),
         }
         if effect != crate::table_view::Effect::Pass {
             self.mark_dirty();
+        }
+    }
+
+    /// Put the explorer's cell, or its marked cells, at the pane's input the
+    /// way Quick Actions insert does: one reviewed line, bracketed, and never
+    /// followed by Enter. The viewer closes only when the text was queued.
+    fn insert_table_text(&mut self) {
+        let Some(text) = self.table_view.insert_text() else {
+            return;
+        };
+        let target = self.context_manager.current().paste_target();
+        match self.context_manager.deliver_action_insert(target, &text) {
+            Ok(true) => {
+                self.table_view.close();
+                self.renderer.command_palette.resume_menu_parent();
+            }
+            Ok(false) => self.table_view.set_notice("Nothing to insert."),
+            Err(context::paste::PasteError::TooLarge) => self.table_view.set_notice(
+                "That text cannot be inserted: it is too long or holds control or direction characters.",
+            ),
+            Err(_) => self
+                .table_view
+                .set_notice("The terminal is no longer available. Nothing was inserted."),
         }
     }
 

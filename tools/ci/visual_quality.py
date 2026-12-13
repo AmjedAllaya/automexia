@@ -21,7 +21,7 @@ import qa_process
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / 'tests/assurance/visual-diff-policy-v1.json'
-MAX_CASES = 512
+MAX_CASES = 1024
 MAX_JSON = 65536
 MAX_IMAGE = 64 * 1024 * 1024
 MAX_OUTPUT = 1024 * 1024
@@ -335,7 +335,9 @@ def validate_inventory(cases: list[tuple[str, str, Path]]) -> None:
         raise ValueError('duplicate captures')
     themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day')
     pages = ('full-settings', 'header', 'footer', 'panes', 'background', 'window-controls', 'fonts', 'timestamps', 'tables',
-             'tags', 'output', 'kubernetes', 'customizations', 'terminal-interface', 'theme-gallery', 'color-picker', 'font-picker')
+             'tags', 'output', 'kubernetes', 'customizations', 'terminal-interface', 'theme-gallery', 'color-picker', 'font-picker',
+             'tag-page', 'output-severity', 'output-band', 'kubernetes-severity', 'profiles', 'profile-edit',
+             'package-root', 'package-page')
     expected = {(f'terminal-{theme}-{scale}', 'correct') for theme in themes for scale in (100, 125, 150, 175, 200)}
     expected |= {(f'settings-{page}-{theme}-{scale}', 'correct') for page in pages for theme in themes for scale in (100, 125, 150, 175, 200)}
     expected |= {('glyph-mutations', variant) for variant in MUTATIONS | {'correct', 'restored'}}
