@@ -21,6 +21,11 @@ cannot be read or classified, automatic mode stops before connecting;
 declared assumptions; it does not evaluate configuration, contact a server or
 authorize a managed launch. The explicit wrapper evaluates bounded `ssh -G`
 output on demand; user-configured OpenSSH `Match exec` behavior remains native.
+OpenSSH before 8.7 (for example Ubuntu 20.04, Debian 11, RHEL 8 and older Windows
+or macOS clients) neither supports nor prints `SessionType`, `StdinNull` and
+`ForkAfterAuthentication`, so the wrapper treats all three as their defaults for
+those clients. Output that has only some of the three, or lacks `RequestTTY` or
+`ControlMaster`, is still rejected as incomplete and stops automatic mode.
 
 ## Contracts
 
@@ -32,7 +37,10 @@ configuration in the non-interactive account shell and the new interactive
 child; an interactive-only profile hook runs in the interactive child.
 
 Enhanced PTYs use the portable `xterm-256color` terminal type. No custom terminfo
-database or remote package is installed. Local settings still control rendering,
+database or remote package is installed. Native sessions started through the
+wrapper get the same terminal type whenever the pane's own `xterm-automexia` would
+otherwise be sent to the remote host; see
+[terminal compatibility](CLI-REFERENCE.md#interactive-ssh-wrapper). Local settings still control rendering,
 tables, output colors and status presentation. Each shell's native input editor
 retains ownership of editing and native syntax colors.
 

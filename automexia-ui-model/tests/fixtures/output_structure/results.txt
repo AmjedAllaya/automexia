@@ -1,0 +1,64 @@
+running 3 tests
+test tests::it_works ... ok
+test tests::slow ... ignored
+test tests::it_fails ... FAILED
+test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+============================= test session starts ==============================
+collected 12 items
+
+tests/test_app.py ..F.s...x...                                           [100%]
+tests/test_util.py ....F..E.....                                         [100%]
+.F.
+tests/test_a.py::test_one PASSED                                         [ 25%]
+tests/test_a.py::test_two SKIPPED (not on this platform)                 [ 50%]
+tests/test_a.py::test_three XFAIL                                        [ 75%]
+tests/test_a.py::test_four FAILED                                        [100%]
+=================== 1 failed, 10 passed, 1 skipped in 0.52s ===================
+=================== 12 passed in 0.31s ===================
+=================== no tests ran ===================
+5 passed, 1 failed in 0.42s
+  12 passing (34ms)
+  2 failing
+  3 pending
+Tests run: 5, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.2 s
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
+[WARNING] Tests run: 5, Failures: 0, Errors: 0, Skipped: 1
+[ERROR] BUILD FAILURE
+Tests:       1 failed, 4 passed, 5 total
+Test Files  1 failed | 2 passed (3)
+ok  	example.invalid/app	0.004s
+ok  	example.invalid/cache	(cached)
+FAIL	example.invalid/util	0.002s
+?   	example.invalid/cmd	[no test files]
+=== RUN   TestAdd
+=== PAUSE TestAdd
+=== CONT  TestAdd
+--- PASS: TestAdd (0.00s)
+--- SKIP: TestSub (0.00s)
+--- FAIL: TestMul (0.00s)
+ok 1 - adds two numbers
+not ok 2 - subtracts two numbers
+ok 3 - skips a case # SKIP slow
+BUILD SUCCESSFUL in 3s
+BUILD FAILED in 3s
+FAILURE: Build failed with an exception.
+error: could not compile `example` (lib) due to 2 previous errors; 1 warning emitted
+1 error generated.
+2 warnings generated.
+    0 Warning(s)
+    2 Error(s)
+Ran 12 tests in 0.004s
+FAILED (errors=1, failures=2)
+OK (skipped=2)
+3 examples, 1 failure, 1 pending
+ ✓ src/a.test.ts (3 tests) 4ms
+x.x.x
+S.S. Minnow
+Wait...
+ok then
+not ok at all
+test result is fine
+1.5 failed
+Error 3
+Skip to content

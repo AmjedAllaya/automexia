@@ -2,11 +2,24 @@
 use super::*;
 use crate::automexia::quick_actions::ActionMutation;
 use automexia_command_productivity::actions::{
-    validate_quick_actions, ActionProvenance, ActionScope, ActionTemplate,
-    QuickActionDocument, WorkflowCompletion, WorkflowStep, WorkingDirectoryPolicy,
-    MAX_WORKFLOW_STEPS, QUICK_ACTION_SCHEMA_VERSION, WORKFLOW_VERSION,
+    materialize_pack_action, validate_quick_actions, ActionProvenance, ActionScope,
+    ActionTemplate, QuickActionDocument, QuickActionError, ValidationCode,
+    WorkflowCompletion, WorkflowStep, WorkingDirectoryPolicy, MAX_WORKFLOW_STEPS,
+    QUICK_ACTION_SCHEMA_VERSION, WORKFLOW_VERSION,
 };
-use automexia_ui_model::quick_actions::QuickActionControl as Control;
+use automexia_ui_model::quick_actions::{
+    blank_question_label, blanks_summary, command_with_blanks_line,
+    create_choice_controls, find_starter, help_controls, new_draft_hint,
+    parse_command_with_blanks, preview_body, preview_controls, risk_hint, risk_label,
+    sample_value, save_problem_message, shell_hint, starter_action_controls,
+    starter_pack_controls, starter_review_controls, NewActionKind, PreviewInput,
+    QuickActionControl as Control, BACK_TO_LIST_CONTROL_ID, BLANK_QUESTION_PREFIX,
+    CREATE_BLANKS_CONTROL_ID, CREATE_COMMAND_CONTROL_ID, CREATE_PAGE_TITLE,
+    CREATE_STEPS_CONTROL_ID, HELP_CONTROL_ID, HELP_PAGE_TITLE, PREVIEW_CONTROL_ID,
+    PREVIEW_PAGE_TITLE, SAMPLE_VALUE_PREFIX, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
+    STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX, STARTER_PACK_PREFIX,
+    STARTER_UP_CONTROL_ID,
+};
 
 #[derive(Default)]
 pub(super) struct Editor {
@@ -18,6 +31,33 @@ pub(super) struct Editor {
     pending: Option<(usize, u64)>,
     notice: String,
     confirming: bool,
+    /// Control to highlight after the next redraw, so toggles keep the user's place.
+    focus: Option<String>,
+    /// Where the person is inside the starter library, if they are browsing it.
+    starter: Option<StarterView>,
+    /// A typed command the last edit refused, offered again so it can be fixed
+    /// instead of retyped.
+    retry_line: Option<String>,
+    /// Whether the preview page is the one being shown for this draft.
+    preview: bool,
+    /// Example values the person typed in the preview, by blank name.
+    samples: Vec<(String, String)>,
+}
+
+/// A page of the starter library. Only identifiers are kept; every page is
+/// rebuilt from the static registry and the current saved actions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum StarterView {
+    Packs,
+    Pack(String),
+    Action(String),
+}
+
+impl Editor {
+    /// Leaves the starter library, used whenever the action list is shown again.
+    pub(super) fn clear_starter(&mut self) {
+        self.starter = None;
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -29,6 +69,27 @@ enum Field {
     Executable,
     Argument(usize),
     AddArgument,
+    /// The question asked for the blank at this position.
+    BlankQuestion(usize),
+    /// The example value tried for the blank at this position in the preview.
+    SampleValue(usize),
+}
+
+impl Field {
+    /// Identifier of the editor control that opens this field.
+    fn control_id(self) -> String {
+        match self {
+            Self::Name => "name".into(),
+            Self::Description => "description".into(),
+            Self::Command => "command".into(),
+            Self::Timeout => "timeout".into(),
+            Self::Executable => "executable".into(),
+            Self::Argument(index) => format!("argument:{index}"),
+            Self::AddArgument => "add-argument".into(),
+            Self::BlankQuestion(index) => format!("{BLANK_QUESTION_PREFIX}{index}"),
+            Self::SampleValue(index) => format!("{SAMPLE_VALUE_PREFIX}{index}"),
+        }
+    }
 }
 
 fn fresh_id() -> String {
@@ -39,7 +100,7 @@ fn fresh_id() -> String {
         SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
 }
-fn shell_label(shell: ShellKind) -> &'static str {
+pub(super) fn shell_label(shell: ShellKind) -> &'static str {
     match shell {
         ShellKind::Powershell => "PowerShell",
         ShellKind::Cmd => "CMD",
@@ -48,6 +109,16 @@ fn shell_label(shell: ShellKind) -> &'static str {
         ShellKind::Fish => "Fish",
     }
 }
+/// A command with blanks is quoted per shell when it is used, so it can be
+/// offered in every shell. A new one starts that way.
+const EVERY_SHELL: [ShellKind; 5] = [
+    ShellKind::Powershell,
+    ShellKind::Bash,
+    ShellKind::Zsh,
+    ShellKind::Fish,
+    ShellKind::Cmd,
+];
+
 fn next_shell(shell: ShellKind) -> ShellKind {
     match shell {
         ShellKind::Powershell => ShellKind::Cmd,
@@ -63,6 +134,36 @@ fn completion_label(value: WorkflowCompletion) -> &'static str {
         WorkflowCompletion::NewShell => "Wait for a new integrated shell (SSH)",
         WorkflowCompletion::Pause => "Pause after successful completion",
     }
+}
+
+/// What would stop this draft from saving, worded for people, and the control
+/// to look at. The preview shows the same sentence the save would.
+fn draft_problem(
+    action: &QuickAction,
+    revision: u64,
+) -> Option<(String, Option<&'static str>)> {
+    let error = validate_quick_actions(QuickActionDocument {
+        schema_version: QUICK_ACTION_SCHEMA_VERSION,
+        revision,
+        actions: vec![action.clone()],
+    })
+    .err()?;
+    let missing_command = matches!(
+        (&action.template, &error),
+        (
+            ActionTemplate::TypedArgv { executable_id, .. },
+            QuickActionError::Validation(problem),
+        ) if executable_id.is_empty()
+            && problem.code == ValidationCode::InvalidExecutableId
+    );
+    Some(if missing_command {
+        (
+            "Command is empty. Fill it in, then Save.".into(),
+            Some("command"),
+        )
+    } else {
+        (save_problem_message(&error), None)
+    })
 }
 
 impl Screen<'_> {
@@ -90,8 +191,16 @@ impl Screen<'_> {
             workflow.panel_open = false;
         }
         match control {
-            "new-action" => self.new_quick_action(false),
-            "new-workflow" => self.new_quick_action(true),
+            HELP_CONTROL_ID => self.show_quick_action_help(),
+            BACK_TO_LIST_CONTROL_ID => self.return_to_action_center(),
+            STARTERS_CONTROL_ID => self.show_starter_packs(),
+            STARTER_UP_CONTROL_ID => self.starter_up(),
+            "new-action" => self.show_create_choices(),
+            CREATE_COMMAND_CONTROL_ID => self.new_quick_action(NewActionKind::Command),
+            CREATE_BLANKS_CONTROL_ID => self.new_quick_action(NewActionKind::Blanks),
+            CREATE_STEPS_CONTROL_ID | "new-workflow" => {
+                self.new_quick_action(NewActionKind::Steps)
+            }
             "manage" => self.manage_quick_actions(),
             "save" => self.save_quick_action(false),
             "delete" => {
@@ -115,10 +224,16 @@ impl Screen<'_> {
             }
             "cancel-edit" => self.confirm_discard_action(),
             "editor" => {
-                self.action_surface.editor.confirming = false;
-                self.action_surface.editor.step = None;
+                let editor = &mut self.action_surface.editor;
+                if editor.preview {
+                    editor.focus = Some(PREVIEW_CONTROL_ID.into());
+                }
+                editor.confirming = false;
+                editor.preview = false;
+                editor.step = None;
                 self.show_quick_action_editor();
             }
+            PREVIEW_CONTROL_ID => self.show_preview(),
             "name" => self.edit_action_field(Field::Name),
             "description" => self.edit_action_field(Field::Description),
             "command" => self.edit_action_field(Field::Command),
@@ -146,29 +261,37 @@ impl Screen<'_> {
                 self.show_quick_action_editor();
             }
             "enabled" => {
-                if let Some(draft) = self.action_surface.editor.draft.as_mut() {
+                let editor = &mut self.action_surface.editor;
+                if let Some(draft) = editor.draft.as_mut() {
                     draft.enabled = !draft.enabled;
                 }
+                editor.focus = Some("enabled".into());
                 self.show_quick_action_editor();
             }
             "risk" => {
-                if let Some(draft) = self.action_surface.editor.draft.as_mut() {
+                let editor = &mut self.action_surface.editor;
+                if let Some(draft) = editor.draft.as_mut() {
                     draft.risk = match draft.risk {
                         RiskClass::ReadOnly => RiskClass::Mutating,
                         RiskClass::Mutating => RiskClass::Destructive,
                         RiskClass::Destructive => RiskClass::Privileged,
                         RiskClass::Privileged => RiskClass::ReadOnly,
                     };
+                    editor.notice = risk_hint(risk(draft.risk)).into();
                 }
+                editor.focus = Some("risk".into());
                 self.show_quick_action_editor();
             }
             "shell" => {
-                let index = self.action_surface.editor.step;
-                if let Some(draft) = self.action_surface.editor.draft.as_mut() {
+                let editor = &mut self.action_surface.editor;
+                let index = editor.step;
+                let mut chosen = None;
+                if let Some(draft) = editor.draft.as_mut() {
                     match &mut draft.template {
                         ActionTemplate::Workflow { steps, .. } => {
                             if let Some(step) = index.and_then(|i| steps.get_mut(i)) {
                                 step.shell = next_shell(step.shell);
+                                chosen = Some(step.shell);
                             }
                             if let Some(step) = steps.first() {
                                 draft.shells = vec![step.shell];
@@ -177,14 +300,39 @@ impl Screen<'_> {
                         ActionTemplate::RawInsertOnly { shell, .. } => {
                             *shell = next_shell(*shell);
                             draft.shells = vec![*shell];
+                            chosen = Some(*shell);
                         }
                         ActionTemplate::TypedArgv { .. } => {
-                            draft.shells = vec![next_shell(
+                            let next = next_shell(
                                 draft.shells.first().copied().unwrap_or(ShellKind::Bash),
-                            )];
+                            );
+                            draft.shells = vec![next];
+                            chosen = Some(next);
                         }
                     }
                 }
+                if let Some(shell) = chosen {
+                    editor.notice = shell_hint(shell_label(shell));
+                }
+                editor.focus = Some("shell".into());
+                self.show_quick_action_editor();
+            }
+            "works-in" => {
+                let current = self.current_action_context().shell;
+                let editor = &mut self.action_surface.editor;
+                if let Some(draft) = editor.draft.as_mut() {
+                    draft.shells = if draft.shells.len() > 1 {
+                        vec![current]
+                    } else {
+                        EVERY_SHELL.to_vec()
+                    };
+                    editor.notice = if draft.shells.len() > 1 {
+                        "Shown in every shell, quoted for each.".into()
+                    } else {
+                        shell_hint(shell_label(current))
+                    };
+                }
+                editor.focus = Some("works-in".into());
                 self.show_quick_action_editor();
             }
             "completion" => {
@@ -195,6 +343,7 @@ impl Screen<'_> {
                         WorkflowCompletion::Pause => WorkflowCompletion::Success,
                     };
                 }
+                self.action_surface.editor.focus = Some("completion".into());
                 self.show_quick_action_editor();
             }
             "add-step" | "remove-step" | "move-up" | "move-down" => {
@@ -252,6 +401,22 @@ impl Screen<'_> {
                     .and_then(|s| s.parse::<usize>().ok())
                 {
                     self.inspect_workflow_command(index);
+                } else if let Some(index) = control
+                    .strip_prefix(SAMPLE_VALUE_PREFIX)
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    self.edit_action_field(Field::SampleValue(index));
+                } else if let Some(index) = control
+                    .strip_prefix(BLANK_QUESTION_PREFIX)
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    self.edit_action_field(Field::BlankQuestion(index));
+                } else if let Some(id) = control.strip_prefix(STARTER_PACK_PREFIX) {
+                    self.show_starter_pack(id);
+                } else if let Some(id) = control.strip_prefix(STARTER_ACTION_PREFIX) {
+                    self.show_starter_review(id);
+                } else if let Some(id) = control.strip_prefix(STARTER_ADD_PREFIX) {
+                    self.add_starter(id);
                 } else if let Some(id) = control.strip_prefix("edit:") {
                     self.load_action_editor(id);
                 } else if let Some(index) = control
@@ -271,12 +436,19 @@ impl Screen<'_> {
                 {
                     if let Some(QuickAction {
                         template: ActionTemplate::TypedArgv { arguments, .. },
+                        placeholders,
                         ..
                     }) = self.action_surface.editor.draft.as_mut()
                     {
                         if index < arguments.len() {
                             arguments.remove(index);
                         }
+                        // A parameter nobody uses any more must not be asked for.
+                        placeholders.retain(|placeholder| {
+                            arguments.iter().any(|argument| {
+                                matches!(argument, automexia_command_productivity::actions::ArgumentToken::Placeholder { name } if *name == placeholder.name)
+                            })
+                        });
                     }
                     self.show_quick_action_editor();
                 }
@@ -310,7 +482,11 @@ impl Screen<'_> {
             && self.renderer.command_palette.is_action_search()
         {
             if !repeat {
-                self.new_quick_action(modifiers.shift_key());
+                if modifiers.shift_key() {
+                    self.new_quick_action(NewActionKind::Steps);
+                } else {
+                    self.show_create_choices();
+                }
             }
             return true;
         }
@@ -327,7 +503,19 @@ impl Screen<'_> {
         false
     }
 
-    fn new_quick_action(&mut self, workflow: bool) {
+    /// Asks what to make before opening an editor, so every kind of Quick Action
+    /// is one step away and each is explained where it is chosen.
+    fn show_create_choices(&mut self) {
+        self.action_surface.editor = Editor::default();
+        self.renderer
+            .command_palette
+            .enter_action_page(CREATE_PAGE_TITLE.into(), create_choice_controls());
+        self.renderer.command_palette.focus_action_control(None);
+    }
+
+    fn new_quick_action(&mut self, kind: NewActionKind) {
+        let workflow = kind == NewActionKind::Steps;
+        let blanks = kind == NewActionKind::Blanks;
         let shell = self.current_action_context().shell;
         let revision = self
             .action_surface
@@ -336,13 +524,18 @@ impl Screen<'_> {
             .map_or(0, |s| s.snapshot().revision());
         self.action_surface.editor = Editor {
             revision,
+            notice: new_draft_hint(kind).into(),
             draft: Some(QuickAction {
                 id: fresh_id(),
                 display_name: String::new(),
                 description: String::new(),
                 tags: vec![],
                 scope: ActionScope::GlobalUser,
-                shells: vec![shell],
+                shells: if blanks {
+                    EVERY_SHELL.to_vec()
+                } else {
+                    vec![shell]
+                },
                 template: if workflow {
                     ActionTemplate::Workflow {
                         version: WORKFLOW_VERSION,
@@ -352,6 +545,11 @@ impl Screen<'_> {
                             completion: WorkflowCompletion::Success,
                             timeout_seconds: 300,
                         }],
+                    }
+                } else if blanks {
+                    ActionTemplate::TypedArgv {
+                        executable_id: String::new(),
+                        arguments: vec![],
                     }
                 } else {
                     ActionTemplate::RawInsertOnly {
@@ -370,10 +568,17 @@ impl Screen<'_> {
                 provenance: ActionProvenance::User,
                 enabled: true,
                 alias_projection: None,
+                table_row: None,
             }),
             ..Editor::default()
         };
-        self.show_quick_action_editor();
+        if blanks {
+            // A command with blanks is nothing without its command, so ask for it
+            // first. Escape leaves a draft that still shows what is missing.
+            self.edit_action_field(Field::Command);
+        } else {
+            self.show_quick_action_editor();
+        }
     }
 
     fn load_action_editor(&mut self, id: &str) {
@@ -410,8 +615,8 @@ impl Screen<'_> {
 
     fn manage_quick_actions(&mut self) {
         let mut controls = vec![
-            Control::new("new-action", "New Quick Action", "Insert without execution"),
-            Control::new("new-workflow", "New workflow", "Review then run"),
+            Control::new("new-action", "New Quick Action", "Choose a kind"),
+            Control::new("new-workflow", "New workflow", "Several steps"),
         ];
         if let Some(service) = self.action_surface.runtime.service() {
             controls.extend(service.snapshot().actions().document().actions.iter().map(
@@ -521,27 +726,52 @@ impl Screen<'_> {
                     executable_id,
                     arguments,
                 } => {
-                    controls.push(Control::new(
-                        "executable",
-                        "Executable",
-                        executable_id,
-                    ));
-                    for (i, argument) in arguments.iter().enumerate() {
-                        match argument {
-                            automexia_command_productivity::actions::ArgumentToken::Literal { value } => controls.push(Control::new(format!("argument:{i}"), format!("Argument {}", i + 1), value)),
-                            automexia_command_productivity::actions::ArgumentToken::Placeholder { name } => controls.push(Control::new("", format!("Parameter {}", i + 1), name)),
+                    if let Some(line) = command_with_blanks_line(&action.template) {
+                        controls.push(Control::new(
+                            "command",
+                            "Command",
+                            if line.is_empty() { "Required" } else { &line },
+                        ));
+                        for (i, placeholder) in action.placeholders.iter().enumerate() {
+                            controls.push(Control::new(
+                                format!("{BLANK_QUESTION_PREFIX}{i}"),
+                                blank_question_label(&placeholder.name),
+                                &placeholder.prompt,
+                            ));
                         }
                         controls.push(Control::new(
-                            format!("remove-argument:{i}"),
-                            format!("Remove argument {}", i + 1),
-                            "Draft only",
+                            "works-in",
+                            "Works in",
+                            match action.shells.as_slice() {
+                                [shell] => shell_label(*shell),
+                                _ => "Every shell",
+                            },
+                        ));
+                    } else {
+                        // A word that cannot be written on one line (for example it
+                        // holds a space) keeps the argument-by-argument editor.
+                        controls.push(Control::new(
+                            "executable",
+                            "Executable",
+                            executable_id,
+                        ));
+                        for (i, argument) in arguments.iter().enumerate() {
+                            match argument {
+                                automexia_command_productivity::actions::ArgumentToken::Literal { value } => controls.push(Control::new(format!("argument:{i}"), format!("Argument {}", i + 1), value)),
+                                automexia_command_productivity::actions::ArgumentToken::Placeholder { name } => controls.push(Control::new("", format!("Parameter {}", i + 1), name)),
+                            }
+                            controls.push(Control::new(
+                                format!("remove-argument:{i}"),
+                                format!("Remove argument {}", i + 1),
+                                "Draft only",
+                            ));
+                        }
+                        controls.push(Control::new(
+                            "add-argument",
+                            "Add argument",
+                            "Exact value; no shell parsing",
                         ));
                     }
-                    controls.push(Control::new(
-                        "add-argument",
-                        "Add argument",
-                        "Exact value; no shell parsing",
-                    ));
                 }
                 ActionTemplate::Workflow { steps, .. } => {
                     for (i, step) in steps.iter().enumerate() {
@@ -565,12 +795,13 @@ impl Screen<'_> {
                 }
             }
             controls.extend([
-                Control::new("risk", "Risk", format!("{:?}", action.risk)),
+                Control::new("risk", "Risk level", risk_label(risk(action.risk))),
                 Control::new(
                     "enabled",
                     "Enabled",
                     if action.enabled { "On" } else { "Off" },
                 ),
+                Control::new(PREVIEW_CONTROL_ID, "Preview", "Nothing runs"),
                 Control::new("save", "Save", "Ctrl+S"),
                 Control::new("duplicate", "Duplicate", "Creates a separate draft"),
             ]);
@@ -586,6 +817,152 @@ impl Screen<'_> {
         self.renderer
             .command_palette
             .enter_action_page(title, controls);
+        let focus = self.action_surface.editor.focus.take();
+        self.renderer
+            .command_palette
+            .focus_action_control(focus.as_deref());
+    }
+
+    /// Shows whichever page of the draft the person is on: the editor, or the
+    /// preview they opened from it.
+    fn show_current_draft_page(&mut self) {
+        if self.action_surface.editor.preview {
+            self.show_preview();
+        } else {
+            self.show_quick_action_editor();
+        }
+    }
+
+    /// The exact command a draft would insert for example values, and whether it
+    /// can be saved yet. Nothing is run, saved or sent to the terminal.
+    fn show_preview(&mut self) {
+        let current = self.current_action_context().shell;
+        let editor = &mut self.action_surface.editor;
+        let Some(action) = editor.draft.clone() else {
+            self.manage_quick_actions();
+            return;
+        };
+        editor.preview = true;
+        editor.notice.clear();
+        let shell = if action.shells.contains(&current) {
+            current
+        } else {
+            action.shells.first().copied().unwrap_or(current)
+        };
+        let body = preview_body(&action, shell, shell_label(shell), &editor.samples);
+        let controls = preview_controls(&PreviewInput {
+            problem: draft_problem(&action, editor.revision).map(|(message, _)| message),
+            shell: shell_label(shell),
+            turned_off: !action.enabled,
+            body,
+        });
+        let focus = editor.focus.take();
+        self.renderer
+            .command_palette
+            .enter_action_page(PREVIEW_PAGE_TITLE.into(), controls);
+        self.renderer
+            .command_palette
+            .focus_action_control(focus.as_deref());
+    }
+
+    fn show_quick_action_help(&mut self) {
+        self.renderer
+            .command_palette
+            .enter_action_page(HELP_PAGE_TITLE.into(), help_controls());
+        self.renderer
+            .command_palette
+            .focus_action_control(Some(BACK_TO_LIST_CONTROL_ID));
+    }
+
+    fn saved_action_ids(&self) -> std::collections::HashSet<String> {
+        self.action_surface
+            .runtime
+            .service()
+            .map(|service| {
+                service
+                    .snapshot()
+                    .actions()
+                    .document()
+                    .actions
+                    .iter()
+                    .map(|action| action.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn show_starter_packs(&mut self) {
+        self.action_surface.editor.starter = Some(StarterView::Packs);
+        self.renderer
+            .command_palette
+            .enter_action_page(STARTERS_PAGE_TITLE.into(), starter_pack_controls());
+        self.renderer.command_palette.focus_action_control(None);
+    }
+
+    fn show_starter_pack(&mut self, pack_id: &str) {
+        let Some(pack) = automexia_command_productivity::actions::builtin_pack(pack_id)
+        else {
+            self.show_starter_packs();
+            return;
+        };
+        self.action_surface.editor.starter = Some(StarterView::Pack(pack.id.clone()));
+        let saved = self.saved_action_ids();
+        self.renderer.command_palette.enter_action_page(
+            pack.display_name.clone(),
+            starter_action_controls(pack, &|id| saved.contains(id)),
+        );
+        self.renderer.command_palette.focus_action_control(None);
+    }
+
+    fn show_starter_review(&mut self, action_id: &str) {
+        let Some((_, entry)) = find_starter(action_id) else {
+            self.show_starter_packs();
+            return;
+        };
+        self.action_surface.editor.starter =
+            Some(StarterView::Action(entry.action.id.clone()));
+        let added = self.saved_action_ids().contains(action_id);
+        self.renderer.command_palette.enter_action_page(
+            entry.action.display_name.clone(),
+            starter_review_controls(entry, added),
+        );
+        self.renderer.command_palette.focus_action_control(None);
+    }
+
+    /// Goes up one level in the starter library, or back to the list from its top.
+    fn starter_up(&mut self) {
+        match self.action_surface.editor.starter.take() {
+            Some(StarterView::Action(id)) => match find_starter(&id) {
+                Some((pack, _)) => self.show_starter_pack(&pack.id),
+                None => self.show_starter_packs(),
+            },
+            Some(StarterView::Pack(_)) => self.show_starter_packs(),
+            Some(StarterView::Packs) | None => self.return_to_action_center(),
+        }
+    }
+
+    /// Saves a reviewed starter as the person's own action. This is the same
+    /// validated, compare-and-swap save as the editor, and it never runs anything.
+    fn add_starter(&mut self, action_id: &str) {
+        let Some((pack, _)) = find_starter(action_id) else {
+            return;
+        };
+        let Ok(action) = materialize_pack_action(&pack.id, action_id) else {
+            self.show_starter_packs();
+            return;
+        };
+        let revision = self
+            .action_surface
+            .runtime
+            .service()
+            .map_or(0, |service| service.snapshot().revision());
+        // A failed save lands in the ordinary editor with the draft retained.
+        self.action_surface.editor = Editor {
+            revision,
+            draft: Some(action),
+            ..Editor::default()
+        };
+        self.save_quick_action(false);
     }
 
     fn edit_action_field(&mut self, field: Field) {
@@ -614,10 +991,35 @@ impl Screen<'_> {
                 _ => return,
             },
             Field::AddArgument => ("New argument value", String::new()),
+            Field::SampleValue(i) => match action.placeholders.get(i) {
+                Some(placeholder) => (
+                    "Example value to try",
+                    editor
+                        .samples
+                        .iter()
+                        .find(|(name, _)| *name == placeholder.name)
+                        .map_or_else(|| sample_value(placeholder), |(_, v)| v.clone()),
+                ),
+                None => return,
+            },
+            Field::BlankQuestion(i) => match action.placeholders.get(i) {
+                Some(placeholder) => {
+                    ("Question to ask for this blank", placeholder.prompt.clone())
+                }
+                None => return,
+            },
             Field::Command | Field::Timeout => match &action.template {
                 ActionTemplate::RawInsertOnly { text, .. } => {
                     ("Command · no passwords or tokens", text.clone())
                 }
+                ActionTemplate::TypedArgv { .. } => (
+                    "Command · write {name} where a value goes",
+                    editor
+                        .retry_line
+                        .take()
+                        .or_else(|| command_with_blanks_line(&action.template))
+                        .unwrap_or_default(),
+                ),
                 ActionTemplate::Workflow { steps, .. } => {
                     let Some(step) = editor.step.and_then(|i| steps.get(i)) else {
                         return;
@@ -631,10 +1033,12 @@ impl Screen<'_> {
                         ("Command · no passwords or tokens", step.command.clone())
                     }
                 }
-                _ => return,
             },
         };
         editor.field = Some(field);
+        // Accepting or cancelling the edit returns to the same control, so a person
+        // filling in fields can keep moving down the list.
+        editor.focus = Some(field.control_id());
         self.renderer
             .command_palette
             .enter_action_text(label.into(), value);
@@ -676,14 +1080,46 @@ impl Screen<'_> {
                     if arguments.len() < automexia_command_productivity::actions::MAX_ARGUMENTS_PER_ACTION { arguments.push(automexia_command_productivity::actions::ArgumentToken::Literal { value }); }
                 }
             }
+            Field::BlankQuestion(i) => {
+                if let Some(placeholder) = action.placeholders.get_mut(i) {
+                    placeholder.prompt = value;
+                }
+            }
+            Field::SampleValue(i) => {
+                if let Some(name) = action.placeholders.get(i).map(|p| p.name.clone()) {
+                    match editor.samples.iter_mut().find(|(known, _)| *known == name) {
+                        Some((_, existing)) => *existing = value,
+                        None => editor.samples.push((name, value)),
+                    }
+                }
+            }
             Field::Command => match &mut action.template {
                 ActionTemplate::RawInsertOnly { text, .. } => *text = value,
+                ActionTemplate::TypedArgv { .. } => {
+                    match parse_command_with_blanks(&value) {
+                        Ok(parsed) => {
+                            let (template, placeholders) =
+                                parsed.into_template(&action.placeholders);
+                            action.template = template;
+                            editor.notice = blanks_summary(placeholders.len());
+                            action.placeholders = placeholders;
+                            if action.display_name.trim().is_empty() {
+                                // The next thing a new action needs is its name.
+                                editor.focus = Some("name".into());
+                            }
+                        }
+                        Err(problem) => {
+                            // Keep what was typed so it can be fixed in place.
+                            editor.retry_line = Some(value);
+                            editor.notice = problem.message().into();
+                        }
+                    }
+                }
                 ActionTemplate::Workflow { steps, .. } => {
                     if let Some(step) = editor.step.and_then(|i| steps.get_mut(i)) {
                         step.command = value;
                     }
                 }
-                _ => {}
             },
             Field::Timeout => {
                 if let Some(timeout) =
@@ -701,7 +1137,7 @@ impl Screen<'_> {
             }
         }
         editor.field = None;
-        self.show_quick_action_editor();
+        self.show_current_draft_page();
     }
 
     fn save_quick_action(&mut self, delete: bool) {
@@ -710,13 +1146,11 @@ impl Screen<'_> {
             return;
         };
         if !delete {
-            if let Err(error) = validate_quick_actions(QuickActionDocument {
-                schema_version: QUICK_ACTION_SCHEMA_VERSION,
-                revision: editor.revision,
-                actions: vec![action.clone()],
-            }) {
-                editor.notice =
-                    format!("Cannot save: {}. Check the fields above.", error.code());
+            if let Some((message, focus)) = draft_problem(&action, editor.revision) {
+                editor.notice = message;
+                if let Some(control) = focus {
+                    editor.focus = Some(control.into());
+                }
                 self.show_quick_action_editor();
                 return;
             }
@@ -797,13 +1231,23 @@ impl Screen<'_> {
         }
         if self.renderer.command_palette.is_action_text() {
             self.action_surface.editor.field = None;
-            self.show_quick_action_editor();
+            self.show_current_draft_page();
             return true;
         }
         if !self.renderer.command_palette.is_action_page() {
             return false;
         }
         if self.action_surface.editor.pending.is_some() {
+            return true;
+        }
+        if self.action_surface.editor.starter.is_some() {
+            self.starter_up();
+            return true;
+        }
+        if self.action_surface.editor.preview {
+            self.action_surface.editor.preview = false;
+            self.action_surface.editor.focus = Some(PREVIEW_CONTROL_ID.into());
+            self.show_quick_action_editor();
             return true;
         }
         if self.action_surface.editor.confirming {
@@ -825,5 +1269,27 @@ impl Screen<'_> {
         let parent = self.renderer.command_palette.take_menu_origin();
         self.open_action_center();
         self.renderer.command_palette.remember_menu_origin(parent);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_field_returns_to_the_control_that_opened_it() {
+        for (field, id) in [
+            (Field::Name, "name"),
+            (Field::Description, "description"),
+            (Field::Command, "command"),
+            (Field::Timeout, "timeout"),
+            (Field::Executable, "executable"),
+            (Field::Argument(3), "argument:3"),
+            (Field::AddArgument, "add-argument"),
+            (Field::BlankQuestion(2), "blank:2"),
+            (Field::SampleValue(1), "try:1"),
+        ] {
+            assert_eq!(field.control_id(), id);
+        }
     }
 }

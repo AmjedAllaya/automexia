@@ -71,6 +71,22 @@ pub fn platform_setup_guidance(platform: PlatformFamily) -> SetupGuidance {
     }
 }
 
+/// The folder where OpenSSH keeps a person's own configuration, offered only as
+/// the starting folder of the explicit file chooser. It is never scanned: the
+/// person still chooses and reviews every file. Returns `None` when there is no
+/// home folder or no `.ssh` folder inside it, so the chooser keeps its normal
+/// starting folder on machines without OpenSSH set up.
+pub fn openssh_file_chooser_folder() -> Option<std::path::PathBuf> {
+    openssh_file_chooser_folder_in(dirs::home_dir())
+}
+
+fn openssh_file_chooser_folder_in(
+    home: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    home.map(|home| home.join(".ssh"))
+        .filter(|folder| folder.is_dir())
+}
+
 const SELECTION_DIAGNOSTIC: &str = "ssh-inventory-selection-rejected";
 const REFRESH_DIAGNOSTIC: &str = "ssh-inventory-refresh-failed";
 const WORKER_BUSY_DIAGNOSTIC: &str = "connection-worker-busy";
@@ -1871,6 +1887,29 @@ mod tests {
         ConnectionReceipt, OpaqueReference, OperationResultState,
         CONNECTION_SCHEMA_VERSION,
     };
+
+    #[test]
+    fn file_chooser_starts_in_the_openssh_folder_only_when_it_exists() {
+        let home = tempfile::tempdir().unwrap();
+        // No home folder, or a home without .ssh: keep the chooser's own default.
+        assert_eq!(openssh_file_chooser_folder_in(None), None);
+        assert_eq!(
+            openssh_file_chooser_folder_in(Some(home.path().to_path_buf())),
+            None
+        );
+        // A file named .ssh is not a folder to start in.
+        std::fs::write(home.path().join(".ssh"), b"not a folder").unwrap();
+        assert_eq!(
+            openssh_file_chooser_folder_in(Some(home.path().to_path_buf())),
+            None
+        );
+        std::fs::remove_file(home.path().join(".ssh")).unwrap();
+        std::fs::create_dir(home.path().join(".ssh")).unwrap();
+        assert_eq!(
+            openssh_file_chooser_folder_in(Some(home.path().to_path_buf())),
+            Some(home.path().join(".ssh"))
+        );
+    }
 
     struct PausedWorker(Arc<(Mutex<bool>, Condvar)>);
 

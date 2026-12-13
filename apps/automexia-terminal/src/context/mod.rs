@@ -393,8 +393,6 @@ pub struct ContextManagerConfig {
     pub title: rio_backend::config::title::Title,
     pub keyboard: rio_backend::config::keyboard::Keyboard,
     pub scrollback_history_limit: usize,
-    /// Whether new panes are made known to the agent workspace.
-    pub agents: rio_backend::config::agents::Agents,
 }
 
 const DEFAULT_CONTEXT_CAPACITY: usize = 28;
@@ -871,13 +869,15 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             )
         };
 
-        // Let an agent started in this pane find the agent workspace. This only
-        // adds environment variables, and only when the user turned it on.
+        // Let any extension that offers a pane environment add its variables,
+        // for example so an agent started here can find the agent workspace.
+        // The host validates what it is offered; this reads memory only.
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-        crate::automexia::agent_workspace::prepare_pane_environment(
-            &config.agents,
+        crate::automexia::extension_host::host().apply_pane_environment(
             route_id,
             &mut launch_environment,
+            std::env::var("WSLENV").ok().as_deref(),
+            cfg!(windows),
         );
 
         let launch_descriptor = SessionLaunchDescriptor::new(
@@ -2252,7 +2252,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         self.config.keyboard = config.keyboard.clone();
         self.config.cwd = config.navigation.current_working_directory;
         self.config.scrollback_history_limit = config.scrollback_history_limit;
-        self.config.agents = config.agents;
+        crate::automexia::builtins::agent_workspace::publish_settings(&config.agents);
         if cursor_changed {
             for grid in self.contexts_mut() {
                 for item in grid.contexts_mut().values_mut() {
@@ -2916,8 +2916,8 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             title: config.title,
             keyboard: config.keyboard,
             scrollback_history_limit: config.scrollback_history_limit,
-            agents: config.agents,
         };
+        crate::automexia::builtins::agent_workspace::publish_settings(&config.agents);
 
         let current = self.current();
         let cursor = current.cursor_from_ref();

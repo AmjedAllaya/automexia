@@ -15,6 +15,15 @@ export TERM_PROGRAM=Automexia
 export AUTOMEXIA_SHELL_INTEGRATION=1
 if [[ ${AUTOMEXIA_AMX:-1} != 0 ]] && ! builtin alias amx >/dev/null 2>&1 && ! declare -F amx >/dev/null; then
   amx() {
+    # Only the shell can change its own directory. `amx cd <place>` asks the
+    # helper for the folder, then enters it here; listing, --print and every
+    # other shape go to the helper unchanged.
+    if [[ ${1-} == cd && $# -eq 2 && $2 != -* ]]; then
+      local destination
+      destination=$(amx cd --print "$2") || return $?
+      builtin cd -- "$destination" || return $?
+      return 0
+    fi
     # Resolve external-name collisions only on use, not on WSL's startup path.
     local binary
     if binary=$(type -P amx 2>/dev/null); then
@@ -31,6 +40,24 @@ if [[ ${AUTOMEXIA_AMX:-1} != 0 ]] && ! builtin alias amx >/dev/null 2>&1 && ! de
       command "$binary" --amx-wsl-distribution "$WSL_DISTRO_NAME" --amx-wsl-cwd "$PWD" --amx-wsl-path "$PATH" --amx-wsl-home "$HOME" "$@"
     else
       command "$binary" "$@"
+    fi
+  }
+fi
+# Keep `ssh` usable: this pane's TERM is xterm-automexia, which most hosts do not
+# know. The helper makes the system client send a terminal type every host knows
+# and does nothing else; it never changes your ssh configuration. A user alias or
+# function wins, and AUTOMEXIA_SSH=0 before loading disables the helper.
+if [[ ${AUTOMEXIA_SSH:-1} != 0 ]] && ! builtin alias ssh >/dev/null 2>&1 && ! declare -F ssh >/dev/null; then
+  # The `function` form keeps a user alias of the same name from being expanded
+  # inside this definition, which `ssh() {` would turn into a syntax error.
+  function ssh {
+    # A Windows executable reached from WSL cannot carry input and resizing
+    # across its process bridge, and WSL panes carry no private terminal type.
+    local binary=${AUTOMEXIA_CLI:-}
+    if [[ -n $binary && $binary != *.exe && -x $binary ]]; then
+      command "$binary" +ssh --integration terminal -- "$@"
+    else
+      command ssh "$@"
     fi
   }
 fi

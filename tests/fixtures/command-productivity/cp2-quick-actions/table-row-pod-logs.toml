@@ -1,0 +1,34 @@
+# A table row action: offered on tables that have NAME, NAMESPACE and READY
+# columns, filled from the row under the cursor. All names are fictional.
+schema_version = 1
+revision = 0
+
+[[actions]]
+id = "pods.logs"
+display_name = "Logs for pod"
+scope = "global-user"
+shells = ["bash", "zsh", "fish", "powershell"]
+risk = "read-only"
+[actions.template]
+kind = "typed-argv"
+executable_id = "kubectl"
+arguments = [
+  { kind = "literal", value = "logs" },
+  { kind = "placeholder", name = "pod" },
+  { kind = "literal", value = "-n" },
+  { kind = "placeholder", name = "namespace" },
+]
+[[actions.placeholders]]
+name = "pod"
+prompt = "Pod"
+[[actions.placeholders]]
+name = "namespace"
+prompt = "Namespace"
+required = false
+default = "default"
+[actions.table_row]
+requires = ["Ready"]
+bindings = [
+  { placeholder = "pod", column = "NAME" },
+  { placeholder = "namespace", column = "NAMESPACE" },
+]

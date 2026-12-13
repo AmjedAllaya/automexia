@@ -296,13 +296,13 @@ fn unconfigured(descriptor: &ProviderDescriptor) -> ProviderCatalogItem {
         extension_id: descriptor.extension_id.into(),
         executable_id: descriptor.executable_id.into(),
         public_identity: None,
-        scope_summary: "Choose a public provider context".into(),
+        scope_summary: "Not applicable until a context is published".into(),
         source_revision: None,
         freshness: ProviderContextFreshness::Unavailable,
         auth_state: AuthState::Missing {
             diagnostic_code: "provider-context-not-selected".into(),
         },
-        recovery_action: ProviderRecoveryAction::ChooseContext,
+        recovery_action: ProviderRecoveryAction::ViewRequirements,
         risk: EnvironmentRisk::Local,
         configured: false,
         activation_blocker: PROVIDER_ACTIVATION_BLOCKER.into(),
@@ -391,6 +391,22 @@ mod tests {
             item.provider,
             ProviderKind::OpenBao | ProviderKind::Ssh | ProviderKind::LocalContainer
         )));
+    }
+
+    #[test]
+    fn unconfigured_providers_never_offer_an_action_the_hub_cannot_perform() {
+        let snapshot = ProviderProductSnapshot::default();
+        for item in snapshot.catalog.iter() {
+            // Nothing in the product lets a person choose or publish a
+            // context, so no row may invite one or promise a "Choose" action.
+            assert_eq!(
+                item.recovery_action,
+                ProviderRecoveryAction::ViewRequirements
+            );
+            let text = format!("{} {}", item.scope_summary, item.activation_blocker);
+            assert!(!text.to_ascii_lowercase().contains("choose"), "{text}");
+            assert!(item.public_identity.is_none());
+        }
     }
 
     #[test]

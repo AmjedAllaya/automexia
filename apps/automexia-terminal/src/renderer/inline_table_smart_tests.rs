@@ -1,6 +1,7 @@
-//! Smart inline table layout through the real parser, capture, layout and raster
-//! path: clipped values keep their source, pointer mapping and copy semantics,
-//! and the new typography never overrides status, explicit or terminal colors.
+//! Inline table layout through the real parser, capture, layout and raster
+//! path: long values show in full and broken values, like clipped ones, keep
+//! their source, pointer mapping and copy semantics, and the typography never
+//! overrides status, explicit or terminal colors.
 use super::*;
 use crate::automexia::inline_tables::layout_options;
 use automexia_ui_model::tables::{LayoutOptions, OverflowPolicy};
@@ -67,6 +68,14 @@ fn listing() -> Vec<String> {
             line.trim_end().to_string()
         })
         .collect()
+}
+
+/// The opt-in compact layout: one line per cell, clipped with an ellipsis.
+fn truncate() -> LayoutOptions {
+    LayoutOptions {
+        overflow: OverflowPolicy::Truncate,
+        max_cell_lines: 1,
+    }
 }
 
 /// Feed the listing at a wide width, then narrow the pane as a user would.
@@ -164,7 +173,7 @@ fn configured_overflow_selects_the_layout_policy() {
     assert_eq!(
         layout_options(&TableAppearance::default()).overflow,
         OverflowPolicy::Smart,
-        "unset follows the compact product default"
+        "unset follows the product default, which shows every value in full"
     );
     for (choice, policy) in [
         (TableOverflow::Smart, OverflowPolicy::Smart),
@@ -186,6 +195,7 @@ fn pipeline_applies_the_layout_policy_and_refits_when_it_changes() {
     let classic = content_with(&mut terminal, None);
     let wrap = content_with(&mut terminal, Some(LayoutOptions::CLASSIC));
     let smart = content_with(&mut terminal, Some(LayoutOptions::default()));
+    let compact = content_with(&mut terminal, Some(truncate()));
     let layout = |content: &RenderableContent| {
         assert_eq!(content.inline_tables.surfaces.len(), 1);
         content.inline_tables.surfaces[0].layout.clone()
@@ -197,13 +207,22 @@ fn pipeline_applies_the_layout_policy_and_refits_when_it_changes() {
     );
     assert_ne!(layout(&classic), layout(&smart));
     let smart_layout = layout(&smart);
-    assert!(smart_layout
+    assert!(
+        smart_layout
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .all(|cell| !cell.ellipsis),
+        "the default layout never clips"
+    );
+    let compact_layout = layout(&compact);
+    assert!(compact_layout
         .rows
         .iter()
         .flat_map(|row| &row.cells)
         .any(|cell| cell.ellipsis));
-    assert!(smart_layout.rows.iter().all(|row| row.height <= 2));
-    assert!(layout(&classic).rows.iter().any(|row| row.height > 2));
+    assert!(compact_layout.rows.iter().all(|row| row.height == 1));
+    assert_ne!(smart_layout, compact_layout);
     // A settings change refits the same captured text without new output.
     assert!(!smart.inline_tables.layout_changed(LayoutOptions::default()));
     assert!(smart.inline_tables.layout_changed(LayoutOptions::CLASSIC));
@@ -222,7 +241,7 @@ fn pipeline_applies_the_layout_policy_and_refits_when_it_changes() {
 fn clipped_values_keep_the_terminal_source_for_copy_and_pointer_mapping() {
     let source = listing();
     let mut terminal = listing_terminal(100);
-    let content = content_with(&mut terminal, Some(LayoutOptions::default()));
+    let content = content_with(&mut terminal, Some(truncate()));
     let surface = &content.inline_tables.surfaces[0];
     assert_eq!(surface.table.source(), source);
     // The VT still holds every original character, including clipped text.
@@ -255,7 +274,7 @@ fn clipped_values_keep_the_terminal_source_for_copy_and_pointer_mapping() {
                 .position(|cell| cell.ellipsis)
                 .map(|column| (row, column))
         })
-        .expect("a 100-cell pane must clip the registry path");
+        .expect("a 100-cell pane must clip the registry path in one-line mode");
     let cell = &surface.layout.rows[row].cells[column];
     let fragment = cell.fragments.last().unwrap();
     let visible = &surface.table.source()[row][fragment.bytes.clone()];
@@ -282,7 +301,7 @@ fn clipped_values_keep_the_terminal_source_for_copy_and_pointer_mapping() {
 #[test]
 fn a_clipped_cell_paints_one_ellipsis_cell_and_no_hidden_text() {
     let mut terminal = listing_terminal(100);
-    let content = content_with(&mut terminal, Some(LayoutOptions::default()));
+    let content = content_with(&mut terminal, Some(truncate()));
     let surface = &content.inline_tables.surfaces[0];
     let (row, column) = surface
         .layout
@@ -338,6 +357,91 @@ fn a_clipped_cell_paints_one_ellipsis_cell_and_no_hidden_text() {
         0,
         "hidden text must not paint"
     );
+}
+
+#[test]
+fn a_long_value_shows_in_full_and_every_line_maps_back_to_the_terminal_source() {
+    let source = listing();
+    let mut terminal = listing_terminal(100);
+    let content = content_with(&mut terminal, Some(LayoutOptions::default()));
+    let surface = &content.inline_tables.surfaces[0];
+    assert_eq!(surface.table.source(), source);
+    // The registry path is the widest word of its column: at 100 cells it
+    // breaks at its separators across lines, and nothing is clipped.
+    let (row, column) = (3, 1);
+    let cell = &surface.layout.rows[row].cells[column];
+    assert!(!cell.ellipsis);
+    assert!(
+        cell.fragments.len() > 1,
+        "the path needs more than one line"
+    );
+    let pieces: Vec<&str> = cell
+        .fragments
+        .iter()
+        .map(|fragment| &source[row][fragment.bytes.clone()])
+        .collect();
+    assert_eq!(
+        pieces.concat(),
+        "registry.example.com/team/broker/broker:v1.2.3"
+    );
+    // Clicking the first cell of every line lands on the matching source cell,
+    // and the line after a break starts the next piece, not a repeat.
+    let (top, _) = content
+        .inline_tables
+        .row_geometry(0, row, &content.command_rows)
+        .unwrap();
+    for (line, fragment) in cell.fragments.iter().enumerate() {
+        let x = surface.layout.columns[column].content_x;
+        assert_eq!(
+            source_character(&content, &terminal, (top + line as isize) as usize, x),
+            source[row][fragment.bytes.clone()].chars().next().unwrap(),
+            "line {line}"
+        );
+    }
+    // Copy still reads the VT, which holds the complete original text.
+    let native_rows: usize = source
+        .iter()
+        .map(|line| line.chars().count().div_ceil(100))
+        .sum();
+    let copied = terminal.bounds_to_string(
+        Pos::new(Line(-(terminal.display_offset() as i32)), Column(0)),
+        Pos::new(
+            Line(native_rows as i32 - 1 - terminal.display_offset() as i32),
+            Column((source[3].chars().count() - 1) % 100),
+        ),
+    );
+    assert_eq!(copied, source.join("\n"));
+}
+
+#[test]
+fn a_full_layout_paints_text_on_every_line_of_a_broken_value() {
+    let mut terminal = listing_terminal(100);
+    let content = content_with(&mut terminal, Some(LayoutOptions::default()));
+    let surface = &content.inline_tables.surfaces[0];
+    let cell = &surface.layout.rows[3].cells[1];
+    let (top, _) = content
+        .inline_tables
+        .row_geometry(0, 3, &content.command_rows)
+        .unwrap();
+    let column = &surface.layout.columns[1];
+    let (with_glyphs, width) = raster(&content, PaintOptions::default());
+    let mut canvas =
+        render_with_options(&content, 1.0, 8.0, 14.0, PaintOptions::default());
+    let without_glyphs =
+        canvas.pixels(width, (content.screen_lines * 20 + 16) as u32, false);
+    for (line, fragment) in cell.fragments.iter().enumerate() {
+        let used = fragment.source_cells.end - fragment.source_cells.start;
+        let left = 8.0 + column.content_x as f32 * 8.0;
+        let band_top = 8.0 + (top + line as isize) as f32 * 20.0 + 1.0;
+        let mut changed = 0;
+        for y in band_top as u32..(band_top + 18.0) as u32 {
+            for x in left as u32..(left + used as f32 * 8.0) as u32 {
+                let index = (y * width + x) as usize;
+                changed += usize::from(with_glyphs[index] != without_glyphs[index]);
+            }
+        }
+        assert!(changed > 0, "line {line} of the broken value must paint");
+    }
 }
 
 fn highlighted(style: HighlightStyle, tables: TableAppearance) -> PaintOptions<'static> {

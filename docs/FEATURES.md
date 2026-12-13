@@ -21,6 +21,7 @@ unlisted product capability is available.
 | Shell integration | Session-local integration for supported shells, prompt metadata, and object-preserving listings | [Shell integration](SHELL-INTEGRATION.md) |
 | Explicit web search | `amx google`, `amx search` and `amx docs` use encoded queries, default-browser handoff and offline URL preview | [Browser search](user-guide/google-search.md) |
 | Explicit local tools | `amx find` uses installed ripgrep; `amx explain` displays offline tealdeer examples, with bounded execution and argument previews | [Local tools](user-guide/local-tools.md) |
+| Named places | `amx cd desktop` changes to a named folder from the platform's own answers, including the Windows folders in WSL, with no history or stored data | [Go to a named place](user-guide/places.md) |
 | Directory opening | `amx open` hands an existing directory to the desktop file manager, with a non-launching destination preview | [Open a directory](user-guide/open-directory.md) |
 | File editing | `amx edit` requests VS Code or Insiders at a file/line/column, with user preferences, disable and no-launch preview | [Edit a file](user-guide/edit-file.md) |
 | Repository navigation | `amx repo` opens GitHub.com/GitLab.com repository or issue pages from local Git metadata, with offline preview | [Open a repository](user-guide/open-repository.md) |

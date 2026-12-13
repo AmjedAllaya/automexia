@@ -32,6 +32,7 @@ The only workflow files in this edition must be:
 ci.yml
 f5-openssh-assurance.yml
 nightly.yml
+performance-trend.yml
 release.yml
 s1-assurance.yml
 s2-assurance.yml

@@ -117,10 +117,18 @@ impl EffectiveConfig {
                 _ => {}
             }
         }
-        let (Some(tty), Some(session), Some(stdin), Some(fork), Some(master)) =
-            (tty, session, stdin, fork, master)
-        else {
+        let (Some(tty), Some(master)) = (tty, master) else {
             return Err(Error::InvalidConfiguration);
+        };
+        // OpenSSH 8.7 added SessionType, StdinNull and ForkAfterAuthentication,
+        // and its `-G` dump started printing them then. A client before 8.7
+        // prints none of the three and cannot be configured with them, so the
+        // defaults apply. A dump with only some of them is not a real client's
+        // output and stays rejected as incomplete evidence.
+        let (session, stdin, fork) = match (session, stdin, fork) {
+            (Some(session), Some(stdin), Some(fork)) => (session, stdin, fork),
+            (None, None, None) => (true, true, true),
+            _ => return Err(Error::InvalidConfiguration),
         };
         let passthrough = if command {
             Some(PassReason::ExplicitCommand)

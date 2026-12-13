@@ -1,0 +1,19 @@
+$ env
+HOME=/home/user
+PWD=/home/user/project
+SHELL=/bin/bash
+LANG=en_US.UTF-8
+PATH=/usr/local/bin:/usr/bin:/bin
+EDITOR=vim
+DATABASE_URL=postgres://user:pass@localhost:5432/db
+API_URL=https://example.invalid/v1
+PORT=8080
+SSH_AUTH_SOCK=/run/user/1000/keyring/ssh
+EMPTY=
+$ export FOO=/tmp/foo
+declare -x BAR="/opt/bar"
+$ docker run -v /srv/data:/data -e TMPDIR=/tmp app
+$ cp --backup=numbered a.txt /backup/a.txt
+s3://bucket/year=2024/month=01/part-0.parquet
+$ build --out-dir=/tmp/out --jobs=4
+Notes: see /usr/bin/env and the PATH variable, or and/or both
