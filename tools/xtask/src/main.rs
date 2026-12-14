@@ -5924,7 +5924,7 @@ mod tests {
         );
         for invalid in [
             "0.0.1_alpha",
-            "0.0.5-alpha",
+            "0.0.6-alpha",
             "01.2.3",
             "1.2.3\n",
             "1.2.3-beta",
