@@ -2,11 +2,10 @@
 
 Each runner-named JSON file binds that runner's reviewed scenes to its actual
 platform and OS release, font digests, scale, configuration, source commit and
-physical geometry. The Linux file covers all 25 settings surfaces; the Windows
-and macOS files still list the earlier scene set and must be regenerated from
-the manual native workflow on those runners before it can pass again. Linux receipts name the distribution release (`ubuntu-24.04`), not
-the hosted runner's kernel build, which changes without changing pixels. The
-shared `images/<sha256>.png` store deduplicates identical reference images.
+physical geometry. Every file covers all 25 settings surfaces. Linux receipts
+name the distribution release (`ubuntu-24.04`), not the hosted runner's kernel
+build, which changes without changing pixels. The shared `images/<sha256>.png`
+store deduplicates identical reference images.
 These are production CPU raster fixtures, not native compositor, physical
 display, screen-reader or IME certification.
 
@@ -25,6 +24,11 @@ Reference PNGs may be losslessly recompressed for repository size. Verify every
 decoded RGBA pixel remains identical with the strict comparator, then bind the
 stored PNG's digest in its receipt. This must not resize images, remove alpha,
 quantize colors, mask regions or change comparison tolerances.
+
+Refresh a platform from the candidates its failed native job retained with
+`python tools/ci/refresh_visual_baselines.py`; the
+[testing guide](../../../docs/TESTING.md#refreshing-reviewed-references-after-a-deliberate-pixel-change)
+has the exact steps. Platforms that cannot be refreshed keep their receipts.
 
 Only fictional terminal content and test configurations belong here. Store
 native desktop captures and potentially identifying diagnostics privately. See

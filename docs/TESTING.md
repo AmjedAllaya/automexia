@@ -1875,6 +1875,51 @@ control and two identical frames. They establish virtual X11 window evidence,
 not Wayland, hardware GPU, physical mixed-DPI, Orca or real OS IME coverage.
 Those and Narrator/NVDA/VoiceOver remain separate native certification gates.
 
+#### Refreshing reviewed references after a deliberate pixel change
+
+Linux fails regular CI as soon as pixels change. Windows and both macOS
+architectures are checked only by the manual workflow, so their references lag
+until someone refreshes them. CI never approves a replacement; a reviewer does,
+using the candidates the failed jobs retain.
+
+1. Run **Native accessibility API assurance** on the commit that should become
+   the reference (Actions, Run workflow, or `gh workflow run accessibility-native.yml --ref BRANCH`).
+   A runner whose references are stale or incomplete fails its **Controlled raster**
+   job and retains every capture and its metadata as `visual-candidates-RUNNER`
+   for three days. Linux in regular CI retains `visual-regression-candidates`.
+   The macOS shell prerequisites install only after the controlled raster
+   evidence, with their own 20-minute deadline, so Homebrew compiling from
+   source (it publishes no bottles for Intel Macs) cannot prevent the retained
+   candidates; the job still fails when that step cannot finish.
+2. Download each artifact to be replaced into its own new, empty directory, for
+   example `gh run download RUN_ID --name visual-candidates-windows-2022 --dir DIRECTORY`,
+   and review it as described above. Explain every intended difference and never
+   approve a candidate that preserves a known defect.
+3. Name each runner and its directory to the helper. It validates the whole
+   set (complete inventory, clean identified source commit, one environment, image
+   and configuration digests) before writing anything, so one bad set changes no
+   runner. A runner that is not named, for example because its artifact expired or
+   its runner was unavailable, keeps its receipts and keeps failing honestly
+   until its own candidates are supplied; never copy another platform's images.
+
+   ```sh
+   python tools/ci/refresh_visual_baselines.py --dry-run windows-2022=DIRECTORY macos-26=DIRECTORY macos-26-intel=DIRECTORY
+   python tools/ci/refresh_visual_baselines.py --recompress --prune windows-2022=DIRECTORY macos-26=DIRECTORY macos-26-intel=DIRECTORY
+   ```
+
+   Unchanged scenes keep their reviewed receipts. Each image is stored once under
+   its SHA-256, so identical pixels (Apple Silicon and Intel, or a scene that did
+   not change) never add a file, and `--prune` removes images no receipt names any
+   more. `--recompress` stores new images through the optional `pyoxipng` module
+   (`pip install pyoxipng`) when it is installed, rejecting any result whose size,
+   bit depth or color type differs; without it the captured PNGs are stored
+   unchanged. The helper reads local files only and does not replace the strict
+   comparator.
+4. Commit the receipts and new images, open a pull request, and run the workflow
+   again on that branch. Every runner passing the strict comparator against the
+   committed references is the evidence that the refresh is correct, including any
+   lossless recompression.
+
 ## Performance and resources
 
 Measure the real owning path with same-host baselines and noise-aware

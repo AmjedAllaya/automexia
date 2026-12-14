@@ -329,10 +329,8 @@ def read_baseline_image(directory: Path, metadata: dict) -> bytes:
     return data
 
 
-def validate_inventory(cases: list[tuple[str, str, Path]]) -> None:
-    keys = [(name, variant) for name, variant, _ in cases]
-    if len(set(keys)) != len(keys):
-        raise ValueError('duplicate captures')
+def expected_inventory() -> set[tuple[str, str]]:
+    """Every (scenario, variant) one complete capture campaign must produce."""
     themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day')
     pages = ('full-settings', 'header', 'footer', 'panes', 'background', 'window-controls', 'fonts', 'timestamps', 'tables',
              'tags', 'output', 'kubernetes', 'customizations', 'terminal-interface', 'theme-gallery', 'color-picker', 'font-picker',
@@ -342,7 +340,14 @@ def validate_inventory(cases: list[tuple[str, str, Path]]) -> None:
     expected |= {(f'settings-{page}-{theme}-{scale}', 'correct') for page in pages for theme in themes for scale in (100, 125, 150, 175, 200)}
     expected |= {('glyph-mutations', variant) for variant in MUTATIONS | {'correct', 'restored'}}
     expected |= {(f'unicode-fallback-{scale}', 'correct') for scale in (100, 125, 150, 175, 200)}
-    if set(keys) != expected:
+    return expected
+
+
+def validate_inventory(cases: list[tuple[str, str, Path]]) -> None:
+    keys = [(name, variant) for name, variant, _ in cases]
+    if len(set(keys)) != len(keys):
+        raise ValueError('duplicate captures')
+    if set(keys) != expected_inventory():
         raise ValueError('missing or unexpected visual scenarios; zero-test/partial capture is not success')
 
 
