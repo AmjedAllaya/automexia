@@ -4826,6 +4826,7 @@ fn windows_installer_version(version: &str) -> Result<&str, String> {
         "0.0.2-alpha" => "0.0.2",
         "0.0.3-alpha" => "0.0.3",
         "0.0.4-alpha" => "0.0.4",
+        "0.0.5-alpha" => "0.0.5",
         _ => version,
     };
     let fields = numeric.split('.').collect::<Vec<_>>();
@@ -5916,6 +5917,7 @@ mod tests {
         assert_eq!(windows_installer_version("0.0.2-alpha").unwrap(), "0.0.2");
         assert_eq!(windows_installer_version("0.0.3-alpha").unwrap(), "0.0.3");
         assert_eq!(windows_installer_version("0.0.4-alpha").unwrap(), "0.0.4");
+        assert_eq!(windows_installer_version("0.0.5-alpha").unwrap(), "0.0.5");
         assert_eq!(
             windows_installer_version("255.255.65535").unwrap(),
             "255.255.65535"
