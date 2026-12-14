@@ -916,10 +916,12 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'rustup toolchain install failed' }
         python tools/ci/rust_toolchain.py verify --kind development
         if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
-    - name: Install pinned cargo-packager
-      uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
-      with:
-        tool: cargo-packager@0.11.8
+    - name: Install pinned cargo-packager from its locked source
+      if: matrix.target == 'x86_64-pc-windows-msvc'
+      shell: pwsh
+      run: |
+        python tools/ci/install_cargo_packager.py
+        if ($LASTEXITCODE -ne 0) { throw 'cargo-packager installation failed' }
     - name: Restore signed inputs into packaging workspace
       shell: pwsh
       run: |

@@ -37,8 +37,10 @@ Automexia's own hold on WSL, and nothing warms WSL again until you next use it
 in Automexia; the stop takes longer while a distro runs, which the same page
 explains.
 
-With one registered distro, enter `wsl` or `wsl.exe` at an integrated Windows
-PowerShell or CMD prompt to check its prerequisites on launch. The warning
+Enter `wsl` or `wsl.exe` at an integrated Windows PowerShell or CMD prompt to
+check the prerequisites of the distro it opens. With one registered distro,
+that is the distro. With several, such as when Docker Desktop adds its own
+distros, it is the one `wsl --list --verbose` marks with `*`. The warning
 appears inside Automexia when the shell hook or `eza` is missing. To check a
 particular distro, select its WSL profile in **Settings → Profiles** and choose
 **Check WSL setup**.
@@ -49,10 +51,15 @@ Automexia copies its bundled Bash files into that user's Linux configuration and
 adds a managed block to `.bashrc`. When setup confirms the hook, open a new WSL
 Bash session that reads `.bashrc` to load the prompt tags and command colors.
 
-Choose **Install eza** separately on supported Ubuntu and Debian setups. It
-opens APT in another tab, where APT can request your Linux password and
-confirmation. **Cancel** dismisses the setup popup and keeps the WSL session
-open. From Windows, `automexia shell-integration doctor --wsl Ubuntu` prints
+Choose **Install eza** separately on supported Ubuntu and Debian setups where
+APT has an `eza` package to install. It opens APT in another tab, where APT can
+request your Linux password and confirmation. A new distro's package lists are
+empty until you run `sudo apt update`, and older releases never carried `eza`.
+In either case setup explains this and offers no install, because APT could only
+report that it cannot find the package. An `eza` you installed yourself counts
+when it sits on the default `PATH` or in `~/.local/bin`, `~/.cargo/bin`,
+`/snap/bin` or Homebrew's Linux folder. **Cancel** dismisses the setup popup and
+keeps the WSL session open. From Windows, `automexia shell-integration doctor --wsl Ubuntu` prints
 the prerequisite check. Add `--offer-install` for the command-line `eza` offer.
 If `wsl` is slow to open, `automexia shell-integration doctor --wsl --startup`
 times a launch and shows where the time goes; see
