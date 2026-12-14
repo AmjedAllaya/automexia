@@ -6,6 +6,10 @@ fn selection() -> ThemeSelection {
 fn flag() -> AtomicBool {
     AtomicBool::new(false)
 }
+/// Bundled themes come first in every inventory, so a local entry follows them.
+fn builtin_count() -> usize {
+    theme_gallery::builtins().len()
+}
 
 #[test]
 fn themes_scan_is_read_only_and_bad_local_files_do_not_hide_builtins() {
@@ -15,7 +19,7 @@ fn themes_scan_is_read_only_and_bad_local_files_do_not_hide_builtins() {
     else {
         panic!()
     };
-    assert_eq!(entries.len(), 5);
+    assert_eq!(entries.len(), builtin_count());
     assert!(!limited);
     assert!(!root.path().join("themes").exists());
     fs::create_dir(root.path().join("themes")).unwrap();
@@ -28,10 +32,12 @@ fn themes_scan_is_read_only_and_bad_local_files_do_not_hide_builtins() {
     else {
         panic!()
     };
-    assert_eq!(entries.len(), 6);
-    assert!(entries[..5].iter().all(|entry| entry.theme.is_some()));
-    assert!(entries[5].theme.is_none());
-    assert!(!entries[5]
+    assert_eq!(entries.len(), builtin_count() + 1);
+    assert!(entries[..builtin_count()]
+        .iter()
+        .all(|entry| entry.theme.is_some()));
+    assert!(entries[builtin_count()].theme.is_none());
+    assert!(!entries[builtin_count()]
         .description
         .contains(root.path().to_str().unwrap()));
 }
@@ -152,7 +158,7 @@ fn themes_name_roundtrip_limits_and_local_library_failure_keep_builtins() {
     else {
         panic!()
     };
-    assert_eq!(entries[5].selection(), Some(chosen));
+    assert_eq!(entries[builtin_count()].selection(), Some(chosen));
     for index in 1..MAX_LOCAL_THEMES {
         fs::write(
             root.path().join(format!("themes/extra-{index}.toml")),
@@ -171,7 +177,7 @@ fn themes_name_roundtrip_limits_and_local_library_failure_keep_builtins() {
         panic!()
     };
     assert!(limited);
-    assert_eq!(entries.len(), 5 + MAX_LOCAL_THEMES);
+    assert_eq!(entries.len(), builtin_count() + MAX_LOCAL_THEMES);
     let bad = tempfile::tempdir().unwrap();
     fs::write(bad.path().join("themes"), "not a directory").unwrap();
     let ThemeOutcome::Inventory { entries, .. } =
@@ -179,9 +185,11 @@ fn themes_name_roundtrip_limits_and_local_library_failure_keep_builtins() {
     else {
         panic!()
     };
-    assert_eq!(entries.len(), 6);
-    assert!(entries[..5].iter().all(|entry| entry.theme.is_some()));
-    assert!(entries[5].theme.is_none());
+    assert_eq!(entries.len(), builtin_count() + 1);
+    assert!(entries[..builtin_count()]
+        .iter()
+        .all(|entry| entry.theme.is_some()));
+    assert!(entries[builtin_count()].theme.is_none());
 }
 
 #[test]
