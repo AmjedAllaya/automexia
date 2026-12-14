@@ -1294,6 +1294,16 @@ confirmation Cancel/Close, explicit Quit, output storms and sibling focus.
 Linux/macOS compositor timing, WSL teardown and assistive-technology delivery
 remain separate platform evidence until those exact scenarios run.
 
+The native Windows modes of `resize-stress-windows.ps1` wait for the complete
+fictional context fixture before they start (git `main`, Kubernetes, cloud,
+Docker `local`, Terraform `workspace` and environment `demo`). The Kubernetes and
+cloud segments are whole two-part labels joined by ` · ` (a middle dot with a
+space on each side), such as `automexia-lab · platform` and
+`development · eu-west-1`; which part a tag shows is chosen later by the tag
+settings. A fixture list that expects only one part never matches the published
+snapshot and stops with "The complete deterministic context fixture was not
+published after startup".
+
 Run the explicit Criterion model benchmark with
 `cargo test -p automexia-terminal --locked benchmark_palette_browse_search_and_back -- --ignored --nocapture`.
 It measures the actual palette browse/search/Back path with fixed public input;
