@@ -150,7 +150,7 @@ pub fn text_contrast(theme: &Theme) -> f32 {
 }
 
 pub fn builtins() -> Vec<ThemeDescriptor> {
-    const BUILTINS: [(&str, &str, &str, &str); 5] = [
+    const BUILTINS: [(&str, &str, &str, &str); 6] = [
         (
             "aurora-night",
             "Aurora Night",
@@ -180,6 +180,12 @@ pub fn builtins() -> Vec<ThemeDescriptor> {
             "Arctic Day",
             "Soft daylight · crisp blue ink",
             include_str!("../../../../themes/arctic-day.toml"),
+        ),
+        (
+            "obsidian-mist",
+            "Obsidian Mist",
+            "True black · soft natural tones",
+            include_str!("../../../../themes/obsidian-mist.toml"),
         ),
     ];
     BUILTINS
@@ -257,7 +263,7 @@ mod tests {
     #[test]
     fn gallery_builtins_are_distinct_valid_and_legible() {
         let themes = builtins();
-        assert_eq!(themes.len(), 5);
+        assert_eq!(themes.len(), 6);
         assert_eq!(
             themes
                 .iter()
@@ -287,6 +293,47 @@ mod tests {
                 .colors
                 .background
                 != theme.colors.background));
+        }
+    }
+    #[test]
+    fn obsidian_mist_is_true_black_and_deliberately_soft() {
+        let descriptor = builtins()
+            .into_iter()
+            .find(|entry| entry.id == "builtin:obsidian-mist")
+            .expect("Obsidian Mist is a built-in theme");
+        assert_eq!(descriptor.appearance, AppearanceTheme::Dark);
+        let colors = descriptor.theme.unwrap().colors;
+        // Pure black lets an OLED panel switch its background pixels off.
+        assert_eq!(colors.background.0, [0.0, 0.0, 0.0, 1.0]);
+        let on_black =
+            |ink| automexia_ui_model::contrast_ratio(ink, colors.background.0);
+        // Comfortable to read, yet well below the glare of white on black.
+        assert!((7.0..=11.0).contains(&on_black(colors.foreground)));
+        assert!(on_black(colors.dim_foreground.unwrap()) >= 4.5);
+        // ANSI black is a surface colour; every other palette ink stays legible
+        // without any of them approaching white.
+        for (name, ink) in [
+            ("red", colors.red),
+            ("green", colors.green),
+            ("yellow", colors.yellow),
+            ("blue", colors.blue),
+            ("magenta", colors.magenta),
+            ("cyan", colors.cyan),
+            ("white", colors.white),
+            ("light-black", colors.light_black),
+            ("light-red", colors.light_red),
+            ("light-green", colors.light_green),
+            ("light-yellow", colors.light_yellow),
+            ("light-blue", colors.light_blue),
+            ("light-magenta", colors.light_magenta),
+            ("light-cyan", colors.light_cyan),
+            ("light-white", colors.light_white),
+        ] {
+            let ratio = on_black(ink);
+            assert!(
+                (4.5..=13.0).contains(&ratio),
+                "{name} reads at {ratio:.2}:1 on black"
+            );
         }
     }
     #[test]
