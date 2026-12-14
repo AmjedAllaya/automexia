@@ -1,0 +1,26 @@
+name: Scratch Intel QA tools probe
+on:
+  pull_request:
+    paths:
+      - .github/workflows/scratch-intel-qa-tools.yml
+      - tools/ci/install_macos_qa_tools.py
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: Intel QA tools probe
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: python3 tools/ci/install_macos_qa_tools.py fish bash imagemagick
+      - name: Show what later steps see
+        run: |
+          set -x
+          which -a fish bash magick
+          fish --version
+          bash --version | head -1
+          magick -version | head -2
