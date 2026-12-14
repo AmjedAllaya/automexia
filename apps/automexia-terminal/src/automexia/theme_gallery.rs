@@ -305,8 +305,7 @@ mod tests {
         let colors = descriptor.theme.unwrap().colors;
         // Pure black lets an OLED panel switch its background pixels off.
         assert_eq!(colors.background.0, [0.0, 0.0, 0.0, 1.0]);
-        let on_black =
-            |ink| automexia_ui_model::contrast_ratio(ink, colors.background.0);
+        let on_black = |ink| automexia_ui_model::contrast_ratio(ink, colors.background.0);
         // Comfortable to read, yet well below the glare of white on black.
         assert!((7.0..=11.0).contains(&on_black(colors.foreground)));
         assert!(on_black(colors.dim_foreground.unwrap()) >= 4.5);
