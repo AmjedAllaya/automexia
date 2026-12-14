@@ -125,7 +125,11 @@ blocks preflight.
 The release workflow builds Windows x86_64/ARM64 MSI and ZIP artifacts, a
 signed/notarized universal macOS app in a DMG, and Linux x86_64/ARM64 DEB, RPM,
 and tar.gz artifacts with X11 and Wayland support. Windows x86_64 uses
-`cargo-packager`; ARM64 uses the repository-owned WiX 5 source because the
+`cargo-packager`, which the Windows job compiles from its locked crates.io
+source with `tools/ci/install_cargo_packager.py`. That installer needs only
+Cargo, so a hosted runner image that drops a tool such as `unzip` cannot stop
+the Windows installer from being built; a missing installer leaves the previous
+alpha as the newest download. ARM64 uses the repository-owned WiX 5 source because the
 cargo-packager 0.11.x WiX 3 backend cannot create ARM64 MSI databases. The
 Windows runner therefore needs the .NET SDK, and xtask restores the exact WiX
 5.0.2 tool from `.config/dotnet-tools.json`. The workflow also produces

@@ -93,6 +93,31 @@ Automexia package. In a source checkout, the [WSL guide](user-guide/remote-and-w
 also describes how to install the hooks inside one distro. Open a new WSL
 shell after installation so its startup files load the adapter.
 
+## WSL setup does not appear, or cannot install `eza`
+
+Automexia checks WSL when you enter exactly `wsl` or `wsl.exe` at an integrated
+PowerShell or CMD prompt, or open a WSL profile from **Settings → Profiles**. It
+shows the warning only while the Bash hook or `eza` is missing.
+
+- **Nothing appears.** `wsl -d NAME`, `wsl ~` and other options skip the
+  automatic check. Select the distro's WSL profile in **Settings → Profiles**
+  and choose **Check WSL setup**, or run
+  `automexia shell-integration doctor --wsl NAME`. When several distros are
+  registered, a plain `wsl` is checked against the one that
+  `wsl --list --verbose` marks with `*`.
+- **It says APT has no `eza` package.** A new distro's package lists are empty
+  until you run `sudo apt update`. Older Ubuntu and Debian releases never
+  carried `eza`; install it with its own instructions. Check again afterward.
+  Automexia does not run `apt update` for you.
+- **It still reports `eza` missing after you installed it.** The check looks on
+  the default `PATH` and in `~/.local/bin`, `~/.cargo/bin`, `/snap/bin` and
+  `/home/linuxbrew/.linuxbrew/bin`. Elsewhere, your shell can use `eza` while
+  the check cannot see it; add one of those folders or a link to it.
+- **Installer and app version.** A release without a Windows installer leaves
+  the previous release as the newest download, and an older build has no WSL
+  check at all. Run `automexia --version` and compare it with the
+  [newest release](INSTALLATION.md) before assuming WSL setup is broken.
+
 ## A remote host reports an unknown terminal type
 
 Messages such as `'xterm-automexia': unknown terminal type` or a broken `clear`,

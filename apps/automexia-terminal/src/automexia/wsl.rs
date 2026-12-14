@@ -105,6 +105,26 @@ fn inventory_contains(bytes: &[u8], distro: &str) -> Result<bool, &'static str> 
         .any(|installed| installed.eq_ignore_ascii_case(distro)))
 }
 
+/// The distribution that `wsl.exe --list --verbose` marks with `*` as WSL's
+/// default. Windows reports this, never the distribution's own shell, so it is
+/// a trustworthy host selection when several distributions are registered.
+/// None when no row, or more than one row, carries the marker. A marked row
+/// whose name Automexia would not pass back to `wsl.exe` is an error.
+fn default_distribution(bytes: &[u8]) -> Result<Option<String>, &'static str> {
+    let decoded = decode_inventory(bytes)?;
+    let mut marked = decoded
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix('*'));
+    let (Some(row), None) = (marked.next(), marked.next()) else {
+        return Ok(None);
+    };
+    match row.split_whitespace().next() {
+        Some(name) if valid_distribution_name(name) => Ok(Some(name.to_owned())),
+        _ => Err("WSL returned an invalid distribution list."),
+    }
+}
+
 fn decode_inventory(bytes: &[u8]) -> Result<String, &'static str> {
     let invalid = "WSL returned an invalid distribution list.";
     if bytes.len() > 65536 {
@@ -141,6 +161,51 @@ mod tests {
         assert!(inventory_contains(&[0xff, 0xfe, 0], "Fixture").is_err());
         assert!(inventory_contains(&[0xff], "Fixture").is_err());
         assert!(inventory_contains(&vec![b'x'; 65537], "Fixture").is_err());
+    }
+
+    #[test]
+    fn default_distribution_is_the_one_row_windows_marks_even_with_several_registered() {
+        // Docker Desktop registers its own distributions beside the person's.
+        let list = "\u{feff}  NAME              STATE           VERSION\r\n\
+                    * Ubuntu-24.04      Running         2\r\n  \
+                    docker-desktop    Stopped         2\r\n";
+        let utf16: Vec<_> = list.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for bytes in [list.as_bytes(), &utf16] {
+            assert_eq!(
+                default_distribution(bytes).unwrap().as_deref(),
+                Some("Ubuntu-24.04")
+            );
+        }
+        // A localized header and a marked row listed after another distribution.
+        let localized =
+            "  NOM            ÉTAT            VERSION\r\n  Debian  Stopped  2\r\n\
+                         * Ubuntu  Running  2\r\n";
+        assert_eq!(
+            default_distribution(localized.as_bytes())
+                .unwrap()
+                .as_deref(),
+            Some("Ubuntu")
+        );
+    }
+
+    #[test]
+    fn default_distribution_refuses_to_guess_or_to_pass_on_unsafe_names() {
+        for list in [
+            "  NAME STATE VERSION\r\n  Ubuntu Running 2\r\n  Debian Stopped 2\r\n",
+            "* Ubuntu Running 2\r\n* Debian Stopped 2\r\n",
+            "",
+        ] {
+            assert_eq!(default_distribution(list.as_bytes()), Ok(None), "{list:?}");
+        }
+        for list in [
+            "* --exec Running 2\r\n",
+            "* ..\\evil Running 2\r\n",
+            "*\r\n",
+        ] {
+            assert!(default_distribution(list.as_bytes()).is_err(), "{list:?}");
+        }
+        assert!(default_distribution(&[0xff, 0xfe, 0]).is_err());
+        assert!(default_distribution(&vec![b'x'; 65537]).is_err());
     }
 
     #[cfg(windows)]

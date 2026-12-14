@@ -678,7 +678,7 @@ with tempfile.TemporaryDirectory(prefix='automexia-wsl-setup-') as temporary:
         assert payload == ['amx-wsl-setup-v2', 'Fixture-Distro', 'bash', hook, listing], payload
         expected_uid = str(os.getuid()) if os.getuid() and overrides.get('AUTOMEXIA_SHELL_INTEGRATION') != '0' else '-'
         assert uid == expected_uid, (uid, expected_uid)
-        assert capability in {'apt', 'unavailable'} and result.stderr == b'', result
+        assert capability in {'apt', 'apt-no-package', 'unavailable'} and result.stderr == b'', result
         if installer is not None:
             assert capability == installer, result.stdout
 
@@ -694,6 +694,14 @@ with tempfile.TemporaryDirectory(prefix='automexia-wsl-setup-') as temporary:
     check('managed', 'missing')
     check('managed', 'disabled', AUTOMEXIA_PLAIN_LS='1')
     check('managed', 'disabled', AUTOMEXIA_SHELL_INTEGRATION='0')
+    # An eza the person installed by hand lands in a per-user folder that only
+    # their shell startup adds to PATH. The probe must see it there too.
+    cargo_bin = home / '.cargo' / 'bin'
+    cargo_bin.mkdir(parents=True)
+    (cargo_bin / 'eza').symlink_to('/bin/sh')
+    check('managed', 'present')
+    (cargo_bin / 'eza').unlink()
+    check('managed', 'missing')
     (tools / 'eza').symlink_to('/bin/sh')
     check('managed', 'present')
 
@@ -703,18 +711,38 @@ with tempfile.TemporaryDirectory(prefix='automexia-wsl-setup-') as temporary:
     alternative = home / 'sudo-alternative'
     sudo_target = home / 'sudo-rs'
     apt_get = home / 'apt-get'
+    apt_cache = home / 'apt-cache'
     release = home / 'os-release'
     for executable in [sudo_target, apt_get]:
         executable.write_text('#!/bin/sh\nexit 99\n')
         executable.chmod(0o755)
+    # Stands in for `apt-cache policy eza`: the candidate comes from the test.
+    apt_cache.write_text('#!/bin/sh\n'
+                         'printf \'eza:\\n  Installed: (none)\\n  Candidate: %s\\n\' '
+                         '"$AMX_FIXTURE_CANDIDATE"\n')
+    apt_cache.chmod(0o755)
     alternative.symlink_to(sudo_target.name)
     sudo.symlink_to(alternative.name)
     fixture = probe
     for system_path, path in [(b'/usr/bin/sudo', sudo), (b'/usr/bin/apt-get', apt_get),
-                              (b'/etc/os-release', release)]:
+                              (b'/usr/bin/apt-cache', apt_cache), (b'/etc/os-release', release)]:
         fixture = fixture.replace(system_path, shlex.quote(str(path)).encode())
     release.write_text('ID=ubuntu\n')
     check('managed', 'present', script=fixture, installer='apt')
+    # APT is offered for a missing eza only when its package lists carry one. A
+    # new distribution has empty lists and older releases never had the package.
+    (tools / 'eza').unlink()
+    check('managed', 'missing', script=fixture, installer='apt',
+          AMX_FIXTURE_CANDIDATE='0.18.2-1')
+    check('managed', 'missing', script=fixture, installer='apt-no-package',
+          AMX_FIXTURE_CANDIDATE='(none)')
+    apt_cache.unlink()
+    check('managed', 'missing', script=fixture, installer='apt-no-package',
+          AMX_FIXTURE_CANDIDATE='0.18.2-1')
+    apt_cache.write_text('#!/bin/sh\nexit 99\n')
+    apt_cache.chmod(0o755)
+    check('managed', 'missing', script=fixture, installer='apt-no-package')
+    (tools / 'eza').symlink_to('/bin/sh')
     release.write_text('ID=fedora\n')
     check('managed', 'present', script=fixture, installer='unavailable')
     release.write_text('ID=ubuntu\n')
