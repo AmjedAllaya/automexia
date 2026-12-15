@@ -106,6 +106,8 @@ class VisualQualityTests(unittest.TestCase):
         cases += [('glyph-mutations', variant, self.root)
                   for variant in visual.MUTATIONS | {'correct', 'restored'}]
         visual.validate_inventory(cases)
+        # A theme added without raising the bound would fail only on a runner.
+        self.assertLessEqual(len(cases), visual.MAX_CASES)
         for case in cases:
             if case[0].startswith('settings-full-settings-'):
                 with self.subTest(missing=case[0]), self.assertRaises(ValueError):
