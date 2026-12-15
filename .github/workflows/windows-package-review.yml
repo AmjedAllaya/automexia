@@ -222,7 +222,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew install fish
+          python3 tools/ci/install_macos_qa_tools.py fish
           mount_dir="$(mktemp -d)"
           cleanup() { hdiutil detach "$mount_dir" -quiet >/dev/null 2>&1 || true; rmdir "$mount_dir" >/dev/null 2>&1 || true; }
           trap cleanup EXIT
