@@ -39,11 +39,12 @@ jobs:
           set -euo pipefail
           mkdir -p "$PWD/frames/output-structure" "$PWD/frames/tables"
           AUTOMEXIA_OUTPUT_PREVIEW_DIR="$PWD/frames/output-structure" \
-            cargo test -p automexia-terminal --lib --all-features --locked \
+            cargo test -p automexia-terminal --bins --all-features --locked \
             engine_recolors_without_moving_a_single_glyph -- --test-threads=1
           AUTOMEXIA_TABLE_PREVIEW_DIR="$PWD/frames/tables" \
-            cargo test -p automexia-terminal --lib --all-features --locked \
+            cargo test -p automexia-terminal --bins --all-features --locked \
             every_builtin_theme_renders_every_scene -- --test-threads=1
+          test "$(find frames -name '*.png' | wc -l)" -gt 0
           find frames -name '*.png' | wc -l
 
       - name: Keep the frames
