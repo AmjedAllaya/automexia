@@ -622,7 +622,8 @@ fn emphasis_boundary_splits_shaping_runs_and_changes_the_glyph_face() {
 
 /// Fixture screens (shared with the engine's corpus tests) rendered through the
 /// production classification, background, glyph and CPU raster paths with the
-/// engine off and on, in a dark and a light built-in theme.
+/// engine off and on, in the reference dark and light themes and both Catppuccin
+/// flavors.
 mod preview {
     use super::*;
 
@@ -961,7 +962,12 @@ mod preview {
         let output = std::env::var_os("AUTOMEXIA_OUTPUT_PREVIEW_DIR")
             .map(std::path::PathBuf::from);
         let themes = crate::automexia::theme_gallery::builtins();
-        for wanted in ["Aurora Night", "Arctic Day"] {
+        for wanted in [
+            "Aurora Night",
+            "Arctic Day",
+            "Catppuccin Mocha",
+            "Catppuccin Latte",
+        ] {
             let entry = themes
                 .iter()
                 .find(|entry| entry.name == wanted)
@@ -1009,7 +1015,10 @@ mod preview {
                     let gutter = (u32::from(background[0]) << 16)
                         | (u32::from(background[1]) << 8)
                         | u32::from(background[2]);
-                    let gutter = if wanted == "Aurora Night" {
+                    // Frame the pair in a shade that separates it from the page.
+                    let gutter = if entry.appearance
+                        == rio_backend::config::theme::AppearanceTheme::Dark
+                    {
                         gutter.saturating_add(0x202020)
                     } else {
                         gutter.saturating_sub(0x202020)

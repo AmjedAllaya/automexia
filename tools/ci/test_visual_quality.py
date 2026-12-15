@@ -95,7 +95,8 @@ class VisualQualityTests(unittest.TestCase):
         pages = re.findall(r'=> \(.*?, "([a-z-]+)"\),', cases_block)
         self.assertIn('full-settings', pages)
         self.assertEqual(len(pages), len(set(pages)))
-        themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day', 'obsidian-mist')
+        themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day', 'obsidian-mist',
+                  'catppuccin-mocha', 'catppuccin-latte')
         scales = (100, 125, 150, 175, 200)
         cases = [(f'settings-{page}-{theme}-{scale}', 'correct', self.root)
                  for page in pages for theme in themes for scale in scales]

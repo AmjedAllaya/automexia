@@ -118,10 +118,10 @@ def presented_rgb(sample, expected: list[int], tolerance: int) -> list[int]:
 
 def theme_gallery_ready(state: dict) -> bool:
     # A visible gallery can still contain only its initial configuration row.
-    # Require the configuration row and all six bundled themes before testing
+    # Require the configuration row and all eight bundled themes before testing
     # keyboard preview/scrolling.
     gallery = state.get("settings", {}).get("gallery")
-    return bool(gallery and gallery.get("busy") is False and gallery.get("count", 0) >= 7)
+    return bool(gallery and gallery.get("busy") is False and gallery.get("count", 0) >= 9)
 
 
 def caption_transition(state: dict) -> tuple[str, bool, int]:
@@ -1352,7 +1352,7 @@ def main() -> int:
             for scale in args.scale or ([None] if MACOS else [1.0, 1.5]):
                 for launch_mode in args.launch_mode or (["default", "fork"] if MACOS else ["default"]):
                     try:
-                        themes = ["default", "aurora-night", "solar-dusk", "forest-operator", "arctic-glass", "arctic-day", "obsidian-mist"] if args.appearance_only else [None]
+                        themes = ["default", "aurora-night", "solar-dusk", "forest-operator", "arctic-glass", "arctic-day", "obsidian-mist", "catppuccin-mocha", "catppuccin-latte"] if args.appearance_only else [None]
                         for theme in themes:
                             result = run_case(args.binary.resolve(), captures, backend, shell, scale, launch_mode, args.display_server, theme)
                             if theme != themes[-1]:
