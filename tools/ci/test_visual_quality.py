@@ -187,7 +187,7 @@ class VisualQualityTests(unittest.TestCase):
             visual.capture_tests(self.root, {}, log)
         self.assertIn(b'partial fixture output', log.read_bytes())
         with patch.object(visual, 'command', return_value=(0, b'a::visual_quality: test')) as command, \
-                patch.object(visual.time, 'monotonic', side_effect=[1, 1202]), self.assertRaises(visual.CommandFailure):
+                patch.object(visual.time, 'monotonic', side_effect=[1, visual.CAMPAIGN_SECONDS + 2]), self.assertRaises(visual.CommandFailure):
             visual.capture_tests(self.root, {}, log)
         self.assertEqual(command.call_count, 1)
 
