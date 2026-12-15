@@ -371,7 +371,7 @@ class FreePlanContractTests(unittest.TestCase):
         }
         self.assertEqual(len(benchmark_jobs), 1)
         name, job = next(iter(benchmark_jobs.items()))
-        # The Intel UI scenarios consume most of their 90-minute budget.
+        # The Intel UI scenarios consume most of their 150-minute budget.
         # Release-profile compilation must not cancel the benchmark workload.
         self.assertNotEqual(name, "controlled-visual")
         self.assertNotIn("needs", job)
@@ -379,7 +379,7 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertFalse(job.get("continue-on-error", False))
         self.assertGreater(job["timeout-minutes"], 0)
         self.assertLessEqual(job["timeout-minutes"], 45)
-        self.assertEqual(jobs["controlled-visual"]["timeout-minutes"], 90)
+        self.assertEqual(jobs["controlled-visual"]["timeout-minutes"], 150)
         self.assertEqual(set(job["strategy"]["matrix"]["runner"]), {"macos-26", "macos-26-intel"})
         commands = []
         for step in job["steps"]:

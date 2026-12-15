@@ -51,7 +51,11 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, windows-2022, macos-26, macos-26-intel]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # Every built-in theme adds raster work to each scene. With eight themes the
+    # slowest runner (macOS Intel) spends about 66 minutes on capture and strict
+    # comparison and about 35 more on its native shell and session steps, so a
+    # 90-minute limit cancelled it in the last step although every comparison passed.
+    timeout-minutes: 150
     env:
       CARGO_BUILD_JOBS: '2'
       CARGO_PROFILE_DEV_DEBUG: '0'
