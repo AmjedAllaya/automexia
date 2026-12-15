@@ -22,9 +22,10 @@ import qa_process
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / 'tests/assurance/visual-diff-policy-v1.json'
 # One capture campaign is 130 scenes per built-in theme plus 23 shared ones, so a
-# new theme needs headroom here. The receipts stay under their 2 MiB read limit
-# (about 1.5 KB a scene) up to this many captures.
-MAX_CASES = 1280
+# new theme needs headroom here. Each scene adds about 1.7 KB to a runner's
+# reference receipt, which stays under its 2 MiB read limit up to this many
+# captures (checked against the committed receipts by test_visual_quality).
+MAX_CASES = 1200
 MAX_JSON = 65536
 MAX_IMAGE = 64 * 1024 * 1024
 MAX_OUTPUT = 1024 * 1024

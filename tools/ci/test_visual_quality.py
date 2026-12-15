@@ -83,6 +83,14 @@ class VisualQualityTests(unittest.TestCase):
                     if identity['platform'] == 'linux':
                         self.assertNotRegex(identity['os_version'], r'^\d+\.\d+')
 
+    def test_receipts_keep_room_for_the_capture_bound(self):
+        # Receipts are read under a 2 MiB limit; a full campaign at the capture
+        # bound must still fit, so a bound raised too far fails here, not on a runner.
+        for path in sorted((visual.ROOT / 'tests/fixtures/visual-baselines').glob('*.json')):
+            captures = json.loads(path.read_text(encoding='utf8'))['captures']
+            with self.subTest(receipts=path.name):
+                self.assertLessEqual(path.stat().st_size / len(captures) * visual.MAX_CASES, 2 * visual.MAX_OUTPUT)
+
     def test_empty_partial_and_duplicate_matrices_cannot_pass(self):
         for cases in ([], [('case', 'correct', self.root)], [('case', 'correct', self.root)] * 2):
             with self.assertRaises(ValueError):
