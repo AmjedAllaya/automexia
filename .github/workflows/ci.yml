@@ -157,7 +157,10 @@ jobs:
   quality:
     name: Rust quality and tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # Each built-in theme adds scenes to the visual baseline step. With eight
+    # themes this job takes 81 to 90 minutes, and a 90-minute limit cancelled it
+    # in its final cleanup although every step had passed.
+    timeout-minutes: 120
     permissions:
       contents: read
     env:
