@@ -492,8 +492,8 @@ existing icon meaning and configured terminal colours/fonts. Reject one-channel
 token drift and loss of all-surface contrast requirements in checker mutations.
 Inspect controlled specimens without treating them as native app captures; exact
 CPU/GPU frames and assistive-technology delivery remain external when unavailable.
-Static glass additionally requires finite/tiny geometry bounds, at most four
-primitives per plate, opaque resolved fills, upper-only caption reflections and
+Static plates additionally require finite/tiny geometry bounds, at most two
+primitives per plate, opaque resolved fills, no reflection layers and
 unchanged configured table colors. Verify shared spacing/hit metrics across
 densities and scales, including active/hover/pressed/unfocused controls.
 Caption style profiles also require per-style config/UI roundtrips, strict v11

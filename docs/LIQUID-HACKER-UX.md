@@ -9,8 +9,11 @@ primary.
 - Terminal cells and the active prompt remain the visual priority.
 - One pane has a clear active outline.
 - Tabs, pane-local tabs, scrollbars, and passive status avoid covering PTY rows.
-- Cyan, blue, purple, and coral accents are redundant with text, shape, and
-  state; color alone never carries meaning.
+- One accent, taken from the active theme, marks focus, selection and the active
+  tab. Status colors are redundant with text, shape and state; color alone never
+  carries meaning.
+- Chrome is flat: layered neutral surfaces and hairline edges, without glows,
+  gradients or decorative highlights.
 - Motion is brief, non-repeating, and removable with reduced motion.
 - Narrow layouts hide or compact secondary chrome before shrinking the terminal
   below a usable size.
@@ -20,8 +23,8 @@ primary.
 ### Shared chrome hierarchy
 
 Current source distinguishes a quiet decorative border from the brighter focus
-outline. Blue-black card, inset and raised surfaces share readable cool text.
-The palette uses one cyan selection rail with a raised fill rather than both a
+outline. Graphite card, inset and raised surfaces share readable cool text.
+The palette uses one accent selection rail with a raised fill rather than both a
 bright enclosure and a rail; its existing coloured vector icons remain intact.
 Keycaps have quiet filled shapes, 11-pixel labels and bounded visual fitting.
 The complete shortcut remains in the action model. Connection Hub body and
@@ -46,16 +49,17 @@ and [non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-con
 The controlled colour strip and real-font specimen are not native app captures.
 Native CPU/GPU frames and screen-reader assessments remain separate evidence.
 
-### Restrained glass finish
+### Flat layered surfaces
 
-The existing dark layout retains its colored icons and terminal-first hierarchy.
+The existing dark layout keeps its colored icons and terminal-first hierarchy.
 Comfortable chrome uses a 44-pixel header, 7-pixel gaps between tab plates and
 42-pixel action slots; compact and minimum windows retain density-specific
 reservations. Drawing, pointer targets and terminal grid reservation share the
-same viewport metrics. Rounded tab and caption plates have a soft edge and a
-small upper reflection, rendered with four bounded ordinary primitives. The
-finish is static, uses opaque resolved fills, and requires no backdrop capture,
-blur pass or idle animation. Modal backplates remain opaque.
+same viewport metrics. A tab or caption plate is one hairline edge and one opaque
+fill, rendered with two bounded ordinary primitives. The active tab is a raised
+plate marked by a two-pixel accent rule along its base; inactive tabs sit on the
+surface tone. The finish is static and requires no backdrop capture, blur pass,
+gradient, reflection or idle animation. Modal backplates remain opaque.
 
 The single-pane footer uses a quiet dividing line; an active split pane retains
 its brighter boundary. Footer values have wider spacing and shorter separators.
@@ -63,10 +67,18 @@ Default table rules use neutral blue-grey instead of focus cyan. Explicit table
 colors/opacity, tag shapes, output/status colors, fonts and ANSI content remain
 configuration-owned. There is no preference migration.
 
-Controlled tests cover finite/tiny geometry, upper-only caption reflections,
-state/scale hit targets and explicit table colors. Native Windows CPU/WGPU
-rendering is checked separately; other compositor and assistive-technology
+Controlled tests cover finite/tiny geometry, the absence of reflection layers on
+caption plates, state/scale hit targets and explicit table colors. Native Windows
+CPU/WGPU rendering is checked separately; other compositor and assistive-technology
 combinations require their own evidence.
+
+### Type and radius
+
+Chrome labels use five steps in the configured font: 11 pixels for captions,
+12 for field labels, 13.5 for body rows, 15 for input text and section titles,
+and 17 for dialog headings. Cards use a 12-pixel radius, popovers 10, controls 8
+and keycaps 5. Bold marks titles and the active item only. Uppercase is limited
+to short status words and pane scope labels.
 
 ### Grid and interaction
 

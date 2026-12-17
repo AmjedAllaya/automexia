@@ -9,8 +9,8 @@ use crate::bindings::shortcut::{legacy_binding_target, palette_binding_target};
 use crate::renderer::responsive::{elide_end, elide_start, Viewport};
 use crate::renderer::scrollbar;
 use crate::renderer::ui_theme::{
-    color_u8, UiAccent, UiTheme, CARD_RADIUS, CONTROL_RADIUS, KEYCAP_RADIUS,
-    MODAL_SHADOW as SHADOW_COLOR,
+    color_u8, UiAccent, UiTheme, BODY_FONT_SIZE, CAPTION_FONT_SIZE, CARD_RADIUS,
+    CONTROL_RADIUS, KEYCAP_RADIUS, MODAL_SHADOW as SHADOW_COLOR, TITLE_FONT_SIZE,
 };
 use automexia_ui_model::quick_actions::{
     QuickActionListItem, QuickActionReviewView, QuickActionRisk,
@@ -38,15 +38,15 @@ const PALETTE_MARGIN_TOP: f32 = 76.0;
 const PALETTE_PADDING: f32 = 12.0;
 
 const INPUT_HEIGHT: f32 = 52.0;
-const INPUT_FONT_SIZE: f32 = 15.0;
+const INPUT_FONT_SIZE: f32 = TITLE_FONT_SIZE;
 const INPUT_PADDING_X: f32 = 16.0;
 const INPUT_ICON_WELL: f32 = 32.0;
 const ESC_BADGE_WIDTH: f32 = 42.0;
 
 const RESULT_ITEM_HEIGHT: f32 = 44.0;
-const RESULT_FONT_SIZE: f32 = 14.5;
+const RESULT_FONT_SIZE: f32 = BODY_FONT_SIZE;
 const RESULT_ICON_SIZE: f32 = 22.0;
-const SHORTCUT_FONT_SIZE: f32 = 11.0;
+const SHORTCUT_FONT_SIZE: f32 = CAPTION_FONT_SIZE;
 const MAX_VISIBLE_RESULTS: usize = 10;
 const MAX_PALETTE_QUERY_BYTES: usize = 4 * 1024;
 const PALETTE_SCROLLBAR_IDLE_OPACITY: f32 = 0.55;

@@ -5,37 +5,58 @@
 
 use automexia_ui_model::{ensure_contrast, MIN_TEXT_CONTRAST};
 
-pub(crate) const BRAND_CYAN: [f32; 4] = [0.063, 0.88, 1.0, 1.0];
-pub(crate) const BRAND_BLUE: [f32; 4] = [0.18, 0.58, 0.96, 1.0];
-pub(crate) const BRAND_PURPLE: [f32; 4] = [0.78, 0.42, 1.0, 1.0];
-pub(crate) const BRAND_LIME: [f32; 4] = [0.52, 0.94, 0.36, 1.0];
-pub(crate) const BRAND_AMBER: [f32; 4] = [1.0, 0.69, 0.18, 1.0];
-pub(crate) const BRAND_CORAL: [f32; 4] = [1.0, 0.36, 0.48, 1.0];
+// Fallback accents, used only when no terminal palette is resolved. A palette
+// projection replaces them with the configured ANSI colors.
+pub(crate) const BRAND_CYAN: [f32; 4] = [0.2216, 0.7431, 0.9745, 1.0];
+pub(crate) const BRAND_BLUE: [f32; 4] = [0.3784, 0.649, 0.9824, 1.0];
+pub(crate) const BRAND_PURPLE: [f32; 4] = [0.6569, 0.5471, 0.9824, 1.0];
+pub(crate) const BRAND_GREEN: [f32; 4] = [0.2059, 0.8294, 0.602, 1.0];
+pub(crate) const BRAND_AMBER: [f32; 4] = [0.9863, 0.751, 0.1431, 1.0];
+pub(crate) const BRAND_RED: [f32; 4] = [0.9745, 0.4451, 0.4451, 1.0];
 
 // Overlays paint only their opaque cards and local shadows. Keep the live
 // terminal visible outside those bounds; there is no viewport scrim.
-pub(crate) const MODAL_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.52];
+pub(crate) const MODAL_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.34];
+/// Anchored popovers (search, suggestions, tab picker) sit one step below modals.
+pub(crate) const POPOVER_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.26];
 #[cfg(test)]
-pub(crate) const CARD: [f32; 4] = [0.027, 0.047, 0.067, 1.0];
+pub(crate) const CARD: [f32; 4] = [0.0451, 0.0647, 0.0882, 1.0];
 #[cfg(test)]
-pub(crate) const SURFACE: [f32; 4] = [0.055, 0.094, 0.129, 1.0];
+pub(crate) const SURFACE: [f32; 4] = [0.0725, 0.1, 0.1314, 1.0];
 #[cfg(test)]
-pub(crate) const SURFACE_RAISED: [f32; 4] = [0.082, 0.176, 0.231, 1.0];
+pub(crate) const SURFACE_RAISED: [f32; 4] = [0.1078, 0.1471, 0.1902, 1.0];
 /// Decorative edges must not substitute for the brighter focus/selection cue.
 #[cfg(test)]
-pub(crate) const BORDER: [f32; 4] = [0.161, 0.255, 0.310, 1.0];
+pub(crate) const BORDER: [f32; 4] = [0.1549, 0.2059, 0.2569, 1.0];
 #[cfg(test)]
-pub(crate) const OUTLINE: [f32; 4] = [0.20, 0.68, 0.80, 1.0];
+pub(crate) const OUTLINE: [f32; 4] = [0.3588, 0.7235, 0.9627, 1.0];
 #[cfg(test)]
-pub(crate) const TEXT: [f32; 4] = [0.882, 0.914, 0.937, 1.0];
+pub(crate) const TEXT: [f32; 4] = [0.9039, 0.9196, 0.9431, 1.0];
 #[cfg(test)]
-pub(crate) const MUTED_TEXT: [f32; 4] = [0.604, 0.675, 0.722, 1.0];
-pub(crate) const CARD_RADIUS: f32 = 14.0;
+pub(crate) const MUTED_TEXT: [f32; 4] = [0.5824, 0.6294, 0.6922, 1.0];
+
+// One radius per role: cards, popovers, controls and keycaps.
+pub(crate) const CARD_RADIUS: f32 = 12.0;
+pub(crate) const POPOVER_RADIUS: f32 = 10.0;
 pub(crate) const CONTROL_RADIUS: f32 = 8.0;
 pub(crate) const KEYCAP_RADIUS: f32 = 5.0;
 
-/// Static glass is resolved into ordinary bounded primitives shared by the
-/// CPU and GPU renderers. It does not sample/blur terminal contents or animate.
+// One type scale for application chrome, in logical pixels. Terminal cells keep
+// the configured font size; these steps only size Automexia-owned labels.
+/// Keycaps, status badges, counters and footers.
+pub(crate) const CAPTION_FONT_SIZE: f32 = 11.0;
+/// Field labels, shortcut hints and secondary rows.
+pub(crate) const LABEL_FONT_SIZE: f32 = 12.0;
+/// Primary rows and body copy.
+pub(crate) const BODY_FONT_SIZE: f32 = 13.5;
+/// Input text and section titles.
+pub(crate) const TITLE_FONT_SIZE: f32 = 15.0;
+/// Dialog headings.
+pub(crate) const HEADING_FONT_SIZE: f32 = 17.0;
+
+/// Static chrome plates are flat: one hairline edge and one opaque fill. They
+/// are resolved into ordinary bounded primitives shared by the CPU and GPU
+/// renderers, and never sample, blur, or animate terminal contents.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GlassLayer {
     pub rect: [f32; 4],
@@ -48,7 +69,7 @@ pub(crate) fn glass_layers(
     radius: f32,
     fill: [f32; 4],
     edge: [f32; 4],
-) -> Option<[GlassLayer; 4]> {
+) -> Option<[GlassLayer; 2]> {
     let [x, y, width, height] = rect;
     if !rect.iter().all(|value| value.is_finite())
         || !radius.is_finite()
@@ -67,9 +88,6 @@ pub(crate) fn glass_layers(
         width - inset * 2.0,
         height - inset * 2.0,
     ];
-    let reflection_inset = (radius + 1.0).max(3.0).min(width * 0.5);
-    let reflection_width = (width - reflection_inset * 2.0).max(0.0);
-    let reflection_height = 3.0_f32.min(inner[3] * 0.15);
     Some([
         GlassLayer {
             rect,
@@ -80,26 +98,6 @@ pub(crate) fn glass_layers(
             rect: inner,
             radius: (radius - inset).max(0.0),
             color: fill,
-        },
-        GlassLayer {
-            rect: [
-                x + reflection_inset,
-                y + inset,
-                reflection_width,
-                reflection_height,
-            ],
-            radius: reflection_height.min(reflection_width) * 0.5,
-            color: over(fill, [0.78, 0.90, 1.0, 0.035]),
-        },
-        GlassLayer {
-            rect: [
-                x + reflection_inset,
-                y + inset,
-                reflection_width,
-                0.8_f32.min(reflection_height),
-            ],
-            radius: 0.4_f32.min(reflection_height.min(reflection_width) * 0.5),
-            color: over(fill, [0.85, 0.94, 1.0, 0.12]),
         },
     ])
 }
@@ -278,7 +276,7 @@ impl UiTheme {
             0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2]
                 > 0.5;
         let mut tint = if light { 0.0 } else { 1.0 };
-        let mut raised = over(background, [tint, tint, tint, 0.075]);
+        let mut raised = over(background, [tint, tint, tint, 0.06]);
         let dark_ink = [0.0, 0.0, 0.0, 1.0];
         let light_ink = [1.0; 4];
         let anchor = if automexia_ui_model::contrast_ratio(dark_ink, background)
@@ -292,9 +290,9 @@ impl UiTheme {
         // Shade away from the readable ink so every surface shares safe labels.
         if automexia_ui_model::contrast_ratio(anchor, raised) < MIN_TEXT_CONTRAST + 0.05 {
             tint = 1.0 - anchor[0];
-            raised = over(background, [tint, tint, tint, 0.075]);
+            raised = over(background, [tint, tint, tint, 0.06]);
         }
-        let surface = over(background, [tint, tint, tint, 0.035]);
+        let surface = over(background, [tint, tint, tint, 0.025]);
         let label = |color| {
             let candidate = chrome_label(color, raised);
             let minimum = |color| {
@@ -322,7 +320,7 @@ impl UiTheme {
             raised,
             border: over(
                 background,
-                [muted_text[0], muted_text[1], muted_text[2], 0.22],
+                [muted_text[0], muted_text[1], muted_text[2], 0.16],
             ),
             outline: ensure_contrast(configured_muted, raised, 3.0),
             // Raised is the lowest-contrast surface. Resolve against it
@@ -332,9 +330,9 @@ impl UiTheme {
             accent: label(BRAND_CYAN),
             blue: label(BRAND_BLUE),
             purple: label(BRAND_PURPLE),
-            success: label(BRAND_LIME),
+            success: label(BRAND_GREEN),
             warning: label(BRAND_AMBER),
-            danger: label(BRAND_CORAL),
+            danger: label(BRAND_RED),
         }
     }
 }
