@@ -266,6 +266,7 @@ bitflags! {
         const MOUSE_REPORT_X10        = 1 << 23;
         const WIN32_INPUT             = 1 << 24;
         const REPORT_COLOR_SCHEME     = 1 << 25;
+        const BACKARROW_KEY           = 1 << 26;
         const MOUSE_MODE = Self::MOUSE_REPORT_CLICK.bits() | Self::MOUSE_MOTION.bits() | Self::MOUSE_DRAG.bits() | Self::MOUSE_REPORT_X10.bits();
         const KITTY_KEYBOARD_PROTOCOL = Self::DISAMBIGUATE_ESC_CODES.bits()
                                       | Self::REPORT_EVENT_TYPES.bits()
@@ -4564,6 +4565,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
             NamedPrivateMode::ReportColorScheme => {
                 self.mode.insert(Mode::REPORT_COLOR_SCHEME)
             }
+            NamedPrivateMode::BackarrowKey => self.mode.insert(Mode::BACKARROW_KEY),
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             // Presentation eligibility belongs to this terminal, including an
@@ -4663,6 +4665,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
             NamedPrivateMode::ReportColorScheme => {
                 self.mode.remove(Mode::REPORT_COLOR_SCHEME)
             }
+            NamedPrivateMode::BackarrowKey => self.mode.remove(Mode::BACKARROW_KEY),
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             self.mark_fully_damaged();
@@ -4724,6 +4727,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 }
                 NamedPrivateMode::ReportColorScheme => {
                     self.mode.contains(Mode::REPORT_COLOR_SCHEME).into()
+                }
+                NamedPrivateMode::BackarrowKey => {
+                    self.mode.contains(Mode::BACKARROW_KEY).into()
                 }
                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
             },
@@ -8141,6 +8147,8 @@ impl<U: EventListener> Crosswords<U> {
     }
 }
 
+#[cfg(test)]
+mod backarrow_key_tests;
 #[cfg(test)]
 mod color_scheme_tests;
 
