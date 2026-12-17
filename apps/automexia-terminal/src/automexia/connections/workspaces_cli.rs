@@ -38,9 +38,42 @@ enum WorkspaceCliErrorCode {
 #[derive(Debug)]
 struct WorkspaceCliError(WorkspaceCliErrorCode);
 
+impl WorkspaceCliErrorCode {
+    /// What happened and what to do next, in fixed words. It never repeats
+    /// input, paths or library content, so it is safe to print and to log.
+    fn explanation(self) -> &'static str {
+        match self {
+            Self::InputRejected => {
+                "the input was rejected; it must be a regular file within the size limit, in the documented format"
+            }
+            Self::LibraryUnavailable => {
+                "the private connection library could not be opened or read"
+            }
+            Self::StaleRevision => {
+                "the library changed since the preview, or no expected revision was given; preview again and pass the revision it reports"
+            }
+            Self::ReviewRejected => {
+                "the request did not pass review, for example an unknown workspace id, a revision that no longer matches or content that was refused; preview again to see the current state; nothing was changed"
+            }
+            Self::MigrationNotRequired => {
+                "no migration is needed; the library is already on the current schema"
+            }
+            Self::RecoveryNotRequired => {
+                "no recovery is needed; the library was loaded from its current file"
+            }
+            Self::ClockUnavailable => "the system clock could not be read",
+        }
+    }
+}
+
 impl fmt::Display for WorkspaceCliError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "workspace command failed ({:?})", self.0)
+        write!(
+            formatter,
+            "workspace command failed: {} (code {:?})",
+            self.0.explanation(),
+            self.0
+        )
     }
 }
 
@@ -569,4 +602,29 @@ fn print_state_review(
         println!("{operation} preview at r{source_revision}; no files were changed.");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_failure_says_what_to_do_and_keeps_its_stable_code() {
+        for code in [
+            WorkspaceCliErrorCode::InputRejected,
+            WorkspaceCliErrorCode::LibraryUnavailable,
+            WorkspaceCliErrorCode::StaleRevision,
+            WorkspaceCliErrorCode::ReviewRejected,
+            WorkspaceCliErrorCode::MigrationNotRequired,
+            WorkspaceCliErrorCode::RecoveryNotRequired,
+            WorkspaceCliErrorCode::ClockUnavailable,
+        ] {
+            let text = WorkspaceCliError(code).to_string();
+            assert!(text.starts_with("workspace command failed: "), "{text}");
+            assert!(text.ends_with(&format!("(code {code:?})")), "{text}");
+            // A sentence, not just the code name, and one line only.
+            assert!(code.explanation().split_whitespace().count() >= 5, "{text}");
+            assert!(!text.contains('\n'), "{text}");
+        }
+    }
 }
