@@ -28,7 +28,9 @@ parking_lot = { workspace = true }
 serde = { workspace = true }
 rio-graphics = { workspace = true }
 rio-grapheme-width = { workspace = true }
-unicode-width = { workspace = true }
+# Unicode 18 cell widths for the grid. Deliberately not the workspace
+# `unicode-width` (frozen at 0.2.0): see `codepoint_width/compat.rs`.
+unicode-width = { version = "0.2.3", default-features = false }
 unicode-segmentation = { workspace = true }
 regex-automata = "0.4.16"
 cursor-icon = { version = "1.1.0", default-features = false }

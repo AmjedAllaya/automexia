@@ -22,6 +22,21 @@ pub enum CredentialFocus {
     Remove,
 }
 
+/// Shown when a field refuses text, so a paste that does not fit is never
+/// dropped without a word.
+const TEXT_TOO_LONG: &str =
+    "That text is longer than this field allows and was not added.";
+const TEXT_NOT_ALLOWED: &str =
+    "That text has characters this field cannot hold and was not added.";
+
+/// Forget a refusal once the next edit is accepted, and only a refusal: other
+/// notices, such as a save result, stay until their own action replaces them.
+fn clear_text_notice(notice: &mut Option<&'static str>) {
+    if matches!(*notice, Some(TEXT_TOO_LONG | TEXT_NOT_ALLOWED)) {
+        *notice = None;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CredentialAction {
     Select(usize),
@@ -401,6 +416,7 @@ impl CredentialEditor {
                     .chars()
                     .any(super::controller::unsafe_metadata_character)
                 {
+                    self.notice = Some(TEXT_NOT_ALLOWED);
                     return CredentialEffect::None;
                 }
                 if let Some(draft) = &mut self.draft {
@@ -435,6 +451,9 @@ impl CredentialEditor {
                         }
                         target.push_str(&value);
                         self.replace_text = false;
+                        clear_text_notice(&mut self.notice);
+                    } else {
+                        self.notice = Some(TEXT_TOO_LONG);
                     }
                 }
             }
@@ -464,6 +483,7 @@ impl CredentialEditor {
                     {
                         draft.endpoint = SshAgentEndpoint::System;
                     }
+                    clear_text_notice(&mut self.notice);
                 }
             }
             CredentialAction::Save => {
