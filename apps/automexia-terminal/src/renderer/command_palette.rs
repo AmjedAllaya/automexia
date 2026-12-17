@@ -3564,7 +3564,7 @@ impl CommandPalette {
 const REVIEW_SHARED_ROW_CHARS: usize = 54;
 
 fn review_context_shares_first_row(view: &QuickActionReviewView) -> bool {
-    view.command_lines.first().map_or(true, |line| {
+    view.command_lines.first().is_none_or(|line| {
         line.chars().count() + view.command_context_label.chars().count()
             <= REVIEW_SHARED_ROW_CHARS
     })
