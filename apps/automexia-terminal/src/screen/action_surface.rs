@@ -14,8 +14,8 @@ use automexia_command_productivity::actions::{
     ShellKind, MAX_QUERY_BYTES, MAX_STRING_BYTES,
 };
 use automexia_ui_model::quick_actions::{
-    empty_list_notice, EmptyListReason, QuickActionListItem, QuickActionMode,
-    QuickActionReviewView, QuickActionRisk,
+    empty_list_notice, review_problem, value_prompt, EmptyListReason,
+    QuickActionListItem, QuickActionMode, QuickActionReviewView, QuickActionRisk,
 };
 use rio_backend::clipboard::{Clipboard, ClipboardType};
 
@@ -241,10 +241,31 @@ impl Screen<'_> {
         else {
             return;
         };
-        if value.len() > MAX_STRING_BYTES || value.chars().any(char::is_control) {
-            return;
-        }
-        if value.is_empty() && placeholder.required && placeholder.default.is_none() {
+        // A refused value is asked for again with the reason, so pressing Enter
+        // never looks like nothing happened.
+        let shell = self.current_action_context().shell;
+        let placeholder_note =
+            if value.len() > MAX_STRING_BYTES || value.chars().any(char::is_control) {
+                Some("Too long, or has hidden characters".to_owned())
+            } else if value.is_empty()
+                && placeholder.required
+                && placeholder.default.is_none()
+            {
+                Some("A value is needed".to_owned())
+            } else if !value.is_empty()
+                && automexia_command_productivity::actions::check_value_for_shell(
+                    shell, &value,
+                )
+                .is_err()
+            {
+                Some(format!("Not usable in {}", editor::shell_label(shell)))
+            } else {
+                None
+            };
+        if let Some(note) = placeholder_note {
+            self.renderer
+                .command_palette
+                .enter_action_placeholder(value_prompt(placeholder, Some(&note)));
             return;
         }
         if !value.is_empty() {
@@ -528,14 +549,9 @@ impl Screen<'_> {
             .placeholders
             .get(self.action_surface.state.placeholder_index)
         {
-            let suffix = if placeholder.required {
-                " (required)"
-            } else {
-                " (optional)"
-            };
             self.renderer
                 .command_palette
-                .enter_action_placeholder(format!("{}{}", placeholder.prompt, suffix));
+                .enter_action_placeholder(value_prompt(placeholder, None));
             return;
         }
 
@@ -567,7 +583,7 @@ impl Screen<'_> {
                 let view = QuickActionReviewView::new(
                     action.id.clone(),
                     action.display_name.clone(),
-                    error.to_string(),
+                    review_problem(&error, editor::shell_label(shell)),
                     risk(action.risk),
                     QuickActionMode::Unavailable,
                 );
@@ -863,10 +879,12 @@ fn unavailable_before_placeholder(action: &QuickAction) -> Option<&'static str> 
     if action.working_directory_policy
         != automexia_command_productivity::actions::WorkingDirectoryPolicy::Inherit
     {
-        return Some("This action requires another directory. Change directory in the shell or use an action that inherits the current directory.");
+        return Some("This action needs another folder. Change folder in the shell, or use an action that runs where you are.");
     }
     if action.execution == ExecutionMode::ExactLaunch {
-        return Some("Exact launch remains disabled until the D3 broker is accepted");
+        return Some(
+            "Running a command directly is not available yet. Use Insert or Copy.",
+        );
     }
     action
         .placeholders
@@ -874,9 +892,7 @@ fn unavailable_before_placeholder(action: &QuickAction) -> Option<&'static str> 
         .any(|placeholder| {
             placeholder.sensitivity == PlaceholderSensitivity::SecretReference
         })
-        .then_some(
-            "Secret references remain disabled until the secret broker is accepted",
-        )
+        .then_some("Secret values are not available yet, so this action cannot be used.")
 }
 
 fn action_health(
@@ -1200,13 +1216,13 @@ mod tests {
         action.placeholders[0].sensitivity = PlaceholderSensitivity::SecretReference;
         assert!(unavailable_before_placeholder(&action)
             .unwrap()
-            .contains("Secret references"));
+            .contains("Secret values"));
 
         action.placeholders[0].sensitivity = PlaceholderSensitivity::Public;
         action.execution = ExecutionMode::ExactLaunch;
         assert!(unavailable_before_placeholder(&action)
             .unwrap()
-            .contains("Exact launch"));
+            .contains("directly"));
     }
 
     #[test]
@@ -1313,6 +1329,13 @@ mod tests {
             action_notice(Some(stale), Some(EmptyListReason::NoMatches), true),
             "Using last-known-good Quick Actions (model-rejected)"
         );
-        assert!(table_rows::NO_ACTIONS_NOTICE.contains("table_row"));
+        // The notice speaks in what a person sees, not in the file's field names,
+        // and every line fits a palette row.
+        assert!(!table_rows::NO_ACTIONS_NOTICE.contains("table_row"));
+        assert!(table_rows::NO_ACTIONS_NOTICE.lines().count() >= 2);
+        assert!(table_rows::NO_ACTIONS_NOTICE
+            .lines()
+            .all(|line| line.chars().count()
+                <= automexia_ui_model::quick_actions::MAX_GUIDANCE_LINE_CHARS));
     }
 }

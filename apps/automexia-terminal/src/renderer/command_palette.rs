@@ -2089,12 +2089,17 @@ impl CommandPalette {
 
     pub fn enter_action_review(&mut self, view: QuickActionReviewView) {
         let has_operation = view.copy_allowed;
+        // The first rows are the exact, non-actionable command, one row per piece.
+        // Focus the primary insert/copy operation right below it, and scroll only
+        // as far as that needs so the start of the command stays in view.
+        let command_rows = view.command_lines.len().max(1)
+            + usize::from(!review_context_shares_first_row(&view));
         self.mode = PaletteMode::QuickActionReview(view);
         self.query.clear();
-        // Row zero is the exact, non-actionable command preview. Focus the
-        // primary insert/copy operation while keeping the preview reachable.
-        self.selected_index = usize::from(has_operation);
-        self.scroll_offset = 0;
+        self.selected_index = if has_operation { command_rows } else { 0 };
+        self.scroll_offset = (self.selected_index + 1)
+            .saturating_sub(self.visible_results.max(1))
+            .min(self.selected_index);
         self.caret_blink_start = Instant::now();
         self.last_scroll_time = None;
         self.wheel_accumulated_y = 0.0;
@@ -2869,13 +2874,54 @@ impl CommandPalette {
                 vec![(1, PaletteRow::PlaceholderContinue("Continue to review"))]
             }
             PaletteMode::QuickActionReview(view) => {
-                let mut rows = vec![(
-                    3,
-                    PaletteRow::ReviewCommand {
-                        command: &view.command_preview,
-                        context: &view.command_context_label,
+                if !view.copy_allowed {
+                    // The reason an action cannot be used is an explanation, not a
+                    // command: every line is shown, one per row, so none is elided.
+                    return view
+                        .command_lines
+                        .iter()
+                        .enumerate()
+                        .map(|(index, line)| {
+                            (
+                                i32::try_from(view.command_lines.len() - index)
+                                    .unwrap_or(1),
+                                PaletteRow::QuickActionNotice { message: line },
+                            )
+                        })
+                        .collect();
+                }
+                // The whole exact command is shown, one row per piece, so a person
+                // never approves text they could not read to its end.
+                let shared = review_context_shares_first_row(view);
+                let lead = usize::from(!shared);
+                let total = view.command_lines.len() + lead;
+                let mut rows: Vec<_> = Vec::new();
+                if !shared {
+                    // The label would cut the first piece of a long command, so it
+                    // gets its own row and every piece keeps the full row width.
+                    rows.push((
+                        i32::try_from(total + 2).unwrap_or(3),
+                        PaletteRow::ReviewCommand {
+                            command: &view.command_context_label,
+                            context: "",
+                        },
+                    ));
+                }
+                rows.extend(view.command_lines.iter().enumerate().map(
+                    |(index, line)| {
+                        (
+                            i32::try_from(total + 2 - index - lead).unwrap_or(3),
+                            PaletteRow::ReviewCommand {
+                                command: line,
+                                context: if index == 0 && shared {
+                                    &view.command_context_label
+                                } else {
+                                    ""
+                                },
+                            },
+                        )
                     },
-                )];
+                ));
                 if view.copy_allowed {
                     if view.primary_label == "Copy command" {
                         rows.push((2, PaletteRow::ReviewCopy { risk: view.risk }));
@@ -3510,6 +3556,18 @@ impl CommandPalette {
         );
         sugarloaf.end_modal_layer();
     }
+}
+
+/// Widest first piece of a command that can still share its row with the
+/// context label (for example "Exact command"). A longer piece would be cut by
+/// the label, so the label then takes a row of its own.
+const REVIEW_SHARED_ROW_CHARS: usize = 54;
+
+fn review_context_shares_first_row(view: &QuickActionReviewView) -> bool {
+    view.command_lines.first().map_or(true, |line| {
+        line.chars().count() + view.command_context_label.chars().count()
+            <= REVIEW_SHARED_ROW_CHARS
+    })
 }
 
 #[cfg(test)]
@@ -4588,7 +4646,11 @@ mod tests {
             )
             .with_provider_context(item.metadata_label.clone(), true),
         );
-        assert_eq!(palette.filtered_rows()[0].1.shortcut(), item.metadata_label);
+        // A long provider context would leave the command no room beside it, so
+        // it leads on a row of its own, in full, above the exact command.
+        let rows = palette.filtered_rows();
+        assert_eq!(rows[0].1.title(), item.metadata_label);
+        assert_eq!(rows[1].1.title(), "aws 'sts' 'get-caller-identity'");
     }
 
     #[test]
@@ -4813,6 +4875,67 @@ mod tests {
             automexia_ui_model::quick_actions::QuickActionMode::Unavailable,
         ));
         assert_eq!(palette.filtered_rows().len(), 1);
+        assert!(palette.get_review_choice().is_none());
+    }
+
+    #[test]
+    fn a_long_command_is_shown_whole_and_the_operation_stays_focused() {
+        let command = format!("kubectl 'logs' '{}'", "pod-".repeat(60));
+        let mut palette = CommandPalette::new();
+        palette.enter_action_review(QuickActionReviewView::new(
+            "k.logs".into(),
+            "Show logs".into(),
+            command.clone(),
+            QuickActionRisk::ReadOnly,
+            automexia_ui_model::quick_actions::QuickActionMode::Insert,
+        ));
+        let rows = palette.filtered_rows();
+        // The context label would cut the first piece, so it leads on its own row.
+        assert_eq!(rows[0].1.title(), "Exact command");
+        let shown: String = rows
+            .iter()
+            .skip(1)
+            .filter_map(|(_, row)| match row {
+                PaletteRow::ReviewCommand { command, context } => {
+                    assert!(context.is_empty(), "a piece shares its row with no label");
+                    Some(*command)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shown, command, "no part of the command may be cut off");
+        // The command is several rows, yet the first highlighted row is still
+        // the choice to insert it, never one of the lines of text above.
+        assert!(rows.len() > 3);
+        assert_eq!(
+            palette.get_review_choice(),
+            Some(QuickActionReviewChoice::Insert)
+        );
+        palette.move_selection_up();
+        assert!(palette.get_review_choice().is_none());
+    }
+
+    #[test]
+    fn an_unavailable_reason_is_shown_in_full_one_line_per_row() {
+        let reason = "This action needs another folder. Change folder in the shell, or use an action that runs where you are.";
+        let mut palette = CommandPalette::new();
+        palette.enter_action_review(QuickActionReviewView::new(
+            "blocked".into(),
+            "Blocked".into(),
+            reason.into(),
+            QuickActionRisk::Mutating,
+            automexia_ui_model::quick_actions::QuickActionMode::Unavailable,
+        ));
+        let rows = palette.filtered_rows();
+        assert!(rows.len() >= 2);
+        let words: Vec<&str> = rows
+            .iter()
+            .filter_map(|(_, row)| match row {
+                PaletteRow::QuickActionNotice { message } => Some(*message),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(words.join(" "), reason);
         assert!(palette.get_review_choice().is_none());
     }
 

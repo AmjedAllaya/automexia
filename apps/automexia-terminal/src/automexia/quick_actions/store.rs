@@ -77,6 +77,41 @@ impl StoreErrorCode {
     }
 }
 
+impl StoreErrorCode {
+    /// One short sentence for a person whose save was refused: what happened and
+    /// what to do next. The stable code stays available to scripts.
+    pub const fn advice(self) -> &'static str {
+        match self {
+            Self::StaleRevision => "Another window changed your actions.",
+            Self::ActionAlreadyExists => "That action is already saved.",
+            Self::ActionNotFound => "That action was removed in another window.",
+            Self::Busy => "Another save is in progress. Try again.",
+            Self::ModelRejected
+            | Self::ActionIdMismatch
+            | Self::UnsupportedPersistentScope => {
+                "These details cannot be saved. Check each field."
+            }
+            Self::SourceTooLarge | Self::MemoryLimit | Self::StateDirectoryLimit => {
+                "Too much is saved. Remove some actions first."
+            }
+            Self::RecoveryRequired | Self::RecoveryNotRequired => {
+                "The saved actions need recovery: automexia actions recover."
+            }
+            Self::Io
+            | Self::LinkRejected
+            | Self::NotDirectory
+            | Self::NotRegularFile
+            | Self::PrivatePermissions
+            | Self::InvalidRoot
+            | Self::SourceChanged
+            | Self::InvalidUtf8
+            | Self::RevisionOverflow => {
+                "The actions file could not be written. Check its folder."
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreError {
     code: StoreErrorCode,
@@ -793,6 +828,44 @@ mod tests {
         ActionScope, ExecutionMode, RiskClass, ShellKind,
     };
     use std::sync::{Arc as Shared, Barrier};
+
+    #[test]
+    fn every_store_failure_has_short_advice_a_person_can_act_on() {
+        for code in [
+            StoreErrorCode::Io,
+            StoreErrorCode::LinkRejected,
+            StoreErrorCode::NotDirectory,
+            StoreErrorCode::NotRegularFile,
+            StoreErrorCode::PrivatePermissions,
+            StoreErrorCode::InvalidRoot,
+            StoreErrorCode::SourceTooLarge,
+            StoreErrorCode::SourceChanged,
+            StoreErrorCode::InvalidUtf8,
+            StoreErrorCode::ModelRejected,
+            StoreErrorCode::MemoryLimit,
+            StoreErrorCode::Busy,
+            StoreErrorCode::StaleRevision,
+            StoreErrorCode::RevisionOverflow,
+            StoreErrorCode::RecoveryRequired,
+            StoreErrorCode::RecoveryNotRequired,
+            StoreErrorCode::ActionAlreadyExists,
+            StoreErrorCode::ActionNotFound,
+            StoreErrorCode::ActionIdMismatch,
+            StoreErrorCode::StateDirectoryLimit,
+            StoreErrorCode::UnsupportedPersistentScope,
+        ] {
+            let advice = code.advice();
+            // One sentence that fits a row, with no path or internal code in it.
+            assert!(advice.chars().count() <= 60, "{code:?}: {advice:?}");
+            assert!(advice.ends_with('.'), "{code:?}: {advice:?}");
+            assert!(!advice.contains('/') || advice.contains("automexia actions"));
+            assert!(!advice.contains(code.as_str()), "{code:?}: {advice:?}");
+        }
+        // The stale case names what to do about it, because it is the common one.
+        assert!(StoreErrorCode::StaleRevision
+            .advice()
+            .contains("Another window"));
+    }
 
     fn action(id: &str) -> QuickAction {
         QuickAction {

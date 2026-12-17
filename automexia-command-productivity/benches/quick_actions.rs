@@ -1,8 +1,8 @@
 use automexia_command_productivity::actions::{
-    expand_for_shell, ActionIndex, ActionLayer, ActionProvenance, ActionScope,
-    ActionTemplate, ArgumentToken, ColumnBinding, ExecutionMode, LayerIdentity,
-    Placeholder, PlaceholderBindings, QuickAction, QuickActionDocument, RiskClass,
-    SearchContext, ShellKind, TableRowBinding,
+    check_value_for_shell, expand_for_shell, ActionIndex, ActionLayer, ActionProvenance,
+    ActionScope, ActionTemplate, ArgumentToken, ColumnBinding, ExecutionMode,
+    LayerIdentity, Placeholder, PlaceholderBindings, QuickAction, QuickActionDocument,
+    RiskClass, SearchContext, ShellKind, TableRowBinding,
 };
 use automexia_extension_api::{compact_label, compact_middle};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
@@ -151,6 +151,15 @@ fn quick_action_search_and_expansion(criterion: &mut Criterion) {
                 )
                 .expect("benchmark expansion must remain valid"),
             )
+        })
+    });
+    // The check made as each value is typed, for the longest value a person can
+    // type into the prompt (4,096 bytes) in the shell that quotes by escaping.
+    let typed = "production worktree 项目 ".repeat(150);
+    criterion.bench_function("quick_action_check_typed_value_4k", |bencher| {
+        bencher.iter(|| {
+            check_value_for_shell(ShellKind::Bash, black_box(typed.as_str()))
+                .expect("a plain value must be accepted")
         })
     });
 }

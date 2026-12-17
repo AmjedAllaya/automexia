@@ -9,7 +9,7 @@ use std::{
 
 use automexia_command_productivity::actions::{
     validate_quick_actions, ActionProvenance, ActionScope, QuickAction,
-    QuickActionDocument, WorkingDirectoryPolicy, MAX_SOURCE_BYTES,
+    QuickActionDocument, RiskClass, WorkingDirectoryPolicy, MAX_SOURCE_BYTES,
     QUICK_ACTION_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
@@ -49,9 +49,19 @@ pub struct ExportPreview {
     pub encoded_bytes: usize,
 }
 
+/// One action in a previewed import file, for showing what the file holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportEntry {
+    pub name: String,
+    pub risk: RiskClass,
+    /// Whether importing it would replace an action already saved here.
+    pub replaces: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportPreview {
     pub imported_actions: usize,
+    pub entries: Vec<ImportEntry>,
     pub conflicts: Vec<String>,
     pub source_revision: u64,
     pub source_digest: String,
@@ -140,7 +150,7 @@ impl TransferError {
             Self::Store(StoreErrorCode::StaleRevision) => {
                 "Your actions changed since the preview. Preview again."
             }
-            Self::Store(_) => "Quick Actions could not save. Try again.",
+            Self::Store(code) => code.advice(),
         }
     }
 }
@@ -267,8 +277,18 @@ pub fn preview_import(
             source_digest: digest.clone(),
         };
     }
+    let entries = document
+        .actions
+        .iter()
+        .map(|action| ImportEntry {
+            name: action.display_name.clone(),
+            risk: action.risk,
+            replaces: current_ids.contains(action.id.as_str()),
+        })
+        .collect();
     let preview = ImportPreview {
         imported_actions: document.actions.len(),
+        entries,
         conflicts,
         source_revision: document.source_revision,
         source_digest: digest,

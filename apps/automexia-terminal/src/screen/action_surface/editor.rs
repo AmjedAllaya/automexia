@@ -11,21 +11,27 @@ use automexia_command_productivity::actions::{
     QUICK_ACTION_SCHEMA_VERSION, WORKFLOW_VERSION,
 };
 use automexia_ui_model::quick_actions::{
-    blank_question_label, blanks_summary, command_with_blanks_line,
-    create_choice_controls, export_done_controls, find_starter, help_controls,
-    import_done_controls, import_review_controls, new_draft_hint,
-    parse_command_with_blanks, preview_body, preview_controls, risk_hint, risk_label,
-    sample_value, save_problem_message, share_menu_controls, shell_hint,
-    starter_action_controls, starter_pack_controls, starter_review_controls,
-    ExportSummary, ImportSummary, NewActionKind, PreviewInput,
+    blank_question_label, blanks_summary, column_for, column_name_problem,
+    command_display_rows, command_with_blanks_line, create_choice_controls,
+    export_done_controls, find_starter, help_controls, hidden_after_save,
+    import_done_controls, import_listing_controls, import_review_controls,
+    is_starter_copy, manage_detail, new_draft_hint, parse_command_with_blanks,
+    parse_required_columns, preview_body, preview_controls, prune_table_row, risk_hint,
+    risk_label, sample_value, save_problem_message, saved_controls, share_menu_controls,
+    shell_hint, shell_name, starter_action_controls, starter_added_line,
+    starter_pack_controls, starter_review_controls, table_row_controls,
+    table_row_summary, template_command_preview, with_column, wrap_guidance,
+    ExportSummary, ImportItem, ImportSummary, NewActionKind, PreviewInput,
     QuickActionControl as Control, BACK_TO_LIST_CONTROL_ID, BLANK_QUESTION_PREFIX,
     CREATE_BLANKS_CONTROL_ID, CREATE_COMMAND_CONTROL_ID, CREATE_PAGE_TITLE,
-    CREATE_STEPS_CONTROL_ID, HELP_CONTROL_ID, HELP_PAGE_TITLE, PREVIEW_CONTROL_ID,
-    PREVIEW_PAGE_TITLE, SAMPLE_VALUE_PREFIX, SHARE_APPLY_CONTROL_ID, SHARE_CONTROL_ID,
-    SHARE_EXPORT_CONTROL_ID, SHARE_IMPORT_CONTROL_ID, SHARE_MENU_CONTROL_ID,
-    SHARE_PAGE_TITLE, SHARE_REPLACE_CONTROL_ID, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
-    STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX, STARTER_PACK_PREFIX,
-    STARTER_UP_CONTROL_ID,
+    CREATE_STEPS_CONTROL_ID, HELP_CONTROL_ID, HELP_PAGE_TITLE, MANAGE_HINT,
+    PREVIEW_CONTROL_ID, PREVIEW_PAGE_TITLE, SAMPLE_VALUE_PREFIX, SAVED_PAGE_TITLE,
+    SHARE_APPLY_CONTROL_ID, SHARE_CONTROL_ID, SHARE_EXPORT_CONTROL_ID,
+    SHARE_IMPORT_CONTROL_ID, SHARE_MENU_CONTROL_ID, SHARE_PAGE_TITLE,
+    SHARE_REPLACE_CONTROL_ID, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
+    STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX, STARTER_COPY_HINT, STARTER_PACK_PREFIX,
+    STARTER_UP_CONTROL_ID, TABLE_COLUMN_PREFIX, TABLE_OFF_CONTROL_ID,
+    TABLE_REQUIRES_CONTROL_ID, TABLE_ROW_CONTROL_ID, TABLE_ROW_PAGE_TITLE,
 };
 
 #[derive(Default)]
@@ -51,6 +57,16 @@ pub(super) struct Editor {
     samples: Vec<(String, String)>,
     /// Where the person is in import and export, if they are using it.
     share: Option<Share>,
+    /// The action as it was saved or first drafted, so leaving can tell whether
+    /// anything changed and only ask about a draft that did.
+    original: Option<QuickAction>,
+    /// Whether the page that connects blanks to table columns is being shown.
+    table: bool,
+    /// The pack and action of a starter being added, so the pack's page is
+    /// shown again once it is saved, or when saving it failed.
+    starter_return: Option<(String, String)>,
+    /// Whether the pending change removes the action instead of saving it.
+    deleting: bool,
 }
 
 /// Import and export state. Only the view and the file the person chose are
@@ -107,6 +123,10 @@ enum Field {
     ExportPath,
     /// Which file to import.
     ImportPath,
+    /// The table column that fills the blank at this position.
+    TableColumn(usize),
+    /// Further columns a table must have before the action is offered on it.
+    TableRequires,
 }
 
 impl Field {
@@ -124,6 +144,8 @@ impl Field {
             Self::SampleValue(index) => format!("{SAMPLE_VALUE_PREFIX}{index}"),
             Self::ExportPath => SHARE_EXPORT_CONTROL_ID.into(),
             Self::ImportPath => SHARE_IMPORT_CONTROL_ID.into(),
+            Self::TableColumn(index) => format!("{TABLE_COLUMN_PREFIX}{index}"),
+            Self::TableRequires => TABLE_REQUIRES_CONTROL_ID.into(),
         }
     }
 }
@@ -137,13 +159,7 @@ fn fresh_id() -> String {
     )
 }
 pub(super) fn shell_label(shell: ShellKind) -> &'static str {
-    match shell {
-        ShellKind::Powershell => "PowerShell",
-        ShellKind::Cmd => "CMD",
-        ShellKind::Bash => "Bash",
-        ShellKind::Zsh => "Zsh",
-        ShellKind::Fish => "Fish",
-    }
+    shell_name(shell)
 }
 /// A command with blanks is quoted per shell when it is used, so it can be
 /// offered in every shell. A new one starts that way.
@@ -198,8 +214,100 @@ fn draft_problem(
             Some("command"),
         )
     } else {
-        (save_problem_message(&error), None)
+        let focus = match &error {
+            QuickActionError::Validation(problem) => {
+                problem_control(action, problem.field)
+            }
+            _ => None,
+        };
+        (save_problem_message(&error), focus)
     })
+}
+
+/// The editor control that fixes a problem in `field`, so a refused save leaves
+/// the highlight on the row to change instead of somewhere above it. Rows that
+/// the editor does not show for this kind of action are never named.
+fn problem_control(action: &QuickAction, field: &str) -> Option<&'static str> {
+    let line_form = command_with_blanks_line(&action.template).is_some();
+    let typed = matches!(action.template, ActionTemplate::TypedArgv { .. });
+    let workflow = matches!(action.template, ActionTemplate::Workflow { .. });
+    match field {
+        "display_name" => Some("name"),
+        "description" => Some("description"),
+        "template.text" if !workflow => Some("command"),
+        "template.executable_id" if typed => {
+            Some(if line_form { "command" } else { "executable" })
+        }
+        "template.arguments" | "template.arguments.value" | "template.arguments.name"
+            if typed && line_form =>
+        {
+            Some("command")
+        }
+        "shells" | "template.shell" if typed => Some("works-in"),
+        "shells" | "template.shell" if !workflow => Some("shell"),
+        field if field.starts_with("table_row") && typed => Some(TABLE_ROW_CONTROL_ID),
+        _ => None,
+    }
+}
+
+/// A notice as rows of readable length, because the palette shows one line per
+/// row and cuts what does not fit.
+fn notice_rows(notice: &str) -> Vec<Control> {
+    wrap_guidance(notice)
+        .into_iter()
+        .map(|line| Control::new("", line, ""))
+        .collect()
+}
+
+/// Whether the editor offers to fill this command from a table row: it has
+/// blanks, and is the person's own command that only inserts or copies. A
+/// command that already has columns always shows the row, so they can be cleared.
+fn offers_table_row(action: &QuickAction) -> bool {
+    action.table_row.is_some()
+        || (!action.placeholders.is_empty()
+            && matches!(action.template, ActionTemplate::TypedArgv { .. })
+            && matches!(
+                action.provenance,
+                ActionProvenance::User | ActionProvenance::Imported { .. }
+            )
+            && matches!(
+                action.execution,
+                ExecutionMode::Insert | ExecutionMode::Copy
+            )
+            && action.alias_projection.is_none())
+}
+
+/// Controls that change a saved action. A starter's commands are reviewed and
+/// fixed, so these are refused for one even if something names them.
+fn changes_content(control: &str) -> bool {
+    matches!(
+        control,
+        "name"
+            | "description"
+            | "command"
+            | "timeout"
+            | "executable"
+            | "add-argument"
+            | "risk"
+            | "shell"
+            | "works-in"
+            | "completion"
+            | "add-step"
+            | "remove-step"
+            | "move-up"
+            | "move-down"
+            | TABLE_ROW_CONTROL_ID
+            | TABLE_REQUIRES_CONTROL_ID
+            | TABLE_OFF_CONTROL_ID
+    ) || [
+        "argument:",
+        "remove-argument:",
+        "blank:",
+        "step:",
+        TABLE_COLUMN_PREFIX,
+    ]
+    .iter()
+    .any(|prefix| control.starts_with(prefix))
 }
 
 impl Screen<'_> {
@@ -225,6 +333,13 @@ impl Screen<'_> {
         }
         if let Some(workflow) = self.action_surface.workflow.as_mut() {
             workflow.panel_open = false;
+        }
+        let editor = &self.action_surface.editor;
+        if editor.existing
+            && editor.draft.as_ref().is_some_and(is_starter_copy)
+            && changes_content(control)
+        {
+            return;
         }
         match control {
             HELP_CONTROL_ID => self.show_quick_action_help(),
@@ -264,12 +379,27 @@ impl Screen<'_> {
                 if editor.preview {
                     editor.focus = Some(PREVIEW_CONTROL_ID.into());
                 }
+                if editor.table {
+                    editor.focus = Some(TABLE_ROW_CONTROL_ID.into());
+                    editor.notice.clear();
+                }
                 editor.confirming = false;
                 editor.preview = false;
+                editor.table = false;
                 editor.step = None;
                 self.show_quick_action_editor();
             }
             PREVIEW_CONTROL_ID => self.show_preview(),
+            TABLE_ROW_CONTROL_ID => self.show_table_row(),
+            TABLE_REQUIRES_CONTROL_ID => self.edit_action_field(Field::TableRequires),
+            TABLE_OFF_CONTROL_ID => {
+                if let Some(draft) = self.action_surface.editor.draft.as_mut() {
+                    draft.table_row = None;
+                }
+                self.action_surface.editor.focus =
+                    Some(format!("{TABLE_COLUMN_PREFIX}0"));
+                self.show_table_row();
+            }
             SHARE_CONTROL_ID | SHARE_MENU_CONTROL_ID => {
                 self.show_share(ShareView::Menu(None))
             }
@@ -298,8 +428,14 @@ impl Screen<'_> {
                     draft.provenance = ActionProvenance::User;
                     draft.scope = ActionScope::GlobalUser;
                     draft.alias_projection = None;
-                    self.action_surface.editor.existing = false;
-                    self.action_surface.editor.step = None;
+                    let editor = &mut self.action_surface.editor;
+                    editor.existing = false;
+                    editor.step = None;
+                    // It is a new action now: leaving it unsaved loses it, so
+                    // leaving asks, and it is shown as a draft to change.
+                    editor.original = None;
+                    editor.notice = "Copied as a new draft. Change it, then Save.".into();
+                    editor.focus = Some("name".into());
                 }
                 self.show_quick_action_editor();
             }
@@ -450,6 +586,11 @@ impl Screen<'_> {
                 {
                     self.edit_action_field(Field::SampleValue(index));
                 } else if let Some(index) = control
+                    .strip_prefix(TABLE_COLUMN_PREFIX)
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    self.edit_action_field(Field::TableColumn(index));
+                } else if let Some(index) = control
                     .strip_prefix(BLANK_QUESTION_PREFIX)
                     .and_then(|s| s.parse::<usize>().ok())
                 {
@@ -480,6 +621,7 @@ impl Screen<'_> {
                     if let Some(QuickAction {
                         template: ActionTemplate::TypedArgv { arguments, .. },
                         placeholders,
+                        table_row,
                         ..
                     }) = self.action_surface.editor.draft.as_mut()
                     {
@@ -492,6 +634,7 @@ impl Screen<'_> {
                                 matches!(argument, automexia_command_productivity::actions::ArgumentToken::Placeholder { name } if *name == placeholder.name)
                             })
                         });
+                        *table_row = prune_table_row(table_row.take(), placeholders);
                     }
                     self.show_quick_action_editor();
                 }
@@ -565,54 +708,56 @@ impl Screen<'_> {
             .runtime
             .service()
             .map_or(0, |s| s.snapshot().revision());
+        let draft = QuickAction {
+            id: fresh_id(),
+            display_name: String::new(),
+            description: String::new(),
+            tags: vec![],
+            scope: ActionScope::GlobalUser,
+            shells: if blanks {
+                EVERY_SHELL.to_vec()
+            } else {
+                vec![shell]
+            },
+            template: if workflow {
+                ActionTemplate::Workflow {
+                    version: WORKFLOW_VERSION,
+                    steps: vec![WorkflowStep {
+                        command: String::new(),
+                        shell,
+                        completion: WorkflowCompletion::Success,
+                        timeout_seconds: 300,
+                    }],
+                }
+            } else if blanks {
+                ActionTemplate::TypedArgv {
+                    executable_id: String::new(),
+                    arguments: vec![],
+                }
+            } else {
+                ActionTemplate::RawInsertOnly {
+                    shell,
+                    text: String::new(),
+                }
+            },
+            placeholders: vec![],
+            working_directory_policy: WorkingDirectoryPolicy::Inherit,
+            risk: RiskClass::Mutating,
+            execution: if workflow {
+                ExecutionMode::RunWorkflow
+            } else {
+                ExecutionMode::Insert
+            },
+            provenance: ActionProvenance::User,
+            enabled: true,
+            alias_projection: None,
+            table_row: None,
+        };
         self.action_surface.editor = Editor {
             revision,
             notice: new_draft_hint(kind).into(),
-            draft: Some(QuickAction {
-                id: fresh_id(),
-                display_name: String::new(),
-                description: String::new(),
-                tags: vec![],
-                scope: ActionScope::GlobalUser,
-                shells: if blanks {
-                    EVERY_SHELL.to_vec()
-                } else {
-                    vec![shell]
-                },
-                template: if workflow {
-                    ActionTemplate::Workflow {
-                        version: WORKFLOW_VERSION,
-                        steps: vec![WorkflowStep {
-                            command: String::new(),
-                            shell,
-                            completion: WorkflowCompletion::Success,
-                            timeout_seconds: 300,
-                        }],
-                    }
-                } else if blanks {
-                    ActionTemplate::TypedArgv {
-                        executable_id: String::new(),
-                        arguments: vec![],
-                    }
-                } else {
-                    ActionTemplate::RawInsertOnly {
-                        shell,
-                        text: String::new(),
-                    }
-                },
-                placeholders: vec![],
-                working_directory_policy: WorkingDirectoryPolicy::Inherit,
-                risk: RiskClass::Mutating,
-                execution: if workflow {
-                    ExecutionMode::RunWorkflow
-                } else {
-                    ExecutionMode::Insert
-                },
-                provenance: ActionProvenance::User,
-                enabled: true,
-                alias_projection: None,
-                table_row: None,
-            }),
+            original: Some(draft.clone()),
+            draft: Some(draft),
             ..Editor::default()
         };
         if blanks {
@@ -639,20 +784,25 @@ impl Screen<'_> {
         else {
             return;
         };
-        let user_owned = matches!(
+        // A starter's commands are reviewed and fixed, so it opens as itself
+        // (turn it off, delete it, or copy it to change it). Any other action
+        // that is not the person's own, such as a workspace task, opens as a
+        // copy because it cannot be saved over.
+        let editable = matches!(
             action.provenance,
             ActionProvenance::User | ActionProvenance::Imported { .. }
-        );
+        ) || is_starter_copy(&action);
         self.action_surface.editor = Editor {
             revision: snapshot.revision(),
+            original: Some(action.clone()),
             draft: Some(action),
             existing: true,
             ..Editor::default()
         };
-        if !user_owned {
-            self.quick_action_control("duplicate");
-        } else {
+        if editable {
             self.show_quick_action_editor();
+        } else {
+            self.quick_action_control("duplicate");
         }
     }
 
@@ -661,24 +811,29 @@ impl Screen<'_> {
             Control::new("new-action", "New Quick Action", "Choose a kind"),
             Control::new("new-workflow", "New workflow", "Several steps"),
         ];
+        let mut saved = 0;
         if let Some(service) = self.action_surface.runtime.service() {
-            controls.extend(service.snapshot().actions().document().actions.iter().map(
-                |a| {
-                    Control::new(
-                        format!("edit:{}", a.id),
-                        a.display_name.clone(),
-                        if a.enabled {
-                            "Edit / duplicate"
-                        } else {
-                            "Disabled · Edit / duplicate"
-                        },
-                    )
-                },
-            ));
+            let snapshot = service.snapshot();
+            let actions = &snapshot.actions().document().actions;
+            saved = actions.len();
+            controls.extend(actions.iter().map(|a| {
+                Control::new(
+                    format!("edit:{}", a.id),
+                    a.display_name.clone(),
+                    manage_detail(a),
+                )
+            }));
         }
+        let mut rows = notice_rows(if saved == 0 {
+            "Nothing is saved yet. Make one above, or add a starter."
+        } else {
+            MANAGE_HINT
+        });
+        rows.extend(controls);
         self.renderer
             .command_palette
-            .enter_action_page("Manage Quick Actions".into(), controls);
+            .enter_action_page("Manage Quick Actions".into(), rows);
+        self.renderer.command_palette.focus_action_control(None);
     }
 
     fn editing_workflow_step(&mut self) -> Option<&mut WorkflowStep> {
@@ -695,15 +850,16 @@ impl Screen<'_> {
             self.manage_quick_actions();
             return;
         };
+        if editor.existing && is_starter_copy(action) {
+            self.show_starter_copy();
+            return;
+        }
         if let ActionTemplate::Workflow { steps, .. } = &action.template {
             if let Some(step) = steps.first() {
                 action.shells = vec![step.shell];
             }
         }
-        let mut controls = Vec::new();
-        if !editor.notice.is_empty() {
-            controls.push(Control::new("", &editor.notice, ""));
-        }
+        let mut controls = notice_rows(&editor.notice);
         let title;
         if let Some(step) = editor.step.and_then(|i| match &action.template {
             ActionTemplate::Workflow { steps, .. } => steps.get(i),
@@ -790,6 +946,13 @@ impl Screen<'_> {
                                 _ => "Every shell",
                             },
                         ));
+                        if offers_table_row(action) {
+                            controls.push(Control::new(
+                                TABLE_ROW_CONTROL_ID,
+                                TABLE_ROW_PAGE_TITLE,
+                                table_row_summary(action.table_row.as_ref()),
+                            ));
+                        }
                     } else {
                         // A word that cannot be written on one line (for example it
                         // holds a space) keeps the argument-by-argument editor.
@@ -873,9 +1036,85 @@ impl Screen<'_> {
             self.show_share_page();
         } else if self.action_surface.editor.preview {
             self.show_preview();
+        } else if self.action_surface.editor.table {
+            self.show_table_row();
         } else {
             self.show_quick_action_editor();
         }
+    }
+
+    /// The page for a starter that was added to the person's actions. Its
+    /// commands are reviewed and fixed, so it can be turned off, deleted or
+    /// copied, but not changed in place.
+    fn show_starter_copy(&mut self) {
+        let editor = &mut self.action_surface.editor;
+        let Some(action) = editor.draft.as_ref() else {
+            return;
+        };
+        let changed = editor.original.as_ref() != Some(action);
+        let mut controls = notice_rows(&editor.notice);
+        controls.push(Control::new(
+            "",
+            &action.display_name,
+            risk_label(risk(action.risk)),
+        ));
+        controls.push(Control::new("", "Command:", ""));
+        controls.extend(
+            command_display_rows(&template_command_preview(&action.template))
+                .into_iter()
+                .map(|row| Control::new("", row, "")),
+        );
+        controls.extend(notice_rows(risk_hint(risk(action.risk))));
+        controls.extend(notice_rows(STARTER_COPY_HINT));
+        controls.push(Control::new(
+            "enabled",
+            "Enabled",
+            if action.enabled { "On" } else { "Off" },
+        ));
+        controls.push(Control::new(
+            "duplicate",
+            "Duplicate to change it",
+            "Makes your own copy",
+        ));
+        if changed {
+            controls.push(Control::new("save", "Save", "Ctrl+S"));
+        }
+        controls.push(Control::new(
+            "delete",
+            "Delete saved action…",
+            "Confirmation required",
+        ));
+        controls.push(Control::new("cancel-edit", "Back", "Esc"));
+        let focus = editor.focus.take();
+        self.renderer
+            .command_palette
+            .enter_action_page("Starter action".into(), controls);
+        self.renderer
+            .command_palette
+            .focus_action_control(focus.as_deref());
+    }
+
+    /// The page that connects the blanks of a command to table columns, so the
+    /// command is offered for a row picked in a table and filled from its cells.
+    fn show_table_row(&mut self) {
+        let editor = &mut self.action_surface.editor;
+        let Some(action) = editor.draft.as_ref() else {
+            self.manage_quick_actions();
+            return;
+        };
+        editor.table = true;
+        let mut controls = notice_rows(&editor.notice);
+        controls.extend(table_row_controls(
+            &action.placeholders,
+            action.table_row.as_ref(),
+        ));
+        let focus = editor.focus.take();
+        self.renderer
+            .command_palette
+            .enter_action_page(TABLE_ROW_PAGE_TITLE.into(), controls);
+        self.renderer
+            .command_palette
+            .focus_action_control(focus.as_deref());
     }
 
     /// The exact command a draft would insert for example values, and whether it
@@ -936,10 +1175,28 @@ impl Screen<'_> {
             .unwrap_or_default();
         let controls = match &share.view {
             ShareView::Menu(notice) => share_menu_controls(notice.as_deref()),
-            ShareView::Import(preview) => import_review_controls(ImportSummary {
-                actions: preview.imported_actions,
-                existing: preview.conflicts.len(),
-            }),
+            ShareView::Import(preview) => {
+                let mut controls = import_review_controls(ImportSummary {
+                    actions: preview.imported_actions,
+                    existing: preview.conflicts.len(),
+                });
+                // Name what would arrive before the choice to import it.
+                let items: Vec<ImportItem> = preview
+                    .entries
+                    .iter()
+                    .map(|entry| ImportItem {
+                        name: entry.name.clone(),
+                        risk: risk(entry.risk),
+                        replaces: entry.replaces,
+                    })
+                    .collect();
+                let at = controls
+                    .iter()
+                    .position(|row| !row.id.is_empty())
+                    .unwrap_or(controls.len());
+                controls.splice(at..at, import_listing_controls(&items));
+                controls
+            }
             ShareView::ImportDone(preview) => {
                 import_done_controls(preview.imported_actions)
             }
@@ -1162,6 +1419,17 @@ impl Screen<'_> {
     }
 
     fn show_starter_pack(&mut self, pack_id: &str) {
+        self.show_starter_pack_with(pack_id, None, None);
+    }
+
+    /// A pack's page, optionally leading with what just happened and with the
+    /// highlight on the action it happened to.
+    fn show_starter_pack_with(
+        &mut self,
+        pack_id: &str,
+        notice: Option<String>,
+        focus_action: Option<String>,
+    ) {
         let Some(pack) = automexia_command_productivity::actions::builtin_pack(pack_id)
         else {
             self.show_starter_packs();
@@ -1169,11 +1437,15 @@ impl Screen<'_> {
         };
         self.action_surface.editor.starter = Some(StarterView::Pack(pack.id.clone()));
         let saved = self.saved_action_ids();
-        self.renderer.command_palette.enter_action_page(
-            pack.display_name.clone(),
-            starter_action_controls(pack, &|id| saved.contains(id)),
-        );
-        self.renderer.command_palette.focus_action_control(None);
+        let mut controls = notice.as_deref().map(notice_rows).unwrap_or_default();
+        controls.extend(starter_action_controls(pack, &|id| saved.contains(id)));
+        self.renderer
+            .command_palette
+            .enter_action_page(pack.display_name.clone(), controls);
+        let focus = focus_action.map(|id| format!("{STARTER_ACTION_PREFIX}{id}"));
+        self.renderer
+            .command_palette
+            .focus_action_control(focus.as_deref());
     }
 
     fn show_starter_review(&mut self, action_id: &str) {
@@ -1218,9 +1490,10 @@ impl Screen<'_> {
             .runtime
             .service()
             .map_or(0, |service| service.snapshot().revision());
-        // A failed save lands in the ordinary editor with the draft retained.
+        // Saving returns to the pack's page, which says what happened.
         self.action_surface.editor = Editor {
             revision,
+            starter_return: Some((pack.id.clone(), action_id.to_owned())),
             draft: Some(action),
             ..Editor::default()
         };
@@ -1254,6 +1527,22 @@ impl Screen<'_> {
             },
             Field::AddArgument => ("New argument value", String::new()),
             Field::ExportPath | Field::ImportPath => return,
+            Field::TableColumn(i) => match action.placeholders.get(i) {
+                Some(placeholder) => (
+                    "Table column name · empty to ask each time",
+                    column_for(action.table_row.as_ref(), &placeholder.name)
+                        .unwrap_or_default()
+                        .to_owned(),
+                ),
+                None => return,
+            },
+            Field::TableRequires => match action.table_row.as_ref() {
+                Some(binding) => (
+                    "Columns the table must have · A, B, C",
+                    binding.requires.join(", "),
+                ),
+                None => return,
+            },
             Field::SampleValue(i) => match action.placeholders.get(i) {
                 Some(placeholder) => (
                     "Example value to try",
@@ -1354,6 +1643,27 @@ impl Screen<'_> {
                 }
             }
             Field::ExportPath | Field::ImportPath => {}
+            Field::TableColumn(i) => {
+                if let Some(name) = action.placeholders.get(i).map(|p| p.name.clone()) {
+                    if let Some(problem) = column_name_problem(&value) {
+                        editor.notice = problem;
+                    } else {
+                        action.table_row =
+                            with_column(action.table_row.take(), &name, &value);
+                    }
+                }
+            }
+            Field::TableRequires => {
+                let names = parse_required_columns(&value);
+                match names.iter().find_map(|name| column_name_problem(name)) {
+                    Some(problem) => editor.notice = problem,
+                    None => {
+                        if let Some(binding) = action.table_row.as_mut() {
+                            binding.requires = names;
+                        }
+                    }
+                }
+            }
             Field::SampleValue(i) => {
                 if let Some(name) = action.placeholders.get(i).map(|p| p.name.clone()) {
                     match editor.samples.iter_mut().find(|(known, _)| *known == name) {
@@ -1371,6 +1681,10 @@ impl Screen<'_> {
                                 parsed.into_template(&action.placeholders);
                             action.template = template;
                             editor.notice = blanks_summary(placeholders.len());
+                            // A column for a blank that is gone would stop the
+                            // action from saving, so it goes with the blank.
+                            action.table_row =
+                                prune_table_row(action.table_row.take(), &placeholders);
                             action.placeholders = placeholders;
                             if action.display_name.trim().is_empty() {
                                 // The next thing a new action needs is its name.
@@ -1441,6 +1755,7 @@ impl Screen<'_> {
         ) {
             Ok(id) => {
                 editor.pending = Some((route, id));
+                editor.deleting = delete;
                 self.renderer.command_palette.enter_action_page(
                     "Saving Quick Actions…".into(),
                     vec![Control::new("", "Saving…", "Please wait")],
@@ -1448,6 +1763,7 @@ impl Screen<'_> {
             }
             Err(error) => {
                 editor.notice = error.into();
+                editor.confirming = false;
                 self.show_quick_action_editor();
             }
         }
@@ -1466,15 +1782,64 @@ impl Screen<'_> {
             self.finish_share(transfer);
             return;
         }
+        let deleting = std::mem::take(&mut self.action_surface.editor.deleting);
+        let starter = self.action_surface.editor.starter_return.take();
         match result.result {
             Ok(_) => {
+                let saved = self.action_surface.editor.draft.take();
                 self.action_surface.editor = Editor::default();
-                if self.renderer.command_palette.is_action_page() {
-                    self.return_to_action_center();
+                if !self.renderer.command_palette.is_action_page() {
+                    return;
+                }
+                // Saved actions show only for the shell they are for and while
+                // they are on, so say so instead of leaving the list without it.
+                let current = self.current_action_context().shell;
+                let hidden = saved.as_ref().filter(|_| !deleting).and_then(|saved| {
+                    hidden_after_save(saved.enabled, &saved.shells, current)
+                        .map(|reasons| (saved.display_name.clone(), reasons))
+                });
+                match (starter, hidden, saved) {
+                    (Some((pack, action)), hidden, Some(saved)) => {
+                        let mut line = starter_added_line(&saved.display_name);
+                        if let Some((_, reasons)) = hidden {
+                            line = format!("{line} {}", reasons.join(" "));
+                        }
+                        self.show_starter_pack_with(&pack, Some(line), Some(action));
+                    }
+                    (None, Some((name, reasons)), _) => {
+                        self.renderer.command_palette.enter_action_page(
+                            SAVED_PAGE_TITLE.into(),
+                            saved_controls(&name, &reasons),
+                        );
+                        self.renderer.command_palette.focus_action_control(None);
+                    }
+                    _ => self.return_to_action_center(),
                 }
             }
-            Err(_) => {
-                self.action_surface.editor.notice = "Save failed or another window changed the actions. Draft retained: Duplicate to save a copy, or discard and reopen.".into();
+            Err(code) => {
+                let editor = &mut self.action_surface.editor;
+                if let Some((pack, _)) = starter {
+                    // Nothing was kept of a starter that could not be saved:
+                    // it is added again from its page.
+                    let notice = format!("Not added. {}", code.advice());
+                    *editor = Editor::default();
+                    if self.renderer.command_palette.is_action_page() {
+                        self.show_starter_pack_with(&pack, Some(notice), None);
+                    }
+                    return;
+                }
+                editor.confirming = false;
+                editor.notice = if deleting {
+                    format!(
+                        "Not deleted. {} Go back and open it again to retry.",
+                        code.advice()
+                    )
+                } else {
+                    format!(
+                        "Not saved. {} Your changes are kept here; Duplicate saves them as a copy.",
+                        code.advice()
+                    )
+                };
                 if self.renderer.command_palette.is_action_page() {
                     self.show_quick_action_editor();
                 }
@@ -1483,6 +1848,13 @@ impl Screen<'_> {
     }
 
     fn confirm_discard_action(&mut self) {
+        let editor = &self.action_surface.editor;
+        if editor.original.is_some() && editor.original == editor.draft {
+            // Nothing was changed, so there is nothing to lose and nothing to ask.
+            self.action_surface.editor = Editor::default();
+            self.return_to_action_center();
+            return;
+        }
         self.action_surface.editor.confirming = true;
         self.renderer.command_palette.enter_action_page(
             "Discard this draft?".into(),
@@ -1531,6 +1903,14 @@ impl Screen<'_> {
             self.show_quick_action_editor();
             return true;
         }
+        if self.action_surface.editor.table {
+            let editor = &mut self.action_surface.editor;
+            editor.table = false;
+            editor.notice.clear();
+            editor.focus = Some(TABLE_ROW_CONTROL_ID.into());
+            self.show_quick_action_editor();
+            return true;
+        }
         if self.action_surface.editor.confirming {
             self.action_surface.editor.confirming = false;
             self.show_quick_action_editor();
@@ -1569,8 +1949,173 @@ mod tests {
             (Field::AddArgument, "add-argument"),
             (Field::BlankQuestion(2), "blank:2"),
             (Field::SampleValue(1), "try:1"),
+            (Field::TableColumn(1), "column:1"),
+            (Field::TableRequires, "table-requires"),
         ] {
             assert_eq!(field.control_id(), id);
         }
+    }
+
+    fn blanks_draft() -> QuickAction {
+        let parsed = parse_command_with_blanks("kubectl logs {pod}").expect("parses");
+        let (template, placeholders) = parsed.into_template(&[]);
+        QuickAction {
+            id: "t-1".into(),
+            display_name: "Show logs".into(),
+            description: String::new(),
+            tags: vec![],
+            scope: ActionScope::GlobalUser,
+            shells: vec![ShellKind::Bash],
+            template,
+            placeholders,
+            working_directory_policy: WorkingDirectoryPolicy::Inherit,
+            risk: RiskClass::ReadOnly,
+            execution: ExecutionMode::Insert,
+            provenance: ActionProvenance::User,
+            enabled: true,
+            alias_projection: None,
+            table_row: None,
+        }
+    }
+
+    #[test]
+    fn a_refused_save_highlights_the_row_that_fixes_it() {
+        let focus = |action: &QuickAction| draft_problem(action, 0).and_then(|p| p.1);
+
+        let mut action = blanks_draft();
+        assert!(draft_problem(&action, 0).is_none(), "the fixture is valid");
+
+        action.display_name.clear();
+        assert_eq!(focus(&action), Some("name"));
+
+        let mut action = blanks_draft();
+        action.description = "d".repeat(MAX_STRING_BYTES + 1);
+        assert_eq!(focus(&action), Some("description"));
+
+        let mut action = blanks_draft();
+        action.shells.clear();
+        assert_eq!(focus(&action), Some("works-in"));
+
+        let mut action = blanks_draft();
+        if let ActionTemplate::TypedArgv { executable_id, .. } = &mut action.template {
+            executable_id.clear();
+        }
+        assert_eq!(focus(&action), Some("command"));
+
+        let mut action = blanks_draft();
+        action.table_row = with_column(None, "unknown", "Name");
+        let problem = draft_problem(&action, 0).expect("a stray column is refused");
+        assert_eq!(problem.1, Some(TABLE_ROW_CONTROL_ID));
+        assert!(problem.0.chars().count() <= 60, "{}", problem.0);
+        assert!(!problem.0.contains("table_row"));
+    }
+
+    #[test]
+    fn a_refused_raw_command_highlights_the_command_and_shell_rows() {
+        let mut action = blanks_draft();
+        action.template = ActionTemplate::RawInsertOnly {
+            shell: ShellKind::Bash,
+            text: String::new(),
+        };
+        assert_eq!(
+            draft_problem(&action, 0).and_then(|problem| problem.1),
+            Some("command")
+        );
+        action.template = ActionTemplate::RawInsertOnly {
+            shell: ShellKind::Bash,
+            text: "echo hi".into(),
+        };
+        action.shells = vec![ShellKind::Zsh];
+        assert_eq!(
+            draft_problem(&action, 0).and_then(|problem| problem.1),
+            Some("shell")
+        );
+    }
+
+    #[test]
+    fn the_table_row_is_offered_only_where_it_can_be_saved() {
+        let action = blanks_draft();
+        assert!(offers_table_row(&action));
+
+        let mut none = blanks_draft();
+        none.placeholders.clear();
+        assert!(!offers_table_row(&none), "nothing to fill");
+
+        let mut starter = blanks_draft();
+        starter.provenance = ActionProvenance::BuiltIn {
+            pack_id: "p".into(),
+            version: "1".into(),
+        };
+        assert!(!offers_table_row(&starter));
+
+        let mut exact = blanks_draft();
+        exact.execution = ExecutionMode::ExactLaunch;
+        assert!(!offers_table_row(&exact));
+
+        let mut raw = blanks_draft();
+        raw.template = ActionTemplate::RawInsertOnly {
+            shell: ShellKind::Bash,
+            text: "echo".into(),
+        };
+        assert!(!offers_table_row(&raw));
+
+        // Columns that exist can always be reached to be cleared.
+        let mut bound = blanks_draft();
+        bound.table_row = with_column(None, "pod", "Name");
+        bound.placeholders.clear();
+        assert!(offers_table_row(&bound));
+    }
+
+    #[test]
+    fn a_starter_copy_refuses_every_control_that_changes_its_commands() {
+        for control in [
+            "name",
+            "description",
+            "command",
+            "executable",
+            "add-argument",
+            "risk",
+            "shell",
+            "works-in",
+            "add-step",
+            "remove-step",
+            "argument:2",
+            "remove-argument:0",
+            "blank:0",
+            "step:1",
+            "column:0",
+            TABLE_ROW_CONTROL_ID,
+            TABLE_REQUIRES_CONTROL_ID,
+            TABLE_OFF_CONTROL_ID,
+        ] {
+            assert!(changes_content(control), "{control}");
+        }
+        // Turning it off, deleting it and copying it stay possible.
+        for control in [
+            "enabled",
+            "duplicate",
+            "save",
+            "delete",
+            "confirm-delete",
+            "cancel-edit",
+            "discard",
+            "editor",
+            BACK_TO_LIST_CONTROL_ID,
+            "manage",
+        ] {
+            assert!(!changes_content(control), "{control}");
+        }
+    }
+
+    #[test]
+    fn a_notice_becomes_rows_that_each_fit_the_palette() {
+        let notice = "Not saved. Another window changed your actions. Your changes are kept here; Duplicate saves them as a copy.";
+        let rows = notice_rows(notice);
+        assert!(rows.len() >= 2);
+        assert!(rows.iter().all(|row| row.id.is_empty()));
+        assert!(rows.iter().all(|row| row.label.chars().count() <= 60));
+        let joined: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(joined.join(" "), notice);
+        assert!(notice_rows("").is_empty());
     }
 }
