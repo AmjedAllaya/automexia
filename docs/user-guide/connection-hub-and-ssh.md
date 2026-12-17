@@ -75,6 +75,16 @@ nothing there, such as an approval that is currently unavailable. On narrow
 windows it shortens itself instead of clipping. The command palette lists the
 Hub as **Connection Hub**.
 
+The single-letter keys work on every keyboard layout. On a layout that prints
+Latin letters, such as US, AZERTY or Dvorak, press the letter on the key. On a
+layout whose characters are not Latin, such as Arabic, Russian, Greek or Hebrew,
+the key in the position of that letter on a US keyboard acts instead, so `G`
+is the key a US keyboard prints `G` on. The same holds for `Ctrl/Cmd+F`,
+`Ctrl/Cmd+V`, `Ctrl/Cmd+A` in the editors, and `/`, which also works from the
+key at the `/` position. Text you type into a field always keeps the characters
+of your layout, and the approval keys still need a real character, never an
+unidentified key.
+
 Backspace removes one visible character at a time in search and tag fields, so
 an accented letter, a flag or an emoji with a skin tone is deleted whole instead
 of leaving a stray mark behind.
