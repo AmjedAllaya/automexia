@@ -58,6 +58,17 @@ choose files. The Hub does not scan your home folder automatically.
 Choose only files you are authorized to inspect; do not select private keys or
 vault exports. Included files remain subject to the explicitly granted scope.
 
+The scan reads configuration the way OpenSSH does: `Key value`, `Key=value` and
+`Key = value` are the same, quotes and `#` comments work, and a backslash is only
+an escape before a quote, another backslash or a space, so `User CORP\jdoe` is
+read as written. A relative `Include` is resolved against the folder of the file
+you chose, as OpenSSH resolves it against `~/.ssh`, and `~/` works when that
+folder is `.ssh`. Each included file applies to the `Host` block that includes it,
+and a `Host` or `Match` line inside it ends with the file. An include that would
+leave the folder you chose, goes through a symbolic link, or uses a variable such
+as `$HOME` or a token such as `%d` is not read and is skipped without hiding the
+other hosts; choose that file as well to include it.
+
 Use the arrows to select a connection and Enter to review it. The mouse wheel
 and a precision trackpad move the same selection one row at a time in the
 connection, workspace and provider lists and scroll the file list while you
