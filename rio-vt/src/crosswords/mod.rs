@@ -31,6 +31,8 @@ pub use integration_scope::IntegrationScopeInfo;
 #[cfg(test)]
 mod alt_screen_tests;
 #[cfg(test)]
+mod report_queries_tests;
+#[cfg(test)]
 mod user_var_chronology_tests;
 #[cfg(test)]
 mod user_vars_tests;
@@ -6136,6 +6138,14 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     #[inline]
+    fn report_modify_other_keys(&mut self) {
+        // The same shape as the command that sets the level, as xterm answers.
+        let text = format!("\x1b[>4;{}m", self.modify_other_keys);
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
     fn report_keyboard_mode(&mut self) {
         let current_mode = self.keyboard_mode_stack[self.keyboard_mode_idx];
         let text = format!("\x1b[?{current_mode}u");
@@ -6772,6 +6782,19 @@ impl<U: EventListener> Handler for Crosswords<U> {
             self.grid.columns()
         );
         debug!("text_area_size_chars {:?}", text);
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
+    fn screen_size_chars(&mut self) {
+        // There is no way to see the monitor from here, so the answer is the
+        // text area, in the `CSI 9` form that tells it apart from `CSI 18 t`.
+        let text = format!(
+            "\x1b[9;{};{}t",
+            self.grid.screen_lines(),
+            self.grid.columns()
+        );
         self.event_proxy
             .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
     }
