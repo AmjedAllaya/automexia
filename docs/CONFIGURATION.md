@@ -890,6 +890,14 @@ checksum that echoes the request id (`CSI ? 63 ; id n`), no communication errors
 (`CSI ? 75 n`) and a single session (`CSI ? 85 n`). Requests the terminal does not
 know are ignored, and nothing is sent unless a program asked.
 
+Two more questions are answered. `CSI 19 t` asks for the screen size in
+characters and gets `CSI 9 ; rows ; columns t`. A terminal window cannot see the
+monitor, so the numbers are the text area, the same as `CSI 18 t` reports with
+`CSI 8`. `CSI ? 4 m` asks which `modifyOtherKeys` level is active and gets
+`CSI > 4 ; level m`, the same shape as the command that sets it: `0` until a
+program turns it on with `CSI > 4 ; 1 m` or `CSI > 4 ; 2 m`. The other key
+modifier resources are not modelled and their queries are ignored.
+
 ## Hints
 
 Hints discover URLs/paths without executing terminal text as a shell command.
