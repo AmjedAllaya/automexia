@@ -14536,3 +14536,5 @@ mod metadata_boolean_history_tests {
 
 #[cfg(test)]
 mod checksum_tests;
+#[cfg(test)]
+mod emoji_data_tests;
