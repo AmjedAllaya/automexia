@@ -49,6 +49,18 @@ alternate screen when the program leaves. Mode 1048 saves and restores the curso
 alone, as `ESC 7` and `ESC 8` do, so a program that asks for 1048 and 1047
 separately gets the same result as 1049.
 
+## Wide and invisible characters
+
+Every character takes zero, one or two cells, and the cursor, selection and
+reflow all count cells the same way the program that wrote the text does.
+Automexia measures with Unicode 18 data, so characters added in Unicode 17 and 18
+(new emoji, Tangut and Khitan ideographs, combining marks) take the cells a
+current program expects instead of one cell each. Characters that already existed
+keep the widths they had before the refresh, because programs that count with
+`wcwidth` or an older Unicode table would otherwise drift out of step: the soft
+hyphen stays one cell, the Hangul fillers keep theirs, and no character is ever
+wider than two cells.
+
 ## Appearance
 
 Themes, fonts, cursor, opacity, line spacing, tab appearance, active-pane
