@@ -61,8 +61,13 @@ impl EffectiveConfig {
                     set_once(
                         &mut tty,
                         match value {
-                            b"auto" | b"yes" | b"force" => true,
-                            b"no" => false,
+                            // `ssh -G` prints OpenSSH's first spelling of each
+                            // value: `true` for yes (`-t`, `RequestTTY yes`) and
+                            // `false` for no (`-T`, `RequestTTY no`). `yes` and
+                            // `no` are never printed by a real client but stay
+                            // accepted for hand-written evidence.
+                            b"auto" | b"true" | b"yes" | b"force" => true,
+                            b"false" | b"no" => false,
                             _ => return Err(Error::InvalidConfiguration),
                         },
                     )?;
