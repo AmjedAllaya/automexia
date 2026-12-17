@@ -40,7 +40,11 @@ selected for inventory is not automatically passed to OpenSSH as `-F`.
 Direct launch is still disabled by this build's protected activation gate.
 Enter previews; it does not establish a connection. New-tab/split launch modifiers
 are not enabled. Where available, `I` inserts the prepared command at your terminal
-prompt and `C` copies it, so you can review and run it yourself. No passwords, keys or vault contents are
+prompt and `C` copies it, so you can review and run it yourself. The command starts
+with a quoted `-oIgnoreUnknown=...` option so that an OpenSSH client older than
+the hardening options it contains (for example Ubuntu 22.04's 8.9, which does not
+know `EnableEscapeCommandline`) ignores the options it lacks instead of exiting
+with "Bad configuration option". No passwords, keys or vault contents are
 copied into the picker or its metadata. Authentication, agents, configuration
 and host-key policy remain with system OpenSSH.
 
@@ -53,6 +57,17 @@ exists, because most file choosers hide it; Automexia reads nothing from it unti
 choose files. The Hub does not scan your home folder automatically.
 Choose only files you are authorized to inspect; do not select private keys or
 vault exports. Included files remain subject to the explicitly granted scope.
+
+The scan reads configuration the way OpenSSH does: `Key value`, `Key=value` and
+`Key = value` are the same, quotes and `#` comments work, and a backslash is only
+an escape before a quote, another backslash or a space, so `User CORP\jdoe` is
+read as written. A relative `Include` is resolved against the folder of the file
+you chose, as OpenSSH resolves it against `~/.ssh`, and `~/` works when that
+folder is `.ssh`. Each included file applies to the `Host` block that includes it,
+and a `Host` or `Match` line inside it ends with the file. An include that would
+leave the folder you chose, goes through a symbolic link, or uses a variable such
+as `$HOME` or a token such as `%d` is not read and is skipped without hiding the
+other hosts; choose that file as well to include it.
 
 Use the arrows to select a connection and Enter to review it. The mouse wheel
 and a precision trackpad move the same selection one row at a time in the
@@ -74,6 +89,16 @@ file review and the connection review, and it never lists a key that would do
 nothing there, such as an approval that is currently unavailable. On narrow
 windows it shortens itself instead of clipping. The command palette lists the
 Hub as **Connection Hub**.
+
+The single-letter keys work on every keyboard layout. On a layout that prints
+Latin letters, such as US, AZERTY or Dvorak, press the letter on the key. On a
+layout whose characters are not Latin, such as Arabic, Russian, Greek or Hebrew,
+the key in the position of that letter on a US keyboard acts instead, so `G`
+is the key a US keyboard prints `G` on. The same holds for `Ctrl/Cmd+F`,
+`Ctrl/Cmd+V`, `Ctrl/Cmd+A` in the editors, and `/`, which also works from the
+key at the `/` position. Text you type into a field always keeps the characters
+of your layout, and the approval keys still need a real character, never an
+unidentified key.
 
 Backspace removes one visible character at a time in search and tag fields, so
 an accented letter, a flag or an emoji with a skin tone is deleted whole instead
@@ -155,6 +180,11 @@ workspace or another connection cannot be removed. Conflicting edits preserve
 the draft and require reopening it against the latest saved state.
 
 Saved connections appear immediately in the main catalog and after restart.
+A field never drops text without telling you: a paste or key that would make a
+field longer than it allows, or that contains control or bidirectional
+characters, changes nothing and shows a short notice (also announced to screen
+readers) until the next accepted edit. The connection and vault editors behave the
+same way.
 The visual editor handles simple explicit SSH hosts. Advanced imported transports,
 jumps, tunnels, and recipes retain their existing library definitions and are
 not silently simplified by this editor. A source-bound connection cannot fall

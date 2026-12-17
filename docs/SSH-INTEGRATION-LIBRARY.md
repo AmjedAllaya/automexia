@@ -26,6 +26,9 @@ or macOS clients) neither supports nor prints `SessionType`, `StdinNull` and
 `ForkAfterAuthentication`, so the wrapper treats all three as their defaults for
 those clients. Output that has only some of the three, or lacks `RequestTTY` or
 `ControlMaster`, is still rejected as incomplete and stops automatic mode.
+OpenSSH prints the first spelling of each multi-valued option, so `RequestTTY yes`
+and `-t` read `requesttty true`, and `RequestTTY no`, `-T` and `-N` read
+`requesttty false`; the wrapper accepts both these and the long forms.
 
 ## Contracts
 

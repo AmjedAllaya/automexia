@@ -243,3 +243,42 @@ fn source_save_ignores_old_completion_and_retains_draft_if_completion_was_supers
     assert!(editor.draft.is_some());
     assert!(editor.notice.unwrap().contains("verify"));
 }
+
+#[test]
+fn text_a_field_refuses_is_reported_instead_of_silently_dropped() {
+    let mut editor = CredentialEditor::new(&HubLibrarySnapshot::default());
+    editor.apply(CredentialAction::Add);
+    editor.apply(CredentialAction::SelectAll);
+    editor.apply(CredentialAction::Append("Team vault".into()));
+    assert!(editor.notice.is_none());
+
+    editor.apply(CredentialAction::Append("x".repeat(300)));
+    assert_eq!(editor.draft.as_ref().unwrap().display_name, "Team vault");
+    assert!(editor
+        .notice
+        .is_some_and(|notice| notice.contains("longer")));
+    assert!(editor
+        .accessibility_tree()
+        .iter()
+        .any(|node| node.id == "credential-status"));
+
+    editor.apply(CredentialAction::Append(" 2".into()));
+    assert_eq!(editor.draft.as_ref().unwrap().display_name, "Team vault 2");
+    assert!(editor.notice.is_none());
+
+    for hostile in ["\u{202e}", "\n", "\u{061c}"] {
+        editor.apply(CredentialAction::Append(hostile.into()));
+        assert_eq!(editor.draft.as_ref().unwrap().display_name, "Team vault 2");
+        assert!(
+            editor
+                .notice
+                .is_some_and(|notice| notice.contains("characters")),
+            "{hostile:?}"
+        );
+        // Deleting is an accepted edit too, so it clears the refusal; put the
+        // character back so every round starts from the same text.
+        editor.apply(CredentialAction::Backspace);
+        assert!(editor.notice.is_none());
+        editor.apply(CredentialAction::Append("2".into()));
+    }
+}

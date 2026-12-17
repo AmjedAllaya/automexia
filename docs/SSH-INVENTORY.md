@@ -15,6 +15,15 @@ files, bytes, include depth, records, labels, and refresh work. It rejects or
 safely handles malformed input, cycles, duplicates, links, identity replacement,
 permission failure, oversized data, control characters, and stale generations.
 
+Resource limits and malformed values fail the scan. An `Include` that cannot be
+followed without leaving the granted folder, trusting a symbolic link or expanding
+a variable is never read; it is skipped with a fixed diagnostic that names no
+path, so one unreadable include does not hide the other hosts. Syntax follows
+OpenSSH: `Key=value` separators, quotes, comments, backslash escapes only before
+a quote, a backslash or a space, relative includes resolved against the folder of
+the selected file, and each include applying to the `Host` block that contains it
+without leaking its own `Host` or `Match` state back.
+
 ## Using the inventory package
 
 ### Records

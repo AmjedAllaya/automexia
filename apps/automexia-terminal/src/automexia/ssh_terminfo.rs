@@ -129,7 +129,10 @@ pub(crate) fn parse_configuration(output: &[u8]) -> Option<Configuration> {
         destination,
         remote_command: remote_command
             .is_some_and(|value| !value.is_empty() && value != "none"),
-        terminal: request_tty != Some("no") && session_type != Some("none"),
+        // `ssh -G` prints `false` for `RequestTTY no` and `-T`; `no` is kept for
+        // hand-written evidence.
+        terminal: !matches!(request_tty, Some("no" | "false"))
+            && session_type != Some("none"),
     })
 }
 
@@ -371,6 +374,9 @@ mod tests {
         assert!(parse("").terminal);
         assert!(parse("requesttty force\n").terminal);
         assert!(!parse("requesttty no\n").terminal);
+        // What a real client prints for `-T` and `RequestTTY no`.
+        assert!(!parse("requesttty false\n").terminal);
+        assert!(parse("requesttty true\n").terminal);
         assert!(!parse("sessiontype none\n").terminal);
         assert!(!parse("").remote_command);
         assert!(!parse("remotecommand none\n").remote_command);
