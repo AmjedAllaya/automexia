@@ -1743,7 +1743,7 @@ and Orca evidence for releases claiming those environments.
 
 Run `tests/integration/unix-session-ui.py --appearance-only` against a
 `visual-test-hooks` application build. The matrix covers clean defaults and all
-five bundled themes. GPU cases set 50% opacity through the settings UI, restart
+six bundled themes. GPU cases set 50% opacity through the settings UI, restart
 with that saved value, reset to inherited configuration and restart again. CPU
 cases verify opaque clean startup. The Windows `-OpacityOnly` native scenario
 also checks the opaque CPU fallback with saved transparency.
@@ -1807,7 +1807,7 @@ artifact; `--test-binary` requires the caller to establish source/build identity
 The report binds the binary digest, commit and local source fingerprint and
 rejects source changes during capture.
 
-The matrix covers five built-in themes and 100/125/150/175/200% scale, including
+The matrix covers six built-in themes and 100/125/150/175/200% scale, including
 a narrow layout. It includes 25 settings surfaces (every Customizations category
 list and feature page, the tag, severity and band pages, Profiles and its editor,
 installed-package pages, the theme gallery and the color and font pickers),
@@ -1897,10 +1897,18 @@ using the candidates the failed jobs retain.
    A runner whose references are stale or incomplete fails its **Controlled raster**
    job and retains every capture and its metadata as `visual-candidates-RUNNER`
    for three days. Linux in regular CI retains `visual-regression-candidates`.
-   The macOS shell prerequisites install only after the controlled raster
-   evidence, with their own 20-minute deadline, so Homebrew compiling from
-   source (it publishes no bottles for Intel Macs) cannot prevent the retained
-   candidates; the job still fails when that step cannot finish.
+   The macOS shell prerequisites (Fish, a modern Bash and ImageMagick) install
+   only after the controlled raster evidence, with their own 20-minute deadline,
+   so a slow install cannot prevent the retained candidates; the job still fails
+   when that step cannot finish. `tools/ci/install_macos_qa_tools.py` keeps
+   Homebrew on Apple Silicon. Homebrew publishes no bottles for Intel Macs and
+   would compile about thirty formulae there, so on Intel the script creates a
+   private environment of pinned prebuilt conda-forge packages with a micromamba
+   binary whose SHA-256 is pinned in the script, and exposes only `fish`, `bash`
+   and `magick` to later steps. Nothing is installed system-wide, the tools only
+   run the QA checks and are never shipped, and a digest mismatch, a missing
+   executable or an unexpected tool version fails the step. When Homebrew or
+   conda-forge publishes newer builds, update the pins in the script together.
 2. Download each artifact to be replaced into its own new, empty directory, for
    example `gh run download RUN_ID --name visual-candidates-windows-2022 --dir DIRECTORY`,
    and review it as described above. Explain every intended difference and never

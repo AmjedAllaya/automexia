@@ -660,9 +660,13 @@ colors until the matching palette returns or you choose another theme. Without
 a UI override, **Use configuration** carries the current-theme badge.
 
 Try **Aurora Night** for cyan/violet, **Solar Dusk** for amber/rose,
-**Forest Operator** for green/mint, **Arctic Glass** for cool slate or
-**Arctic Day** for a light background. Preview labels identify built-in, local and
-saved palettes; unreadable files and low contrast have visible explanations.
+**Forest Operator** for green/mint, **Arctic Glass** for cool slate,
+**Obsidian Mist** for a true black background (it lets an OLED display switch its
+background pixels off) with soft, natural colors and gentler text contrast, or
+**Arctic Day** for a light background. Obsidian Mist is a comfort theme, not a
+high-contrast one; text and the accent colors still meet the 4.5:1 readability
+floor. Preview labels identify built-in, local and saved palettes; unreadable
+files and low contrast have visible explanations.
 The header, tab titles, pane footers, menus and their categories, settings and
 dialogs follow the previewed or applied theme. Tab labels remain readable even
 with a custom tab color. Escape restores these surfaces along with the terminal.
