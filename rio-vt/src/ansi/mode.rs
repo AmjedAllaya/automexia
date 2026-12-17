@@ -60,6 +60,7 @@ impl PrivateMode {
             12 => Self::Named(NamedPrivateMode::BlinkingCursor),
             25 => Self::Named(NamedPrivateMode::ShowCursor),
             47 => Self::Named(NamedPrivateMode::SwapScreenLegacy),
+            67 => Self::Named(NamedPrivateMode::BackarrowKey),
             1000 => Self::Named(NamedPrivateMode::ReportMouseClicks),
             1002 => Self::Named(NamedPrivateMode::ReportCellMouseMotion),
             1003 => Self::Named(NamedPrivateMode::ReportAllMouseMotion),
@@ -123,6 +124,9 @@ pub enum NamedPrivateMode {
     /// Legacy alternate screen (xterm `47`): swap screens, keep what the
     /// alternate screen held, and carry the cursor across in both directions.
     SwapScreenLegacy = 47,
+    /// Backarrow key mode (DECBKM, `67`). Reset (the default) the Backspace key
+    /// sends DEL (`0x7f`); set it sends BS (`0x08`).
+    BackarrowKey = 67,
     ReportMouseClicks = 1000,
     ReportCellMouseMotion = 1002,
     ReportAllMouseMotion = 1003,

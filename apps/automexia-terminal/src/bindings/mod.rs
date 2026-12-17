@@ -184,6 +184,7 @@ bitflags! {
         const SEARCH              = 0b0001_0000;
         const DISAMBIGUATE_KEYS   = 0b0010_0000;
         const ALL_KEYS_AS_ESC     = 0b0100_0000;
+        const BACKARROW_KEY       = 0b1000_0000;
     }
 }
 
@@ -203,6 +204,10 @@ impl BindingMode {
             mode.contains(Mode::REPORT_ALL_KEYS_AS_ESC),
         );
         binding_mode.set(BindingMode::VI, mode.contains(Mode::VI));
+        binding_mode.set(
+            BindingMode::BACKARROW_KEY,
+            mode.contains(Mode::BACKARROW_KEY),
+        );
         binding_mode
     }
 }
@@ -926,9 +931,13 @@ fn key_bindings_with_platform(
         Key::Named(Delete),     ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x1b[3~".into());
         Key::Named(PageUp),     ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x1b[5~".into());
         Key::Named(PageDown),   ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x1b[6~".into());
-        Key::Named(Backspace),  ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC; Action::Esc("\x7f".into());
-        Key::Named(Backspace), ModifiersState::ALT,     ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x1b\x7f".into());
-        Key::Named(Backspace), ModifiersState::SHIFT,   ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x7f".into());
+        // Backspace sends DEL, or BS while a program has set DECBKM (mode 67).
+        Key::Named(Backspace),  ~BindingMode::BACKARROW_KEY, ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC; Action::Esc("\x7f".into());
+        Key::Named(Backspace),  +BindingMode::BACKARROW_KEY, ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC; Action::Esc("\x08".into());
+        Key::Named(Backspace), ModifiersState::ALT,     ~BindingMode::BACKARROW_KEY, ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x1b\x7f".into());
+        Key::Named(Backspace), ModifiersState::ALT,     +BindingMode::BACKARROW_KEY, ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x1b\x08".into());
+        Key::Named(Backspace), ModifiersState::SHIFT,   ~BindingMode::BACKARROW_KEY, ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x7f".into());
+        Key::Named(Backspace), ModifiersState::SHIFT,   +BindingMode::BACKARROW_KEY, ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x08".into());
         Key::Named(F1), ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x1bOP".into());
         Key::Named(F2), ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x1bOQ".into());
         Key::Named(F3), ~BindingMode::VI, ~BindingMode::SEARCH, ~BindingMode::ALL_KEYS_AS_ESC, ~BindingMode::DISAMBIGUATE_KEYS; Action::Esc("\x1bOR".into());
@@ -1728,6 +1737,84 @@ mod tests {
 
         assert!(binding.triggers_match(&different_action));
         assert!(different_action.triggers_match(&binding));
+    }
+
+    /// The bytes the default bindings send for Backspace in `mode` with `mods`.
+    fn backspace_bytes(mode: BindingMode, mods: ModifiersState) -> Vec<String> {
+        let config = rio_backend::config::Config::default();
+        let trigger = BindingKey::Keycode {
+            key: Key::Named(Backspace),
+            location: KeyLocation::Standard,
+        };
+        default_key_bindings(&config)
+            .iter()
+            .filter(|binding| binding.is_triggered_by(mode.clone(), mods, &trigger))
+            .filter_map(|binding| match &binding.action {
+                Action::Esc(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn backspace_sends_del_until_a_program_sets_the_backarrow_key_mode() {
+        let none = ModifiersState::empty();
+        assert_eq!(backspace_bytes(BindingMode::empty(), none), vec!["\x7f"]);
+        assert_eq!(
+            backspace_bytes(BindingMode::BACKARROW_KEY, none),
+            vec!["\x08"]
+        );
+    }
+
+    #[test]
+    fn the_backarrow_key_mode_follows_alt_and_shift_backspace() {
+        for (mods, plain, backarrow) in [
+            (ModifiersState::ALT, "\x1b\x7f", "\x1b\x08"),
+            (ModifiersState::SHIFT, "\x7f", "\x08"),
+        ] {
+            assert_eq!(backspace_bytes(BindingMode::empty(), mods), vec![plain]);
+            assert_eq!(
+                backspace_bytes(BindingMode::BACKARROW_KEY, mods),
+                vec![backarrow]
+            );
+        }
+    }
+
+    #[test]
+    fn the_backarrow_key_mode_never_leaves_two_answers_for_one_key() {
+        // Exactly one binding applies in every combination of modes, or none
+        // does (vi mode, search and keyboard-protocol reporting handle the key
+        // themselves).
+        for raw in 0..=BindingMode::all().bits() {
+            let mode = BindingMode::from_bits_retain(raw);
+            for mods in [
+                ModifiersState::empty(),
+                ModifiersState::ALT,
+                ModifiersState::SHIFT,
+            ] {
+                let answers = backspace_bytes(mode.clone(), mods);
+                assert!(answers.len() <= 1, "mode {raw} mods {mods:?}: {answers:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_backarrow_key_mode_does_not_apply_while_searching_or_in_vi_mode() {
+        for handled_elsewhere in [BindingMode::SEARCH, BindingMode::VI] {
+            let mode = BindingMode::BACKARROW_KEY | handled_elsewhere;
+            assert!(backspace_bytes(mode, ModifiersState::empty()).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_terminal_backarrow_key_mode_becomes_a_binding_mode() {
+        assert!(
+            !BindingMode::new(&Mode::empty(), false).contains(BindingMode::BACKARROW_KEY)
+        );
+        assert!(BindingMode::new(&Mode::BACKARROW_KEY, false)
+            .contains(BindingMode::BACKARROW_KEY));
+        assert!(!BindingMode::new(&Mode::BACKARROW_KEY, false)
+            .intersects(BindingMode::ALT_SCREEN | BindingMode::VI));
     }
 
     #[test]
