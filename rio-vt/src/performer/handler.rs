@@ -447,6 +447,11 @@ pub trait Handler {
     /// Report text area size in characters.
     fn text_area_size_chars(&mut self) {}
 
+    /// `CSI 19 t` (XTWINOPS): report the size of the screen in characters. A
+    /// terminal window cannot see the monitor, so the text area size is
+    /// reported, as VTE and Ghostty do.
+    fn screen_size_chars(&mut self) {}
+
     /// `CSI Pi ; Pg ; Pt ; Pl ; Pb ; Pr * y` (DECRQCRA): a program asks for the
     /// checksum of a rectangle of the screen. Coordinates are 1-based and zero
     /// means omitted; the page is ignored. Answered only when the host opted in.
@@ -547,6 +552,10 @@ pub trait Handler {
     /// xterm `modifyOtherKeys` level, from `CSI > 4 ; n m`. Level 0 disables
     /// it, 1 and 2 widen how many modified keys are reported as `CSI 27 ; …`.
     fn set_modify_other_keys(&mut self, _level: u8) {}
+
+    /// `CSI ? 4 m` (XTQMODKEYS): report the current `modifyOtherKeys` level as
+    /// `CSI > 4 ; level m`.
+    fn report_modify_other_keys(&mut self) {}
 
     /// Send a kitty graphics protocol response
     fn kitty_graphics_response(&mut self, _response: String) {}
@@ -1686,6 +1695,7 @@ impl<U: Handler> Perform for Performer<'_, U> {
                 14 => handler.text_area_size_pixels(),
                 16 => handler.cells_size_pixels(),
                 18 => handler.text_area_size_chars(),
+                19 => handler.screen_size_chars(),
                 22 => handler.push_title(),
                 23 => handler.pop_title(),
                 _ => csi_unhandled!(),
@@ -1713,6 +1723,12 @@ impl<U: Handler> Perform for Performer<'_, U> {
                     _ => csi_unhandled!(),
                 }
             }
+            // XTQMODKEYS: ask what level a key-modifier resource has. Only
+            // resource 4 (modifyOtherKeys) is modelled; anything else is ignored.
+            ('m', [b'?']) => match next_param_or(0) {
+                4 => handler.report_modify_other_keys(),
+                _ => csi_unhandled!(),
+            },
             ('u', [b'>']) => {
                 let mode = KeyboardModes::from_bits_truncate(next_param_or(0) as u8);
                 handler.push_keyboard_mode(mode);

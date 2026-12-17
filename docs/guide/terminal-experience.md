@@ -49,6 +49,18 @@ alternate screen when the program leaves. Mode 1048 saves and restores the curso
 alone, as `ESC 7` and `ESC 8` do, so a program that asks for 1048 and 1047
 separately gets the same result as 1049.
 
+## Wide and invisible characters
+
+Every character takes zero, one or two cells, and the cursor, selection and
+reflow all count cells the same way the program that wrote the text does.
+Automexia measures with Unicode 18 data, so characters added in Unicode 17 and 18
+(new emoji, Tangut and Khitan ideographs, combining marks) take the cells a
+current program expects instead of one cell each. Characters that already existed
+keep the widths they had before the refresh, because programs that count with
+`wcwidth` or an older Unicode table would otherwise drift out of step: the soft
+hyphen stays one cell, the Hangul fillers keep theirs, and no character is ever
+wider than two cells.
+
 ## Appearance
 
 Themes, fonts, cursor, opacity, line spacing, tab appearance, active-pane
@@ -81,6 +93,19 @@ cursor, change tab stops, the title or the colour palette, leave the alternate
 screen, or touch prompt marks and keyboard-protocol settings. Cursor blinking
 keeps its current setting. The full reset (RIS, `ESC c`) is unchanged and still
 clears everything.
+
+## Emoji and variation selectors
+
+Automexia recognises emoji from Unicode 18 data. A variation selector, U+FE0F
+for emoji style or U+FE0E for text style, is kept with the emoji it follows, so
+copying the text or saving the session preserves the choice the program made.
+A selector after something that is not an emoji, such as a letter or a space, is
+dropped. The selector never changes the width of a cell: programs and shells
+count cells per character, and a width that moved when a selector arrived would
+put the cursor in a different place from where they expect it.
+
+Contributors refresh the tables with `tools/ci/refresh_emoji_tables.py`, which
+reads a local Unicode data directory and downloads nothing.
 
 ## Accessibility and privacy
 

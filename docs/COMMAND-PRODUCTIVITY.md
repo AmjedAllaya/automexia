@@ -88,6 +88,11 @@ Search and the command palette are ordinary terminal UI surfaces. They are
 bounded, keyboard accessible, cancellable, and isolated from PTY input.
 Dismissing an overlay restores the prior focus target.
 
+Pointer movement over the terminal does not score the command list: the palette
+checks the pointer against the largest possible panel first and returns before
+any matching work. The search overlay measures borrowed suffixes when it shortens
+a long query to fit, so that step allocates no per-probe strings.
+
 Search results are derived from the chosen visible scope and are invalidated
 when the owning terminal generation changes.
 

@@ -75,6 +75,16 @@ nothing there, such as an approval that is currently unavailable. On narrow
 windows it shortens itself instead of clipping. The command palette lists the
 Hub as **Connection Hub**.
 
+The single-letter keys work on every keyboard layout. On a layout that prints
+Latin letters, such as US, AZERTY or Dvorak, press the letter on the key. On a
+layout whose characters are not Latin, such as Arabic, Russian, Greek or Hebrew,
+the key in the position of that letter on a US keyboard acts instead, so `G`
+is the key a US keyboard prints `G` on. The same holds for `Ctrl/Cmd+F`,
+`Ctrl/Cmd+V`, `Ctrl/Cmd+A` in the editors, and `/`, which also works from the
+key at the `/` position. Text you type into a field always keeps the characters
+of your layout, and the approval keys still need a real character, never an
+unidentified key.
+
 Backspace removes one visible character at a time in search and tag fields, so
 an accented letter, a flag or an emoji with a skin tone is deleted whole instead
 of leaving a stray mark behind.
@@ -155,6 +165,11 @@ workspace or another connection cannot be removed. Conflicting edits preserve
 the draft and require reopening it against the latest saved state.
 
 Saved connections appear immediately in the main catalog and after restart.
+A field never drops text without telling you: a paste or key that would make a
+field longer than it allows, or that contains control or bidirectional
+characters, changes nothing and shows a short notice (also announced to screen
+readers) until the next accepted edit. The connection and vault editors behave the
+same way.
 The visual editor handles simple explicit SSH hosts. Advanced imported transports,
 jumps, tunnels, and recipes retain their existing library definitions and are
 not silently simplified by this editor. A source-bound connection cannot fall

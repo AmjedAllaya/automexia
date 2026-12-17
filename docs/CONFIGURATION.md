@@ -429,8 +429,11 @@ the applied palette. **Use configuration** removes both saved theme and legacy
 light/dark appearance overrides. Explicit colors in **Fonts** still take
 precedence. Output, table and Kubernetes customization remain independent.
 
-Six bundled palettes cover Aurora Night, Solar Dusk, Forest Operator, Arctic
-Glass, Arctic Day (light) and Obsidian Mist (true black with soft, muted colors).
+Eight bundled palettes cover Aurora Night, Solar Dusk, Forest Operator, Arctic
+Glass, Arctic Day (light), Obsidian Mist (true black with soft, muted colors),
+Catppuccin Mocha (dark) and Catppuccin Latte (light). The two Catppuccin palettes
+follow the official Catppuccin colors; Latte darkens the few accents that fall
+below the 4.5:1 text floor on its light background, as its theme file lists.
 **Customize** creates a named copy: select Name or a
 palette role and press Enter to use the existing text/color editor, including
 alpha where supported. **Save copy** creates a local file and applies it; Escape
@@ -900,6 +903,14 @@ window does not have: no printer (`CSI ? 15 n`), locked user-defined keys
 checksum that echoes the request id (`CSI ? 63 ; id n`), no communication errors
 (`CSI ? 75 n`) and a single session (`CSI ? 85 n`). Requests the terminal does not
 know are ignored, and nothing is sent unless a program asked.
+
+Two more questions are answered. `CSI 19 t` asks for the screen size in
+characters and gets `CSI 9 ; rows ; columns t`. A terminal window cannot see the
+monitor, so the numbers are the text area, the same as `CSI 18 t` reports with
+`CSI 8`. `CSI ? 4 m` asks which `modifyOtherKeys` level is active and gets
+`CSI > 4 ; level m`, the same shape as the command that sets it: `0` until a
+program turns it on with `CSI > 4 ; 1 m` or `CSI > 4 ; 2 m`. The other key
+modifier resources are not modelled and their queries are ignored.
 
 ## Hints
 

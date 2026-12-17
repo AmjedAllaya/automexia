@@ -28,6 +28,21 @@ pub enum ProfileFocus {
     Save,
     Cancel,
 }
+
+/// Shown when a field refuses text, so a paste that does not fit is never
+/// dropped without a word.
+const TEXT_TOO_LONG: &str =
+    "That text is longer than this field allows and was not added.";
+const TEXT_NOT_ALLOWED: &str =
+    "That text has characters this field cannot hold and was not added.";
+
+/// Forget a refusal once the next edit is accepted, and only a refusal: other
+/// notices, such as a save result, stay until their own action replaces them.
+fn clear_text_notice(notice: &mut Option<&'static str>) {
+    if matches!(*notice, Some(TEXT_TOO_LONG | TEXT_NOT_ALLOWED)) {
+        *notice = None;
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProfileAction {
     Key(HubKey),
@@ -406,6 +421,7 @@ impl ProfileEditor {
                     .chars()
                     .any(super::controller::unsafe_metadata_character)
                 {
+                    self.notice = Some(TEXT_NOT_ALLOWED);
                     return ProfileEffect::None;
                 }
                 let replace = self.replace_text;
@@ -424,12 +440,14 @@ impl ProfileEditor {
                                         draft.port = port;
                                     }
                                     self.replace_text = false;
+                                    clear_text_notice(&mut self.notice);
                                     return ProfileEffect::None;
                                 }
                             }
                         }
                     }
                 }
+                let mut refused = false;
                 if let Some((target, limit)) = self.text_mut() {
                     if (if replace { 0 } else { target.len() })
                         .saturating_add(value.len())
@@ -440,7 +458,14 @@ impl ProfileEditor {
                         }
                         target.push_str(&value);
                         self.replace_text = false;
+                    } else {
+                        refused = true;
                     }
+                }
+                if refused {
+                    self.notice = Some(TEXT_TOO_LONG);
+                } else {
+                    clear_text_notice(&mut self.notice);
                 }
             }
             ProfileAction::Backspace if self.text_focused() => {
@@ -455,6 +480,7 @@ impl ProfileEditor {
                     }
                 }
                 self.replace_text = false;
+                clear_text_notice(&mut self.notice);
             }
             _ => {}
         }

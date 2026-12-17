@@ -553,6 +553,15 @@ fn builtin_themes() -> Vec<(String, Colors)> {
         .collect()
 }
 
+/// The themes whose review frames are written: the reference dark and light
+/// themes and both Catppuccin flavors.
+fn is_reviewed(slug: &str) -> bool {
+    matches!(
+        slug,
+        "aurora-night" | "arctic-day" | "catppuccin-mocha" | "catppuccin-latte"
+    )
+}
+
 fn scene(name: &str) -> &'static Scene {
     SCENES.iter().find(|scene| scene.name == name).unwrap()
 }
@@ -614,7 +623,7 @@ fn every_builtin_theme_renders_every_scene_at_every_scale_and_can_write_review_f
                         scene.name
                     );
                 }
-                let reviewed = matches!(slug.as_str(), "aurora-night" | "arctic-day");
+                let reviewed = is_reviewed(slug);
                 if let Some(directory) = output.as_ref().filter(|_| reviewed) {
                     if scale == 1.0 {
                         write_png(directory, &format!("{}-{slug}", scene.name), &frame);
@@ -630,10 +639,7 @@ fn every_builtin_theme_renders_every_scene_at_every_scale_and_can_write_review_f
             }
         }
         // A selection across several cells and rows, for the review frames.
-        if let Some(directory) = output
-            .as_ref()
-            .filter(|_| matches!(slug.as_str(), "aurora-night" | "arctic-day"))
-        {
+        if let Some(directory) = output.as_ref().filter(|_| is_reviewed(slug)) {
             let frame = render_scene(
                 scene("pods"),
                 *colors,

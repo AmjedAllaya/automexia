@@ -124,10 +124,13 @@ parking_lot = { version = "0.12.5", features = [
 rustc-hash = "2.1.3"
 smallvec = { version = "1.15.2", default-features = false }
 
+# Frozen at the 0.2.0 behaviour (Unicode 16). The terminal grid does not use it
+# any more: `rio-vt` takes Unicode 18 data from `unicode-width` directly and keeps
+# the older answers only where listed in `rio-vt/src/codepoint_width/compat.rs`.
 # unicode-width = "0.2.0"
 unicode-width = { package = "unicode-width-16", version = "0.1.0" }
-unicode-segmentation = "1.13.3"
-unicode-normalization = "0.1.25"
+unicode-segmentation = "1.14.0"
+unicode-normalization = "0.1.26"
 simdutf = "0.7.0"
 base64 = "0.23.0"
 image_rs = { package = "image", version = "0.25.10", default-features = false, features = [
