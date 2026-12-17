@@ -876,6 +876,17 @@ two always agree. It describes the window's palette: a program that changes its
 own colors with OSC 11 does not change it, and with per-profile themes the answer
 follows the theme currently shown. Nothing is sent unless a program asked.
 
+### Size changes
+
+A full-screen program can ask to be told when the terminal changes size, instead of
+waiting for a signal or polling. `CSI ? 2048 h` turns on in-band size reports: the
+terminal answers at once with `CSI 48 ; rows ; columns ; height ; width t`, where
+the first pair counts cells and the second pair is the text area in pixels, and
+sends the same report again whenever the grid or the font size changes while the
+mode stays on. The pixel values are `0` before the cell size is known. `CSI ? 2048 l`
+stops the reports, `CSI ? 2048 $ p` asks whether they are on, and a full reset turns
+them off. Nothing is sent unless a program turned the mode on.
+
 ### Status reports
 
 Programs that probe the terminal before relying on it get an answer instead of a
