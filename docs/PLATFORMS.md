@@ -9,7 +9,7 @@ packaging, and accessibility APIs.
 Build and run all three desktop platforms from the [same source workflow](INSTALLATION.md).
 
 Public packages belong to **[Automexia Releases](https://github.com/AmjedAllaya/automexia/releases)**.
-The current release candidate is `v0.0.4-alpha`; `0.0.1_alpha` remains immutable. The matrix below
+The current release candidate is `v0.0.5-alpha`; `0.0.1_alpha` remains immutable. The matrix below
 specifies package targets and verification ownership; only assets actually
 published on that page have completed release publication. The old separate
 Linux binary repository is no longer a publication destination.
@@ -54,6 +54,12 @@ libraries and desktop/AppStream/URL/terminfo metadata. This proves the supported
 interfaces and package families; it does not claim manual certification of
 every distribution, compositor, GPU, or driver combination.
 
+The installed terminfo entries (`automexia` and `xterm-automexia`) extend
+`xterm-256color` with synchronized updates and the 24-bit colour capabilities
+`Tc`, `setrgbf` and `setrgbb`, so programs that read terminfo, such as tmux and
+Neovim, detect truecolor even when `COLORTERM` was not passed down to them (for
+example through `sudo`).
+
 ## macOS
 
 macOS owns native window behavior, Metal/WGPU integration, universal binary
@@ -61,6 +67,13 @@ assembly, Developer ID signing, notarization, Gatekeeper, and VoiceOver checks.
 Cross-compiling an Apple target from another host is not accepted as native
 evidence because the SDK, window server, GPU stack, and signing policy are
 host-provided.
+
+On macOS and other BSD-derived kernels the pseudo-terminal sizes its output
+queue from the line speed, and a new pty reports a speed of zero. The Unix PTY
+launcher therefore sets a nonzero speed on the child's terminal before the
+shell starts so the queue is not left at its minimum size. A pty has no physical
+line, so the value does not limit throughput; if the system refuses it, the
+launch continues with a warning.
 
 ## BSD and other Unix systems
 
@@ -70,9 +83,24 @@ required CI runner or release artifact and is not included in the machine-declar
 supported platform set. A future support claim requires a native job, package
 ownership, shell tests, and release policy rather than an inferred Linux pass.
 
+## Platform-conditional dependencies
+
+Linux alone cannot see a dependency scoped to another platform, so such a
+dependency can pass there and still break that platform. Declare a crate in the
+plain `[dependencies]` table whenever any code that every platform compiles uses
+it. Use `[target.'cfg(...)'.dependencies]` only for crates whose every use sits
+behind the same `cfg`. `getrandom` was once declared for Unix while a shared
+command called it, which built on Linux and macOS and failed on Windows with an
+unresolved crate. Every pull request now runs a native Windows and a native
+macOS compile check (`cargo check --workspace --all-targets --locked`) that
+catch this class of error on both platforms. The macOS check compiles for
+arm64; the Intel architecture is compiled in the release-candidate gates and the
+manually started native workflows.
+
 ## Evidence levels
 
-- **PR:** deterministic GitHub-Free Ubuntu checks.
+- **PR:** deterministic GitHub-Free Ubuntu checks, plus a native Windows and a
+  native macOS compile check.
 - **Nightly:** longer fuzz, sanitizer, benchmark, and unsigned package work.
 - **Controlled:** real display/hardware, elevated instrumentation, credentials,
   or manual assistive-technology evidence.

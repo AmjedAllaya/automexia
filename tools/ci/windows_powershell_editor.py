@@ -29,6 +29,11 @@ MODULE_PATH = Path('powershell-modules/PSReadLine/2.4.5')
 MAX_ARCHIVE = 2 * 1024 * 1024
 MAX_EXPANDED = 4 * 1024 * 1024
 DOWNLOAD_SECONDS = 120
+DOWNLOAD_HOSTS = frozenset({
+    'www.powershellgallery.com',
+    'cdn.powershellgallery.com',
+    'devopsgallerystorage.blob.core.windows.net',
+})
 FILES = frozenset({'PSReadLine.psd1', 'PSReadLine.psm1', 'PSReadLine.format.ps1xml',
     'Microsoft.PowerShell.PSReadLine.dll', 'Microsoft.PowerShell.Pager.dll',
     'netstd/Microsoft.PowerShell.PSReadLine.Polyfiller.dll',
@@ -120,6 +125,16 @@ def extract_archive(archive: Path, destination: Path, recipe: dict) -> None:
                 raise EditorError('Editor archive member checksum differs from its pin')
 
 
+def trusted_download(url: str) -> bool:
+    """PowerShell Gallery redirects package bytes to Microsoft storage.
+
+    The pinned archive checksum authenticates the bytes; this keeps the
+    download itself on HTTPS and on the gallery's own hosts.
+    """
+    final = urllib.parse.urlsplit(url)
+    return final.scheme == 'https' and final.hostname in DOWNLOAD_HOSTS
+
+
 def download_worker(destination: Path) -> None:
     staging = Path(os.path.abspath(dev_cache.staging_root(root=ROOT)))
     destination = Path(os.path.abspath(destination))
@@ -130,9 +145,7 @@ def download_worker(destination: Path) -> None:
     deadline = time.monotonic() + DOWNLOAD_SECONDS
     url = load_recipe()['package']['url']
     with urllib.request.urlopen(url, timeout=30) as response, destination.open('xb') as output:
-        # PowerShell Gallery redirects package bytes to its Microsoft CDN.
-        final = urllib.parse.urlsplit(response.geturl())
-        if final.scheme != 'https' or final.hostname not in ('www.powershellgallery.com', 'cdn.powershellgallery.com'):
+        if not trusted_download(response.geturl()):
             raise EditorError('Editor download redirected outside the pinned publisher')
         total = 0
         while chunk := response.read(64 * 1024):

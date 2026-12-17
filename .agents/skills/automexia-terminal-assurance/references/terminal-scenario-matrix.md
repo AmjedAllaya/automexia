@@ -44,6 +44,24 @@ Select applicable scenarios by changed invariant. Do not treat this list as a re
 - Long labels, truncation markers, Unicode shaping, selection, hyperlinks, images, overlays, and modal stacking.
 - Semantic and accessible values retain full content even when presentation is fitted or clipped.
 
+## Presentation overlays (output structure, tables, prompts)
+
+Rules and limits are owned by `../../../../docs/OUTPUT-STRUCTURE.md`; read only the section the change touches.
+
+- Terminal text is never rewritten: copy, search, selection, and semantic or accessible values equal the source bytes whatever the styling.
+- Ineligible panes and rows stay plain: alternate screen, mouse capture, prompt and editable-input rows, and rows that are clipped, over budget, or carry control characters.
+- Explicit ANSI color, dim, inverse, hidden, hyperlinks, selection, and search matches take precedence over structure styling.
+- Per-row, per-pass, word, and field limits hold at and beyond the limit, and a steady-state pass does not allocate per frame.
+- Each new rule has a negative case where ordinary prose must stay plain; a missed color is acceptable and a wrong one is not.
+- Fixtures use fictional hosts, users, and paths, and golden changes are reviewed row by row for the intended cause.
+
+## Optional components and host environment
+
+- Each optional dependency (WSL, systemd, Docker, a shell plugin, provider or OpenSSH tooling, a font, a GPU path) absent, present but broken, and present at an older version: Automexia detects it at runtime, degrades with an actionable redacted explanation, and never blocks core terminal input or output.
+- No fix or fixture depends on a distribution name, path, username, hostname, or installed tool set; test values are fictional.
+- Behavior that changes system state, such as keeping a WSL distribution running, has an off setting, a safe default, bounded resources, and a tested reversal and disabled state.
+- Remote and OpenSSH features read only files the user selects, leave user-owned OpenSSH configuration unmodified unless the user explicitly asks, and keep ordinary manual `ssh` use working when the feature is disabled or removed (`../../../../docs/CONNECTION-HUB.md`).
+
 ## Concurrency and resource behavior
 
 - Zero, one, full, and over-capacity queues; cancellation before start and during work; stale generations; worker failure/restart; shutdown under load.

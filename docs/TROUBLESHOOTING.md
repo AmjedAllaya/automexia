@@ -93,6 +93,154 @@ Automexia package. In a source checkout, the [WSL guide](user-guide/remote-and-w
 also describes how to install the hooks inside one distro. Open a new WSL
 shell after installation so its startup files load the adapter.
 
+## WSL setup does not appear, or cannot install `eza`
+
+Automexia checks WSL when you enter exactly `wsl` or `wsl.exe` at an integrated
+PowerShell or CMD prompt, or open a WSL profile from **Settings → Profiles**. It
+shows the warning only while the Bash hook or `eza` is missing.
+
+- **Nothing appears.** `wsl -d NAME`, `wsl ~` and other options skip the
+  automatic check. Select the distro's WSL profile in **Settings → Profiles**
+  and choose **Check WSL setup**, or run
+  `automexia shell-integration doctor --wsl NAME`. When several distros are
+  registered, a plain `wsl` is checked against the one that
+  `wsl --list --verbose` marks with `*`.
+- **It says APT has no `eza` package.** A new distro's package lists are empty
+  until you run `sudo apt update`. Older Ubuntu and Debian releases never
+  carried `eza`; install it with its own instructions. Check again afterward.
+  Automexia does not run `apt update` for you.
+- **It still reports `eza` missing after you installed it.** The check looks on
+  the default `PATH` and in `~/.local/bin`, `~/.cargo/bin`, `/snap/bin` and
+  `/home/linuxbrew/.linuxbrew/bin`. Elsewhere, your shell can use `eza` while
+  the check cannot see it; add one of those folders or a link to it.
+- **Installer and app version.** A release without a Windows installer leaves
+  the previous release as the newest download, and an older build has no WSL
+  check at all. Run `automexia --version` and compare it with the
+  [newest release](INSTALLATION.md) before assuming WSL setup is broken.
+
+## A remote host reports an unknown terminal type
+
+Messages such as `'xterm-automexia': unknown terminal type` or a broken `clear`,
+`less` or `vim` on the remote host mean the host has no terminfo entry for the
+terminal type your pane advertises. OpenSSH forwards the local `TERM` by default.
+
+1. In Bash, Zsh or Fish inside Automexia, run `type ssh`. It should report a
+   function from the Automexia shell integration. If it reports a file or alias,
+   load the integration again (see [Shell integration](SHELL-INTEGRATION.md#typed-ssh))
+   or use `automexia +ssh -- host` directly.
+2. Check that `AUTOMEXIA_SSH` is not set to `0` and that a custom `ssh` alias or
+   function is not taking precedence.
+3. For other shells, run `TERM=xterm-256color ssh host` or
+   `automexia +ssh --integration terminal -- host`.
+4. As a last resort on the remote side, set `TERM=xterm-256color` in that
+   session.
+
+Another `TERM` that you or a multiplexer chose is never changed.
+
+If you turned on `AUTOMEXIA_SSH_TERMINFO=1` or `--terminfo` and a host that was
+rebuilt under the same name now reports the unknown terminal, Automexia still
+remembers that it installed the definition there. Run
+`automexia +ssh-cache --remove user@host` (add `:port` for a port other than 22)
+and connect again, or `automexia +ssh-cache --prune` to drop expired records.
+A host that cannot take the definition (no `sh` or `tic`) keeps using
+`xterm-256color`.
+
+## `wsl` takes a long time to open
+
+Most of the wait usually comes from WSL and the distro rather than the
+terminal. To see where the time goes, run this in PowerShell or Command Prompt:
+
+```powershell
+automexia shell-integration doctor --wsl --startup
+```
+
+Add a distro name after `--wsl` to check a distro other than the default. The
+check starts WSL if it isn't running and times two launches. Inside the distro
+it reads how long systemd took to boot and how long WSL waited for your login
+session, lists the slowest services, counts the Windows folders in `PATH`, and
+runs your login shell up to three times to time it. With Bash 5 it also names
+the slowest startup lines. It ends with what would help most.
+
+The check changes no settings, but your startup files run as they do when a
+terminal opens, so anything they start, such as an SSH agent, starts too. The
+report shows file locations and the first word of each slow command, never the
+command's arguments or a value after `=`.
+
+WSL stops a distro about 15 seconds after its last process exits, so the next
+`wsl` boots it again. With keep-warm on, the default, Automexia starts a distro
+in the background as soon as it opens: the one you used in Automexia in the
+last 14 days, or else WSL's default distro. A low-priority helper,
+`automexia.exe --automexia-wsl-warm-up`, keeps it running after Automexia
+closes, so reopening Automexia doesn't wait for a boot. The installed version
+also starts the helper when you sign in to Windows, if you opened Automexia in
+the last 14 days, so the first `wsl` of the day doesn't wait either. A hidden
+`wsl.exe` process that runs `cat` holds the distro open; `wsl --list --running`
+shows the distro as running. The helper ends when you sign out, run
+`wsl --shutdown`, or set `keep-warm = false` under `[wsl]` in the
+[configuration](CONFIGURATION.md#wsl). A `wsl` run while WSL is still starting,
+right after sign-in or right after the first Automexia launch, waits only for
+the rest of that start. `automexia shell-integration doctor --wsl --startup`
+shows how long that start takes and which services slow it down.
+
+**`wsl --shutdown` takes longer with Automexia open.** With keep-warm on, the
+default, Automexia keeps a distro running, so `wsl --shutdown` has a running
+distro to stop: its init system stops the services, then WSL stops the VM. In a
+terminal that keeps nothing running, WSL has usually stopped on its own after a
+minute or so without use, and the command returns at once. When you type exactly
+`wsl --shutdown`, or `wsl.exe --shutdown`, at an integrated PowerShell prompt,
+Automexia lets go of its own hold on WSL before the command runs: it ends the
+hidden `cat` process and the background helper, so neither is among what WSL has
+to stop. It does not warm WSL again after the stop. The next use of WSL in Automexia does: opening a WSL tab or pane,
+or running a plain `wsl` at an integrated prompt. Turning keep-warm off and on
+again also warms it. The stop itself takes as long as the distro needs.
+Other ways to run the command, such as in Command Prompt, from a script, or
+chained to another command, are not recognized; Automexia's hold then ends when
+WSL stops it, as before. `wsl --terminate` stops one distro, which ends
+Automexia's hold only if it is that distro, and is not recognized either.
+
+To time the stop, run `Measure-Command { wsl --shutdown }` in PowerShell. To get
+the same time as a terminal that keeps nothing running, set `keep-warm = false`
+under `[wsl]` in the [configuration](CONFIGURATION.md#wsl), close Automexia, and
+wait a minute before timing it; WSL then stops idle distros again, and the
+first `wsl` after a pause waits for a boot, as it did before keep-warm.
+
+The changes below are optional, and you make them yourself. Automexia never
+edits WSL, systemd or shell configuration for you.
+
+- **Cold start after idle, outside Automexia.** To keep distros running longer
+  everywhere, set `instanceIdleTimeout` in milliseconds under `[general]` in
+  `%UserProfile%\.wslconfig`, or `-1` to never stop them, then run
+  `wsl --shutdown` once. A running distro keeps using memory.
+- **Services that delay boot.** With systemd enabled, WSL waits for your login
+  session before it opens your shell, for up to `initTimeout` milliseconds
+  under `[boot]` in `/etc/wsl.conf` (10 seconds by default). Inside the distro,
+  `systemd-analyze critical-chain` shows what boot waited for and
+  `systemd-analyze blame` lists slow units. The startup check names the change
+  for the two services that most often dominate a WSL boot when either takes a
+  second or more. A heavy service such as Docker can start on first use
+  instead: `sudo systemctl disable docker.service containerd.service` keeps
+  `docker.socket`, which starts Docker when a client connects. Containers with
+  a restart policy then start only after Docker does. A service that holds boot
+  until a network is online, `systemd-networkd-wait-online.service` or
+  `NetworkManager-wait-online.service`, is rarely needed because WSL sets up
+  the network before your distribution starts; `sudo systemctl disable` on the
+  unit the check names skips that wait. Any other slow service gets the general
+  advice only.
+- **Slow shell startup files.** The startup check times your shell and, with
+  Bash 5, lists its slowest lines. Version managers initialized on every shell
+  start, such as pyenv, nvm and conda, are common causes; their documentation
+  describes caching or lazy loading. To trace every line yourself, run
+  `PS4='+$EPOCHREALTIME ' bash -lixc exit 2>&1 | less`.
+- **Windows `PATH` lookups.** WSL appends the Windows `PATH` by default, so
+  lookups for missing commands search many `/mnt/c` directories. Setting
+  `appendWindowsPath = false` under `[interop]` in `/etc/wsl.conf` avoids that,
+  but Windows commands such as `code` then need their full paths.
+
+When a shell starts, the Automexia Bash and Zsh integrations run one short
+helper that reads the distro name, and they verify generated aliases if you
+have any. In WSL they leave the Windows `PATH` folders out when they look for
+`eza`. The startup check lists their lines too when they are slow.
+
 ## `ls` has no icons or category colors
 
 - PowerShell/CMD: rerun `cargo automexia`; check that
@@ -149,6 +297,38 @@ Move Linux work to a WSL-native checkout such as `~/src/automexia-terminal` and
 keep Windows/MSVC work in the NTFS checkout. Do not share `target/` between
 them. The complete workflow is in [Windows and WSL development](WSL-DEVELOPMENT.md).
 
+## `cargo clean` or `cargo purge` reports "Access is denied" on Windows
+
+Windows does not let Cargo delete an executable while a process runs it.
+Earlier versions of `cargo automexia` ran a copy of the debug build from
+`target\automexia-runtime`, so `cargo clean` failed on that copy for as long as
+it ran. A copy can run after the last window closes: with keep-warm on, the
+default, a hidden `automexia.exe --automexia-wsl-warm-up` helper keeps running
+from the same copy. The [`wsl` section](#wsl-takes-a-long-time-to-open)
+describes the helper.
+
+Current `cargo automexia` runs its copies from a directory beside your other
+local Automexia data, outside the Cargo target, so `cargo clean` no longer
+meets a running copy. The first launch after you update removes the earlier
+`target\automexia-runtime` folder once nothing in it runs. If a launch reports
+copies it retained, or `cargo clean` still fails, release the process that
+holds the old copy, then clean again:
+
+1. End the helper. With an Automexia window open, set `keep-warm = false` under
+   `[wsl]` in the [configuration](CONFIGURATION.md#wsl); Automexia then stops
+   the helper. Or run `wsl --shutdown`, which stops every running distro and
+   ends the helper with them.
+2. Close every Automexia window you started from the checkout. If the failing
+   path is still in use, open Task Manager, find the `automexia.exe` whose
+   file location is that path, and end it.
+3. Run `cargo clean` or `cargo purge` again. Or run `cargo automexia` once
+   more, which removes copies that no longer run.
+
+To see the launch copies' location and size, run `cargo storage`; set
+`AUTOMEXIA_LAUNCH_DIR` to an absolute directory to keep them elsewhere. The
+directory holds only copies of the debug build and the console runtime, so you
+can delete it whenever Automexia is not running.
+
 ## C: or D: is filling up
 
 First inspect rather than delete:
@@ -157,11 +337,14 @@ First inspect rather than delete:
 cargo storage
 ```
 
-Close Automexia windows, then remove workspace build artifacts with:
+Remove workspace build artifacts with:
 
 ```text
 cargo purge
 ```
+
+The copies that `cargo automexia` runs are outside the target and are not
+removed by it; `cargo storage` shows their size and location.
 
 The complete gate uses an isolated target and removes it after ordinary success
 or failure. If `AUTOMEXIA_KEEP_VERIFY_TARGET=1` was set for diagnosis, unset it

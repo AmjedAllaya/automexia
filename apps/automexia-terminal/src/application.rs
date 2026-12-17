@@ -44,6 +44,14 @@ mod wsl_setup;
 
 const CUSTOM_RESIZE_BORDER_PX: f64 = 6.0;
 
+/// Desktop notification identity: the IDs the installers register (the
+/// Windows Start menu shortcut's AppUserModelID, the Linux desktop entry).
+const NOTIFICATION_IDENTITY: rio_notifier::AppIdentity = rio_notifier::AppIdentity {
+    name: rio_backend::config::product::PRODUCT_NAME,
+    windows_app_id: rio_backend::config::product::APPLICATION_ID,
+    desktop_entry: rio_backend::config::product::DESKTOP_ENTRY,
+};
+
 #[derive(Debug, PartialEq, Eq)]
 enum RouteRedrawDecision {
     Ready,
@@ -232,22 +240,31 @@ fn close_requires_confirmation(intent: CloseIntent, enabled: bool) -> bool {
 enum WheelEventTarget {
     Blocked,
     CommandPalette,
+    ConnectionHub,
     Terminal,
 }
 
 /// Resolve the single owner of a wheel event before any pane, terminal, or
 /// PTY-facing behavior runs. The command palette is above secondary overlays
 /// in the modal stack; confirmation and non-terminal routes remain absolute
-/// blockers.
+/// blockers. The Connection Hub owns the wheel only while nothing is stacked
+/// on top of it, and it scrolls its own list, never the terminal behind it.
 #[inline]
 fn wheel_event_target(
     route_is_terminal: bool,
     hard_blocker_active: bool,
+    connection_hub_active: bool,
     secondary_modal_active: bool,
     command_palette_active: bool,
 ) -> WheelEventTarget {
     if !route_is_terminal || hard_blocker_active {
         WheelEventTarget::Blocked
+    } else if connection_hub_active {
+        if secondary_modal_active || command_palette_active {
+            WheelEventTarget::Blocked
+        } else {
+            WheelEventTarget::ConnectionHub
+        }
     } else if command_palette_active {
         WheelEventTarget::CommandPalette
     } else if secondary_modal_active {
@@ -433,6 +450,14 @@ impl Application<'_> {
             #[cfg(target_os = "macos")]
             quake_previous_app: None,
         };
+        // Off the startup path: the worker waits before warming a distribution.
+        #[cfg(windows)]
+        crate::automexia::wsl::keep_warm::start(
+            rio_backend::config::config_dir_path(),
+            crate::context::launch_broker::windows_system_directory()
+                .map(|directory| directory.join("wsl.exe")),
+            application.config.wsl.keep_warm,
+        );
         application.initialize_extension_inventory();
         application.package_customizations.request_refresh();
         application
@@ -454,6 +479,7 @@ impl Application<'_> {
             &mut config,
         );
         self.config = config;
+        self.publish_git_changes_marker();
         self.router.set_information_bar_recipe(
             self.user_preferences.visual.information_bar.recipe(),
         );
@@ -652,7 +678,7 @@ impl Application<'_> {
     }
 
     fn handle_desktop_notification(&self, title: &str, body: &str) {
-        rio_notifier::send_notification(title, body);
+        rio_notifier::send_notification(NOTIFICATION_IDENTITY, title, body);
     }
 
     pub fn run(
@@ -1036,7 +1062,17 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         match event.payload {
             #[cfg(windows)]
             RioEventType::Rio(RioEvent::WslSetupHint { route, receipt }) => {
+                // A bare `wsl` accepted at an integrated Windows prompt.
+                crate::automexia::wsl::keep_warm::note_used(
+                    crate::automexia::wsl::keep_warm::Target::Default,
+                );
                 self.start_wsl_setup(window_id, route, None, Some(receipt), false);
+            }
+            #[cfg(windows)]
+            RioEventType::Rio(RioEvent::WslShutdown) => {
+                // `wsl --shutdown` accepted at an integrated Windows prompt:
+                // let go of what keeps WSL running before the command stops it.
+                crate::automexia::wsl::keep_warm::release_for_stop();
             }
             #[cfg(windows)]
             RioEventType::Rio(RioEvent::WslSetupResponse { route, choice }) => {
@@ -1328,6 +1364,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
                 self.base_config = base_config;
                 self.config = config;
+                self.publish_git_changes_marker();
 
                 for route in self.router.routes.values_mut() {
                     route.update_config(
@@ -1503,7 +1540,19 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 }
             }
             RioEventType::Rio(RioEvent::DesktopNotification { title, body }) => {
-                self.handle_desktop_notification(&title, &body);
+                // Output must not interrupt someone already looking at the
+                // window; it only notifies about a window in the background.
+                let focused = self
+                    .router
+                    .routes
+                    .get(&window_id)
+                    .map(|route| route.window.is_focused);
+                if rio_backend::config::notifications::admits_output_notification(
+                    &self.config.notifications,
+                    focused,
+                ) {
+                    self.handle_desktop_notification(&title, &body);
+                }
             }
             RioEventType::Rio(RioEvent::PrepareRender(millis)) => {
                 if let Some(route) = self.router.routes.get(&window_id) {
@@ -1621,6 +1670,20 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                             &dimension,
                         ));
                         context.messenger.send_bytes(text.into_bytes());
+                    }
+                }
+            }
+            RioEventType::Rio(RioEvent::ColorSchemeRequest(route_id)) => {
+                if let Some(route) = self.router.routes.get_mut(&window_id) {
+                    let scheme = route.window.screen.color_scheme();
+                    // Answer on the PTY that asked, not the focused one.
+                    if let Some(context) = route
+                        .window
+                        .screen
+                        .context_manager
+                        .get_by_route_id(route_id)
+                    {
+                        context.messenger.send_write(scheme.report().as_bytes());
                     }
                 }
             }
@@ -2143,6 +2206,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                 == crate::renderer::connection_hub::ConnectionHubHit::ReviewFiles
                             {
                                 route.choose_connection_hub_files();
+                            } else if hit
+                                == crate::renderer::connection_hub::ConnectionHubHit::CopyCommand
+                            {
+                                route.window.screen.copy_reviewed_openssh_command(
+                                    &mut self.router.clipboard,
+                                );
                             } else {
                                 route.window.screen.handle_connection_hub_hit(hit);
                             }
@@ -3135,8 +3204,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
 
             WindowEvent::MouseWheel { delta, phase, .. } => {
                 let hard_blocker_active =
-                    route.window.screen.renderer.confirm_quit.is_active()
-                        || route.window.screen.connection_hub_is_active();
+                    route.window.screen.renderer.confirm_quit.is_active();
+                let connection_hub_active =
+                    route.window.screen.connection_hub_is_active();
                 let secondary_modal_active =
                     route.window.screen.renderer.assistant.is_active()
                         || route
@@ -3155,10 +3225,52 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                 match wheel_event_target(
                     route.path == RoutePath::Terminal,
                     hard_blocker_active,
+                    connection_hub_active,
                     secondary_modal_active,
                     route.window.screen.renderer.command_palette.is_enabled(),
                 ) {
                     WheelEventTarget::Blocked => return,
+                    WheelEventTarget::ConnectionHub => {
+                        if self.config.hide_cursor_when_typing {
+                            route.window.winit_window.set_cursor_visible(true);
+                        }
+                        let changed = match delta {
+                            MouseScrollDelta::LineDelta(_, lines) => {
+                                route.window.screen.scroll_connection_hub_lines(lines)
+                            }
+                            MouseScrollDelta::PixelDelta(lpos) => match phase {
+                                TouchPhase::Moved => {
+                                    let magnitude = lpos.x.hypot(lpos.y);
+                                    let physical_vertical = if magnitude > 0.0
+                                        && lpos.x.abs() / magnitude > 0.9
+                                    {
+                                        0.0
+                                    } else {
+                                        lpos.y
+                                    };
+                                    let vertical = logical_wheel_pixels(
+                                        physical_vertical,
+                                        route.window.screen.sugarloaf.scale_factor(),
+                                    );
+                                    route
+                                        .window
+                                        .screen
+                                        .scroll_connection_hub_pixels(vertical)
+                                }
+                                _ => {
+                                    route
+                                        .window
+                                        .screen
+                                        .reset_connection_hub_scroll_gesture();
+                                    false
+                                }
+                            },
+                        };
+                        if changed {
+                            route.request_redraw();
+                        }
+                        return;
+                    }
                     WheelEventTarget::CommandPalette => {
                         if self.config.hide_cursor_when_typing {
                             route.window.winit_window.set_cursor_visible(true);
@@ -3707,6 +3819,8 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_profile_work(event_loop);
         #[cfg(windows)]
         self.finish_wsl_setup();
+        #[cfg(windows)]
+        crate::automexia::wsl::keep_warm::set_enabled(self.config.wsl.keep_warm);
         let scheduled = self.scheduler.update();
         let cleanup = self.router.workers.poll_cleanup();
         let next_wake = scheduled
@@ -3795,6 +3909,8 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.router.hide_windows_for_exit();
         #[cfg(windows)]
         self.wsl_setup.request_shutdown();
+        #[cfg(windows)]
+        crate::automexia::wsl::keep_warm::request_shutdown();
         let shutdown_requests = self.router.request_pty_shutdown();
         tracing::debug!(shutdown_requests, "final PTY shutdown broadcast completed");
         // Destroy native surfaces before service waits, including backends
@@ -3804,6 +3920,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         #[cfg(windows)]
         if !self.wsl_setup.finish_shutdown() {
             tracing::warn!("WSL setup check did not finish before shutdown");
+        }
+        #[cfg(windows)]
+        if !crate::automexia::wsl::keep_warm::finish_shutdown() {
+            tracing::warn!("WSL keep-warm did not stop before shutdown");
         }
         if !self
             .router
@@ -4132,27 +4252,54 @@ mod custom_chrome_tests {
     #[test]
     fn palette_owns_wheel_before_pane_selection_terminal_scrollback_or_pty_input() {
         assert_eq!(
-            wheel_event_target(true, false, false, true),
+            wheel_event_target(true, false, false, false, true),
             WheelEventTarget::CommandPalette
         );
         assert_eq!(
-            wheel_event_target(true, false, false, false),
+            wheel_event_target(true, false, false, false, false),
             WheelEventTarget::Terminal
         );
         assert_eq!(
-            wheel_event_target(true, true, false, true),
+            wheel_event_target(true, true, false, false, true),
             WheelEventTarget::Blocked
         );
         assert_eq!(
-            wheel_event_target(false, false, false, true),
+            wheel_event_target(false, false, false, false, true),
             WheelEventTarget::Blocked
         );
         assert_eq!(
-            wheel_event_target(true, false, true, true),
+            wheel_event_target(true, false, false, true, true),
             WheelEventTarget::CommandPalette
         );
         assert_eq!(
-            wheel_event_target(true, false, true, false),
+            wheel_event_target(true, false, false, true, false),
+            WheelEventTarget::Blocked
+        );
+    }
+
+    #[test]
+    fn connection_hub_owns_wheel_unless_something_is_stacked_above_it() {
+        // The Hub scrolls its own list and never the terminal behind it.
+        assert_eq!(
+            wheel_event_target(true, false, true, false, false),
+            WheelEventTarget::ConnectionHub
+        );
+        // Quit confirmation, other modals, the palette and non-terminal routes
+        // still win, exactly as they did when the Hub blocked the wheel.
+        assert_eq!(
+            wheel_event_target(true, true, true, false, false),
+            WheelEventTarget::Blocked
+        );
+        assert_eq!(
+            wheel_event_target(true, false, true, true, false),
+            WheelEventTarget::Blocked
+        );
+        assert_eq!(
+            wheel_event_target(true, false, true, false, true),
+            WheelEventTarget::Blocked
+        );
+        assert_eq!(
+            wheel_event_target(false, false, true, false, false),
             WheelEventTarget::Blocked
         );
     }

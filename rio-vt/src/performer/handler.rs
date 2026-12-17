@@ -164,6 +164,13 @@ pub trait Handler {
     /// OSC 133 `C`: the command associated with the latest prompt started.
     fn semantic_command_start(&mut self, _accepted_bare_wsl: bool) {}
 
+    /// OSC 133 `C` naming the accepted line as `wsl --shutdown`. The command
+    /// starts like any other; a handler that does not act on the name needs
+    /// nothing more.
+    fn semantic_command_start_wsl_shutdown(&mut self) {
+        self.semantic_command_start(false);
+    }
+
     /// OSC 133 `D`: the command associated with the latest prompt completed.
     fn semantic_command_end(&mut self, _exit_code: Option<i32>) {}
 
@@ -244,6 +251,18 @@ pub trait Handler {
 
     /// Report device status.
     fn device_status(&mut self, _: usize) {}
+
+    /// `CSI ? 6 n` (DECXCPR): report the cursor position with its page number.
+    fn extended_cursor_position(&mut self) {}
+
+    /// `CSI ? Ps n`: a private status request (printer, keyboard, locator, ...)
+    /// that has a fixed reply, with the second parameter when there is one
+    /// (`CSI ? 63 ; Pid n` carries a request id).
+    fn private_device_status(&mut self, _request: usize, _id: u16) {}
+
+    /// `CSI ? 996 n`: a program asks which colour scheme the terminal uses.
+    /// Answer with `ColorScheme::report` on the same PTY.
+    fn color_scheme_request(&mut self) {}
 
     /// Move cursor forward `cols`.
     fn move_forward(&mut self, _: Column) {}
@@ -337,6 +356,12 @@ pub trait Handler {
     /// Reset terminal state.
     fn reset_state(&mut self) {}
 
+    /// DECSTR (`CSI ! p`): soft terminal reset.
+    ///
+    /// Resets modes, margins, the pen, character sets and the saved cursor to
+    /// their defaults without clearing the screen or moving the cursor.
+    fn soft_reset(&mut self) {}
+
     /// Reverse Index.
     ///
     /// Move the active position to the same horizontal position on the
@@ -421,6 +446,22 @@ pub trait Handler {
 
     /// Report text area size in characters.
     fn text_area_size_chars(&mut self) {}
+
+    /// `CSI Pi ; Pg ; Pt ; Pl ; Pb ; Pr * y` (DECRQCRA): a program asks for the
+    /// checksum of a rectangle of the screen. Coordinates are 1-based and zero
+    /// means omitted; the page is ignored. Answered only when the host opted in.
+    fn checksum_rectangle(
+        &mut self,
+        _id: u16,
+        _top: u16,
+        _left: u16,
+        _bottom: u16,
+        _right: u16,
+    ) {
+    }
+
+    /// `CSI Ps # y` (XTCHECKSUM): choose how DECRQCRA calculates its checksum.
+    fn set_checksum_flags(&mut self, _flags: u16) {}
 
     /// Report a graphics attribute.
     fn graphics_attribute(&mut self, _: u16, _: u16) {}
@@ -1261,19 +1302,28 @@ impl<U: Handler> Perform for Performer<'_, U> {
                     .set_hyperlink(osc::parse_hyperlink(params[1], params[2]));
             }
 
-            // OSC 9;4 progress; OSC 9 desktop notification fallback.
-            b"9" => {
-                if let Some(report) = osc::parse_progress_report(params) {
-                    self.handler.set_progress_report(report);
-                } else if params.len() >= 2 {
-                    let body = std::str::from_utf8(params[1])
-                        .unwrap_or_default()
-                        .to_string();
-                    self.handler.desktop_notification(String::new(), body);
-                } else {
-                    unhandled(params);
+            // OSC 9 is a ConEmu sub-command or an iTerm2 notification. A
+            // sub-command only counts when a `;` follows it (`9;4` alone is a
+            // notification reading "4"). 9;4 progress is consumed even when its
+            // payload is invalid, and the other ConEmu sub-commands, which
+            // Automexia does not implement, are dropped: a malformed or
+            // unsupported sub-command must not pop a notification whose body is
+            // its number or a path. Anything else is a notification.
+            b"9" => match params.get(1).copied() {
+                Some(b"4") if params.len() > 2 => {
+                    if let Some(report) = osc::parse_progress_report(params) {
+                        self.handler.set_progress_report(report);
+                    }
                 }
-            }
+                Some(sub) if params.len() > 2 && osc::is_conemu_subcommand(sub) => {
+                    unhandled(params)
+                }
+                Some(_) => self.handler.desktop_notification(
+                    String::new(),
+                    osc::parse_notification_body(params),
+                ),
+                None => unhandled(params),
+            },
 
             // OSC 133 - semantic prompt zones (shell integration).
             b"133" => {
@@ -1286,6 +1336,9 @@ impl<U: Handler> Perform for Performer<'_, U> {
                         }
                         osc::SemanticCommand::Start { accepted_bare_wsl } => {
                             self.handler.semantic_command_start(accepted_bare_wsl);
+                        }
+                        osc::SemanticCommand::StartWslShutdown => {
+                            self.handler.semantic_command_start_wsl_shutdown();
                         }
                         osc::SemanticCommand::End { exit_code } => {
                             self.handler.semantic_command_end(exit_code);
@@ -1562,7 +1615,26 @@ impl<U: Handler> Perform for Performer<'_, U> {
                 }
             }
             ('n', []) => handler.device_status(next_param_or(0) as usize),
+            ('n', [b'?']) => match next_param_or(0) {
+                // Color scheme query (contour/Ghostty); answered with CSI ? 997 ; Ps n.
+                996 => handler.color_scheme_request(),
+                6 => handler.extended_cursor_position(),
+                request @ (15 | 25 | 26 | 55 | 56 | 62 | 63 | 75 | 85) => {
+                    handler.private_device_status(request as usize, next_param_or(0))
+                }
+                _ => csi_unhandled!(),
+            },
             ('P', []) => handler.delete_chars(next_param_or(1) as usize),
+            ('p', [b'!']) => {
+                // DECSTR (CSI ! p) -- Soft Terminal Reset. It takes no
+                // parameters, so a sequence carrying any is not DECSTR. The
+                // parser reports a bare `CSI ! p` as one defaulted parameter.
+                if params.len() <= 1 && next_param_or(0) == 0 {
+                    handler.soft_reset();
+                } else {
+                    csi_unhandled!();
+                }
+            }
             ('p', [b'$']) => {
                 let mode = next_param_or(0);
                 handler.report_mode(Mode::new(mode));
@@ -1652,6 +1724,17 @@ impl<U: Handler> Perform for Performer<'_, U> {
             ('u', []) => handler.restore_cursor_position(),
             ('X', []) => handler.erase_chars(Column(next_param_or(1) as usize)),
             ('Z', []) => handler.move_backward_tabs(next_param_or(1)),
+            ('y', [b'*']) => {
+                let id = next_param_or(0);
+                // The second parameter is the page; there is only one.
+                let _page = next_param_or(0);
+                let top = next_param_or(0);
+                let left = next_param_or(0);
+                let bottom = next_param_or(0);
+                let right = next_param_or(0);
+                handler.checksum_rectangle(id, top, left, bottom, right);
+            }
+            ('y', [b'#']) => handler.set_checksum_flags(next_param_or(0)),
             _ => csi_unhandled!(),
         };
     }
@@ -3017,11 +3100,20 @@ mod tests {
                 accepted_bare_wsl: true
             })
         );
+        assert_eq!(
+            parse(&[b"133", b"C", b"amx-wsl=shutdown"]),
+            Some(SemanticCommand::StartWslShutdown)
+        );
         for params in [
             &[b"133".as_slice(), b"C"][..],
             &[b"133", b"C", b"amx-wsl=11"],
             &[b"133", b"C", b"amx-wsl=1", b"extra"],
             &[b"133", b"CA", b"amx-wsl=1"],
+            // The shutdown option is exact, and only the start marker takes it.
+            &[b"133", b"C", b"amx-wsl=shutdown", b"extra"],
+            &[b"133", b"C", b"amx-wsl=Shutdown"],
+            &[b"133", b"C", b"amx-wsl=shutdown2"],
+            &[b"133", b"CA", b"amx-wsl=shutdown"],
         ] {
             assert_eq!(
                 parse(params),
@@ -3692,5 +3784,138 @@ mod tests {
 
         // Buffer should maintain capacity
         assert!(state.buffer.capacity() >= first_len);
+    }
+
+    /// Records what the OSC handlers whose payloads may contain `;` dispatch.
+    #[derive(Default)]
+    struct OscPayloadHandler {
+        notifications: Vec<(String, String)>,
+        progress: Vec<crate::event::ProgressReport>,
+        directories: Vec<std::path::PathBuf>,
+        links: Vec<Option<String>>,
+    }
+
+    impl Handler for OscPayloadHandler {
+        fn desktop_notification(&mut self, title: String, body: String) {
+            self.notifications.push((title, body));
+        }
+
+        fn set_progress_report(&mut self, report: crate::event::ProgressReport) {
+            self.progress.push(report);
+        }
+
+        fn set_current_directory(&mut self, path: std::path::PathBuf) {
+            self.directories.push(path);
+        }
+
+        fn set_hyperlink(&mut self, link: Option<Hyperlink>) {
+            self.links.push(link.map(|link| link.uri().to_owned()));
+        }
+    }
+
+    /// Feed `input` split at every byte, so a `;` is seen both as the end of a
+    /// read and as the start of one.
+    fn osc_payload_run(input: &[u8]) -> Vec<OscPayloadHandler> {
+        (0..=input.len())
+            .map(|split| {
+                let mut handler = OscPayloadHandler::default();
+                let mut processor = Processor::default();
+                processor.advance(&mut handler, &input[..split]);
+                processor.advance(&mut handler, &input[split..]);
+                handler
+            })
+            .collect()
+    }
+
+    #[test]
+    fn osc8_uri_with_semicolons_is_kept_whole() {
+        let uri = "https://example.com/a;b;c?x=1;y=2";
+        let input = format!("\x1b]8;id=1;{uri}\x07text\x1b]8;;\x07");
+        for handler in osc_payload_run(input.as_bytes()) {
+            assert_eq!(handler.links, [Some(uri.to_owned()), None]);
+        }
+    }
+
+    #[test]
+    fn osc7_directory_with_semicolons_is_kept_whole() {
+        let input = b"\x1b]7;file:///home/user/a;b%20c;d\x07";
+        for handler in osc_payload_run(input) {
+            assert_eq!(
+                handler.directories,
+                [std::path::PathBuf::from("/home/user/a;b c;d")]
+            );
+        }
+    }
+
+    #[test]
+    fn osc9_notification_body_with_semicolons_is_kept_whole() {
+        for (input, body) in [
+            (&b"\x1b]9;build finished\x07"[..], "build finished"),
+            (&b"\x1b]9;a;b;c\x07"[..], "a;b;c"),
+            (&b"\x1b]9;one; two ;three\x1b\\"[..], "one; two ;three"),
+            // A leading digit that is not a ConEmu sub-command is body text.
+            (&b"\x1b]9;13;x\x07"[..], "13;x"),
+            (&b"\x1b]9;4\x07"[..], "4"),
+            (&b"\x1b]9;9\x07"[..], "9"),
+        ] {
+            for handler in osc_payload_run(input) {
+                assert_eq!(
+                    handler.notifications,
+                    [(String::new(), body.to_owned())],
+                    "{:?}",
+                    String::from_utf8_lossy(input)
+                );
+                assert!(handler.progress.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn osc9_conemu_subcommands_are_not_notifications() {
+        // Working directory (9;9), the other ConEmu sub-commands Automexia
+        // does not implement, and progress with a payload it rejects.
+        for input in [
+            &b"\x1b]9;9;C:\\Users\\someone\x07"[..],
+            b"\x1b]9;9;\"C:\\Users\\someone\"\x07",
+            b"\x1b]9;9;/home/user/a;b\x07",
+            b"\x1b]9;1;500\x07",
+            b"\x1b]9;2;message\x07",
+            b"\x1b]9;3;tab title\x07",
+            b"\x1b]9;12;\x07",
+            b"\x1b]9;4;9;50\x07",
+        ] {
+            for handler in osc_payload_run(input) {
+                assert!(
+                    handler.notifications.is_empty(),
+                    "{:?}",
+                    String::from_utf8_lossy(input)
+                );
+                assert!(handler.progress.is_empty());
+                // Nothing here reports a working directory: OSC 9;9 carries no
+                // host, so unlike OSC 7 it cannot be told from a remote shell's.
+                assert!(handler.directories.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn osc9_progress_still_reports() {
+        for handler in osc_payload_run(b"\x1b]9;4;1;42\x07\x1b]9;4;0\x07") {
+            assert_eq!(handler.progress.len(), 2);
+            assert_eq!(handler.progress[0].progress, Some(42));
+            assert!(handler.notifications.is_empty());
+        }
+    }
+
+    #[test]
+    fn osc777_notification_body_with_semicolons_is_kept_whole() {
+        for handler in
+            osc_payload_run(b"\x1b]777;notify;Build;done; 3 failed;1 skipped\x07")
+        {
+            assert_eq!(
+                handler.notifications,
+                [("Build".to_owned(), "done; 3 failed;1 skipped".to_owned())]
+            );
+        }
     }
 }

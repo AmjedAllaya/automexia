@@ -7,11 +7,14 @@ use automexia_connectivity::connections::{
 };
 use automexia_devops_ssh::GrantKind;
 use automexia_extension_runtime::CompletionWake;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::direct_openssh::{
     parse_literal_direct_openssh_port, prepare_literal_direct_openssh_typed,
-    validate_literal_direct_openssh_destination, validate_literal_direct_openssh_user,
-    CurrentDirectOpenSshReview, CurrentDirectOpenSshReviewError,
+    split_literal_destination, validate_literal_direct_openssh_destination,
+    validate_literal_direct_openssh_destination_draft,
+    validate_literal_direct_openssh_user, CurrentDirectOpenSshReview,
+    CurrentDirectOpenSshReviewError,
 };
 use automexia_ui_model::connection_hub::{
     apply_hub_key, hub_catalog_controls_visible, project_connection_catalog,
@@ -27,11 +30,12 @@ use automexia_ui_model::connection_hub::{
     WorkspaceRestoreView, MAX_CATALOG_QUERY_BYTES, MAX_VISIBLE_ROWS,
 };
 
+use super::wheel::WheelAccumulator;
 use super::{
     platform_setup_guidance, review_library_workspace_restore, ConnectionHubRuntime,
-    GrantReviewState, HubLibrarySnapshot, HubMetadataChangeState, HubRuntimeErrorCode,
-    HubRuntimeSnapshot, HubRuntimeState, HubStoreState, MetadataChangeReview,
-    PlatformFamily, ProviderProductPublication, SetupGuidance,
+    GrantReviewState, HubLibrarySnapshot, HubMetadataChangeState, HubPreferences,
+    HubRuntimeErrorCode, HubRuntimeSnapshot, HubRuntimeState, HubStoreState, LibraryEdit,
+    MetadataChangeReview, PlatformFamily, ProviderProductPublication, SetupGuidance,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +146,9 @@ pub struct ConnectionHubController {
     #[cfg(test)]
     projection_refresh_count: u64,
     library_preferences_applied: bool,
+    /// The view last handed to the library worker, so closing the Hub twice
+    /// before the first save is visible does not queue the same edit again.
+    preferences_submitted: Option<HubPreferences>,
     active: bool,
     workspace_selected_index: usize,
     workspace_restore: Option<WorkspaceRestorePlan>,
@@ -149,6 +156,15 @@ pub struct ConnectionHubController {
     provider_selected_index: usize,
     provider_review: Option<ProviderCatalogItem>,
     provider_review_revision: u64,
+    wheel: WheelAccumulator,
+}
+
+/// `current` moved by `delta` and clamped into `0..count`, or `None` when the
+/// list is empty or the move would leave the selection where it is.
+fn stepped_index(current: usize, delta: isize, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let target = current.saturating_add_signed(delta).min(last);
+    (target != current).then_some(target)
 }
 
 impl ConnectionHubController {
@@ -197,6 +213,7 @@ impl ConnectionHubController {
             #[cfg(test)]
             projection_refresh_count: 1,
             library_preferences_applied: false,
+            preferences_submitted: None,
             active: false,
             workspace_selected_index: 0,
             workspace_restore: None,
@@ -204,6 +221,7 @@ impl ConnectionHubController {
             provider_selected_index: 0,
             provider_review: None,
             provider_review_revision: 0,
+            wheel: WheelAccumulator::default(),
         }
     }
 
@@ -266,12 +284,62 @@ impl ConnectionHubController {
         self.workspace_restore = None;
         self.provider_review = None;
         self.ime_preedit = None;
+        self.wheel.reset();
         self.active = false;
         if let Some(query) = self.hub_query_before_picker.take() {
             self.query = query;
             self.refresh_projection();
         }
+        self.remember_view();
         self.interaction.opener_id.clone()
+    }
+
+    /// The part of the query that is a standing view rather than a search.
+    fn view_preferences(&self) -> HubPreferences {
+        HubPreferences {
+            grouping: self.query.grouping,
+            favorites_only: self.query.favorites_only,
+            recent_only: self.query.recent_only,
+            tag: self.query.tag.clone(),
+            source: self.query.source,
+        }
+    }
+
+    /// Remember grouping and filters for the next launch. This runs once when
+    /// the Hub closes, never while typing or toggling: the save goes to the
+    /// library worker, so it never touches the disk on an input path, and it
+    /// can never race an open editor because none is open at that point.
+    /// Search text is deliberately not remembered, and the SSH picker's own
+    /// clean query has already been swapped back out before this runs.
+    ///
+    /// Until the saved view has been read once, the in-memory view is only the
+    /// default, so saving then would erase the person's real settings.
+    fn remember_view(&mut self) {
+        if !self.library_preferences_applied {
+            return;
+        }
+        let view = self.view_preferences();
+        let stored = &self.runtime_snapshot.library.preferences;
+        let pending = self.preferences_submitted.as_ref();
+        if view == *stored && pending.is_none() || pending == Some(&view) {
+            return;
+        }
+        let revision = self.runtime_snapshot.library.revision;
+        // Best effort: a refused save (store unavailable, newer revision) is
+        // simply tried again the next time the Hub closes.
+        if self
+            .runtime
+            .apply_library_edit(
+                revision,
+                LibraryEdit::SetPreferences {
+                    preferences: view.clone(),
+                },
+                Box::new(|| {}),
+            )
+            .is_ok()
+        {
+            self.preferences_submitted = Some(view);
+        }
     }
 
     pub fn query(&self) -> &str {
@@ -673,9 +741,26 @@ impl ConnectionHubController {
                 let Some(current) = self.literal_destination.as_ref() else {
                     return false;
                 };
+                // A destination pasted into an empty host field, such as
+                // `operator@host:2222` or `[2001:db8::1]:2222`, fills the
+                // separate host, user and port fields. Typed characters never
+                // take this path, so an IPv6 colon stays part of the host.
+                if current.is_empty() && value.chars().nth(1).is_some() {
+                    if let Some(parts) = split_literal_destination(value) {
+                        self.literal_destination = Some(parts.host);
+                        if let Some(user) = parts.user {
+                            self.literal_user = user;
+                        }
+                        if let Some(port) = parts.port {
+                            self.literal_port = port;
+                        }
+                        self.literal_destination_diagnostic = None;
+                        return true;
+                    }
+                }
                 let mut candidate = current.clone();
                 candidate.push_str(value);
-                validate_literal_direct_openssh_destination(&candidate)
+                validate_literal_direct_openssh_destination_draft(&candidate)
                     .map(|()| self.literal_destination = Some(candidate))
             }
             HubFocus::LiteralUser => {
@@ -865,7 +950,7 @@ impl ConnectionHubController {
                 HubFocus::LiteralDestination => {
                     let mut candidate = destination.clone();
                     candidate.push_str(value);
-                    validate_literal_direct_openssh_destination(&candidate)
+                    validate_literal_direct_openssh_destination_draft(&candidate)
                 }
                 HubFocus::LiteralUser => {
                     let mut candidate = self.literal_user.clone();
@@ -1011,7 +1096,7 @@ impl ConnectionHubController {
 
     pub fn backspace_search(&mut self) {
         let mut next = self.query.text.clone();
-        next.pop();
+        pop_grapheme(&mut next);
         let _ = self.set_search_text(&next);
     }
 
@@ -1096,6 +1181,87 @@ impl ConnectionHubController {
             .min(last);
     }
 
+    /// Mouse-wheel motion in lines, positive toward the top of the list. The
+    /// wheel moves the same selection the arrow keys do and nothing else.
+    pub fn scroll_lines(&mut self, lines_toward_top: f32) -> bool {
+        let rows = self.wheel.push_lines(lines_toward_top);
+        self.scroll_rows(rows)
+    }
+
+    /// Precision-trackpad motion in logical pixels, positive toward the top.
+    pub fn scroll_pixels(&mut self, pixels_toward_top: f64) -> bool {
+        let rows = self.wheel.push_pixels(pixels_toward_top);
+        self.scroll_rows(rows)
+    }
+
+    /// Forget a partial row at the start or end of a trackpad gesture.
+    pub fn reset_scroll_gesture(&mut self) {
+        self.wheel.reset();
+    }
+
+    /// Move the list the wheel is over by whole rows (`+` toward the end).
+    /// Inert while an editor, a typed host, a tag edit or a pending change owns
+    /// input, so the wheel can never alter what a review is about to confirm.
+    fn scroll_rows(&mut self, rows_toward_end: isize) -> bool {
+        if rows_toward_end == 0 {
+            return false;
+        }
+        let moved = self.active
+            && self.profile_editor.is_none()
+            && self.credential_editor.is_none()
+            && self.tag_editor.is_none()
+            && self.literal_destination.is_none()
+            && self.metadata_review.is_none()
+            && self.move_list_selection(rows_toward_end);
+        if !moved {
+            // At an end of the list or nothing to scroll: stale momentum must
+            // not have to be cancelled before the opposite direction moves.
+            self.wheel.reset();
+        }
+        moved
+    }
+
+    fn move_list_selection(&mut self, rows_toward_end: isize) -> bool {
+        if matches!(
+            self.owned_grant_review(),
+            Some(GrantReviewState::Ready { .. })
+        ) {
+            let before = self.grant_review_offset;
+            self.scroll_grant_review(rows_toward_end);
+            return self.grant_review_offset != before;
+        }
+        match self.interaction.route {
+            HubRoute::Results if self.catalog_controls_visible() => {
+                let count = self.projection.indices.len();
+                let Some(target) = stepped_index(
+                    self.interaction.selected_index,
+                    rows_toward_end,
+                    count,
+                ) else {
+                    return false;
+                };
+                // Wheeling must not pull the caret out of the search field.
+                let searching = self.interaction.focus == HubFocus::Search;
+                self.select_projected_index(target);
+                if searching {
+                    self.interaction.focus = HubFocus::Search;
+                }
+                true
+            }
+            HubRoute::Workspaces => {
+                let count = self.workspace_count();
+                stepped_index(self.workspace_selected_index, rows_toward_end, count)
+                    .is_some_and(|target| self.select_workspace_index(target))
+            }
+            HubRoute::Providers => {
+                let count = self.provider_count();
+                stepped_index(self.provider_selected_index, rows_toward_end, count)
+                    .is_some_and(|target| self.select_provider_index(target))
+            }
+            _ => false,
+        }
+    }
+
     pub fn cancel_grant_review(&mut self) {
         self.discard_owned_review();
     }
@@ -1118,6 +1284,13 @@ impl ConnectionHubController {
             || self.runtime_snapshot.metadata_revision != next_snapshot.metadata_revision
             || catalog_changed;
         self.runtime_snapshot = next_snapshot;
+        if self
+            .preferences_submitted
+            .as_ref()
+            .is_some_and(|view| *view == self.runtime_snapshot.library.preferences)
+        {
+            self.preferences_submitted = None;
+        }
         if providers_changed {
             self.provider_review = None;
             self.provider_selected_index = self
@@ -1588,7 +1761,7 @@ impl ConnectionHubController {
 
     pub fn backspace_tag_editor(&mut self) {
         if let Some(editor) = self.tag_editor.as_mut() {
-            editor.pop();
+            pop_grapheme(editor);
         }
     }
 
@@ -1861,6 +2034,15 @@ fn projected_summaries(
         .collect()
 }
 
+/// Remove the last user-perceived character, as the saved-connection and
+/// credential editors do, so Backspace never leaves an orphaned combining mark,
+/// emoji modifier or half of a flag behind.
+fn pop_grapheme(text: &mut String) {
+    if let Some((start, _)) = text.grapheme_indices(true).next_back() {
+        text.truncate(start);
+    }
+}
+
 pub(super) fn unsafe_metadata_character(character: char) -> bool {
     let codepoint = character as u32;
     character.is_control()
@@ -1998,7 +2180,7 @@ mod tests {
         assert_eq!(
             controller.literal_destination_diagnostic(),
             Some(
-                "Use one host or alias with letters, numbers, dots, underscores, or hyphens."
+                "Use one host or alias with letters, numbers, dots, underscores, or hyphens, or a full IPv6 address."
             )
         );
         assert!(controller.append_literal_destination(".example.invalid"));

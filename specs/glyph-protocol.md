@@ -2,7 +2,7 @@
 
 **Author:** Raphael Amorim
 **Year:** 2026
-**Last updated:** 2026-05-03
+**Last updated:** 2026-12-10
 
 **See also:**
 - Blog post introducing the protocol and its rationale:
@@ -294,6 +294,7 @@ Defined error codes:
 | `hinting_unsupported`   | Payload contains hinting instructions. |
 | `malformed_payload`     | Payload failed to parse as `glyf`. |
 | `payload_too_large`     | Payload exceeds 64 KiB post-base64-decode. |
+| `outline_too_large`     | An outline (or a colour container's outlines in aggregate) exceeds the 64 KiB decoded-size budget (§8.2). |
 
 ### 6.3 Overwrite and eviction
 
@@ -376,6 +377,31 @@ subset of `glyf` and MAY reject anything else with
   terminal's own anti-aliasing is what users see.
 - **Coordinate space** defined by `upm`. The terminal maps this
   space onto its cell at render time.
+- **Decoded-size limit.** The wire form is compressed: repeat
+  flags and 8-bit or omitted deltas mean one wire byte can stand
+  for many decoded points. For limit accounting, one decoded
+  point costs **12 bytes** (two expanded coordinates plus an
+  on-curve flag, what a typical in-memory point representation
+  occupies). An outline whose decoded size would exceed **64
+  KiB**, i.e. more than **5,461 points**, MUST be rejected with
+  `reason=outline_too_large`. The same budget applies to a
+  registration as a whole: the decoded sizes of all outlines
+  carried in a `colrv0`/`colrv1` container (§8.6 / §8.7) MUST sum
+  to at most 64 KiB. The point count is known from
+  `endPtsOfContours` before any point storage exists, so
+  terminals MUST validate against the budget before allocating
+  decoded-point storage. The limit is a bound on allocation, not
+  a post-hoc check.
+
+The 64 KiB budget comes from Mitchell Hashimoto's survey of real
+symbol fonts for Ghostty's implementation: across Apple Symbols,
+Noto, and the Nerd Fonts collection, the largest glyph decodes to
+roughly 40 KiB, so every observed real glyph fits with headroom.
+Without the cap, a crafted 64 KiB wire payload (maximally
+repeat-compressed flags, omitted deltas) expands to ~768 KiB of
+decoded points per monochrome slot, and a colour container to many
+times that, turning the 1024-slot glossary into a memory-exhaustion
+vector measured in hundreds of MiB per session.
 
 ### 8.3 Contour semantics
 
@@ -548,7 +574,10 @@ colour, per the OpenType spec.
 `COLR` table that fails to parse SHOULD be rejected with
 `reason=malformed_payload`. Every carried outline MUST satisfy the
 `glyf` simple-glyph subset of §8.2; violations use the same error
-codes as `fmt=glyf`.
+codes as `fmt=glyf`. The decoded-size budget of §8.2 applies both
+to each carried outline and to the container's outlines in
+aggregate: a container whose outlines sum past 64 KiB decoded is
+rejected with `reason=outline_too_large`.
 
 ### 8.7 Payload format: `colrv1`
 
@@ -628,9 +657,13 @@ and the cell buffer honestly reports.
 
 Other considerations:
 
-- **Resource bounds.** The 1024-slot cap and 64 KiB per-payload cap
-  give a hard upper bound of 64 MiB on the glossary's memory
-  footprint per session.
+- **Resource bounds.** Three caps bound the glossary: 1024 slots
+  per session, 64 KiB of wire payload per registration, and 64 KiB
+  of decoded outline data per registration (§8.2). Worst case, a
+  session holds 64 MiB of wire bytes plus 64 MiB of decoded
+  points. The decoded cap is load-bearing: the `glyf` wire form is
+  compressed, so a crafted payload expands ~12x on decode and the
+  wire cap alone bounds nothing that matters.
 - **No code execution.** The `glyf` subset defined in §8.2
   excludes hinting instructions, which is the only part of
   TrueType that is executable. Glyph Protocol is purely
@@ -672,9 +705,12 @@ A terminal emulator is Glyph Protocol v1 conformant if it:
    anything else with `reason=out_of_namespace`.
 4. Holds at most 1024 simultaneous registrations per session and
    evicts in FIFO order when full.
-5. Accepts the `glyf` simple-glyph subset defined in §8.2. The
-   `colrv0` and `colrv1` formats are OPTIONAL; terminals that
-   accept them MUST list the corresponding name in the `s` reply.
+5. Accepts the `glyf` simple-glyph subset defined in §8.2 and
+   enforces its 64 KiB decoded-size budget, per outline and per
+   registration, rejecting violations with
+   `reason=outline_too_large`. The `colrv0` and `colrv1` formats
+   are OPTIONAL; terminals that accept them MUST list the
+   corresponding name in the `s` reply.
 6. Renders registered `glyf` glyphs in the current foreground
    color; renders `colrv0`/`colrv1` glyphs using the COLR paint
    graph, resolving palette index `0xFFFF` to the current

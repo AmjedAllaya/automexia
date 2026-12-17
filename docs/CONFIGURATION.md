@@ -16,11 +16,11 @@ Automexia uses one writable product root:
 
 The root contains `config.toml`, `themes/`, `extensions/`, `logs/`, and
 application-owned `state/`. Runtime font, appearance, shortcut and supported
-Settings choices use the private, versioned `state/user-preferences-v16.toml`
+Settings choices use the private, versioned `state/user-preferences-v17.toml`
 overlay. It contains explicit UI overrides, not a second general configuration.
 Version-12 preferences import only when both version-13 snapshots are absent;
 older versions import only when every newer snapshot pair is absent.
-Version 16 adds typed, sparse core Settings overrides and imports version 15 without rewriting it. Version 15 adds bounded shared/per-tag information-bar styles and imports version 14 without rewriting it. Version 14 adds header height and imports version 13 without rewriting it. Version 13 added bounded terminal interface overrides. Version 12 added up to 16 shared color favorites. Version 11 added independent window-control style profiles. Version 10 added the
+Version 17 adds the table overflow and value-color choices and imports version 16 without rewriting it. Version 16 adds typed, sparse core Settings overrides and imports version 15 without rewriting it. Version 15 adds bounded shared/per-tag information-bar styles and imports version 14 without rewriting it. Version 14 adds header height and imports version 13 without rewriting it. Version 13 added bounded terminal interface overrides. Version 12 added up to 16 shared color favorites. Version 11 added independent window-control style profiles. Version 10 added the
 selected theme name and validated palette. Version 9 added font and terminal palette overrides. Version 8 added command
 timestamp appearance; version 7 added inline table appearance.
 Version 6 added connected tag shapes. Older files remain unchanged
@@ -179,7 +179,10 @@ Unix and is used by the open-config action.
 | `cursor.blinking-interval` | milliseconds / `800` | Blink interval. |
 | `scroll.multiplier` | float / `3.0` | Wheel/trackpad scale numerator. |
 | `scroll.divider` | float / `1.0` | Wheel/trackpad scale divisor. |
-| `bell.audio` | bool / Windows/macOS true, Linux false | Use the native/system audio bell. |
+| `bell.audio` | bool / Windows/macOS true, Linux false | Use the native/system audio bell. Bursts of BEL output ring at most once per 200 ms per pane. |
+| `notifications.from-output` | bool / `true` | Let programs show desktop notifications (OSC 9 and OSC 777) while their window is unfocused. See [Terminal output permissions](#terminal-output-permissions). |
+| `agents.enabled` | bool / `false` | Let AI coding agents started in new panes report to the agent workspace. See [Agent workspace](#agent-workspace). |
+| `agents.on-error` | `"defer"` or `"deny"` / `"defer"` | What an agent's hook does when Automexia cannot be asked: `defer` lets the agent show its own prompt, `deny` blocks the call. See [Agent workspace](#agent-workspace). |
 | `effects.custom-mouse-cursor` | bool / `false` | Enable renderer custom pointer effect. |
 | `effects.trail-cursor` | bool / `false` | Enable cursor trail animation. Resize/layout changes snap rather than animate from stale geometry. |
 
@@ -379,8 +382,8 @@ oversized, linked, permission-denied, or contended file never replaces live
 configuration; Automexia reports a warning and uses the recovered snapshot or
 `config.toml` values. Invalid or newer current-version data is never replaced by an
 automatic predecessor import. To clear individual choices, use Reset. To clear all
-runtime overrides, close Automexia and move `user-preferences-v16.toml` and
-`user-preferences-v16.previous.toml` from the configuration root's `state/`
+runtime overrides, close Automexia and move `user-preferences-v17.toml` and
+`user-preferences-v17.previous.toml` from the configuration root's `state/`
 directory to a backup, together with any retained older version pairs; leaving
 older files would import their choices again. These files never store credentials, terminal contents,
 history, paths, tabs, panes, sessions, or provider state.
@@ -426,8 +429,9 @@ the applied palette. **Use configuration** removes both saved theme and legacy
 light/dark appearance overrides. Explicit colors in **Fonts** still take
 precedence. Output, table and Kubernetes customization remain independent.
 
-Five bundled palettes cover Aurora Night, Solar Dusk, Forest Operator, Arctic
-Glass and Arctic Day (light). **Customize** creates a named copy: select Name or a
+Six bundled palettes cover Aurora Night, Solar Dusk, Forest Operator, Arctic
+Glass, Arctic Day (light) and Obsidian Mist (true black with soft, muted colors).
+**Customize** creates a named copy: select Name or a
 palette role and press Enter to use the existing text/color editor, including
 alpha where supported. **Save copy** creates a local file and applies it; Escape
 returns without saving the draft. Bundled files are never changed.
@@ -522,6 +526,7 @@ shortcut still open the external editor.
 [presentation]
 inline-tables = true
 output-highlighting = true
+output-structure = true
 command-output-highlighting = true
 kubernetes-highlighting = true
 command-timestamps = true
@@ -529,11 +534,36 @@ command-timestamps = true
 
 | Key | Default | Effect |
 |---|---|---|
-| `presentation.inline-tables` | `true` | Add borders and per-cell wrapping to recognized header tables. Disabled output uses the original terminal grid. |
+| `presentation.inline-tables` | `true` | Add borders and compact, readable cells to recognized header tables. Disabled output uses the original terminal grid. |
 | `presentation.command-output-highlighting` | `true` | Tint ordinary completed-command output by exit status in Customizations → Terminal output colors. |
 | `presentation.output-highlighting` | `true` | Color detected logs, package progress and general statuses, independently of command backgrounds and Kubernetes. |
+| `presentation.output-structure` | `true` | Color the shape of ordinary output (headings, facts, lists, action words, sizes, versions, paths, URLs, diffs, diagnostics, prompts) without changing any text. Requires `output-highlighting`. See [Readable output](user-guide/readable-output.md). |
 | `presentation.kubernetes-highlighting` | `true` | Color recognized Kubernetes readiness and status rows in Customizations → Kubernetes status colors. |
 | `presentation.command-timestamps` | `true` | Show completion timestamps. Disabling this keeps exit status, duration and terminal-owned command metadata. |
+
+**Output structure groups.** `output-structure` can be tuned by group; every
+key defaults to `true`, and unknown keys are rejected.
+
+```toml
+[presentation.structure]
+headings = true
+values = true
+status = true
+diffs = true
+emphasis = true
+dim-zero = true
+icons = true
+```
+
+| Key | Effect |
+|---|---|
+| `presentation.structure.headings` | Headings, list items, labels, action words, subjects, confirmation prompts and the secret or account word of password and login prompts. |
+| `presentation.structure.values` | Sizes, durations, versions, paths, URLs, addresses, identifiers, numbers and timestamps. |
+| `presentation.structure.status` | `error`, `warning`, `ok`, `✓` and `✗` style status words and symbols. |
+| `presentation.structure.diffs` | Added, removed and hunk lines of a unified diff. |
+| `presentation.structure.emphasis` | Bold for headings, action words and statuses (never on cells a program already styled). |
+| `presentation.structure.dim-zero` | Quiet zero counts (`0 failed`) so counts that matter stand out. |
+| `presentation.structure.icons` | A lock, shield or person icon after a password, code or username prompt. Drawn over an empty cell, never part of the terminal's text. Needs `headings`. |
 
 **Command timestamps** customizes the date, time and result independently. Each
 can appear before/after the tags or on a row above/below them, aligned left or
@@ -558,7 +588,8 @@ Optional overrides under `[presentation.timestamps]`:
 | `separator` | `"dot"` | `"dot"`, `"space"`, `"pipe"`, `"dash"` between result and clock components sharing a position. |
 | `date-time-separator` | `"space"` | The same choices, between adjacent date and time. |
 | `show-status`, `show-duration` | `true` | Independent visibility; unknown status uses a neutral symbol and missing duration reads `done`. |
-| `show-exit-code` | `false` | Show the shell's reported numeric exit code; `?` means unavailable. |
+| `show-exit-code` | `false` | Show the shell's reported numeric exit code for every command; `?` means unavailable. |
+| `failure-exit-code` | `true` | Name the exit code of a failed command (`×  exit 127`) even while `show-exit-code` is off. It adds the code to a visible result and never shows one that `show-status` and `show-duration` hide; set `false` for the symbol alone. |
 | `duration-format` | `"auto"` | `"auto"`, `"milliseconds"`, `"seconds"`, `"clock"` (hours:minutes:seconds.milliseconds). |
 | `size` | `"normal"` | `"small"`, `"normal"`, `"large"`, relative to information-tag text. |
 | `bold` | `false` | Emphasize completion text. |
@@ -588,11 +619,13 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 | `border-style` | `"solid"` | `"none"`, `"solid"`, `"dashed"`, `"dotted"`, `"double"`. |
 | `border-weight` | `"thin"` | `"thin"`, `"medium"`, `"thick"`. |
 | `outer-border` | `true` | Draw the table frame. |
-| `row-lines` | `true` | Draw separators between data rows. |
-| `column-lines` | `true` | Draw separators between columns. |
+| `row-lines` | Follows `banding` | Draw hairlines between data rows. Unset, they are drawn only when `banding` is `"none"`, because alternating rows already separate the rows. |
+| `column-lines` | `false` | Draw separators between columns. |
 | `header-separator` | `true` | Draw the line beneath the header. |
-| `header-bold` | `false` | Use bold header text. |
-| `banding` | `"none"` | `"none"`, `"rows"`, `"columns"`, `"checkerboard"`. |
+| `header-bold` | `true` | Use bold header text. |
+| `overflow` | `"smart"` | How a value that does not fit its column is shown. `"smart"` shows every value in full: words stay whole, a long word breaks at its natural separators (`/`, `,`, `:`, `-` and similar), and column widths keep the table short; `"wrap"` wraps every value between any two characters; `"truncate"` keeps one line per value and ends a clipped value with `…`. Also under Customizations → Inline tables → Long values. |
+| `semantic-colors` | `true` | Tint a status cell and color identifiers, numbers, times, addresses and file paths by their shape. Set `false` for plain text. Explicit terminal colors and selection always win. Also under Customizations → Inline tables → Value colors. |
+| `banding` | `"rows"` | `"none"`, `"rows"`, `"columns"`, `"checkerboard"`. |
 | `border-color` | Theme outline | `#RRGGBBAA`; alpha controls border opacity. |
 | `header-foreground` | Terminal foreground | `#RRGGBB`. |
 | `header-background` | Theme raised surface | `#RRGGBBAA`. |
@@ -601,7 +634,25 @@ Configuration equivalents are optional overrides under `[presentation.tables]`:
 | `alternate-foreground` | Body foreground | `#RRGGBB`. |
 | `alternate-background` | Theme raised surface | `#RRGGBBAA`. |
 
-For a striped table without internal rules:
+`overflow` and `semantic-colors` change only how a table is drawn. The terminal
+grid, copy, selection and scrollback keep the original text, so copied values
+are never shortened or recolored. Set `overflow = "truncate"` for one compact line
+per row, or `"wrap"` for the earlier layout that wraps between any two characters.
+
+The default look is a bold header on a soft band with a clear rule beneath it,
+softly alternating rows, a faint frame and no column rules. The rules and stripes
+are derived from the active theme, so they stay quiet in light and dark themes.
+For the earlier look, which has no alternating rows but draws every rule:
+
+```toml
+[presentation.tables]
+banding = "none"
+row-lines = true
+column-lines = true
+header-bold = false
+```
+
+For a striped table with a dotted frame and your own colors:
 
 ```toml
 [presentation.tables]
@@ -623,6 +674,33 @@ leaves context detection and command metadata intact. Tinted tags use an integer
 0 to 100 percent; Plain removes the tint while retaining readable text. User
 colors take precedence over configured colors and built-in anchors. The sheet
 checks text contrast against the rendered tag surface.
+
+**Kubernetes tag shows** and **Cloud tags show** (Information tags) choose how
+much of a two-part selection an information tag displays. A cloud tag has an
+account (AWS profile, Azure subscription or Google Cloud project) and a region;
+a Kubernetes tag has a context and a namespace. The default shows the
+namespace for Kubernetes and both parts for a cloud tag. A provider's `default`
+account is left out whenever a region is available. Each part is shortened on
+its own, so a long account or context name never hides the region or namespace
+beside it. The accessible name always keeps both parts, whichever the tag
+shows, and the choice applies to local and SSH sessions alike. A selection with
+only one part shows that part under every choice.
+
+**Git tag marks changes** (Information tags) is off by default. Choose **Tracked
+files** or **Tracked and new files** and Automexia runs `git status` for the
+session's repository, in the background, and appends `*` to the branch when the
+working tree has uncommitted changes. **Tracked files** ignores untracked files,
+which keeps the check quick in a large repository. The accessible name always
+says `uncommitted changes` or `no uncommitted changes`, so the tag never relies
+on the symbol. The check starts only for a repository Automexia already found
+and only while the Git branch tag is on. It runs Git read-only (it never writes
+the index, never asks for a password and never starts a repository-configured
+file-system monitor), is stopped after 1.5 seconds, and is reused for at least
+a second, longer for a slow repository. If Git is missing or cannot answer, the
+tag shows the plain branch. A WSL distribution's repository shows the plain
+branch. Git is found in the absolute folders of `PATH`; Git's own refusal to
+read a repository owned by someone else is respected. Design and limits are in
+[ADR 0105](adr/0105-opt-in-git-changes-marker.md).
 
 Open **Terminal output colors** in Customizations to enable command backgrounds
 and the optional completion pulse. Select a successful, failed, or unknown-exit
@@ -676,6 +754,9 @@ older choices once and leaves predecessor files unchanged for rollback.
 enabled = true
 style = "tinted"
 opacity = 12
+kubernetes-label = "namespace"       # "context" or "context-and-namespace"
+cloud-label = "account-and-region"   # "account" or "region"
+git-changes = "off"   # "tracked" or "all" runs `git status` (ADR 0105)
 [presentation.tags.colors]
 kubernetes = "#48c7ef"
 
@@ -782,6 +863,33 @@ Semantic DevOps identities retain their distinct anchor
 hues and apply contrast correction against the context background; user theme
 colors still own terminal ANSI output, search, and selection precedence.
 
+### Light or dark, as programs see it
+
+Programs that pick their own palette, such as editors and TUIs, can ask the
+terminal whether it is light or dark. Automexia answers `CSI ? 996 n` with
+`CSI ? 997 ; 1 n` (dark) or `CSI ? 997 ; 2 n` (light), and a program that sets DEC
+private mode 2031 (`CSI ? 2031 h`) is told again whenever a theme change moves the
+window between the two. The answer comes from the default background of the theme
+in effect, built in or your own, by the same rule the Theme Gallery uses for a
+theme's light or dark label (Rec. 709 brightness above one half is light), so the
+two always agree. It describes the window's palette: a program that changes its
+own colors with OSC 11 does not change it, and with per-profile themes the answer
+follows the theme currently shown. Nothing is sent unless a program asked.
+
+### Status reports
+
+Programs that probe the terminal before relying on it get an answer instead of a
+timeout. `CSI 6 n` reports the cursor position, relative to the top margin while
+origin mode is set so the reply can be sent straight back as a cursor move, and
+`CSI ? 6 n` (DECXCPR) reports the same position followed by the page, which is
+always `1`. The other DEC private status requests describe hardware a terminal
+window does not have: no printer (`CSI ? 15 n`), locked user-defined keys
+(`CSI ? 25 n`), a keyboard of unknown language (`CSI ? 26 n`), no locator
+(`CSI ? 55 n` and `CSI ? 56 n`), no macro space (`CSI ? 62 n`), a zero macro
+checksum that echoes the request id (`CSI ? 63 ; id n`), no communication errors
+(`CSI ? 75 n`) and a single session (`CSI ? 85 n`). Requests the terminal does not
+know are ignored, and nothing is sent unless a program asked.
+
 ## Hints
 
 Hints discover URLs/paths without executing terminal text as a shell command.
@@ -872,6 +980,41 @@ shared. Navigation safety clamps run after the platform merge.
 versioned store, not the preferences file. See [session recovery](user-guide/session-recovery.md)
 for profile keys, startup choices, limits and SSH behavior.
 
+## WSL
+
+`[wsl]` accepts `keep-warm` (default `true`; Windows only). WSL stops a
+distribution seconds after its last process exits, and starting it again waits
+for its init system and your login session. With keep-warm on, Automexia keeps
+one distribution running in the background, so `wsl` skips that wait, including
+the first time and after you close and reopen Automexia:
+
+- As soon as Automexia opens, it starts the distribution you used in Automexia
+  in the last 14 days, or else WSL's default distribution. Opening a WSL profile
+  or tab, or running a plain `wsl` at an integrated PowerShell or CMD prompt,
+  switches it to the distribution you used.
+- A small background helper, `automexia.exe --automexia-wsl-warm-up`, keeps that
+  distribution running after Automexia closes. It runs at low priority, waits
+  without polling, and ends when you sign out, run `wsl --shutdown`, or turn
+  keep-warm off. It closes for Automexia upgrades and starts again afterwards.
+  A `wsl --shutdown` typed at an integrated PowerShell prompt ends it, and the
+  hidden `wsl.exe` process it keeps, before the command runs, and nothing warms
+  WSL again until you next use WSL in Automexia.
+- The installed version also starts the helper when you sign in to Windows, if
+  you opened Automexia with keep-warm on in the last 14 days.
+
+Nothing starts when no WSL distribution is registered.
+
+```toml
+[wsl]
+keep-warm = false
+```
+
+Setting `keep-warm = false` stops the helper and Automexia's own keep-alive
+process when the configuration reloads, and stops recording WSL use. A running distribution
+keeps using memory, so turn this off if you prefer WSL to stop when idle. See
+[slow `wsl` launches](TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open) for
+what keep-warm does and does not change.
+
 ## Runtime reload
 
 Bind the stable `ReloadConfig` action if you want an explicit reload shortcut:
@@ -925,3 +1068,71 @@ Unfinished Kitty image uploads share a per-terminal limit of eight transfers and
 64 MiB of retained payload capacity. An upload idle for ten seconds expires even
 without further output. Completion, rejection and terminal reset release its
 retained input. Decoded images retain their separate storage limits.
+
+Desktop notifications requested by output (OSC 9 and OSC 777) appear only
+while the window that received the output is unfocused. Output in the focused
+window never raises one, whichever tab or pane it comes from. An OSC 9 notification
+body is everything after `9;`, semicolons included. ConEmu's numbered OSC 9
+forms are not notifications: `9;4` is a progress report, and the others (for
+example the `9;9` working-directory report some prompts send) are ignored
+rather than shown as a notification whose text is a number. To turn
+notifications off, use Settings > Terminal > Program notifications, or:
+
+```toml
+[notifications]
+from-output = false
+```
+
+Titles are limited to 256 characters and bodies to 2048, and control
+characters are removed. Markup is shown as text: Windows toasts and Linux
+notification servers that render body markup never interpret it. At most three
+notifications are sent in any five-second window; further requests in that
+window are dropped.
+
+On Windows, notifications appear for installed copies. The installer's Start
+menu shortcut registers the application ID that notifications use; a copy run
+without installing has no registered ID, so Windows does not show them.
+See [ADR 0101](adr/0101-output-desktop-notifications.md) for the policy and
+its ownership.
+
+## Agent workspace
+
+Automexia can follow the AI coding agents that run in your panes (Claude Code
+and Codex), show whether each one is working, waiting for you, finished or
+failed, and let you approve or deny a risky command in one place. It is off
+until you turn it on:
+
+```toml
+[agents]
+enabled = true
+on-error = "defer"
+```
+
+Turning it on adds four environment variables to panes that start afterwards.
+It installs nothing into an agent's own settings: run
+`automexia agent hooks install --agent claude-code` (or `codex`) for that, and
+`automexia agent hooks uninstall` to remove exactly what it added. Panes that
+were already open keep their old environment, so open a new pane after turning
+the setting on.
+
+The `[agents]` table belongs to the agent workspace extension. The terminal
+keeps it as written and the extension reads it with its own strict schema, so a
+misspelt key such as `on_error` is reported instead of silently ignored. A table
+that does not fit leaves the workspace off, logs the reason, and shows it in
+`automexia agent status`; the rest of your configuration still applies.
+
+With `on-error = "defer"` an agent behaves as if Automexia were not there
+whenever Automexia is not running, cannot be reached, or does not answer in
+time. With `"deny"` every gated call is blocked in those cases, so a board must
+be running whenever an agent works.
+
+The rule file that answers approvals for you lives in the configuration
+directory as `agents/rules.toml`; `automexia agent rules init` writes a
+commented starter. The audit log (`audit/`) and the files hooks use to reach the
+board (`spool/`) are runtime state in an `agents` folder of their own. On Linux
+that is the XDG state directory (`~/.local/state/automexia/agents`), so dotfile
+managers that track `~/.config` do not pick them up. On Windows and macOS it is
+the per-user application folder that holds the configuration. With
+`AUTOMEXIA_CONFIG_HOME` set, it is `agents` inside that directory. See the
+[agent workspace guide](user-guide/agent-workspace.md) for use and the rule
+reference, and [ADR 0102](adr/0102-agent-workspace.md) for the design.

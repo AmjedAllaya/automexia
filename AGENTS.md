@@ -22,7 +22,7 @@ Use the smallest sufficient context without weakening correctness.
 
 ## Skill routing
 
-Skills live under [`.agents/skills`](.agents/skills). Invoke `$skill` only when its workflow is reached; do not preload downstream skills.
+Skills live under [`.agents/skills`](.agents/skills); a `$name` route is `.agents/skills/<name>/SKILL.md`. Tools that discover that folder load a skill by name. Tools that do not, such as Claude Code (it reads [`CLAUDE.md`](CLAUDE.md), which imports this file), open that `SKILL.md` and only the references it routes when the phase begins. Invoke `$skill` only when its workflow is reached; do not preload downstream skills.
 
 1. **`$automexia-feature-planning`** — non-trivial feature/behavior changes, contract-impacting bug fixes, refactors, dependencies, shared helpers/crates, protocols, persistence, capabilities/extensions, architecture, migration, or performance changes.
 2. **`$automexia-systematic-debugging`** — reported defects, unexplained failures, CI failures, hangs, crashes, flaky tests, or platform/package discrepancies; establish the cause before changing behavior.
@@ -48,14 +48,15 @@ Complete a change only after verifying the applicable criteria.
 2. The agent inspected the owning implementation, important callers, relevant tests, contracts, feature gates, and task-owned local changes.
 3. Ownership remains singular or is deliberately migrated.
 4. Applicable trust, security, compatibility, resource, lifecycle, accessibility, performance, and hot-path constraints hold.
-5. Tests exercise the real contract or failure and the relevant negative and boundary cases.
-6. The agent ran the affected test harnesses, owning targets, and required broader gates against the final candidate, with passing results and nonzero test counts.
-7. For every executable change, the agent measured the affected path on the final candidate and verified any required benchmark budgets or baseline comparisons.
-8. Documentation and generated artifacts reflect the changed behavior.
+5. The fix lives in Automexia and holds for every affected user and configuration, not only the machine where the problem was reported.
+6. Tests exercise the real contract or failure and the relevant negative and boundary cases.
+7. The agent ran the affected test harnesses, owning targets, and required broader gates against the final candidate, with passing results and nonzero test counts.
+8. For every executable change, the agent measured the affected path on the final candidate and verified any required benchmark budgets or baseline comparisons.
+9. Documentation and generated artifacts reflect the changed behavior.
 
 A focused test does not prove every platform. A cross-compile is not a native runtime test. A later pass does not erase an unexplained earlier failure. A zero-test filtered success is not validation.
 
-Declare completion only when 100% of the required acceptance checks have current passing evidence. Run the checks yourself or direct and inspect an authorized delegated run against the exact candidate. Do not assign runnable validation to the user. Diagnose failures, fix in-scope causes, and retry recoverable checks. If any required check remains failed, skipped, or unavailable, finish independent checks and report incomplete validation with the exact blocker. Request user action only for an unavoidable permission, prerequisite, or human-only judgment.
+Declare completion only when 100% of the required acceptance checks have current passing evidence. Run the checks yourself or direct and inspect an authorized delegated run, such as repository CI, against the exact candidate. Do not assign runnable validation to the user. Diagnose failures, fix in-scope causes, and retry recoverable checks. If any required check remains failed, skipped, or unavailable, finish independent checks and report incomplete validation with the exact blocker. Request user action only for an unavoidable permission, prerequisite, or human-only judgment.
 
 ## Non-negotiable boundaries
 
@@ -64,6 +65,15 @@ Declare completion only when 100% of the required acceptance checks have current
 Start with `git status --short`, current branch, and HEAD; record the dirty inventory. Read history only when needed for intent/ownership. Re-read a task-owned target/diff immediately before editing or staging. Never overwrite, format, stage, move, regenerate, or delete unrelated work to obtain a clean tree, and never use destructive Git/filesystem actions without explicit authorization and exact target verification.
 
 Keep one owner for each session, PTY, child process, renderer snapshot, route, pane/tab/window state, persisted record, cache, worker, generated artifact, and UI surface.
+
+### Fix it in Automexia for every user
+
+Treat a reported problem as a product problem. Deliver the fix inside Automexia so it helps every user who can hit the same or a related issue, not only the machine where it was reported.
+
+- Never hardcode a fix to one machine, account, distribution, path, hostname, or installed tool set. Detect conditions at runtime and degrade gracefully when an optional component, such as WSL, systemd, Docker, or a shell plugin, is absent.
+- Do not change a user's machine directly to resolve an issue: no edits to OS, WSL, shell profile, service, registry, or tool configuration outside the repository. Observe the machine read-only, then ship the remedy through Automexia.
+- When the cause is outside Automexia, still ship a product response: detect and explain it, offer the remedy as an optional documented tip that the user applies, and keep Automexia from making it worse.
+- Automexia behavior that changes system state, such as keeping a WSL distribution running, needs a setting to turn it off, a safe default, bounded resources, and documented reversal.
 
 ### Keep executable work out of private documentation
 
@@ -109,7 +119,7 @@ For regressions, add or identify a real-path test that fails for the observed re
 
 ### Validate proportionately
 
-Keep application execution, builds, project tests, fuzzing, and benchmarks off the personal workstation. Use a verified disposable guest or ephemeral hosted runner through `$automexia-isolated-validation`. Host-side file inspection and VM orchestration are allowed; changing a profile directory alone is not OS isolation. Never clear personal caches or spoof CI variables to bypass a runner guard. If the required environment is unavailable, continue safe static work and report runtime evidence as not run.
+Keep application execution, builds, project tests, fuzzing, and benchmarks off the personal workstation. Use a verified disposable guest or ephemeral hosted runner through `$automexia-isolated-validation`. The hosted `CI` workflow is such a runner and the automatic pull-request gate: when no verified guest is available and a push or pull request is authorized, run the checks there and inspect the run for the exact commit instead of running them locally. Host-side file inspection and VM orchestration are allowed; changing a profile directory alone is not OS isolation. Never clear personal caches or spoof CI variables to bypass a runner guard. If the required environment is unavailable, continue safe static work and report runtime evidence as not run.
 
 For each change, identify the required checks and report the evidence for the final revision. Reuse the owning test harness and benchmark for executable changes. If coverage is missing, add the smallest runnable regression fixture and representative benchmark in the owning suite. For changes limited to prose, instructions, or other non-executable material, run the relevant documentation, policy, or format validators.
 

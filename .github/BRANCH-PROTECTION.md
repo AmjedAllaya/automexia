@@ -12,6 +12,8 @@ The workflow verifies current-main identity, same-repository origin, stable SemV
 
 Because GitHub Free private does not provide unbypassable private rulesets/protected-environment reviewers, keep repository write/admin access limited to people who are trusted with release authority.
 
+Pull requests also run the repository-owned `Pull request policy` check, which counts exact-head independent approvals for protected paths. It reports by default and blocks only when the repository variable `AUTOMEXIA_PROTECTED_PATH_REVIEW` is `enforce`; see [CI assurance](../docs/CI-ASSURANCE.md#pull-request-policy). Like every check in this edition it can be changed by someone with write access, so it records the rule but does not replace the access limits above.
+
 The separate `release/linux/X.Y.Z` lane uses the owner-only policy accepted in
 [ADR 0040](../docs/adr/0040-owner-authorized-linux-releases.md). The pinned human
 owner must author, merge, trigger and rerun publication, with a same-repository

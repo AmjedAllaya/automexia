@@ -869,6 +869,17 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             )
         };
 
+        // Let any extension that offers a pane environment add its variables,
+        // for example so an agent started here can find the agent workspace.
+        // The host validates what it is offered; this reads memory only.
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        crate::automexia::extension_host::host().apply_pane_environment(
+            route_id,
+            &mut launch_environment,
+            std::env::var("WSLENV").ok().as_deref(),
+            cfg!(windows),
+        );
+
         let launch_descriptor = SessionLaunchDescriptor::new(
             launch_program,
             launch_args,
@@ -1010,6 +1021,16 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                 .pid()
                 .map(std::num::NonZeroU32::get)
                 .unwrap_or(0);
+            // A WSL profile, split, clone or recovered session counts as WSL use.
+            if launch_descriptor.is_wsl() {
+                use crate::automexia::wsl::keep_warm;
+                if let Some(target) = keep_warm::Target::from_launch(
+                    launch_descriptor.args(),
+                    launch_descriptor.wsl_distro(),
+                ) {
+                    keep_warm::note_used(target);
+                }
+            }
         }
 
         let machine = Machine::new(
@@ -1761,29 +1782,43 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         }
     }
 
-    pub fn update_titles(&mut self) {
+    /// Refresh every tab's title at most once per interval. Returns whether
+    /// any title or program name changed, which is what a repaint needs.
+    pub fn update_titles(&mut self) -> bool {
         let interval_time = Duration::from_secs(2);
-        if self
+        if !self
             .last_title_update
             .map(|i| i.elapsed() > interval_time)
             .unwrap_or(true)
         {
-            self.last_title_update = Some(Instant::now());
-            for grid in self.contexts.iter_mut() {
-                let content = update_title(&self.config.title.content, grid.current());
+            return false;
+        }
+        self.last_title_update = Some(Instant::now());
+        let mut changed = false;
+        for (index, grid) in self.contexts.iter_mut().enumerate() {
+            let content = update_title(&self.config.title.content, grid.current());
 
+            // The window shows the selected tab. Sending every tab's
+            // title made the last tab win and re-set the native title
+            // once per tab on each refresh.
+            if index == self.current_index {
                 self.event_proxy
                     .send_event(RioEvent::Title(content.to_owned()), self.window_id);
+            }
 
-                let extra = if self.config.should_update_title_extra {
-                    create_title_extra_from_context(grid.current())
-                } else {
-                    None
-                };
+            let extra = if self.config.should_update_title_extra {
+                create_title_extra_from_context(grid.current())
+            } else {
+                None
+            };
 
-                grid.current_mut().title = ContextTitle { content, extra };
+            let title = ContextTitle { content, extra };
+            if grid.current().title != title {
+                grid.current_mut().title = title;
+                changed = true;
             }
         }
+        changed
     }
 
     #[inline]
@@ -1808,6 +1843,32 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         &mut self,
     ) -> &mut SmallVec<[ContextGrid<T>; DEFAULT_CONTEXT_CAPACITY]> {
         &mut self.contexts
+    }
+
+    /// Tell every pane that asked for colour scheme notifications
+    /// (`CSI ? 2031 h`) which scheme is now in effect, across every tab and
+    /// split. A pane that did not ask hears nothing. Returns how many were told.
+    pub fn notify_color_scheme(
+        &mut self,
+        scheme: rio_backend::ansi::color_scheme::ColorScheme,
+    ) -> usize {
+        let mut notified = 0;
+        for grid in self.contexts.iter_mut() {
+            for item in grid.contexts_mut().values_mut() {
+                for context in item.contexts_mut() {
+                    let subscribed = context
+                        .terminal
+                        .lock()
+                        .mode()
+                        .contains(rio_backend::crosswords::Mode::REPORT_COLOR_SCHEME);
+                    if subscribed {
+                        context.messenger.send_write(scheme.report().as_bytes());
+                        notified += 1;
+                    }
+                }
+            }
+        }
+        notified
     }
 
     #[inline]
@@ -2191,6 +2252,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         self.config.keyboard = config.keyboard.clone();
         self.config.cwd = config.navigation.current_working_directory;
         self.config.scrollback_history_limit = config.scrollback_history_limit;
+        crate::automexia::builtins::agent_workspace::publish_settings(config);
         if cursor_changed {
             for grid in self.contexts_mut() {
                 for item in grid.contexts_mut().values_mut() {
@@ -3404,6 +3466,132 @@ pub mod test {
         assert_eq!(manager.clear_parked_topologies(), 0);
     }
 
+    /// A manager with `extra` more panes stacked in the first pane's tab set,
+    /// each wired to a real channel so what reaches its PTY can be read back.
+    fn manager_with_observed_panes(
+        extra: usize,
+    ) -> (
+        ContextManager<VoidListener>,
+        Vec<(usize, corcovado::channel::Receiver<Msg>)>,
+    ) {
+        let window_id = WindowId::from(91);
+        let mut manager =
+            ContextManager::start_with_capacity(4, VoidListener {}, window_id).unwrap();
+        manager.add_context(true, 0);
+        for _ in 0..extra {
+            let context = create_mock_context(
+                VoidListener {},
+                window_id,
+                0,
+                ContextDimension::default(),
+            );
+            manager
+                .current_grid_mut()
+                .contexts_mut()
+                .values_mut()
+                .next()
+                .unwrap()
+                .push_tab_core(context);
+        }
+        let mut receivers = Vec::new();
+        for grid in manager.contexts_mut().iter_mut() {
+            for item in grid.contexts_mut().values_mut() {
+                for context in item.contexts_mut() {
+                    let (sender, receiver) = corcovado::channel::channel();
+                    context.messenger = Messenger::new(sender);
+                    receivers.push((context.route_id, receiver));
+                }
+            }
+        }
+        (manager, receivers)
+    }
+
+    fn subscribe_color_scheme(
+        manager: &mut ContextManager<VoidListener>,
+        route_id: usize,
+        enable: bool,
+    ) {
+        use rio_backend::performer::handler::Processor;
+        let context = manager.get_by_route_id(route_id).unwrap();
+        let mut terminal = context.terminal.lock();
+        let bytes: &[u8] = if enable {
+            b"\x1b[?2031h"
+        } else {
+            b"\x1b[?2031l"
+        };
+        Processor::default().advance(&mut *terminal, bytes);
+    }
+
+    fn drained_input(receiver: &corcovado::channel::Receiver<Msg>) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        while let Ok(message) = receiver.try_recv() {
+            match message {
+                Msg::Input(bytes) => out.push(bytes.into_owned()),
+                other => panic!("unexpected message {other:?}"),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn color_scheme_changes_reach_only_the_panes_that_asked() {
+        use rio_backend::ansi::color_scheme::ColorScheme;
+        let (mut manager, receivers) = manager_with_observed_panes(2);
+        assert!(receivers.len() >= 3, "the fixture needs several panes");
+        let asked = receivers[1].0;
+        subscribe_color_scheme(&mut manager, asked, true);
+
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Light), 1);
+
+        for (route_id, receiver) in &receivers {
+            let heard = drained_input(receiver);
+            if *route_id == asked {
+                assert_eq!(heard, vec![b"\x1b[?997;2n".to_vec()]);
+            } else {
+                assert!(heard.is_empty(), "pane {route_id} did not ask");
+            }
+        }
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Dark), 1);
+        let (_, receiver) = receivers.iter().find(|(id, _)| *id == asked).unwrap();
+        assert_eq!(drained_input(receiver), vec![b"\x1b[?997;1n".to_vec()]);
+    }
+
+    #[test]
+    fn color_scheme_changes_reach_every_asking_pane_and_stop_when_they_opt_out() {
+        use rio_backend::ansi::color_scheme::ColorScheme;
+        let (mut manager, receivers) = manager_with_observed_panes(2);
+        for (route_id, _) in &receivers {
+            subscribe_color_scheme(&mut manager, *route_id, true);
+        }
+        let panes = receivers.len();
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Dark), panes);
+        for (_, receiver) in &receivers {
+            assert_eq!(drained_input(receiver), vec![b"\x1b[?997;1n".to_vec()]);
+        }
+
+        let opted_out = receivers[0].0;
+        subscribe_color_scheme(&mut manager, opted_out, false);
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Light), panes - 1);
+        for (route_id, receiver) in &receivers {
+            let heard = drained_input(receiver);
+            if *route_id == opted_out {
+                assert!(heard.is_empty());
+            } else {
+                assert_eq!(heard, vec![b"\x1b[?997;2n".to_vec()]);
+            }
+        }
+    }
+
+    #[test]
+    fn color_scheme_notification_with_no_subscribers_sends_nothing() {
+        use rio_backend::ansi::color_scheme::ColorScheme;
+        let (mut manager, receivers) = manager_with_observed_panes(1);
+        assert_eq!(manager.notify_color_scheme(ColorScheme::Light), 0);
+        for (_, receiver) in &receivers {
+            assert!(drained_input(receiver).is_empty());
+        }
+    }
+
     #[test]
     fn parked_exit_removes_only_its_local_tab_and_preserves_undo() {
         for exiting_index in 0..3 {
@@ -3692,6 +3880,43 @@ pub mod test {
         context_manager.devops_refresh_completion(912).wake();
 
         assert_eq!(*listener.renders.lock().unwrap(), [(912, window_id)]);
+    }
+
+    #[derive(Clone, Default)]
+    struct TitleRecorder {
+        titles: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl EventListener for TitleRecorder {
+        fn send_event(&self, event: RioEvent, _: WindowId) {
+            if let RioEvent::Title(title) = event {
+                self.titles.lock().unwrap().push(title);
+            }
+        }
+    }
+
+    #[test]
+    fn title_refresh_sets_only_the_selected_tab_as_window_title() {
+        let listener = TitleRecorder::default();
+        let mut manager =
+            ContextManager::start_with_capacity(4, listener.clone(), WindowId::from(76))
+                .unwrap();
+        manager.add_context(false, 0);
+        manager.add_context(false, 0);
+        assert_eq!(manager.len(), 3);
+        manager.config.title.content = String::from("{{ TITLE }}");
+        for (index, title) in ["first", "second", "third"].into_iter().enumerate() {
+            manager.contexts[index].current().terminal.lock().title = title.into();
+        }
+        manager.set_current(1);
+        listener.titles.lock().unwrap().clear();
+
+        manager.update_titles();
+
+        assert_eq!(*listener.titles.lock().unwrap(), ["second"]);
+        // Each tab still refreshes the title shown on its own tab.
+        assert_eq!(manager.title(0).unwrap().content, "first");
+        assert_eq!(manager.title(2).unwrap().content, "third");
     }
 
     #[test]

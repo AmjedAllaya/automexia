@@ -1,0 +1,61 @@
+Plain	$ cargo build
+Action	   [phase|Compiling] [subject|demo] [version|v0.1.0] ([path|/work/demo])
+KeyValue	[error|error[E0308]:] mismatched types
+Diagnostic	  [marker|-->] [path|src/main.rs]:[number|4]:[number|18]
+Diagnostic	   [muted||]
+Diagnostic	 [muted|4 |]     let x: u32 = "a";
+Diagnostic	   [muted||]            [info|---]   [error|^^^] expected `u32`, found `&str`
+Diagnostic	   [muted||]            |
+Diagnostic	   [muted||]            expected due to this
+Blank	
+KeyValue	[warning|warning:] unused variable: [quoted|`y`]
+Diagnostic	 [marker|-->] [path|src/lib.rs]:[number|10]:[number|9]
+Diagnostic	   [muted||]
+Diagnostic	[muted|10 |]     let y = 5;
+Diagnostic	   [muted||]         [warning|^] help: if this is intentional, prefix it with an underscore: `_y`
+KeyValue	   [marker|=] [info|note:] [quoted|`#[warn(unused_variables)]`] on by default
+Blank	
+KeyValue	[error|error:] could not compile [quoted|`demo`] (bin [quoted|"demo"]) due to [number|1] previous error
+Plain	$ gcc [flag|-Wall] main.c
+Plain	In file included from [path|util.h]:[number|3],
+Plain	                 from [path|main.c]:[number|1]:
+Plain	[path|util.h]:[number|7]:[number|5]: [warning|warning:] implicit declaration of function [quoted|'bar'] [[flag|-Wimplicit-function-declaration]]
+Plain	[path|main.c]:[number|12]:[number|5]: [error|error:] [quoted|'foo'] undeclared (first use in this function)
+Diagnostic	   [muted|12 |]   foo();
+Diagnostic	      [muted||]   [error|^~~]
+Plain	[warning|2 warnings] and [error|1 error] generated.
+Plain	$ tsc [flag|--noEmit]
+Plain	[path|src/app.ts]([number|12],[number|5]): [error|error] [identifier|TS2322]: Type [quoted|'string'] is not assignable to type [quoted|'number'].
+Plain	[path|src/util.ts]([number|40],[number|1]): [error|error] [identifier|TS1005]: [quoted|';'] expected.
+Plain	Found [error|2 errors] in [number|2] files.
+Plain	$ dotnet build
+Plain	[path|Widget.cs]([number|30],[number|9]): [warning|warning] [identifier|CS0168]: The variable [quoted|'e'] is declared but never used [[path|/work/demo/demo.csproj]]
+Plain	[path|Program.cs]([number|5],[number|13]): [error|error] [identifier|CS1002]: ; expected [[path|/work/demo/demo.csproj]]
+Plain	    [warning|1 Warning(s)]
+Plain	    [error|1 Error(s)]
+Plain	Build [error|FAILED].
+Plain	$ javac Widget.java
+Plain	[path|Widget.java]:[number|30]: [error|error:] cannot find symbol
+KeyValue	  [label|symbol:]   variable total
+Plain	$ eslint src
+Plain	[path|/work/demo/src/a.js]
+Plain	  [muted|12:5]  [error|error]    [quoted|'x'] is not defined               [muted|no-undef]
+Plain	  [muted|14:1]  [warning|warning]  Unexpected console statement     [muted|no-console]
+Plain	  [muted|16:2]  [error|error]    Parsing error: Unexpected token
+Blank	
+Plain	[error|✖] [number|3] problems ([error|2 errors], [warning|1 warning])
+Plain	$ pylint demo
+Plain	[path|demo.py]:[number|3]:[number|0]: [identifier|C0114]: Missing module docstring (missing-module-docstring)
+Plain	[path|demo.py]:[number|9]:[number|4]: [identifier|W0612]: Unused variable [quoted|'tmp'] (unused-variable)
+Plain	$ ruff check .
+Plain	[path|demo.py]:[number|1]:[number|1]: [identifier|F401] [quoted|'os'] imported but unused
+Plain	$ mypy demo.py
+Plain	[path|demo.py]:[number|3]: [error|error:] Incompatible types in assignment  [assignment]
+Plain	$ go build
+Plain	[path|./main.go]:[number|7]:[number|2]: undefined: foo
+Plain	$ make
+KeyValue	[label|make:] [error|***] [Makefile:12: all] [error|Error 1]
+Blank	
+Action	[phase|Meeting at] [timestamp|10:30] about app.ts, see main.c for details.
+Plain	[network|example.com:443] is open
+Plain	  12:5 error only one space

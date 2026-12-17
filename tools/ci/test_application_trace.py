@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'renderer-benchmarks' / 'application'))
 from benchmark_model import BenchmarkError
-from observation import validate_trace, durations, startup, fixture_duration
+from observation import validate_trace, durations, startup, fixture_duration, frames_between
 import workload
 
 
@@ -26,6 +26,27 @@ class ObservationTests(unittest.TestCase):
         value = validate_trace(trace())
         self.assertEqual(startup(value, 999_999_900), {'startup_window': [200], 'startup_terminal_frame': [300]})
         self.assertEqual(durations(value, 'input', panes=1), [200])
+
+    def test_idle_frames_count_only_pane_frames_inside_the_window(self):
+        value = trace()
+        value['events'] += [event('present', 2_000_000, 1, 1280, 720), event('present', 3_000_000, 1, 1280, 720),
+                            event('present', 4_000_000, 0, 1280, 720), event('present', 5_000_000, 1, 1280, 720),
+                            event('present', 9_000_000, 1, 1280, 720)]
+        value = validate_trace(value)
+        wall = value['wall_start_ns']
+        # Frames at 2 ms, 3 ms and 5 ms; the 4 ms one holds no pane, the 9 ms
+        # one is after the window, and the two startup frames are before it.
+        self.assertEqual(frames_between(value, wall + 1_000_000, wall + 6_000_000), 3)
+        self.assertEqual(frames_between(value, wall + 6_000_000, wall + 8_000_000), 0)
+        # The window edges are inclusive, so a frame on a boundary counts once.
+        self.assertEqual(frames_between(value, wall + 2_000_000, wall + 3_000_000), 2)
+
+    def test_idle_frame_window_must_lie_inside_the_observation(self):
+        value = validate_trace(trace())
+        wall = value['wall_start_ns']
+        for start, end in ((wall - 1, wall + 5), (wall + 5, wall + 10**9), (wall + 6, wall + 5), (0, 5)):
+            with self.subTest(start=start, end=end), self.assertRaises(BenchmarkError):
+                frames_between(value, start, end)
 
     def test_unfinished_wrong_pane_and_coalesced_input_fail(self):
         for events in ([event('input', 300, 1)],

@@ -256,7 +256,9 @@ impl Application<'_> {
             target,
             receipt,
             cancelled,
-            deadline: Instant::now() + Duration::from_secs(16),
+            // Two bounded 3 s lists (several distributions ask Windows for the
+            // default) and the 12 s probe, with a little slack.
+            deadline: Instant::now() + Duration::from_secs(20),
             bash_install: false,
         });
         if self.wsl_setup.worker.try_submit(request) != RefreshSubmission::Queued {

@@ -1,0 +1,9 @@
+{"level":"info","msg":"started","port":8080}
+name: web
+  replicas: 3
+  image: nginx:1.25
+| Name | Size |
+|------|------|
+| a    | 12   |
+a,b,c,12,13.5,"quoted text"
+SGVsbG8gd29ybGQhIFRoaXMgaXMgYmFzZTY0IGVuY29kZWQgdGV4dA==

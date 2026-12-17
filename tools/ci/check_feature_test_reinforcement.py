@@ -705,7 +705,7 @@ def _validate_inline_style_source_chain(sources: dict[str, str]) -> None:
     detection = "letSome(table)=pipeline_detect(&source,&mutbudget,&mutdiagnostics)else{continue;};"
     if body.count(guard) != 1 or body.count(detection) != 1:
         raise ReinforcementError("inline pipeline must reject both unsupported style classes before detection")
-    _require_order(body, (guard, detection, "letlayout=matchtable.wrap(",
+    _require_order(body, (guard, detection, "letlaid_out=matchsnapshot.layout{",
                          "next_surfaces.push(Surface{", "self.surfaces=next_surfaces;"),
                    "inline style rejection and publication")
 

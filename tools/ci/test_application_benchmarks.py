@@ -45,12 +45,14 @@ class ApplicationBenchmarkTests(unittest.TestCase):
     def test_roster_covers_application_cost_without_fps(self):
         self.assertEqual(set(bench.METRICS), {
             "startup_window", "startup_terminal_frame", "idle_rss", "idle_cpu",
-            "idle_gpu", "input_present", "output_1m", "resize_reflow", "search",
+            "idle_frames", "idle_gpu", "input_present", "output_1m", "resize_reflow", "search",
             "four_pane_rss", "four_pane_input_present", "image_kitty",
             "image_iterm2", "image_sixel", "image_rss_delta",
         })
         self.assertEqual(bench.METRICS["output_1m"].unit, "lines/s")
         self.assertEqual(bench.METRICS["idle_rss"].unit, "bytes")
+        # A count of frames the application chose to draw while idle, not a rate.
+        self.assertEqual(bench.METRICS["idle_frames"].unit, "frames")
 
     def test_raw_samples_survive_and_nearest_rank_percentiles_are_explicit(self):
         document = evidence()
@@ -108,6 +110,22 @@ class ApplicationBenchmarkTests(unittest.TestCase):
         self.assertEqual(bench.compare(baseline, candidate)["status"], "pass")
         candidate["metrics"]["idle_cpu"]["runs"] = [[2] for _ in range(5)]
         self.assertEqual(bench.compare(baseline, candidate)["status"], "regression")
+
+    def test_idle_frames_accepts_a_silent_window_and_flags_extra_repaints(self):
+        baseline = evidence(); candidate = evidence()
+        for document in (baseline, candidate):
+            document["metrics"]["idle_frames"]["runs"] = [[0] for _ in range(5)]
+        # Zero frames in an idle window is the goal, not an invalid sample.
+        self.assertEqual(bench.validate_evidence(deepcopy(candidate))["metrics"]["idle_frames"]["unit"], "frames")
+        self.assertEqual(bench.compare(baseline, candidate)["status"], "pass")
+        # One stray frame stays inside the budget; the two-second tick coming
+        # back (two or three frames in the five-second window) does not.
+        candidate["metrics"]["idle_frames"]["runs"] = [[1] for _ in range(5)]
+        self.assertEqual(bench.compare(baseline, candidate)["status"], "pass")
+        candidate["metrics"]["idle_frames"]["runs"] = [[3] for _ in range(5)]
+        result = bench.compare(baseline, candidate)
+        self.assertEqual(result["status"], "regression")
+        self.assertIn("idle_frames", result["regressions"])
 
     def test_profile_mismatch_dirty_source_and_different_workloads_cannot_pass(self):
         for field, value in (("os_version", "fixture-2"), ("gpu_driver", "fixture-2"),

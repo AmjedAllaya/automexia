@@ -94,6 +94,18 @@ impl Application<'_> {
         .map(Some)
     }
 
+    /// Hands the effective Git changes marker to discovery. The marker lives in
+    /// the presentation settings, so this runs wherever those are replaced:
+    /// startup, a settings edit, a preference change and a configuration reload.
+    /// Publishing an unchanged choice does nothing.
+    pub(super) fn publish_git_changes_marker(&self) {
+        if runtime::set_git_changes_marker(self.config.presentation.tags.git_changes)
+            .is_err()
+        {
+            tracing::warn!("git changes marker could not be published");
+        }
+    }
+
     pub(super) fn initialize_extension_inventory(&mut self) {
         // Desired feature state must be published before the worker can expose
         // installed membership or start optional context collection.
@@ -101,6 +113,7 @@ impl Application<'_> {
             tracing::warn!("extension settings could not be initialized");
             return;
         }
+        self.publish_git_changes_marker();
         let proxy = self.event_proxy.clone();
         let result = runtime::schedule_initialize(Box::new(move || {
             proxy.send_event(
@@ -492,6 +505,7 @@ impl Application<'_> {
             return;
         }
         self.config.presentation = candidate.apply_to(&self.base_config).presentation;
+        self.publish_git_changes_marker();
         self.user_preferences = candidate;
         self.router.set_information_bar_recipe(
             self.user_preferences.visual.information_bar.recipe(),

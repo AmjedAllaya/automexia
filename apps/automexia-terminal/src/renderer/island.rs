@@ -1440,6 +1440,13 @@ impl Island {
         }
     }
 
+    /// Whether a progress bar is showing. It expires by the clock when its
+    /// source stops reporting, so a window that shows one needs periodic
+    /// repaints.
+    pub fn has_progress(&self) -> bool {
+        self.progress_state.is_some()
+    }
+
     /// Check if the progress bar should be auto-dismissed due to timeout.
     /// Uses `progress_last_seen` (heartbeat), not `progress_started_at`, so
     /// a long-running TUI that keeps reporting stays visible.
@@ -4576,6 +4583,29 @@ mod tests {
             "transitioning into a new state must move started_at forward"
         );
         assert_eq!(island.progress_state, Some(ProgressState::Indeterminate));
+    }
+
+    #[test]
+    fn has_progress_follows_the_progress_bar_lifecycle() {
+        // The idle title tick keeps repainting a window only while a
+        // progress bar is showing, because the bar expires by the clock.
+        let mut island = test_island();
+        assert!(!island.has_progress(), "a fresh island shows no bar");
+
+        island.set_progress_report(ProgressReport {
+            state: ProgressState::Set,
+            progress: Some(50),
+        });
+        assert!(island.has_progress(), "a reported bar is showing");
+
+        island.set_progress_report(ProgressReport {
+            state: ProgressState::Remove,
+            progress: None,
+        });
+        assert!(
+            !island.has_progress(),
+            "removing the bar ends the need for timed repaints"
+        );
     }
 
     #[test]

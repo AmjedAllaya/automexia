@@ -13,7 +13,7 @@ use std::{
     process::ExitStatus,
 };
 
-use super::{cli_process, local_tools::ToolSession};
+use super::{cli_process, local_tools::ToolSession, ssh_terminal::Compat};
 
 const MAX_HELPER_BYTES: usize = 64 * 1024 * 1024;
 
@@ -47,17 +47,29 @@ impl Snapshot {
     }
 }
 
+/// How the interactive session that follows a successful upload is started.
+pub(super) struct Launch {
+    pub shell: RemoteShell,
+    pub key: GenerationKey,
+    pub force_tty: bool,
+    pub compat: Compat,
+}
+
 /// The caller retains one remote metadata scope across both native SSH calls.
 /// Only explicit upload enters this path; failures never select native fallback.
 pub(super) fn run(
     snapshot: Snapshot,
     invocation: &Invocation,
     session: &ToolSession,
-    shell: RemoteShell,
-    key: GenerationKey,
-    force_tty: bool,
+    launch: Launch,
     cancellation: &cli_process::Cancellation,
 ) -> io::Result<ExitStatus> {
+    let Launch {
+        shell,
+        key,
+        force_tty,
+        compat,
+    } = launch;
     let manifest =
         UploadManifest::new(key, &snapshot.nonce, snapshot.size, &snapshot.sha256)
             .map_err(io::Error::other)?;
@@ -91,7 +103,8 @@ pub(super) fn run(
             residue_notice();
             io::Error::other(error)
         })?;
-    let mut arguments = Vec::with_capacity(invocation.arguments().len() + 2);
+    let mut arguments = compat.environment_arguments();
+    arguments.reserve(invocation.arguments().len() + 2);
     arguments.push(OsString::from(if force_tty { "-tt" } else { "-t" }));
     arguments.extend(invocation.arguments().iter().cloned());
     arguments.push(OsString::from(source));
@@ -103,7 +116,7 @@ pub(super) fn run(
         .interactive_command_with_environment(
             "ssh",
             arguments.arguments(),
-            &[("TERM", "xterm-256color")],
+            &[("TERM", super::ssh_terminal::PORTABLE_TERM)],
         )
         .inspect_err(|_| residue_notice())?;
     let result = cli_process::interactive(command, || cancellation.cancelled());

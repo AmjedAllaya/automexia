@@ -1,0 +1,8 @@
+Do you want to continue? (y/n)
+[ 45%] Building C object src/foo.c.o
+------------------------------
+src/lib.rs:12:5: error: expected `;`
+FAILED tests/test_api.py::test_login - AssertionError: 401 != 200
+5 passed, 1 failed in 0.42s
+✓ compiled in 120ms
+✗ lint failed: 3 problems

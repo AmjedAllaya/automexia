@@ -26,8 +26,21 @@ Use the Windows Automexia application to open `wsl.exe`. The distro chooses its
 Linux shell and tools. A distro's WSL version (1 or 2) is separate from the
 installed WSL application's version. Check each distro with `wsl --list --verbose`.
 
-With one registered distro, enter `wsl` or `wsl.exe` at an integrated Windows
-PowerShell or CMD prompt to check its prerequisites on launch. The warning
+Automexia keeps a WSL distro running in the background from when it opens,
+also after you close it, and the installed version also from when you sign in
+to Windows, so `wsl` launches skip the distro's boot, the first one included. Set `keep-warm = false` under
+[`[wsl]`](../CONFIGURATION.md#wsl) to let WSL stop it when idle. If `wsl`
+still takes a long time to open, see
+[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open). Typing
+exactly `wsl --shutdown` at an integrated PowerShell prompt first ends
+Automexia's own hold on WSL, and nothing warms WSL again until you next use it
+in Automexia; the stop takes longer while a distro runs, which the same page
+explains.
+
+Enter `wsl` or `wsl.exe` at an integrated Windows PowerShell or CMD prompt to
+check the prerequisites of the distro it opens. With one registered distro,
+that is the distro. With several, such as when Docker Desktop adds its own
+distros, it is the one `wsl --list --verbose` marks with `*`. The warning
 appears inside Automexia when the shell hook or `eza` is missing. To check a
 particular distro, select its WSL profile in **Settings → Profiles** and choose
 **Check WSL setup**.
@@ -38,11 +51,19 @@ Automexia copies its bundled Bash files into that user's Linux configuration and
 adds a managed block to `.bashrc`. When setup confirms the hook, open a new WSL
 Bash session that reads `.bashrc` to load the prompt tags and command colors.
 
-Choose **Install eza** separately on supported Ubuntu and Debian setups. It
-opens APT in another tab, where APT can request your Linux password and
-confirmation. **Cancel** dismisses the setup popup and keeps the WSL session
-open. From Windows, `automexia shell-integration doctor --wsl Ubuntu` prints
+Choose **Install eza** separately on supported Ubuntu and Debian setups where
+APT has an `eza` package to install. It opens APT in another tab, where APT can
+request your Linux password and confirmation. A new distro's package lists are
+empty until you run `sudo apt update`, and older releases never carried `eza`.
+In either case setup explains this and offers no install, because APT could only
+report that it cannot find the package. An `eza` you installed yourself counts
+when it sits on the default `PATH` or in `~/.local/bin`, `~/.cargo/bin`,
+`/snap/bin` or Homebrew's Linux folder. **Cancel** dismisses the setup popup and
+keeps the WSL session open. From Windows, `automexia shell-integration doctor --wsl Ubuntu` prints
 the prerequisite check. Add `--offer-install` for the command-line `eza` offer.
+If `wsl` is slow to open, `automexia shell-integration doctor --wsl --startup`
+times a launch and shows where the time goes; see
+[Troubleshooting](../TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open).
 
 | Feature | Requirements |
 | --- | --- |
@@ -78,10 +99,42 @@ icon and a clean namespace label, with full context in the accessible descriptio
 and do not use the Windows host's cluster as a fallback. See
 [prompt context behavior and limitations](../PROMPT-CONTEXT-ASSURANCE.md).
 
-Git branches work in Linux-native folders and linked worktrees through the same
-bounded helper. Inaccessible files, symbolic links and timed-out reads omit the
-badge. Docker and cloud selections can come from shell metadata; their unexported
-Linux configuration defaults are not yet read by the Windows app.
+Git branches work in Linux-native folders, linked worktrees and submodules
+through the same bounded helper. A repository on a Windows drive, such as
+`/mnt/c/work/app`, is read at its Windows path (`C:\work\app`) with the same link
+and volume checks Automexia applies to native sessions, so it does not depend on
+how the WSL file-sharing path presents the mounted drive. This relies on the
+default `/mnt/<drive>` automount location; a different `automount.root` is read
+through the WSL file-sharing path instead. Worktree and submodule pointers
+written by Git for Windows (`gitdir: C:/...`) or by Git in WSL
+(`gitdir: /mnt/c/...`) resolve to the same repository from either side.
+The badge shows the branch name, or the first eight characters of the commit
+when `HEAD` is detached. Inaccessible files, symbolic links and timed-out reads
+omit the badge.
+
+The Docker badge reads the Docker client configuration in the WSL home
+(`~/.docker/config.json`) through the same helper, so it appears in WSL panes
+without exporting anything. It shows `docker` for the default context or the name
+of the selected `currentContext`. It never contacts the Docker daemon: it proves
+a configured client, not a running engine. An exported `DOCKER_CONTEXT` or
+`DOCKER_HOST` still takes precedence, as it does for the Docker command line.
+A WSL distribution without `~/.docker`, or where it is a symbolic link, shows no
+Docker badge, and a custom `DOCKER_CONFIG` directory is not read.
+
+The cloud and Terraform badges use the same rules as native sessions, read from
+the WSL home through the same helper:
+
+| Badge | Read from the distribution | Explicit selectors that win |
+|---|---|---|
+| AWS | `~/.aws/config` (profile `default` and its region) | `AWS_PROFILE`, `AWS_DEFAULT_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION` |
+| Azure | `~/.azure/azureProfile.json` and `~/.azure/config` (default subscription of the active cloud) | `AZURE_CLOUD_NAME` |
+| GCP | `~/.config/gcloud` (active configuration, project and region) | `CLOUDSDK_ACTIVE_CONFIG_NAME`, `CLOUDSDK_CORE_PROJECT`, `CLOUDSDK_COMPUTE_REGION` |
+| Terraform | `.terraform/environment` of the current directory | `TF_WORKSPACE` |
+
+The AWS, Azure and GCP badges show the provider's logo, in WSL and native
+sessions alike. A distribution without these tools shows no such badge. Custom locations
+(`AWS_CONFIG_FILE`, `AZURE_CONFIG_DIR`, `CLOUDSDK_CONFIG`, `TF_DATA_DIR`) are not
+read in a WSL session. Nothing contacts a provider, and no CLI is started.
 
 ## Safety and troubleshooting
 

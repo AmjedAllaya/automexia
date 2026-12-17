@@ -584,8 +584,9 @@ fn git_preview_tag_edits_only_the_git_feature_and_repaints_its_saved_value() {
     assert!(view.take_edit().is_none());
 }
 
-#[test]
-fn signed_package_feature_uses_bounded_nested_pages_and_uninstall_closes_stale_detail() {
+/// One signed example package, shared by the package page tests and captures.
+fn example_committed_packages() -> automexia_ecosystem_runtime::CommittedSettingsSnapshot
+{
     use automexia_ecosystem::{
         decode_settings_metadata, Compatibility, EcosystemManifest, ExtensionKind,
         WIT_WORLD,
@@ -616,7 +617,7 @@ fn signed_package_feature_uses_bounded_nested_pages_and_uninstall_closes_stale_d
         &manifest,
     )
     .unwrap();
-    let committed = CommittedSettingsSnapshot {
+    CommittedSettingsSnapshot {
         revision: 4,
         packages: vec![InstalledPackageSettings {
             extension_id: manifest.extension_id.clone(),
@@ -625,7 +626,13 @@ fn signed_package_feature_uses_bounded_nested_pages_and_uninstall_closes_stale_d
             package_sha256: "a".repeat(64),
             metadata: Ok(Some(metadata)),
         }],
-    };
+    }
+}
+
+#[test]
+fn signed_package_feature_uses_bounded_nested_pages_and_uninstall_closes_stale_detail() {
+    use automexia_ecosystem_runtime::CommittedSettingsSnapshot;
+    let committed = example_committed_packages();
     let pages = crate::automexia::package_customizations::PackageCustomizationPages::from_committed(
         7,
         &committed,
@@ -2047,6 +2054,63 @@ fn plain_tag_color_draft_uses_an_outline_in_both_current_and_draft_samples() {
 }
 
 #[test]
+fn live_sample_shows_the_chosen_kubernetes_and_cloud_label_detail() {
+    use automexia_extension_api::SegmentRole;
+    use rio_backend::config::presentation::{CloudTagLabel, KubernetesTagLabel};
+    let base = rio_backend::config::Config::default();
+    let sample = |kubernetes: KubernetesTagLabel, cloud: CloudTagLabel| {
+        let mut preferences = crate::automexia::preferences::UserPreferences::default();
+        preferences.visual.tags.kubernetes_label = Some(kubernetes);
+        preferences.visual.tags.cloud_label = Some(cloud);
+        let snapshot = crate::settings_catalog::slot_page_snapshot(
+            &preferences,
+            &preferences.apply_to(&base),
+        );
+        let configured = snapshot.preview_recipe();
+        let recipe = configured.with_context(snapshot.preview_context());
+        let items = super::preview_items(&recipe, &snapshot.preview_appearance());
+        let value = |role: SegmentRole| {
+            items
+                .iter()
+                .find(|item| item.source_role == Some(role))
+                .map(|item| (item.value.clone(), item.accessibility_label.clone()))
+        };
+        (value(SegmentRole::Kubernetes), value(SegmentRole::Aws))
+    };
+    let (kubernetes, aws) = sample(
+        KubernetesTagLabel::Namespace,
+        CloudTagLabel::AccountAndRegion,
+    );
+    let (kubernetes, aws) = (kubernetes.unwrap(), aws.unwrap());
+    assert_eq!(kubernetes.0, "demo");
+    assert_eq!(aws.0, "AWS \u{b7} eu-west-1");
+    for (kubernetes_choice, expected) in [
+        (KubernetesTagLabel::Namespace, "demo"),
+        (KubernetesTagLabel::Context, "cluster"),
+        (
+            KubernetesTagLabel::ContextAndNamespace,
+            "cluster \u{b7} demo",
+        ),
+    ] {
+        let (kubernetes_item, _) = sample(kubernetes_choice, CloudTagLabel::default());
+        let (value, accessible) = kubernetes_item.unwrap();
+        assert_eq!(value, expected);
+        // The accessible name never depends on the visual choice.
+        assert_eq!(accessible, kubernetes.1);
+    }
+    for (cloud_choice, expected) in [
+        (CloudTagLabel::AccountAndRegion, "AWS \u{b7} eu-west-1"),
+        (CloudTagLabel::Account, "AWS"),
+        (CloudTagLabel::Region, "eu-west-1"),
+    ] {
+        let (_, aws_item) = sample(KubernetesTagLabel::default(), cloud_choice);
+        let (value, accessible) = aws_item.unwrap();
+        assert_eq!(value, expected);
+        assert_eq!(accessible, aws.1);
+    }
+}
+
+#[test]
 fn every_information_bar_preset_has_a_bounded_live_sample_and_shared_arrangement() {
     use automexia_ui_model::information_bar::InformationBarPreset;
     let base = rio_backend::config::Config::default();
@@ -2674,13 +2738,14 @@ fn inline_table_menu_keyboard_edits_refresh_preview_and_survive_layout_changes()
         named(&mut view, NamedKey::ArrowRight);
         let edit = view.take_edit().unwrap();
         assert_eq!(edit.id, id);
+        // Alternating rows is the product default, so the next choice is columns.
         assert_eq!(
             edit.change,
-            Change::Set(SettingValue::Choice("rows".into()))
+            Change::Set(SettingValue::Choice("columns".into()))
         );
         let changed =
             crate::settings_catalog::apply_edit(1, &base, &original, &[], &edit).unwrap();
-        assert_eq!(changed.visual.tables.banding, Some(TableBanding::Rows));
+        assert_eq!(changed.visual.tables.banding, Some(TableBanding::Columns));
         view.refresh_with_resources(
             crate::settings_catalog::catalog(2, &base, &changed, &[]).unwrap(),
             None,
@@ -2692,7 +2757,7 @@ fn inline_table_menu_keyboard_edits_refresh_preview_and_survive_layout_changes()
             )),
         );
         assert_eq!(view.title(), "Inline tables");
-        assert_eq!(view.catalog.as_ref().unwrap().entries().len(), 20);
+        assert_eq!(view.catalog.as_ref().unwrap().entries().len(), 22);
         let mut raster = Raster::new(scale);
         view.paint(&mut raster, theme());
         let stripe = [30.0 / 255.0, 50.0 / 255.0, 70.0 / 255.0];
@@ -2708,7 +2773,7 @@ fn inline_table_menu_keyboard_edits_refresh_preview_and_survive_layout_changes()
                             < 0.001
                     })
             }),
-            "the compact preview must show an alternate data row"
+            "the compact preview must show an alternate cell"
         );
         assert!(!raster.rects.is_empty());
         let (w, h) = ((width * scale) as u32, (height * scale) as u32);
@@ -4193,7 +4258,7 @@ fn timestamp_menu_edits_refresh_preview_keep_focus_and_confirm_resets() {
         view.focus = Focus::List;
         named(&mut view, NamedKey::Enter);
         assert_eq!(view.title(), "Command timestamps");
-        assert_eq!(view.catalog.as_ref().unwrap().entries().len(), 23);
+        assert_eq!(view.catalog.as_ref().unwrap().entries().len(), 24);
         // All three parts occupy different rows: joining controls have no effect.
         for hidden in [
             "timestamps.order",
@@ -10166,5 +10231,242 @@ fn full_settings_reset_confirmation_explains_inheritance_and_export_without_writ
         assert_eq!(confirmation.accept_label, action);
         assert!(confirmation.description.contains(message));
         assert!(view.take_edit().is_none());
+    }
+}
+
+/// Pages that mix switches, choices, steppers, colors and buttons.
+const SHARED_COLUMN_PAGES: [&str; 8] = [
+    "tags.enabled",
+    COMMAND_TIMESTAMPS,
+    INLINE_TABLES,
+    "interface.header.background",
+    "interface.footer.visible",
+    "interface.panes.padding",
+    "interface.background.opacity",
+    crate::settings_catalog::WINDOW_CONTROLS,
+];
+
+#[test]
+fn row_controls_share_one_column_and_the_meta_line_never_wraps() {
+    let base = rio_backend::config::Config::default();
+    for page in SHARED_COLUMN_PAGES {
+        for (width, height, font) in [
+            (960.0, 740.0, 16.0),
+            (1500.0, 900.0, 14.0),
+            (720.0, 600.0, 12.0),
+            (960.0, 740.0, 20.0),
+            (320.0, 420.0, 16.0),
+        ] {
+            let mut view = dependent_settings_view(&base, &Default::default(), page);
+            view.fit(width, height, font);
+            view.paint(&mut Raster::new(1.0), theme());
+            let rows: Vec<_> = view.rows.iter().filter(|row| !row.navigation).collect();
+            assert!(!rows.is_empty(), "{page} has rows");
+            let pad = 12.0_f32.min(view.geometry.card.width * 0.1);
+            let stacked = rows[0].control.x <= rows[0].bounds.x + pad + 0.01;
+            for row in &rows {
+                assert!(
+                    row.control.x >= row.bounds.x
+                        && row.control.x + row.control.width
+                            <= row.bounds.x + row.bounds.width + 0.01
+                        && row.control.y + row.control.height
+                            <= row.bounds.y + row.bounds.height + 0.01,
+                    "{page}/{width}x{height}@{font}: {} control inside its row",
+                    row.id.as_str()
+                );
+                assert_eq!(
+                    row.control.x <= row.bounds.x + pad + 0.01,
+                    stacked,
+                    "{page}/{width}x{height}@{font}: rows stack together"
+                );
+                if !stacked {
+                    assert!(
+                        (row.control.x - rows[0].control.x).abs() < 0.01
+                            && (row.control.width - rows[0].control.width).abs() < 0.01,
+                        "{page}/{width}x{height}@{font}: {} joins the shared column",
+                        row.id.as_str()
+                    );
+                    if width >= 900.0 && font <= 16.0 {
+                        assert!(
+                            row.ownership_lines <= 1,
+                            "{page}/{width}x{height}@{font}: {} meta line wraps",
+                            row.id.as_str()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn select_text_and_button_captions_shrink_or_wrap_but_are_never_cut() {
+    let base = rio_backend::config::Config::default();
+    let (mut one_line, mut wrapped_lines) = (0, 0);
+    for page in SHARED_COLUMN_PAGES {
+        let mut view = dependent_settings_view(&base, &Default::default(), page);
+        view.fit(960.0, 740.0, 16.0);
+        view.paint(&mut Raster::new(1.0), theme());
+        for row in view.rows.iter().filter(|row| !row.navigation) {
+            let kind = &view.catalog.as_ref().unwrap().get(&row.id).unwrap().kind;
+            if !matches!(
+                kind,
+                SettingKind::Choice { .. }
+                    | SettingKind::Text { .. }
+                    | SettingKind::Action
+            ) {
+                continue;
+            }
+            assert!(
+                (0.8..=1.0).contains(&row.value_scale),
+                "{page}: {} caption scale",
+                row.id.as_str()
+            );
+            assert!(
+                row.control.height + 0.01
+                    >= row.value_lines.len() as f32 * view.font * 1.45,
+                "{page}: {} control holds every caption line",
+                row.id.as_str()
+            );
+            if row.value_lines.len() == 1 {
+                one_line += 1;
+            } else {
+                wrapped_lines += 1;
+            }
+        }
+    }
+    assert!(
+        one_line > 3 * wrapped_lines,
+        "a long caption is the exception: {one_line} single, {wrapped_lines} wrapped"
+    );
+}
+
+#[test]
+fn the_control_column_follows_kinds_and_options_not_current_values() {
+    use rio_backend::config::presentation::TagStyle;
+    let base = rio_backend::config::Config::default();
+    let mut changed = crate::automexia::preferences::UserPreferences::default();
+    changed.visual.tags.style = Some(TagStyle::Plain);
+    let column = |preferences: &crate::automexia::preferences::UserPreferences| {
+        let mut view = dependent_settings_view(&base, preferences, "tags.enabled");
+        view.fit(960.0, 740.0, 16.0);
+        view.paint(&mut Raster::new(1.0), theme());
+        view.rows
+            .iter()
+            .find(|row| !row.navigation)
+            .map(|row| (row.control.x, row.control.width))
+            .unwrap()
+    };
+    assert_eq!(
+        column(&Default::default()),
+        column(&changed),
+        "editing a value must not move every control"
+    );
+}
+
+#[test]
+fn scroll_cue_marks_exactly_the_lists_that_scroll() {
+    let base = rio_backend::config::Config::default();
+    let thumbs = |raster: &Raster| {
+        raster
+            .shapes
+            .iter()
+            .filter(|shape| {
+                matches!(shape, ShapeCall::Rounded([_, _, width, _], radius)
+                    if (*width - 3.0).abs() < 0.01 && (*radius - 1.5).abs() < 0.01)
+            })
+            .count()
+    };
+    let (mut scrolled, mut fitted) = (0, 0);
+    for page in SHARED_COLUMN_PAGES {
+        for height in [420.0, 2400.0] {
+            let mut view = dependent_settings_view(&base, &Default::default(), page);
+            view.fit(960.0, height, 16.0);
+            let mut raster = Raster::new(1.0);
+            view.paint(&mut raster, theme());
+            let scrolls = view.content_height > view.geometry.body.height;
+            assert_eq!(
+                thumbs(&raster),
+                usize::from(scrolls),
+                "{page} at height {height}"
+            );
+            if scrolls {
+                scrolled += 1;
+            } else {
+                fitted += 1;
+            }
+        }
+    }
+    assert!(scrolled > 0 && fitted > 0, "both cases were exercised");
+}
+
+#[test]
+fn an_empty_search_names_the_query_and_a_very_long_one_stays_inside_the_card() {
+    let base = rio_backend::config::Config::default();
+    let mut view = SettingsView::default();
+    view.fit(480.0, 420.0, 16.0);
+    view.open_with_section(
+        crate::settings_catalog::catalog(1, &base, &Default::default(), &[]).unwrap(),
+        Some(Section::Customizations),
+    );
+    assert!(view.paste("zzzz"));
+    let mut first = Raster::new(1.0);
+    view.paint(&mut first, theme());
+    assert!(view.rows.is_empty(), "nothing should match the query");
+    let first = first.pixels(480, 420, true);
+    assert!(view.paste("y"));
+    let mut second = Raster::new(1.0);
+    view.paint(&mut second, theme());
+    assert!(
+        first != second.pixels(480, 420, true),
+        "the empty state must show the query that matched nothing"
+    );
+    // The search box bounds its own input, so a very long paste may be
+    // refused; either way the empty state must still paint inside the card.
+    let _ = view.paste(&"q".repeat(300));
+    let mut long = Raster::new(1.0);
+    view.paint(&mut long, theme());
+    assert!(view.rows.is_empty());
+    // Painting must not have moved the card: the geometry is still bounded.
+    assert!(view.geometry.card.width <= 480.0 && view.geometry.card.height <= 420.0);
+}
+
+#[test]
+fn the_tag_list_sits_right_under_the_sample_tags_with_no_hole_between() {
+    let base = rio_backend::config::Config::default();
+    let snapshot =
+        crate::settings_catalog::catalog(1, &base, &Default::default(), &[]).unwrap();
+    for (width, height) in [(960.0, 740.0), (1200.0, 900.0), (640.0, 700.0)] {
+        let mut view = SettingsView::default();
+        view.fit(width, height, 16.0);
+        let pages =
+            crate::settings_catalog::slot_page_snapshot(&Default::default(), &base);
+        view.open_customizations_with_slots(snapshot.clone(), None, Some(pages));
+        let category = SettingId::new("tags.enabled").unwrap();
+        assert!(view.view.as_mut().unwrap().focus(&category));
+        view.focus = Focus::List;
+        named(&mut view, NamedKey::Enter);
+        let mut raster = Raster::new(1.0);
+        view.paint(&mut raster, theme());
+        let list = view.preview_tag_list_area;
+        assert!(list.height > 0.0, "{width}x{height}: the tag list is shown");
+        let lowest_tag = view
+            .preview_targets
+            .iter()
+            .filter(|(_, bounds)| bounds.y < list.y)
+            .map(|(_, bounds)| bounds.y + bounds.height)
+            .fold(0.0_f32, f32::max);
+        assert!(lowest_tag > 0.0, "{width}x{height}: sample tags are shown");
+        let hole = list.y - lowest_tag;
+        let row = SettingsView::default().font.max(16.0) * 1.8;
+        assert!(
+            (0.0..=row).contains(&hole),
+            "{width}x{height}: {hole}px between the last tag row and the list (limit {row})"
+        );
+        let panel = view.geometry.preview;
+        assert!(
+            list.y + list.height <= panel.y + panel.height,
+            "{width}x{height}: the list stays inside the preview panel"
+        );
     }
 }

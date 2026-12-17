@@ -33,6 +33,7 @@ definitions! {
     bright_bold, "draw-bold-text-with-light-colors", Appearance, Immediate, "Bright colors for bold text", "Use the bright ANSI palette for bold terminal text.";
     scrollbar, "enable-scroll-bar", Terminal, Immediate, "Show scrollbar", "Show the terminal history scrollbar.";
     audio_bell, "bell.audio", Terminal, Immediate, "Audible bell", "Allow applications to ring the system bell.";
+    output_notifications, "notifications.from-output", Terminal, Immediate, "Program notifications", "Let programs show desktop notifications while the window is in the background.";
     cursor_blink, "cursor.blinking", Terminal, Immediate, "Blinking cursor", "Animate the input cursor.";
     cursor_interval, "cursor.blinking-interval", Terminal, Immediate, "Cursor blink interval", "Milliseconds between cursor blink changes; 350–1200 ms.";
     scroll_multiplier, "scroll.multiplier", Terminal, Immediate, "Scroll speed", "Multiplier for terminal mouse-wheel scrolling.";
@@ -226,7 +227,7 @@ mod tests {
         .unwrap();
         let prefs = UserPreferences::default();
         let catalog = Catalog::new(8, descriptors(&base, &prefs).unwrap()).unwrap();
-        assert_eq!(catalog.entries().len(), 25);
+        assert_eq!(catalog.entries().len(), 26);
         for row in catalog.entries() {
             if matches!(row.availability, Availability::Unavailable { .. }) {
                 assert_eq!(row.id.as_str(), "general.audio_bell");

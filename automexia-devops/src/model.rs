@@ -30,6 +30,10 @@ pub struct DevOpsSnapshot {
     pub clouds: Vec<CloudContext>,
     pub terraform: Option<String>,
     pub git_branch: Option<String>,
+    /// Whether the working tree has uncommitted changes, when the application
+    /// checked. `None` means unknown or not requested. Local discovery never
+    /// sets it: it is attached by an application-owned, opt-in adapter.
+    pub git_dirty: Option<bool>,
     pub user: Option<String>,
     pub environment: Option<String>,
     pub production: bool,

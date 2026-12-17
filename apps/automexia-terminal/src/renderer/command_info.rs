@@ -9,7 +9,8 @@ use crate::automexia::ui::command_info::{Band, CompletionLabel, Fragment, Label}
 use crate::automexia::ui::{CommandResultAnchor, PromptAnchor};
 use crate::context::renderable::RenderableContent;
 use automexia_ui_model::information_bar::{
-    bar_layout_hints, resolve_recipe, BarArrangement, BarLane, BarRecipe, ResolvedBarItem,
+    bar_layout_hints, resolve_recipe_with_detail, BarArrangement, BarLane, BarRecipe,
+    ResolvedBarItem, TagLabelDetail,
 };
 use rio_backend::config::colors::Colors;
 use rio_backend::crosswords::grid::row::SemanticPrompt;
@@ -135,7 +136,12 @@ pub(super) fn layout(
         sugarloaf.text_mut(),
         presentation.command_timestamps,
         presentation.timestamps,
-        recipe,
+        BarDisplay {
+            recipe,
+            label_detail: crate::automexia::presentation::tag_label_detail(
+                &presentation.tags,
+            ),
+        },
     );
     if let Some(status) = status {
         for paint in prompts {
@@ -164,6 +170,26 @@ fn visible_status<'a>(
     status.filter(|_| tags.enabled)
 }
 
+/// How the information bar's items are chosen and worded: the recipe, and how
+/// much of each two-part tag label (cloud account and region, Kubernetes
+/// context and namespace) to show.
+#[derive(Clone, Copy)]
+struct BarDisplay<'a> {
+    recipe: &'a BarRecipe,
+    label_detail: TagLabelDetail,
+}
+
+impl<'a> BarDisplay<'a> {
+    /// A recipe with the default label detail.
+    #[cfg(test)]
+    fn plain(recipe: &'a BarRecipe) -> Self {
+        Self {
+            recipe,
+            label_detail: TagLabelDetail::default(),
+        }
+    }
+}
+
 fn prepare_with_recipe(
     pane: &mut SemanticPaneRenderState,
     status: Option<&devops_status::DevOpsStatus>,
@@ -171,8 +197,12 @@ fn prepare_with_recipe(
     text_engine: &mut rio_backend::sugarloaf::text::Text,
     show_timestamps: bool,
     timestamp_appearance: rio_backend::config::presentation::TimestampAppearance,
-    recipe: &BarRecipe,
+    display: BarDisplay<'_>,
 ) -> (bool, Vec<PromptPaint>) {
+    let BarDisplay {
+        recipe,
+        label_detail,
+    } = display;
     let mut prompts = Vec::new();
     let height = pane.cell_height;
     if !height.is_finite() || height <= 0.0 {
@@ -235,9 +265,10 @@ fn prepare_with_recipe(
             .as_ref()
             .zip(status)
             .and_then(|(anchor, status)| {
-                resolve_recipe(
+                resolve_recipe_with_detail(
                     recipe,
                     status.segments_for_prompt(pane.session.session_id, anchor),
+                    label_detail,
                 )
                 .ok()
             })
@@ -415,7 +446,7 @@ fn prepare(
         text_engine,
         show_timestamps,
         Default::default(),
-        &recipe,
+        BarDisplay::plain(&recipe),
     );
     (
         changed,
@@ -471,7 +502,9 @@ mod tests {
         let metrics = devops_status::prompt_tag_metrics(24.0);
         for preset in InformationBarPreset::ALL {
             let recipe = preset_recipe(preset);
-            let mut items = resolve_recipe(&recipe, &segments).unwrap();
+            let mut items =
+                automexia_ui_model::information_bar::resolve_recipe(&recipe, &segments)
+                    .unwrap();
             if matches!(
                 recipe.arrangement,
                 BarArrangement::Split | BarArrangement::TwoLine
@@ -632,7 +665,7 @@ mod tests {
             &mut text,
             true,
             Default::default(),
-            &recipe,
+            BarDisplay::plain(&recipe),
         );
         assert!(!paints.is_empty());
         for paint in paints {
@@ -696,7 +729,7 @@ mod tests {
                 &mut text,
                 true,
                 Default::default(),
-                &visible,
+                BarDisplay::plain(&visible),
             );
             let ids: std::collections::BTreeSet<_> = paints
                 .iter()
@@ -1186,7 +1219,7 @@ mod tests {
                     &mut text_engine,
                     true,
                     appearance,
-                    &recipe,
+                    BarDisplay::plain(&recipe),
                 );
                 assert!(!prompts.is_empty());
                 assert_eq!(pane.completion_labels.len(), 1);

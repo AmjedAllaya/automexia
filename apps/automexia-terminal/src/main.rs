@@ -23,6 +23,7 @@ mod ime;
 mod layout;
 mod messenger;
 mod mouse;
+mod output_structure;
 #[cfg(windows)]
 mod panic;
 mod platform;
@@ -90,6 +91,8 @@ pub fn setup_environment_variables(
 
     std::env::set_var("COLORTERM", "truecolor");
     std::env::set_var(product::SHELL_INTEGRATION_ENV, "1");
+    // Panes of an outer Automexia must not make this one report to it.
+    automexia::extension_host::host().clear_inherited_environment();
     std::env::remove_var("DESKTOP_STARTUP_ID");
     std::env::remove_var("XDG_ACTIVATION_TOKEN");
     #[cfg(target_os = "macos")]
@@ -133,6 +136,9 @@ fn execute_cli_command(
         CliCommand::Explain(command) => {
             automexia::local_tools::execute_explain(command, session).map_err(Into::into)
         }
+        CliCommand::Cd(command) => {
+            automexia::places::execute(command, session).map_err(Into::into)
+        }
         CliCommand::Open(command) => {
             automexia::directory_open::execute(command, session).map_err(Into::into)
         }
@@ -150,20 +156,36 @@ fn execute_cli_command(
             let status = automexia::ssh_wrapper::execute(command, session)?;
             automexia::ssh_wrapper::exit_with_status(status)
         }
+        CliCommand::SshCache(command) => {
+            let code = automexia::ssh_cache::execute(command)?;
+            if code != 0 {
+                std::process::exit(i32::from(code));
+            }
+            Ok(())
+        }
         CliCommand::ShellIntegration(command) => match &command.action {
-            ShellIntegrationAction::Doctor { wsl, offer_install } => {
+            ShellIntegrationAction::Doctor {
+                wsl,
+                offer_install,
+                startup,
+            } => {
                 if let Some(distro) = wsl {
                     #[cfg(windows)]
-                    return automexia::wsl::setup::run(
-                        crate::context::launch_broker::windows_system_directory()
-                            .map(|directory| directory.join("wsl.exe")),
-                        (!distro.is_empty()).then_some(distro.as_str()),
-                        *offer_install,
-                    )
-                    .map_err(Into::into);
+                    {
+                        let program =
+                            crate::context::launch_broker::windows_system_directory()
+                                .map(|directory| directory.join("wsl.exe"));
+                        let distro = (!distro.is_empty()).then_some(distro.as_str());
+                        return if *startup {
+                            automexia::wsl::startup::run(program, distro)
+                        } else {
+                            automexia::wsl::setup::run(program, distro, *offer_install)
+                        }
+                        .map_err(Into::into);
+                    }
                     #[cfg(not(windows))]
                     {
-                        let _ = (distro, offer_install);
+                        let _ = (distro, offer_install, startup);
                         return Err("The WSL setup check requires Windows.".into());
                     }
                 }
@@ -579,6 +601,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(code) = automexia::prompt_discovery::dispatch_helper() {
         std::process::exit(code);
     }
+    // The background WSL warm-up runs before any console, window or renderer setup.
+    #[cfg(windows)]
+    if let Some(code) = automexia::wsl::keep_warm::dispatch_warm_up(|| {
+        context::launch_broker::windows_system_directory()
+            .map(|directory| directory.join("wsl.exe"))
+    }) {
+        std::process::exit(code);
+    }
     #[cfg(windows)]
     panic::attach_handler();
 
@@ -588,6 +618,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     unsafe {
         AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+
+    // An extension that serves its own top-level command receives the
+    // arguments before the core parser reads any option.
+    {
+        let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        if let Some(code) = automexia::extension_host::host().dispatch_command(&arguments)
+        {
+            #[cfg(windows)]
+            unsafe {
+                FreeConsole();
+            }
+            std::process::exit(code);
+        }
     }
 
     // Load command line options.

@@ -46,7 +46,7 @@ jobs:
         import tomllib
         from pathlib import Path
         version = tomllib.loads(Path('Cargo.toml').read_text())['workspace']['package']['version']
-        if version != '0.0.4-alpha':
+        if version != '0.0.5-alpha':
             raise SystemExit('first-alpha workflow cannot publish another version')
         PY
         main_commit="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
@@ -54,7 +54,7 @@ jobs:
         python tools/ci/first_alpha.py brand > "$RUNNER_TEMP/first-alpha-brand.json"
         python tools/ci/test_release_identity.py -k debian_changelog
         printf 'commit=%s
-        version=0.0.4-alpha
+        version=0.0.5-alpha
         ' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       id: identity
       env:
@@ -672,10 +672,12 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'rustup toolchain install failed' }
         python tools/ci/rust_toolchain.py verify --kind development
         if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
-    - name: Install pinned cargo-packager
-      uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
-      with:
-        tool: cargo-packager@0.11.8
+    - name: Install pinned cargo-packager from its locked source
+      if: matrix.target == 'x86_64-pc-windows-msvc'
+      shell: pwsh
+      run: |
+        python tools/ci/install_cargo_packager.py
+        if ($LASTEXITCODE -ne 0) { throw 'cargo-packager installation failed' }
     - name: Restore exact native build inputs
       shell: pwsh
       run: |
@@ -740,7 +742,7 @@ jobs:
         codesign --force --sign - "$app"
         codesign --verify --deep --strict "$app"
         codesign -dv "$app" 2>&1 | grep -F 'Signature=adhoc'
-        hdiutil create -volname 'Automexia Terminal Alpha' -srcfolder dist -ov -format UDZO packages/automexia-terminal-0.0.4-alpha-universal.dmg
+        hdiutil create -volname 'Automexia Terminal Alpha' -srcfolder dist -ov -format UDZO packages/automexia-terminal-0.0.5-alpha-universal.dmg
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
         name: packages-macos-universal
@@ -887,7 +889,7 @@ jobs:
         persist-credentials: false
         ref: ${{ needs.preflight.outputs.commit }}
     - name: Install native shell scenario prerequisite
-      run: brew install fish
+      run: python3 tools/ci/install_macos_qa_tools.py fish
     - name: Download release artifacts
       uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
       with:

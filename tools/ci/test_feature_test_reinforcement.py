@@ -288,7 +288,7 @@ class FeatureTestReinforcementTests(unittest.TestCase):
             "outside-refresh": original[:first] + original[end:] + "\nfn unrelated() {\n" + guard + "}\n",
         }
         without = original[:first] + original[end:]
-        insert = without.index("                let layout = match table.wrap(", first)
+        insert = without.index("                let laid_out = match snapshot.layout {", first)
         variants["after-detection"] = without[:insert] + guard + without[insert:]
         for kind, changed in variants.items():
             with self.subTest(kind=kind):
@@ -681,7 +681,11 @@ class FeatureTestReinforcementTests(unittest.TestCase):
 
     def test_canonical_contract_covers_every_feature_with_detailed_reinforcement(self) -> None:
         counts = self.validate(copy.deepcopy(self.document))
-        self.assertEqual(counts["features"], 43)
+        # A floor, not an exact count: the checker already requires the contract to
+        # list exactly the features in the feature matrix, and two pull requests
+        # that each add a feature would both edit an exact number and merge into a
+        # wrong one.
+        self.assertGreaterEqual(counts["features"], 45)
         self.assertGreaterEqual(counts["needed_tests"], counts["features"] * 3)
         self.assertGreaterEqual(counts["evidence_owners"], counts["features"])
         self.assertEqual(counts["plan_anchors"], counts["features"])

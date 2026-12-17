@@ -1,6 +1,11 @@
 //! Explicit, bounded, portable Quick Action import and export.
 
-use std::{collections::BTreeSet, fmt, fs, io::Write, path::Path};
+use std::{
+    collections::BTreeSet,
+    fmt, fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 use automexia_command_productivity::actions::{
     validate_quick_actions, ActionProvenance, ActionScope, QuickAction,
@@ -108,6 +113,63 @@ impl std::error::Error for TransferError {}
 impl From<StoreError> for TransferError {
     fn from(value: StoreError) -> Self {
         Self::Store(value.code())
+    }
+}
+
+/// File name offered when exporting from the app.
+pub const DEFAULT_EXPORT_FILE_NAME: &str = "automexia-quick-actions.toml";
+
+impl TransferError {
+    /// One short sentence saying what went wrong and what to do, for the in-app
+    /// import and export pages. The longer `Display` text stays for the CLI.
+    pub fn advice(&self) -> &'static str {
+        match self {
+            Self::Io => "The file could not be read or written.",
+            Self::LinkedOrSpecialFile => "Use a regular file, not a link or device.",
+            Self::InvalidDestination => {
+                "The folder must exist. Type the path of a new file."
+            }
+            Self::DestinationExists => "That file already exists. Choose a new name.",
+            Self::SourceTooLarge => "The file is over 1 MiB, more than is read.",
+            Self::InvalidUtf8 => "The file is not text. Choose an exported file.",
+            Self::InvalidDocument => "The file is not a valid Quick Actions export.",
+            Self::DigestMismatch => "The file changed after export, so it is refused.",
+            Self::UnsupportedScope => "The file has actions that cannot be shared.",
+            Self::MachinePathDenied => "The file has actions tied to a folder.",
+            Self::Conflict => "Some actions already exist. Choose Replace to go on.",
+            Self::Store(StoreErrorCode::StaleRevision) => {
+                "Your actions changed since the preview. Preview again."
+            }
+            Self::Store(_) => "Quick Actions could not save. Try again.",
+        }
+    }
+}
+
+/// Turns what a person typed into a path without touching the file system:
+/// `~/` means their home folder, and a relative path is relative to the
+/// terminal's folder when that is a local one. Anything else is refused with a
+/// sentence saying how to fix it.
+pub fn resolve_transfer_path(
+    input: &str,
+    home: Option<&Path>,
+    working_directory: Option<&Path>,
+) -> Result<PathBuf, &'static str> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Err("Type the path of a file.");
+    }
+    let path = if input == "~" || input.starts_with("~/") || input.starts_with("~\\") {
+        let home = home.ok_or("This computer has no home folder. Type the full path.")?;
+        home.join(input[1..].trim_start_matches(['/', '\\']))
+    } else {
+        PathBuf::from(input)
+    };
+    if path.is_absolute() {
+        return Ok(path);
+    }
+    match working_directory.filter(|directory| directory.is_absolute()) {
+        Some(directory) => Ok(directory.join(path)),
+        None => Err("Type the full path of the file."),
     }
 }
 
@@ -373,5 +435,88 @@ fn map_transfer_store_error(error: StoreError) -> TransferError {
         | StoreErrorCode::NotRegularFile
         | StoreErrorCode::NotDirectory => TransferError::LinkedOrSpecialFile,
         code => TransferError::Store(code),
+    }
+}
+
+#[cfg(test)]
+mod in_app_tests {
+    use super::*;
+
+    /// An absolute folder that is never read: the resolver is pure.
+    fn fixture_root() -> PathBuf {
+        PathBuf::from(if cfg!(windows) {
+            r"C:\fixture"
+        } else {
+            "/fixture"
+        })
+    }
+
+    #[test]
+    fn every_failure_has_one_short_sentence_of_advice() {
+        for error in [
+            TransferError::Io,
+            TransferError::LinkedOrSpecialFile,
+            TransferError::InvalidDestination,
+            TransferError::DestinationExists,
+            TransferError::SourceTooLarge,
+            TransferError::InvalidUtf8,
+            TransferError::InvalidDocument,
+            TransferError::DigestMismatch,
+            TransferError::UnsupportedScope,
+            TransferError::MachinePathDenied,
+            TransferError::Conflict,
+            TransferError::Store(StoreErrorCode::StaleRevision),
+            TransferError::Store(StoreErrorCode::SourceTooLarge),
+        ] {
+            let advice = error.advice();
+            assert!(advice.chars().count() <= 60, "{advice:?}");
+            assert!(
+                advice.ends_with('.') && !advice.contains('\n'),
+                "{advice:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn typed_paths_resolve_without_touching_the_file_system() {
+        let base = fixture_root();
+        let home = base.join("home-folder");
+        let cwd = base.join("project");
+        let resolve = |input: &str| {
+            resolve_transfer_path(input, Some(home.as_path()), Some(cwd.as_path()))
+        };
+        let absolute = base.join("shared").join("actions.toml");
+        assert_eq!(resolve(absolute.to_str().unwrap()), Ok(absolute));
+        assert_eq!(resolve("  ~/a/b.toml "), Ok(home.join("a").join("b.toml")));
+        assert_eq!(resolve("~"), Ok(home.clone()));
+        assert_eq!(resolve("out.toml"), Ok(cwd.join("out.toml")));
+        assert_eq!(resolve("sub/out.toml"), Ok(cwd.join("sub/out.toml")));
+        assert_eq!(resolve(""), Err("Type the path of a file."));
+        assert_eq!(resolve("   "), Err("Type the path of a file."));
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_placed_says_so_instead_of_guessing() {
+        let base = fixture_root();
+        // No usable terminal folder (a remote session or an unknown one).
+        assert_eq!(
+            resolve_transfer_path("out.toml", None, None),
+            Err("Type the full path of the file.")
+        );
+        assert_eq!(
+            resolve_transfer_path("out.toml", None, Some(Path::new("relative"))),
+            Err("Type the full path of the file.")
+        );
+        // No home folder to expand `~` against.
+        assert_eq!(
+            resolve_transfer_path("~/out.toml", None, Some(base.as_path())),
+            Err("This computer has no home folder. Type the full path.")
+        );
+        // An absolute path needs neither.
+        let absolute = base.join("out.toml");
+        assert_eq!(
+            resolve_transfer_path(absolute.to_str().unwrap(), None, None),
+            Ok(absolute)
+        );
     }
 }

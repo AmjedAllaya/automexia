@@ -1,6 +1,8 @@
 #!/bin/sh
 # Cached display identity only. Never source/evaluate os-release as shell code.
 # Optional exact file/kernel arguments exercise this same parser in fixtures.
+# An empty file argument means the system file; a shell that already knows its
+# kernel passes it so the helper starts no `uname`.
 # Output is two data lines: OS name and version. No host/user information.
 export LC_ALL=C
 kernel=${2:-$(uname -s 2>/dev/null)}
@@ -11,7 +13,7 @@ case "$kernel" in
   *) fallback=$kernel ;;
 esac
 file=${1:-/etc/os-release}
-if [ "$#" -eq 0 ] && [ ! -e "$file" ]; then file=/usr/lib/os-release; fi
+if [ -z "${1:-}" ] && [ ! -e "$file" ]; then file=/usr/lib/os-release; fi
 # os-release is Linux metadata; do not mistake a package manager's file on macOS
 # for the host OS. Regular-file checks also exclude devices and named pipes.
 if [ "$kernel" != Linux ] || [ ! -f "$file" ] || [ ! -r "$file" ]; then

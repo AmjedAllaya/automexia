@@ -560,3 +560,67 @@ fn redacted_workspace_export_scopes_reused_pane_ids_per_window() {
         .unwrap();
     validate_workspace(import.document.workspaces.workspaces.last().unwrap()).unwrap();
 }
+
+#[test]
+fn saving_the_hub_view_changes_only_preferences_and_never_invalidates_anything() {
+    let temporary = tempfile::tempdir().unwrap();
+    let store =
+        ConnectionLibraryStore::open(temporary.path().join("connections")).unwrap();
+    let saved = store.compare_and_swap(0, &document()).unwrap();
+    let remembered = HubPreferences {
+        grouping: HubCatalogGrouping::Source,
+        favorites_only: false,
+        recent_only: true,
+        tag: None,
+        source: Some(HubCatalogSource::OpenSshUser),
+    };
+    let preview = preview_library_edit(
+        &saved,
+        LibraryEdit::SetPreferences {
+            preferences: remembered.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(preview.changed_entity, "preferences");
+    assert_eq!(preview.invalidated_approval_count, 0);
+    assert!(preview.review_required && !preview.execution_enabled);
+
+    let committed = store.commit_edit(&preview).unwrap();
+    assert_eq!(committed.revision, saved.revision + 1);
+    assert_eq!(committed.preferences, remembered);
+    // Profiles, recipes and workspaces are byte-for-byte what they were.
+    assert_eq!(committed.profiles.profiles, saved.profiles.profiles);
+    assert_eq!(committed.recipes.recipes, saved.recipes.recipes);
+    assert_eq!(committed.workspaces.workspaces, saved.workspaces.workspaces);
+    assert_eq!(store.load().unwrap().document.preferences, remembered);
+
+    // A writer holding the old revision still fails closed.
+    assert!(store.commit_edit(&preview).is_err());
+}
+
+#[test]
+fn hostile_hub_views_are_rejected_before_they_reach_the_library() {
+    let temporary = tempfile::tempdir().unwrap();
+    let store =
+        ConnectionLibraryStore::open(temporary.path().join("connections")).unwrap();
+    let saved = store.compare_and_swap(0, &document()).unwrap();
+    for tag in [
+        "prod\u{202e}txt".to_owned(),
+        "   ".to_owned(),
+        "line\nbreak".to_owned(),
+        "x".repeat(513),
+    ] {
+        let hostile = HubPreferences {
+            tag: Some(tag),
+            ..HubPreferences::default()
+        };
+        assert!(preview_library_edit(
+            &saved,
+            LibraryEdit::SetPreferences {
+                preferences: hostile
+            }
+        )
+        .is_err());
+    }
+    assert_eq!(store.load().unwrap().document, saved);
+}

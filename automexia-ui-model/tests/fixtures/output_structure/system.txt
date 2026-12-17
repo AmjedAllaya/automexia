@@ -1,0 +1,31 @@
+$ df -h
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        50G   30G   18G  63% /
+/dev/sdb1       100G   80G   20G  80% /srv
+/dev/sdc1       100G   95G  5.0G  95% /data
+tmpfs           3.9G     0  3.9G   0% /dev/shm
+
+$ df -h /
+Filesystem     Size   Used  Avail Capacity  Mounted on
+/dev/disk1s1  466Gi  400Gi   66Gi    86%    /
+
+$ lsblk
+NAME   MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+sda      8:0    0   50G  0 disk
+└─sda1   8:1    0   50G  0 part /
+
+$ netstat -tulpn
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name
+tcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN      1234/sshd
+tcp        0      0 10.0.0.2:22             10.0.0.9:51234          ESTABLISHED 1300/sshd: user
+tcp        0      0 10.0.0.2:80             10.0.0.9:51235          TIME_WAIT   -
+
+Not tables:
+Hello World From Rust
+This line is prose and should not match anything at all
+Plain Title Case Words Only
+Another Title Case Words Row
+Name Size Used Avail
+a b c d
+Coverage 95% 80% 75% 90%
+Total Used Free Shared

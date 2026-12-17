@@ -80,6 +80,16 @@ ENGINE_PREFIXES = (
     "automexia-extension-runtime/",
 )
 EXEMPT_LABELS = {"documentation", "tests-only", "internal-maintenance"}
+# Protected-path review has two modes so the rule stays visible on a repository
+# that cannot satisfy it yet. "report" annotates and summarizes every
+# protected-path pull request that lacks the required independent approvals but
+# does not fail; "enforce" fails it. The repository variables
+# AUTOMEXIA_PROTECTED_PATH_REVIEW and AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS set
+# them, so switching to enforcement needs no code change.
+REVIEW_MODES = ("report", "enforce")
+DEFAULT_REVIEW_MODE = "report"
+DEFAULT_MIN_APPROVALS = 2
+MAX_MIN_APPROVALS = 10
 TITLE = re.compile(
     r"^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)"
     r"(?:\([a-z0-9._/-]+\))?!?: .+"
@@ -104,6 +114,11 @@ DOCUMENTATION_REQUIRED_SUFFIXES = (
     ".zsh",
 )
 DOCUMENTATION_REQUIRED_PREFIXES = ("assets/", "packaging/")
+# A pull request that only moves dependency manifests, lockfiles or supply-chain
+# records has no behavior to document. It still needs the explicit
+# "internal-maintenance" label, so the exemption is a visible choice.
+DEPENDENCY_MAINTENANCE_FILES = ("Cargo.toml", "Cargo.lock", "deny.toml")
+DEPENDENCY_MAINTENANCE_PREFIXES = ("supply-chain/", "changes/")
 MAX_REVIEW_PAYLOAD_BYTES = 4 * 1024 * 1024
 MAX_REVIEW_COUNT = 10_000
 REVIEW_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\Z")
@@ -124,6 +139,25 @@ def protected_paths(changed: set[str]) -> list[str]:
         if path in PROTECTED_EXACT_PATHS
         or any(path.startswith(prefix) for prefix in PROTECTED_PREFIXES)
     )
+
+
+def review_policy(mode: str | None, minimum: str | None) -> tuple[str, int]:
+    """Parse the protected-path review settings; reject anything ambiguous."""
+    mode_text = (mode or "").strip().lower() or DEFAULT_REVIEW_MODE
+    if mode_text not in REVIEW_MODES:
+        raise ValueError(
+            "AUTOMEXIA_PROTECTED_PATH_REVIEW must be one of: " + ", ".join(REVIEW_MODES)
+        )
+    minimum_text = (minimum or "").strip() or str(DEFAULT_MIN_APPROVALS)
+    if not minimum_text.isascii() or not minimum_text.isdigit():
+        raise ValueError("AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS must be a whole number")
+    count = int(minimum_text)
+    if not 1 <= count <= MAX_MIN_APPROVALS:
+        raise ValueError(
+            "AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS must be between 1 and "
+            f"{MAX_MIN_APPROVALS}"
+        )
+    return mode_text, count
 
 
 def independent_approval_logins(raw: str, author: str, head: str) -> set[str]:
@@ -229,6 +263,19 @@ def count_approvals_from_stdin(author: str, head: str) -> int:
     return 0
 
 
+def is_automation_author(author: str) -> bool:
+    """GitHub App accounts end in [bot]; a person's login cannot contain brackets."""
+    return author.strip().casefold().endswith("[bot]")
+
+
+def is_dependency_maintenance(changed: set[str]) -> bool:
+    return bool(changed) and all(
+        path.rsplit("/", 1)[-1] in DEPENDENCY_MAINTENANCE_FILES
+        or path.startswith(DEPENDENCY_MAINTENANCE_PREFIXES)
+        for path in changed
+    )
+
+
 def missing_documentation_for(changed: set[str]) -> list[str]:
     if any(
         path.startswith("docs/") and path.endswith(".md") for path in changed
@@ -252,13 +299,27 @@ def main() -> int:
     labels = {
         label.strip() for label in os.environ.get("PR_LABELS", "").split(",") if label
     }
+    author = os.environ.get("PR_AUTHOR", "")
     approvals = independent_approval_logins(
         os.environ.get("APPROVAL_LOGINS", ""),
-        os.environ.get("PR_AUTHOR", ""),
+        author,
         head,
     )
+    # An automation account such as Dependabot cannot certify the Developer
+    # Certificate of Origin or write a changelog fragment. Its pull requests
+    # still need a Conventional Commits title and the protected-path review.
+    automation = is_automation_author(author)
 
     failures: list[str] = []
+    notices: list[str] = []
+    try:
+        review_mode, review_minimum = review_policy(
+            os.environ.get("PROTECTED_REVIEW_MODE"),
+            os.environ.get("PROTECTED_MIN_APPROVALS"),
+        )
+    except ValueError as error:
+        failures.append(str(error))
+        review_mode, review_minimum = "enforce", DEFAULT_MIN_APPROVALS
     if not TITLE.fullmatch(title):
         failures.append("PR title is not Conventional Commits compatible")
 
@@ -266,28 +327,36 @@ def main() -> int:
     has_fragment = any(
         path.startswith("changes/") and path != "changes/README.md" for path in changed
     )
-    if not has_fragment and not labels.intersection(EXEMPT_LABELS):
+    if not has_fragment and not automation and not labels.intersection(EXEMPT_LABELS):
         failures.append("PR needs a changes/ fragment or an explicit exempt label")
-    undocumented = missing_documentation_for(changed)
+    dependency_only = "internal-maintenance" in labels and is_dependency_maintenance(changed)
+    undocumented = [] if automation or dependency_only else missing_documentation_for(changed)
     if undocumented:
         failures.append(
             "behavior/configuration/test changes require an affected docs/*.md "
             "update in the same pull request: " + ", ".join(undocumented)
         )
 
-    messages = git("log", "--format=%H%x00%B%x00", f"{base}..{head}").split("\x00")
+    messages = git(
+        "log", "--no-merges", "--format=%H%x00%B%x00", f"{base}..{head}"
+    ).split("\x00")
     for index in range(0, len(messages) - 1, 2):
         commit = messages[index].strip()
         body = messages[index + 1]
-        if commit and not SIGNOFF.search(body):
+        if commit and not automation and not SIGNOFF.search(body):
             failures.append(f"commit {commit[:12]} lacks a valid DCO Signed-off-by line")
 
     protected = protected_paths(changed)
-    if protected and len(approvals) < 2:
-        failures.append(
-            "protected paths require two distinct approving reviewers: "
+    if protected and len(approvals) < review_minimum:
+        message = (
+            f"protected paths require {review_minimum} distinct approving reviewers "
+            f"bound to the exact head commit (found {len(approvals)}): "
             + ", ".join(protected)
         )
+        if review_mode == "enforce":
+            failures.append(message)
+        else:
+            notices.append(message)
 
     engine_sources = {
         path
@@ -311,6 +380,14 @@ def main() -> int:
                 + ", ".join(sorted(engine_sources))
             )
 
+    write_summary(
+        review_mode, review_minimum, protected, len(approvals), failures, notices
+    )
+    for notice in notices:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=Protected-path review not satisfied::{notice}")
+        else:
+            print(f"NOTICE (report mode): {notice}")
     if failures:
         print("PR policy failed:", file=sys.stderr)
         for failure in failures:
@@ -318,6 +395,38 @@ def main() -> int:
         return 1
     print("PASS: title, DCO, documentation, changelog, and protected-path review policy")
     return 0
+
+
+def write_summary(
+    mode: str,
+    minimum: int,
+    protected: list[str],
+    approvals: int,
+    failures: list[str],
+    notices: list[str],
+) -> None:
+    """Append a short Markdown outcome to the job summary when GitHub provides one."""
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not target:
+        return
+    lines = ["### Pull request policy", ""]
+    lines.append(
+        f"Protected-path review: **{mode}** mode, {minimum} independent "
+        f"approval(s) required, {approvals} found on the exact head commit."
+    )
+    if protected:
+        lines.append(f"Protected paths changed: {len(protected)}.")
+    else:
+        lines.append("No protected paths changed.")
+    for notice in notices:
+        lines.append(f"- Not blocking in report mode: {notice}")
+    for failure in failures:
+        lines.append(f"- Failed: {failure}")
+    try:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

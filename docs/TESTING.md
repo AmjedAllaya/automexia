@@ -146,6 +146,49 @@ measurements; pinned cohorts; raw JSON; and unavailable or noisy results.
 Debug diagnostic runs do not establish release baselines. Existing S2 release
 activation and regression policy remain independent.
 
+`cargo dev` and `cargo automexia` build with the launch policy in
+`tools/xtask/src/launch_profile.rs`: dependencies and engine crates at
+`opt-level = 2`, the application crate at `opt-level = 1`, passed as `--config`
+overrides for that one build so `cargo check`, `cargo test` and the CI gates keep
+their cache keys. Its unit tests parse the real workspace metadata, so a renamed or
+new engine crate is covered without editing a list and a missing hot crate fails
+the test. To compare a launch build against the plain dev profile, run
+`cargo bench --locked -p automexia-renderer-benchmarks --bench text_fit --profile dev -- responsive_fitting/shaped_draw_and_cpu_raster`
+once as is and once with `--config 'profile.dev.package."*".opt-level=2'` plus the same
+override for `sugarloaf` and `rio-backend`. Interactive text work measured about 344 us
+per iteration unoptimized, about 60 us with the launch policy and about 13 us in the
+release profile on the same runner, so the launch policy is closer to, but not the same
+as, the shipped build. Set `AUTOMEXIA_LAUNCH_OPT_LEVEL=0` to confirm that a slowdown
+comes from unoptimized code and not from a code regression.
+
+## Idle title tick
+
+The two-second title tick used to request a frame every time, so an idle window
+repainted every two seconds with nothing new to show. `router::idle_redraw`
+now decides per tick: it repaints when a tab title changed, while a surface that
+is decided by the clock at draw time is showing (a progress bar that expires
+when its source goes quiet, the timed quit notice), and on every fifth quiet
+tick as a safety net so a time-driven surface that is not listed is at most ten
+seconds late and never stuck.
+
+- `router::idle_redraw::tests` drive the policy without a clock: quiet ticks
+  repaint only on the safety net, a title change or a timed surface repaints at
+  once and restarts the count, a seeded random mix of signals never leaves a gap
+  longer than the safety net, and an idle hour (1,800 ticks) paints 360 frames
+  instead of 1,800.
+- `context::title::test::the_title_refresh_reports_a_change_only_when_a_title_changed`
+  pins the change report: the first refresh and a changed title report a
+  change, a throttled call or an unchanged title does not.
+- `renderer::island::tests::has_progress_follows_the_progress_bar_lifecycle`
+  pins the progress signal that keeps timed repaints on while a bar shows and
+  stops them when it is removed.
+
+Run them with
+`cargo test -p automexia-terminal --bin automexia -- idle_redraw title_refresh has_progress`.
+The tests prove the frame count the policy requests; the CPU and wake-up saving
+on a real idle window is measured by the application benchmark's idle scenario
+(see the application performance evidence section).
+
 ## QA diagnostic privacy
 
 Benchmark inventory prunes build, tool and private directories before entering
@@ -556,6 +599,35 @@ instead, exposing stale scripts that force white input. Run against both the
 system and packaged ConPTY runtime when validating Windows delivery. These
 process tests do not establish GUI pixels; the shared glyph and native rendering
 gates remain separate.
+
+## WSL startup benchmark and background warm-up
+
+`native_wsl_startup_benchmark.py` measures where the time goes when `wsl` starts,
+for one named distro. It times cold and warm `wsl --exec true` launches, login
+versus bare shell startup, a missing-command lookup across the Windows `PATH`
+entries, and, when systemd runs, the boot time, the login session wait and the
+count and total time of units that take a second or more. With `--binary` it
+also checks the background warm-up that keeps WSL running after Automexia
+closes: keep-warm off starts nothing, the warm-up starts WSL and holds it past
+WSL's own idle stop, a second copy exits, the hold uses at most 100 ms of CPU
+and 64 MiB of working set, and the stop signal ends it and releases WSL.
+
+```powershell
+python tools/ci/native_wsl_startup_benchmark.py --distro Ubuntu-24.04 --binary target/release/automexia.exe --allow-terminate --report target/wsl-startup-benchmark.json
+```
+
+`--allow-terminate` stops the named distro, so use it only in a disposable
+environment; without it, cold starts and the warm-up check are reported as not
+run. The check refuses to run while another Automexia warm-up runs in the same
+Windows session. The report keeps timings, counts and fixed labels only, never
+distro, unit or user names, paths or guest output. The manual deep-assurance
+workflow runs it in the x64 Windows package job of the `all` and
+`windows-packaging` scopes, against the
+packaged executable and a pinned WSL 1 root file system, and on the self-hosted
+WSL runner against the configured distro.
+`test_native_wsl_startup_benchmark.py` checks the parsing, the report and every
+warm-up rule against a scripted distro, and that the warm-up flag, records and
+stop event still match the application.
 
 ## WSL version, distro and shell matrix
 
@@ -1006,6 +1078,83 @@ exact candidates. The current target, dirty worktrees, active leases, live
 processes, required toolsets, recent entries, links, and broad paths must remain
 protected. See [Development cache and build storage](DEVELOPMENT-CACHE.md).
 
+## Performance fix evidence
+
+Shared hosted runners are too noisy to hold an absolute latency budget, but a
+fix and the behavior it replaced can be measured side by side in one process on
+one machine. `tests/fixtures/performance/trend-rules-v1.json` lists such pairs
+of Criterion benchmarks and the least speedup each fix must keep, set well below
+the speedup measured when the fix landed:
+
+| Rule | Fix | Pair (slow / fast) | Required | Measured (lowest observed) |
+| --- | --- | --- | ---: | ---: |
+| `hook-burst-adaptive` | adaptive hook poll and board pump | `hook_round_trip` burst, fixed 100 ms / adaptive | 5x | 17x |
+| `hook-first-call-adaptive` | same, first call after a quiet period | `hook_round_trip` first call, fixed 100 ms / adaptive | 1.25x | 2.2x to 3x |
+| `audit-open-10k-checkpoint` | audit log checkpoint | `audit_open_10000_records` full verification / checkpointed | 5x | 12x to 20x |
+| `audit-open-80k-checkpoint` | audit log checkpoint | `audit_open_80000_records` full verification / checkpointed | 20x | 98x to 178x |
+| `recovery-idle-checkpoint` | session recovery content stamp | `session_recovery_checkpoint` encode four panes / unchanged idle check | 100x | about 80,000x (not re-run here) |
+
+A fix that is lost or undone falls back toward 1x and fails its rule on any
+runner; ordinary noise does not, because both series share the build and the
+machine. A missing, zero or malformed measurement fails the rule and is never
+read as a pass.
+
+- `tools/ci/perf_trend.py` plans, runs and judges the rules. `plan --base REV`
+  lists the benchmark runs the changed files can affect (everything when the base
+  is unknown), `run` executes them with `cargo bench` through a typed argument
+  vector and a timeout, clears stale Criterion output first, writes a trend JSON
+  and a Markdown table, and exits 1 when a rule fails or a run does not finish.
+  `--only RUN` (repeatable) narrows `plan` and `run` to the named runs, for
+  example `run --only audit-log-open` while working on one fix. `evaluate` judges
+  an existing `target/criterion` directory and `compare
+  --previous A --current B` reports the change between two trend files (a
+  benchmark more than 25% slower is marked; informational only).
+- The manual "Deep assurance" workflow has a hosted Linux `performance-trend`
+  job that runs everything and uploads `trend.json` for 30 days. Dispatch it with
+  the `performance` scope on any branch to run only that job, without fuzzing,
+  Miri, sanitizers or packaging (the default `all` scope runs it among the rest).
+  It is not an ordinary pull-request check, because ordinary CI runs only its
+  required checks.
+- The scheduled "Performance trend" workflow runs the same command every week
+  and keeps a history. `perf_trend.py assess --trend T --history H
+  --output-history O` compares a trend file with the median of the newest eight
+  recorded runs and exits 1 when a speedup is under 60% of its baseline (drift)
+  or a rule failed. A median time more than 25% above its baseline is only
+  reported. The run is appended to the history only when every rule passed and
+  nothing drifted, so a regression cannot become the baseline by repeating;
+  `--fresh` starts a new baseline after an intended change. The history is
+  validated like the manifest: at most 2 MiB and 52 records, exact fields,
+  finite positive numbers, regular file only, and one that fails validation is
+  reported and replaced, never trusted. `--annotate` also prints GitHub
+  annotations. See [Scheduled performance trend](CI-ASSURANCE.md#scheduled-performance-trend)
+  for the schedule, cost, notification and how to pause or reset it.
+- `tools/ci/test_perf_trend.py` runs in every pull request through the policy
+  job. Besides the checker's own behavior, it asserts that every benchmark a rule
+  names is still declared in its bench source, so renaming a benchmark without
+  updating the rules fails before anything is measured, and that every threshold
+  keeps at least a 1.75x margin below the speedup measured when it was added. It
+  also covers the history (validation, baseline, drift boundary, recording and
+  bounds) and the `assess` command line.
+- Rule thresholds are set once: raise one when a fix gets faster for a stated
+  reason, never to make a failing run pass. A new fix adds its benchmark pair and
+  a rule in the same change.
+- The trend job builds benchmarks with `profile.bench` link-time optimization
+  off, debug information off and 16 code generation units. A rule compares two
+  series of one binary, so this changes the compile time and not the speedup; the
+  absolute medians in the trend file come from that build and are trend data.
+
+The application harness also reports `idle_frames`, the frames the application
+submitted with a terminal pane during the idle measurement window. It counts
+repaints nobody asked for, so a timer that repaints a quiet window shows up as
+extra frames before it is visible in CPU. `test_application_trace.py` pins how
+the window is counted (pane frames only, inclusive edges, a window outside the
+observed trace is an error) and `test_application_benchmarks.py` pins its
+comparison: zero is a valid result, one stray frame stays inside the budget, and
+three frames in the five-second window (the two-second tick returning) is a
+regression. The WSL startup benchmark in the deep assurance workflow now builds
+and measures the release binary, so the warm-up helper's CPU and working-set
+budgets are checked against optimized code.
+
 ## Evidence ladder
 
 1. Unit tests for pure parsing, state, policy, layout, and limits.
@@ -1145,6 +1294,16 @@ confirmation Cancel/Close, explicit Quit, output storms and sibling focus.
 Linux/macOS compositor timing, WSL teardown and assistive-technology delivery
 remain separate platform evidence until those exact scenarios run.
 
+The native Windows modes of `resize-stress-windows.ps1` wait for the complete
+fictional context fixture before they start (git `main`, Kubernetes, cloud,
+Docker `local`, Terraform `workspace` and environment `demo`). The Kubernetes and
+cloud segments are whole two-part labels joined by ` · ` (a middle dot with a
+space on each side), such as `automexia-lab · platform` and
+`development · eu-west-1`; which part a tag shows is chosen later by the tag
+settings. A fixture list that expects only one part never matches the published
+snapshot and stops with "The complete deterministic context fixture was not
+published after startup".
+
 Run the explicit Criterion model benchmark with
 `cargo test -p automexia-terminal --locked benchmark_palette_browse_search_and_back -- --ignored --nocapture`.
 It measures the actual palette browse/search/Back path with fixed public input;
@@ -1186,7 +1345,8 @@ external gates and are never reported as passing.
 Terminal tests cover:
 
 - CSI, OSC, DCS, APC, hyperlinks, titles, and alternate-screen behavior;
-- UTF-8, Unicode widths, combining marks, emoji, CJK, bidi, and controls;
+- UTF-8, Unicode widths, combining marks (at most 64 per cell, and never shared
+  between the cells of one OSC 8 hyperlink), emoji, CJK, bidi, and controls;
 - zero, boundary, maximum, oversized, fragmented, malformed, and repeated input;
 - scrollback, reflow, selection, search, cursor, and viewport state;
 - Sixel, Kitty, and iTerm2 image limits and lifecycle; and
@@ -1194,6 +1354,42 @@ Terminal tests cover:
 
 Independent oracles compare exact bytes, cells, cursor state, modes, visible
 rows, semantic events, and final images where appropriate.
+
+### esctest conformance report
+
+The `Terminal conformance (esctest, report only)` job of the manual `Deep
+assurance` workflow (scope `all`) runs the
+[esctest2](https://github.com/ThomasDickey/esctest2) suite against `rio-vt` and
+publishes its tally and the failing tests by class in the job summary, with the
+full log as an artifact. It never fails a build for a failing test: the list is a
+ranked set of gaps to read, and a drop in the passed count after a change to
+`rio-vt` is worth a look. A full run takes well under a minute.
+
+esctest cannot see a screen, so the runner gives it one without a window. It
+starts esctest on a pty and connects the pty to `esctest_terminal`, a headless
+example in `rio-vt` that feeds what esctest writes to the terminal core and writes
+the replies back. The same two programs run in any disposable environment:
+
+```
+cargo build -p rio-vt --example esctest_terminal
+git clone https://github.com/ThomasDickey/esctest2 <directory>
+git -C <directory> checkout <ESCTEST2_COMMIT from .github/workflows/nightly.yml>
+python3 tools/ci/esctest_report.py --esctest-directory <directory>/esctest \
+  --terminal target/debug/examples/esctest_terminal --log esctest.log
+```
+
+Arguments after `--` go to esctest, for example `-- --include=DECSTR`.
+
+esctest2 is GPL-2.0. The workflow fetches it at a pinned commit and starts it as a
+separate program; it is never copied into the repository, built into Automexia,
+or linked with it, so the Automexia licence is unaffected. Move the pin by
+changing `ESCTEST2_COMMIT` on that job.
+
+esctest reads the screen back through DECRQCRA, which asks the terminal for a
+checksum of a rectangle of cells. Asked one cell at a time, that reads out text a
+program did not write, so `rio-vt` ignores DECRQCRA and XTCHECKSUM unless its host
+calls `Crosswords::enable_checksum_reports`. Only `esctest_terminal` does; the
+application never does, and a program in a user's terminal gets no reply.
 
 ## PTY and process lifecycle
 
@@ -1408,6 +1604,49 @@ Supported-shell tests verify session-local provisioning, prompt boundaries,
 status/duration/path/Git metadata, object-preserving listings, disable/remove
 behavior, missing-resource fallback, quoting, Unicode, and startup cleanup.
 
+Bash, Zsh and Fish on Linux read the `os-release` identity in their own process
+(`__automexia_os_identity`), where each used to start a subshell and then `sh`, `dd` and
+`awk`, which is slow under WSL, and they attach their prompt hooks and publish the identity
+frames without a subshell (Bash 4.4 and newer for the `PROMPT_COMMAND` probe; Zsh looks its
+own path up with a bounded scan of `PATH` instead of capturing `whence -p`; the `commands`
+table would read every `PATH` directory). Fish also reads the kernel name from
+`/proc/sys/kernel/ostype` instead of starting `uname` three times, and keeps `uname` for
+systems without it. Fish has no byte-level strings and cannot hold a NUL, so its parser
+answers only for a file of printable ASCII lines inside 60,000 bytes and 2,000 lines
+(the helper's limits are 64 KiB and 2048 lines); a file with any other byte, including
+bytes that are not valid UTF-8, a NUL or a long file goes to the helper, and its read is
+bounded by `fish_read_limit`. The `tools/ci/test_shell_integration.sh` parity test compares
+each parser with the awk helper, which stays the reference for other systems, on 541
+files: the structural limits (64 KiB and 2048 lines, with exact boundary sizes), every
+quoting and escape rule, key matching, carriage returns, control characters, invalid
+UTF-8, over-long values, a seeded generated corpus and eight shipped distribution files.
+Bash and Zsh must match on all of them; Fish must match on exactly the files its rule
+accepts (224) and defer every other, and must accept the shipped files. A file with a NUL
+byte is deliberately sent to the helper, and the test proves the helper is then asked
+exactly once. A second test runs each integration with an empty `PATH`, so any program it
+tried to start would print an error, and checks the published identity (for three
+`PROMPT_COMMAND` shapes in Bash); where `strace` exists it also asserts that sourcing starts
+no process and no subshell beyond the shell itself (Fish's own thread is not a process).
+Run `bash tools/ci/test_shell_integration.sh` to repeat both. Sourcing the integration in a
+fresh shell took a median of about 10.2 ms before and 6.6 ms after in `bash --noprofile
+--norc`, about 14.3 ms before and 10.4 ms after in `zsh -f`, and about 35 ms before and 30
+ms after in `fish --no-config` (most of Fish's remainder is parsing its scripts), on a
+four-core Linux container, with `sh`, `dd`, `awk` and `uname` and their forks removed; WSL
+pays more for each start. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
+file the way the helper's first argument does and is not a user setting.
+
+`amx cd <place>` is covered in three layers. The Rust unit tests of `places.rs` cover name
+resolution, bounds and the drive mapping. `python3 -m unittest tools.ci.test_amx_cd_wrappers`
+runs the real Bash, Zsh, Fish and PowerShell `amx` functions against a stand-in helper (a shell
+that is not installed is skipped) and pins the exact Command Prompt `amxcd` macro and its
+opt-outs. `tools/ci/test_amx_cd_windows.ps1` runs natively on Windows: the real `amx` function
+in Windows PowerShell 5.1 and PowerShell 7, and the real `automexia.cmd` loader, whose macro
+table is read back with `doskey /macros` and whose listed macro is replayed in a batch file
+(the one change is the loop variable written `%%i` there). A doskey macro only exists in a
+console, so typing it at a live prompt remains manual scenario SHELL-05. Pull request CI does
+not run the Windows script; run it on a Windows machine or runner before changing the shell
+functions or `automexia.cmd`.
+
 The PowerShell test wrapper captures the real shell-identity stream from an
 isolated child, asserts its user and path fields internally, and then discards
 the stream so machine identity values do not enter local or hosted logs. CMD
@@ -1504,7 +1743,7 @@ and Orca evidence for releases claiming those environments.
 
 Run `tests/integration/unix-session-ui.py --appearance-only` against a
 `visual-test-hooks` application build. The matrix covers clean defaults and all
-five bundled themes. GPU cases set 50% opacity through the settings UI, restart
+six bundled themes. GPU cases set 50% opacity through the settings UI, restart
 with that saved value, reset to inherited configuration and restart again. CPU
 cases verify opaque clean startup. The Windows `-OpacityOnly` native scenario
 also checks the opaque CPU fallback with saved transparency.
@@ -1535,7 +1774,7 @@ accessibility or native presentation evidence.
 | Header, tabs, title buttons, active/inactive states, footer | `renderer/island.rs`, `renderer/session_footer.rs` | Geometry and hit bounds, contrast matrices, native theme/opacity/window checks |
 | Panes, separators, viewport padding and background | `layout/`, `screen/mod.rs`, `renderer/mod.rs` | Layout/resize tests, settings raster, native pane/opacity checks |
 | Command colors, timestamps, tags, inline tables and suggestions | `renderer/command_input.rs`, `renderer/command_info.rs`, `renderer/command_results.rs`, `renderer/devops_status.rs`, `renderer/inline_tables.rs`, `renderer/suggestions.rs` | Actual grid snapshots, narrow/scaled ink tests, shell boundary regressions, customization raster |
-| Settings, themes, fonts, shared color picker and extension settings | `settings_view.rs`, `settings_catalog.rs` | Every catalog control and dependency tests, keyboard/IME/focus tests, 17-surface raster matrix, native preview/save/cancel checks |
+| Settings, themes, fonts, shared color picker and extension settings | `settings_view.rs`, `settings_catalog.rs` | Every catalog control and dependency tests, keyboard/IME/focus tests, 25-surface raster matrix, native preview/save/cancel checks |
 | Palette, menu categories, marketplace, shortcuts and last-command actions | `renderer/command_palette.rs`, `renderer/command_palette/` | Navigation/geometry/contrast and key-label pixel tests, native category navigation |
 | Connections, credentials, profiles and workflow review | `renderer/connection_hub.rs`, `renderer/connection_hub/` | Bounded forms, focus/scroll and modal-isolation tests, native connection workflows |
 | Search and scrollbars | `renderer/search.rs`, `renderer/scrollbar.rs` | Geometry snapshots, search/input owner tests, native search and scroll scenarios |
@@ -1568,14 +1807,23 @@ artifact; `--test-binary` requires the caller to establish source/build identity
 The report binds the binary digest, commit and local source fingerprint and
 rejects source changes during capture.
 
-The matrix covers five built-in themes and 100/125/150/175/200% scale, including
-a narrow layout. It includes 17 settings surfaces, ANSI/truecolor, font styles,
+The matrix covers six built-in themes and 100/125/150/175/200% scale, including
+a narrow layout. It includes 25 settings surfaces (every Customizations category
+list and feature page, the tag, severity and band pages, Profiles and its editor,
+installed-package pages, the theme gallery and the color and font pickers),
+ANSI/truecolor, font styles,
 ligatures, combining marks, CJK/RTL logical cells, native emoji fallback,
 Powerline/Nerd symbols, box drawing, selection and cursor pixels. Terminal cells
 retain application order; these fixtures do not introduce paragraph bidi.
 Linux needs Noto CJK, Noto Color Emoji and Noto Core fonts. Font file hashes are
 part of the evidence, including native fallbacks. No fonts are downloaded by the
 application.
+
+Variable-font weight belongs to one glyph run. The sugarloaf test
+`regular_glyphs_keep_their_weight_after_a_bold_glyph_was_rasterized` pins that a
+regular glyph first drawn after a bold one keeps its regular weight; the
+reviewed settings references were refreshed when that defect was fixed, because
+they had captured regular description text in bold.
 
 The mutation campaign changes actual emitted glyphs, cell backgrounds, cursor
 sprites or grid uniforms. It verifies detection of a one-pixel baseline, missing
@@ -1586,8 +1834,14 @@ the input must restore exact pixels. Geometry is also compared independently;
 identical images with different measured bounds fail.
 
 Each capture has PNG, bounded metadata and physical geometry. Baseline identity
-includes OS/build, architecture, renderer/driver, font files/size, scale, viewport,
-theme, fixture and configuration. Incompatible identities are rejected, not
+includes OS release, architecture, renderer/driver, font files/size, scale, viewport,
+theme, fixture and configuration. The OS release is the Windows build, the macOS
+Darwin release, or the Linux distribution `ID-VERSION_ID` from `os-release`
+(for example `ubuntu-24.04`). Linux does not use the kernel build: hosted images
+change kernels between image updates and cloud hosts, which cannot change these
+CPU raster pixels, and font files are already bound by digest. Without
+`os-release`, a `kernel-` value is recorded that matches no distribution
+receipt. Incompatible identities are rejected, not
 counted as passes or pixel regressions. To compare a **reviewed** capture set,
 pass `--baseline PATH --require-baseline`. The runner never updates baselines.
 Without one it reports `captured-not-certified`, even when mutations pass.
@@ -1630,6 +1884,59 @@ ImageMagick, xdotool and PyAT-SPI. Captures wait for the matching presented
 control and two identical frames. They establish virtual X11 window evidence,
 not Wayland, hardware GPU, physical mixed-DPI, Orca or real OS IME coverage.
 Those and Narrator/NVDA/VoiceOver remain separate native certification gates.
+
+#### Refreshing reviewed references after a deliberate pixel change
+
+Linux fails regular CI as soon as pixels change. Windows and both macOS
+architectures are checked only by the manual workflow, so their references lag
+until someone refreshes them. CI never approves a replacement; a reviewer does,
+using the candidates the failed jobs retain.
+
+1. Run **Native accessibility API assurance** on the commit that should become
+   the reference (Actions, Run workflow, or `gh workflow run accessibility-native.yml --ref BRANCH`).
+   A runner whose references are stale or incomplete fails its **Controlled raster**
+   job and retains every capture and its metadata as `visual-candidates-RUNNER`
+   for three days. Linux in regular CI retains `visual-regression-candidates`.
+   The macOS shell prerequisites (Fish, a modern Bash and ImageMagick) install
+   only after the controlled raster evidence, with their own 20-minute deadline,
+   so a slow install cannot prevent the retained candidates; the job still fails
+   when that step cannot finish. `tools/ci/install_macos_qa_tools.py` keeps
+   Homebrew on Apple Silicon. Homebrew publishes no bottles for Intel Macs and
+   would compile about thirty formulae there, so on Intel the script creates a
+   private environment of pinned prebuilt conda-forge packages with a micromamba
+   binary whose SHA-256 is pinned in the script, and exposes only `fish`, `bash`
+   and `magick` to later steps. Nothing is installed system-wide, the tools only
+   run the QA checks and are never shipped, and a digest mismatch, a missing
+   executable or an unexpected tool version fails the step. When Homebrew or
+   conda-forge publishes newer builds, update the pins in the script together.
+2. Download each artifact to be replaced into its own new, empty directory, for
+   example `gh run download RUN_ID --name visual-candidates-windows-2022 --dir DIRECTORY`,
+   and review it as described above. Explain every intended difference and never
+   approve a candidate that preserves a known defect.
+3. Name each runner and its directory to the helper. It validates the whole
+   set (complete inventory, clean identified source commit, one environment, image
+   and configuration digests) before writing anything, so one bad set changes no
+   runner. A runner that is not named, for example because its artifact expired or
+   its runner was unavailable, keeps its receipts and keeps failing honestly
+   until its own candidates are supplied; never copy another platform's images.
+
+   ```sh
+   python tools/ci/refresh_visual_baselines.py --dry-run windows-2022=DIRECTORY macos-26=DIRECTORY macos-26-intel=DIRECTORY
+   python tools/ci/refresh_visual_baselines.py --recompress --prune windows-2022=DIRECTORY macos-26=DIRECTORY macos-26-intel=DIRECTORY
+   ```
+
+   Unchanged scenes keep their reviewed receipts. Each image is stored once under
+   its SHA-256, so identical pixels (Apple Silicon and Intel, or a scene that did
+   not change) never add a file, and `--prune` removes images no receipt names any
+   more. `--recompress` stores new images through the optional `pyoxipng` module
+   (`pip install pyoxipng`) when it is installed, rejecting any result whose size,
+   bit depth or color type differs; without it the captured PNGs are stored
+   unchanged. The helper reads local files only and does not replace the strict
+   comparator.
+4. Commit the receipts and new images, open a pull request, and run the workflow
+   again on that branch. Every runner passing the strict comparator against the
+   committed references is the evidence that the refresh is correct, including any
+   lossless recompression.
 
 ## Performance and resources
 
@@ -2071,6 +2378,80 @@ D0 is governed by ADR 0012. Tests preserve system OpenSSH ownership, exact
 argument boundaries, no implicit Enter, route/session isolation, cancellation,
 descendant cleanup, and ordinary manual SSH fallback.
 
+## Audit log open
+
+`FileAuditLog::open` used to verify every record of the active file, up to 32 MiB, each
+time a board started. It now reads a `<log>.checkpoint` hint saved by the previous clean
+stop and verifies only what the hint cannot vouch for: the 256 KiB before the
+checkpointed length and everything after it. The hint is accepted only when the file is
+not shorter, an equal length comes with an equal modification time, and the record the
+hint names ends exactly at the checkpointed length. Chain state always comes from the
+file's own records. Anything else, including a hostile or damaged hint, falls back to the
+full verification and its exact line number.
+
+The unit tests in `audit.rs` build logs larger than two tail windows and cover a clean
+close, records appended after the checkpoint (with a stale checkpoint, as after a crash),
+damage near the end with the old length and time, an early edit that changes the time,
+every kind of unusable hint, truncation at and inside a record, a torn final record,
+twelve sessions of mixed sizes against `verify_log`, and rotation. A counter proves which
+path each open took. Removing the anchor check or the time check each fails a test.
+`the_documented_gap_is_closed_by_the_full_verification_command` pins the one change an
+open does not read, an early edit that keeps both length and time, and shows that
+`verify_log` still reports it.
+
+`cargo bench -p automexia-agent-workspace --bench agent_tools --locked -- audit_open --noplot`
+times an open of a 10,000 and an 80,000 record log with and without the checkpoint, next
+to the `agent audit verify` path. The record hash also no longer clones each record or
+formats each digest byte with `format!`, which made every full verification (the
+`verify`, `doctor` and verified-export paths too) about 1.8 times faster on one runner.
+Treat the numbers as ratio evidence on one machine.
+
+## Agent hook latency
+
+Every gated agent tool call waits for the board, so the board's pause between looks
+at the spool is a floor under the call. `extensions/agent-workspace/src/cadence.rs`
+chooses that pause: 5 ms for two seconds after any request or command, 50 ms
+otherwise. A hook looks for its answer after 1 ms and then at a quarter of the time it
+has already waited, up to 40 ms, so a fast answer is noticed at once and a long
+approval costs the same few lookups per second as before. Unit tests prove the pace
+with injected instants, never by sleeping, that a late answer is never missed, and that
+an answer landing between a failed read and the next check is never reported as
+unreadable; the last one failed on the previous read logic with the shorter pause.
+
+`cargo bench -p automexia-agent-workspace --bench hook_path --locked -- hook_round_trip --noplot`
+runs a real host on a thread against the hook entry point. `burst_*` series measure the
+second and later calls of a busy agent. `first_call_*` series measure a call after a
+quiet period with a jittered pause, because a fixed pause locks the call to one phase of
+the host loop and reports a best or worst case instead of the average. The
+`*_fixed_100ms_baseline` series reproduce the previous fixed 100 ms board pace, so one
+run compares both on the same machine. On a four-core Linux container a burst call took
+about 101 ms with the fixed pace and about 5.8 ms with the adaptive one, and a call
+after a quiet period averaged about 66 ms against about 30 ms. These are ratio evidence
+on one runner, not product latency claims.
+
+The console launcher `amx` serves `agent hook --agent <id>` itself through
+`automexia_agent_workspace::integration::serve_hook`, which calls
+`automexia_agent_workspace::hook::serve`, the entry point the desktop executable also
+uses. `apps/automexia-terminal/tests/amx_agent_hook.rs` copies the launcher into a folder
+without the desktop executable, so success proves the hook was served in the launcher's
+process, and checks that every other command shape is still forwarded unchanged.
+
+The `automexia agent` command line is served by the extension, not by the application's
+own parser. `apps/automexia-terminal/tests/agent_command.rs` runs the real desktop
+executable and checks that root help lists the command, that its own help names the whole
+command and every action, that usage mistakes exit with clap's code 2 and a failure prints
+one `Error:` line and exits with 1, and that state and rules live under the configuration
+home. `integration` unit tests in the extension run against a made-up host
+(`HostFacts`), so they never read the machine they run on. The application's binding is
+tested in `automexia::builtins::agent_workspace::tests`, which also proves the pane
+variables and `WSLENV` entries match what hooks already installed expect.
+
+```text
+cargo test -p automexia-agent-workspace --locked
+cargo test -p automexia-terminal --lib --locked builtins::
+cargo test -p automexia-terminal --locked --test agent_command --test amx_agent_hook
+```
+
 ## Wrapped command information
 
 Run the actual library and binary targets; require a nonzero test count:
@@ -2171,18 +2552,28 @@ prompt editing, selection/copy, ANSI styles, program modes and theme/scale chang
 
 ## Focused core table view
 
-Run `cargo test -p automexia-ui-model --test tables --locked`,
+Run `cargo test -p automexia-ui-model --test tables --test table_export --test table_explore --locked`,
 `cargo test -p automexia-terminal --lib --locked table_output`, and
 `cargo test -p automexia-terminal --bin automexia --locked table_view`.
+Row actions add `cargo test -p automexia-command-productivity --test quick_action_table_rows --locked`
+(schema, matching, header-filtered search and shell quoting),
+`cargo test -p automexia-terminal --lib --locked a_table_search` (the runtime
+entry point) and `cargo test -p automexia-terminal --bin automexia --locked action_surface`
+(the row hand-over). Measure the model with
+`cargo bench -p automexia-command-productivity --bench quick_actions -- quick_action_table_row`.
 The parser test uses actual HT/tab stops and extreme VT resizing; the visual
 test traverses parser, capture, model, draw stream and real CPU font rendering.
 It asserts literal row edges, byte-exact source retention, exact restored pixels
 and detection of a one-pixel separator shift. Set `AUTOMEXIA_CORE_TABLE_PREVIEW`
 to a private output PNG path for a fresh fictional-data artifact and inspect it.
+Set `AUTOMEXIA_EXPLORER_TABLE_PREVIEW` to a private PNG path to write one image
+per explorer state (`explorer-plain`, `-sorted`, `-marked` and `-filtering`)
+beside it, from fictional data, and inspect them.
 This isolated CPU surface does not certify native modal compositor ordering.
 
 Run `cargo bench -p automexia-terminal --bench automexia_services -- core_table_view`
-for correctness-checked 256-row capture and resize/scroll timing. Measurements
+for correctness-checked 256-row capture, export, explorer open, sort and filter,
+and resize/scroll timing. Measurements
 cover the bounded model, not PTY, clipboard, native input or compositor latency.
 Also run the full application, VT, shortcut/checker mutation and contributor
 readiness suites. Native validation must exercise opening from selection and
@@ -2292,7 +2683,26 @@ CPU images, not native compositor or screen-reader certification.
 snapshots, private ownership, interrupted primary recovery, future schemas,
 coalescing, missing local directories, smart prompting and candidate consumption.
 The VT archive target checks 10,000-line retention, workspace cell budgets, Unicode,
-styles, inert controls and resize reflow. Protection tests reject tampered history;
+styles, inert controls and resize reflow. Its content-stamp oracle replays seeded
+mixes of escape sequences, alternate-screen switches, resizes and clears, and fails
+if the archived display ever changes while the stamp stays equal; a missing
+generation bump in the terminal turns it red. App tests prove an idle terminal
+compares equal across freshly built checkpoints, any output, resize or clear
+breaks equality, a failed capture re-arms the next cycle, and an unchanged save never
+reloads or rewrites the previous file unless that file was replaced.
+The capture copies every row into one cell buffer while the terminal lock is held, so the
+lock is held for a block copy per line and a fixed number of allocations rather than one
+allocation per line; `rio-vt/tests/display_capture_allocations.rs` counts the allocations of
+a full 10,000-line capture, fails if they grow with the line count, and checks that each
+line keeps its own text and prompt mark when rows are cut to the column limit.
+`cargo bench -p rio-vt --bench vt_input display_capture --locked -- --noplot` reports the
+lock-held capture, the per-line-clone method it replaced (`capture_per_row_clones_baseline_10k_rows`,
+measured in the same run), the off-lock archive conversion and the idle stamp read for a full
+10,000-line pane, and `cargo bench -p automexia-terminal --bench automexia_services
+session_recovery_checkpoint --locked -- --noplot` reports a four-pane idle-cycle check and
+the encode step. Criterion reuses freed buffers, so the capture timing is warm; the first
+capture after a quiet period pays extra page faults. Treat both as ratio and regression
+evidence on one runner, not as a user-facing latency claim. Protection tests reject tampered history;
 Unix unit tests use the real cipher with an in-memory key store. Binary `recovery` tests
 exercise actual layout conversion, nested ratios, pane-local tabs, opt-outs and
 fresh route identities. `tools/ci/check_session_recovery.py` and its mutation
@@ -2424,3 +2834,30 @@ choice, reset to inheritance, launch timing and reopen, while comparing config
 bytes. Its native pixel assertion requires visible decrement, value and increment
 ink inside the numeric control on both CPU and WGPU runs. It requires exclusive desktop input. Native results are reported per run;
 model and CPU raster success do not establish Linux/macOS or screen-reader proof.
+
+## Extension hosting points
+
+The pane environment and extension command contracts live in
+`automexia_extension_api::integration`, and the application registry that
+validates and applies them is `automexia::extension_host`. Run the contract and
+registry tests, and require a nonzero count:
+
+```text
+cargo test -p automexia-extension-api --lib --locked integration
+cargo test -p automexia-terminal --lib --locked extension_host
+cargo bench -p automexia-terminal --bench automexia_services --locked -- extension_host --noplot
+```
+
+The registry tests use fictional extensions. They cover declared and undeclared
+names, the person's own switches, case rules and `WSLENV` merging per platform,
+inherited-variable clearing, command dispatch with arguments passed through
+untouched (including hyphenated and, on Unix, non-UTF-8 values), refusal of
+duplicate or badly named registrations, and a check that no registered command
+shares a name with a core command. The benchmark group measures what a new pane
+pays: no extension registered, one extension adding three variables, and the
+same with the WSL forwarding list merged, plus the command-dispatch miss that
+every ordinary start-up now performs. On the development machine used to add it
+(a reduced bench profile without link-time optimization), the cases took about
+2.3, 3.6 and 4.8 microseconds against a 40-variable environment copy, and the
+dispatch miss about 8 nanoseconds. Re-measure on the CI profile before quoting
+a budget.

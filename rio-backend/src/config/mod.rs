@@ -8,10 +8,12 @@ pub use creation::{create_config_file, CreateConfigError, CreateConfigOutcome};
 pub mod defaults;
 pub mod effects;
 pub mod environment;
+pub mod extension_tables;
 pub mod hints;
 pub mod keyboard;
 pub mod layout;
 pub mod navigation;
+pub mod notifications;
 pub mod platform;
 pub mod presentation;
 pub mod product;
@@ -30,6 +32,7 @@ use crate::config::hints::Hints;
 use crate::config::keyboard::Keyboard;
 use crate::config::layout::{Margin, Panel};
 use crate::config::navigation::Navigation;
+use crate::config::notifications::Notifications;
 use crate::config::platform::{Platform, PlatformConfig};
 use crate::config::renderer::Renderer;
 use crate::config::title::Title;
@@ -150,6 +153,22 @@ impl Default for SessionRecovery {
     }
 }
 
+/// Windows WSL policy. The records of WSL use and of Automexia opening are
+/// state, not configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct Wsl {
+    /// Keep a WSL distribution running in the background while Automexia is
+    /// open and, with the installed version, from Windows sign-in.
+    pub keep_warm: bool,
+}
+
+impl Default for Wsl {
+    fn default() -> Self {
+        Self { keep_warm: true }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
     /// Parsed field presence, never persisted or accepted from configuration.
@@ -161,6 +180,8 @@ pub struct Config {
     pub named_profile_identity: Option<String>,
     #[serde(default, rename = "session-recovery")]
     pub session_recovery: SessionRecovery,
+    #[serde(default)]
+    pub wsl: Wsl,
     /// Application-owned startup placeholder; never serialized as configuration.
     #[serde(skip)]
     pub defer_initial_pty: bool,
@@ -240,6 +261,13 @@ pub struct Config {
     pub hints: Hints,
     #[serde(default = "Bell::default")]
     pub bell: Bell,
+    #[serde(default = "Notifications::default")]
+    pub notifications: Notifications,
+    /// Tables that belong to optional extensions, such as `[agents]`. The core
+    /// keeps a bounded copy and never interprets it; each extension reads its
+    /// own table. Never written back by the core.
+    #[serde(flatten, skip_serializing)]
+    pub extension_tables: extension_tables::ExtensionTables,
     #[serde(default = "default_bool_true", rename = "enable-scroll-bar")]
     pub enable_scroll_bar: bool,
     #[serde(
@@ -711,6 +739,7 @@ impl Default for Config {
         Config {
             setting_sources: provenance::SettingSources::default(),
             session_recovery: SessionRecovery::default(),
+            wsl: Wsl::default(),
             defer_initial_pty: false,
             cursor: CursorConfig::default(),
             editor: default_editor(),
@@ -747,6 +776,8 @@ impl Default for Config {
             draw_bold_text_with_light_colors: false,
             hints: Hints::default(),
             bell: Bell::default(),
+            notifications: Notifications::default(),
+            extension_tables: extension_tables::ExtensionTables::default(),
             enable_scroll_bar: true,
             scrollback_history_limit: default_scrollback_history_limit(),
             effects: effects::Effects::default(),
@@ -779,6 +810,51 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use sugarloaf::font::fonts::parse_unicode;
+
+    #[test]
+    fn extension_tables_are_kept_for_their_extension_and_never_interpreted() {
+        let config = create_temporary_config(
+            "extension-table",
+            "[agents]\nenabled = true\non-error = \"deny\"\nsurprise = 1\n[wsl]\nkeep-warm = false\n",
+        );
+        // The core accepts the table whatever it holds; the extension that
+        // owns it decides whether it is valid.
+        let table = config.extension_tables.get("agents").expect("agents table");
+        assert_eq!(table["enabled"].as_bool(), Some(true));
+        assert_eq!(table["on-error"].as_str(), Some("deny"));
+        assert_eq!(table["surprise"].as_integer(), Some(1));
+        // Core tables are never mistaken for extension tables.
+        assert!(config.extension_tables.get("wsl").is_none());
+        assert!(!config.wsl.keep_warm);
+        assert!(create_temporary_config("no-extension-table", "")
+            .extension_tables
+            .is_empty());
+        // The core never writes them back.
+        assert!(!config.to_string().unwrap().contains("[agents]"));
+    }
+
+    #[test]
+    fn a_malformed_extension_table_does_not_fail_the_configuration() {
+        let config = create_temporary_config(
+            "malformed-extension-table",
+            "[agents]\nenabled = 'maybe'\nnot-a-key = [1]\n[wsl]\nkeep-warm = false\n",
+        );
+        assert!(!config.wsl.keep_warm, "the rest of the file still applies");
+        assert!(config.extension_tables.get("agents").is_some());
+    }
+
+    #[test]
+    fn wsl_keep_warm_defaults_on_and_rejects_unknown_fields() {
+        assert!(Config::default().wsl.keep_warm);
+        assert!(create_temporary_config("empty-wsl", "").wsl.keep_warm);
+        let config = create_temporary_config("wsl", "[wsl]\nkeep-warm = false\n");
+        assert!(!config.wsl.keep_warm);
+        let encoded = toml::to_string(&config).unwrap();
+        let value: toml::Value = toml::from_str(&encoded).unwrap();
+        assert_eq!(value["wsl"]["keep-warm"].as_bool(), Some(false));
+        assert!(toml::from_str::<Wsl>("keep_warm = false").is_err());
+        assert!(toml::from_str::<Wsl>("keep-warm = 'no'").is_err());
+    }
 
     #[test]
     fn session_recovery_configuration_is_explicit_and_runtime_state_is_not_saved() {

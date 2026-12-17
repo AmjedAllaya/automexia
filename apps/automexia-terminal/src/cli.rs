@@ -21,6 +21,17 @@ pub fn write_display_help(error: &clap::Error) -> io::Result<()> {
     }
 }
 
+/// The destination terminal's width in columns, bounded for readable output.
+pub fn terminal_width() -> usize {
+    branding::help_width()
+}
+
+/// Clap's own help text, wrapped for the destination terminal. Commands served
+/// by extensions use it so their help reads like the rest of the application's.
+pub fn present_help(help: &str) -> String {
+    branding::wrap_help(help, branding::help_width())
+}
+
 pub fn write_about() -> io::Result<()> {
     branding::write_about(&mut io::stdout().lock(), io::stdout().is_terminal())
 }
@@ -98,6 +109,14 @@ pub struct Cli {
 impl Cli {
     fn command_for_display(interactive: bool) -> clap::Command {
         let command = Self::command();
+        // Commands served by extensions are parsed by the extension before this
+        // parser runs. They are listed here only so root help shows them.
+        #[cfg(not(target_arch = "wasm32"))]
+        let command = command.subcommands(
+            crate::automexia::extension_host::host()
+                .commands()
+                .map(|surface| clap::Command::new(surface.name).about(surface.about)),
+        );
         if interactive {
             command.before_help(branding::compact_wordmark())
         } else {
@@ -132,6 +151,8 @@ pub enum CliCommand {
     Find(FindCommand),
     /// Show offline usage examples from installed tealdeer; never execute them.
     Explain(ExplainCommand),
+    /// Go to a named place such as home, desktop or downloads (also available as amx cd).
+    Cd(CdCommand),
     /// Open an existing directory in the desktop file manager, never execute a file.
     Open(OpenCommand),
     /// Open an existing file in the configured desktop editor (default: VS Code).
@@ -145,6 +166,9 @@ pub enum CliCommand {
     /// Connect using system OpenSSH, with optional session-only remote integration.
     #[command(name = "+ssh", visible_alias = "ssh")]
     Ssh(crate::automexia::ssh_wrapper::Command),
+    /// List or forget the destinations whose remote terminal definition `+ssh --terminfo` checked.
+    #[command(name = "+ssh-cache")]
+    SshCache(crate::automexia::ssh_cache::Command),
     /// Search and manage typed Quick Actions without opening a window.
     Actions(ActionsCommand),
     /// Preview, publish, reload, diagnose, or roll back opt-in aliases.
@@ -166,6 +190,18 @@ pub struct FindCommand {
     /// Show exact arguments without searching or launching a tool.
     #[clap(long)]
     pub preview: bool,
+}
+
+#[derive(Args)]
+pub struct CdCommand {
+    /// Place such as home, desktop, documents, downloads, pictures, music or videos,
+    /// optionally followed by a subfolder (desktop/projects). A unique prefix works.
+    /// Lists the places when omitted.
+    #[clap(value_hint = ValueHint::Other)]
+    pub place: Option<String>,
+    /// Print the folder instead of changing to it; integrated shells use this.
+    #[clap(long)]
+    pub print: bool,
 }
 
 #[derive(Args)]
@@ -229,6 +265,14 @@ impl std::fmt::Debug for EditCommand {
         f.debug_struct("EditCommand")
             .field("editor", &self.editor)
             .field("preview", &self.preview)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for CdCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CdCommand")
+            .field("print", &self.print)
             .finish_non_exhaustive()
     }
 }
@@ -986,6 +1030,10 @@ pub enum ShellIntegrationAction {
         /// Show the WSL setup report and offer to install a supported missing package.
         #[clap(long, requires = "wsl")]
         offer_install: bool,
+        /// Time a WSL launch and show where its startup time goes. Runs the
+        /// distribution's login shell up to three times.
+        #[clap(long, requires = "wsl", conflicts_with = "offer_install")]
+        startup: bool,
     },
     /// Explicitly install profile integration for shells outside Automexia.
     Install {
@@ -1200,8 +1248,41 @@ mod tests {
             let parsed = Cli::try_parse_from(args).unwrap();
             assert!(matches!(parsed.command,
                 Some(CliCommand::ShellIntegration(ShellIntegrationCommand {
-                    action: ShellIntegrationAction::Doctor { wsl: Some(distro), offer_install: true }
+                    action: ShellIntegrationAction::Doctor {
+                        wsl: Some(distro),
+                        offer_install: true,
+                        startup: false,
+                    }
                 })) if distro == expected));
+        }
+    }
+
+    #[test]
+    fn wsl_startup_timing_requires_a_wsl_check_and_excludes_installs() {
+        let doctor = |extra: &[&'static str]| {
+            let mut args = vec!["automexia", "shell-integration", "doctor"];
+            args.extend_from_slice(extra);
+            Cli::try_parse_from(args)
+        };
+        assert!(doctor(&["--startup"]).is_err());
+        assert!(doctor(&["--wsl", "--startup", "--offer-install"]).is_err());
+        for (extra, expected) in [
+            (&["--wsl", "--startup"][..], ""),
+            (&["--wsl", "Ubuntu-24.04", "--startup"][..], "Ubuntu-24.04"),
+            (&["--startup", "--wsl=Ubuntu-24.04"][..], "Ubuntu-24.04"),
+        ] {
+            let parsed = doctor(extra).unwrap();
+            assert!(
+                matches!(parsed.command,
+                Some(CliCommand::ShellIntegration(ShellIntegrationCommand {
+                    action: ShellIntegrationAction::Doctor {
+                        wsl: Some(distro),
+                        offer_install: false,
+                        startup: true,
+                    }
+                })) if distro == expected),
+                "{extra:?}"
+            );
         }
     }
 

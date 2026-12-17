@@ -1,5 +1,8 @@
 automexia|Automexia Terminal,
     Sync=\E[?2026%?%p1%{1}%-%tl%eh%;,
+    Tc,
+    setrgbb=\E[48;2;%p1%d;%p2%d;%p3%dm,
+    setrgbf=\E[38;2;%p1%d;%p2%d;%p3%dm,
     use=xterm-256color,
 
 xterm-automexia|Automexia Terminal with xterm compatibility,

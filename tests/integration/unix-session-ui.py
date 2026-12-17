@@ -118,9 +118,10 @@ def presented_rgb(sample, expected: list[int], tolerance: int) -> list[int]:
 
 def theme_gallery_ready(state: dict) -> bool:
     # A visible gallery can still contain only its initial configuration row.
-    # Require all five bundled themes before testing keyboard preview/scrolling.
+    # Require the configuration row and all six bundled themes before testing
+    # keyboard preview/scrolling.
     gallery = state.get("settings", {}).get("gallery")
-    return bool(gallery and gallery.get("busy") is False and gallery.get("count", 0) >= 6)
+    return bool(gallery and gallery.get("busy") is False and gallery.get("count", 0) >= 7)
 
 
 def caption_transition(state: dict) -> tuple[str, bool, int]:
@@ -769,7 +770,7 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                         restart()
                         assert_body("reset-restart", 1.0)
                     # Config remains the test-owned source; no UI save rewrites it.
-                    saved = config / "state/user-preferences-v16.toml"
+                    saved = config / "state/user-preferences-v17.toml"
                     if saved.exists():
                         preferences = tomllib.loads(saved.read_text(encoding="utf-8"))
                         check("opacity" not in preferences.get("visual", {}).get("interface", {}),
@@ -920,7 +921,7 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                      sample_tag(shared_style, "tags.slot.user.page")[3]),
                      "inherit did not restore shared geometry and complete its save")
                 tag_search("")
-                saved_tags = tomllib.loads((config / "state/user-preferences-v16.toml").read_text(encoding="utf-8"))["visual"]["information-bar"]["styles"]
+                saved_tags = tomllib.loads((config / "state/user-preferences-v17.toml").read_text(encoding="utf-8"))["visual"]["information-bar"]["styles"]
                 check(saved_tags["shared"]["size"] == 125 and "user" not in saved_tags.get("tags", {}),
                       "tag styles did not persist through their existing preference owner")
                 for _ in range(3):
@@ -1351,7 +1352,7 @@ def main() -> int:
             for scale in args.scale or ([None] if MACOS else [1.0, 1.5]):
                 for launch_mode in args.launch_mode or (["default", "fork"] if MACOS else ["default"]):
                     try:
-                        themes = ["default", "aurora-night", "solar-dusk", "forest-operator", "arctic-glass", "arctic-day"] if args.appearance_only else [None]
+                        themes = ["default", "aurora-night", "solar-dusk", "forest-operator", "arctic-glass", "arctic-day", "obsidian-mist"] if args.appearance_only else [None]
                         for theme in themes:
                             result = run_case(args.binary.resolve(), captures, backend, shell, scale, launch_mode, args.display_server, theme)
                             if theme != themes[-1]:

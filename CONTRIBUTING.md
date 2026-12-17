@@ -20,7 +20,11 @@ commit/push sequence without replacing this human contributor policy.
 7. Open a pull request using the repository template.
 
 All PR policy jobs run for every pull request. Path filters may add expensive
-domain checks but never remove the base policy suite.
+domain checks but never remove the base policy suite. The `Pull request policy`
+check enforces the title, sign-off, changelog, documentation and engine-test
+rules below and reports protected-path review status; after you edit the title,
+add a label or receive an approval, re-run just that check. See
+[CI assurance](docs/CI-ASSURANCE.md#pull-request-policy).
 
 ## Change requirements
 
@@ -65,13 +69,24 @@ cargo automexia # fast incremental build and launch
 cargo ready     # complete local gate without launching
 cargo storage   # report target size, free space, and largest target children
 cargo xtask cache status # inventory shared and per-worktree generated caches
-cargo purge     # remove Cargo artifacts after closing Automexia windows
+cargo purge     # remove Cargo artifacts; launch copies live outside target
 ```
 
 Windows launch and packaging commands prepare the pinned Microsoft console
 runtime outside the application. Offline builds require its verified cache.
 Bare Cargo builds do not provision these companions; see
 [the runtime contract](docs/adr/0082-pinned-windows-console-runtime.md).
+
+The launching commands build the app with dependencies and engine crates
+(`rio-vt`, `sugarloaf`, `rio-backend`, the PTY crates and the other library
+crates) at `opt-level = 2`, and the application crate at `opt-level = 1`, so
+text, rendering and input feel like the shipped product instead of an
+unoptimized debug build. The override applies to that one Cargo invocation, so
+`cargo check`, `cargo test` and `cargo ready`'s gates keep their build times.
+The first launch build is slower while dependencies compile; later builds reuse
+the cache. Set `AUTOMEXIA_LAUNCH_OPT_LEVEL` to `0`, `1`, `2` or `3` to change the
+dependency level; `0` restores the fully unoptimized build for the fastest
+compile. Debug timings still do not replace the release benchmarks.
 
 The two launching commands pass the repository-owned integration resources to
 Automexia for the new child session. Normal launch does not install integration
@@ -105,6 +120,15 @@ worktree. Inspect the complete ownership model with `cargo xtask cache status`;
 preview cleanup with `cargo xtask cache gc --scope automatic`, and add
 `--apply` only after reviewing the exact candidates. See
 [Development cache and build storage](docs/DEVELOPMENT-CACHE.md).
+
+On Windows, `cargo automexia` runs a copy of the debug executable from your
+local application data rather than from `target`, because Windows refuses to
+delete a running executable and the WSL keep-warm helper can keep a copy running
+after the last window closes. `cargo purge` therefore needs no closed windows.
+`cargo storage` reports the copies' size and location, and
+`AUTOMEXIA_LAUNCH_DIR` chooses another absolute directory. See
+[Troubleshooting](docs/TROUBLESHOOTING.md) for a clean that still reports
+"Access is denied".
 
 Set `CARGO_TARGET_DIR` to place both persistent and isolated artifacts on a
 different filesystem. Diagnostic reproductions may set

@@ -5,12 +5,13 @@
 //! Secret material is represented only by opaque references.
 
 mod context_decode;
+pub mod integration;
 pub mod surface;
 mod text;
 
 pub use text::{
-    compact_label, compact_label_preserving_whitespace, compact_middle,
-    split_grapheme_prefix,
+    compact_label, compact_label_preserving_whitespace, compact_middle, first_label_part,
+    join_label_parts, last_label_part, split_grapheme_prefix, LABEL_PART_SEPARATOR,
 };
 
 use std::fmt;

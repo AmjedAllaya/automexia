@@ -3,7 +3,7 @@
 //! This adapter performs no I/O and owns no process, PTY, network, provider,
 //! authentication, credential, or renderer authority.
 
-use std::fmt;
+use std::{fmt, net::Ipv6Addr};
 
 use automexia_connectivity::connections::{
     prepare_direct_openssh, resolve_connection_plan, review_direct_openssh, AuthState,
@@ -249,7 +249,7 @@ impl LiteralPreparationError {
             Self::Required => "Enter one SSH host or alias.",
             Self::LimitExceeded => "The SSH host exceeds the 512-byte limit.",
             Self::UnsafeDestination => {
-                "Use one host or alias with letters, numbers, dots, underscores, or hyphens."
+                "Use one host or alias with letters, numbers, dots, underscores, or hyphens, or a full IPv6 address."
             }
             Self::UnsafeUser => {
                 "Use an optional user with letters, numbers, dots, underscores, or hyphens."
@@ -269,6 +269,12 @@ pub(super) fn validate_literal_direct_openssh_destination(
     if destination.len() > MAX_DIRECT_OPENSSH_DESTINATION_BYTES {
         return Err(LiteralPreparationError::LimitExceeded);
     }
+    // A complete IPv6 literal is one exact, typed host. OpenSSH takes it as the
+    // destination argument and the port travels separately, so no bracket or
+    // colon ever has to be interpreted as syntax.
+    if destination.parse::<Ipv6Addr>().is_ok() {
+        return Ok(());
+    }
     if destination.starts_with('-')
         || destination.chars().any(|character| {
             !(character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-'))
@@ -277,6 +283,89 @@ pub(super) fn validate_literal_direct_openssh_destination(
         return Err(LiteralPreparationError::UnsafeDestination);
     }
     Ok(())
+}
+
+/// Longest textual IPv6 address, including an embedded IPv4 tail.
+const MAX_IPV6_TEXT_BYTES: usize = 45;
+
+/// Validate the host field while it is still being typed. Every prefix of a
+/// valid host name is itself valid, but a prefix of an IPv6 literal such as
+/// `2001:db8:` is not a complete address yet, so the in-progress text may hold
+/// only the characters an IPv6 literal can contain. Confirming and saving still
+/// require the complete, exact value through
+/// [`validate_literal_direct_openssh_destination`].
+pub(super) fn validate_literal_direct_openssh_destination_draft(
+    destination: &str,
+) -> Result<(), LiteralPreparationError> {
+    if destination.contains(':') {
+        return if destination.len() <= MAX_IPV6_TEXT_BYTES
+            && destination.chars().all(|character| {
+                character.is_ascii_hexdigit() || matches!(character, ':' | '.')
+            }) {
+            Ok(())
+        } else {
+            Err(LiteralPreparationError::UnsafeDestination)
+        };
+    }
+    validate_literal_direct_openssh_destination(destination)
+}
+
+/// The three typed fields recovered from one pasted destination.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct LiteralDestinationParts {
+    pub(super) host: String,
+    pub(super) user: Option<String>,
+    pub(super) port: Option<String>,
+}
+
+/// Split a pasted `[user@]host[:port]` or `[user@][ipv6][:port]` into the
+/// separate typed fields, so a destination copied from documentation or another
+/// terminal does not have to be retyped piece by piece. Returns `None` for plain
+/// text that needs no splitting and for anything ambiguous or invalid; each part
+/// must pass the same strict validator as when it is typed into its own field,
+/// so nothing is accepted here that the fields would refuse.
+pub(super) fn split_literal_destination(input: &str) -> Option<LiteralDestinationParts> {
+    let (user, rest) = match input.split_once('@') {
+        Some((user, rest)) if !user.is_empty() && !rest.contains('@') => {
+            (Some(user), rest)
+        }
+        Some(_) => return None,
+        None => (None, input),
+    };
+    let (host, port) = if let Some(bracketed) = rest.strip_prefix('[') {
+        let (host, tail) = bracketed.split_once(']')?;
+        if host.parse::<Ipv6Addr>().is_err() {
+            return None;
+        }
+        match tail {
+            "" => (host, None),
+            tail => (host, Some(tail.strip_prefix(':')?)),
+        }
+    } else if rest.parse::<Ipv6Addr>().is_ok() {
+        (rest, None)
+    } else if let Some((host, port)) = rest.split_once(':') {
+        if port.contains(':') {
+            return None;
+        }
+        (host, Some(port))
+    } else {
+        (rest, None)
+    };
+    if user.is_none() && port.is_none() && !input.starts_with('[') {
+        return None;
+    }
+    validate_literal_direct_openssh_destination(host).ok()?;
+    if let Some(user) = user {
+        validate_literal_direct_openssh_user(user).ok()?;
+    }
+    if let Some(port) = port {
+        parse_literal_direct_openssh_port(port).ok().flatten()?;
+    }
+    Some(LiteralDestinationParts {
+        host: host.to_owned(),
+        user: user.map(str::to_owned),
+        port: port.map(str::to_owned),
+    })
 }
 
 pub(super) fn validate_literal_direct_openssh_user(
@@ -319,10 +408,17 @@ pub(super) fn prepare_literal_direct_openssh_typed(
 
     let id =
         stable_literal_profile_id(&format!("{user}\u{1f}{destination}\u{1f}{port:?}"));
-    let with_user = if user.is_empty() {
-        destination.to_owned()
+    // An IPv6 literal is bracketed in the public target, exactly as the
+    // connectivity model composes it, so a trailing port stays unambiguous.
+    let display_host = if destination.contains(':') {
+        format!("[{destination}]")
     } else {
-        format!("{user}@{destination}")
+        destination.to_owned()
+    };
+    let with_user = if user.is_empty() {
+        display_host
+    } else {
+        format!("{user}@{display_host}")
     };
     let public_target =
         port.map_or(with_user.clone(), |port| format!("{with_user}:{port}"));
@@ -537,6 +633,133 @@ mod tests {
         assert!(parse_literal_direct_openssh_port("0").is_err());
         assert!(parse_literal_direct_openssh_port("65536").is_err());
         assert!(validate_literal_direct_openssh_user("bad user").is_err());
+    }
+
+    #[test]
+    fn ipv6_literal_is_one_exact_host_with_a_bracketed_public_target() {
+        for host in ["::1", "2001:db8::1", "fe80::1:2:3:4", "::ffff:192.0.2.7"] {
+            assert!(validate_literal_direct_openssh_destination(host).is_ok());
+        }
+        for host in [
+            "2001:db8:",
+            ":",
+            "2001:db8::1::2",
+            "2001:db8::g",
+            "[2001:db8::1]",
+            "fe80::1%eth0",
+            "1.2.3.4:22",
+            "host:22",
+        ] {
+            assert!(
+                validate_literal_direct_openssh_destination(host).is_err(),
+                "{host}"
+            );
+        }
+        let prepared =
+            prepare_literal_direct_openssh_typed("2001:db8::1", "operator", "2222")
+                .unwrap();
+        assert_eq!(
+            prepared.profile().public_target,
+            "operator@[2001:db8::1]:2222"
+        );
+        let command = prepared.user_owned_command();
+        assert!(
+            command.ends_with(" -l operator -p 2222 2001:db8::1"),
+            "{command}"
+        );
+        assert!(!command.contains(['[', ']']));
+        let bare = prepare_literal_direct_openssh("::1").unwrap();
+        assert_eq!(bare.profile().public_target, "[::1]");
+    }
+
+    #[test]
+    fn in_progress_host_text_allows_only_ipv6_characters_until_confirmed() {
+        for draft in [
+            "2001:",
+            "2001:db8::",
+            "::",
+            "fe80::1:2",
+            "host.example.test",
+        ] {
+            assert!(validate_literal_direct_openssh_destination_draft(draft).is_ok());
+        }
+        for draft in [
+            "host:",
+            "2001:db8::g",
+            "-2001::",
+            "2001:db8::1 ",
+            "[::1",
+            "user@",
+            &"a:".repeat(30),
+        ] {
+            assert!(
+                validate_literal_direct_openssh_destination_draft(draft).is_err(),
+                "{draft}"
+            );
+        }
+        // A complete value is still required before the host can be used.
+        assert!(validate_literal_direct_openssh_destination("2001:db8:").is_err());
+    }
+
+    #[test]
+    fn pasted_destination_splits_into_the_typed_fields_or_not_at_all() {
+        let split = |input: &str| {
+            split_literal_destination(input)
+                .map(|parts| (parts.host, parts.user, parts.port))
+        };
+        let parts = |host: &str, user: Option<&str>, port: Option<&str>| {
+            Some((
+                host.to_owned(),
+                user.map(str::to_owned),
+                port.map(str::to_owned),
+            ))
+        };
+        assert_eq!(
+            split("operator@host.example.test"),
+            parts("host.example.test", Some("operator"), None)
+        );
+        assert_eq!(
+            split("host.example.test:2222"),
+            parts("host.example.test", None, Some("2222"))
+        );
+        assert_eq!(
+            split("operator@host.example.test:2222"),
+            parts("host.example.test", Some("operator"), Some("2222"))
+        );
+        assert_eq!(
+            split("operator@[2001:db8::1]:2222"),
+            parts("2001:db8::1", Some("operator"), Some("2222"))
+        );
+        assert_eq!(split("[::1]"), parts("::1", None, None));
+        assert_eq!(
+            split("operator@2001:db8::1"),
+            parts("2001:db8::1", Some("operator"), None)
+        );
+        // Plain text needs no splitting; ambiguous or hostile text is refused
+        // whole, so the normal field validation reports it.
+        for refused in [
+            "host.example.test",
+            "2001:db8::1",
+            "",
+            "@host",
+            "operator@",
+            "a@b@host",
+            "host:",
+            "host:0",
+            "host:65536",
+            "host:22:33",
+            "[2001:db8::1]22",
+            "[host]:22",
+            "[2001:db8::1",
+            "-oProxyCommand=x@host",
+            "operator@-oProxyCommand=x",
+            "operator@host:22 ",
+            "ssh://operator@host",
+            "operator@h\u{00f4}st",
+            "oper ator@host",
+        ] {
+            assert_eq!(split(refused), None, "{refused:?}");
+        }
     }
 
     #[test]

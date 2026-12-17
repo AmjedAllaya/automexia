@@ -21,7 +21,7 @@ import qa_process
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / 'tests/assurance/visual-diff-policy-v1.json'
-MAX_CASES = 512
+MAX_CASES = 1024
 MAX_JSON = 65536
 MAX_IMAGE = 64 * 1024 * 1024
 MAX_OUTPUT = 1024 * 1024
@@ -173,12 +173,35 @@ def source_fingerprint(commit: str) -> str:
     return digest.hexdigest()
 
 
+def os_release(system: str | None) -> str:
+    """Name the OS release, not the host or its Linux kernel build.
+
+    Hosted Linux images change kernels between image updates and cloud hosts.
+    That cannot change controlled CPU raster pixels, and font files are bound
+    separately by digest, so Linux uses the distribution release instead.
+    """
+    if system == 'windows':
+        return platform.version()
+    if system != 'linux':
+        return platform.release()
+    try:
+        release = platform.freedesktop_os_release()
+    except OSError:
+        # Marked so a kernel can never match a distribution-bound receipt.
+        return 'kernel-' + platform.release()
+    version = release.get('VERSION_ID')  # Rolling distributions have none.
+    return f"{release['ID']}-{version}" if version else release['ID']
+
+
+def configuration_digest(identity: dict) -> str:
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
 def environment_identity() -> dict[str, str]:
     system = {'Windows': 'windows', 'Linux': 'linux', 'Darwin': 'macos'}.get(platform.system())
     arch = {'AMD64': 'x86_64', 'x86_64': 'x86_64', 'arm64': 'aarch64', 'aarch64': 'aarch64'}.get(platform.machine())
-    version = platform.version() if system == 'windows' else platform.release()
-    # Kernel/build only; never machine name, username, path or full platform().
-    version = version.replace(' ', '-')
+    # OS release only; never machine name, username, path or full platform().
+    version = os_release(system).replace(' ', '-')
     if not system or not arch or not TOKEN.fullmatch(version):
         raise ValueError('unsupported or unbounded visual environment identity')
     return {'platform': system, 'os_version': version, 'architecture': arch,
@@ -234,7 +257,7 @@ def seal(facts_path: Path, source: str, dirty: bool, environment: dict[str, str]
     identity = {key: facts[key] for key in ('scenario', 'fixture', 'evidence_kind', 'renderer', 'width', 'height',
                                          'scale_milli', 'font_size_milli', 'theme', 'font_hashes')}
     identity.update(environment)
-    identity['configuration_sha256'] = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    identity['configuration_sha256'] = configuration_digest(identity)
     metadata = {'schema': 1, 'source_commit': source, 'source_dirty': dirty, 'identity': identity,
                 'image_sha256': facts['image_sha256'], 'frame_generation': facts['frame_generation'],
                 'geometry': facts['geometry']}
@@ -306,18 +329,25 @@ def read_baseline_image(directory: Path, metadata: dict) -> bytes:
     return data
 
 
-def validate_inventory(cases: list[tuple[str, str, Path]]) -> None:
-    keys = [(name, variant) for name, variant, _ in cases]
-    if len(set(keys)) != len(keys):
-        raise ValueError('duplicate captures')
-    themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day')
+def expected_inventory() -> set[tuple[str, str]]:
+    """Every (scenario, variant) one complete capture campaign must produce."""
+    themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day', 'obsidian-mist')
     pages = ('full-settings', 'header', 'footer', 'panes', 'background', 'window-controls', 'fonts', 'timestamps', 'tables',
-             'tags', 'output', 'kubernetes', 'customizations', 'terminal-interface', 'theme-gallery', 'color-picker', 'font-picker')
+             'tags', 'output', 'kubernetes', 'customizations', 'terminal-interface', 'theme-gallery', 'color-picker', 'font-picker',
+             'tag-page', 'output-severity', 'output-band', 'kubernetes-severity', 'profiles', 'profile-edit',
+             'package-root', 'package-page')
     expected = {(f'terminal-{theme}-{scale}', 'correct') for theme in themes for scale in (100, 125, 150, 175, 200)}
     expected |= {(f'settings-{page}-{theme}-{scale}', 'correct') for page in pages for theme in themes for scale in (100, 125, 150, 175, 200)}
     expected |= {('glyph-mutations', variant) for variant in MUTATIONS | {'correct', 'restored'}}
     expected |= {(f'unicode-fallback-{scale}', 'correct') for scale in (100, 125, 150, 175, 200)}
-    if set(keys) != expected:
+    return expected
+
+
+def validate_inventory(cases: list[tuple[str, str, Path]]) -> None:
+    keys = [(name, variant) for name, variant, _ in cases]
+    if len(set(keys)) != len(keys):
+        raise ValueError('duplicate captures')
+    if set(keys) != expected_inventory():
         raise ValueError('missing or unexpected visual scenarios; zero-test/partial capture is not success')
 
 

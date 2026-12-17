@@ -20,6 +20,15 @@ function __automexia_initialize
     if not set -q AUTOMEXIA_AMX; or test "$AUTOMEXIA_AMX" != 0
         if not functions -q amx
             function amx --description 'Automexia commands, including google search'
+                # Only the shell can change its own directory. `amx cd <place>`
+                # asks the helper for the folder, then enters it here; listing,
+                # --print and every other shape go to the helper unchanged.
+                if test (count $argv) -eq 2; and test "$argv[1]" = cd; and not string match -q -- '-*' "$argv[2]"
+                    set -l destination (amx cd --print "$argv[2]")
+                    or return $status
+                    cd -- "$destination"
+                    return $status
+                end
                 set -l binary (command -s amx)
                 if test (count $binary) -gt 0
                     command "$binary" $argv
@@ -43,15 +52,81 @@ function __automexia_initialize
             end
         end
     end
+    # Keep `ssh` usable: this pane's TERM is xterm-automexia, which most hosts do
+    # not know. The helper makes the system client send a terminal type every
+    # host knows and does nothing else; it never changes your ssh configuration.
+    # A user alias or function wins, and AUTOMEXIA_SSH=0 before loading disables it.
+    if not set -q AUTOMEXIA_SSH; or test "$AUTOMEXIA_SSH" != 0
+        if not functions -q ssh
+            function ssh --description 'OpenSSH with a terminal type every host knows'
+                # A Windows executable reached from WSL cannot carry input and
+                # resizing across its process bridge, and WSL panes carry no
+                # private terminal type.
+                if set -q AUTOMEXIA_CLI; and test -x "$AUTOMEXIA_CLI"; and not string match -q '*.exe' -- "$AUTOMEXIA_CLI"
+                    command "$AUTOMEXIA_CLI" +ssh --integration terminal -- $argv
+                else
+                    command ssh $argv
+                end
+            end
+        end
+    end
     set -g __automexia_fish_prompt_generation 0
+
+    # SetUserVar values are base64-encoded by Fish itself: a base64|tr pipeline
+    # per value cost tens of milliseconds of process startup each under WSL, on
+    # every new shell. Fish has no byte-level string access, so URL escaping
+    # exposes the UTF-8 bytes: each byte is %XX or an unreserved ASCII
+    # character. Print the RFC 4648 base64 of $value, or return 1 before the
+    # byte loop when it holds more than $limit bytes.
+    function __automexia_base64 --argument-names value limit
+        set -l escaped (string escape --style=url -- "$value")
+        set -l percents (string replace -ar '[^%]' '' -- "$escaped")
+        set -l escaped_length (string length -- "$escaped")
+        set -l percent_count (string length -- "$percents")
+        set -l total (math "$escaped_length - 2 * $percent_count")
+        test $total -le $limit; or return 1
+        set -l alphabet (string split '' -- ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/)
+        set -l digits 0 1 2 3 4 5 6 7 8 9 A B C D E F
+        set -l bytes
+        for token in (string match -ar '%[0-9A-Fa-f]{2}|.' -- "$escaped")
+            if test (string length -- "$token") -eq 3
+                set token (string upper -- "$token")
+                set -l high (contains -i -- (string sub -s 2 -l 1 -- "$token") $digits)
+                set -l low (contains -i -- (string sub -s 3 -l 1 -- "$token") $digits)
+                set -a bytes (math "($high - 1) * 16 + $low - 1")
+            else
+                # A leading quote makes printf report the character's code.
+                set -a bytes (printf '%d' "'$token")
+            end
+        end
+        set -l remainder (math "$total % 3")
+        # Zero bytes complete the last group; padding replaces their sextets.
+        set -a bytes 0 0
+        set -l encoded ''
+        set -l index 1
+        while test $index -le $total
+            set -l b0 $bytes[$index]
+            set -l b1 $bytes[(math $index + 1)]
+            set -l b2 $bytes[(math $index + 2)]
+            set -l c0 (math "floor($b0 / 4) + 1")
+            set -l c1 (math "($b0 % 4) * 16 + floor($b1 / 16) + 1")
+            set -l c2 (math "($b1 % 16) * 4 + floor($b2 / 64) + 1")
+            set -l c3 (math "$b2 % 64 + 1")
+            set encoded "$encoded$alphabet[$c0]$alphabet[$c1]$alphabet[$c2]$alphabet[$c3]"
+            set index (math $index + 3)
+        end
+        if test $remainder -ne 0
+            set -l keep (math (string length -- "$encoded") - 3 + $remainder)
+            set encoded (string sub -l $keep -- "$encoded")(string repeat -n (math 3 - $remainder) =)
+        end
+        printf '%s' "$encoded"
+    end
 
     function __automexia_hint_encode --argument-names value
         test -n "$value"; or return 0
         test (string length -- "$value") -le 4096; or return 1
         string match -rq '[\x00-\x1f\x7f-\x9f]' -- "$value"; and return 1
-        command -q base64; and command -q tr; or return 1
-        set -l encoded (printf '%s' "$value" | command base64 2>/dev/null | command tr -d '\r\n')
-        contains -- 1 $pipestatus; and return 1
+        set -l encoded (__automexia_base64 "$value" 4096); or return 1
         # Fish counts Unicode scalars. Base64 length plus padding independently
         # bounds the original UTF-8 payload to 4096 bytes on older Fish versions.
         set -l size (string length -- "$encoded")
@@ -146,27 +221,180 @@ function __automexia_initialize
         set -g __automexia_selector_ready 1
     end
 
+    # Parse one os-release value held in $argv[1] into __automexia_os_value: a
+    # bare word, or text in single or double quotes, never evaluated. A value
+    # that is too long or malformed becomes empty. Only printable ASCII reaches
+    # this function (see __automexia_os_identity), where characters are bytes.
+    function __automexia_os_value_parse --argument-names raw
+        set -g __automexia_os_value ''
+        set raw (string trim -- "$raw")
+        set -l length (string length -- "$raw")
+        test $length -gt 1024; and return 0
+        set -l quote (string sub -s 1 -l 1 -- "$raw")
+        set -l out "$raw"
+        if test "$quote" = "'"; or test "$quote" = '"'
+            test $length -ge 2; and test (string sub -s $length -l 1 -- "$raw") = "$quote"; or return 0
+            set -l inner (string sub -s 2 -l (math "$length - 2") -- "$raw")
+            if test "$quote" = "'"
+                string match -q "*'*" -- "$inner"; and return 0
+                set out "$inner"
+            else
+                # Every backslash takes the next character with it; only these
+                # four characters may be escaped, and any other keeps its slash.
+                string match -rq '^(?:[^"\\\\]|\\\\.)*$' -- "$inner"; or return 0
+                set out (string replace -ra '\\\\([\\\\"$`])' '$1' -- "$inner")
+            end
+        else if string match -rq '[ \t\'"\\\\]' -- "$raw"
+            return 0
+        end
+        test (string length -- "$out") -le 256; or return 0
+        set -g __automexia_os_value "$out"
+    end
+
+    # Read the first line of standard input into __automexia_line.
+    function __automexia_read_line
+        set -l line ''
+        read -l line
+        set -g __automexia_line "$line"
+    end
+
+    # Read standard input into __automexia_os_data. Fish itself bounds the read
+    # to the 65,537 bytes set here (it fails with status 122 beyond them) and
+    # keeps bytes that are not valid UTF-8 where a count of characters would
+    # drop them. __automexia_os_unusable is set when the read failed or a NUL
+    # byte split the input in two, which Fish cannot hold in one string.
+    function __automexia_os_read
+        set -l fish_read_limit 65537
+        set -l data ''
+        set -l rest ''
+        set -g __automexia_os_data ''
+        set -e __automexia_os_unusable
+        read -z -l data
+        # 0 is a record and 1 an empty input; anything else, such as the 122 of
+        # a read past the limit, is not a file this function can use.
+        test $status -le 1; or set -g __automexia_os_unusable 1
+        set -g __automexia_os_data "$data"
+        # A second record can only follow a NUL byte; the end of input is 1.
+        read -z -l rest
+        test $status -eq 1; or set -g __automexia_os_unusable 1
+    end
+
+    # Display name and version of the Linux distribution, read in this shell.
+    # This is the contract of shell-integration/posix/automexia-os.sh for the
+    # common file, which it replaces together with the `sh`, `dd` and `awk`
+    # processes (each costly under WSL) on every new shell. Fish has no
+    # byte-level strings, so it answers only for a file made of printable ASCII
+    # lines, where characters are bytes, that is well inside the helper's limits
+    # (64 KiB and 2048 lines), and reads only NAME, PRETTY_NAME, ID and
+    # VERSION_ID, never executing the file. For anything else (other bytes,
+    # including bytes that are not valid UTF-8, a NUL, a long file) it returns 1
+    # and the caller asks the helper. Sets
+    # __automexia_os_name and __automexia_os_version. A path in $argv[1]
+    # replaces the system files, as the helper's first argument does.
+    function __automexia_os_identity --argument-names file
+        set -g __automexia_os_name Linux
+        set -g __automexia_os_version ''
+        if test -z "$file"
+            set file /etc/os-release
+            test -e "$file"; or set file /usr/lib/os-release
+        end
+        test -f "$file"; and test -r "$file"; or return 0
+        __automexia_os_read < "$file" 2>/dev/null
+        set -q __automexia_os_unusable; and return 1
+        set -l data "$__automexia_os_data"
+        test (string length -- "$data") -le 60000; or return 1
+        string match -rq '[^\x20-\x7e\n]' -- "$data"; and return 1
+        test -n "$data"; or return 0
+        set -l lines (string split \n -- "$data")
+        # A final newline leaves an empty element that is not a record.
+        string match -rq '\n$' -- "$data"; and set -e lines[-1]
+        test (count $lines) -le 2000; or return 1
+        set -l name ''
+        set -l pretty ''
+        set -l id ''
+        set -l release_version ''
+        for line in $lines
+            set -l fields (string match -r '^(NAME|PRETTY_NAME|ID|VERSION_ID)=(.*)$' -- "$line"); or continue
+            __automexia_os_value_parse "$fields[3]"
+            switch "$fields[2]"
+                case NAME
+                    set name "$__automexia_os_value"
+                case PRETTY_NAME
+                    set pretty "$__automexia_os_value"
+                case ID
+                    set id "$__automexia_os_value"
+                case VERSION_ID
+                    set release_version "$__automexia_os_value"
+            end
+        end
+        if test -n "$name"
+            set -g __automexia_os_name "$name"
+        else if test -n "$pretty"
+            set -g __automexia_os_name "$pretty"
+        else if string match -rq '^[a-z0-9._-]+$' -- "$id"
+            set -g __automexia_os_name "$id"
+        end
+        set -g __automexia_os_version "$release_version"
+    end
+
+    # The kernel name, without a process wherever the system publishes it (Linux
+    # and WSL do, under /proc). Other systems ask `uname` once, as before, for
+    # the identity helper, the alias directory and the completion adapter.
+    set -g __automexia_fish_kernel ''
+    if test -r /proc/sys/kernel/ostype
+        __automexia_read_line < /proc/sys/kernel/ostype 2>/dev/null
+        set -g __automexia_fish_kernel "$__automexia_line"
+    end
+    if test -z "$__automexia_fish_kernel"
+        set -g __automexia_fish_kernel (uname -s 2>/dev/null)
+    end
+
     # Fish owns these existing identity fields too. Cache their encoding once, then
     # restore the parent identity after nested Bash/Zsh/WSL sessions on every prompt.
-    set -l automexia_identity_dir (status dirname)
-    set -l automexia_os_helper "$automexia_identity_dir/../posix/automexia-os.sh"
-    if not test -f "$automexia_os_helper"
-        set automexia_os_helper "$automexia_identity_dir/automexia-os.sh"
-    end
     set -g __automexia_fish_os_name ''
     set -g __automexia_fish_os_version ''
-    if test -f "$automexia_os_helper"; and test -r "$automexia_os_helper"
-        set -l identity (command sh "$automexia_os_helper" 2>/dev/null)
-        if test (count $identity) -ge 1
-            set -g __automexia_fish_os_name (__automexia_hint_encode "$identity[1]")
+    if test "$__automexia_fish_kernel" = Linux; and __automexia_os_identity "$AUTOMEXIA_OS_RELEASE_FILE"
+        set -g __automexia_fish_os_name (__automexia_hint_encode "$__automexia_os_name")
+        set -g __automexia_fish_os_version (__automexia_hint_encode "$__automexia_os_version")
+    else
+        set -l automexia_identity_dir (status dirname)
+        set -l automexia_os_helper "$automexia_identity_dir/../posix/automexia-os.sh"
+        if not test -f "$automexia_os_helper"
+            set automexia_os_helper "$automexia_identity_dir/automexia-os.sh"
         end
-        if test (count $identity) -ge 2
-            set -g __automexia_fish_os_version (__automexia_hint_encode "$identity[2]")
+        if test -f "$automexia_os_helper"; and test -r "$automexia_os_helper"
+            # Naming the kernel saves the helper a `uname` process.
+            set -l identity
+            if test "$__automexia_fish_kernel" = Linux
+                set identity (command sh "$automexia_os_helper" '' Linux 2>/dev/null)
+            else
+                set identity (command sh "$automexia_os_helper" 2>/dev/null)
+            end
+            if test (count $identity) -ge 1
+                set -g __automexia_fish_os_name (__automexia_hint_encode "$identity[1]")
+            end
+            if test (count $identity) -ge 2
+                set -g __automexia_fish_os_version (__automexia_hint_encode "$identity[2]")
+            end
         end
     end
     set -g __automexia_fish_distro (__automexia_hint_encode "$WSL_DISTRO_NAME")
     set -g __automexia_fish_user (__automexia_hint_encode "$USER")
     set -g __automexia_fish_shell (__automexia_hint_encode (status fish-path))
+
+    # A directory name is attacker-controlled: a cloned repository or an
+    # unpacked archive can contain one with an ESC or BEL byte, which would end
+    # an OSC sequence early and let the rest run as terminal output. Print the
+    # path percent-encoded for OSC 7: every byte RFC 3986 does not keep
+    # literal becomes %XX, `/` stays, so `;`, `?`, `#` and `%` cannot truncate
+    # or misread it either.
+    function __automexia_osc7_path --argument-names value
+        if string escape --style=url -- "$value" 2>/dev/null
+            return 0
+        end
+        # A Fish without URL escaping can still report a path that needs none.
+        string match -rq '^[A-Za-z0-9/._~:-]+$' -- "$value"; and printf '%s' "$value"
+    end
 
     function __automexia_fish_prompt --on-event fish_prompt
         printf '\e]1337;SetUserVar=automexia_env_pending=MQ==\a'
@@ -182,8 +410,10 @@ function __automexia_initialize
         printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
         set -g __automexia_fish_prompt_generation \
             (math --scale 0 "$__automexia_fish_prompt_generation + 1")
-        set -l encoded_path (string replace -a ' ' '%20' -- "$PWD")
-        printf '\e]7;file://localhost%s\a' "$encoded_path"
+        set -l encoded_path (__automexia_osc7_path "$PWD")
+        if test -n "$encoded_path"
+            printf '\e]7;file://localhost%s\a' "$encoded_path"
+        end
         # Reserve one terminal-owned blank row before Fish paints its native
         # prompt. Keep Fish in charge of prompt text, editing, and redisplay.
         printf '\e]1337;SetUserVar=automexia_prompt_active=MQ==\a'
@@ -229,7 +459,7 @@ function __automexia_initialize
         set -g __automexia_alias_loader_initialized 1
         if set -q AUTOMEXIA_CONFIG_HOME; and test -n "$AUTOMEXIA_CONFIG_HOME"
             set -g __automexia_alias_config_root "$AUTOMEXIA_CONFIG_HOME"
-        else if test (uname -s 2>/dev/null) = Darwin
+        else if test "$__automexia_fish_kernel" = Darwin
             set -g __automexia_alias_config_root "$HOME/Library/Application Support/io.github.AmjedAllaya.AutomexiaTerminal"
         else if set -q XDG_CONFIG_HOME; and test -n "$XDG_CONFIG_HOME"
             set -g __automexia_alias_config_root "$XDG_CONFIG_HOME/automexia"

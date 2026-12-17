@@ -37,6 +37,16 @@ Everything after the explicit program is passed as an exact argument. Do not
 use this option as a replacement for shell pipelines, redirects, aliases,
 functions, or expansion; enter those in the real shell.
 
+## Go to a place
+
+`automexia cd [place[/subfolder]]` lists the named places (home, desktop,
+documents, downloads, pictures, music, videos, and `winhome` in Windows-backed
+WSL) or resolves one. `--print` prints the folder without changing anything; a
+bare `cd <place>` only works in an integrated shell, whose `amx` function enters
+the printed folder (in Command Prompt, the `amxcd <place>` macro does). Names are
+not case sensitive and a unique prefix works. See
+[places and their limits](user-guide/places.md).
+
 ## Open a directory
 
 `automexia open [directory]` opens an existing directory in the desktop file
@@ -93,12 +103,39 @@ available where the command help advertises it. Credential values, provider
 login, native configuration mutation, implicit Enter, and hidden shell
 evaluation are outside these command contracts.
 
+## Agent workspace
+
+These commands are served by the optional agent workspace extension, which
+parses its own arguments and prints its own help. They follow AI coding agents
+(Claude Code and Codex) that run in your panes and let you answer their
+approvals in one place. They do nothing until `[agents] enabled = true` is set;
+see the [agent workspace guide](user-guide/agent-workspace.md) for the whole
+flow. Write `agent` as the first argument, as the installed hooks do.
+
+| Command | Behavior |
+|---|---|
+| `automexia agent board [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE> \| --no-audit] [--managed-dir <DIR>]` | Show agent panes and their states, list approvals waiting for you, and answer them with `a` (approve) or `d` (deny). Follows the rule file while it runs and appends to the audit log. |
+| `automexia agent status [--json] [--spool <DIR>]` | Print what the running board shows, once. |
+| `automexia agent hooks <preview\|install\|uninstall\|status> --agent <claude-code\|codex> [--settings-file <FILE>] [--shell <posix\|powershell>]` | Preview, add, remove or check Automexia's hooks in an agent's settings. Installing keeps a backup of the original file and never touches other settings. |
+| `automexia agent rules <init [--force] [--path <FILE>]\|check [--path <FILE>]\|path>` | Write a commented starter rule file, check one and report what it contains, or print where it lives. |
+| `automexia agent audit <verify [--path <FILE>]\|path>` | Check that the audit log has not been changed, reordered or cut, or print where it lives. |
+| `automexia agent audit export [--path <FILE>] [--out <FILE> [--force]] [--format <jsonl\|csv>] [--since <TIME>] [--until <TIME>] [--agent <ID>] [--decision <D>] [--event <E>] [--pane <ID>] [--no-verify]` | Verify the log, then write its records, oldest first, as JSON lines (the log's own lines) or CSV. Times are `YYYY-MM-DD`, RFC 3339 or unix milliseconds. Filters produce a selection that cannot be verified as a chain. |
+| `automexia agent doctor [--json] [--agent <claude-code\|codex>]... [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE>] [--managed-dir <DIR>]` | Report what is and is not connected, in words, with the command that fixes each problem. Exits with an error only when something is broken. |
+| `automexia agent worktree add <NAME> [--repo <DIR>] [--base <REV>] [--path <DIR>] [--branch-prefix <P>] [--reuse-branch] [--json]` | Give a task its own Git worktree and branch (`<repository>.worktrees/<name>`, branch `automexia/<name>`). Needs Git. |
+| `automexia agent worktree list [--repo <DIR>] [--all] [--status] [--json]` | List the worktrees Automexia made, or all with `--all`; `--status` checks for uncommitted changes. |
+| `automexia agent worktree remove <NAME> [--repo <DIR>] [--force] [--delete-branch]` | Remove a worktree. Uncommitted work is kept unless `--force`; the main checkout is never removed. |
+| `automexia agent policy keygen --out-dir <DIR> [--name <NAME>] [--force]` | Make a signing key for managed policies: a private secret file and a trust file. |
+| `automexia agent policy sign --policy <FILE> --key <FILE> --out-dir <DIR> [--user-allow-rules <keep\|ignore>]` | Sign a rule file and write `policy.toml`, `manifest.json` and `trusted-keys.toml` to deploy to machines. |
+| `automexia agent policy <verify [--managed-dir <DIR>]\|path>` | Check a managed policy folder the way the board does, or print the system-wide folder. |
+| `automexia agent hook --agent <claude-code\|codex>` | Run by an agent as its hook command. It reads the event from standard input and always exits successfully, so a missing or older Automexia never blocks an agent. |
+
 ## Shell integration maintenance
 
 | Command | Behavior |
 |---|---|
 | `automexia shell-integration doctor` | Read-only health and resource-root report. |
 | `automexia shell-integration doctor --wsl [<distro>] [--offer-install]` | On Windows, check the managed hook and `eza` in the selected WSL distribution, or in the default distribution when omitted. `--offer-install` opens a native setup dialog. |
+| `automexia shell-integration doctor --wsl [<distro>] --startup` | On Windows, time a launch of the selected or default WSL distribution and show where its startup time goes: systemd boot, the login-session wait, slow services, Windows `PATH` lookups and shell startup. Runs the distribution's login shell up to three times and changes no settings. |
 | `automexia shell-integration install [--force] [--quiet]` | Explicitly install or repair only Automexia-owned persistent integration. |
 | `automexia shell-integration uninstall [--quiet]` | Remove only Automexia-owned persistent integration. |
 
@@ -144,7 +181,7 @@ See [Keyboard compatibility](GHOSTTY-KEYBOARD-COMPATIBILITY.md).
 | `cargo ci` | Repository CI alias. |
 | `cargo qa` | Deeper assurance profile. |
 | `cargo storage` | Report repository build-storage use. |
-| `cargo purge` | Remove verified workspace build artifacts after Automexia closes. |
+| `cargo purge` | Remove verified workspace build artifacts. It does not remove the launch copies that `cargo storage` reports. |
 | `cargo xtask doctor` | Report contributor prerequisites, storage, and platform placement. |
 | `cargo xtask check` | Locked metadata, formatting, contracts, lint, tests, build, and smoke. |
 | `cargo xtask verify architecture` | Enforce public architecture and capability boundaries. |
@@ -202,11 +239,14 @@ mutating by their nature. Review their current help before use.
 | `AUTOMEXIA_CONFIG_HOME` | Override the complete writable product root. |
 | `AUTOMEXIA_LOG_LEVEL` | Override configured log level. |
 | `AUTOMEXIA_SHELL_INTEGRATION` | Marker used for child-shell integration. |
+| `AUTOMEXIA_SSH` | Set to `0` before Bash, Zsh or Fish integration loads to keep `ssh` as the plain system command. |
+| `AUTOMEXIA_SSH_TERMINFO` | Set to `1` to install Automexia's terminal definition on hosts you connect to with `automexia +ssh` or the typed `ssh` function; `--terminfo=false` overrides it. |
 | `CARGO_TARGET_DIR` | Relocate Cargo artifacts; keep it native to the active OS. |
 | `AUTOMEXIA_KEEP_VERIFY_TARGET` | Retain an isolated verification target for diagnosis. |
 | `AUTOMEXIA_VERIFY_MIN_FREE_GIB` | Override the exhaustive-gate free-space minimum. |
 | `AUTOMEXIA_BUILD_MIN_FREE_GIB` | Override the app-build free-space minimum. |
 | `AUTOMEXIA_TARGET_WARN_GIB` | Override the target-size warning. |
+| `AUTOMEXIA_LAUNCH_DIR` | Absolute directory for the copies `cargo automexia` runs, in a child per Cargo target. Windows defaults to local application data, outside the target, so `cargo clean` meets no running copy. Choose a directory that only you can write. |
 
 Do not lower storage guards in routine development or CI. See
 [Configuration](CONFIGURATION.md), [Testing](TESTING.md), and
@@ -265,7 +305,10 @@ actual shell with `--shell bash|zsh|fish|powershell|pwsh`; `powershell` selects
 Windows PowerShell and `pwsh` selects PowerShell 7. Native SSH arguments follow
 `--` unchanged. Unknown shells use native SSH; no account-shell syntax is guessed.
 
-`--integration off` preserves native behavior. `--integration required` rejects
+`--integration off` preserves native behavior. `--integration terminal` keeps
+native SSH and adds only the terminal compatibility described below: it never
+runs the configuration probe, never injects a remote shell adapter or metadata
+scope, and never refuses to connect. `--integration required` rejects
 unsupported local invocation/configuration conditions; remote capabilities still
 depend on the installed shell and profile. Redirected streams, explicit remote
 commands, control operations and incompatible configuration use native SSH in
@@ -275,6 +318,57 @@ before connecting; choose `--integration off` for explicit native passthrough.
 Classified interactive fallback isolates remote metadata without claiming an
 integrated shell. Native noninteractive operations and integration off do not
 inject terminal metadata.
+
+Terminal compatibility keeps the remote terminal usable. A pane advertises
+Automexia's own terminal type, `xterm-automexia`, when its terminfo entry is
+installed locally, and OpenSSH sends that name to the remote host, which usually
+has no such entry (`clear`, `less` and `vim` then report an unknown terminal).
+In every mode except `off`, the wrapper starts `ssh` with `TERM=xterm-256color`
+in that case and adds `-o SendEnv=COLORTERM`, `-o SendEnv=TERM_PROGRAM` and
+`-o SendEnv=TERM_PROGRAM_VERSION` in front of your arguments, only when OpenSSH
+may open a remote terminal (an interactive login or a command with `-t`). The
+server accepts those variables only if its `AcceptEnv` allows them; your own
+`SendEnv` lines keep working. Another `TERM` that you or a multiplexer chose is
+never changed, and plain commands, tunnels and control operations keep their
+exact arguments. `--forward-env=false` turns the whole behavior off, including
+the `TERM` replacement. `--integration off` keeps exact native behavior unless
+you also pass `--forward-env`.
+
+`--terminfo[=BOOL]` goes one step further and is off unless you ask for it.
+It compiles the terminal definition that ships with Automexia into the remote
+account's own `~/.terminfo` with `tic -x`, so the host receives `xterm-automexia`
+unchanged instead of `xterm-256color`. `AUTOMEXIA_SSH_TERMINFO=1` turns it on
+for every `automexia +ssh` and the typed-`ssh` shell function; the flag overrides
+the variable, so `--terminfo=false` skips it for one run. It applies only to a
+plain interactive login whose `TERM` is Automexia's own, never with a remote
+command, `-N`, `--integration off` (unless `--forward-env` is also given),
+`--forward-env=false` or `--helper-upload`. It first runs `ssh -G`, which
+evaluates your configuration like any ssh run, to resolve the destination.
+
+The install uses one separate SSH connection that is the helper-upload staging
+connection: no terminal, no forwarding, no agent forwarding, no local command,
+no new multiplexing master, your `RemoteCommand` cleared. The remote side runs
+`sh -c` with `infocmp`, `mktemp` and `tic` and writes only inside `~/.terminfo`
+and a temporary file it removes. It may ask you to authenticate before the
+interactive session does, unless your configuration already multiplexes
+connections. Nothing is changed on the host if the entry exists already. A host
+without `sh`, `tic` or a writable home, a failed connection, or a cancelled
+install never stops the session: it starts with `xterm-256color` as before.
+
+Automexia remembers each destination, `user@host` with `:port` when the port is
+not 22, in a private file under the product's `state` directory: installed
+hosts for 30 days and hosts that cannot take the definition for one day. A
+connection failure is not remembered. If the directory cannot be written the
+check simply repeats. A rebuilt host that reuses its name shows "unknown
+terminal type" until the record expires; forget it with `automexia +ssh-cache`.
+
+`automexia +ssh-cache` lists the remembered destinations with their state and
+age (`expired` marks records past their time). A destination argument filters
+the list: `user@host` for that destination on port 22, `user@host:port` for that
+port, a bare `host` for every user and port, and `host:port` for every user on
+that port. `--remove user@host[:port]` forgets one destination, `--prune` forgets
+expired records and `--clear` forgets all. It exits 1 when a query or removal
+matches nothing, never connects to a host and never changes a remote account.
 
 `--force-tty` explicitly requests a remote PTY through redirected streams. It
 cannot restore local terminal behavior lost by a process bridge. Use the Linux

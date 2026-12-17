@@ -1,4 +1,4 @@
-//! Optional table appearance overrides. Defaults preserve existing table paint.
+//! Optional table appearance overrides. Unset fields follow the product defaults.
 use super::{Rgb, Rgba};
 use serde::{Deserialize, Serialize};
 
@@ -33,7 +33,11 @@ impl TableBorderWeight {
         }
     }
 }
-choices!(TableBanding, None,
+choices!(TableOverflow, Smart,
+    Smart => ("smart", "Show in full"), Wrap => ("wrap", "Wrap anywhere"),
+    Truncate => ("truncate", "One line, clipped"),
+);
+choices!(TableBanding, Rows,
     None => ("none", "Off"), Rows => ("rows", "Alternating rows"),
     Columns => ("columns", "Alternating columns"),
     Checkerboard => ("checkerboard", "Checkerboard"),
@@ -69,6 +73,17 @@ pub struct TableAppearance {
     pub header_bold: Option<bool>,
     #[serde(rename = "banding", skip_serializing_if = "Option::is_none")]
     pub banding: Option<TableBanding>,
+    /// `smart` shows every value in full: words stay whole, a long word breaks
+    /// at its natural separators, and column widths keep the table short;
+    /// `wrap` is the classic wrap between any two characters; `truncate` keeps
+    /// every cell on one line and ends a clipped value with an ellipsis. The
+    /// terminal's text is never changed, so copying always gives the original.
+    #[serde(rename = "overflow", skip_serializing_if = "Option::is_none")]
+    pub overflow: Option<TableOverflow>,
+    /// Color ids, sizes, ages and addresses by shape, and limit a calm status
+    /// tint to the status cell. `false` restores whole-row status color.
+    #[serde(rename = "semantic-colors", skip_serializing_if = "Option::is_none")]
+    pub semantic_colors: Option<bool>,
     #[serde(rename = "border-color", skip_serializing_if = "Option::is_none")]
     pub border_color: Option<Rgba>,
     #[serde(rename = "header-foreground", skip_serializing_if = "Option::is_none")]
@@ -91,9 +106,40 @@ pub struct TableAppearance {
     pub alternate_background: Option<Rgba>,
 }
 
+/// Product defaults for fields the user has not set. Every consumer (the
+/// terminal paint, the live sample and the settings editor) resolves an unset
+/// field through these methods so they cannot drift apart.
+///
+/// The default look is a quiet one: bold header band, softly alternating rows,
+/// a faint frame and no column rules. Rows only get hairlines when alternating
+/// backgrounds are off, so rows always stay visibly apart.
 impl TableAppearance {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+
+    pub fn banding_or_default(&self) -> TableBanding {
+        self.banding.unwrap_or_default()
+    }
+    pub fn outer_border_on(&self) -> bool {
+        self.outer_border.unwrap_or(true)
+    }
+    pub fn header_separator_on(&self) -> bool {
+        self.header_separator.unwrap_or(true)
+    }
+    /// Hairlines between rows, unless alternating backgrounds already do it.
+    pub fn row_lines_on(&self) -> bool {
+        self.row_lines
+            .unwrap_or(self.banding_or_default() == TableBanding::None)
+    }
+    pub fn column_lines_on(&self) -> bool {
+        self.column_lines.unwrap_or(false)
+    }
+    pub fn header_bold_on(&self) -> bool {
+        self.header_bold.unwrap_or(true)
+    }
+    pub fn semantic_colors_on(&self) -> bool {
+        self.semantic_colors.unwrap_or(true)
     }
 
     /// Apply only user-selected fields; other fields keep following config/theme.
@@ -110,6 +156,8 @@ impl TableAppearance {
             header_separator,
             header_bold,
             banding,
+            overflow,
+            semantic_colors,
             border_color,
             header_foreground,
             header_background,

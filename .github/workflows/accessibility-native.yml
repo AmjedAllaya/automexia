@@ -77,15 +77,6 @@ jobs:
           glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev
           libwayland-dev libx11-xcb-dev fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
           xvfb xauth xdotool python3-pyatspi dbus-x11 imagemagick libxkbcommon-x11-0
-      - name: Install macOS shell scenario prerequisite
-        if: runner.os == 'macOS'
-        run: |
-          brew install fish bash imagemagick
-          # GitHub's default shell can be a newer Homebrew Bash. Parse the
-          # shipped adapters with the same system Bash used by native sessions.
-          /bin/bash -n shell-integration/bash/automexia.bash
-          /bin/bash -n shell-integration/bash/session.bash
-          /bin/bash -n shell-integration/bash/login-session.bash
       - name: Check evidence contracts and build the strict comparator
         shell: bash
         run: |
@@ -185,6 +176,22 @@ jobs:
         shell: bash
         run: |
           cargo test -p automexia-terminal --lib --locked automexia::ssh_helper::output::
+      # Homebrew builds from source where it publishes no bottles (macOS on
+      # Intel), which can take hours, so the installer takes the three tools
+      # from pinned prebuilt packages there and keeps Homebrew on Apple
+      # Silicon. The controlled raster evidence above and its retained
+      # candidates must never wait for it, so this runs afterwards with its
+      # own deadline and still fails the job when it cannot finish.
+      - name: Install macOS shell scenario prerequisite
+        if: always() && !cancelled() && runner.os == 'macOS' && steps.visual.outcome != 'skipped'
+        timeout-minutes: 20
+        run: |
+          python tools/ci/install_macos_qa_tools.py fish bash imagemagick
+          # GitHub's default shell can be a newer Homebrew Bash. Parse the
+          # shipped adapters with the same system Bash used by native sessions.
+          /bin/bash -n shell-integration/bash/automexia.bash
+          /bin/bash -n shell-integration/bash/session.bash
+          /bin/bash -n shell-integration/bash/login-session.bash
       - name: Native macOS shell and PTY owners
         if: always() && !cancelled() && runner.os == 'macOS' && steps.visual.outcome != 'skipped'
         shell: bash

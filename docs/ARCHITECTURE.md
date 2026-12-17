@@ -364,6 +364,13 @@ strings cannot launch processes, evaluate a shell, read arbitrary files, or
 bypass user confirmation. Terminal and parser fuzz corpora include fragmented,
 oversized, Unicode, control-character, and historical failure cases.
 
+Glyph Protocol registrations are bounded twice. The wire payload is capped at
+64 KiB, and the decoded outline is capped at 64 KiB (5,461 points) because the
+`glyf` flag encoding expands a small payload many times over. A larger outline,
+or a colour container whose outlines together exceed the budget, is refused with
+`reason=outline_too_large` before any point storage is allocated; see
+[the protocol specification](../specs/glyph-protocol.md).
+
 ## PTY and process lifecycle
 
 Corcovado publishes registration before sampling pending work, paired with a

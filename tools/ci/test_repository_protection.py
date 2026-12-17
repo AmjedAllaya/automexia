@@ -31,7 +31,7 @@ class RepositoryProtectionTests(unittest.TestCase):
         counts = PROTECTION.validate_repository(self.policy)
 
         self.assertEqual(counts["rulesets"], 0)
-        self.assertEqual(counts["required_checks"], 3)
+        self.assertEqual(counts["required_checks"], 6)
         self.assertEqual(counts["action_patterns"], 5)
         self.assertGreaterEqual(counts["codeowners"], 1)
 
@@ -96,13 +96,30 @@ class RepositoryProtectionTests(unittest.TestCase):
             PROTECTION.validate_policy(altered)
 
     def test_ordinary_ci_cannot_restore_non_free_runner(self) -> None:
-        altered = copy.deepcopy(self.policy)
-        altered["ordinary_ci"]["hosted_os"] = ["windows-2025"]
-
-        with self.assertRaisesRegex(
-            PROTECTION.ProtectionPolicyError, "GitHub-Free Ubuntu runner"
+        for runners in (
+            ["windows-2025"],
+            ["ubuntu-24.04"],
+            ["ubuntu-24.04", "windows-2025"],
+            ["ubuntu-24.04", "windows-2025", "macos-26", "macos-26-intel"],
+            ["ubuntu-24.04", "windows-2025", "macos-26-intel"],
         ):
-            PROTECTION.validate_policy(altered)
+            with self.subTest(runners=runners):
+                altered = copy.deepcopy(self.policy)
+                altered["ordinary_ci"]["hosted_os"] = runners
+
+                with self.assertRaisesRegex(
+                    PROTECTION.ProtectionPolicyError, "GitHub-Free Ubuntu runner"
+                ):
+                    PROTECTION.validate_policy(altered)
+
+    def test_native_compile_and_policy_checks_are_required_pull_request_checks(self) -> None:
+        for check in ("Windows compile check", "macOS compile check", "Pull request policy"):
+            with self.subTest(check=check):
+                altered = copy.deepcopy(self.policy)
+                altered["ordinary_ci"]["required_checks"].remove(check)
+
+                with self.assertRaisesRegex(PROTECTION.ProtectionPolicyError, "required checks"):
+                    PROTECTION.validate_policy(altered)
 
     def test_s1_controlled_workflow_is_registered_without_claiming_default_branch_evidence(self) -> None:
         self.assertEqual(

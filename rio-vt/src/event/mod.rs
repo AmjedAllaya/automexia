@@ -382,6 +382,11 @@ pub enum RioEvent {
         route: usize,
         choice: WslSetupChoice,
     },
+    /// A host Enter submitted exactly `wsl --shutdown` at an integrated
+    /// Windows prompt. Contains no terminal data; it only lets the application
+    /// release what it keeps running in WSL before the command stops it.
+    #[cfg(any(windows, test))]
+    WslShutdown,
     ExtensionInventoryChanged,
     PreferencesWritten,
     Scroll(Scroll),
@@ -455,6 +460,10 @@ pub enum RioEvent {
         Arc<dyn Fn(WindowSize) -> String + Sync + Send + 'static>,
     ),
 
+    /// A program asked which colour scheme the terminal uses (`CSI ? 996 n`).
+    /// The host answers with `ColorScheme::report` on the PTY of `route_id`.
+    ColorSchemeRequest(usize),
+
     /// Cursor blinking state has changed.
     CursorBlinkingChange,
 
@@ -515,6 +524,9 @@ impl Debug for RioEvent {
             }
             RioEvent::TextAreaSizeRequest(route_id, _) => {
                 write!(f, "TextAreaSizeRequest(route={route_id})")
+            }
+            RioEvent::ColorSchemeRequest(route_id) => {
+                write!(f, "ColorSchemeRequest(route={route_id})")
             }
             RioEvent::ColorRequest(route_id, index, _) => {
                 write!(f, "ColorRequest(route={route_id}, idx={index})")
@@ -602,6 +614,8 @@ impl Debug for RioEvent {
             RioEvent::WslSetupResponse { route, choice } => {
                 write!(f, "WslSetupResponse route {route} {choice:?}")
             }
+            #[cfg(any(windows, test))]
+            RioEvent::WslShutdown => write!(f, "WslShutdown"),
             RioEvent::OpenThemeGallery => write!(f, "OpenThemeGallery"),
             RioEvent::ExtensionInventoryChanged => write!(f, "ExtensionInventoryChanged"),
             RioEvent::PreferencesWritten => write!(f, "PreferencesWritten"),

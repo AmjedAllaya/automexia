@@ -815,6 +815,138 @@
       "checker_reinforcements": ["Require parser/hostile fixtures and real tsh, organization, certificate, process-tree, UI, accessibility, resource, rollback, and release evidence before activation"],
       "evidence_owners": ["extensions/devops-teleport/tests/contracts.rs", "extensions/devops-teleport/benches/status.rs", "apps/automexia-terminal/tests/m8_m12_provider_product.rs", "apps/automexia-terminal/src/automexia/connections/provider_transients.rs", "fuzz/fuzz_targets/multicloud_provider_inputs.rs", "tools/ci/check_m8_m12_multicloud.py", "tools/ci/test_m8_m12_multicloud.py"],
       "exit_criteria": ["Supported native platforms and approved disposable Teleport fixtures pass exact auth, status, route, UI, resource, expiry, and cleanup suites", "Real organization, network, tsh, certificates, signing, or screen-reader evidence unavailable remains external"]
+    },
+    {
+      "id": "agent-workspace-approvals",
+      "risk": "high",
+      "current_assurance": "partially-enforced",
+      "plan_anchor": "agent-workspace-approvals",
+      "flags": {
+        "visual": false,
+        "native": false,
+        "security": true,
+        "persistence": true,
+        "performance": false
+      },
+      "test_layers": [
+        "unit-contract",
+        "boundary-table",
+        "property-fuzz",
+        "integration",
+        "recovery-migration"
+      ],
+      "oracles": [
+        "exact-state",
+        "byte-exact",
+        "model-invariant",
+        "side-effect-absence",
+        "storage-roundtrip"
+      ],
+      "interaction_partners": [
+        "windows-tabs-sessions-input",
+        "shell-integration-listings",
+        "identity-config-migration"
+      ],
+      "needed_tests": [
+        "Boundary command-reader matrix: nested shells, wrappers, substitution, redirection, here-documents, assignments, control words, Unicode and oversized input; property tests prove analysis never panics and stays bounded.",
+        "Policy precedence and bypass table: deny over ask over allow over default; allow rules never cover complex segments; path rules on normalized paths including traversal; malformed or oversized rule files are rejected and the previous rules stay in force.",
+        "Hostile spool: forged, oversized, malformed and unknown-version request and answer files are rejected and removed; identifiers cannot leave their directory; stale files are swept; a stale heartbeat means no host.",
+        "Hook process against a fake host: allow, deny, defer, timeout, host gone, withdrawn request, missing environment and on-error deny; the process stays silent whenever it cannot decide and always exits successfully.",
+        "Audit chain: tamper, deletion, reorder, forged record, rotation, interrupted-rotation recovery, pruning, a second writer refused and secrets removed; an audit failure never changes a decision.",
+        "Installer: idempotent install, uninstall removes only Automexia entries, malformed or non-object settings refused, one backup kept, linked settings files edited in place and each agent told which shell its command is written for.",
+        "Application seam: state-directory resolution, pane identity, environment replacement, WSLENV merge without growth, and a disabled setting that changes no pane."
+      ],
+      "verification_reinforcements": [
+        "Assert exact bytes on the hook's standard output for each agent and outcome, and that an empty answer leaves the agent's own prompt in place.",
+        "Compare the audit log with the decisions the host sent, record for record, and count approval cards against the queue bound.",
+        "Keep unit evidence distinct from real-agent evidence: Windows, WSL and each agent's live hook behavior are not inferred from Linux unit tests."
+      ],
+      "checker_reinforcements": [
+        "Keep the crate private with an exact dependency allow-list and hold its sources and its configuration file to the changed-line coverage ratchet."
+      ],
+      "evidence_owners": [
+        "extensions/agent-workspace/src/command.rs",
+        "extensions/agent-workspace/src/policy.rs",
+        "extensions/agent-workspace/src/spool.rs",
+        "extensions/agent-workspace/src/hook.rs",
+        "extensions/agent-workspace/src/audit.rs",
+        "extensions/agent-workspace/src/installer.rs",
+        "extensions/agent-workspace/src/approval.rs",
+        "extensions/agent-workspace/src/service.rs",
+        "extensions/agent-workspace/src/host.rs",
+        "extensions/agent-workspace/benches/hook_path.rs",
+        "extensions/agent-workspace/src/integration/environment.rs",
+        "extensions/agent-workspace/src/integration/command.rs",
+        "apps/automexia-terminal/tests/agent_command.rs",
+        "extensions/agent-workspace/src/integration/configuration.rs",
+        "rio-backend/src/config/extension_tables.rs",
+        "tools/xtask/src/main.rs"
+      ],
+      "exit_criteria": [
+        "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
+        "Real Claude Code and Codex sessions, a Windows host serving an agent in WSL, and macOS remain external until exercised natively and reported separately."
+      ]
+    },
+    {
+      "id": "agent-workspace-operator-tools",
+      "risk": "high",
+      "current_assurance": "partially-enforced",
+      "plan_anchor": "agent-workspace-operator-tools",
+      "flags": {
+        "visual": false,
+        "native": false,
+        "security": true,
+        "persistence": true,
+        "performance": false
+      },
+      "test_layers": [
+        "unit-contract",
+        "boundary-table",
+        "property-fuzz",
+        "integration",
+        "recovery-migration"
+      ],
+      "oracles": [
+        "exact-state",
+        "byte-exact",
+        "model-invariant",
+        "side-effect-absence",
+        "storage-roundtrip"
+      ],
+      "interaction_partners": [
+        "windows-tabs-sessions-input",
+        "identity-config-migration"
+      ],
+      "needed_tests": [
+        "Negative and boundary cases for the managed policy: a signed policy verifies; a changed policy, a stranger key, a borrowed key id, a changed allow setting, a missing manifest or key file, a link, an oversized file and a file where a folder belongs are all refused; a refused folder runs the person's rules tightened; layering is never more permissive than either layer; a bad rule edit keeps the managed layer; edits to the folder are followed while the board runs.",
+        "Audit export: every record exported in order across rotated files and identical to the log byte for byte; a tampered log writes nothing; filters, half-open time windows and the stop at the last verified record; CSV formula neutralization; bad times refused; time parsing never panics and round-trips.",
+        "Worktrees: names and bases that could be read as options or reserved on Windows are refused; commands planned against a scripted Git; the whole lifecycle against a real isolated Git including dirty protection, duplicate branches, reuse and the main checkout; a missing, hanging or very chatty Git is reported and bounded.",
+        "Doctor: every grade for every part, optional parts missing are notes, broken parts fail and the exit status follows, JSON is stable, text stays inside its width and carries no control characters.",
+        "Application seam: every subcommand parses and rejects mistakes, the managed folder follows each platform's convention, and the runners work end to end against temporary folders."
+      ],
+      "verification_reinforcements": [
+        "Run the managed policy against a real signed folder on disk and tamper with each file in turn; assert the board asks rather than allows.",
+        "Re-verify an unfiltered export as a log of its own and compare its records with the source, record for record.",
+        "Keep unit evidence distinct from native evidence: folder ownership checks are Unix-only, and Windows, macOS and WSL behavior with a managed policy and worktrees is not inferred from Linux tests."
+      ],
+      "checker_reinforcements": [
+        "Hold the new library modules and the application seam file to the changed-line coverage ratchet, and keep every benchmark listed as performance evidence."
+      ],
+      "evidence_owners": [
+        "extensions/agent-workspace/src/doctor.rs",
+        "extensions/agent-workspace/src/managed.rs",
+        "extensions/agent-workspace/src/policy/layering.rs",
+        "extensions/agent-workspace/src/export.rs",
+        "extensions/agent-workspace/src/worktree.rs",
+        "extensions/agent-workspace/src/host.rs",
+        "extensions/agent-workspace/benches/agent_tools.rs",
+        "extensions/agent-workspace/src/integration/tools.rs",
+        "extensions/agent-workspace/src/integration/command.rs"
+      ],
+      "exit_criteria": [
+        "Library and application tests, clippy, the benchmark run and the repository checks pass on the supported CI platform.",
+        "Real agent sessions under a managed policy, Windows and macOS folder-permission behavior, and Git worktrees on Windows and macOS remain external until exercised natively and reported separately."
+      ]
     }
   ]
 }

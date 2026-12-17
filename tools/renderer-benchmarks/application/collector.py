@@ -13,7 +13,7 @@ import sys
 import time
 
 from benchmark_model import BenchmarkError, METRICS, validate_evidence, validate_profile, write
-from observation import clocks, durations, fixture_duration, read, startup, validate_trace
+from observation import clocks, durations, fixture_duration, frames_between, read, startup, validate_trace
 import native
 import qa_process
 import qa
@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SCENARIOS = ('idle', 'input', 'resize', 'search', 'four-pane', 'output', 'kitty', 'iterm2', 'sixel')
 SCENARIO_METRICS = {
-    'idle': ('startup_window', 'startup_terminal_frame', 'idle_rss', 'idle_cpu', 'idle_gpu'),
+    'idle': ('startup_window', 'startup_terminal_frame', 'idle_rss', 'idle_cpu', 'idle_frames', 'idle_gpu'),
     'input': ('input_present',), 'resize': ('resize_reflow',), 'search': ('search',),
     'four-pane': ('four_pane_rss', 'four_pane_input_present'), 'output': ('output_1m',),
     'kitty': ('image_kitty', 'image_rss_delta'), 'iterm2': ('image_iterm2', 'image_rss_delta'),
@@ -168,6 +168,7 @@ def run_worker(args):
         elif args.scenario == 'idle':
             time.sleep(5)
             before = counter.sample()
+            window_start = time.time_ns()
             resident, utilization = [], []
             for _ in range(20):
                 time.sleep(.25)
@@ -178,6 +179,7 @@ def run_worker(args):
                     except OSError:
                         gpu.close(); gpu = None; utilization.clear()
             after = counter.sample()
+            window_end = time.time_ns()
             metrics['idle_rss'] = resident
             metrics['idle_cpu'] = [(after[1] - before[1]) / (after[2] - before[2]) * 100]
             if utilization:
@@ -210,6 +212,7 @@ def run_worker(args):
     write(directory / 'geometry.json', dict(width=windows[0]['a'], height=windows[0]['b'], scale_milli=windows[0]['c']))
     if args.scenario == 'idle':
         metrics.update(startup(trace, start_wall))
+        metrics['idle_frames'] = [frames_between(trace, window_start, window_end)]
     elif args.scenario in INTERACTIVE:
         trace['events'] = [e for e in trace['events'] if trace['wall_start_ns'] + e['at_ns'] >= phase]
         if args.scenario in ('input', 'four-pane'):

@@ -1961,10 +1961,14 @@ fn rasterize_swash_glyph(
         None => &[],
     };
 
+    // `ScaleContext` keeps the variation coordinates of its previous scaler and
+    // `variations` only overwrites the axes it is given. Without this reset a
+    // regular glyph first rasterized after a bold one would inherit `wght`.
     let mut scaler = scale_ctx
         .builder(font_ref)
         .hint(hint)
         .size(size_px)
+        .normalized_coords(std::iter::empty::<swash::NormalizedCoord>())
         .variations(var_slice.iter().copied())
         .build();
 
