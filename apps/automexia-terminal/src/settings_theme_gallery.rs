@@ -1527,10 +1527,11 @@ mod tests {
                 height: h,
             });
             let gallery = view.gallery.as_ref().unwrap();
+            let last = gallery.count() - 1;
             assert!(gallery
                 .targets
                 .iter()
-                .any(|(t, _)| *t == GalleryTarget::Row(5)));
+                .any(|(t, _)| *t == GalleryTarget::Row(last)));
             for (target, rect) in &gallery.targets {
                 if matches!(target, GalleryTarget::Row(_)) {
                     assert!(

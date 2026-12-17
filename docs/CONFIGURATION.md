@@ -429,8 +429,9 @@ the applied palette. **Use configuration** removes both saved theme and legacy
 light/dark appearance overrides. Explicit colors in **Fonts** still take
 precedence. Output, table and Kubernetes customization remain independent.
 
-Five bundled palettes cover Aurora Night, Solar Dusk, Forest Operator, Arctic
-Glass and Arctic Day (light). **Customize** creates a named copy: select Name or a
+Six bundled palettes cover Aurora Night, Solar Dusk, Forest Operator, Arctic
+Glass, Arctic Day (light) and Obsidian Mist (true black with soft, muted colors).
+**Customize** creates a named copy: select Name or a
 palette role and press Enter to use the existing text/color editor, including
 alpha where supported. **Save copy** creates a local file and applies it; Escape
 returns without saving the draft. Bundled files are never changed.

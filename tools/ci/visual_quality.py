@@ -331,7 +331,7 @@ def read_baseline_image(directory: Path, metadata: dict) -> bytes:
 
 def expected_inventory() -> set[tuple[str, str]]:
     """Every (scenario, variant) one complete capture campaign must produce."""
-    themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day')
+    themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day', 'obsidian-mist')
     pages = ('full-settings', 'header', 'footer', 'panes', 'background', 'window-controls', 'fonts', 'timestamps', 'tables',
              'tags', 'output', 'kubernetes', 'customizations', 'terminal-interface', 'theme-gallery', 'color-picker', 'font-picker',
              'tag-page', 'output-severity', 'output-band', 'kubernetes-severity', 'profiles', 'profile-edit',
