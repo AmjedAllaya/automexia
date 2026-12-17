@@ -155,6 +155,11 @@ workspace or another connection cannot be removed. Conflicting edits preserve
 the draft and require reopening it against the latest saved state.
 
 Saved connections appear immediately in the main catalog and after restart.
+A field never drops text without telling you: a paste or key that would make a
+field longer than it allows, or that contains control or bidirectional
+characters, changes nothing and shows a short notice (also announced to screen
+readers) until the next accepted edit. The connection and vault editors behave the
+same way.
 The visual editor handles simple explicit SSH hosts. Advanced imported transports,
 jumps, tunnels, and recipes retain their existing library definitions and are
 not silently simplified by this editor. A source-bound connection cannot fall

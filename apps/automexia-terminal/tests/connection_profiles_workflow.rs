@@ -291,3 +291,59 @@ fn saved_connections_overlay_owns_text_input_and_blocks_outer_sections() {
     assert!(controller.profile_editor().is_none());
     assert!(controller.open_credentials());
 }
+
+#[test]
+fn text_a_field_refuses_is_reported_instead_of_silently_dropped() {
+    let mut editor = ProfileEditor::new(&HubLibrarySnapshot::default());
+    editor.apply(ProfileAction::Add);
+    enter(&mut editor, ProfileFocus::Name, "Team shell");
+    assert!(editor.notice.is_none());
+
+    // A paste that does not fit changes nothing and says so, to the eye and to
+    // a screen reader.
+    editor.apply(ProfileAction::Append("x".repeat(300)));
+    assert_eq!(editor.draft.as_ref().unwrap().name, "Team shell");
+    assert!(editor
+        .notice
+        .is_some_and(|notice| notice.contains("longer")));
+    assert!(editor
+        .accessibility_tree()
+        .iter()
+        .any(|node| node.id == "saved-connection-notice" && node.live));
+
+    // The next accepted edit clears the refusal.
+    editor.apply(ProfileAction::Append(" 2".into()));
+    assert_eq!(editor.draft.as_ref().unwrap().name, "Team shell 2");
+    assert!(editor.notice.is_none());
+
+    // Control and bidirectional characters are refused with their own reason.
+    for hostile in ["\u{202e}", "\n", "\u{061c}"] {
+        editor.apply(ProfileAction::Append(hostile.into()));
+        assert_eq!(editor.draft.as_ref().unwrap().name, "Team shell 2");
+        assert!(
+            editor
+                .notice
+                .is_some_and(|notice| notice.contains("characters")),
+            "{hostile:?}"
+        );
+        // Deleting is an accepted edit too, so it clears the refusal; put the
+        // character back so every round starts from the same text.
+        editor.apply(ProfileAction::Backspace);
+        assert!(editor.notice.is_none());
+        editor.apply(ProfileAction::Append("2".into()));
+    }
+
+    // A field with a short limit refuses the same way, and a refused paste is
+    // a refusal only: it never stores part of the text.
+    editor.apply(ProfileAction::Focus(ProfileFocus::Port));
+    editor.apply(ProfileAction::SelectAll);
+    editor.apply(ProfileAction::Append("2222".into()));
+    editor.apply(ProfileAction::Append("22".into()));
+    assert_eq!(editor.draft.as_ref().unwrap().port, "2222");
+    assert!(editor
+        .notice
+        .is_some_and(|notice| notice.contains("longer")));
+    editor.apply(ProfileAction::Append("2".into()));
+    assert_eq!(editor.draft.as_ref().unwrap().port, "22222");
+    assert!(editor.notice.is_none());
+}
