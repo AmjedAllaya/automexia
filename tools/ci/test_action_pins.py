@@ -56,7 +56,8 @@ class ActionPinTests(unittest.TestCase):
 
     def test_python_bootstrap_accepts_only_the_reviewed_commit(self) -> None:
         for pin in ('ece7cb06caefa5fff74198d8649806c4678c61a1',
-                    '5fda3b95a4ea91299a34e894583c3862153e4b97'):
+                    '5fda3b95a4ea91299a34e894583c3862153e4b97',
+                    '6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'):
             action = 'actions/setup-python@' + pin
             self.assertEqual(self.validate(f'steps:\n  - uses: {action}\n'), [])
         for reference in ('actions/setup-python@v6', 'actions/setup-python@' + '1' * 40):
