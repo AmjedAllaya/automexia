@@ -8,7 +8,12 @@ name: Performance trend (scheduled)
 # never uses a self-hosted runner, a secret or a write permission.
 #
 # Pause it without a code change by setting the repository variable
-# AUTOMEXIA_SCHEDULED_PERFORMANCE to 0. A manual dispatch always runs.
+# AUTOMEXIA_SCHEDULED_PERFORMANCE to off (0 also pauses it). An unset variable
+# means enabled, and a manual dispatch always runs. The job condition below
+# avoids comparing the variable with a bare '0': GitHub compares values of
+# different types as numbers, and a variable that was never set is null, which
+# counts as 0, so `vars.X != '0'` is false when X is unset and the schedule
+# would never run. The format() call keeps both sides text, compared as text.
 on:
   schedule:
   - cron: '23 4 * * 1'
@@ -31,7 +36,7 @@ env:
 jobs:
   performance-trend:
     name: Weekly performance trend and drift check on hosted Linux
-    if: github.event_name == 'workflow_dispatch' || vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'
+    if: github.event_name == 'workflow_dispatch' || (vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != 'off' && format('{0}x', vars.AUTOMEXIA_SCHEDULED_PERFORMANCE) != '0x')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

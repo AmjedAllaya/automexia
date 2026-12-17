@@ -84,7 +84,7 @@ question regularly: is each performance fix still doing its job?
 | Schedule | Mondays at 04:23 UTC, plus manual dispatch on any branch |
 | Cost | One hosted Linux job, about 16 minutes (the first hosted run of the same job), hard-stopped at 60 minutes: roughly 70 minutes a month of the free allowance |
 | Permissions | `contents: read` and `actions: read` (to list and download the previous history); no secrets, no self-hosted runner, no write access |
-| Pause | Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `0`. A manual dispatch ignores the variable |
+| Pause | Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `off` (`0` also pauses it). Unset means enabled. A manual dispatch ignores the variable |
 | Single flight | One run at a time, because each run reads and rewrites the history |
 
 Each run does three things:
