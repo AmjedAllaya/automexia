@@ -1142,3 +1142,151 @@ fn editors_opened_after_a_remembered_view_start_from_the_saved_revision() {
     assert_eq!(editor.library.revision, 1);
     assert!(editor.library.preferences.recent_only);
 }
+
+fn open_and_scan(
+    root: &std::path::Path,
+    files: Vec<std::path::PathBuf>,
+) -> (ConnectionHubRuntime, ConnectionHubController) {
+    let runtime = ConnectionHubRuntime::open_at_root(root);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime.clone());
+    controller.open("hub");
+    let review = controller
+        .review_exact_files(files, GrantKind::User, Box::new(|| {}))
+        .unwrap();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    controller
+        .confirm_reviewed_scan(review, Box::new(|| {}))
+        .unwrap();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    (runtime, controller)
+}
+
+fn names(controller: &ConnectionHubController) -> Vec<String> {
+    controller
+        .presentation(
+            Viewport::new(1280.0, 800.0, 1.0),
+            HubVisualPreferences::default(),
+        )
+        .view
+        .rows
+        .iter()
+        .map(|row| row.display_name.clone())
+        .collect()
+}
+
+#[test]
+fn scan_again_is_offered_only_after_a_confirmed_scan_and_picks_up_edits() {
+    let temporary = tempfile::tempdir().unwrap();
+    let config = temporary.path().join("config");
+    fs::write(&config, "Host alpha\n  HostName alpha.example.test\n").unwrap();
+
+    // Nothing confirmed yet: no action, no way to call it.
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut idle = ConnectionHubController::new(runtime);
+    idle.open("hub");
+    assert!(!idle.can_rescan());
+    assert_eq!(
+        idle.rescan_reviewed_files(Box::new(|| {})),
+        Err(HubRuntimeErrorCode::NoReviewedFiles)
+    );
+    drop(idle);
+
+    let (runtime, mut controller) = open_and_scan(temporary.path(), vec![config.clone()]);
+    assert!(controller.can_rescan());
+    let view = controller.presentation(
+        Viewport::new(1280.0, 800.0, 1.0),
+        HubVisualPreferences::default(),
+    );
+    assert_eq!(view.rescan_file_count, 1);
+    assert_eq!(names(&controller), ["alpha"]);
+
+    fs::write(
+        &config,
+        "Host alpha\n  HostName alpha.example.test\nHost gamma\n  HostName gamma.example.test\n",
+    )
+    .unwrap();
+    controller
+        .rescan_reviewed_files(Box::new(|| {}))
+        .expect("the confirmed file can be scanned again");
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    assert_eq!(names(&controller), ["alpha", "gamma"]);
+    assert!(controller.can_rescan());
+}
+
+#[test]
+fn scan_again_is_inert_while_anything_else_owns_the_hub() {
+    let temporary = tempfile::tempdir().unwrap();
+    let config = temporary.path().join("config");
+    fs::write(&config, "Host alpha\n  HostName alpha.example.test\n").unwrap();
+    let (runtime, mut controller) = open_and_scan(temporary.path(), vec![config.clone()]);
+    let offered = |controller: &ConnectionHubController| {
+        controller
+            .presentation(
+                Viewport::new(1280.0, 800.0, 1.0),
+                HubVisualPreferences::default(),
+            )
+            .rescan_file_count
+    };
+    assert!(controller.can_rescan());
+    assert_eq!(offered(&controller), 1);
+
+    // A typed host, a tag edit and a pending metadata change each own the
+    // screen, so the action is neither offered nor accepted.
+    assert!(controller.begin_literal_destination_entry());
+    assert!(!controller.can_rescan());
+    assert_eq!(offered(&controller), 0);
+    assert_eq!(
+        controller.rescan_reviewed_files(Box::new(|| {})),
+        Err(HubRuntimeErrorCode::NoReviewedFiles)
+    );
+    controller.cancel_literal_destination_entry();
+
+    controller.begin_tag_editor_at(0);
+    assert!(!controller.can_rescan());
+    assert_eq!(offered(&controller), 0);
+    controller.cancel_tag_editor();
+    assert!(controller.can_rescan());
+
+    // Choosing files again hides it until that review is answered.
+    let review = controller
+        .review_exact_files(vec![config.clone()], GrantKind::User, Box::new(|| {}))
+        .unwrap();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    assert!(matches!(
+        controller
+            .presentation(
+                Viewport::new(1280.0, 800.0, 1.0),
+                HubVisualPreferences::default(),
+            )
+            .grant_review,
+        GrantReviewState::Ready { .. }
+    ));
+    assert!(!controller.can_rescan());
+    assert_eq!(offered(&controller), 0);
+    controller.cancel_grant_review();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    assert!(controller.can_rescan());
+    let _ = review;
+
+    // Other sections and the SSH picker never scan.
+    assert!(controller.open_workspaces());
+    assert!(!controller.can_rescan());
+    assert!(controller.open_connections());
+    assert!(controller.can_rescan());
+    controller.open_ssh_picker("picker");
+    assert!(!controller.can_rescan());
+    assert_eq!(offered(&controller), 0);
+    controller.close();
+    assert!(!controller.can_rescan());
+    assert_eq!(
+        controller.rescan_reviewed_files(Box::new(|| {})),
+        Err(HubRuntimeErrorCode::NoReviewedFiles)
+    );
+}

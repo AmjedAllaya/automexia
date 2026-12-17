@@ -54,6 +54,17 @@ choose files. The Hub does not scan your home folder automatically.
 Choose only files you are authorized to inspect; do not select private keys or
 vault exports. Included files remain subject to the explicitly granted scope.
 
+After a scan, edit the configuration in your editor and press `U`, `F5` or
+**Scan again** (**Rescan** in a narrow window) at the right of the status line to
+read the same files again. It picks up added, changed and removed hosts without
+choosing the files again, and it reads only the files you confirmed, never new
+ones. The remembered files live in memory only: they are replaced when you confirm
+a different scan, disappear when the terminal closes, and are never written to
+disk. If a file cannot be read, the connections you already had stay on screen and
+you can try again. The action is unavailable until a scan was confirmed and while a
+host, tags, a change or the file review is open. `U` types a letter into a field
+while you type, but `F5` always works.
+
 Use the arrows to select a connection and Enter to review it. The mouse wheel
 and a precision trackpad move the same selection one row at a time in the
 connection, workspace and provider lists and scroll the file list while you
@@ -130,8 +141,9 @@ configured helper commands; reviewing inventory does not approve them.
 The current Hub supports local inventory, saved SSH connections, external-agent
 source settings, search, grouping, reviewed favorites and tags, and connection
 preparation. Settings are saved privately. Local file
-selection and scanning must be repeated after restarting; a saved favorite alone
-does not grant file access or start a connection.
+selection and scanning must be repeated after restarting, although within one
+session **Scan again** reads the confirmed files without choosing them again; a
+saved favorite alone does not grant file access or start a connection.
 
 Managed **Connect**, provider login/refresh, and workspace execution remain
 disabled pending protected activation and verification. A provider listed in the
