@@ -99,3 +99,29 @@ fn ssh_library_cli_unknown_option_stays_native() {
     let report = ssh_integration::report(&command, false).unwrap();
     assert_eq!(report["fallback"], "UnsupportedOption");
 }
+#[test]
+fn ssh_library_cli_previews_every_shell_the_status_report_lists() {
+    let status = ssh_integration::report(
+        &command(&["automexia", "ssh-integration", "status"]),
+        false,
+    )
+    .unwrap();
+    let listed = status["explicit_wrapper_shells"].as_array().unwrap();
+    assert!(!listed.is_empty());
+    for shell in listed {
+        let shell = shell.as_str().unwrap();
+        let command = command(&[
+            "automexia",
+            "ssh-integration",
+            "inspect",
+            "--tty",
+            "--shell",
+            shell,
+            "--",
+            "host",
+        ]);
+        let report = ssh_integration::report(&command, false).unwrap();
+        assert_eq!(report["enhanced_execution_enabled"], false, "{shell}");
+        assert!(report["decision"].is_string(), "{shell}");
+    }
+}

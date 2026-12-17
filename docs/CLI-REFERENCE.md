@@ -402,7 +402,7 @@ It performs no SSH or config probe.
 `automexia ssh-integration inspect -- host-alias` classifies a proposed invocation
 and prints a redacted JSON preview, not an executable command or authorization.
 
-Inspect options are `--mode auto|off|required`, `--shell unknown|bash|zsh|fish|powershell`,
+Inspect options are `--mode auto|off|required`, `--shell unknown|bash|zsh|fish|powershell|pwsh`,
 `--startup login|interactive`, `--tty`, `--posix-account-shell`,
 `--permit-session-files`, and `--assume-compatible-config`. These describe preview
 assumptions only; they do not observe a remote server, grant capabilities, or
