@@ -40,7 +40,11 @@ selected for inventory is not automatically passed to OpenSSH as `-F`.
 Direct launch is still disabled by this build's protected activation gate.
 Enter previews; it does not establish a connection. New-tab/split launch modifiers
 are not enabled. Where available, `I` inserts the prepared command at your terminal
-prompt and `C` copies it, so you can review and run it yourself. No passwords, keys or vault contents are
+prompt and `C` copies it, so you can review and run it yourself. The command starts
+with a quoted `-oIgnoreUnknown=...` option so that an OpenSSH client older than
+the hardening options it contains (for example Ubuntu 22.04's 8.9, which does not
+know `EnableEscapeCommandline`) ignores the options it lacks instead of exiting
+with "Bad configuration option". No passwords, keys or vault contents are
 copied into the picker or its metadata. Authentication, agents, configuration
 and host-key policy remain with system OpenSSH.
 

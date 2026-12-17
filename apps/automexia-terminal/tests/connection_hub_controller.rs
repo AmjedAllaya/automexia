@@ -1025,7 +1025,7 @@ fn reviewed_command_is_a_single_line_the_prompt_insertion_accepts_without_enter(
 
     // The exact hardened command the review shows, as one bounded line that
     // ends with the reviewed destination.
-    assert!(command.starts_with("ssh -o"), "{command}");
+    assert!(command.starts_with("ssh \"-oIgnoreUnknown="), "{command}");
     assert!(command.ends_with(" beta"), "{command}");
     assert!(command.contains("-oProxyCommand=none"), "{command}");
     let insert = PasteRequest::reviewed_action_insert(&command)
