@@ -1114,7 +1114,7 @@ pub fn saved_controls(name: &str, reasons: &[String]) -> Vec<QuickActionControl>
     rows.push(QuickActionControl::new(
         "manage",
         "Manage saved actions",
-        "Edit · Duplicate · Delete",
+        "Edit · Turn off · Delete · Undo",
     ));
     rows
 }
@@ -1342,13 +1342,16 @@ pub fn preview_controls(input: &PreviewInput<'_>) -> Vec<QuickActionControl> {
 /// copy is made to change it.
 pub const STARTER_COPY_HINT: &str = "From a starter pack. Duplicate it to change it.";
 
-/// First line of the page that lists every saved action.
-pub const MANAGE_HINT: &str = "Pick an action to edit, duplicate or delete it.";
-
 /// What the saved-actions list says next to an action: whether it is turned off
 /// or came from a starter pack, its risk and the shells it appears in. This is
 /// where a person finds out why an action is missing from a terminal.
 pub fn manage_detail(action: &QuickAction) -> String {
+    manage_detail_parts(action).join(" · ")
+}
+
+/// The facts [`manage_detail`] joins, most important first: off, starter, risk,
+/// then the shells.
+pub(crate) fn manage_detail_parts(action: &QuickAction) -> Vec<String> {
     let shells = match action.shells.as_slice() {
         [] => "No shell".to_owned(),
         [shell] => shell_name(*shell).to_owned(),
@@ -1364,7 +1367,7 @@ pub fn manage_detail(action: &QuickAction) -> String {
     }
     parts.push(risk_label(action.risk.into()).to_owned());
     parts.push(shells);
-    parts.join(" · ")
+    parts
 }
 
 /// Whether an action was added from a starter pack. Its reviewed commands are

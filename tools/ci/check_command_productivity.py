@@ -262,9 +262,11 @@ CP2_ACTIVATION_WIRING_FILES = {
     "apps/automexia-terminal/src/screen/mod.rs",
     "apps/automexia-terminal/src/screen/action_surface.rs",
     "apps/automexia-terminal/src/screen/action_surface/editor.rs",
+    "apps/automexia-terminal/src/screen/action_surface/editor/manager.rs",
     "apps/automexia-terminal/src/screen/action_surface/table_rows.rs",
     "apps/automexia-terminal/src/screen/action_surface/workflow.rs",
     "automexia-ui-model/src/lib.rs",
+    "automexia-ui-model/src/quick_action_manager.rs",
     "automexia-ui-model/src/quick_actions.rs",
     "automexia-ui-model/src/tables/explore.rs",
 }

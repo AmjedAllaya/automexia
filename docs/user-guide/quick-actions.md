@@ -44,7 +44,7 @@ The pack's page then says **Added**, and also says if the action will not show i
 the terminal you are in, because it is for another shell.
 Starters you add behave like any other saved action: they appear in the list and
 are marked **Starter** in **Manage saved actions**. Opening one shows its
-command, and lets you turn it **Enabled** on or off, **Delete** it, or
+command, and lets you turn it on or off, **Delete…** it, or
 **Duplicate to change it**, because the commands of a starter are reviewed and
 fixed. An action you already added is marked **Added**.
 
@@ -171,26 +171,72 @@ confirmation. Existing typed actions retain their exact arguments and shell
 quoting; their public parameters are requested before review. Secret parameters
 remain unavailable in this interface.
 
-**Manage saved actions** provides editing, duplication, enable/disable and
-confirmed deletion. Each row says whether the action is **Off** or a **Starter**,
-its risk, and the shell it is for, so you can see why one is missing from a
-terminal. Starter actions are not edited in place; open one to turn it off,
-delete it, or duplicate it to change the copy. Changes are
-saved to the existing `actions/actions.toml` store under the configuration
-directory. The terminal does not write a separate action preference database.
-If another window changes that store, the save fails without overwriting it and
-says so in a few short lines. Your draft remains open: choose **Duplicate** to
-preserve it as a separate action, or discard it and reopen the saved version.
+Changes are saved to the existing `actions/actions.toml` store under the
+configuration directory. The terminal does not write a separate action preference
+database. If another window changes that store, the save fails without
+overwriting it and says so in a few short lines. Your draft remains open: choose
+**Duplicate** to preserve it as a separate action, or discard it and reopen the
+saved version.
 
 After you save an action that will not show in the list of the terminal you are in
 (it is turned off, or it is for another shell), a page says so and why, with a way
 back to the list and to **Manage saved actions**.
 
+## Manage saved actions
+
+**Manage saved actions** is where you look after everything you have saved. It is
+a list you can search, filter, and change one action or many at a time, and the
+last change can be taken back.
+
+**The list.** The first rows say how much is saved, for example
+`12 saved · 3 starters · 2 off`. Your own actions come first, then imported ones
+and starters, each by name, in the same order every time. Each row says whether
+the action is **Off** or a **Starter**, its risk, and the shell it is for, so you
+can see why one is missing from a terminal. Type to search by name.
+
+**Show** cycles the list through **All actions**, **Your actions**, **Starters**,
+**Turned off** and **Other shells** (actions that are on but are saved for a
+different shell than this terminal's). A filter that holds nothing is skipped, and
+the filter is remembered until you close Quick Actions. It only changes what the
+list shows; nothing is changed or deleted by it.
+
+**One action.** Choose an action to open its page. It shows the description, the
+whole command (or every step of a workflow), its risk, the shells it works in, its
+source (yours, imported, or which starter pack), the table columns it fills, and
+why it is not offered in this terminal if it is off or for another shell. A name
+used by more than one action is pointed out. The page offers:
+
+- **Edit** for your own and imported actions. Saving or leaving the editor
+  returns to this page.
+- **Turn off** or **Turn on**, saved at once. A turned-off action is kept but is
+  never offered.
+- **Duplicate** (or **Duplicate to change it** for a starter or other action whose
+  commands are fixed), which opens an editable copy as a draft.
+- **Delete…**, which asks first on a page that starts on **Keep it**.
+
+**Many at once.** **Change many at once…** acts on every action in the current
+filter: turn them all off or on (only those that would change are counted) or
+**Delete all…**, which lists the first names and the number of the rest before it
+asks. For example, choose the **Starters** filter to turn every starter off.
+
+**Undo.** After turning actions on or off or deleting them, an **Undo** row at the
+top of the list and of the action's page takes the change back exactly, including
+a deletion. Undo is kept until you leave the manager, edit an action, or make
+another change; it is not saved. A change made in another window since then makes
+Undo refuse and say so, and nothing is changed.
+
+Every change is one all-or-nothing save to the same store as the editor, so a
+change to many actions is never half done, and a change made from an out-of-date
+view is refused instead of overwriting another window. Actions that follow a
+workspace cannot be turned on or off here.
+
 ### If a saved action is missing
 
-- The action is saved for another shell. Open **Manage saved actions** to see its
-  shell, or switch to a terminal that uses it.
-- The action is disabled. Turn **Enabled** on in its editor.
+- The action is saved for another shell. Open **Manage saved actions** and choose
+  the **Other shells** filter, or open the action: its page names the shell. Switch
+  to a terminal that uses it.
+- The action is turned off. Choose the **Turned off** filter, open the action and
+  choose **Turn on**.
 - The search text does not match. Clear the search box.
 - Another window saved a conflicting change. Your draft stays open; use
   **Duplicate** to keep it.
