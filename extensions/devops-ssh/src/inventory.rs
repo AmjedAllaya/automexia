@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
     fmt, fs, io,
     path::{Path, PathBuf},
     sync::{
@@ -257,7 +258,11 @@ struct ScanState {
     limits: InventoryLimits,
     files: usize,
     bytes: usize,
-    visited: BTreeSet<PathBuf>,
+    /// Files being parsed right now, outermost first. A file that includes one
+    /// of them is a cycle; a file that was parsed earlier and is no longer open
+    /// is parsed again, because each `Host` block that includes it needs its
+    /// settings.
+    stack: Vec<PathBuf>,
     watched: BTreeSet<PathBuf>,
     drafts: BTreeMap<String, Draft>,
     diagnostics: Vec<Diagnostic>,
@@ -293,7 +298,7 @@ fn scan_inventory_inner(
         limits,
         files: 0,
         bytes: 0,
-        visited: BTreeSet::new(),
+        stack: Vec::new(),
         watched: BTreeSet::new(),
         drafts: BTreeMap::new(),
         diagnostics: Vec::new(),
@@ -303,7 +308,10 @@ fn scan_inventory_inner(
         for entry in &grant.entries {
             state.check_cancelled()?;
             state.conditional_match = false;
-            state.parse_file(grant, entry, 0, Vec::new())?;
+            // OpenSSH resolves a relative `Include` against the directory of the
+            // configuration it was started with, whatever file the line is in.
+            let base = entry.parent().unwrap_or(&grant.root).to_path_buf();
+            state.parse_file(grant, entry, 0, Vec::new(), &base)?;
         }
     }
     let records = state
@@ -351,13 +359,17 @@ impl ScanState {
         Ok(())
     }
 
+    /// Parses one file. `aliases` are the `Host` names in effect where the file
+    /// is included, so its leading lines apply to them like in OpenSSH; whatever
+    /// `Host` or `Match` line the file ends with never leaks back to its includer.
     fn parse_file(
         &mut self,
         grant: &InventoryGrant,
         path: &Path,
         depth: usize,
         mut aliases: Vec<String>,
-    ) -> Result<Vec<String>, InventoryError> {
+        base: &Path,
+    ) -> Result<(), InventoryError> {
         self.check_cancelled()?;
         if depth > self.limits.max_include_depth {
             return Err(source_error(grant, None, "include depth limit exceeded"));
@@ -368,13 +380,13 @@ impl ScanState {
         require_inside(&grant.root, &canonical)?;
         validate_source_permissions(grant, &canonical)?;
         self.watched.insert(canonical.clone());
-        if !self.visited.insert(canonical.clone()) {
+        if self.stack.contains(&canonical) {
             self.diagnostics.push(Diagnostic {
                 source: grant.label.clone(),
                 line: None,
-                message: "include cycle or repeated include skipped".into(),
+                message: "include cycle skipped".into(),
             });
-            return Ok(aliases);
+            return Ok(());
         }
         self.files = self
             .files
@@ -395,8 +407,11 @@ impl ScanState {
         if self.bytes > self.limits.max_total_bytes {
             return Err(source_error(grant, None, "aggregate byte limit exceeded"));
         }
+        self.stack.push(canonical.clone());
         let text = std::str::from_utf8(&bytes)
             .map_err(|_| source_error(grant, None, "source is not valid UTF-8"))?;
+        // Editors on Windows save a byte order mark; it is not part of a keyword.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
 
         for (index, raw_line) in text.lines().enumerate() {
             if index % CANCELLATION_CHECK_LINES == 0 {
@@ -410,12 +425,11 @@ impl ScanState {
                     "line length limit exceeded",
                 ));
             }
-            let tokens = tokenize(raw_line)
-                .map_err(|message| source_error(grant, Some(line_number), &message))?;
-            if tokens.is_empty() {
+            let Some((keyword, values)) = split_line(raw_line)
+                .map_err(|message| source_error(grant, Some(line_number), &message))?
+            else {
                 continue;
-            }
-            let (keyword, values) = split_keyword_values(&tokens);
+            };
             if values
                 .iter()
                 .any(|value| value.len() > self.limits.max_value_bytes)
@@ -468,15 +482,32 @@ impl ScanState {
                 _ if self.conditional_match => continue,
                 "include" => {
                     for value in values {
-                        for include in expand_include(
+                        let expanded = expand_include(
                             grant,
-                            &canonical,
+                            base,
                             &value,
                             line_number,
                             self.limits.max_files.saturating_sub(self.files),
-                        )? {
-                            aliases =
-                                self.parse_file(grant, &include, depth + 1, aliases)?;
+                        )?;
+                        for reason in expanded.skipped {
+                            self.diagnostics.push(Diagnostic {
+                                source: grant.label.clone(),
+                                line: Some(line_number),
+                                message: reason.into(),
+                            });
+                        }
+                        for include in expanded.files {
+                            // OpenSSH restores the includer's `Host` and `Match`
+                            // state after each included file.
+                            let conditional = self.conditional_match;
+                            self.parse_file(
+                                grant,
+                                &include,
+                                depth + 1,
+                                aliases.clone(),
+                                base,
+                            )?;
+                            self.conditional_match = conditional;
                         }
                     }
                 }
@@ -570,7 +601,8 @@ impl ScanState {
                 _ => {}
             }
         }
-        Ok(aliases)
+        self.stack.pop();
+        Ok(())
     }
 }
 
@@ -589,50 +621,70 @@ fn set_first(
     }
 }
 
-fn split_keyword_values(tokens: &[String]) -> (String, Vec<String>) {
-    let first = &tokens[0];
-    if let Some((keyword, value)) = first.split_once('=') {
-        let mut values = Vec::with_capacity(tokens.len());
-        if !value.is_empty() {
-            values.push(value.to_string());
-        }
-        values.extend(tokens[1..].iter().cloned());
-        (keyword.to_ascii_lowercase(), values)
-    } else {
-        (first.to_ascii_lowercase(), tokens[1..].to_vec())
+/// Splits one configuration line like OpenSSH does: the keyword ends at white
+/// space or at one `=`, which may have white space on either side (`Host=a`,
+/// `HostName = a` and `HostName =a` are all valid), and the rest is the
+/// argument list. Blank and comment lines yield `None`.
+fn split_line(line: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    const SEPARATORS: [char; 4] = [' ', '\t', '\r', '\n'];
+    let line = line.trim_start_matches(SEPARATORS);
+    if line.is_empty() || line.starts_with('#') {
+        return Ok(None);
     }
+    let end = line
+        .find([' ', '\t', '\r', '\n', '='])
+        .unwrap_or(line.len());
+    let (keyword, rest) = line.split_at(end);
+    let rest = rest.trim_start_matches(SEPARATORS);
+    let rest = rest.strip_prefix('=').unwrap_or(rest);
+    let rest = rest.trim_start_matches(SEPARATORS);
+    Ok(Some((keyword.to_ascii_lowercase(), tokenize(rest)?)))
 }
 
-fn tokenize(line: &str) -> Result<Vec<String>, String> {
-    let mut result = Vec::new();
-    let mut current = String::new();
-    let mut quoted = false;
-    let mut escaped = false;
-    for character in line.chars() {
-        if escaped {
-            current.push(character);
-            escaped = false;
-        } else if character == char::from(92) {
-            escaped = true;
-        } else if character == '"' {
-            quoted = !quoted;
-        } else if character == '#' && !quoted {
+/// Splits arguments the way OpenSSH's `argv_split` does: space and tab
+/// separate, single or double quotes group, a `#` where an argument would begin
+/// starts a comment, and a backslash only escapes a quote, another backslash or
+/// (outside quotes) a space. Any other backslash is kept, so a Windows account
+/// such as `User CORP\jdoe` or a path such as `D:\keys\work` stay intact.
+fn tokenize(text: &str) -> Result<Vec<String>, String> {
+    let mut tokens = Vec::new();
+    let mut characters = text.chars().peekable();
+    loop {
+        while matches!(characters.peek(), Some(' ' | '\t')) {
+            characters.next();
+        }
+        if matches!(characters.peek(), None | Some('#')) {
             break;
-        } else if character.is_whitespace() && !quoted {
-            if !current.is_empty() {
-                result.push(std::mem::take(&mut current));
+        }
+        let mut token = String::new();
+        let mut quote = None;
+        while let Some(&character) = characters.peek() {
+            characters.next();
+            match character {
+                '\\' => match characters.peek() {
+                    Some(&next)
+                        if matches!(next, '\'' | '"' | '\\')
+                            || (quote.is_none() && next == ' ') =>
+                    {
+                        token.push(next);
+                        characters.next();
+                    }
+                    _ => token.push('\\'),
+                },
+                ' ' | '\t' if quote.is_none() => break,
+                '"' | '\'' if quote.is_none() => quote = Some(character),
+                _ if quote == Some(character) => quote = None,
+                _ => token.push(character),
             }
-        } else {
-            current.push(character);
+        }
+        if quote.is_some() {
+            return Err("unterminated quote".into());
+        }
+        if !token.is_empty() {
+            tokens.push(token);
         }
     }
-    if escaped || quoted {
-        return Err("unterminated quote or escape".into());
-    }
-    if !current.is_empty() {
-        result.push(current);
-    }
-    Ok(result)
+    Ok(tokens)
 }
 
 fn concrete_alias(value: &str) -> bool {
@@ -645,30 +697,68 @@ fn concrete_alias(value: &str) -> bool {
         && !value.chars().any(char::is_whitespace)
 }
 
+/// The files one `Include` argument names, and why part of it was not read.
+/// Every reason is a fixed text: it never carries a path or a file name.
+struct IncludeExpansion {
+    files: Vec<PathBuf>,
+    skipped: Vec<&'static str>,
+}
+
+const SKIP_DYNAMIC: &str =
+    "include with a variable or token left unread; Automexia never expands them";
+const SKIP_TILDE: &str =
+    "include with a home-directory path left unread; only ~/ inside the reviewed .ssh folder is followed";
+const SKIP_OUTSIDE: &str =
+    "include outside the reviewed files' folder left unread; select that file to include it";
+const SKIP_SYMLINK: &str = "include through a symbolic link left unread";
+const SKIP_NOT_FILE: &str = "include that is not a regular file left unread";
+
+/// Resolves an `Include` argument against what the user reviewed. Anything that
+/// cannot be followed without leaving the reviewed folder, expanding a variable
+/// or trusting a link is reported and skipped instead of read, and never stops
+/// the rest of the inventory: OpenSSH itself reads these, so a single include of
+/// another tool's file (a container or VM manager, a VPN) must not hide every
+/// host the user can see. Resource limits stay hard failures.
 fn expand_include(
     grant: &InventoryGrant,
-    source: &Path,
+    base: &Path,
     value: &str,
     line: usize,
     remaining: usize,
-) -> Result<Vec<PathBuf>, InventoryError> {
-    if value.contains(['$', '%', '~']) || value.as_bytes().contains(&0x60) {
-        return Err(source_error(
-            grant,
-            Some(line),
-            "dynamic include expansion is not permitted",
-        ));
-    }
-    let candidate = Path::new(value);
-    let candidate = if candidate.is_absolute() {
-        candidate.to_path_buf()
-    } else {
-        source
-            .parent()
-            .ok_or_else(|| source_error(grant, Some(line), "source has no parent"))?
-            .join(candidate)
+) -> Result<IncludeExpansion, InventoryError> {
+    let mut expansion = IncludeExpansion {
+        files: Vec::new(),
+        skipped: Vec::new(),
     };
-    let pattern = candidate.to_string_lossy();
+    if value.contains(['$', '%']) || value.as_bytes().contains(&0x60) {
+        expansion.skipped.push(SKIP_DYNAMIC);
+        return Ok(expansion);
+    }
+    // The part of the pattern that is a literal directory is escaped, so a
+    // folder named like `[work]` or `a*b` is not read as a glob.
+    let escape = |directory: &Path| glob::Pattern::escape(&directory.to_string_lossy());
+    let pattern = if let Some(rest) = value.strip_prefix('~') {
+        // OpenSSH expands `~/` in a user configuration and refuses it in the
+        // system one. The home directory is the parent of the `.ssh` folder the
+        // user reviewed; no environment variable or account lookup is involved.
+        let home = (grant.kind == GrantKind::User
+            && grant.root.file_name() == Some(OsStr::new(".ssh")))
+        .then(|| grant.root.parent())
+        .flatten();
+        match (home, rest.strip_prefix(['/', char::from(92)])) {
+            (Some(home), Some(rest)) => {
+                format!("{}{}{rest}", escape(home), std::path::MAIN_SEPARATOR)
+            }
+            _ => {
+                expansion.skipped.push(SKIP_TILDE);
+                return Ok(expansion);
+            }
+        }
+    } else if Path::new(value).is_absolute() {
+        value.to_owned()
+    } else {
+        format!("{}{}{value}", escape(base), std::path::MAIN_SEPARATOR)
+    };
     let options = MatchOptions {
         case_sensitive: cfg!(not(windows)),
         require_literal_separator: true,
@@ -676,9 +766,8 @@ fn expand_include(
     };
     let paths = glob_with(&pattern, options)
         .map_err(|_| source_error(grant, Some(line), "invalid include pattern"))?;
-    let mut expanded = Vec::new();
     for entry in paths {
-        if expanded.len() >= remaining {
+        if expansion.files.len() >= remaining {
             return Err(source_error(
                 grant,
                 Some(line),
@@ -687,15 +776,31 @@ fn expand_include(
         }
         let entry = entry
             .map_err(|_| source_error(grant, Some(line), "include traversal failed"))?;
-        reject_symlink(&entry, grant.label())?;
+        let linked = fs::symlink_metadata(&entry)
+            .map_err(|error| source_io(grant, Some(line), error))?
+            .file_type()
+            .is_symlink();
+        if linked {
+            expansion.skipped.push(SKIP_SYMLINK);
+            continue;
+        }
         let canonical = fs::canonicalize(&entry)
             .map_err(|error| source_io(grant, Some(line), error))?;
-        require_inside(&grant.root, &canonical)?;
-        expanded.push(canonical);
+        if !canonical.starts_with(&grant.root) {
+            expansion.skipped.push(SKIP_OUTSIDE);
+            continue;
+        }
+        // OpenSSH reads a directory that a glob matched as an empty file.
+        if !fs::metadata(&canonical).is_ok_and(|metadata| metadata.is_file()) {
+            expansion.skipped.push(SKIP_NOT_FILE);
+            continue;
+        }
+        expansion.files.push(canonical);
     }
-    expanded.sort();
-    expanded.dedup();
-    Ok(expanded)
+    expansion.files.sort();
+    expansion.files.dedup();
+    expansion.skipped.dedup();
+    Ok(expansion)
 }
 
 fn canonical_nonsymlink(path: &Path, label: &str) -> Result<PathBuf, InventoryError> {
@@ -836,21 +941,77 @@ mod tests {
     }
 
     #[test]
-    fn match_context_from_include_is_kept_until_next_host() {
+    fn host_and_match_state_from_an_include_does_not_leak_to_the_includer() {
         let root = tempfile::tempdir().unwrap();
         let config = root.path().join("config");
         write(&root.path().join("condition"), "Match exec false\n");
-        write(&root.path().join("hidden"), "Host conditional-only\n");
-        write(&config, "Include condition\nInclude hidden\nHost visible\n");
+        write(
+            &root.path().join("extra"),
+            "Host inner\n HostName inner.example\n",
+        );
+        write(
+            &config,
+            "Host outer\n HostName outer.example\n Include extra\n Include condition\n User admin\nInclude extra\nHost visible\n",
+        );
         let outcome = scan_inventory(
             &[grant(root.path(), &config)],
             InventoryLimits::default(),
             1,
         )
         .unwrap();
-        assert_eq!(outcome.snapshot.records.len(), 1);
-        assert_eq!(outcome.snapshot.records[0].alias, "visible");
-        assert_eq!(outcome.snapshot.observed_files, 2);
+        let find = |alias: &str| {
+            outcome
+                .snapshot
+                .records
+                .iter()
+                .find(|record| record.alias == alias)
+                .unwrap()
+        };
+        // A `Match` in an included file does not hide what follows the include,
+        // and the includer's lines keep applying to its own `Host` block.
+        assert_eq!(find("outer").username.as_deref(), Some("admin"));
+        assert_eq!(find("inner").username, None);
+        assert_eq!(find("inner").hostname.as_deref(), Some("inner.example"));
+        assert_eq!(outcome.snapshot.records.len(), 3);
+    }
+
+    #[test]
+    fn a_file_included_by_several_host_blocks_applies_to_each_of_them() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        write(&root.path().join("common"), " User deploy\n Port 2200\n");
+        write(
+            &config,
+            "Host a\n Include common\nHost b\n Include common\nHost c\n",
+        );
+        let outcome = scan_inventory(
+            &[grant(root.path(), &config)],
+            InventoryLimits::default(),
+            1,
+        )
+        .unwrap();
+        let facts = outcome
+            .snapshot
+            .records
+            .iter()
+            .map(|record| {
+                (
+                    record.alias.as_str(),
+                    record.username.as_deref(),
+                    record.port,
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            facts,
+            [
+                ("a", Some("deploy"), Some(2200)),
+                ("b", Some("deploy"), Some(2200)),
+                ("c", None, None),
+            ]
+        );
+        // Both reads count against the file and byte limits.
+        assert_eq!(outcome.snapshot.observed_files, 3);
     }
 
     #[test]
@@ -1004,20 +1165,28 @@ Host staging
     }
 
     #[test]
-    fn rejects_oversize_dynamic_include_and_redacts_paths() {
+    fn dynamic_includes_are_skipped_and_oversize_sources_are_rejected() {
         let root = tempfile::tempdir().unwrap();
         let config = root.path().join("config");
-        write(&config, "Include $HOME/.ssh/private\n");
-        let error = scan_inventory(
+        write(
+            &config,
+            "Include $HOME/.ssh/private\nInclude ~other/x\nInclude %d/x\nHost kept\n",
+        );
+        let outcome = scan_inventory(
             &[grant(root.path(), &config)],
             InventoryLimits::default(),
             1,
         )
-        .unwrap_err();
-        assert!(!error
-            .to_string()
-            .contains(root.path().to_string_lossy().as_ref()));
-        assert!(!error.to_string().contains("private"));
+        .unwrap();
+        assert_eq!(outcome.snapshot.records.len(), 1);
+        assert_eq!(outcome.snapshot.observed_files, 1);
+        assert_eq!(outcome.diagnostics.len(), 3);
+        for diagnostic in &outcome.diagnostics {
+            assert!(!diagnostic.message.contains("private"));
+            assert!(!diagnostic
+                .message
+                .contains(root.path().to_string_lossy().as_ref()));
+        }
 
         write(&config, &"x".repeat(1025));
         let limits = InventoryLimits {
@@ -1029,7 +1198,7 @@ Host staging
     }
 
     #[test]
-    fn rejects_out_of_grant_includes_zero_ports_and_option_aliases() {
+    fn out_of_grant_includes_are_never_read_and_do_not_hide_the_rest() {
         let parent = tempfile::tempdir().unwrap();
         let root = parent.path().join("granted");
         fs::create_dir(&root).unwrap();
@@ -1039,26 +1208,50 @@ Host staging
         write(
             &config,
             &format!(
-                "Include {}\n",
+                "Include {}\nInclude ../outside.conf\nHost inside\n",
                 outside.to_string_lossy().replace(char::from(92), "/")
             ),
         );
-        let error =
+        let outcome =
             scan_inventory(&[grant(&root, &config)], InventoryLimits::default(), 1)
-                .unwrap_err();
-        assert!(error.to_string().contains("outside"));
-        assert!(!error
-            .to_string()
-            .contains(parent.path().to_string_lossy().as_ref()));
+                .unwrap();
+        let aliases = outcome
+            .snapshot
+            .records
+            .iter()
+            .map(|record| record.alias.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(aliases, ["inside"]);
+        assert_eq!(outcome.snapshot.observed_files, 1);
+        assert!(!outcome
+            .watched_files
+            .iter()
+            .any(|path| path.ends_with("outside.conf")));
+        assert!(outcome
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("outside")));
+        for diagnostic in &outcome.diagnostics {
+            assert!(!diagnostic
+                .message
+                .contains(parent.path().to_string_lossy().as_ref()));
+        }
+    }
 
+    #[test]
+    fn option_like_aliases_and_zero_ports_still_fail_closed() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
         write(
             &config,
             "Host -oProxyCommand=bad\nHostName never\nHost safe\nPort 0\n",
         );
-        assert!(
-            scan_inventory(&[grant(&root, &config)], InventoryLimits::default(), 1)
-                .is_err()
-        );
+        assert!(scan_inventory(
+            &[grant(root.path(), &config)],
+            InventoryLimits::default(),
+            1
+        )
+        .is_err());
     }
 
     #[test]
@@ -1228,6 +1421,233 @@ Host staging
             1
         )
         .is_err());
+    }
+
+    fn scan_text(contents: &str) -> ScanOutcome {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        write(&config, contents);
+        scan_inventory(
+            &[grant(root.path(), &config)],
+            InventoryLimits::default(),
+            1,
+        )
+        .unwrap()
+    }
+
+    fn record<'a>(outcome: &'a ScanOutcome, alias: &str) -> &'a ConnectionRecord {
+        outcome
+            .snapshot
+            .records
+            .iter()
+            .find(|record| record.alias == alias)
+            .unwrap_or_else(|| panic!("no record for {alias}"))
+    }
+
+    #[test]
+    fn keywords_accept_every_openssh_separator_form() {
+        let outcome = scan_text(
+            "Host=eq\n  HostName=eq.example\n  User =alice\n  Port= 2200\nHost = spaced\n  HostName = spaced.example\n  User\t=\tbob\nHOST upper\n  hostname UPPER.example\n",
+        );
+        let aliases = outcome
+            .snapshot
+            .records
+            .iter()
+            .map(|record| record.alias.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(aliases, ["eq", "spaced", "upper"]);
+        let eq = record(&outcome, "eq");
+        assert_eq!(eq.hostname.as_deref(), Some("eq.example"));
+        assert_eq!(eq.username.as_deref(), Some("alice"));
+        assert_eq!(eq.port, Some(2200));
+        let spaced = record(&outcome, "spaced");
+        assert_eq!(spaced.hostname.as_deref(), Some("spaced.example"));
+        assert_eq!(spaced.username.as_deref(), Some("bob"));
+        assert_eq!(
+            record(&outcome, "upper").hostname.as_deref(),
+            Some("UPPER.example")
+        );
+    }
+
+    #[test]
+    fn only_quotes_backslashes_and_spaces_are_escapes_like_in_openssh() {
+        let outcome = scan_text(
+            "Host win\n  User CORP\\jdoe\nHost quoted\n  User \"two words\"\nHost single\n  User 'a#b'\nHost escaped\n  User a\\\"b\\\\c\\ d\nHost trailing\n  User tail\\\n",
+        );
+        assert_eq!(
+            record(&outcome, "win").username.as_deref(),
+            Some("CORP\\jdoe")
+        );
+        assert_eq!(
+            record(&outcome, "quoted").username.as_deref(),
+            Some("two words")
+        );
+        assert_eq!(record(&outcome, "single").username.as_deref(), Some("a#b"));
+        assert_eq!(
+            record(&outcome, "escaped").username.as_deref(),
+            Some("a\"b\\c d")
+        );
+        assert_eq!(
+            record(&outcome, "trailing").username.as_deref(),
+            Some("tail\\")
+        );
+    }
+
+    #[test]
+    fn comments_start_where_an_argument_would_begin() {
+        let outcome = scan_text(
+            "# leading\n  # indented\nHost a # trailing comment\n  HostName a.example#kept # dropped\n  User \"x # y\"\n",
+        );
+        assert_eq!(outcome.snapshot.records.len(), 1);
+        let a = record(&outcome, "a");
+        assert_eq!(a.hostname.as_deref(), Some("a.example#kept"));
+        assert_eq!(a.username.as_deref(), Some("x # y"));
+    }
+
+    #[test]
+    fn unterminated_quotes_still_fail_the_source() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        for text in ["Host \"open\n", "Host 'open\n", "Host a\n User \"x\n"] {
+            write(&config, text);
+            assert!(scan_inventory(
+                &[grant(root.path(), &config)],
+                InventoryLimits::default(),
+                1
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_part_of_the_first_keyword() {
+        let outcome = scan_text("\u{feff}Host first\n HostName first.example\n");
+        assert_eq!(
+            record(&outcome, "first").hostname.as_deref(),
+            Some("first.example")
+        );
+    }
+
+    #[test]
+    fn tilde_includes_follow_the_reviewed_ssh_folder_and_nothing_else() {
+        let home = tempfile::tempdir().unwrap();
+        let ssh = home.path().join(".ssh");
+        fs::create_dir_all(ssh.join("config.d")).unwrap();
+        write(&ssh.join("config.d").join("work.conf"), "Host work\n");
+        write(&home.path().join("elsewhere.conf"), "Host elsewhere\n");
+        let config = ssh.join("config");
+        write(
+            &config,
+            "Include ~/.ssh/config.d/*.conf\nInclude ~/elsewhere.conf\nHost main\n",
+        );
+        let outcome =
+            scan_inventory(&[grant(&ssh, &config)], InventoryLimits::default(), 1)
+                .unwrap();
+        let aliases = outcome
+            .snapshot
+            .records
+            .iter()
+            .map(|record| record.alias.as_str())
+            .collect::<Vec<_>>();
+        // The first include is inside the reviewed folder; the second is not.
+        assert_eq!(aliases, ["main", "work"]);
+        assert_eq!(outcome.diagnostics.len(), 1);
+
+        // A folder with another name has no home directory to expand `~/` from.
+        let other = home.path().join("other");
+        fs::create_dir(&other).unwrap();
+        let config = other.join("config");
+        write(&config, "Include ~/.ssh/config.d/*.conf\nHost main\n");
+        let outcome =
+            scan_inventory(&[grant(&other, &config)], InventoryLimits::default(), 1)
+                .unwrap();
+        assert_eq!(outcome.snapshot.records.len(), 1);
+        assert_eq!(outcome.diagnostics.len(), 1);
+    }
+
+    #[test]
+    fn relative_includes_resolve_against_the_configuration_folder_like_openssh() {
+        let root = tempfile::tempdir().unwrap();
+        let nested = root.path().join("config.d");
+        fs::create_dir(&nested).unwrap();
+        let config = root.path().join("config");
+        write(&config, "Include config.d/first.conf\n");
+        // Written relative to the configuration folder, not to this file's folder.
+        write(
+            &nested.join("first.conf"),
+            "Host first\nInclude config.d/second.conf\n",
+        );
+        write(&nested.join("second.conf"), "Host second\n");
+        write(&nested.join("config.d"), "");
+        let outcome = scan_inventory(
+            &[grant(root.path(), &config)],
+            InventoryLimits::default(),
+            1,
+        )
+        .unwrap();
+        let aliases = outcome
+            .snapshot
+            .records
+            .iter()
+            .map(|record| record.alias.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(aliases, ["first", "second"]);
+    }
+
+    #[test]
+    fn glob_characters_in_the_folder_name_are_not_patterns() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("[work] a*b");
+        fs::create_dir_all(root.join("conf.d")).unwrap();
+        let config = root.join("config");
+        write(&config, "Include conf.d/*.conf\n");
+        write(&root.join("conf.d").join("one.conf"), "Host one\n");
+        let outcome =
+            scan_inventory(&[grant(&root, &config)], InventoryLimits::default(), 1)
+                .unwrap();
+        assert_eq!(outcome.snapshot.records.len(), 1);
+        assert_eq!(outcome.snapshot.records[0].alias, "one");
+    }
+
+    #[test]
+    fn directories_matched_by_a_glob_are_ignored_like_empty_files() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("conf.d").join("old")).unwrap();
+        let config = root.path().join("config");
+        write(&config, "Include conf.d/*\n");
+        write(&root.path().join("conf.d").join("one.conf"), "Host one\n");
+        let outcome = scan_inventory(
+            &[grant(root.path(), &config)],
+            InventoryLimits::default(),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.snapshot.records.len(), 1);
+        assert_eq!(outcome.snapshot.observed_files, 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symbolic_link_includes_are_skipped_without_hiding_other_hosts() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("real.conf");
+        write(&target, "Host linked\n");
+        std::os::unix::fs::symlink(&target, root.path().join("link.conf")).unwrap();
+        let config = root.path().join("config");
+        write(&config, "Include link.conf\nHost plain\n");
+        let outcome = scan_inventory(
+            &[grant(root.path(), &config)],
+            InventoryLimits::default(),
+            1,
+        )
+        .unwrap();
+        assert_eq!(outcome.snapshot.records.len(), 1);
+        assert_eq!(outcome.snapshot.records[0].alias, "plain");
+        assert_eq!(outcome.snapshot.observed_files, 1);
+        assert!(outcome
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("symbolic link")));
     }
 
     proptest::proptest! {
