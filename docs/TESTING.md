@@ -1743,7 +1743,7 @@ and Orca evidence for releases claiming those environments.
 
 Run `tests/integration/unix-session-ui.py --appearance-only` against a
 `visual-test-hooks` application build. The matrix covers clean defaults and all
-six bundled themes. GPU cases set 50% opacity through the settings UI, restart
+eight bundled themes. GPU cases set 50% opacity through the settings UI, restart
 with that saved value, reset to inherited configuration and restart again. CPU
 cases verify opaque clean startup. The Windows `-OpacityOnly` native scenario
 also checks the opaque CPU fallback with saved transparency.
@@ -1799,7 +1799,7 @@ On Windows, use `target/debug/xtask.exe`. The Python process owner waits for the
 GUI-subsystem test executable, bounds output and deadlines, and retires owned
 processes. Do not launch that executable with an asynchronous desktop launcher.
 Each discovered visual test runs exactly once in an owned process, with a
-two-minute deadline per test and twenty minutes for the entire capture campaign.
+two-minute deadline per test and thirty minutes for the entire capture campaign.
 Partial logs survive timeouts; ignored, empty or partial runs cannot pass. This
 separates a slow platform's total raster workload from a stuck individual test.
 Use a new output directory for every run. `--build` resolves Cargo's reported test
@@ -1807,7 +1807,7 @@ artifact; `--test-binary` requires the caller to establish source/build identity
 The report binds the binary digest, commit and local source fingerprint and
 rejects source changes during capture.
 
-The matrix covers six built-in themes and 100/125/150/175/200% scale, including
+The matrix covers eight built-in themes and 100/125/150/175/200% scale, including
 a narrow layout. It includes 25 settings surfaces (every Customizations category
 list and feature page, the tag, severity and band pages, Profiles and its editor,
 installed-package pages, the theme gallery and the color and font pickers),

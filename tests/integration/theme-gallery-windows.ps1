@@ -239,7 +239,7 @@ function Test-AutomexiaThemeGallery {
         $script:testStage = 'open theme gallery'
         $null = Open-Themes
         $originalPreferences = Preference-Text
-        foreach ($name in @('aurora-night','solar-dusk','forest-operator','arctic-glass','arctic-day','obsidian-mist')) {
+        foreach ($name in @('aurora-night','solar-dusk','forest-operator','arctic-glass','arctic-day','obsidian-mist','catppuccin-mocha','catppuccin-latte')) {
             $script:testStage = 'preview ' + $name
             $state = Select-Theme $name
             Theme-Capture $name

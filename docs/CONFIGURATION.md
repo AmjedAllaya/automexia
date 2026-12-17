@@ -429,8 +429,11 @@ the applied palette. **Use configuration** removes both saved theme and legacy
 light/dark appearance overrides. Explicit colors in **Fonts** still take
 precedence. Output, table and Kubernetes customization remain independent.
 
-Six bundled palettes cover Aurora Night, Solar Dusk, Forest Operator, Arctic
-Glass, Arctic Day (light) and Obsidian Mist (true black with soft, muted colors).
+Eight bundled palettes cover Aurora Night, Solar Dusk, Forest Operator, Arctic
+Glass, Arctic Day (light), Obsidian Mist (true black with soft, muted colors),
+Catppuccin Mocha (dark) and Catppuccin Latte (light). The two Catppuccin palettes
+follow the official Catppuccin colors; Latte darkens the few accents that fall
+below the 4.5:1 text floor on its light background, as its theme file lists.
 **Customize** creates a named copy: select Name or a
 palette role and press Enter to use the existing text/color editor, including
 alpha where supported. **Save copy** creates a local file and applies it; Escape
