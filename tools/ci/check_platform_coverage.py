@@ -147,7 +147,7 @@ def validate_ci(workflow: dict[str, Any]) -> None:
 
     for name, value, timeout in (
         ("policy", policy, 30),
-        ("quality", quality, 90),
+        ("quality", quality, 120),
         ("dependency-security", dependency_security, 30),
         ("release-candidate", release_candidate, 30),
     ):

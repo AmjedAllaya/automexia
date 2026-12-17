@@ -231,6 +231,12 @@ generation from `RUSTUP_TOOLCHAIN` and reports cache statistics. Cache misses, e
 limits degrade only performance. `cargo clean` remains between Clippy and
 Nextest to bound the runner filesystem.
 
+The ordinary quality job (`Rust quality and tests`) is limited to 120
+minutes. Each built-in theme adds scenes to its reviewed Linux visual baseline
+step. With eight themes the job takes 81 to 90 minutes, and the earlier
+90-minute limit cancelled it in its final cleanup after every step had passed.
+The platform-coverage check pins this limit.
+
 The setup step appends the cache generation to `GITHUB_ENV` before sccache
 starts. A job-level `env` expression cannot reference the `env` context;
 [GitHub's environment-file mechanism](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#setting-an-environment-variable)
