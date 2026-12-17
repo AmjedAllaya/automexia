@@ -1179,7 +1179,7 @@ def validate_workflow(path: Path = PUBLIC_WORKFLOW) -> None:
         "scoped repository": "repositories: automexia-releases",
         "scoped contents permission": "permission-contents: write",
         "scoped administration permission": "permission-administration: read",
-        "short-lived GitHub App": "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1",
+        "short-lived GitHub App": "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
         "activation handoff": "website-activation.json",
         "rehearsal warning": "REHEARSAL-NOT-A-PUBLIC-RELEASE.txt",
         "current GitHub API contract": "X-GitHub-Api-Version: 2026-03-10",
@@ -1259,7 +1259,7 @@ def validate_workflow(path: Path = PUBLIC_WORKFLOW) -> None:
     private_retention = (
         '      - name: Retain inventories only in the private source repository\n'
         '        if: github.event.repository.private == true\n'
-        '        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a\n'
+        '        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9\n'
         '        with:\n'
         '          name: private-build-inventories\n'
         '          path: sbom-reviewed\n'
