@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     fmt, fs, io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -736,7 +736,7 @@ fn expand_include(
     }
     // The part of the pattern that is a literal directory is escaped, so a
     // folder named like `[work]` or `a*b` is not read as a glob.
-    let escape = |directory: &Path| glob::Pattern::escape(&directory.to_string_lossy());
+    let escape = escaped_directory;
     let pattern = if let Some(rest) = value.strip_prefix('~') {
         // OpenSSH expands `~/` in a user configuration and refuses it in the
         // system one. The home directory is the parent of the `.ssh` folder the
@@ -746,9 +746,7 @@ fn expand_include(
         .then(|| grant.root.parent())
         .flatten();
         match (home, rest.strip_prefix(['/', char::from(92)])) {
-            (Some(home), Some(rest)) => {
-                format!("{}{}{rest}", escape(home), std::path::MAIN_SEPARATOR)
-            }
+            (Some(home), Some(rest)) => join_pattern(escape(home), rest),
             _ => {
                 expansion.skipped.push(SKIP_TILDE);
                 return Ok(expansion);
@@ -757,7 +755,7 @@ fn expand_include(
     } else if Path::new(value).is_absolute() {
         value.to_owned()
     } else {
-        format!("{}{}{value}", escape(base), std::path::MAIN_SEPARATOR)
+        join_pattern(escape(base), value)
     };
     let options = MatchOptions {
         case_sensitive: cfg!(not(windows)),
@@ -801,6 +799,40 @@ fn expand_include(
     expansion.files.dedup();
     expansion.skipped.dedup();
     Ok(expansion)
+}
+
+/// A directory as a glob pattern that matches only that directory. A Windows
+/// prefix (`C:` or the `\\?\C:` that `canonicalize` returns) and the root stay
+/// as they are, because the glob crate reads them as a path root and a `?` in a
+/// verbatim prefix is not a wildcard there; only the named folders are escaped.
+fn escaped_directory(directory: &Path) -> String {
+    let separator = std::path::MAIN_SEPARATOR;
+    let mut text = String::new();
+    for component in directory.components() {
+        match component {
+            Component::Prefix(prefix) => {
+                text.push_str(&prefix.as_os_str().to_string_lossy())
+            }
+            Component::RootDir => text.push(separator),
+            other => {
+                if !text.is_empty() && !text.ends_with(separator) {
+                    text.push(separator);
+                }
+                text.push_str(&glob::Pattern::escape(
+                    &other.as_os_str().to_string_lossy(),
+                ));
+            }
+        }
+    }
+    text
+}
+
+fn join_pattern(mut directory: String, rest: &str) -> String {
+    if !directory.ends_with(std::path::MAIN_SEPARATOR) {
+        directory.push(std::path::MAIN_SEPARATOR);
+    }
+    directory.push_str(rest);
+    directory
 }
 
 fn canonical_nonsymlink(path: &Path, label: &str) -> Result<PathBuf, InventoryError> {
@@ -1607,6 +1639,32 @@ Host staging
                 .unwrap();
         assert_eq!(outcome.snapshot.records.len(), 1);
         assert_eq!(outcome.snapshot.records[0].alias, "one");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_becomes_a_pattern_that_matches_only_itself() {
+        assert_eq!(
+            escaped_directory(Path::new("/home/[work]/a*b/c?d")),
+            "/home/[[]work[]]/a[*]b/c[?]d"
+        );
+        assert_eq!(
+            join_pattern(escaped_directory(Path::new("/")), "x/*"),
+            "/x/*"
+        );
+        assert_eq!(
+            join_pattern(escaped_directory(Path::new("/a")), "*.conf"),
+            "/a/*.conf"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_prefix_is_not_escaped_as_a_pattern() {
+        assert_eq!(
+            escaped_directory(Path::new(r"\\?\C:\Users\[work]")),
+            r"\\?\C:\Users\[[]work[]]"
+        );
     }
 
     #[test]
