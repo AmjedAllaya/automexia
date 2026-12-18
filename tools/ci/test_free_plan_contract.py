@@ -821,6 +821,111 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 
+    def test_runner_capacity_retry_stays_a_narrow_compile_free_api_caller(self) -> None:
+        # The workflow re-runs CI with write access to Actions, so every way it
+        # could start consuming pull request code or widen its authority must
+        # fail closed, and every boundary it relies on must be pinned.
+        trigger = "  workflow_run: # zizmor: ignore[dangerous-triggers]"
+        cases = (
+            (
+                "    workflows: [CI]\n",
+                "    workflows: [CI, Stable release]\n",
+                "a trigger limited to completed CI runs",
+            ),
+            ("    types: [completed]\n", "    types: [requested]\n", "a trigger limited to completed CI runs"),
+            ("  workflow_dispatch:\n    inputs:", "  pull_request_target:\n  workflow_dispatch:\n    inputs:", "only after a CI run"),
+            ("permissions: {}\n", "permissions:\n  contents: read\n", "empty workflow-level permission set"),
+            ("      actions: write\n", "      actions: read\n", "Actions write, checks read and contents read"),
+            ("      checks: read\n", "      checks: write\n", "Actions write, checks read and contents read"),
+            ("      contents: read\n", "      contents: write\n", "Actions write, checks read and contents read"),
+            (
+                "    if: ${{ vars.AUTOMEXIA_CI_CAPACITY_RETRY != 'off' && ",
+                "    if: ${{ ",
+                "repository-variable off switch",
+            ),
+            ("    timeout-minutes: 10\n", "    timeout-minutes: 60\n", "10-minute timeout"),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            (
+                "          persist-credentials: false\n",
+                "          persist-credentials: false\n          ref: ${{ github.event.workflow_run.head_sha }}\n",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "          persist-credentials: false\n",
+                "          persist-credentials: false\n          repository: someone/else\n",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}\n",
+                "          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}\n"
+                "          BRANCH: ${{ github.event.workflow_run.head_branch }}\n"
+                "          SHA: ${{ github.event.workflow_run.head_sha }}\n",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "      - name: Decide whether",
+                "      - uses: actions/download-artifact@0123456789012345678901234567890123456789\n"
+                "      - name: Decide whether",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "          GH_TOKEN: ${{ github.token }}\n",
+                "          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}\n",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "    runs-on: ubuntu-24.04\n",
+                "    runs-on: ubuntu-24.04\n    continue-on-error: true\n",
+                "unable to ignore failures",
+            ),
+            (
+                "          APPLY: ${{ github.event_name == 'workflow_run' || inputs.apply }}\n",
+                "          APPLY: 'true'\n",
+                "automatic re-runs after CI and report-only manual dispatch",
+            ),
+            (
+                '          python3 tools/ci/retry_unacquired_jobs.py "${arguments[@]}"\n',
+                "          echo skipped\n",
+                "reviewed decision script",
+            ),
+            (
+                "          python3 tools/ci/retry_unacquired_jobs.py",
+                "          cargo build --locked\n          python3 tools/ci/retry_unacquired_jobs.py",
+                "compile-free",
+            ),
+            (
+                trigger,
+                trigger + "\n    # second\n  workflow_dispatch: # zizmor: ignore[dangerous-triggers]",
+                "single reviewed dangerous-triggers exception",
+            ),
+            (
+                "jobs:\n  retry:\n",
+                "jobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n  retry:\n",
+                "exactly one job",
+            ),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, old=old[:48]):
+                completed = self.run_checker_with_replacement(old, new, "runner-capacity-retry.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_runner_capacity_retry_exception_is_the_only_unreviewed_zizmor_ignore(self) -> None:
+        # The CI contract fails the pull request when zizmor reports a high
+        # finding, so each suppression must stay reviewed and justified in place.
+        completed = self.run_checker_with_replacement(
+            "  workflow_dispatch:\n    inputs:",
+            "  workflow_dispatch: # zizmor: ignore[excessive-permissions]\n    inputs:",
+            "runner-capacity-retry.yml",
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("single reviewed dangerous-triggers exception", completed.stderr)
+
+    def test_ci_keeps_the_name_the_capacity_retry_reacts_to(self) -> None:
+        completed = self.run_checker_with_replacement("name: CI\n", "name: Continuous integration\n")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("must keep the name CI", completed.stderr)
+
     def test_main_policy_matches_the_policy_steps_of_ci(self) -> None:
         import yaml
 

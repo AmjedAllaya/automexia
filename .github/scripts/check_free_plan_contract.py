@@ -88,6 +88,7 @@ EXPECTED_WORKFLOWS = {
     'main-policy.yml',
     'nightly.yml',
     'release.yml',
+    'runner-capacity-retry.yml',
     'first-alpha.yml',
     's1-assurance.yml',
     's2-assurance.yml',
@@ -553,6 +554,64 @@ if re.search(
     errors.append('main policy must stay read-only, hosted and unable to ignore failures')
 if re.search(r'\bcargo\b|\brustup\b|\bRUSTUP_TOOLCHAIN\b', main_policy_live):
     errors.append('main policy must stay compile-free')
+
+# Runner capacity retry: a hosted macOS job that never receives a runner ends
+# cancelled with no steps. A running workflow cannot re-run itself, so this small
+# companion reacts to the finished CI run. It must stay a narrow, compile-free
+# caller of the Actions API that never checks out or executes pull request code,
+# so the one reviewed dangerous-trigger exception below remains safe.
+capacity_retry = (wf/'runner-capacity-retry.yml').read_text(encoding='utf-8')
+capacity_retry_live = re.sub(
+    r' # zizmor: ignore\[[a-z-]+\][^\n]*', '',
+    '\n'.join(line for line in capacity_retry.splitlines() if not line.lstrip().startswith('#')),
+)
+capacity_retry_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
+if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', capacity_retry_triggers.group('body')) if capacity_retry_triggers else ())
+        != {'workflow_run', 'workflow_dispatch'}):
+    errors.append('runner capacity retry must run only after a CI run and by manual dispatch')
+capacity_retry_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
+if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', capacity_retry_jobs.group('body') if capacity_retry_jobs else '')
+        != ['retry']):
+    errors.append('runner capacity retry must contain exactly one job')
+for required, boundary in (
+    ('  workflow_run:\n    workflows: [CI]\n    types: [completed]\n', 'a trigger limited to completed CI runs'),
+    ('permissions: {}\n', 'an empty workflow-level permission set'),
+    ('    permissions:\n      actions: write\n      checks: read\n      contents: read\n',
+     'exactly the Actions write, checks read and contents read job permissions'),
+    ("    if: ${{ vars.AUTOMEXIA_CI_CAPACITY_RETRY != 'off' && (github.event_name == 'workflow_dispatch' "
+     "|| github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}\n",
+     'its repository-variable off switch and failed-or-cancelled gate'),
+    ('concurrency:\n  group: runner-capacity-retry-${{ github.event.workflow_run.id || inputs.run_id }}\n'
+     '  cancel-in-progress: false\n', 'a concurrency group per inspected run that never cancels one'),
+    ('    runs-on: ubuntu-24.04\n', 'the GitHub-Free Ubuntu runner'),
+    ('    timeout-minutes: 10\n', 'its 10-minute timeout'),
+    ('          persist-credentials: false\n', 'disabled credential persistence'),
+    ("          APPLY: ${{ github.event_name == 'workflow_run' || inputs.apply }}\n",
+     'automatic re-runs after CI and report-only manual dispatch by default'),
+    ('python3 tools/ci/retry_unacquired_jobs.py "${arguments[@]}"', 'the reviewed decision script'),
+):
+    if required not in capacity_retry_live:
+        errors.append(f'runner capacity retry is missing {boundary}')
+if (
+    capacity_retry.count('# zizmor: ignore[dangerous-triggers]') != 1
+    or re.search(r'zizmor: ignore\[(?!dangerous-triggers\])', capacity_retry)
+):
+    errors.append('runner capacity retry may carry only its single reviewed dangerous-triggers exception')
+if re.search(
+    r'^\s*(?:ref|repository|path):|workflow_run\.head_|workflow_run\.pull_requests|pull_request\.head'
+    r'|actions/download-artifact|actions/cache|\bsecrets\.|^\s*(?:continue-on-error|environment):|\bself-hosted\b'
+    r'|\b(?:contents|id-token|packages|pull-requests|issues|statuses|deployments):\s*write',
+    capacity_retry_live,
+    re.MULTILINE,
+):
+    errors.append(
+        'runner capacity retry must not check out or consume pull request code, artifacts or secrets, '
+        'and must stay hosted and unable to ignore failures'
+    )
+if re.search(r'\bcargo\b|\brustup\b|\bRUSTUP_TOOLCHAIN\b', capacity_retry_live):
+    errors.append('runner capacity retry must stay compile-free')
+if not re.search(r'(?m)^name: CI$', ci):
+    errors.append('runner capacity retry reacts to the CI workflow by name, so ci.yml must keep the name CI')
 
 native_accessibility = (wf/'accessibility-native.yml').read_text(encoding='utf-8')
 trigger = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', native_accessibility)

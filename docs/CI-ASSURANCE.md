@@ -44,6 +44,7 @@ evidence does not change the separate private-plan branch-protection limit.
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
+| `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI run whose only failures are hosted jobs that never received a runner, at most twice; see [Runner capacity retry](#runner-capacity-retry) |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
 | `.github/workflows/performance-trend.yml` | Weekly hosted Linux run of the same-run speedup rules, with the trend history and drift check (also manual) |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
@@ -204,6 +205,67 @@ still covers those when it is not cancelled.
   `check_free_plan_contract.py` freezes the rest: push-to-`main` only, one job,
   a concurrency group per commit that cancels nothing on `main`, read-only
   permissions, no secrets, and compile-free.
+
+## Runner capacity retry
+
+GitHub sometimes has no free hosted macOS arm64 runner. The `macOS compile
+check` job then waits about 15 minutes, ends as `cancelled` with no steps and no
+runner, and carries the failure annotation "The job was not acquired by Runner of
+type hosted even after multiple attempts". On 2026-12-17 and 2026-12-18 five of
+the six failed `ci.yml` runs lost their macOS runner this way, and in three of
+them it was the only failure; one of those had already used a second attempt.
+Nothing was compiled, so the red check says nothing about the change, yet it
+stayed red until someone re-ran it by hand.
+
+A running workflow cannot re-run itself, so `runner-capacity-retry.yml` reacts to
+the finished `CI` run and `tools/ci/retry_unacquired_jobs.py` makes the decision.
+It re-runs the failed jobs of that run only when all of these hold:
+
+- the workflow is on the reviewed allow-list (`.github/workflows/ci.yml` only;
+  release and publication workflows are never re-run automatically) and the run
+  came from this repository, so a fork's run is left for a maintainer;
+- the run finished as `failure` or `cancelled` and has fewer than three attempts,
+  which allows the original attempt plus at most two automatic re-runs;
+- every job that did not succeed or skip is `cancelled` or `failed`, ran no step,
+  never held a runner, and has a failure-level annotation containing the
+  signature above. The GitHub notice "jobs targeting macOS arm64 runners may
+  experience longer queue times" is not that signature.
+
+One job that did run and did not pass therefore prevents the re-run, and so does
+a job cancelled by a newer push or by a person, because neither carries the
+annotation. A real test, policy or compile failure is never retried or hidden;
+the job list is also refused when it is truncated. Each decision is printed as one
+JSON line and added to the job summary, including why a run was not re-run.
+
+- The workflow checks out only the default branch and calls the Actions API. It
+  never checks out, downloads or executes pull request code and has no secrets.
+  Its permissions are `actions: write` (to re-run), `checks: read` (to read the
+  annotation) and `contents: read`. `workflow_run` is the one trigger zizmor
+  reports as dangerous, so the checker allows exactly one reviewed
+  `zizmor: ignore[dangerous-triggers]` comment, on that trigger, and rejects
+  `ref`, `repository`, artifact, cache and secret use.
+- The cost is bounded: each automatic attempt waits at most the same 15 minutes for
+  a runner, so a run that never gets a macOS runner stops after three attempts
+  with the failure still visible, and a run that does get one finishes in about
+  four minutes. A macOS job that eventually runs bills the same as a first try.
+- Setting the repository variable `AUTOMEXIA_CI_CAPACITY_RETRY` to `off` skips the
+  workflow; removing the variable turns it back on.
+- Manual dispatch with a CI `run_id` reports the decision for any run without
+  changing anything. Tick `apply` to let it re-run. This is also the way to check
+  the behavior after a change, because a `workflow_run` workflow cannot run from
+  a pull request: GitHub uses the copy on the default branch.
+- `test_retry_unacquired_jobs.py` pins the decision with the real API shapes of a
+  capacity failure: re-run, mixed failure, newer-push cancellation, notice-only
+  annotation, attempt budget, fork, other workflow, truncated list, malformed
+  input and API failure. `check_free_plan_contract.py` freezes the trigger,
+  permissions, off switch, `APPLY` rule, timeout, single job, and the absence of
+  pull request code, secrets, and compilation.
+
+The 15-minute wait and the notice are GitHub's, so this does not make a missing
+runner available; it removes the manual step and the unread red check. A pull
+request whose macOS job still fails after three attempts, or from a fork, needs
+**Re-run failed jobs** from the Checks tab after capacity returns. Do not merge
+it with that job red and never treat the cancellation as a pass.
 
 ## Build performance and artifact isolation
 
@@ -607,8 +669,9 @@ blocked and must be rerun rather than treated as passing. The same applies when
 GitHub has no free macOS arm64 runner: the job is cancelled after about 15
 minutes with no steps and the annotation "The job was not acquired by Runner of
 type hosted even after multiple attempts". That is hosted capacity, not a build
-result, so re-run the failed job (Actions, "Re-run failed jobs") and never read
-the cancellation as a pass or as a macOS compile error. GitHub documents full Action SHAs as the only
+result. [Runner capacity retry](#runner-capacity-retry) re-runs it automatically
+at most twice; after that, re-run the failed job by hand (Actions, "Re-run failed
+jobs") and never read the cancellation as a pass or as a macOS compile error. GitHub documents full Action SHAs as the only
 immutable third-party Action reference and applies included-minute/storage limits
 to private repositories. Keep paid overage disabled for a hard zero-cost ceiling:
 quota exhaustion then blocks hosted evidence rather than charging.
