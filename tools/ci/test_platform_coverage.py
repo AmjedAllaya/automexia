@@ -234,7 +234,8 @@ class PlatformCoverageTests(unittest.TestCase):
         coverage = self.ci["jobs"]["release-candidate-coverage"]
         self.assertEqual(coverage["runs-on"], "windows-2025")
         self.assertEqual(
-            set(coverage["needs"]), {"quality", "release-candidate"}
+            set(coverage["needs"]),
+            {"quality", "native-ui", "visual-baseline", "release-candidate"},
         )
         self.assertEqual(
             coverage["env"],
