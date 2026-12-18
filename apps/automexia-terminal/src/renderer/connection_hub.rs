@@ -76,6 +76,7 @@ pub enum ConnectionHubHit {
     ConfirmLiteralDestination,
     CancelLiteralDestination,
     ReviewFiles,
+    RescanFiles,
     ConfirmReviewedScan { request: u64 },
     CancelReviewedScan,
     CycleGrouping,
@@ -107,6 +108,7 @@ struct Layout {
     filters: [Rect; 5],
     confirm_scan: Option<(u64, Rect)>,
     cancel_scan: Option<Rect>,
+    rescan: Option<Rect>,
     review_panel: Option<Rect>,
     overlay_panel: Option<Rect>,
     literal_destination_field: Option<Rect>,
@@ -487,6 +489,12 @@ impl ConnectionHub {
             .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
         {
             return Some(ConnectionHubHit::CancelReviewedScan);
+        }
+        if layout
+            .rescan
+            .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
+        {
+            return Some(ConnectionHubHit::RescanFiles);
         }
         if layout.catalog_chrome_visible {
             if layout.search.contains(mouse_x, mouse_y) {
@@ -1371,6 +1379,16 @@ impl ConnectionHub {
                 card,
             )
         });
+        // "Scan again" sits at the right end of the status footer's first line,
+        // which is drawn only when no setup panel or host entry replaces it.
+        let rescan = (presentation.rescan_file_count > 0
+            && setup_panel.is_none()
+            && !literal_entry_active
+            && !overlay_active
+            && !presentation.ssh_picker
+            && confirm_scan.is_none()
+            && presentation.view.route == HubRoute::Results)
+            .then(|| rescan_button_rect(status_footer_rect(card, compact), compact));
         let rows_top = card.y
             + if confirm_scan.is_some() {
                 176.0
@@ -1763,6 +1781,18 @@ impl ConnectionHub {
                 }
             }
         }
+        // On a card too small to give the footer its own strip, the button
+        // would sit on top of another control and take its clicks, so it is
+        // dropped and the keyboard keeps the action.
+        let rescan = rescan.filter(|button| {
+            [search, review_host, review_files, close]
+                .iter()
+                .chain(filters.iter())
+                .chain(inspector.iter())
+                .chain(edit_tags.iter())
+                .chain(rows.iter().flat_map(|(row, favorite)| [row, favorite]))
+                .all(|other| rects_apart(*button, *other))
+        });
         Layout {
             card,
             search,
@@ -1771,6 +1801,7 @@ impl ConnectionHub {
             filters,
             confirm_scan,
             cancel_scan,
+            rescan,
             review_panel,
             overlay_panel,
             literal_destination_field,
@@ -1796,6 +1827,44 @@ impl ConnectionHub {
             compact,
         }
     }
+}
+
+/// The rounded strip at the bottom of the card that shows the status line and
+/// the keys of the current view.
+fn status_footer_rect(card: Rect, compact: bool) -> Rect {
+    let left = card.x + if compact { 14.0 } else { 22.0 };
+    Rect {
+        x: left,
+        y: card.y + card.height - 58.0,
+        width: (card.x + card.width - left - if compact { 14.0 } else { 22.0 }).max(1.0),
+        height: 48.0,
+    }
+}
+
+/// True when two rectangles share no area.
+fn rects_apart(a: Rect, b: Rect) -> bool {
+    a.x + a.width <= b.x
+        || b.x + b.width <= a.x
+        || a.y + a.height <= b.y
+        || b.y + b.height <= a.y
+}
+
+const RESCAN_LABEL: &str = "Scan again";
+const RESCAN_LABEL_COMPACT: &str = "Rescan";
+
+/// The "Scan again" button on the right of the footer's first line. Its width
+/// follows its caption, so it never grows past what the caption needs.
+fn rescan_button_rect(footer: Rect, compact: bool) -> Rect {
+    let width = if compact { 78.0 } else { 104.0 };
+    bounded_to(
+        Rect {
+            x: footer.x + footer.width - 8.0 - width,
+            y: footer.y + 4.0,
+            width,
+            height: 24.0,
+        },
+        footer,
+    )
 }
 
 fn hub_tabs(layout: &Layout) -> (Rect, Rect, Rect, Rect, Rect) {
@@ -2904,12 +2973,7 @@ fn render_status_footer(
 ) {
     let footer = Rect {
         x: left,
-        y: layout.card.y + layout.card.height - 58.0,
-        width: (layout.card.x + layout.card.width
-            - left
-            - if layout.compact { 14.0 } else { 22.0 })
-        .max(1.0),
-        height: 48.0,
+        ..status_footer_rect(layout.card, layout.compact)
     };
     rounded(sugarloaf, footer, theme.raised, 9.0);
     let warning = matches!(presentation.grant_review, GrantReviewState::Error { .. })
@@ -2946,15 +3010,30 @@ fn render_status_footer(
         10.0,
         *theme,
     );
+    // The status line stops short of the "Scan again" button instead of
+    // running underneath it.
+    let summary_width =
+        footer.width - 49.0 - layout.rescan.map_or(0.0, |rescan| rescan.width + 8.0);
     sugarloaf.text_mut().draw(
         footer.x + 39.0,
         footer.y + 8.0,
-        &truncated(
-            &summary,
-            ((footer.width - 49.0) / 7.0).floor().max(8.0) as usize,
-        ),
+        &truncated(&summary, (summary_width / 7.0).floor().max(8.0) as usize),
         options,
     );
+    if let Some(rescan) = layout.rescan {
+        button(
+            sugarloaf,
+            rescan,
+            if layout.compact {
+                RESCAN_LABEL_COMPACT
+            } else {
+                RESCAN_LABEL
+            },
+            false,
+            options,
+            theme,
+        );
+    }
 }
 
 /// Keys that work in the current view, ordered from the most to the least
@@ -3021,6 +3100,13 @@ fn footer_hint_candidates(
                 &[
                     "Type to filter | Enter: review | Esc / Alt+Left: back",
                     "Type to filter | Esc: back",
+                ]
+            } else if presentation.rescan_file_count > 0 {
+                &[
+                    "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | U: scan again | X: clear | Esc: back",
+                    "Enter: review | /: search | G V R S: filters | T: tags | U: rescan | Esc: back",
+                    "Enter: review | /: search | U: rescan | Esc: back",
+                    "Esc: back",
                 ]
             } else {
                 &[
@@ -4039,6 +4125,7 @@ mod tests {
             workspace_restore: None,
             provider_catalog: None,
             provider_review: None,
+            rescan_file_count: 0,
         }
     }
 
@@ -4502,6 +4589,22 @@ mod tests {
             assert!(ready[0].contains(key), "missing {key} in {:?}", ready[0]);
         }
 
+        assert!(
+            ready.iter().all(|hint| !hint.contains("U:")),
+            "scan again is not advertised before any file was confirmed"
+        );
+        p.rescan_file_count = 1;
+        let rescannable = footer_hint_candidates(&p);
+        assert_hint_ladder(rescannable);
+        assert!(rescannable[0].contains("U: scan again"));
+        assert!(
+            rescannable[..rescannable.len() - 1]
+                .iter()
+                .all(|hint| hint.contains("U: ")),
+            "every detailed hint keeps the scan key once it is available"
+        );
+        p.rescan_file_count = 0;
+
         p.view.focus = HubFocus::Search;
         let searching = footer_hint_candidates(&p);
         assert_hint_ladder(searching);
@@ -4815,6 +4918,104 @@ mod tests {
             ),
             Some(ConnectionHubHit::ClearFilters)
         );
+    }
+
+    #[test]
+    fn scan_again_is_a_distinct_footer_target_only_when_files_can_be_read_again() {
+        for dimensions in [
+            (1280.0, 720.0, 1.0),
+            (1920.0, 1080.0, 1.5),
+            (520.0, 650.0, 1.0),
+            (640.0, 360.0, 2.0),
+        ] {
+            let mut presentation = presentation();
+            presentation.view.content_state = HubContentState::Ready;
+            assert!(
+                ConnectionHub::layout(&presentation, dimensions)
+                    .rescan
+                    .is_none(),
+                "nothing confirmed, nothing to scan again at {dimensions:?}"
+            );
+
+            presentation.rescan_file_count = 2;
+            let layout = ConnectionHub::layout(&presentation, dimensions);
+            if dimensions.0 / dimensions.2 < 400.0 {
+                // A card this small has no room for a footer button; the key
+                // still works and nothing is covered.
+                assert!(layout.rescan.is_none());
+                continue;
+            }
+            let rescan = layout.rescan.expect("the button is offered");
+            assert!(rescan.width >= 40.0 && rescan.height >= 20.0);
+            assert!(rescan.x >= layout.card.x);
+            assert!(rescan.y >= layout.card.y);
+            assert!(rescan.x + rescan.width <= layout.card.x + layout.card.width);
+            assert!(rescan.y + rescan.height <= layout.card.y + layout.card.height);
+            // It lives in the footer, below every list row and control.
+            for row in &layout.rows {
+                assert!(rescan.y >= row.0.y + row.0.height - 0.01);
+            }
+            for control in [layout.search, layout.review_files, layout.close] {
+                let apart = rescan.y >= control.y + control.height
+                    || rescan.x >= control.x + control.width
+                    || rescan.x + rescan.width <= control.x;
+                assert!(apart, "the button must not cover {control:?}");
+            }
+
+            let mut hub = ConnectionHub::default();
+            hub.set_presentation(Some(presentation.clone()));
+            assert_eq!(
+                hub.hit_test(
+                    rescan.x + rescan.width * 0.5,
+                    rescan.y + rescan.height * 0.5,
+                    dimensions,
+                ),
+                Some(ConnectionHubHit::RescanFiles)
+            );
+            assert_ne!(
+                hub.hit_test(rescan.x - 4.0, rescan.y + rescan.height * 0.5, dimensions),
+                Some(ConnectionHubHit::RescanFiles),
+                "only the button itself scans again"
+            );
+
+            // Anything else that owns the card takes the button away.
+            let mut typing = presentation.clone();
+            typing.literal_destination = Some(String::new());
+            let mut tagging = presentation.clone();
+            tagging.tag_editor = Some(String::new());
+            let mut picker = presentation.clone();
+            picker.ssh_picker = true;
+            let mut review = presentation.clone();
+            review.view.route = HubRoute::Review;
+            let mut workspaces = presentation.clone();
+            workspaces.view.route = HubRoute::Workspaces;
+            let mut setup = presentation.clone();
+            setup.view.content_state = HubContentState::InitialSetup;
+            for (name, other) in [
+                ("host entry", typing),
+                ("tag editor", tagging),
+                ("picker", picker),
+                ("review", review),
+                ("workspaces", workspaces),
+                ("setup", setup),
+            ] {
+                assert!(
+                    ConnectionHub::layout(&other, dimensions).rescan.is_none(),
+                    "{name} must not offer scan again at {dimensions:?}"
+                );
+                let mut hub = ConnectionHub::default();
+                hub.set_presentation(Some(other));
+                assert_ne!(
+                    hub.hit_test(
+                        rescan.x + rescan.width * 0.5,
+                        rescan.y + rescan.height * 0.5,
+                        dimensions,
+                    ),
+                    Some(ConnectionHubHit::RescanFiles),
+                    "{name} must not scan again by click at {dimensions:?}"
+                );
+            }
+        }
     }
 
     #[test]

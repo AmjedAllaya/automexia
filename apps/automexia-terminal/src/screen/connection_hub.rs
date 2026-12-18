@@ -185,6 +185,22 @@ fn review_files_shortcut(
         && mnemonic_letter(logical_key, physical_key) == Some('f')
 }
 
+/// `U` and F5 scan the last confirmed SSH files again. The letter is a text
+/// character, so it never fires while a field is taking text; F5 is not text and
+/// always can.
+fn rescan_shortcut(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    modifiers: ModifiersState,
+    text_input_active: bool,
+) -> bool {
+    if modifiers.control_key() || modifiers.super_key() || modifiers.alt_key() {
+        return false;
+    }
+    matches!(logical_key, Key::Named(NamedKey::F5))
+        || (!text_input_active && mnemonic_letter(logical_key, physical_key) == Some('u'))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HubSectionShortcut {
     Connections,
@@ -1082,6 +1098,21 @@ impl Screen<'_> {
                 return true;
             }
         }
+        if self.connection_hub.can_rescan()
+            && rescan_shortcut(
+                &key_event.logical_key,
+                key_event.physical_key,
+                modifiers,
+                self.connection_hub.text_input_active(),
+            )
+        {
+            let route_id = self.context_manager.current().route_id;
+            let wake = self.context_manager.devops_refresh_completion(route_id);
+            let _ = self.connection_hub.rescan_reviewed_files(wake);
+            self.sync_connection_hub();
+            self.mark_dirty();
+            return true;
+        }
         if self.connection_hub.can_begin_literal_destination_entry()
             && is_literal_destination_shortcut(
                 &key_event.logical_key,
@@ -1297,6 +1328,10 @@ impl Screen<'_> {
                 let _ = self
                     .connection_hub
                     .toggle_favorite_at(visible_start.saturating_add(visible_index));
+            }
+            ConnectionHubHit::RescanFiles => {
+                let wake = self.context_manager.devops_refresh_completion(route_id);
+                let _ = self.connection_hub.rescan_reviewed_files(wake);
             }
             ConnectionHubHit::ConfirmReviewedScan { request } => {
                 let wake = self.context_manager.devops_refresh_completion(route_id);
@@ -1576,6 +1611,85 @@ mod tests {
             );
         }
         assert_eq!(mnemonic_letter(&unidentified(), code(KeyCode::Enter)), None);
+    }
+
+    #[test]
+    fn scan_again_has_a_letter_that_never_types_and_an_always_available_function_key() {
+        let none = ModifiersState::empty();
+        // The letter works on any layout, because its key is what counts.
+        for (value, position) in [
+            ("u", KeyCode::KeyU),
+            ("U", KeyCode::KeyU),
+            ("г", KeyCode::KeyU),
+            ("ع", KeyCode::KeyU),
+        ] {
+            assert!(
+                rescan_shortcut(&character(value), code(position), none, false),
+                "{value}"
+            );
+            assert!(
+                !rescan_shortcut(&character(value), code(position), none, true),
+                "{value} is text while a field is taking text"
+            );
+        }
+        assert!(rescan_shortcut(
+            &unidentified(),
+            code(KeyCode::KeyU),
+            none,
+            false
+        ));
+        // F5 is not text, so it works even while typing.
+        for typing in [false, true] {
+            assert!(rescan_shortcut(
+                &Key::Named(NamedKey::F5),
+                code(KeyCode::F5),
+                none,
+                typing
+            ));
+        }
+        // Another key, a longer sequence or a held modifier is never scan again.
+        assert!(!rescan_shortcut(
+            &character("y"),
+            code(KeyCode::KeyY),
+            none,
+            false
+        ));
+        assert!(!rescan_shortcut(
+            &character("г"),
+            code(KeyCode::KeyG),
+            none,
+            false
+        ));
+        assert!(!rescan_shortcut(
+            &character("uu"),
+            code(KeyCode::KeyU),
+            none,
+            false
+        ));
+        assert!(!rescan_shortcut(
+            &Key::Named(NamedKey::Enter),
+            code(KeyCode::Enter),
+            none,
+            false
+        ));
+        for held in [
+            ModifiersState::CONTROL,
+            ModifiersState::ALT,
+            ModifiersState::SUPER,
+        ] {
+            assert!(!rescan_shortcut(
+                &character("u"),
+                code(KeyCode::KeyU),
+                held,
+                false
+            ));
+            assert!(!rescan_shortcut(
+                &Key::Named(NamedKey::F5),
+                code(KeyCode::F5),
+                held,
+                false
+            ));
+        }
     }
 
     #[test]

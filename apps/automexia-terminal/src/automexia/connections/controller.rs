@@ -116,6 +116,9 @@ pub struct HubControllerPresentation {
     pub workspace_restore: Option<WorkspaceRestoreView>,
     pub provider_catalog: Option<ProviderCatalogView>,
     pub provider_review: Option<ProviderReviewView>,
+    /// How many files "scan again" would read right now; zero when the action
+    /// is not offered, which includes while an editor or review is open.
+    pub rescan_file_count: usize,
 }
 
 pub struct ConnectionHubController {
@@ -1266,6 +1269,41 @@ impl ConnectionHubController {
         self.discard_owned_review();
     }
 
+    /// Whether the Hub can scan the last confirmed files again right now: some
+    /// were confirmed and scanned in this run, no scan is already running, and
+    /// nothing else (an editor, a review, a typed host, the SSH picker) owns
+    /// the screen or is about to confirm a change.
+    pub fn can_rescan(&self) -> bool {
+        self.active
+            && !self.is_ssh_picker()
+            && self.interaction.route == HubRoute::Results
+            && self.runtime_snapshot.rescan_file_count > 0
+            && !matches!(
+                self.runtime_snapshot.state,
+                HubRuntimeState::Initializing | HubRuntimeState::Loading { .. }
+            )
+            && self.profile_editor.is_none()
+            && self.credential_editor.is_none()
+            && self.literal_destination.is_none()
+            && self.metadata_review.is_none()
+            && self.tag_editor.is_none()
+            && self.owned_grant_review().is_none()
+    }
+
+    /// Scan the files the person last confirmed again, without asking for
+    /// them again. The grants are the exact ones from that confirmed review,
+    /// held in memory only, so this reads nothing the person did not choose in
+    /// this run. Returns the request id so the caller can wait for the result.
+    pub fn rescan_reviewed_files(
+        &mut self,
+        wake: CompletionWake,
+    ) -> Result<u64, HubRuntimeErrorCode> {
+        if !self.can_rescan() {
+            return Err(HubRuntimeErrorCode::NoReviewedFiles);
+        }
+        self.runtime.rescan_reviewed_files(wake)
+    }
+
     pub fn sync(&mut self) {
         let next_snapshot = self.runtime.snapshot();
         if let Some(editor) = &mut self.profile_editor {
@@ -1485,6 +1523,11 @@ impl ConnectionHubController {
             workspace_restore,
             provider_catalog,
             provider_review,
+            rescan_file_count: if self.can_rescan() {
+                self.runtime_snapshot.rescan_file_count
+            } else {
+                0
+            },
         }
     }
 
