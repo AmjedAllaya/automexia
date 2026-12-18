@@ -247,7 +247,9 @@ and shows the finished command for review. **Insert without Enter** puts it at
 the prompt, **Copy** copies it, and nothing runs. Each cell is quoted for the
 shell, so a name with a space or a quote stays one argument.
 
-Nothing is offered until you write such an action, and the list then says how.
+Nothing is offered until you make such an action, and the list then says how: make
+a command with blanks in the Quick Actions editor and open **Fill from a table** to
+name the column for each blank.
 Escape from the list returns to the terminal, not to the viewer; open the viewer
 again to choose another row. Row actions need a header, because they name
 columns, and they apply to the pane the table came from: if the list is still

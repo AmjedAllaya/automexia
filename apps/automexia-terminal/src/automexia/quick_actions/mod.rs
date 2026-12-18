@@ -62,8 +62,9 @@ pub use store::{
 };
 pub use transfer::{
     apply_import, export_to_path, preview_export, preview_import, resolve_transfer_path,
-    ExportPreview, ImportPreview, QuickActionTransferDocument, TransferConflictPolicy,
-    TransferError, DEFAULT_EXPORT_FILE_NAME, QUICK_ACTION_TRANSFER_SCHEMA,
+    ExportPreview, ImportEntry, ImportPreview, QuickActionTransferDocument,
+    TransferConflictPolicy, TransferError, DEFAULT_EXPORT_FILE_NAME,
+    QUICK_ACTION_TRANSFER_SCHEMA,
 };
 pub use worker::{
     ActionMutation, MutationResult, QuickActionRuntime, QuickActionRuntimeErrorCode,

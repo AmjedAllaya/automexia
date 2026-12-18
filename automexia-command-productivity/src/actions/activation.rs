@@ -547,6 +547,17 @@ impl fmt::Display for ExpansionError {
 
 impl std::error::Error for ExpansionError {}
 
+/// Whether one typed value can be written for `shell` without changing what it
+/// means. A value that cannot is refused when it is typed, so a person is not
+/// asked for every other blank first and then told the first one was unusable.
+pub fn check_value_for_shell(
+    shell: ShellKind,
+    value: &str,
+) -> Result<(), ExpansionError> {
+    validate_insert_value(value)?;
+    quote_argument(shell, value).map(|_| ())
+}
+
 pub fn expand_for_shell(
     action: &QuickAction,
     shell: ShellKind,
