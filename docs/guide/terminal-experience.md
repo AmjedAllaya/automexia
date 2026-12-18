@@ -49,6 +49,13 @@ alternate screen when the program leaves. Mode 1048 saves and restores the curso
 alone, as `ESC 7` and `ESC 8` do, so a program that asks for 1048 and 1047
 separately gets the same result as 1049.
 
+A program can also confine itself to part of the screen: it sets a scrolling
+region (`CSI top ; bottom r`) and turns on origin mode (`CSI ? 6 h`), after which
+cursor positions count from the top of that region and cannot leave it. Turning
+origin mode on or off sends the cursor home, to the top-left of the region while
+it is on and to the top-left of the screen while it is off, as VT100 and xterm do.
+The soft reset (below) clears origin mode without moving the cursor.
+
 ## Wide and invisible characters
 
 Every character takes zero, one or two cells, and the cursor, selection and
