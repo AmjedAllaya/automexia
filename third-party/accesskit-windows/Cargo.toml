@@ -57,7 +57,7 @@ default-features = false
 version = "1.1.0"
 
 [target.'cfg(windows)'.dependencies.windows]
-version = "0.62.0"
+version = "0.101.0"
 features = [
     "Win32_Foundation",
     "Win32_Globalization",
@@ -72,7 +72,7 @@ features = [
 ]
 
 [target.'cfg(windows)'.dependencies.windows-core]
-version = "0.62.0"
+version = "0.101.0"
 
 [target.'cfg(windows)'.dev-dependencies.parking_lot]
 version = "0.12.4"
@@ -89,5 +89,5 @@ path = "../../rio-window"
 version = "0.4.0"
 
 [target.'cfg(windows)'.dev-dependencies.windows]
-version = "0.62.0"
+version = "0.101.0"
 features = ["Win32_System_Threading"]
