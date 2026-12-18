@@ -279,6 +279,7 @@ bitflags! {
 
         const SIXEL_DISPLAY             = 1 << 28;
         const SIXEL_PRIV_PALETTE        = 1 << 29;
+        const IN_BAND_SIZE_REPORTS      = 1 << 30;
         const SIXEL_CURSOR_TO_THE_RIGHT = 1 << 31;
     }
 }
@@ -1666,6 +1667,8 @@ impl<U: EventListener> Crosswords<U> {
                         self.graphics.kitty_graphics_dirty = true;
                     }
                 }
+                // The pixel size of the text area changed with the cells.
+                self.report_size_if_requested();
             }
             info!("Crosswords::resize dimensions unchanged");
             return;
@@ -1897,6 +1900,33 @@ impl<U: EventListener> Crosswords<U> {
         // no PTY bytes arrived. Force one complete renderer snapshot so a
         // resize frame cannot combine new overlays with stale row buffers.
         self.mark_fully_damaged();
+
+        self.report_size_if_requested();
+    }
+
+    /// Tell a program that asked for in-band size reports (mode 2048) the new
+    /// size. Nothing is sent unless the mode is set.
+    fn report_size_if_requested(&self) {
+        if self.mode.contains(Mode::IN_BAND_SIZE_REPORTS) {
+            self.send_in_band_size_report();
+        }
+    }
+
+    /// `CSI 48 ; rows ; columns ; height ; width t`: the size in cells, then the
+    /// text area in pixels. The pixel sizes are zero while the cell size is not
+    /// known yet, which the protocol allows.
+    fn send_in_band_size_report(&self) {
+        let rows = self.grid.screen_lines();
+        let columns = self.grid.columns();
+        let cell_width = self.graphics.cell_width.max(0.0).round() as usize;
+        let cell_height = self.graphics.cell_height.max(0.0).round() as usize;
+        let text = format!(
+            "\x1b[48;{rows};{columns};{};{}t",
+            rows * cell_height,
+            columns * cell_width
+        );
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
     }
 
     /// Toggle the vi mode.
@@ -4568,6 +4598,11 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 self.mode.insert(Mode::REPORT_COLOR_SCHEME)
             }
             NamedPrivateMode::BackarrowKey => self.mode.insert(Mode::BACKARROW_KEY),
+            NamedPrivateMode::InBandSizeReports => {
+                self.mode.insert(Mode::IN_BAND_SIZE_REPORTS);
+                // Setting the mode asks for the size right away.
+                self.send_in_band_size_report();
+            }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             // Presentation eligibility belongs to this terminal, including an
@@ -4668,6 +4703,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 self.mode.remove(Mode::REPORT_COLOR_SCHEME)
             }
             NamedPrivateMode::BackarrowKey => self.mode.remove(Mode::BACKARROW_KEY),
+            NamedPrivateMode::InBandSizeReports => {
+                self.mode.remove(Mode::IN_BAND_SIZE_REPORTS)
+            }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             self.mark_fully_damaged();
@@ -4732,6 +4770,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 }
                 NamedPrivateMode::BackarrowKey => {
                     self.mode.contains(Mode::BACKARROW_KEY).into()
+                }
+                NamedPrivateMode::InBandSizeReports => {
+                    self.mode.contains(Mode::IN_BAND_SIZE_REPORTS).into()
                 }
                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
             },
@@ -8184,6 +8225,8 @@ mod device_status_tests;
 #[cfg(test)]
 mod command_actions_tests;
 
+#[cfg(test)]
+mod in_band_size_reports_tests;
 #[cfg(test)]
 mod soft_reset_tests;
 
