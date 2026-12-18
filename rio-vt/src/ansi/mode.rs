@@ -75,6 +75,7 @@ impl PrivateMode {
             2004 => Self::Named(NamedPrivateMode::BracketedPaste),
             2026 => Self::Named(NamedPrivateMode::SyncUpdate),
             2031 => Self::Named(NamedPrivateMode::ReportColorScheme),
+            2048 => Self::Named(NamedPrivateMode::InBandSizeReports),
             9001 => Self::Named(NamedPrivateMode::Win32Input),
             _ => Self::Unknown(mode),
         }
@@ -147,6 +148,10 @@ pub enum NamedPrivateMode {
     SyncUpdate = 2026,
     /// Report the colour scheme (`CSI ? 997 ; Ps n`) whenever it changes.
     ReportColorScheme = 2031,
+    /// In-band size reports (`2048`): the terminal writes `CSI 48 ; rows ;
+    /// columns ; height ; width t` when the mode is set and again whenever the
+    /// size changes while it stays set.
+    InBandSizeReports = 2048,
     /// Microsoft ConPTY lossless `KEY_EVENT_RECORD` transport.
     Win32Input = 9001,
 }
