@@ -56,9 +56,9 @@ pub use refresh::{
 };
 pub use service::{QuickActionService, RefreshOutcome, ServiceStatus};
 pub use store::{
-    LoadOrigin, LoadResult, QuickActionSnapshot, QuickActionStore, StoreError,
-    StoreErrorCode, ACTIONS_FILE_NAME, LOCK_FILE_NAME, MAX_CACHED_ACTION_BYTES,
-    PREVIOUS_ACTIONS_FILE_NAME,
+    BulkChange, LoadOrigin, LoadResult, QuickActionSnapshot, QuickActionStore,
+    StoreError, StoreErrorCode, ACTIONS_FILE_NAME, LOCK_FILE_NAME,
+    MAX_CACHED_ACTION_BYTES, PREVIOUS_ACTIONS_FILE_NAME,
 };
 pub use transfer::{
     apply_import, export_to_path, preview_export, preview_import, resolve_transfer_path,
