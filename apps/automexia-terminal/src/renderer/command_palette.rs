@@ -2838,7 +2838,7 @@ impl CommandPalette {
                         PaletteRow::ActionControl {
                             id: "manage",
                             title: "Manage saved actions",
-                            detail: "Edit · Duplicate · Delete",
+                            detail: "Edit · Turn off · Delete · Undo",
                         },
                     ),
                     (

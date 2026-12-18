@@ -29,6 +29,7 @@ pub(crate) struct Controller {
     provider_publisher: crate::automexia::quick_actions::ProviderActionPublisher,
     state: State,
     editor: editor::Editor,
+    manager: editor::manager::Manager,
     workflow: Option<workflow::ActiveWorkflow>,
 }
 
@@ -44,6 +45,7 @@ impl Controller {
             runtime,
             state: State::default(),
             editor: editor::Editor::default(),
+            manager: editor::manager::Manager::default(),
             workflow: None,
         }
     }
@@ -111,6 +113,9 @@ impl Screen<'_> {
             self.mark_dirty();
             return;
         }
+        // The action center is not the manager, so what the manager remembers
+        // (its page and what can be undone) is forgotten here.
+        self.action_surface.manager.reset();
         if let Some(workflow) = self.action_surface.workflow.as_mut() {
             workflow.panel_open = false;
         }

@@ -15,24 +15,25 @@ use automexia_ui_model::quick_actions::{
     command_display_rows, command_with_blanks_line, create_choice_controls,
     export_done_controls, find_starter, help_controls, hidden_after_save,
     import_done_controls, import_listing_controls, import_review_controls,
-    is_starter_copy, manage_detail, new_draft_hint, parse_command_with_blanks,
-    parse_required_columns, preview_body, preview_controls, prune_table_row, risk_hint,
-    risk_label, sample_value, save_problem_message, saved_controls, share_menu_controls,
-    shell_hint, shell_name, starter_action_controls, starter_added_line,
-    starter_pack_controls, starter_review_controls, table_row_controls,
-    table_row_summary, template_command_preview, with_column, wrap_guidance,
-    ExportSummary, ImportItem, ImportSummary, NewActionKind, PreviewInput,
-    QuickActionControl as Control, BACK_TO_LIST_CONTROL_ID, BLANK_QUESTION_PREFIX,
-    CREATE_BLANKS_CONTROL_ID, CREATE_COMMAND_CONTROL_ID, CREATE_PAGE_TITLE,
-    CREATE_STEPS_CONTROL_ID, HELP_CONTROL_ID, HELP_PAGE_TITLE, MANAGE_HINT,
-    PREVIEW_CONTROL_ID, PREVIEW_PAGE_TITLE, SAMPLE_VALUE_PREFIX, SAVED_PAGE_TITLE,
-    SHARE_APPLY_CONTROL_ID, SHARE_CONTROL_ID, SHARE_EXPORT_CONTROL_ID,
-    SHARE_IMPORT_CONTROL_ID, SHARE_MENU_CONTROL_ID, SHARE_PAGE_TITLE,
-    SHARE_REPLACE_CONTROL_ID, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
+    is_starter_copy, new_draft_hint, parse_command_with_blanks, parse_required_columns,
+    preview_body, preview_controls, prune_table_row, risk_hint, risk_label, sample_value,
+    save_problem_message, saved_controls, share_menu_controls, shell_hint, shell_name,
+    starter_action_controls, starter_added_line, starter_pack_controls,
+    starter_review_controls, table_row_controls, table_row_summary,
+    template_command_preview, with_column, wrap_guidance, ExportSummary, ImportItem,
+    ImportSummary, NewActionKind, PreviewInput, QuickActionControl as Control,
+    BACK_TO_LIST_CONTROL_ID, BLANK_QUESTION_PREFIX, CREATE_BLANKS_CONTROL_ID,
+    CREATE_COMMAND_CONTROL_ID, CREATE_PAGE_TITLE, CREATE_STEPS_CONTROL_ID,
+    HELP_CONTROL_ID, HELP_PAGE_TITLE, PREVIEW_CONTROL_ID, PREVIEW_PAGE_TITLE,
+    SAMPLE_VALUE_PREFIX, SAVED_PAGE_TITLE, SHARE_APPLY_CONTROL_ID, SHARE_CONTROL_ID,
+    SHARE_EXPORT_CONTROL_ID, SHARE_IMPORT_CONTROL_ID, SHARE_MENU_CONTROL_ID,
+    SHARE_PAGE_TITLE, SHARE_REPLACE_CONTROL_ID, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
     STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX, STARTER_COPY_HINT, STARTER_PACK_PREFIX,
     STARTER_UP_CONTROL_ID, TABLE_COLUMN_PREFIX, TABLE_OFF_CONTROL_ID,
     TABLE_REQUIRES_CONTROL_ID, TABLE_ROW_CONTROL_ID, TABLE_ROW_PAGE_TITLE,
 };
+
+pub(super) mod manager;
 
 #[derive(Default)]
 pub(super) struct Editor {
@@ -341,6 +342,10 @@ impl Screen<'_> {
         {
             return;
         }
+        if self.manager_control(control) {
+            self.mark_dirty();
+            return;
+        }
         match control {
             HELP_CONTROL_ID => self.show_quick_action_help(),
             BACK_TO_LIST_CONTROL_ID => self.return_to_action_center(),
@@ -352,7 +357,6 @@ impl Screen<'_> {
             CREATE_STEPS_CONTROL_ID | "new-workflow" => {
                 self.new_quick_action(NewActionKind::Steps)
             }
-            "manage" => self.manage_quick_actions(),
             "save" => self.save_quick_action(false),
             "delete" => {
                 self.action_surface.editor.confirming = true;
@@ -363,7 +367,11 @@ impl Screen<'_> {
                         Control::new(
                             "confirm-delete",
                             "Delete action",
-                            "Permanent after save",
+                            if self.action_surface.manager.is_open() {
+                                "Undo is offered next"
+                            } else {
+                                "Permanent after save"
+                            },
                         ),
                     ],
                 );
@@ -371,7 +379,7 @@ impl Screen<'_> {
             "confirm-delete" => self.save_quick_action(true),
             "discard" => {
                 self.action_surface.editor = Editor::default();
-                self.return_to_action_center();
+                self.finish_flow();
             }
             "cancel-edit" => self.confirm_discard_action(),
             "editor" => {
@@ -601,8 +609,6 @@ impl Screen<'_> {
                     self.show_starter_review(id);
                 } else if let Some(id) = control.strip_prefix(STARTER_ADD_PREFIX) {
                     self.add_starter(id);
-                } else if let Some(id) = control.strip_prefix("edit:") {
-                    self.load_action_editor(id);
                 } else if let Some(index) = control
                     .strip_prefix("step:")
                     .and_then(|s| s.parse::<usize>().ok())
@@ -692,6 +698,7 @@ impl Screen<'_> {
     /// Asks what to make before opening an editor, so every kind of Quick Action
     /// is one step away and each is explained where it is chosen.
     fn show_create_choices(&mut self) {
+        self.manager_hands_over();
         self.action_surface.editor = Editor::default();
         self.renderer
             .command_palette
@@ -769,7 +776,8 @@ impl Screen<'_> {
         }
     }
 
-    fn load_action_editor(&mut self, id: &str) {
+    /// Opens a saved action in the editor, or, with `copy`, an editable copy of it.
+    fn load_action_editor(&mut self, id: &str, copy: bool) {
         let Some(snapshot) = self.action_surface.runtime.service().map(|s| s.snapshot())
         else {
             return;
@@ -799,41 +807,11 @@ impl Screen<'_> {
             existing: true,
             ..Editor::default()
         };
-        if editable {
+        if editable && !copy {
             self.show_quick_action_editor();
         } else {
             self.quick_action_control("duplicate");
         }
-    }
-
-    fn manage_quick_actions(&mut self) {
-        let mut controls = vec![
-            Control::new("new-action", "New Quick Action", "Choose a kind"),
-            Control::new("new-workflow", "New workflow", "Several steps"),
-        ];
-        let mut saved = 0;
-        if let Some(service) = self.action_surface.runtime.service() {
-            let snapshot = service.snapshot();
-            let actions = &snapshot.actions().document().actions;
-            saved = actions.len();
-            controls.extend(actions.iter().map(|a| {
-                Control::new(
-                    format!("edit:{}", a.id),
-                    a.display_name.clone(),
-                    manage_detail(a),
-                )
-            }));
-        }
-        let mut rows = notice_rows(if saved == 0 {
-            "Nothing is saved yet. Make one above, or add a starter."
-        } else {
-            MANAGE_HINT
-        });
-        rows.extend(controls);
-        self.renderer
-            .command_palette
-            .enter_action_page("Manage Quick Actions".into(), rows);
-        self.renderer.command_palette.focus_action_control(None);
     }
 
     fn editing_workflow_step(&mut self) -> Option<&mut WorkflowStep> {
@@ -847,7 +825,7 @@ impl Screen<'_> {
     fn show_quick_action_editor(&mut self) {
         let editor = &mut self.action_surface.editor;
         let Some(action) = editor.draft.as_mut() else {
-            self.manage_quick_actions();
+            self.open_manager();
             return;
         };
         if editor.existing && is_starter_copy(action) {
@@ -1099,7 +1077,7 @@ impl Screen<'_> {
     fn show_table_row(&mut self) {
         let editor = &mut self.action_surface.editor;
         let Some(action) = editor.draft.as_ref() else {
-            self.manage_quick_actions();
+            self.open_manager();
             return;
         };
         editor.table = true;
@@ -1123,7 +1101,7 @@ impl Screen<'_> {
         let current = self.current_action_context().shell;
         let editor = &mut self.action_surface.editor;
         let Some(action) = editor.draft.clone() else {
-            self.manage_quick_actions();
+            self.open_manager();
             return;
         };
         editor.preview = true;
@@ -1361,7 +1339,7 @@ impl Screen<'_> {
         if self.action_surface.editor.share.is_none() {
             // The person left import and export while it worked.
             if self.renderer.command_palette.is_action_page() {
-                self.return_to_action_center();
+                self.finish_flow();
             }
             return;
         }
@@ -1471,7 +1449,7 @@ impl Screen<'_> {
                 None => self.show_starter_packs(),
             },
             Some(StarterView::Pack(_)) => self.show_starter_packs(),
-            Some(StarterView::Packs) | None => self.return_to_action_center(),
+            Some(StarterView::Packs) | None => self.finish_flow(),
         }
     }
 
@@ -1778,6 +1756,11 @@ impl Screen<'_> {
             return;
         };
         self.action_surface.editor.pending = None;
+        if self.action_surface.manager.is_saving() {
+            // A change the manager queued: it takes the answer.
+            self.finish_manager_change(result);
+            return;
+        }
         if let Some(transfer) = result.transfer {
             self.finish_share(transfer);
             return;
@@ -1787,8 +1770,14 @@ impl Screen<'_> {
         match result.result {
             Ok(_) => {
                 let saved = self.action_surface.editor.draft.take();
+                let original = self.action_surface.editor.original.take();
                 self.action_surface.editor = Editor::default();
                 if !self.renderer.command_palette.is_action_page() {
+                    return;
+                }
+                if starter.is_none() && self.action_surface.manager.is_open() {
+                    // The manager opened this editor, so it shows what happened.
+                    self.manager_after_edit(saved, original, deleting);
                     return;
                 }
                 // Saved actions show only for the shell they are for and while
@@ -1852,7 +1841,7 @@ impl Screen<'_> {
         if editor.original.is_some() && editor.original == editor.draft {
             // Nothing was changed, so there is nothing to lose and nothing to ask.
             self.action_surface.editor = Editor::default();
-            self.return_to_action_center();
+            self.finish_flow();
             return;
         }
         self.action_surface.editor.confirming = true;
@@ -1891,7 +1880,7 @@ impl Screen<'_> {
         }
         if let Some(share) = &self.action_surface.editor.share {
             if matches!(share.view, ShareView::Menu(_)) {
-                self.return_to_action_center();
+                self.finish_flow();
             } else {
                 self.show_share(ShareView::Menu(None));
             }
@@ -1920,7 +1909,7 @@ impl Screen<'_> {
             self.show_quick_action_editor();
         } else if self.action_surface.editor.draft.is_some() {
             self.confirm_discard_action();
-        } else {
+        } else if !self.manager_escape() {
             self.return_to_action_center();
         }
         true
