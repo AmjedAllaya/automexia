@@ -12,7 +12,7 @@ from typing import Any
 from native_openssh_evidence import validate_repository_contract as validate_native_evidence
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = ROOT / "tests/fixtures/session-launch/d0-d3-contract-v7.json"
+CONTRACT = ROOT / "tests/fixtures/session-launch/d0-d3-contract-v8.json"
 HISTORICAL_CONTRACTS = [
     (ROOT / "tests/fixtures/session-launch/d0-d3-contract-v1.json", "0d2120bd9aef13b3d75053d595356c9b844107bc9ddc98db60f01f0c779bd9d8", "schema-1"),
     (ROOT / "tests/fixtures/session-launch/d0-d3-contract-v2.json", "eb561716075bd546268b1a3c4fdb2d3c3dceaafd5ca2f9fd7113f69c29d9ba4e", "schema-2"),
@@ -20,6 +20,7 @@ HISTORICAL_CONTRACTS = [
     (ROOT / "tests/fixtures/session-launch/d0-d3-contract-v4.json", "f96f243d7db337b84f58f39fd8bb4aaa2cbd4327fa523a2fa8572d1dbdcd70dc", "schema-4"),
     (ROOT / "tests/fixtures/session-launch/d0-d3-contract-v5.json", "b4564430db295be8df0424999d49adb56f25c7e06ce3dd1ad5cb7c785fc76697", "schema-5"),
     (ROOT / "tests/fixtures/session-launch/d0-d3-contract-v6.json", "5c6accc21d5d2e7fc9f41e1a558ba2badc29cd5757ceac60dd3b9569fb8dc2aa", "schema-6"),
+    (ROOT / "tests/fixtures/session-launch/d0-d3-contract-v7.json", "2cd24e4ef4f564e2060ddb258c7874f29e47ea91f2c48132c15f5f89f5cc6d5d", "schema-7"),
 ]
 MAX_EVIDENCE_BYTES = 262_144
 EXPECTED_KEYS = {
@@ -30,8 +31,15 @@ EXPECTED_KEYS = {
     "ssh_routes_trust", "ssh_tunnels", "native_release_evidence",
 }
 EXPECTED_NATIVE_PLATFORMS = ["windows", "macos", "linux", "wsl"]
+# OpenSSH exits on an option its client does not know, and several managed options
+# are newer than clients still in use (EnableEscapeCommandline 9.2,
+# ForkAfterAuthentication and StdinNull 8.7, RemoteCommand 7.6). IgnoreUnknown only
+# applies to options parsed after it, so it is the first option of every vector.
+EXPECTED_COMPATIBILITY_OPTION = (
+    "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain"
+)
 EXPECTED_MANAGED_OPTIONS = [
-    "-oAddKeysToAgent=no", "-oClearAllForwardings=yes", "-oControlMaster=no",
+    EXPECTED_COMPATIBILITY_OPTION, "-oAddKeysToAgent=no", "-oClearAllForwardings=yes", "-oControlMaster=no",
     "-oControlPath=none", "-oControlPersist=no", "-oEnableEscapeCommandline=no",
     "-oForkAfterAuthentication=no", "-oForwardAgent=no", "-oForwardX11=no",
     "-oGSSAPIDelegateCredentials=no", "-oPermitLocalCommand=no",
@@ -43,7 +51,7 @@ EXPECTED_ROUTED_OPTIONS = [
     if option not in {"-oProxyCommand=none", "-oProxyJump=none"}
 ]
 EXPECTED_TUNNEL_OPTIONS = [
-    "-oAddKeysToAgent=no", "-oCompression=no", "-oControlMaster=no",
+    EXPECTED_COMPATIBILITY_OPTION, "-oAddKeysToAgent=no", "-oCompression=no", "-oControlMaster=no",
     "-oControlPath=none", "-oControlPersist=no", "-oEnableEscapeCommandline=no",
     "-oExitOnForwardFailure=yes", "-oForkAfterAuthentication=no",
     "-oForwardAgent=no", "-oForwardX11=no",
@@ -322,7 +330,7 @@ def load_contract(path: Path = CONTRACT) -> dict[str, Any]:
     if not isinstance(document, dict) or set(document) != EXPECTED_KEYS:
         raise SessionLaunchD0Error("D0/D3/M4 contract keys changed")
     if (document["schema"], document["phase"], document["status"]) != (
-        7, "F1/D0-D3+M3/F5.1/D5.2+M4/F5.2+M5/F5.3-F5.4", "local-managed-ssh-tunnel-source-and-schema2-native-evidence-contract-complete-native-runs-and-protected-activation-pending",
+        8, "F1/D0-D3+M3/F5.1/D5.2+M4/F5.2+M5/F5.3-F5.4", "local-managed-ssh-tunnel-source-and-schema2-native-evidence-contract-complete-native-runs-and-protected-activation-pending",
     ):
         raise SessionLaunchD0Error("D0/D3/M4 contract identity changed")
     expected_sections = {
