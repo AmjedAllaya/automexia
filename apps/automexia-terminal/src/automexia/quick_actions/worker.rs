@@ -1744,6 +1744,11 @@ mod tests {
         };
         assert_eq!(preview.imported_actions, 3);
         assert!(preview.conflicts.is_empty());
+        // The preview names every action that would arrive, so the person can
+        // see what they are importing and that none of it replaces their own.
+        assert_eq!(preview.entries.len(), 3);
+        assert!(preview.entries.iter().all(|entry| !entry.replaces));
+        assert!(preview.entries.iter().all(|entry| !entry.name.is_empty()));
         // Previewing imports nothing.
         assert!(saved_ids(&target).is_empty());
         let Ok(TransferReport::Imported(imported)) = transfer(
@@ -1797,6 +1802,15 @@ mod tests {
             panic!("the preview should succeed");
         };
         assert_eq!(preview.conflicts, ["search.action-0"]);
+        // Exactly the action that is already saved is marked as replacing it.
+        assert_eq!(
+            preview
+                .entries
+                .iter()
+                .filter(|entry| entry.replaces)
+                .count(),
+            preview.conflicts.len()
+        );
         // Without replace the import is refused and nothing changes.
         assert_eq!(
             transfer(

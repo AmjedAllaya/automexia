@@ -94,6 +94,19 @@ screen, or touch prompt marks and keyboard-protocol settings. Cursor blinking
 keeps its current setting. The full reset (RIS, `ESC c`) is unchanged and still
 clears everything.
 
+## Emoji and variation selectors
+
+Automexia recognises emoji from Unicode 18 data. A variation selector, U+FE0F
+for emoji style or U+FE0E for text style, is kept with the emoji it follows, so
+copying the text or saving the session preserves the choice the program made.
+A selector after something that is not an emoji, such as a letter or a space, is
+dropped. The selector never changes the width of a cell: programs and shells
+count cells per character, and a width that moved when a selector arrived would
+put the cursor in a different place from where they expect it.
+
+Contributors refresh the tables with `tools/ci/refresh_emoji_tables.py`, which
+reads a local Unicode data directory and downloads nothing.
+
 ## Accessibility and privacy
 
 Every public surface is keyboard reachable and supports visible focus, semantic

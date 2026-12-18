@@ -390,15 +390,26 @@ impl Route<'_> {
                     self.request_overlay_redraw();
                     return RouteKeyIntent::Consumed;
                 }
-                if self.window.screen.renderer.command_palette.is_action_text()
+                if (self.window.screen.renderer.command_palette.is_action_text()
+                    || self
+                        .window
+                        .screen
+                        .renderer
+                        .command_palette
+                        .is_action_placeholder())
                     && self.window.screen.modifiers.state().intersects(
                         rio_window::keyboard::ModifiersState::CONTROL
                             | rio_window::keyboard::ModifiersState::SUPER,
                     )
                     && matches!(&key_event.logical_key, Key::Character(value) if value.eq_ignore_ascii_case("v"))
                 {
-                    let text =
-                        clipboard.get(rio_backend::clipboard::ClipboardType::Clipboard);
+                    // A command copied from a page usually ends with a line
+                    // break, and a field holds one line, so tidy it instead of
+                    // pasting nothing. Text of several lines is not pasted.
+                    let text = automexia_ui_model::quick_actions::single_line_paste(
+                        &clipboard.get(rio_backend::clipboard::ClipboardType::Clipboard),
+                    )
+                    .unwrap_or_default();
                     let prefix = self
                         .window
                         .screen

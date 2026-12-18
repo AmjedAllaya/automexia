@@ -365,6 +365,17 @@ limited to 4 KiB of UTF-8 and never reaches the PTY.
 | `Ctrl+P` or Up with query focused | Previous query from search history. |
 | `Ctrl+N` or Down with query focused | Next query from search history. |
 
+## Backspace
+
+Backspace sends DEL (`0x7f`), which is what current shells and terminfo entries
+expect. A program that was written for terminals whose Backspace sends BS (`0x08`)
+can ask for that with DEC private mode 67, the backarrow key mode (DECBKM):
+`CSI ? 67 h` makes Backspace, Shift+Backspace and Alt+Backspace send BS (with the
+Escape prefix for Alt), and `CSI ? 67 l` returns to DEL. A full reset (`RIS`)
+returns to DEL as well. Programs that use the enhanced keyboard protocol to report
+every key keep receiving the protocol's own code for Backspace, whatever this mode
+says.
+
 ## Mouse input
 
 - Drag primary/left mouse to select. Double/triple click expands by semantic

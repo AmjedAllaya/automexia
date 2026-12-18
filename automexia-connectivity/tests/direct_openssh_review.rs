@@ -828,8 +828,72 @@ fn m4_typed_user_and_port_are_distinct_exact_arguments() {
     assert_eq!(arguments, expected);
     assert_eq!(
         reviewed.request.user_owned_command(),
-        format!("ssh {}", expected.join(" "))
+        format!("ssh {COMPATIBILITY_OPTION} {}", expected.join(" "))
     );
+}
+
+/// The first word of every copied command after `ssh`, as the shell sees it.
+const COMPATIBILITY_OPTION: &str = "\"-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain\"";
+
+#[test]
+fn the_copied_command_runs_on_openssh_clients_that_predate_the_managed_options() {
+    // OpenSSH exits 255 with "Bad configuration option" for an option it does
+    // not know unless `IgnoreUnknown` named it earlier on the command line.
+    let ignored = COMPATIBILITY_OPTION
+        .trim_matches('"')
+        .strip_prefix("-oIgnoreUnknown=")
+        .unwrap()
+        .split(',')
+        .collect::<Vec<_>>();
+    for name in [
+        "EnableEscapeCommandline",
+        "ForkAfterAuthentication",
+        "RemoteCommand",
+        "StdinNull",
+    ] {
+        assert!(ignored.contains(&name), "{name}");
+    }
+    // Every managed option an older client may lack is listed, so a new managed
+    // option from a recent OpenSSH release cannot silently break older clients.
+    let managed = DIRECT_OPENSSH_MANAGED_OPTIONS
+        .iter()
+        .chain(DIRECT_OPENSSH_ROUTED_OPTIONS)
+        .filter_map(|argument| argument.strip_prefix("-o"))
+        .filter_map(|option| option.split('=').next())
+        .collect::<Vec<_>>();
+    for name in [
+        "EnableEscapeCommandline",
+        "ForkAfterAuthentication",
+        "StdinNull",
+    ] {
+        assert!(managed.contains(&name), "{name} is no longer managed");
+    }
+
+    for profile in [typed_explicit_profile(), routed_alias_profile()] {
+        let reviewed = review_direct_openssh(
+            &profile,
+            &plan(&profile),
+            &observation(&profile),
+            HostTrustState::Unknown,
+        )
+        .unwrap();
+        let command = reviewed.request.user_owned_command();
+        // First, so it applies to every later option, and quoted, because an
+        // unquoted comma list is a syntax error in PowerShell.
+        let first = command.strip_prefix("ssh ").unwrap();
+        assert!(first.starts_with(COMPATIBILITY_OPTION), "{command}");
+        assert!(
+            command.find("IgnoreUnknown") < command.find("-oEnableEscapeCommandline")
+        );
+        // The reviewed argument vector itself is unchanged.
+        assert!(!reviewed
+            .request
+            .arguments()
+            .iter()
+            .any(|argument| argument.contains("IgnoreUnknown")));
+        // Only the compatibility option is quoted; nothing else needs a shell.
+        assert_eq!(command.matches('"').count(), 2, "{command}");
+    }
 }
 
 #[test]
@@ -878,7 +942,9 @@ fn m4_route_change_invalidates_review_and_copy_handoff_never_executes() {
     )
     .unwrap();
     let command = reviewed.request.user_owned_command();
-    assert!(command.starts_with("ssh -oAddKeysToAgent=no "));
+    assert!(
+        command.starts_with(&format!("ssh {COMPATIBILITY_OPTION} -oAddKeysToAgent=no "))
+    );
     assert!(command.ends_with(" -J edge,operator@bastion.example:2200 prod"));
     assert!(!command.contains('\n'));
     assert!(!command.contains('\r'));

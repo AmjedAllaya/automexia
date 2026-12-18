@@ -1,6 +1,6 @@
 // Forked verbatim from wezterm-char-props (MIT, Wez Furlong):
 // https://github.com/wezterm/wezterm/blob/main/wezterm-char-props/src/emoji_presentation.rs
-// Regenerate via upstream wezterm-char-props/codegen when bumping Unicode data.
+// Regenerate with tools/ci/refresh_emoji_tables.py when bumping Unicode data.
 
 // File-level allow keeps the upstream-generated `'static` annotations in
 // place so this file stays a clean diff against wezterm/ucd-generate output.
@@ -10,7 +10,7 @@
 //
 //   ucd-generate property-bool . --include Emoji_Presentation --trie-set
 //
-// Unicode version: 16.0.0.
+// Unicode version: 18.0.0.
 //
 // ucd-generate 0.3.1 is available on crates.io.
 
@@ -94,7 +94,7 @@ pub const EMOJI_PRESENTATION: &'static ::ucd_trie::TrieSet = &::ucd_trie::TrieSe
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 4, 5, 6, 0, 0, 7, 8, 9, 10,
         11, 12, 13, 14, 15, 16, 17, 18, 13, 19, 13, 20, 0, 0, 0, 21, 0, 0, 0, 0, 22, 23,
-        13, 13, 0, 24, 25, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        13, 13, 0, 24, 13, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0,
     ],
     tree3_level3: &[
@@ -118,12 +118,11 @@ pub const EMOJI_PRESENTATION: &'static ::ucd_trie::TrieSet = &::ucd_trie::TrieSe
         0x1000600000,
         0xF800000000000000,
         0xFFFF,
-        0x1FF01800F0E7103F,
+        0x1FF01800F3E7103F,
         0x10FFF00000000,
         0xF7FFFFFFFFFFF000,
         0xFFFFFFFFFFFFFFBF,
         0x1FFF000000000000,
-        0xFFFFFFFFFFFF83FF,
-        0x1FF03FF9FFFC07F,
+        0x7FF8FFFBFFFF17F,
     ],
 };

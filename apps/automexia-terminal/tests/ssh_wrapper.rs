@@ -281,7 +281,8 @@ if [ "$1" = -G ]; then
   failed) exit 42 ;;
   malformed) printf 'unsupported\n'; exit 0 ;;
  esac
- printf '%s\n' 'requesttty auto'
+ # A real client prints `true` for `-t` and `RequestTTY yes`, `false` for `-T`.
+ printf '%s\n' "requesttty ${AMX_SSH_FIXTURE_REQUESTTTY:-auto}"
  # OpenSSH before 8.7 does not print these three options at all.
  if [ "$AMX_SSH_FIXTURE_CONFIG" != legacy ]; then
   printf '%s\n' 'sessiontype default' 'stdinnull no' 'forkafterauthentication no'
@@ -372,6 +373,46 @@ fn explicit_ssh_force_tty_executes_bounded_adapter_and_closes_local_scope() {
             .count(),
         2
     );
+}
+
+/// `-t` and `RequestTTY yes` make a real OpenSSH print `requesttty true`; the
+/// wrapper must classify that as an ordinary interactive session instead of
+/// refusing to connect.
+#[cfg(unix)]
+#[test]
+fn explicit_ssh_accepts_the_requesttty_spelling_a_real_client_prints() {
+    for requesttty in ["true", "force", "auto"] {
+        let directory = tempfile::tempdir().unwrap();
+        enhanced_fake(directory.path());
+        let record = directory.path().join("argv");
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_automexia"))
+            .args([
+                "+ssh",
+                "--shell",
+                "bash",
+                "--force-tty",
+                "--integration",
+                "required",
+                "--",
+                "-t",
+                "fixture",
+            ])
+            .env("PATH", directory.path())
+            .env("AMX_SSH_FIXTURE_RECORD", &record)
+            .env("AMX_SSH_FIXTURE_REQUESTTTY", requesttty)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(37),
+            "requesttty {requesttty}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        // The adapter was injected: the session ran through the enhanced path.
+        let argv = std::fs::read(record).unwrap();
+        assert!(argv.windows(11).any(|window| window == b"amx_plain()"));
+    }
 }
 
 #[cfg(unix)]

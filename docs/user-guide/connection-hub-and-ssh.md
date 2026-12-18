@@ -40,7 +40,11 @@ selected for inventory is not automatically passed to OpenSSH as `-F`.
 Direct launch is still disabled by this build's protected activation gate.
 Enter previews; it does not establish a connection. New-tab/split launch modifiers
 are not enabled. Where available, `I` inserts the prepared command at your terminal
-prompt and `C` copies it, so you can review and run it yourself. No passwords, keys or vault contents are
+prompt and `C` copies it, so you can review and run it yourself. The command starts
+with a quoted `-oIgnoreUnknown=...` option so that an OpenSSH client older than
+the hardening options it contains (for example Ubuntu 22.04's 8.9, which does not
+know `EnableEscapeCommandline`) ignores the options it lacks instead of exiting
+with "Bad configuration option". No passwords, keys or vault contents are
 copied into the picker or its metadata. Authentication, agents, configuration
 and host-key policy remain with system OpenSSH.
 
@@ -53,6 +57,17 @@ exists, because most file choosers hide it; Automexia reads nothing from it unti
 choose files. The Hub does not scan your home folder automatically.
 Choose only files you are authorized to inspect; do not select private keys or
 vault exports. Included files remain subject to the explicitly granted scope.
+
+The scan reads configuration the way OpenSSH does: `Key value`, `Key=value` and
+`Key = value` are the same, quotes and `#` comments work, and a backslash is only
+an escape before a quote, another backslash or a space, so `User CORP\jdoe` is
+read as written. A relative `Include` is resolved against the folder of the file
+you chose, as OpenSSH resolves it against `~/.ssh`, and `~/` works when that
+folder is `.ssh`. Each included file applies to the `Host` block that includes it,
+and a `Host` or `Match` line inside it ends with the file. An include that would
+leave the folder you chose, goes through a symbolic link, or uses a variable such
+as `$HOME` or a token such as `%d` is not read and is skipped without hiding the
+other hosts; choose that file as well to include it.
 
 After a scan, edit the configuration in your editor and press `U`, `F5` or
 **Scan again** (**Rescan** in a narrow window) at the right of the status line to
