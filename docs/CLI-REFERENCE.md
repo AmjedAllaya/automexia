@@ -103,6 +103,12 @@ available where the command help advertises it. Credential values, provider
 login, native configuration mutation, implicit Enter, and hidden shell
 evaluation are outside these command contracts.
 
+A failing `automexia workspaces` command prints one line that starts with
+`workspace command failed:`, says in a sentence what happened and what to do next
+(for example to preview again to see the current revision), and ends with a
+stable `(code Name)` suffix that scripts can match. It never repeats the input,
+path or library content that was refused, and nothing is changed when it fails.
+
 ## Agent workspace
 
 These commands are served by the optional agent workspace extension, which
