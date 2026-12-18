@@ -3,7 +3,7 @@ use automexia_connectivity::connections::{
     ConnectionModelErrorCode, DirectOpenSshTunnelConfirmation, DirectOpenSshTunnelEvent,
     DirectOpenSshTunnelLifecycle, DirectOpenSshTunnelLifecycleOwner,
     DirectOpenSshTunnelState, DirectOpenSshTunnelTransport, TunnelDefinitionV1,
-    TunnelKind, TunnelLifetime,
+    TunnelKind, TunnelLifetime, DIRECT_OPENSSH_COMPATIBILITY_OPTION,
 };
 use automexia_extension_api::SessionId;
 use serde_json::{json, Value};
@@ -113,6 +113,24 @@ fn local_remote_and_dynamic_tunnels_compile_to_exact_config_free_argv() {
     let arguments = prepared.arguments();
 
     assert_eq!(&arguments[..2], ["-F", "none"]);
+    // Older OpenSSH clients exit on options they do not know, so the
+    // compatibility option follows `-F none` and precedes every other `-o`.
+    assert_eq!(arguments[2], DIRECT_OPENSSH_COMPATIBILITY_OPTION);
+    assert_eq!(
+        arguments
+            .iter()
+            .filter(|value| value.starts_with("-oIgnoreUnknown="))
+            .count(),
+        1
+    );
+    let copied = prepared.user_owned_command();
+    assert!(
+        copied.starts_with(&format!(
+            "ssh -F none \"{DIRECT_OPENSSH_COMPATIBILITY_OPTION}\" -oAddKeysToAgent=no "
+        )),
+        "{copied}"
+    );
+    assert_eq!(copied.matches("IgnoreUnknown").count(), 1, "{copied}");
     assert!(arguments
         .iter()
         .any(|value| value == "-oExitOnForwardFailure=yes"));
@@ -167,6 +185,14 @@ fn independent_argument_validator_rejects_tunnel_tampering() {
     let mut missing_config_sentinel = original.clone();
     missing_config_sentinel.remove(1);
     assert!(validate_direct_openssh_arguments(&missing_config_sentinel).is_err());
+
+    let mut missing_compatibility = original.clone();
+    missing_compatibility.remove(2);
+    assert!(validate_direct_openssh_arguments(&missing_compatibility).is_err());
+
+    let mut widened_compatibility = original.clone();
+    widened_compatibility[2] = "-oIgnoreUnknown=*".into();
+    assert!(validate_direct_openssh_arguments(&widened_compatibility).is_err());
 
     let mut gateway_mismatch = original.clone();
     let gateway = gateway_mismatch

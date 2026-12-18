@@ -44,9 +44,13 @@ prompt and `C` copies it, so you can review and run it yourself. The command sta
 with a quoted `-oIgnoreUnknown=...` option so that an OpenSSH client older than
 the hardening options it contains (for example Ubuntu 22.04's 8.9, which does not
 know `EnableEscapeCommandline`) ignores the options it lacks instead of exiting
-with "Bad configuration option". No passwords, keys or vault contents are
-copied into the picker or its metadata. Authentication, agents, configuration
-and host-key policy remain with system OpenSSH.
+with "Bad configuration option". OpenSSH keeps only the first `IgnoreUnknown` it
+sees, so this one replaces an `IgnoreUnknown` line in your own configuration for
+that run; it already names `UseKeychain`, the option such lines most often list.
+If your configuration lists other options that your client does not know, add
+them to the quoted option before you run the command. No passwords, keys or
+vault contents are copied into the picker or its metadata. Authentication,
+agents, configuration and host-key policy remain with system OpenSSH.
 
 ## Browse connections with the keyboard
 

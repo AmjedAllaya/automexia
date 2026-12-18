@@ -52,7 +52,7 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
         self.assertEqual(
             policy.validate_repository(),
             {
-                "schema": 7,
+                "schema": 8,
                 "scenarios": 23,
                 "boundaries": 9,
                 "sources": 17,
@@ -75,6 +75,10 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
             lambda d: d["strict_defaults"].__setitem__("host_key_checking", "accept-new"),
             lambda d: d["strict_defaults"].__setitem__("forward_listener_scope", "any"),
             lambda d: d["strict_defaults"]["managed_options"].pop(),
+            lambda d: d["strict_defaults"]["managed_options"].pop(0),
+            lambda d: d["strict_defaults"]["managed_options"].__setitem__(
+                0, "-oIgnoreUnknown=*"
+            ),
             lambda d: d["strict_defaults"].__setitem__(
                 "config_command_execution_during_discovery", True
             ),
@@ -105,6 +109,11 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
             lambda d: d["ssh_routes_trust"]["route_grammar"].__setitem__("freeform_options", True),
             lambda d: d["ssh_routes_trust"]["route_grammar"].__setitem__("max_proxy_jumps", 0),
             lambda d: d["ssh_routes_trust"]["routed_managed_options"].pop(),
+            lambda d: d["ssh_routes_trust"]["routed_managed_options"].pop(0),
+            lambda d: d["ssh_routes_trust"]["direct_managed_options"].pop(0),
+            lambda d: d["ssh_routes_trust"]["direct_managed_options"].insert(
+                1, d["ssh_routes_trust"]["direct_managed_options"][0]
+            ),
             lambda d: d["ssh_routes_trust"]["host_trust"].__setitem__("truncation", True),
             lambda d: d["ssh_routes_trust"]["host_trust"].__setitem__("known_hosts_mutation", True),
             lambda d: d["ssh_routes_trust"]["user_owned_trust_handoff"].__setitem__("executes", True),
@@ -122,6 +131,10 @@ class SessionLaunchD0ContractTests(unittest.TestCase):
         mutations = [
             lambda d: d["ssh_tunnels"].__setitem__("activation", True),
             lambda d: d["ssh_tunnels"]["managed_options"].pop(),
+            lambda d: d["ssh_tunnels"]["managed_options"].pop(0),
+            lambda d: d["ssh_tunnels"]["managed_options"].__setitem__(
+                0, "-oIgnoreUnknown=*"
+            ),
             lambda d: d["ssh_tunnels"]["configuration_arguments"].clear(),
             lambda d: d["ssh_tunnels"]["grammar"].__setitem__(
                 "config_defined_routes", True
