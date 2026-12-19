@@ -157,9 +157,9 @@ jobs:
   quality:
     name: Rust quality and tests
     runs-on: ubuntu-24.04
-    # Each built-in theme adds scenes to the visual baseline step. With eight
-    # themes this job takes 81 to 90 minutes, and a 90-minute limit cancelled it
-    # in its final cleanup although every step had passed.
+    # The native Linux UI regression and the reviewed visual baseline run as
+    # their own jobs below, in parallel with this one. Their steps used to follow
+    # these in a single job that took 66 to 68 minutes.
     timeout-minutes: 120
     permissions:
       contents: read
@@ -267,9 +267,6 @@ jobs:
         env:
           RUSTFLAGS: --cfg loom --check-cfg=cfg(loom)
 
-      - name: Image rendering and resource regression
-        run: cargo xtask test image-rendering
-
       - name: Workspace documentation tests
         run: cargo test --workspace --all-features --doc --locked
 
@@ -278,6 +275,79 @@ jobs:
 
       - name: SSH actual-generator Bash, Zsh and Fish controlling-PTY regression
         run: python3 tools/ci/check_ssh_library.py --shell-only --require-posix-shells
+
+      - name: Report compiler cache statistics
+        if: ${{ always() && steps.sccache.outcome == 'success' }}
+        run: sccache --show-stats
+
+  native-ui:
+    name: Native Linux UI and image rendering
+    # Runs beside the quality and visual-baseline jobs. It builds the all-feature
+    # application once and drives it under X11 and Wayland, so it needs the same
+    # display, GPU-driver and font packages as the visual baseline.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      # Sized exactly like the quality job: the sizing step below measures the
+      # runner, so no fixed job or thread count is assigned here.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: 'true'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select Python for compiler-policy bootstrap
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Size build and test parallelism from the runner
+        env:
+          # Optional repository variables that replace the measured values.
+          AUTOMEXIA_CI_BUILD_JOBS: ${{ vars.AUTOMEXIA_CI_BUILD_JOBS }}
+          AUTOMEXIA_CI_TEST_THREADS: ${{ vars.AUTOMEXIA_CI_TEST_THREADS }}
+        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"
+      - name: Install pinned Python policy dependency
+        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          python tools/ci/rust_toolchain.py verify --kind development
+          printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v2\n' "$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Install native Linux build dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev
+          libwayland-dev libx11-xcb-dev shellcheck zsh fish
+          fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
+          xvfb xauth xdotool x11-utils imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 sway grim
+
+      - name: Cache Cargo registry and Git sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-sources-v1-${{ runner.os }}-
+
+      - name: Install checksum-verified compiler cache
+        id: sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+        with:
+          version: v0.16.0
+
+      - name: Image rendering and resource regression
+        run: cargo xtask test image-rendering
 
       - name: Native Linux session and UI regression
         shell: bash
@@ -300,10 +370,95 @@ jobs:
         if: ${{ always() && steps.sccache.outcome == 'success' }}
         run: sccache --show-stats
 
+      - name: Preserve native Linux UI reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-linux-ui-reports
+          path: |
+            artifacts/native-linux-sessions
+            artifacts/native-wayland-sessions
+            artifacts/native-x11-appearance
+            artifacts/native-wayland-appearance
+          if-no-files-found: warn
+          retention-days: 14
+
+  visual-baseline:
+    name: Linux visual baseline
+    # Each built-in theme adds scenes to the reviewed visual baseline. With eight
+    # themes the step took about 20 minutes inside a job that took 66 to 68
+    # minutes, and an earlier 90-minute limit cancelled that job in its final
+    # cleanup although every step had passed. The limit stays generous because
+    # every new theme adds scenes here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      # Sized exactly like the quality job: the sizing step below measures the
+      # runner, so no fixed job or thread count is assigned here.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: 'true'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select Python for compiler-policy bootstrap
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Size build and test parallelism from the runner
+        env:
+          # Optional repository variables that replace the measured values.
+          AUTOMEXIA_CI_BUILD_JOBS: ${{ vars.AUTOMEXIA_CI_BUILD_JOBS }}
+          AUTOMEXIA_CI_TEST_THREADS: ${{ vars.AUTOMEXIA_CI_TEST_THREADS }}
+        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"
+      - name: Install pinned Python policy dependency
+        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          python tools/ci/rust_toolchain.py verify --kind development
+          printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v2\n' "$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Install native Linux build dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev
+          libwayland-dev libx11-xcb-dev shellcheck zsh fish
+          fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
+          xvfb xauth xdotool x11-utils imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 sway grim
+
+      - name: Cache Cargo registry and Git sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-sources-v1-${{ runner.os }}-
+
+      - name: Install checksum-verified compiler cache
+        id: sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+        with:
+          version: v0.16.0
+
       - name: Enforce reviewed Linux visual baseline
         run: |
           cargo build -p xtask --locked
           python tools/ci/visual_quality.py --build --xtask target/debug/xtask --output artifacts/visual-quality --baseline-receipts tests/fixtures/visual-baselines/ubuntu-24.04.json --baseline-images tests/fixtures/visual-baselines/images --require-baseline
+
+      - name: Report compiler cache statistics
+        if: ${{ always() && steps.sccache.outcome == 'success' }}
+        run: sccache --show-stats
 
       - name: Preserve visual comparison reports
         if: always()
@@ -312,10 +467,6 @@ jobs:
           name: visual-regression-reports
           path: |
             artifacts/visual-quality/summary.json
-            artifacts/native-linux-sessions
-            artifacts/native-wayland-sessions
-            artifacts/native-x11-appearance
-            artifacts/native-wayland-appearance
             artifacts/visual-quality/controlled-tests.log
             artifacts/visual-quality/captures/*.json
             artifacts/visual-quality/captures/*--*.png
@@ -555,6 +706,8 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release/linux/') && github.event.pull_request.head.repo.full_name == github.repository }}
     needs:
       - quality
+      - native-ui
+      - visual-baseline
       - release-candidate
     runs-on: windows-2025
     timeout-minutes: 120

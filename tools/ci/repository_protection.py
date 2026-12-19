@@ -444,6 +444,8 @@ def validate_github_free_private_policy(policy: dict[str, Any]) -> dict[str, int
         "Repository and workflow policy",
         "Pull request policy",
         "Rust quality and tests",
+        "Native Linux UI and image rendering",
+        "Linux visual baseline",
         "Windows compile check",
         "macOS compile check",
         "Dependency security",
