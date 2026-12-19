@@ -201,6 +201,22 @@ fn rescan_shortcut(
         || (!text_input_active && mnemonic_letter(logical_key, physical_key) == Some('u'))
 }
 
+/// `D` opens the notes about what the last scan skipped. Like every letter it
+/// never fires while a field is taking text, and a held modifier makes it
+/// something else.
+fn scan_notes_shortcut(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    modifiers: ModifiersState,
+    text_input_active: bool,
+) -> bool {
+    !text_input_active
+        && !modifiers.control_key()
+        && !modifiers.super_key()
+        && !modifiers.alt_key()
+        && mnemonic_letter(logical_key, physical_key) == Some('d')
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HubSectionShortcut {
     Connections,
@@ -730,6 +746,50 @@ impl Screen<'_> {
             self.mark_dirty();
             return true;
         }
+        if self.connection_hub.scan_notes_are_open() {
+            // The panel is read only and owns every key: it closes, or walks its
+            // notes. Nothing reaches the list, the search field or a shortcut.
+            let page = 5;
+            match &key_event.logical_key {
+                Key::Named(NamedKey::Escape | NamedKey::Enter | NamedKey::Backspace) => {
+                    self.connection_hub.close_scan_notes();
+                }
+                Key::Named(NamedKey::ArrowLeft) if modifiers.alt_key() => {
+                    self.connection_hub.close_scan_notes();
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    self.connection_hub.move_scan_notes_cursor(-1);
+                }
+                Key::Named(NamedKey::ArrowDown) => {
+                    self.connection_hub.move_scan_notes_cursor(1);
+                }
+                Key::Named(NamedKey::PageUp) => {
+                    self.connection_hub.move_scan_notes_cursor(-page);
+                }
+                Key::Named(NamedKey::PageDown) => {
+                    self.connection_hub.move_scan_notes_cursor(page);
+                }
+                Key::Named(NamedKey::Home) => {
+                    self.connection_hub.scan_notes_cursor_to_start()
+                }
+                Key::Named(NamedKey::End) => {
+                    self.connection_hub.scan_notes_cursor_to_end()
+                }
+                _ if scan_notes_shortcut(
+                    &key_event.logical_key,
+                    key_event.physical_key,
+                    modifiers,
+                    false,
+                ) =>
+                {
+                    self.connection_hub.close_scan_notes();
+                }
+                _ => {}
+            }
+            self.sync_connection_hub();
+            self.mark_dirty();
+            return true;
+        }
         if let Some(editor) = self.connection_hub.profile_editor() {
             use crate::automexia::connections::{ProfileAction as Action, ProfileFocus};
             let typing = editor.text_focused();
@@ -1098,6 +1158,19 @@ impl Screen<'_> {
                 return true;
             }
         }
+        if self.connection_hub.can_open_scan_notes()
+            && scan_notes_shortcut(
+                &key_event.logical_key,
+                key_event.physical_key,
+                modifiers,
+                self.connection_hub.text_input_active(),
+            )
+        {
+            let _ = self.connection_hub.open_scan_notes();
+            self.sync_connection_hub();
+            self.mark_dirty();
+            return true;
+        }
         if self.connection_hub.can_rescan()
             && rescan_shortcut(
                 &key_event.logical_key,
@@ -1329,6 +1402,10 @@ impl Screen<'_> {
                     .connection_hub
                     .toggle_favorite_at(visible_start.saturating_add(visible_index));
             }
+            ConnectionHubHit::OpenScanNotes => {
+                let _ = self.connection_hub.open_scan_notes();
+            }
+            ConnectionHubHit::CloseScanNotes => self.connection_hub.close_scan_notes(),
             ConnectionHubHit::RescanFiles => {
                 let wake = self.context_manager.devops_refresh_completion(route_id);
                 let _ = self.connection_hub.rescan_reviewed_files(wake);
@@ -1690,6 +1767,68 @@ mod tests {
                 false
             ));
         }
+    }
+
+    #[test]
+    fn scan_notes_key_works_on_every_layout_and_never_types() {
+        let none = ModifiersState::empty();
+        for (value, position) in [
+            ("d", KeyCode::KeyD),
+            ("D", KeyCode::KeyD),
+            ("в", KeyCode::KeyD),
+            ("ي", KeyCode::KeyD),
+        ] {
+            assert!(
+                scan_notes_shortcut(&character(value), code(position), none, false),
+                "{value}"
+            );
+            assert!(
+                !scan_notes_shortcut(&character(value), code(position), none, true),
+                "{value} is text while a field is taking text"
+            );
+        }
+        assert!(scan_notes_shortcut(
+            &unidentified(),
+            code(KeyCode::KeyD),
+            none,
+            false
+        ));
+        assert!(!scan_notes_shortcut(
+            &character("f"),
+            code(KeyCode::KeyF),
+            none,
+            false
+        ));
+        assert!(!scan_notes_shortcut(
+            &character("в"),
+            code(KeyCode::KeyV),
+            none,
+            false
+        ));
+        assert!(!scan_notes_shortcut(
+            &character("dd"),
+            code(KeyCode::KeyD),
+            none,
+            false
+        ));
+        for held in [
+            ModifiersState::CONTROL,
+            ModifiersState::ALT,
+            ModifiersState::SUPER,
+        ] {
+            assert!(!scan_notes_shortcut(
+                &character("d"),
+                code(KeyCode::KeyD),
+                held,
+                false
+            ));
+        }
+        assert!(!scan_notes_shortcut(
+            &Key::Named(NamedKey::F5),
+            code(KeyCode::F5),
+            none,
+            false
+        ));
     }
 
     #[test]

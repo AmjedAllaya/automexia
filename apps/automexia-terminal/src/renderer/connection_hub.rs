@@ -9,7 +9,7 @@ use rio_backend::sugarloaf::{text::DrawOpts, Sugarloaf};
 
 use crate::automexia::connections::{
     GrantReviewState, HubControllerPresentation, HubMetadataChangeState, HubStoreState,
-    MetadataChangeReview, ReviewedGrantFile,
+    MetadataChangeReview, ReviewedGrantFile, ScanNotes,
 };
 use crate::renderer::responsive::Viewport;
 use crate::renderer::ui_theme::{color_u8, UiTheme, CARD_RADIUS};
@@ -77,6 +77,8 @@ pub enum ConnectionHubHit {
     CancelLiteralDestination,
     ReviewFiles,
     RescanFiles,
+    OpenScanNotes,
+    CloseScanNotes,
     ConfirmReviewedScan { request: u64 },
     CancelReviewedScan,
     CycleGrouping,
@@ -109,6 +111,8 @@ struct Layout {
     confirm_scan: Option<(u64, Rect)>,
     cancel_scan: Option<Rect>,
     rescan: Option<Rect>,
+    notes_button: Option<Rect>,
+    notes_close: Option<Rect>,
     review_panel: Option<Rect>,
     overlay_panel: Option<Rect>,
     literal_destination_field: Option<Rect>,
@@ -370,6 +374,20 @@ impl ConnectionHub {
             }
         }
         if layout.overlay_panel.is_some() {
+            if presentation.scan_notes.is_some() {
+                // The notes panel is read only: its Close button leaves it, and
+                // the rest of the card is inert under it.
+                return Some(
+                    if layout
+                        .notes_close
+                        .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
+                    {
+                        ConnectionHubHit::CloseScanNotes
+                    } else {
+                        ConnectionHubHit::Inert
+                    },
+                );
+            }
             if presentation.literal_destination.is_some() {
                 if layout
                     .literal_destination_field
@@ -495,6 +513,12 @@ impl ConnectionHub {
             .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
         {
             return Some(ConnectionHubHit::RescanFiles);
+        }
+        if layout
+            .notes_button
+            .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
+        {
+            return Some(ConnectionHubHit::OpenScanNotes);
         }
         if layout.catalog_chrome_visible {
             if layout.search.contains(mouse_x, mouse_y) {
@@ -1169,6 +1193,17 @@ impl ConnectionHub {
                 );
             } else if let Some(review) = presentation.metadata_review.as_ref() {
                 render_metadata_review(sugarloaf, panel, review, theme);
+            } else if let Some(notes) = presentation.scan_notes.as_deref() {
+                render_scan_notes(
+                    sugarloaf,
+                    panel,
+                    notes,
+                    presentation.scan_notes_cursor,
+                    theme,
+                );
+            }
+            if let Some(close) = layout.notes_close {
+                button(sugarloaf, close, "Close", false, &label, theme);
             }
             if let Some(confirm) = layout.overlay_confirm {
                 let (caption, disabled) = if presentation.literal_destination.is_some() {
@@ -1212,6 +1247,7 @@ impl ConnectionHub {
         let literal_entry_active = presentation.literal_destination.is_some();
         let overlay_active = presentation.metadata_review.is_some()
             || presentation.tag_editor.is_some()
+            || presentation.scan_notes.is_some()
             || literal_entry_active;
         let review_ready =
             matches!(presentation.grant_review, GrantReviewState::Ready { .. });
@@ -1389,6 +1425,23 @@ impl ConnectionHub {
             && confirm_scan.is_none()
             && presentation.view.route == HubRoute::Results)
             .then(|| rescan_button_rect(status_footer_rect(card, compact), compact));
+        // "Scan notes" sits just left of "Scan again" on the same line, or at the
+        // right end when there is nothing to scan again.
+        let notes_button = (presentation.scan_note_count > 0
+            && setup_panel.is_none()
+            && !literal_entry_active
+            && !overlay_active
+            && !presentation.ssh_picker
+            && confirm_scan.is_none()
+            && presentation.view.route == HubRoute::Results)
+            .then(|| {
+                notes_button_rect(
+                    status_footer_rect(card, compact),
+                    compact,
+                    rescan.map(|rescan| rescan.width + 8.0).unwrap_or(0.0),
+                    presentation.scan_note_count,
+                )
+            });
         let rows_top = card.y
             + if confirm_scan.is_some() {
                 176.0
@@ -1530,43 +1583,45 @@ impl ConnectionHub {
                     panel,
                 )
             });
-        let overlay_confirm = overlay_panel.map(|panel| {
-            let comfortable_literal = literal_entry_active && panel.height >= 180.0;
-            let desired_confirm = if literal_entry_active {
-                if compact {
-                    132.0
+        let overlay_confirm = overlay_panel
+            .filter(|_| presentation.scan_notes.is_none())
+            .map(|panel| {
+                let comfortable_literal = literal_entry_active && panel.height >= 180.0;
+                let desired_confirm = if literal_entry_active {
+                    if compact {
+                        132.0
+                    } else {
+                        144.0
+                    }
+                } else if compact {
+                    122.0
                 } else {
-                    144.0
-                }
-            } else if compact {
-                122.0
-            } else {
-                156.0
-            };
-            let desired_cancel = if literal_entry_active {
-                108.0
-            } else if compact {
-                86.0
-            } else {
-                110.0
-            };
-            let available = (panel.width - 28.0 - gap).max(2.0);
-            let width = if available >= desired_confirm + desired_cancel {
-                desired_confirm
-            } else {
-                (available * 0.5).max(1.0)
-            };
-            bounded_to(
-                Rect {
-                    x: panel.x + 14.0,
-                    y: panel.y + panel.height
-                        - if comfortable_literal { 54.0 } else { 48.0 },
-                    width,
-                    height: if comfortable_literal { 40.0 } else { 34.0 },
-                },
-                panel,
-            )
-        });
+                    156.0
+                };
+                let desired_cancel = if literal_entry_active {
+                    108.0
+                } else if compact {
+                    86.0
+                } else {
+                    110.0
+                };
+                let available = (panel.width - 28.0 - gap).max(2.0);
+                let width = if available >= desired_confirm + desired_cancel {
+                    desired_confirm
+                } else {
+                    (available * 0.5).max(1.0)
+                };
+                bounded_to(
+                    Rect {
+                        x: panel.x + 14.0,
+                        y: panel.y + panel.height
+                            - if comfortable_literal { 54.0 } else { 48.0 },
+                        width,
+                        height: if comfortable_literal { 40.0 } else { 34.0 },
+                    },
+                    panel,
+                )
+            });
         let overlay_cancel =
             overlay_confirm.zip(overlay_panel).map(|(confirm, panel)| {
                 let desired_confirm = if literal_entry_active {
@@ -1599,6 +1654,21 @@ impl ConnectionHub {
                         y: confirm.y,
                         width,
                         height: confirm.height,
+                    },
+                    panel,
+                )
+            });
+        // The notes panel has one button: the way out, where the other
+        // overlays put their first action.
+        let notes_close = overlay_panel
+            .filter(|_| presentation.scan_notes.is_some())
+            .map(|panel| {
+                bounded_to(
+                    Rect {
+                        x: panel.x + 14.0,
+                        y: panel.y + panel.height - 48.0,
+                        width: if compact { 86.0 } else { 110.0 },
+                        height: 34.0,
                     },
                     panel,
                 )
@@ -1784,7 +1854,7 @@ impl ConnectionHub {
         // On a card too small to give the footer its own strip, the button
         // would sit on top of another control and take its clicks, so it is
         // dropped and the keyboard keeps the action.
-        let rescan = rescan.filter(|button| {
+        let clear_of_controls = |button: &Rect| {
             [search, review_host, review_files, close]
                 .iter()
                 .chain(filters.iter())
@@ -1792,7 +1862,11 @@ impl ConnectionHub {
                 .chain(edit_tags.iter())
                 .chain(rows.iter().flat_map(|(row, favorite)| [row, favorite]))
                 .all(|other| rects_apart(*button, *other))
-        });
+        };
+        let rescan = rescan.filter(clear_of_controls);
+        let notes_button = notes_button
+            .filter(clear_of_controls)
+            .filter(|button| rescan.is_none_or(|rescan| rects_apart(*button, rescan)));
         Layout {
             card,
             search,
@@ -1802,6 +1876,8 @@ impl ConnectionHub {
             confirm_scan,
             cancel_scan,
             rescan,
+            notes_button,
+            notes_close,
             review_panel,
             overlay_panel,
             literal_destination_field,
@@ -1865,6 +1941,35 @@ fn rescan_button_rect(footer: Rect, compact: bool) -> Rect {
         },
         footer,
     )
+}
+
+/// The "Scan notes (N)" button, to the left of "Scan again" when that is shown.
+/// Its width follows its caption, so a count of three digits still fits.
+fn notes_button_rect(
+    footer: Rect,
+    compact: bool,
+    taken_on_the_right: f32,
+    count: usize,
+) -> Rect {
+    let digits = count.to_string().len() as f32;
+    let width = if compact { 66.0 } else { 100.0 } + digits * 8.0;
+    bounded_to(
+        Rect {
+            x: footer.x + footer.width - 8.0 - taken_on_the_right - width,
+            y: footer.y + 4.0,
+            width,
+            height: 24.0,
+        },
+        footer,
+    )
+}
+
+fn notes_button_label(count: usize, compact: bool) -> String {
+    if compact {
+        format!("Notes ({count})")
+    } else {
+        format!("Scan notes ({count})")
+    }
 }
 
 fn hub_tabs(layout: &Layout) -> (Rect, Rect, Rect, Rect, Rect) {
@@ -3012,14 +3117,26 @@ fn render_status_footer(
     );
     // The status line stops short of the "Scan again" button instead of
     // running underneath it.
-    let summary_width =
-        footer.width - 49.0 - layout.rescan.map_or(0.0, |rescan| rescan.width + 8.0);
+    let summary_width = footer.width
+        - 49.0
+        - layout.rescan.map_or(0.0, |rescan| rescan.width + 8.0)
+        - layout.notes_button.map_or(0.0, |notes| notes.width + 8.0);
     sugarloaf.text_mut().draw(
         footer.x + 39.0,
         footer.y + 8.0,
         &truncated(&summary, (summary_width / 7.0).floor().max(8.0) as usize),
         options,
     );
+    if let Some(notes) = layout.notes_button {
+        button(
+            sugarloaf,
+            notes,
+            &notes_button_label(presentation.scan_note_count, layout.compact),
+            false,
+            options,
+            theme,
+        );
+    }
     if let Some(rescan) = layout.rescan {
         button(
             sugarloaf,
@@ -3046,6 +3163,12 @@ fn footer_hint_candidates(
     presentation: &HubControllerPresentation,
 ) -> &'static [&'static str] {
     const BACK: &[&str] = &["Esc / Backspace / Alt+Left: back", "Esc: back"];
+    if presentation.scan_notes.is_some() {
+        return &[
+            "Up / Down: move | Enter / Esc / D: close",
+            "Enter / Esc: close",
+        ];
+    }
     if presentation.metadata_review.is_some() {
         return &[
             "Enter: apply this change | Esc: cancel",
@@ -3101,20 +3224,36 @@ fn footer_hint_candidates(
                     "Type to filter | Enter: review | Esc / Alt+Left: back",
                     "Type to filter | Esc: back",
                 ]
-            } else if presentation.rescan_file_count > 0 {
-                &[
-                    "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | U: scan again | X: clear | Esc: back",
-                    "Enter: review | /: search | G V R S: filters | T: tags | U: rescan | Esc: back",
-                    "Enter: review | /: search | U: rescan | Esc: back",
-                    "Esc: back",
-                ]
             } else {
-                &[
-                    "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | X: clear | Esc: back",
-                    "Enter: review | /: search | G V R S: filters | T: tags | Esc: back",
-                    "Enter: review | /: search | Esc: back",
-                    "Esc: back",
-                ]
+                match (
+                    presentation.rescan_file_count > 0,
+                    presentation.scan_note_count > 0,
+                ) {
+                    (true, true) => &[
+                        "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | U: scan again | D: scan notes | X: clear | Esc: back",
+                        "Enter: review | /: search | G V R S: filters | T: tags | U: rescan | D: notes | Esc: back",
+                        "Enter: review | /: search | U: rescan | D: notes | Esc: back",
+                        "Esc: back",
+                    ],
+                    (true, false) => &[
+                        "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | U: scan again | X: clear | Esc: back",
+                        "Enter: review | /: search | G V R S: filters | T: tags | U: rescan | Esc: back",
+                        "Enter: review | /: search | U: rescan | Esc: back",
+                        "Esc: back",
+                    ],
+                    (false, true) => &[
+                        "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | D: scan notes | X: clear | Esc: back",
+                        "Enter: review | /: search | G V R S: filters | T: tags | D: notes | Esc: back",
+                        "Enter: review | /: search | D: notes | Esc: back",
+                        "Esc: back",
+                    ],
+                    (false, false) => &[
+                        "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | X: clear | Esc: back",
+                        "Enter: review | /: search | G V R S: filters | T: tags | Esc: back",
+                        "Enter: review | /: search | Esc: back",
+                        "Esc: back",
+                    ],
+                }
             }
         }
         _ => BACK,
@@ -3209,10 +3348,20 @@ fn status_summary(
         GrantReviewState::None => match presentation.view.content_state {
             HubContentState::InitialSetup => "Ready for local SSH files".into(),
             HubContentState::Loading => "Preparing local inventory".into(),
-            HubContentState::Ready => format!(
-                "{} connection(s) shown · local browsing only",
-                presentation.view.rows.len()
-            ),
+            HubContentState::Ready => {
+                let shown = format!(
+                    "{} connection(s) shown · local browsing only",
+                    presentation.view.rows.len()
+                );
+                if presentation.scan_note_count > 0 {
+                    format!(
+                        "{shown} · scan skipped {} item(s)",
+                        presentation.scan_note_count
+                    )
+                } else {
+                    shown
+                }
+            }
             HubContentState::FilteredEmpty => {
                 "No matches · adjust or clear filters".into()
             }
@@ -3782,6 +3931,100 @@ fn render_grant_review(
     );
 }
 
+/// What the last scan left out and why, one note per row. A long list is
+/// walked with the cursor, like the file review, so a small card still reaches
+/// every note.
+fn render_scan_notes(
+    sugarloaf: &mut Sugarloaf,
+    panel: Rect,
+    notes: &ScanNotes,
+    cursor: usize,
+    theme: &UiTheme,
+) {
+    rounded(sugarloaf, panel, theme.surface, 8.0);
+    let heading = text(14.0, color_u8(theme.text), true);
+    let body = text(12.0, color_u8(theme.text), false);
+    let small = text(11.0, color_u8(theme.muted_text), false);
+    sugarloaf.text_mut().draw(
+        panel.x + 14.0,
+        panel.y + 13.0,
+        "What the scan skipped",
+        &heading,
+    );
+    let summary = format!(
+        "{} item(s) left out on purpose · nothing was changed or run",
+        notes.total
+    );
+    sugarloaf.text_mut().draw(
+        panel.x + 14.0,
+        panel.y + 37.0,
+        &truncated(
+            &summary,
+            ((panel.width - 28.0) / 6.0).floor().max(8.0) as usize,
+        ),
+        &small,
+    );
+    let row_height = 40.0;
+    let available = (panel.height - 124.0).max(row_height);
+    let capacity = ((available / row_height).floor() as usize).clamp(1, 16);
+    let selected = cursor.min(notes.notes.len().saturating_sub(1));
+    let start = selected
+        .saturating_sub(capacity / 2)
+        .min(notes.notes.len().saturating_sub(capacity));
+    let characters = ((panel.width - 36.0) / 7.0).floor().max(8.0) as usize;
+    for (offset, note) in notes.notes.iter().skip(start).take(capacity).enumerate() {
+        let index = start + offset;
+        let row = Rect {
+            x: panel.x + 10.0,
+            y: panel.y + 60.0 + offset as f32 * row_height,
+            width: (panel.width - 20.0).max(1.0),
+            height: row_height - 4.0,
+        };
+        rounded(
+            sugarloaf,
+            row,
+            if index == selected {
+                theme.raised
+            } else {
+                theme.background
+            },
+            5.0,
+        );
+        sugarloaf.text_mut().draw(
+            row.x + 8.0,
+            row.y + 4.0,
+            &truncated(&note.message, characters),
+            &body,
+        );
+        let detail = format!(
+            "{} · {} time{}",
+            note.file,
+            note.count,
+            if note.count == 1 { "" } else { "s" }
+        );
+        sugarloaf.text_mut().draw(
+            row.x + 8.0,
+            row.y + 21.0,
+            &truncated(&detail, characters),
+            &small,
+        );
+    }
+    if notes.omitted() > 0 {
+        sugarloaf.text_mut().draw(
+            panel.x + 14.0 + 110.0 + 12.0,
+            panel.y + panel.height - 38.0,
+            &truncated(
+                &format!(
+                    "{} more item(s) of other kinds are not listed",
+                    notes.omitted()
+                ),
+                ((panel.width - 150.0) / 6.0).floor().max(8.0) as usize,
+            ),
+            &small,
+        );
+    }
+}
+
 fn bounded_to(rect: Rect, bounds: Rect) -> Rect {
     let width = rect.width.max(1.0).min(bounds.width.max(1.0));
     let height = rect.height.max(1.0).min(bounds.height.max(1.0));
@@ -4126,6 +4369,9 @@ mod tests {
             provider_catalog: None,
             provider_review: None,
             rescan_file_count: 0,
+            scan_note_count: 0,
+            scan_notes: None,
+            scan_notes_cursor: 0,
         }
     }
 
@@ -5016,6 +5262,191 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn sample_scan_notes() -> std::sync::Arc<ScanNotes> {
+        std::sync::Arc::new(ScanNotes {
+            notes: vec![
+                crate::automexia::connections::ScanNote {
+                    file: ".ssh/config".into(),
+                    message: "conditional Match block excluded from static inventory".into(),
+                    count: 2,
+                },
+                crate::automexia::connections::ScanNote {
+                    file: ".ssh/config".into(),
+                    message: "proxycommand excluded; Automexia never evaluates executable SSH directives".into(),
+                    count: 1,
+                },
+            ],
+            total: 3,
+        })
+    }
+
+    #[test]
+    fn scan_notes_button_is_a_distinct_footer_target_beside_scan_again() {
+        for dimensions in [
+            (1280.0, 720.0, 1.0),
+            (1920.0, 1080.0, 1.5),
+            (520.0, 650.0, 1.0),
+            (640.0, 360.0, 2.0),
+        ] {
+            let mut presentation = presentation();
+            presentation.view.content_state = HubContentState::Ready;
+            assert!(ConnectionHub::layout(&presentation, dimensions)
+                .notes_button
+                .is_none());
+
+            presentation.scan_note_count = 12;
+            let layout = ConnectionHub::layout(&presentation, dimensions);
+            if dimensions.0 / dimensions.2 < 400.0 {
+                assert!(layout.notes_button.is_none());
+                continue;
+            }
+            let notes = layout.notes_button.expect("the button is offered");
+            assert!(notes.x >= layout.card.x && notes.y >= layout.card.y);
+            assert!(notes.x + notes.width <= layout.card.x + layout.card.width);
+            assert!(notes.y + notes.height <= layout.card.y + layout.card.height);
+            let mut hub = ConnectionHub::default();
+            hub.set_presentation(Some(presentation.clone()));
+            let centre =
+                |rect: Rect| (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
+            let (x, y) = centre(notes);
+            assert_eq!(
+                hub.hit_test(x, y, dimensions),
+                Some(ConnectionHubHit::OpenScanNotes)
+            );
+
+            // Beside "Scan again": two separate targets that never overlap.
+            presentation.rescan_file_count = 2;
+            let both = ConnectionHub::layout(&presentation, dimensions);
+            let (notes, rescan) = (both.notes_button.unwrap(), both.rescan.unwrap());
+            assert!(rects_apart(notes, rescan), "{notes:?} {rescan:?}");
+            hub.set_presentation(Some(presentation.clone()));
+            let (x, y) = centre(notes);
+            assert_eq!(
+                hub.hit_test(x, y, dimensions),
+                Some(ConnectionHubHit::OpenScanNotes)
+            );
+            let (x, y) = centre(rescan);
+            assert_eq!(
+                hub.hit_test(x, y, dimensions),
+                Some(ConnectionHubHit::RescanFiles)
+            );
+
+            // Anything else that owns the card takes the button away.
+            let mut typing = presentation.clone();
+            typing.literal_destination = Some(String::new());
+            let mut tagging = presentation.clone();
+            tagging.tag_editor = Some(String::new());
+            let mut picker = presentation.clone();
+            picker.ssh_picker = true;
+            let mut review = presentation.clone();
+            review.view.route = HubRoute::Review;
+            let mut workspaces = presentation.clone();
+            workspaces.view.route = HubRoute::Workspaces;
+            let mut setup = presentation.clone();
+            setup.view.content_state = HubContentState::InitialSetup;
+            let mut open = presentation.clone();
+            open.scan_notes = Some(sample_scan_notes());
+            for (name, other) in [
+                ("host entry", typing),
+                ("tag editor", tagging),
+                ("picker", picker),
+                ("review", review),
+                ("workspaces", workspaces),
+                ("setup", setup),
+                ("open panel", open),
+            ] {
+                let layout = ConnectionHub::layout(&other, dimensions);
+                assert!(layout.notes_button.is_none(), "{name} at {dimensions:?}");
+                let mut hub = ConnectionHub::default();
+                hub.set_presentation(Some(other));
+                let (x, y) = centre(notes);
+                assert_ne!(
+                    hub.hit_test(x, y, dimensions),
+                    Some(ConnectionHubHit::OpenScanNotes),
+                    "{name} must not open the notes by click at {dimensions:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn scan_notes_panel_is_modal_with_one_way_out() {
+        for dimensions in [
+            (1280.0, 720.0, 1.0),
+            (1920.0, 1080.0, 1.5),
+            (520.0, 650.0, 1.0),
+        ] {
+            let mut presentation = presentation();
+            presentation.view.content_state = HubContentState::Ready;
+            presentation.scan_note_count = 0;
+            presentation.scan_notes = Some(sample_scan_notes());
+            let layout = ConnectionHub::layout(&presentation, dimensions);
+            let panel = layout.overlay_panel.expect("the panel is shown");
+            let close = layout.notes_close.expect("it can be closed");
+            assert!(layout.overlay_confirm.is_none() && layout.overlay_cancel.is_none());
+            assert!(layout.rows.is_empty(), "no list text under the panel");
+            assert!(close.x >= panel.x && close.y >= panel.y);
+            assert!(close.x + close.width <= panel.x + panel.width);
+            assert!(close.y + close.height <= panel.y + panel.height);
+
+            let mut hub = ConnectionHub::default();
+            hub.set_presentation(Some(presentation.clone()));
+            assert_eq!(
+                hub.hit_test(
+                    close.x + close.width * 0.5,
+                    close.y + close.height * 0.5,
+                    dimensions
+                ),
+                Some(ConnectionHubHit::CloseScanNotes)
+            );
+            // The controls under the panel are inert while it is open.
+            for rect in [layout.search, layout.review_files, layout.filters[0]] {
+                assert_eq!(
+                    hub.hit_test(
+                        rect.x + rect.width * 0.5,
+                        rect.y + rect.height * 0.5,
+                        dimensions
+                    ),
+                    Some(ConnectionHubHit::Inert),
+                    "{rect:?} at {dimensions:?}"
+                );
+            }
+            // Without the panel there is no close target at all.
+            presentation.scan_notes = None;
+            assert!(ConnectionHub::layout(&presentation, dimensions)
+                .notes_close
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn scan_notes_summary_and_hints_name_only_keys_that_work() {
+        let mut p = presentation();
+        p.view.content_state = HubContentState::Ready;
+        assert!(!status_summary(&p, "").contains("skipped"));
+        p.scan_note_count = 3;
+        assert!(status_summary(&p, "").ends_with("scan skipped 3 item(s)"));
+
+        for (rescan, notes) in [(0, 0), (1, 0), (0, 3), (1, 3)] {
+            p.rescan_file_count = rescan;
+            p.scan_note_count = notes;
+            let hints = footer_hint_candidates(&p);
+            assert_hint_ladder(hints);
+            assert_eq!(hints[0].contains("D: scan notes"), notes > 0, "{hints:?}");
+            assert_eq!(hints[0].contains("U: scan again"), rescan > 0, "{hints:?}");
+            for hint in &hints[..hints.len() - 1] {
+                assert_eq!(hint.contains("D: "), notes > 0, "{hint}");
+                assert_eq!(hint.contains("U: "), rescan > 0, "{hint}");
+            }
+        }
+
+        p.scan_notes = Some(sample_scan_notes());
+        let open = footer_hint_candidates(&p);
+        assert_hint_ladder(open);
+        assert!(open[0].contains("Enter / Esc / D: close"));
+        assert!(open.iter().all(|hint| !hint.contains("G: group")));
     }
 
     #[test]

@@ -84,6 +84,23 @@ you can try again. The action is unavailable until a scan was confirmed and whil
 host, tags, a change or the file review is open. `U` types a letter into a field
 while you type, but `F5` always works.
 
+When a scan leaves something out on purpose, the status line adds "scan skipped N
+items" and a **Scan notes (N)** button (**Notes (N)** in a narrow window) appears
+beside **Scan again**. Press `D` or choose the button to read what was skipped:
+conditional `Match` blocks, `ProxyCommand`, `LocalCommand` and `RemoteCommand`
+directives (Automexia never evaluates them), include cycles, and includes that
+leave the chosen folder, go through a symbolic link or use `$` or `%`. Without the
+notes a missing host looks like a mistake instead of a decision. Each entry shows
+the scanner's fixed wording, the folder and name of the file you chose and how
+often it happened; line numbers are left out because they can belong to an
+included file, and no path, file content or host name is shown. At most sixteen
+kinds are listed and the panel says how many more were left out. The notes are
+kept in memory only, are replaced by the next successful scan, and a failed scan
+keeps the previous ones. Use Up, Down, PageUp, PageDown, Home and End to move,
+and Enter, Esc, Backspace or `D` to close; nothing is changed or run. `D` is
+available only while the results are showing, never while you type, and not
+while a host, tags, a change or the file review is open.
+
 Use the arrows to select a connection and Enter to review it. The mouse wheel
 and a precision trackpad move the same selection one row at a time in the
 connection, workspace and provider lists and scroll the file list while you

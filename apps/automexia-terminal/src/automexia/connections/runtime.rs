@@ -35,6 +35,7 @@ use super::receipts::{
     ManagedReceiptDocument, ManagedReceiptLoadOrigin, ManagedReceiptPersistenceState,
     ManagedReceiptRecord, ManagedReceiptSink, ManagedReceiptStore, MAX_MANAGED_RECEIPTS,
 };
+use super::scan_notes::ScanNotes;
 use super::{ProviderProductError, ProviderProductSnapshot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,6 +254,9 @@ pub struct HubRuntimeSnapshot {
     /// How many reviewed files "scan again" would read; zero when none were
     /// confirmed and scanned successfully in this run.
     pub rescan_file_count: usize,
+    /// What the last successful scan skipped or left out, such as conditional
+    /// `Match` blocks and executable directives. Empty before any scan.
+    pub scan_notes: Arc<ScanNotes>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -338,6 +342,9 @@ struct RuntimeData {
     /// them and they are gone when the app exits, so "scan again" never reads a
     /// file the person did not choose in this run.
     rescan_grants: Option<Vec<InventoryGrant>>,
+    /// Replaced by each successful scan and kept when a scan fails, like the
+    /// catalog they explain. Never persisted.
+    scan_notes: Arc<ScanNotes>,
     metadata_change: HubMetadataChangeState,
     library_change: HubMetadataChangeState,
     store_state: HubStoreState,
@@ -429,6 +436,7 @@ impl ConnectionHubRuntime {
                 grant_review: GrantReviewState::None,
                 reviewed_grants: None,
                 rescan_grants: None,
+                scan_notes: Arc::new(ScanNotes::default()),
                 metadata_change: HubMetadataChangeState::Idle,
                 library_change: HubMetadataChangeState::Idle,
                 store_state: HubStoreState::Initializing,
@@ -486,6 +494,7 @@ impl ConnectionHubRuntime {
                     grant_review: GrantReviewState::None,
                     reviewed_grants: None,
                     rescan_grants: None,
+                    scan_notes: Arc::new(ScanNotes::default()),
                     metadata_change: HubMetadataChangeState::Idle,
                     library_change: HubMetadataChangeState::Idle,
                     store_state: HubStoreState::Unavailable {
@@ -987,6 +996,7 @@ impl ConnectionHubRuntime {
             rescan_file_count: data.rescan_grants.as_ref().map_or(0, |grants| {
                 grants.iter().map(|grant| grant.entries().len()).sum()
             }),
+            scan_notes: Arc::clone(&data.scan_notes),
         }
     }
 
@@ -1468,7 +1478,7 @@ fn safe_path_display(path: &Path) -> String {
     display
 }
 
-fn unsafe_format_character(character: char) -> bool {
+pub(super) fn unsafe_format_character(character: char) -> bool {
     let codepoint = character as u32;
     codepoint == 0x061c
         || (0x200b..=0x200f).contains(&codepoint)
@@ -1518,6 +1528,7 @@ fn complete_scan(
     let Ok(outcome) = outcome else {
         return complete_scan_failure(inner, request);
     };
+    let notes = ScanNotes::from_diagnostics(&outcome.diagnostics, &grants);
     let records = outcome.snapshot.records;
     let (metadata, library) = {
         let data = lock(&inner.data);
@@ -1533,6 +1544,7 @@ fn complete_scan(
     data.records = Arc::new(records);
     data.catalog = Arc::new(catalog);
     data.rescan_grants = Some(grants);
+    data.scan_notes = Arc::new(notes);
     data.successful_generation = request;
     data.completed = data.completed.max(request);
     data.active_cancellation = None;
@@ -2605,5 +2617,58 @@ mod provider_runtime_contracts {
                 .code(),
             crate::automexia::connections::ProviderProductErrorCode::RuntimeUnavailable
         );
+    }
+
+    #[test]
+    fn a_scan_keeps_notes_about_what_it_skipped_until_the_next_scan_replaces_them() {
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert!(runtime.snapshot().scan_notes.is_empty());
+
+        let source = temporary.path().join("config");
+        let noisy = "Host example\n HostName example.test\n ProxyCommand nc %h %p\nMatch host other\n User q\n";
+        std::fs::write(&source, noisy).unwrap();
+        let grant = InventoryGrant::new(
+            "selected-1",
+            temporary.path(),
+            [&source],
+            GrantKind::User,
+        )
+        .unwrap();
+        assert_ne!(runtime.request_explicit_scan(vec![grant]), 0);
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let notes = runtime.snapshot().scan_notes;
+        assert_eq!(notes.total, 2);
+        assert_eq!(notes.omitted(), 0);
+        let mut messages = notes
+            .notes
+            .iter()
+            .map(|note| note.message.as_str())
+            .collect::<Vec<_>>();
+        messages.sort_unstable();
+        assert!(messages[0].starts_with("conditional Match block excluded"));
+        assert!(messages[1].starts_with("proxycommand excluded"));
+        // Only the folder and name of the chosen file are shown.
+        assert!(notes.notes.iter().all(|note| note.file.ends_with("/config")
+            && !note
+                .file
+                .contains(temporary.path().to_string_lossy().as_ref())));
+
+        // A failed scan keeps the notes that explain the catalog still on show.
+        let missing = temporary.path().join("moved");
+        std::fs::rename(&source, &missing).unwrap();
+        runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert!(matches!(runtime.state(), HubRuntimeState::Stale { .. }));
+        assert_eq!(runtime.snapshot().scan_notes.total, 2);
+
+        // The next successful scan replaces them, and a clean file leaves none.
+        std::fs::rename(&missing, &source).unwrap();
+        std::fs::write(&source, "Host example\n HostName example.test\n").unwrap();
+        runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert!(matches!(runtime.state(), HubRuntimeState::Ready { .. }));
+        assert!(runtime.snapshot().scan_notes.is_empty());
     }
 }

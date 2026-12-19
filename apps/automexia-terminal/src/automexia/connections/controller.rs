@@ -30,6 +30,7 @@ use automexia_ui_model::connection_hub::{
     WorkspaceRestoreView, MAX_CATALOG_QUERY_BYTES, MAX_VISIBLE_ROWS,
 };
 
+use super::scan_notes::ScanNotes;
 use super::wheel::WheelAccumulator;
 use super::{
     platform_setup_guidance, review_library_workspace_restore, ConnectionHubRuntime,
@@ -119,6 +120,13 @@ pub struct HubControllerPresentation {
     /// How many files "scan again" would read right now; zero when the action
     /// is not offered, which includes while an editor or review is open.
     pub rescan_file_count: usize,
+    /// How many items the last scan skipped; zero when scan notes are not
+    /// offered right now, which includes while an editor or review is open.
+    pub scan_note_count: usize,
+    /// The notes themselves while the scan notes panel is open.
+    pub scan_notes: Option<Arc<ScanNotes>>,
+    /// The note the panel is on, so a long list can be walked on a small card.
+    pub scan_notes_cursor: usize,
 }
 
 pub struct ConnectionHubController {
@@ -160,6 +168,87 @@ pub struct ConnectionHubController {
     provider_review: Option<ProviderCatalogItem>,
     provider_review_revision: u64,
     wheel: WheelAccumulator,
+    scan_notes_open: bool,
+    scan_notes_cursor: usize,
+}
+
+/// The accessibility tree while the scan notes panel is open: one modal dialog
+/// holding every note as a row with its full wording, and the way out.
+fn scan_notes_accessibility_tree(
+    notes: &ScanNotes,
+    cursor: usize,
+) -> Vec<automexia_ui_model::connection_hub::AccessibilityNode> {
+    use automexia_ui_model::connection_hub::{AccessibilityNode, AccessibilityRole};
+    let node = |id: String,
+                role: AccessibilityRole,
+                name: String,
+                description: String,
+                modal: bool,
+                focusable: bool,
+                selected: bool,
+                actions: Vec<String>| AccessibilityNode {
+        id,
+        role,
+        name,
+        description,
+        modal,
+        focusable,
+        selected,
+        disabled: false,
+        live: false,
+        actions,
+    };
+    let mut nodes = vec![node(
+        "scan-notes".into(),
+        AccessibilityRole::Dialog,
+        "Scan notes".into(),
+        format!(
+            "{} item(s) the scan skipped on purpose. Nothing was changed or run.",
+            notes.total
+        ),
+        true,
+        false,
+        false,
+        Vec::new(),
+    )];
+    for (index, note) in notes.notes.iter().enumerate() {
+        nodes.push(node(
+            format!("scan-note-{index}"),
+            AccessibilityRole::Row,
+            format!("{}: {}, {} time(s)", note.file, note.message, note.count),
+            String::new(),
+            false,
+            true,
+            index == cursor,
+            Vec::new(),
+        ));
+    }
+    if notes.omitted() > 0 {
+        nodes.push(node(
+            "scan-notes-omitted".into(),
+            AccessibilityRole::Status,
+            format!(
+                "{} more item(s) of other kinds are not listed",
+                notes.omitted()
+            ),
+            String::new(),
+            false,
+            false,
+            false,
+            Vec::new(),
+        ));
+    }
+    nodes.push(node(
+        "scan-notes-close".into(),
+        AccessibilityRole::Button,
+        "Close scan notes. Escape".into(),
+        String::new(),
+        false,
+        true,
+        false,
+        vec!["activate".into()],
+    ));
+    nodes
 }
 
 /// `current` moved by `delta` and clamped into `0..count`, or `None` when the
@@ -225,6 +314,8 @@ impl ConnectionHubController {
             provider_review: None,
             provider_review_revision: 0,
             wheel: WheelAccumulator::default(),
+            scan_notes_open: false,
+            scan_notes_cursor: 0,
         }
     }
 
@@ -235,6 +326,7 @@ impl ConnectionHubController {
         self.clear_direct_openssh_preparation();
         self.workspace_restore = None;
         self.provider_review = None;
+        self.scan_notes_open = false;
         self.active = true;
         self.interaction = InteractionState::new(
             self.projection.indices.len(),
@@ -288,6 +380,7 @@ impl ConnectionHubController {
         self.provider_review = None;
         self.ime_preedit = None;
         self.wheel.reset();
+        self.scan_notes_open = false;
         self.active = false;
         if let Some(query) = self.hub_query_before_picker.take() {
             self.query = query;
@@ -1209,6 +1302,14 @@ impl ConnectionHubController {
         if rows_toward_end == 0 {
             return false;
         }
+        if self.scan_notes_open {
+            // The panel owns the wheel: it walks the notes and nothing behind.
+            let moved = self.move_scan_notes_cursor(rows_toward_end);
+            if !moved {
+                self.wheel.reset();
+            }
+            return moved;
+        }
         let moved = self.active
             && self.profile_editor.is_none()
             && self.credential_editor.is_none()
@@ -1274,10 +1375,17 @@ impl ConnectionHubController {
     /// nothing else (an editor, a review, a typed host, the SSH picker) owns
     /// the screen or is about to confirm a change.
     pub fn can_rescan(&self) -> bool {
+        self.results_are_idle()
+            && self.runtime_snapshot.rescan_file_count > 0
+            && !self.scan_notes_open
+    }
+
+    /// The connection list is showing and nothing else owns the screen: no
+    /// scan is running and no editor, review, typed host or picker is open.
+    fn results_are_idle(&self) -> bool {
         self.active
             && !self.is_ssh_picker()
             && self.interaction.route == HubRoute::Results
-            && self.runtime_snapshot.rescan_file_count > 0
             && !matches!(
                 self.runtime_snapshot.state,
                 HubRuntimeState::Initializing | HubRuntimeState::Loading { .. }
@@ -1288,6 +1396,74 @@ impl ConnectionHubController {
             && self.metadata_review.is_none()
             && self.tag_editor.is_none()
             && self.owned_grant_review().is_none()
+    }
+
+    fn results_are_idle_with_notes(&self) -> bool {
+        self.results_are_idle() && !self.runtime_snapshot.scan_notes.is_empty()
+    }
+
+    /// Whether the last scan skipped anything worth explaining and the Hub is
+    /// idle enough to show the explanation.
+    pub fn can_open_scan_notes(&self) -> bool {
+        self.results_are_idle() && !self.runtime_snapshot.scan_notes.is_empty()
+    }
+
+    pub const fn scan_notes_are_open(&self) -> bool {
+        self.scan_notes_open
+    }
+
+    /// Show what the last scan skipped. Read only: it changes nothing and
+    /// reads no file.
+    pub fn open_scan_notes(&mut self) -> bool {
+        if !self.can_open_scan_notes() {
+            return false;
+        }
+        self.scan_notes_open = true;
+        self.scan_notes_cursor = 0;
+        self.wheel.reset();
+        true
+    }
+
+    /// Move the note the panel is on by `delta` (`+` toward the end), kept
+    /// inside the list. Returns whether it moved.
+    pub fn move_scan_notes_cursor(&mut self, delta: isize) -> bool {
+        if !self.scan_notes_open {
+            return false;
+        }
+        let last = self
+            .runtime_snapshot
+            .scan_notes
+            .notes
+            .len()
+            .saturating_sub(1);
+        let next = self
+            .scan_notes_cursor
+            .saturating_add_signed(delta)
+            .min(last);
+        let moved = next != self.scan_notes_cursor;
+        self.scan_notes_cursor = next;
+        moved
+    }
+
+    pub fn scan_notes_cursor_to_end(&mut self) {
+        if self.scan_notes_open {
+            self.scan_notes_cursor = self
+                .runtime_snapshot
+                .scan_notes
+                .notes
+                .len()
+                .saturating_sub(1);
+        }
+    }
+
+    pub fn scan_notes_cursor_to_start(&mut self) {
+        if self.scan_notes_open {
+            self.scan_notes_cursor = 0;
+        }
+    }
+
+    pub fn close_scan_notes(&mut self) {
+        self.scan_notes_open = false;
     }
 
     /// Scan the files the person last confirmed again, without asking for
@@ -1322,6 +1498,11 @@ impl ConnectionHubController {
             || self.runtime_snapshot.metadata_revision != next_snapshot.metadata_revision
             || catalog_changed;
         self.runtime_snapshot = next_snapshot;
+        // The notes describe the catalog behind them: a new scan, an editor or
+        // a section change takes the panel away.
+        if self.scan_notes_open && !self.results_are_idle_with_notes() {
+            self.scan_notes_open = false;
+        }
         if self
             .preferences_submitted
             .as_ref()
@@ -1424,6 +1605,12 @@ impl ConnectionHubController {
                     node.description = "Uses system OpenSSH. Recent hosts first. Enter previews; authentication, keys, agents and host-key policy stay with OpenSSH.".into();
                 }
             }
+        }
+        if self.scan_notes_open {
+            view.accessibility_tree = scan_notes_accessibility_tree(
+                &self.runtime_snapshot.scan_notes,
+                self.scan_notes_cursor,
+            );
         }
         if let Some(editor) = &self.credential_editor {
             view.accessibility_tree = editor.accessibility_tree();
@@ -1528,6 +1715,15 @@ impl ConnectionHubController {
             } else {
                 0
             },
+            scan_note_count: if self.can_open_scan_notes() {
+                self.runtime_snapshot.scan_notes.total
+            } else {
+                0
+            },
+            scan_notes: self
+                .scan_notes_open
+                .then(|| Arc::clone(&self.runtime_snapshot.scan_notes)),
+            scan_notes_cursor: self.scan_notes_cursor,
         }
     }
 
