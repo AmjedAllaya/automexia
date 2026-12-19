@@ -38,6 +38,7 @@ EXPECTED_WORKFLOWS = {
     "main-policy.yml": "Main policy",
     "nightly.yml": "Deep assurance (manual)",
     "release.yml": "Stable release",
+    "runner-capacity-retry.yml": "Runner capacity retry",
     "first-alpha.yml": "First alpha release",
     "s1-assurance.yml": "S1 controlled assurance",
     "s2-assurance.yml": "S2 controlled activation",
