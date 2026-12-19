@@ -348,6 +348,42 @@ twice: 38m20s with 474 hits and 1,681 misses, then 13m44s with 2,153 hits and
 2 misses. Both attempts reported no cache errors; the exact warm reduction was
 64.2%.
 
+### Runner-sized parallelism
+
+The first step of the ordinary quality job runs
+`tools/ci/runner_resources.py`, which measures the CPUs and memory the job
+actually received, including any container quota, and appends
+`CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS` to the job environment. The rule
+is the same on every runner:
+
+| Quantity | Value |
+|---|---|
+| Test threads | `CPUs - 1`, at least 1, at most 8; one CPU stays free for the runner service so a saturated job cannot lose its heartbeat |
+| Cargo build jobs | the smaller of `CPUs - 1` and `memory GiB / 5` (rounded down), at least 1, at most 8; each concurrent rustc and linker of the all-feature graph needs memory as well as a CPU |
+| Unreadable CPU count or memory | one build job, and one test thread when the CPU count is unknown; never a guess |
+
+The 2-CPU/8-GiB private-runner envelope that once lost runner communication
+therefore still resolves to one build job and one test thread; only larger
+runners use their extra capacity. A 4-CPU/16-GiB public-repository runner
+resolves to three of each. The step prints the measured CPUs, memory, and chosen
+values as one JSON line, so every run records which envelope it executed in.
+
+The repository variables `AUTOMEXIA_CI_BUILD_JOBS` and
+`AUTOMEXIA_CI_TEST_THREADS` (Settings, Secrets and variables, Actions,
+Variables) replace the measured value with a whole number from 1 to 8. They are
+the documented reversal: set both to `1` to restore the previous fixed
+behavior without a code change, and delete them to return to measuring. An
+unset or empty variable means no override, and a malformed value fails the step
+instead of being ignored. The workflow itself must not assign either
+environment name; the free-plan checker rejects a fixed value, a missing or
+duplicated sizing step, and a sizing step placed after the first Rust command.
+
+Nextest's `ci` profile keeps `retries = 1` with `flaky-result = "fail"`, so a
+test that only passes on retry still fails the job. Raising parallelism cannot
+therefore hide an order- or load-dependent test: it surfaces as a failure that
+names the test, and the override above is the quick way to separate a
+parallelism effect from an ordinary regression.
+
 ## Checker and mutation ownership
 
 - `.github/scripts/check_action_pins.py` bounds workflow count/bytes, rejects
@@ -417,12 +453,14 @@ deliberate contract revision.
 
 The ordinary Rust job preserves complete all-feature Clippy, Nextest, and
 documentation coverage within the standard private GitHub Free Linux runner.
-That runner currently provides 2 CPUs, 8 GiB of memory, and 14 GB of storage.
-The job therefore uses one Cargo build worker, one Nextest worker, disables
-disposable dev/test debug information, and removes Clippy artifacts before the
-separate all-feature test build. The free-plan checker and mutation suite reject
-weakened limits, missing cleanup, and cleanup reordered outside the
-Clippy-to-Nextest boundary.
+That runner currently provides 2 CPUs, 8 GiB of memory, and 14 GB of storage;
+a public repository's standard runner provides 4 CPUs and 16 GiB. The job
+disables disposable dev/test debug information and removes Clippy artifacts
+before the separate all-feature test build, and it sizes its Cargo build jobs
+and Nextest threads from the runner it actually received (see
+[Runner-sized parallelism](#runner-sized-parallelism)). The free-plan checker
+and mutation suite reject weakened limits, missing cleanup, and cleanup
+reordered outside the Clippy-to-Nextest boundary.
 
 This envelope was added after the exact 2026-09-01 hosted commit passed
 all-feature Clippy but lost runner communication during the test build. GitHub's

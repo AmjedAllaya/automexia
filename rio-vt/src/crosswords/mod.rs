@@ -4585,7 +4585,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::AlternateScroll => self.mode.insert(Mode::ALTERNATE_SCROLL),
             NamedPrivateMode::LineWrap => self.mode.insert(Mode::LINE_WRAP),
-            NamedPrivateMode::Origin => self.mode.insert(Mode::ORIGIN),
+            NamedPrivateMode::Origin => {
+                self.mode.insert(Mode::ORIGIN);
+                // VT100 and xterm home the cursor when the mode changes, to
+                // the top of the scrolling region while the mode is set.
+                self.goto(Line(0), Column(0));
+            }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
                 self.blinking_cursor = true;
@@ -4690,7 +4695,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             NamedPrivateMode::Utf8Mouse => self.mode.remove(Mode::UTF8_MOUSE),
             NamedPrivateMode::AlternateScroll => self.mode.remove(Mode::ALTERNATE_SCROLL),
             NamedPrivateMode::LineWrap => self.mode.remove(Mode::LINE_WRAP),
-            NamedPrivateMode::Origin => self.mode.remove(Mode::ORIGIN),
+            NamedPrivateMode::Origin => {
+                self.mode.remove(Mode::ORIGIN);
+                self.goto(Line(0), Column(0));
+            }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
                 self.blinking_cursor = false;
@@ -5147,10 +5155,11 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // bookkeeping stay in one place. The reset values are the defaults:
         // replace (IRM), visible cursor (DECTCEM), absolute origin (DECOM),
         // autowrap on (DECAWM, as xterm does), normal cursor keys (DECCKM)
-        // and numeric keypad (DECNKM). None of these moves the cursor.
+        // and numeric keypad (DECNKM). None of these moves the cursor, which
+        // is why origin mode is cleared directly: `CSI ? 6 l` homes the cursor.
         self.unset_mode(AnsiMode::Named(NamedMode::Insert));
         self.set_private_mode(PrivateMode::Named(NamedPrivateMode::ShowCursor));
-        self.unset_private_mode(PrivateMode::Named(NamedPrivateMode::Origin));
+        self.mode.remove(Mode::ORIGIN);
         self.set_private_mode(PrivateMode::Named(NamedPrivateMode::LineWrap));
         self.unset_private_mode(PrivateMode::Named(NamedPrivateMode::CursorKeys));
         self.unset_keypad_application_mode();
@@ -14612,3 +14621,5 @@ mod metadata_boolean_history_tests {
 mod checksum_tests;
 #[cfg(test)]
 mod emoji_data_tests;
+#[cfg(test)]
+mod origin_mode_tests;

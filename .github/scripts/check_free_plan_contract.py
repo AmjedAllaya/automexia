@@ -235,10 +235,8 @@ if quality_job is None or 'fetch-depth: 0' in quality_job.group('body'):
 if quality_job is not None:
     quality_body = quality_job.group('body')
     required_resource_environment = {
-        'CARGO_BUILD_JOBS': "      CARGO_BUILD_JOBS: '1'",
         'CARGO_PROFILE_DEV_DEBUG': "      CARGO_PROFILE_DEV_DEBUG: '0'",
         'CARGO_PROFILE_TEST_DEBUG': "      CARGO_PROFILE_TEST_DEBUG: '0'",
-        'NEXTEST_TEST_THREADS': "      NEXTEST_TEST_THREADS: '1'",
         'RUSTC_WRAPPER': '      RUSTC_WRAPPER: sccache',
         'SCCACHE_GHA_ENABLED': "      SCCACHE_GHA_ENABLED: 'true'",
     }
@@ -252,6 +250,35 @@ if quality_job is not None:
                 'quality resource envelope must keep exactly one job-level '
                 f'{name} assignment'
             )
+    # Build and test parallelism come from the runner that executes the job. A
+    # fixed value would either starve the 2-CPU private runner or waste the
+    # 4-CPU public one, so neither name may be assigned in the workflow; the
+    # sizing helper owns the formula and its tests pin the small envelope.
+    for name in ('CARGO_BUILD_JOBS', 'NEXTEST_TEST_THREADS'):
+        if re.search(rf'(?m)^[ \t]*{name}:', quality_body):
+            errors.append(
+                'quality resource envelope must size '
+                f'{name} from the runner, not assign it in the workflow'
+            )
+    sizing_step = (
+        '      - name: Size build and test parallelism from the runner\n'
+        '        env:\n'
+        '          # Optional repository variables that replace the measured values.\n'
+        '          AUTOMEXIA_CI_BUILD_JOBS: ${{ vars.AUTOMEXIA_CI_BUILD_JOBS }}\n'
+        '          AUTOMEXIA_CI_TEST_THREADS: ${{ vars.AUTOMEXIA_CI_TEST_THREADS }}\n'
+        '        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"\n'
+    )
+    sizing_position = quality_body.find(sizing_step)
+    first_rust_use = quality_body.find('- name: Install pinned Rust toolchain')
+    if (
+        quality_body.count(sizing_step) != 1
+        or quality_body.count('tools/ci/runner_resources.py') != 1
+        or not 0 <= sizing_position < first_rust_use
+    ):
+        errors.append(
+            'quality resource envelope must size build and test parallelism '
+            'once, before any Rust command'
+        )
     compiler_cache_contract = {
         'reviewed compiler-cache Action': (
             'mozilla-actions/sccache-action@'

@@ -1176,19 +1176,52 @@ class FreePlanContractTests(unittest.TestCase):
     def test_quality_job_resource_envelope_cannot_be_weakened(self) -> None:
         # A real hosted run exhausted its free private-runner envelope while
         # linking the all-feature test graph. Each mutation must fail closed.
+        sizing_step = (
+            "      - name: Size build and test parallelism from the runner\n"
+            "        env:\n"
+            "          # Optional repository variables that replace the measured values.\n"
+            "          AUTOMEXIA_CI_BUILD_JOBS: ${{ vars.AUTOMEXIA_CI_BUILD_JOBS }}\n"
+            "          AUTOMEXIA_CI_TEST_THREADS: ${{ vars.AUTOMEXIA_CI_TEST_THREADS }}\n"
+            '        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"\n'
+        )
+        python_dependency_step = (
+            "      - name: Install pinned Python policy dependency\n"
+            "        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3\n"
+        )
+        toolchain_block = (
+            "      - name: Install pinned Rust toolchain\n"
+            "        shell: bash\n"
+            "        run: |\n"
+            "          set -euo pipefail\n"
+            '          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy\n'
+            "          python tools/ci/rust_toolchain.py verify --kind development\n"
+            f"          {CACHE_INITIALIZER}\n"
+        )
+        job_env = "      CARGO_PROFILE_DEV_DEBUG: '0'\n"
         cases = (
-            ("CARGO_BUILD_JOBS: '1'", "CARGO_BUILD_JOBS: '2'"),
             ("CARGO_PROFILE_DEV_DEBUG: '0'", "CARGO_PROFILE_DEV_DEBUG: '1'"),
             ("CARGO_PROFILE_TEST_DEBUG: '0'", "CARGO_PROFILE_TEST_DEBUG: '1'"),
-            ("NEXTEST_TEST_THREADS: '1'", "NEXTEST_TEST_THREADS: '2'"),
             ("run: cargo clean", "run: echo skip-clean"),
+            # The runner decides parallelism. Any fixed assignment, including the
+            # old small-runner value, is refused so it cannot starve or waste one.
+            (job_env, job_env + "      CARGO_BUILD_JOBS: '1'\n"),
+            (job_env, job_env + "      CARGO_BUILD_JOBS: '4'\n"),
+            (job_env, job_env + "      NEXTEST_TEST_THREADS: '1'\n"),
+            (job_env, job_env + "      NEXTEST_TEST_THREADS: '8'\n"),
+            # The sizing step must run exactly once, before any Rust command.
+            (sizing_step, ""),
+            (sizing_step, sizing_step + sizing_step),
             (
-                "      CARGO_BUILD_JOBS: '1'\n",
-                "      CARGO_BUILD_JOBS: '1'\n      CARGO_BUILD_JOBS: '1'\n",
+                sizing_step + python_dependency_step + toolchain_block,
+                python_dependency_step + toolchain_block + sizing_step,
+            ),
+            (
+                '        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"\n',
+                '        run: echo "sizing skipped"\n',
             ),
         )
         for old, new in cases:
-            with self.subTest(setting=old):
+            with self.subTest(setting=old, replacement=new[:60]):
                 completed = self.run_checker_with_replacement(old, new)
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn("resource envelope", completed.stderr)
