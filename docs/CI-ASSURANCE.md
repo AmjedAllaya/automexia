@@ -41,7 +41,7 @@ evidence does not change the separate private-plan branch-protection limit.
 
 | Workflow | Trigger and owner |
 |---|---|
-| `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
+| `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
 | `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI run whose only failures are hosted jobs that never received a runner, at most twice; see [Runner capacity retry](#runner-capacity-retry) |
@@ -293,11 +293,32 @@ generation from `RUSTUP_TOOLCHAIN` and reports cache statistics. Cache misses, e
 limits degrade only performance. `cargo clean` remains between Clippy and
 Nextest to bound the runner filesystem.
 
-The ordinary quality job (`Rust quality and tests`) is limited to 120
-minutes. Each built-in theme adds scenes to its reviewed Linux visual baseline
-step. With eight themes the job takes 81 to 90 minutes, and the earlier
-90-minute limit cancelled it in its final cleanup after every step had passed.
-The platform-coverage check pins this limit.
+The ordinary Linux CI runs as three parallel jobs, each on its own runner:
+
+| Job | What it owns |
+|---|---|
+| `Rust quality and tests` (`quality`) | Pinned-toolchain and MSRV checks, formatting, Clippy, the isolated terminal-core feature builds, Nextest, the QA runner mutations, the Loom model, documentation tests, and the shell and SSH regressions |
+| `Native Linux UI and image rendering` (`native-ui`) | The image-rendering regression, then the all-feature application driven under X11 and Wayland (sessions, defaults, saved opacity, reset and restart) |
+| `Linux visual baseline` (`visual-baseline`) | The reviewed raster baseline comparison and the visual comparison reports |
+
+They used to be steps of one job that took 66 to 68 minutes end to end, so the
+longest of them now sets the wall-clock time instead of their sum. No step was
+removed, reordered within its group, or given a looser limit. Each job installs
+the same toolchain and native packages, sizes its own parallelism, initializes
+its own compiler-cache generation and restores the same lockfile-bound caches;
+the free-plan checker holds all three to the same resource envelope and rejects
+a missing or shared copy. `release-candidate-coverage` waits for all three, and
+`repository-protection.json` lists each job name as a required check.
+
+The `quality` and `visual-baseline` jobs keep the 120-minute limit and
+`native-ui` has 60 minutes. Each built-in theme adds scenes to the reviewed
+visual baseline, which is why that job keeps the generous limit: with eight
+themes the visual step took about 20 minutes, and an earlier 90-minute limit on
+the single job cancelled it in its final cleanup after every step had passed.
+The platform-coverage check pins the `quality` limit. The artifacts keep their
+reviewer-facing names: `visual-regression-reports` and
+`visual-regression-candidates` come from the visual job, and the X11 and Wayland
+session captures are now `native-linux-ui-reports`.
 
 The setup step appends the cache generation to `GITHUB_ENV` before sccache
 starts. A job-level `env` expression cannot reference the `env` context;
@@ -350,7 +371,7 @@ twice: 38m20s with 474 hits and 1,681 misses, then 13m44s with 2,153 hits and
 
 ### Runner-sized parallelism
 
-The first step of the ordinary quality job runs
+The first step of each ordinary Linux quality job runs
 `tools/ci/runner_resources.py`, which measures the CPUs and memory the job
 actually received, including any container quota, and appends
 `CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS` to the job environment. The rule

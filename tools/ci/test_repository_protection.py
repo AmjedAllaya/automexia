@@ -31,7 +31,8 @@ class RepositoryProtectionTests(unittest.TestCase):
         counts = PROTECTION.validate_repository(self.policy)
 
         self.assertEqual(counts["rulesets"], 0)
-        self.assertEqual(counts["required_checks"], 6)
+        # Six ordinary checks plus the two Linux jobs split out of the quality job.
+        self.assertEqual(counts["required_checks"], 8)
         self.assertEqual(counts["action_patterns"], 5)
         self.assertGreaterEqual(counts["codeowners"], 1)
 

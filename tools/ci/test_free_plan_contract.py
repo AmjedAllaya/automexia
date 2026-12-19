@@ -445,6 +445,28 @@ class FreePlanContractTests(unittest.TestCase):
                 check=False,
             )
 
+    def run_checker_with_nth_replacement(
+        self, old: str, new: str, occurrence: int, workflow_name: str = "ci.yml"
+    ) -> subprocess.CompletedProcess[str]:
+        """Replace one specific copy of text that several jobs share."""
+        with tempfile.TemporaryDirectory(dir=TEST_TEMP_PARENT) as temporary:
+            root = Path(temporary)
+            self.populate_contract_root(root)
+            workflow = root / ".github" / "workflows" / workflow_name
+            source = workflow.read_text(encoding="utf-8")
+            position = -1
+            for _ in range(occurrence):
+                position = source.index(old, position + 1)
+            workflow.write_text(source[:position] + new + source[position + len(old) :], encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, str(CHECKER)],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+
     def run_checker_with_manifest_replacement(
         self,
         old: str,
@@ -637,9 +659,12 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertIn("compiler cache", completed.stderr)
 
     def test_quality_cache_is_initialized_once_before_startup(self) -> None:
-        for workflow_name in ("ci.yml", "linux-early-access.yml"):
+        # Every job that restores the compiler cache initializes its generation
+        # itself: CI has three Linux jobs, Linux Early Access has one.
+        for workflow_name, cache_jobs in (("ci.yml", 3), ("linux-early-access.yml", 1)):
             source = (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
-            self.assertEqual(source.count(CACHE_INITIALIZER), 1)
+            self.assertEqual(source.count(CACHE_INITIALIZER), cache_jobs)
+            self.assertEqual(source.count("id: sccache"), cache_jobs)
             self.assertLess(source.index(CACHE_INITIALIZER), source.index("id: sccache"))
             self.assertNotIn("SCCACHE_GHA_VERSION:", source)
             # GitHub rejects env-context references in job-level env. Keep the
@@ -668,10 +693,11 @@ class FreePlanContractTests(unittest.TestCase):
     def test_linux_runner_cache_handoff_preserves_environment_file(self) -> None:
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "native Linux workflow tests require Bash")
-        for workflow_name in ("ci.yml", "linux-early-access.yml"):
+        for workflow_name, cache_jobs in (("ci.yml", 3), ("linux-early-access.yml", 1)):
             source = (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
             lines = [line.strip() for line in source.splitlines() if "SCCACHE_GHA_VERSION" in line]
-            self.assertEqual(len(lines), 1)
+            self.assertEqual(len(lines), cache_jobs)
+            self.assertEqual(len(set(lines)), 1)
             for pin, expected in (
                 ("1.96.1", "OTHER=kept\nSCCACHE_GHA_VERSION=automexia-rust-1.96.1-v2\n"),
                 ("2.0.0", "OTHER=kept\nSCCACHE_GHA_VERSION=automexia-rust-2.0.0-v2\n"),
@@ -1242,13 +1268,76 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("resource envelope", completed.stderr)
 
+    def test_every_linux_ci_job_keeps_the_shared_resource_envelope(self) -> None:
+        # quality, native-ui and visual-baseline each measure their own runner
+        # and restore their own compiler cache, so each copy is mutated alone.
+        sizing = '        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"\n'
+        labels = {1: "quality", 2: "native UI", 3: "visual baseline"}
+        cases = (
+            (sizing, '        run: echo "sizing skipped"\n', "resource envelope must size build and test"),
+            ("      RUSTC_WRAPPER: sccache\n", "", "resource envelope must keep exactly one job-level RUSTC_WRAPPER"),
+            (
+                "      CARGO_PROFILE_DEV_DEBUG: '0'\n",
+                "      CARGO_PROFILE_DEV_DEBUG: '0'\n      CARGO_BUILD_JOBS: '1'\n",
+                "resource envelope must size CARGO_BUILD_JOBS from the runner",
+            ),
+            (
+                "      CARGO_PROFILE_DEV_DEBUG: '0'\n",
+                "      CARGO_PROFILE_DEV_DEBUG: '0'\n      NEXTEST_TEST_THREADS: '4'\n",
+                "resource envelope must size NEXTEST_TEST_THREADS from the runner",
+            ),
+            ("        id: sccache\n", "", "compiler cache must keep exactly one compiler-cache step identity"),
+            (
+                "          persist-credentials: false\n\n      - name: Select Python for compiler-policy bootstrap\n",
+                "          persist-credentials: false\n          fetch-depth: 0\n\n"
+                "      - name: Select Python for compiler-policy bootstrap\n",
+                "economical shallow checkout",
+            ),
+        )
+        for old, new, expected in cases:
+            for occurrence, label in labels.items():
+                with self.subTest(job=label, expected=expected, old=old[:40]):
+                    completed = self.run_checker_with_nth_replacement(old, new, occurrence)
+                    self.assertNotEqual(completed.returncode, 0)
+                    self.assertIn(expected, completed.stderr)
+                    self.assertIn(label, completed.stderr)
+
+    def test_the_release_gate_waits_for_every_linux_ci_job(self) -> None:
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(workflow["jobs"]["release-candidate-coverage"]["needs"]),
+            {"quality", "native-ui", "visual-baseline", "release-candidate"},
+        )
+        # The renamed artifacts keep their reviewer-facing names.
+        names = {
+            step["with"]["name"]
+            for job in ("native-ui", "visual-baseline")
+            for step in workflow["jobs"][job]["steps"]
+            if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+        }
+        self.assertEqual(
+            names,
+            {"native-linux-ui-reports", "visual-regression-reports", "visual-regression-candidates"},
+        )
+
     def test_quality_compiler_cache_is_versioned_and_non_shipping(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
             encoding="utf-8"
         )
-        quality = workflow.split("  quality:\n", 1)[1].split(
-            "  dependency-security:\n", 1
-        )[0]
+        # Each of the three Linux jobs owns the same cache contract; the first
+        # one (quality) is representative and is the one the mutations below hit.
+        for job, following in (
+            ("quality", "native-ui"),
+            ("native-ui", "visual-baseline"),
+            ("visual-baseline", "dependency-security"),
+        ):
+            body = workflow.split(f"  {job}:\n", 1)[1].split(f"  {following}:\n", 1)[0]
+            self.assertIn("SCCACHE_GHA_VERSION=automexia-rust-%s-v2", body, job)
+            self.assertIn("run: sccache --show-stats", body, job)
+            self.assertNotRegex(body, r"(?m)^\s+target(?:/.*)?\s*$", job)
+        quality = workflow.split("  quality:\n", 1)[1].split("  native-ui:\n", 1)[0]
         required = (
             "mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba",
             "version: v0.16.0",

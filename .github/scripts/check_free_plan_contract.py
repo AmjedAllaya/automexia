@@ -67,16 +67,27 @@ for workflow_name in compiler_workflows:
         errors.append(f'{workflow_name} compiler selection must use RUSTUP_TOOLCHAIN without changing runner defaults')
 
 compiler_cache_initializer = r'''printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v2\n' "$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"'''
-for workflow_name in ('ci.yml', 'linux-early-access.yml'):
+# Every Linux job of CI that restores the compiler cache initializes the same
+# generation itself, because a job cannot read another job's environment file.
+compiler_cache_jobs = {
+    'ci.yml': ('quality', 'native-ui', 'visual-baseline'),
+    'linux-early-access.yml': ('quality',),
+}
+for workflow_name, cache_jobs in compiler_cache_jobs.items():
     cache_text = (wf / workflow_name).read_text(encoding='utf-8')
-    quality = re.search(r'(?ms)^  quality:\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)', cache_text)
-    body = quality.group('body') if quality else ''
     # A job-level env expression cannot refer to env. Initialize the runner
     # environment before the cache action reads it, without clobbering the file.
     cache_lines = [line for line in cache_text.splitlines() if 'SCCACHE_GHA_VERSION' in line]
-    setup = body.find(compiler_cache_initializer)
-    startup = body.find('- name: Install checksum-verified compiler cache')
-    if cache_lines != ['          ' + compiler_cache_initializer] or not 0 <= setup < startup:
+    ordered = bool(cache_jobs)
+    for cache_job in cache_jobs:
+        job_match = re.search(
+            rf'(?ms)^  {re.escape(cache_job)}:\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)', cache_text
+        )
+        body = job_match.group('body') if job_match else ''
+        setup = body.find(compiler_cache_initializer)
+        startup = body.find('- name: Install checksum-verified compiler cache')
+        ordered = ordered and 0 <= setup < startup
+    if cache_lines != ['          ' + compiler_cache_initializer] * len(cache_jobs) or not ordered:
         errors.append(f'{workflow_name} compiler cache must initialize its selected-toolchain generation before startup')
 
 EXPECTED_WORKFLOWS = {
@@ -226,14 +237,25 @@ dependency_job = re.search(
 )
 if dependency_job is None or 'fetch-depth: 0' not in dependency_job.group('body'):
     errors.append('dependency-security must fetch complete history for its validated introduced-commit range')
-quality_job = re.search(
-    r'(?ms)^  quality:\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)',
-    ci,
-)
-if quality_job is None or 'fetch-depth: 0' in quality_job.group('body'):
-    errors.append('quality must keep the economical shallow checkout')
-if quality_job is not None:
-    quality_body = quality_job.group('body')
+# The ordinary Linux CI is three parallel jobs that share one resource envelope:
+# quality compiles and tests the workspace, native-ui drives the built
+# application under X11 and Wayland, and visual-baseline compares the reviewed
+# raster baseline. Each one measures its own runner and restores its own cache.
+linux_ci_jobs = {
+    'quality': 'quality',
+    'native-ui': 'native UI',
+    'visual-baseline': 'visual baseline',
+}
+quality_body = None
+for job_id, job_label in linux_ci_jobs.items():
+    job_match = re.search(rf'(?ms)^  {re.escape(job_id)}:\n(?P<body>.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)', ci)
+    if job_match is None or 'fetch-depth: 0' in job_match.group('body'):
+        errors.append(f'{job_label} must keep the economical shallow checkout')
+    if job_match is None:
+        continue
+    job_body = job_match.group('body')
+    if job_id == 'quality':
+        quality_body = job_body
     required_resource_environment = {
         'CARGO_PROFILE_DEV_DEBUG': "      CARGO_PROFILE_DEV_DEBUG: '0'",
         'CARGO_PROFILE_TEST_DEBUG': "      CARGO_PROFILE_TEST_DEBUG: '0'",
@@ -243,11 +265,11 @@ if quality_job is not None:
     for name, expected_assignment in required_resource_environment.items():
         assignments = re.findall(
             rf'(?m)^[ \t]*{re.escape(name)}:[^\n]*$',
-            quality_body,
+            job_body,
         )
         if assignments != [expected_assignment]:
             errors.append(
-                'quality resource envelope must keep exactly one job-level '
+                f'{job_label} resource envelope must keep exactly one job-level '
                 f'{name} assignment'
             )
     # Build and test parallelism come from the runner that executes the job. A
@@ -255,9 +277,9 @@ if quality_job is not None:
     # 4-CPU public one, so neither name may be assigned in the workflow; the
     # sizing helper owns the formula and its tests pin the small envelope.
     for name in ('CARGO_BUILD_JOBS', 'NEXTEST_TEST_THREADS'):
-        if re.search(rf'(?m)^[ \t]*{name}:', quality_body):
+        if re.search(rf'(?m)^[ \t]*{name}:', job_body):
             errors.append(
-                'quality resource envelope must size '
+                f'{job_label} resource envelope must size '
                 f'{name} from the runner, not assign it in the workflow'
             )
     sizing_step = (
@@ -268,15 +290,15 @@ if quality_job is not None:
         '          AUTOMEXIA_CI_TEST_THREADS: ${{ vars.AUTOMEXIA_CI_TEST_THREADS }}\n'
         '        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"\n'
     )
-    sizing_position = quality_body.find(sizing_step)
-    first_rust_use = quality_body.find('- name: Install pinned Rust toolchain')
+    sizing_position = job_body.find(sizing_step)
+    first_rust_use = job_body.find('- name: Install pinned Rust toolchain')
     if (
-        quality_body.count(sizing_step) != 1
-        or quality_body.count('tools/ci/runner_resources.py') != 1
+        job_body.count(sizing_step) != 1
+        or job_body.count('tools/ci/runner_resources.py') != 1
         or not 0 <= sizing_position < first_rust_use
     ):
         errors.append(
-            'quality resource envelope must size build and test parallelism '
+            f'{job_label} resource envelope must size build and test parallelism '
             'once, before any Rust command'
         )
     compiler_cache_contract = {
@@ -292,10 +314,13 @@ if quality_job is not None:
         ),
     }
     for label, token in compiler_cache_contract.items():
-        if quality_body.count(token) != 1:
-            errors.append(f'quality compiler cache must keep exactly one {label}')
-    if re.search(r'(?m)^\s+target(?:/.*)?\s*$', quality_body):
-        errors.append('quality compiler cache must not retain target build artifacts')
+        if job_body.count(token) != 1:
+            errors.append(f'{job_label} compiler cache must keep exactly one {label}')
+    if re.search(r'(?m)^\s+target(?:/.*)?\s*$', job_body):
+        errors.append(f'{job_label} compiler cache must not retain target build artifacts')
+if quality_body is None:
+    errors.append('quality job is missing')
+else:
     clippy_position = quality_body.find(
         'run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings'
     )
