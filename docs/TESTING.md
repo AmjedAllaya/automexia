@@ -619,7 +619,11 @@ statistics, the isolation, the witness check, the ceilings and the report with a
 fake runner and a real Bash. `pwsh -NoProfile -File tools/ci/profile_powershell_load.ps1`
 (also Windows PowerShell) times every top-level statement of the PowerShell script
 and prints the slowest, separating the first command lookup and the PSReadLine
-import that the console host pays anyway.
+import that the console host pays anyway. The profiler works out the script it
+measures inside the script body and not in the `param()` default, because
+Windows PowerShell 5.1 leaves `$PSScriptRoot` empty in a parameter default when
+the script runs with `-File`, which turned the default into a relative path that
+did not resolve. Pass `-ScriptPath` to profile another file.
 
 The `quality` job gates Bash, Zsh and Fish with ceilings an order of magnitude
 above their hosted p90, which catches a new process, a blocking read or an input

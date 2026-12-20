@@ -19,11 +19,18 @@ cost is not an integration cost.
 #>
 [CmdletBinding()]
 param(
-    [string]$ScriptPath = ([IO.Path]::Combine($PSScriptRoot, '..', '..', 'shell-integration', 'powershell', 'automexia.ps1')),
+    [string]$ScriptPath,
     [ValidateRange(1, 100)][int]$Top = 12,
     [string]$Summary = $env:GITHUB_STEP_SUMMARY
 )
 $ErrorActionPreference = 'Stop'
+# The default is worked out here and not in the parameter block: Windows
+# PowerShell 5.1 leaves $PSScriptRoot empty in a parameter default when the
+# script runs with -File, which turned the default into a relative path.
+if (-not $ScriptPath) {
+    $here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+    $ScriptPath = [IO.Path]::Combine($here, '..', '..', 'shell-integration', 'powershell', 'automexia.ps1')
+}
 # The very first command of a session pays for command lookup. Take that cost
 # here, alone and timed, so no later statement is charged for it.
 $clock = [Diagnostics.Stopwatch]::StartNew()
