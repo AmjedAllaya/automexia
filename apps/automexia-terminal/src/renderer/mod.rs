@@ -1061,7 +1061,6 @@ fn semantic_snapshot(
 }
 
 pub struct Renderer {
-    is_vi_mode_enabled: bool,
     is_game_mode_enabled: bool,
     pub is_window_focused: bool,
     draw_bold_text_with_light_colors: bool,
@@ -1206,7 +1205,6 @@ impl Renderer {
             macos_use_unified_titlebar: config.window.macos_use_unified_titlebar,
             config_blinking_interval: config.cursor.blinking_interval.clamp(350, 1200),
             option_as_alt: config.option_as_alt.to_lowercase(),
-            is_vi_mode_enabled: false,
             config_has_blinking_enabled: config.cursor.blinking,
             is_window_focused: true,
             ignore_selection_fg_color: config.ignore_selection_fg_color,
@@ -1648,9 +1646,17 @@ impl Renderer {
         }
     }
 
+    /// Cursor colour for a pane. In Vi mode the configured `vi-cursor` colour
+    /// is used; otherwise OSC 12 wins over the theme's `cursor`. The indexed
+    /// colour list does not hold the cursor slot (`List::fill_named` skips it),
+    /// so the named colours are read directly instead of through
+    /// `Renderer::color`.
     #[inline]
-    pub fn set_vi_mode(&mut self, is_vi_mode_enabled: bool) {
-        self.is_vi_mode_enabled = is_vi_mode_enabled;
+    pub fn cursor_color(&self, term_colors: &TermColors, is_vi_mode: bool) -> ColorArray {
+        if is_vi_mode {
+            return self.named_colors.vi_cursor;
+        }
+        term_colors[NamedColor::Cursor as usize].unwrap_or(self.named_colors.cursor)
     }
 
     // Get the RGB value for a color index.
@@ -1812,6 +1818,7 @@ impl Renderer {
                 context.renderable_content.history_size = terminal.history_size();
                 context.renderable_content.lines_evicted = terminal.lines_evicted();
                 context.renderable_content.blinking_cursor = terminal.blinking_cursor;
+                context.renderable_content.snapshot_vi_mode(terminal.mode());
                 context.renderable_content.cursor.state = terminal.viewport_cursor();
                 if terminal.graphics.kitty_graphics_dirty {
                     context.renderable_content.kitty_virtual_placements =
@@ -3176,7 +3183,6 @@ mod prompt_visual_anchor_tests {
         );
         renderer.confirm_quit.set_active(true);
         renderer.is_window_focused = false;
-        renderer.is_vi_mode_enabled = true;
 
         let mut updated = Config::default();
         updated.cursor.blinking_interval = 975;
@@ -3190,7 +3196,6 @@ mod prompt_visual_anchor_tests {
         assert!(renderer.search.is_active());
         assert!(renderer.confirm_quit.is_active());
         assert!(!renderer.is_window_focused);
-        assert!(renderer.is_vi_mode_enabled);
 
         assert_eq!(renderer.config_blinking_interval, 975);
         assert!(renderer.draw_bold_text_with_light_colors);
@@ -4353,5 +4358,50 @@ mod opacity_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod cursor_color_tests {
+    use super::*;
+    use rio_backend::config::colors::Colors;
+
+    const CURSOR: ColorArray = [1.0, 0.4, 0.0, 1.0];
+    const VI_CURSOR: ColorArray = [1.0, 1.0, 0.0, 1.0];
+    const OSC_12: ColorArray = [0.0, 0.5, 1.0, 1.0];
+
+    fn renderer() -> Renderer {
+        Renderer::new(&Config {
+            colors: Colors {
+                cursor: CURSOR,
+                vi_cursor: VI_CURSOR,
+                ..Colors::default()
+            },
+            ..Config::default()
+        })
+    }
+
+    #[test]
+    fn uses_the_cursor_colour_outside_vi_mode() {
+        let r = renderer();
+        assert_eq!(r.cursor_color(&TermColors::default(), false), CURSOR);
+    }
+
+    /// The reported bug: `vi-cursor` was read from the theme and the settings
+    /// but the cursor kept the `cursor` colour after entering Vi mode.
+    #[test]
+    fn uses_the_vi_cursor_colour_in_vi_mode() {
+        let r = renderer();
+        assert_eq!(r.cursor_color(&TermColors::default(), true), VI_CURSOR);
+    }
+
+    #[test]
+    fn osc_12_overrides_the_cursor_colour_only_outside_vi_mode() {
+        let r = renderer();
+        let mut colors = TermColors::default();
+        colors[NamedColor::Cursor as usize] = Some(OSC_12);
+
+        assert_eq!(r.cursor_color(&colors, false), OSC_12);
+        assert_eq!(r.cursor_color(&colors, true), VI_CURSOR);
     }
 }
