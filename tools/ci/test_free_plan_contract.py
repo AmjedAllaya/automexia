@@ -581,6 +581,8 @@ class FreePlanContractTests(unittest.TestCase):
             prefix + "rio-vt --bench vt_input --locked -- 'prompt_(startup_resize|passthrough|native_markers)_snapshot'" + sampling,
             prefix + "rio-vt --bench vt_input --locked -- native_untrusted_output" + sampling,
             prefix + "teletypewriter --bench pty_io --locked -- --measurement-time 1 --warm-up-time 1",
+            # The cold first capture runs each measurement in a fresh child process and does not use Criterion.
+            prefix + "rio-vt --bench capture_cold --locked",
         )])
         uploads = [step for step in job["steps"]
                    if step.get("uses", "").startswith("actions/upload-artifact@")]
