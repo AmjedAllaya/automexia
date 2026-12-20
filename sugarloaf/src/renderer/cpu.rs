@@ -795,7 +795,7 @@ fn fill_translucent_simd(
         // 256-bit chunks first.
         let mut chunks8 = row.chunks_exact_mut(8);
         for chunk in &mut chunks8 {
-            let dst = u32x8::new([
+            let dst = u32x8::from_array([
                 chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6],
                 chunk[7],
             ]);
@@ -808,7 +808,7 @@ fn fill_translucent_simd(
         // 128-bit tail.
         let mut chunks4 = tail.chunks_exact_mut(4);
         for chunk in &mut chunks4 {
-            let dst = u32x4::new([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            let dst = u32x4::from_array([chunk[0], chunk[1], chunk[2], chunk[3]]);
             let out = blend_over_simd_const_src_x4(src_v4, inv_v4, dst) & mask_rgb_x4;
             let arr = out.to_array();
             chunk.copy_from_slice(&arr);
@@ -926,8 +926,8 @@ fn draw_glyph(
         let mut dst_chunks = dst_row.chunks_exact_mut(4);
         let mut src_chunks = src_row.chunks_exact(4);
         for (dchunk, schunk) in (&mut dst_chunks).zip(&mut src_chunks) {
-            let dst = u32x4::new([dchunk[0], dchunk[1], dchunk[2], dchunk[3]]);
-            let src = u32x4::new([schunk[0], schunk[1], schunk[2], schunk[3]]);
+            let dst = u32x4::from_array([dchunk[0], dchunk[1], dchunk[2], dchunk[3]]);
+            let src = u32x4::from_array([schunk[0], schunk[1], schunk[2], schunk[3]]);
             let out = blend_over_simd_var_src_x4(src, dst) & mask_rgb_x4;
             let arr = out.to_array();
             dchunk.copy_from_slice(&arr);
