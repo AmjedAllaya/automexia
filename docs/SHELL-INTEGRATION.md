@@ -166,6 +166,15 @@ the bare system client. Set `AUTOMEXIA_SSH=0` before the integration loads, or
 environment offer while keeping the `TERM` repair, run
 `automexia +ssh --integration terminal --forward-env=false -- host` directly.
 
+Automexia never edits your shell profile, so set these switches where every new
+pane receives them: the `env-vars` list in the
+[configuration](CONFIGURATION.md), for example
+`env-vars = ["AUTOMEXIA_SSH=0"]` or `env-vars = ["AUTOMEXIA_SSH_TERMINFO=1"]`.
+The new value applies to panes opened after you restart Automexia, and removing
+the entry restores the default. Shells without the function, and tools other
+than `ssh` that start a shell elsewhere, are covered in
+[Troubleshooting](TROUBLESHOOTING.md#a-container-another-account-or-another-tool-reports-an-unknown-terminal-type).
+
 The function also carries the opt-in remote terminal definition: with
 `AUTOMEXIA_SSH_TERMINFO=1` in the shell, the first `ssh` to each host installs
 Automexia's terminfo entry into that account's `~/.terminfo` and the host then
