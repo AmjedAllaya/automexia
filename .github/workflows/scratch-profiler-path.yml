@@ -1,0 +1,45 @@
+name: Scratch profiler script path
+on:
+  push:
+    branches: ['scratch/powershell-profiler-**']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check out the unfixed script for comparison
+        shell: bash
+        run: git worktree add "$RUNNER_TEMP/old" origin/main
+      - name: Control, unfixed script under Windows PowerShell -File (expected to fail)
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Push-Location "$env:RUNNER_TEMP\old"
+          powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/ci/profile_powershell_load.ps1
+          "exit=$LASTEXITCODE"
+          Pop-Location
+      - name: Fixed script, the exact lines the CI step runs
+        if: always()
+        shell: pwsh
+        run: |
+          pwsh -NoLogo -NoProfile -File tools/ci/profile_powershell_load.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/ci/profile_powershell_load.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Fixed script from another working directory
+        if: always()
+        shell: pwsh
+        run: |
+          Push-Location $env:RUNNER_TEMP
+          $script = Join-Path $env:GITHUB_WORKSPACE 'tools\ci\profile_powershell_load.ps1'
+          powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File $script
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoLogo -NoProfile -File $script
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
