@@ -1,8 +1,8 @@
 //! Explicit desktop-editor handoff; no shell execution, installation or startup work.
 use super::{
+    command_preferences,
     desktop_path::{self, Kind},
     local_tools::ToolSession,
-    private_fs,
 };
 use crate::cli::EditCommand;
 use serde::Deserialize;
@@ -11,7 +11,6 @@ use std::{
     path::Path,
 };
 
-const MAX_CONFIG_BYTES: usize = 16 * 1024;
 const MAX_POSITION: u32 = i32::MAX as u32;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Deserialize)]
@@ -36,36 +35,16 @@ impl Editor {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Preferences {
-    version: u32,
-    editor: Editor,
-}
-
 fn config_error() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData,
-        "invalid user amx.toml; use a regular unlinked UTF-8 file up to 16 KiB with version = 1 and editor = 'vscode', 'vscode-insiders' or 'disabled'")
+        "invalid user amx.toml; use a regular unlinked UTF-8 file up to 16 KiB with version = 1, an optional editor = 'vscode', 'vscode-insiders' or 'disabled', and an optional [places] table")
 }
 
 fn selected_editor(root: &Path, override_editor: Option<Editor>) -> io::Result<Editor> {
-    let configured = match private_fs::read_bounded_untrusted_regular(
-        &root.join("amx.toml"),
-        MAX_CONFIG_BYTES,
-    )
-    .map_err(|_| config_error())?
-    {
-        None => Editor::default(),
-        Some(bytes) => {
-            let text = std::str::from_utf8(&bytes).map_err(|_| config_error())?;
-            let preferences: Preferences =
-                toml::from_str(text).map_err(|_| config_error())?;
-            if preferences.version != 1 {
-                return Err(config_error());
-            }
-            preferences.editor
-        }
-    };
+    let configured = command_preferences::load(root)
+        .map_err(|_| config_error())?
+        .editor
+        .unwrap_or_default();
     // A one-off preference must not bypass the user's explicit disable policy.
     configured.scheme()?;
     let selected = override_editor.unwrap_or(configured);
@@ -283,13 +262,11 @@ mod tests {
             assert!(!error.to_string().contains("private fixture"));
         }
         let base = "version = 1\neditor = 'vscode'\n#";
-        for size in [MAX_CONFIG_BYTES - 1, MAX_CONFIG_BYTES, MAX_CONFIG_BYTES + 1] {
+        let limit = command_preferences::MAX_BYTES;
+        for size in [limit - 1, limit, limit + 1] {
             let text = format!("{base}{}", "x".repeat(size - base.len()));
             std::fs::write(&file, &text).unwrap();
-            assert_eq!(
-                selected_editor(root.path(), None).is_ok(),
-                size <= MAX_CONFIG_BYTES
-            );
+            assert_eq!(selected_editor(root.path(), None).is_ok(), size <= limit);
             assert_eq!(std::fs::read(&file).unwrap(), text.as_bytes());
         }
         std::fs::write(&file, [0xff, 0xfe]).unwrap();
@@ -297,6 +274,33 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
         assert!(selected_editor(root.path(), None).is_err());
+    }
+
+    #[test]
+    fn amx_edit_shares_the_file_with_places_and_an_editor_is_optional() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("amx.toml");
+        // A file that only defines places leaves the editor at its default.
+        std::fs::write(&file, "version = 1\n[places]\nwork = '~/src/work'\n").unwrap();
+        assert_eq!(selected_editor(root.path(), None).unwrap(), Editor::Vscode);
+        // A places table does not change what the editor setting means.
+        std::fs::write(
+            &file,
+            "version = 1\neditor = 'disabled'\n[places]\nwork = '~/w'\n",
+        )
+        .unwrap();
+        assert_eq!(
+            selected_editor(root.path(), Some(Editor::Vscode))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        // A table that is not a table of strings is still an invalid file.
+        std::fs::write(&file, "version = 1\n[places]\nwork = 5\n").unwrap();
+        assert_eq!(
+            selected_editor(root.path(), None).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]

@@ -195,8 +195,8 @@ pub struct FindCommand {
 #[derive(Args)]
 pub struct CdCommand {
     /// Place such as home, desktop, documents, downloads, pictures, music or videos,
-    /// optionally followed by a subfolder (desktop/projects). A unique prefix works.
-    /// Lists the places when omitted.
+    /// or one you named in amx.toml, optionally followed by a subfolder
+    /// (desktop/projects). A unique prefix works. Lists the places when omitted.
     #[clap(value_hint = ValueHint::Other)]
     pub place: Option<String>,
     /// Print the folder instead of changing to it; integrated shells use this.

@@ -1636,7 +1636,10 @@ pays more for each start. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the
 file the way the helper's first argument does and is not a user setting.
 
 `amx cd <place>` is covered in three layers. The Rust unit tests of `places.rs` cover name
-resolution, bounds and the drive mapping. `python3 -m unittest tools.ci.test_amx_cd_wrappers`
+resolution, bounds and the drive mapping, and the places of `amx.toml` (validation,
+precedence, native and guest expansion, an unusable file) beside the shared reader
+in `command_preferences.rs`; the `amx_cd_benchmark_*` tests are ignored microbenchmarks
+(`cargo test -p automexia-terminal --lib --release -- --ignored amx_cd_benchmark --nocapture`). `python3 -m unittest tools.ci.test_amx_cd_wrappers`
 runs the real Bash, Zsh, Fish and PowerShell `amx` functions against a stand-in helper (a shell
 that is not installed is skipped) and pins the exact Command Prompt `amxcd` macro and its
 opt-outs. `tools/ci/test_amx_cd_windows.ps1` runs natively on Windows: the real `amx` function
