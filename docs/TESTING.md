@@ -1901,6 +1901,11 @@ control and two identical frames. They establish virtual X11 window evidence,
 not Wayland, hardware GPU, physical mixed-DPI, Orca or real OS IME coverage.
 Those and Narrator/NVDA/VoiceOver remain separate native certification gates.
 
+The Windows controlled raster job runs the `tools/ci` unit tests before any
+native check. A test must therefore stay portable: patch a POSIX-only attribute
+such as `os.sysconf` with `create=True`, or the test fails on Windows and the
+native checks after it never run.
+
 #### Refreshing reviewed references after a deliberate pixel change
 
 Linux fails regular CI as soon as pixels change. Windows and both macOS

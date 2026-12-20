@@ -332,7 +332,7 @@ print('test result: ok. 1 passed; 0 failed; 0 ignored;')
         from unittest.mock import mock_open
 
         with patch('builtins.open', mock_open(read_data=b'cpu  1 2 3 4 5 6 7 800 0 0\ncpu0 1 2 3 4 5 6 7 8 0 0\n')), \
-                patch.object(visual.os, 'sysconf', return_value=100):
+                patch.object(visual.os, 'sysconf', create=True, return_value=100):
             self.assertEqual(visual.cpu_steal_seconds(), 8.0)
         with patch('builtins.open', side_effect=FileNotFoundError):
             self.assertIsNone(visual.cpu_steal_seconds())
