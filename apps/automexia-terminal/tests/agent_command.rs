@@ -197,6 +197,62 @@ fn the_agents_table_of_the_configuration_is_read_by_the_extension() {
     assert!(report.get("configuration_error").is_none(), "{report}");
 }
 
+/// What choosing the extension in the extension list leaves on disk.
+fn choose(home: &Path, marker: &str) {
+    let directory = home.join("extensions").join("automexia.agent-workspace");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join(marker), "enabled=true\n").unwrap();
+}
+
+#[test]
+fn a_machine_with_no_configuration_file_has_the_workspace_off_without_an_error() {
+    let home = tempfile::tempdir().unwrap();
+    let report = status_json(home.path());
+    assert_eq!(report["enabled"], false, "{report}");
+    assert!(report.get("configuration_error").is_none(), "{report}");
+}
+
+#[test]
+fn turning_the_extension_on_in_the_list_needs_no_configuration_edit() {
+    let home = tempfile::tempdir().unwrap();
+    choose(home.path(), "installed");
+    let report = status_json(home.path());
+    assert_eq!(report["enabled"], true, "{report}");
+    let spool = tempfile::tempdir().unwrap();
+    let plain = automexia(
+        home.path(),
+        &["agent", "status", "--spool", spool.path().to_str().unwrap()],
+    );
+    assert_eq!(plain.status.code(), Some(0), "{plain:?}");
+    assert!(
+        text(&plain.stdout).contains("Agent workspace: on."),
+        "{plain:?}"
+    );
+}
+
+#[test]
+fn turning_the_extension_off_in_the_list_beats_enabled_in_the_configuration() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        home.path().join("config.toml"),
+        "[agents]\nenabled = true\n",
+    )
+    .unwrap();
+    assert_eq!(status_json(home.path())["enabled"], true, "the file alone");
+    choose(home.path(), "disabled");
+    assert_eq!(status_json(home.path())["enabled"], false);
+}
+
+#[test]
+fn a_table_that_does_not_fit_is_reported_even_when_the_list_says_on() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("config.toml"), "[agents]\nsurprise = 1\n").unwrap();
+    choose(home.path(), "installed");
+    let report = status_json(home.path());
+    assert!(report["enabled"].is_null(), "{report}");
+    assert!(report["configuration_error"].is_string(), "{report}");
+}
+
 #[test]
 fn an_absent_agents_table_means_the_workspace_is_off() {
     let home = tempfile::tempdir().unwrap();

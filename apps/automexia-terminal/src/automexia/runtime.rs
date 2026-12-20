@@ -21,6 +21,7 @@ use automexia_extension_runtime::{
 use rio_backend::config::presentation::GitChangesMarker;
 
 use super::builtins::devops::{self, DevOpsSnapshot};
+use super::builtins::{activation_changed, enabled_by_configuration};
 use super::kubernetes_probe::ProbeBroker;
 use super::marketplace::{self, MarketItem};
 use super::state;
@@ -697,6 +698,9 @@ pub fn toggle(id: &str) -> Result<bool, String> {
     };
 
     state::set_installed(manifest, next)?;
+    // An extension that applies its switch to new panes learns of the change
+    // here, so the next pane follows it without a restart.
+    activation_changed(id);
 
     let mut runtime = write_runtime();
     let cleared_devops = if next {
@@ -931,7 +935,9 @@ fn process_inventory(request: InventoryRequest) {
     let installed = catch_unwind(AssertUnwindSafe(|| {
         marketplace::descriptors()
             .iter()
-            .filter(|manifest| state::is_installed(manifest))
+            .filter(|manifest| {
+                state::is_installed(manifest) || enabled_by_configuration(manifest)
+            })
             .map(|manifest| manifest.id.to_owned())
             .collect()
     }))

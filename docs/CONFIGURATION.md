@@ -1121,14 +1121,20 @@ its ownership.
 
 Automexia can follow the AI coding agents that run in your panes (Claude Code
 and Codex), show whether each one is working, waiting for you, finished or
-failed, and let you approve or deny a risky command in one place. It is off
-until you turn it on:
+failed, and let you approve or deny a risky command in one place. It is an
+optional extension and is off until you turn it on, either in Extensions in the
+command palette or here:
 
 ```toml
 [agents]
 enabled = true
 on-error = "defer"
 ```
+
+Your choice in Extensions wins. Until you use that switch, `enabled` decides, so
+an existing configuration keeps working. If you turned it off in Extensions and
+later want the file to decide again, remove the extension's `disabled` marker
+from `extensions/automexia.agent-workspace/` in your configuration directory.
 
 Turning it on adds four environment variables to panes that start afterwards.
 It installs nothing into an agent's own settings: run

@@ -209,7 +209,7 @@ fn collect_facts(host: &HostFacts, args: &DoctorArgs) -> Facts {
         });
     Facts {
         config_enabled: host
-            .configured_settings()
+            .effective_settings()
             .ok()
             .map(|settings| settings.enabled),
         in_agent_pane: non_empty_env(SPOOL_ENV).is_some(),

@@ -25,13 +25,19 @@ keep working exactly as before whenever Automexia is not involved.
 
 ## Turn it on
 
-1. Add this to your Automexia configuration, then open a new pane. Panes that
-   were already open keep their old environment.
+1. Turn the agent workspace extension on, then open a new pane. Panes that
+   were already open keep their old environment. Do either of these:
 
-   ```toml
-   [agents]
-   enabled = true
-   ```
+   - Open the command palette, choose Extensions, and turn on Agent workspace.
+   - Or add this to your Automexia configuration:
+
+     ```toml
+     [agents]
+     enabled = true
+     ```
+
+   Your choice in Extensions wins over the file. Until you use that switch,
+   the file decides, so a configuration written earlier keeps working.
 
 2. Connect each agent. This keeps a backup of the original settings file next
    to it (`<name>.automexia-backup`) and changes nothing else in it.
@@ -311,12 +317,12 @@ stayed silent.
 |---|---|
 | Nothing seems connected | Run `automexia agent doctor` from a pane Automexia opened; it names what is missing and the command to fix it. |
 | Every call asks, even ones your rules allow | A managed policy is present but cannot be trusted. `automexia agent policy verify` says why; ask your administrator to sign it again. |
-| The board shows no panes | Is `[agents] enabled = true` set, and was the pane opened afterwards? Did `hooks install` run, and did you restart the agent (and trust the hooks in Codex)? |
+| The board shows no panes | Is the agent workspace turned on (Extensions in the command palette, or `[agents] enabled = true`), and was the pane opened afterwards? Did `hooks install` run, and did you restart the agent (and trust the hooks in Codex)? |
 | An agent asks in its own prompt as before | That is the safe default: the board is not running, the question timed out, or a rule said `defer`. |
 | `another board is already running` | One board serves one machine. Close the other, or wait ten seconds if it stopped. |
 | `the audit log ... cannot be opened` | The log failed verification or is in use. Move it aside, or start the board with `--no-audit`. |
 | Every call is blocked when no board runs | `[agents] on-error = "deny"` is set. Use `"defer"` unless you want that. |
 
 To remove everything: `automexia agent hooks uninstall --agent <agent>`, then
-set `[agents] enabled = false`. Delete the audit log and rule file yourself if
+turn the agent workspace off in Extensions (or set `[agents] enabled = false`). Delete the audit log and rule file yourself if
 you no longer want them.
