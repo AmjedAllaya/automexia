@@ -38,6 +38,10 @@ const ACTIONS_WIDTH: f32 = 132.0;
 /// The explorer's status line sits between the scroll track and the key hint.
 const EXPLORER_FOOTER: f32 = 68.0;
 const PLAIN_FOOTER: f32 = 48.0;
+/// What the viewer says when a capture is over `TableLimits::VIEWER`. The
+/// numbers are checked against the limits by a test.
+const CAPACITY_MESSAGE: &str =
+    "Table exceeds view limits (4,096 rows or 1 MiB). Select a smaller table.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Press {
@@ -1315,9 +1319,7 @@ impl TableView {
             }
         } else {
             let message = match self.content.as_ref().map(|(_, result)| result) {
-                Some(Err(TableError::Capacity)) => {
-                    "Table exceeds view limits. Select a smaller table."
-                }
+                Some(Err(TableError::Capacity)) => CAPACITY_MESSAGE,
                 Some(Err(TableError::InvalidText)) => {
                     "Unsupported control text. Return to terminal to inspect."
                 }

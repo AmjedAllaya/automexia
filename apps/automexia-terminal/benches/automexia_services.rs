@@ -583,6 +583,102 @@ fn core_table_view(c: &mut Criterion) {
             black_box(context)
         })
     });
+    // The viewer's own, longer limit: 4,096 rows. Detection, explorer open,
+    // sort and filter, and the whole capture from a VT grid, each with the
+    // result asserted while it is timed.
+    {
+        use automexia_terminal::automexia::table_output::capture;
+        use automexia_ui_model::tables::{Explorer, TableLimits};
+        use rio_backend::{
+            ansi::CursorShape,
+            crosswords::{Crosswords, CrosswordsSize},
+            event::{VoidListener, WindowId},
+            performer::handler::Processor,
+        };
+        let long_rows: Vec<String> =
+            std::iter::once(format!("{:<10}{:<9}{:<9}{}", "NAME", "CPU", "SIZE", "AGE"))
+                .chain((1..4096).map(|row| {
+                    let name = format!("pod-{row}");
+                    let cpu = format!("{}.{}%", (row * 37) % 100, row % 10);
+                    let size = format!("{}.{}Mi", (row * 53) % 900, row % 10);
+                    let age = format!("{}h{}m", (row * 7) % 48, (row * 11) % 60);
+                    format!("{name:<10}{cpu:<9}{size:<9}{age}")
+                }))
+                .collect();
+        group.bench_function("viewer_detect_4096_checked", |b| {
+            b.iter(|| {
+                let table = Table::detect_within(
+                    black_box(long_rows.clone()),
+                    cell_width,
+                    TableLimits::VIEWER,
+                )
+                .unwrap();
+                assert_eq!(table.source().len(), 4096);
+                assert_eq!(table.column_starts(), &[0, 10, 19, 28]);
+                black_box(table)
+            })
+        });
+        let long =
+            Table::detect_within(long_rows.clone(), cell_width, TableLimits::VIEWER)
+                .unwrap();
+        group.bench_function("explore_open_4096_checked", |b| {
+            b.iter(|| {
+                let explorer = Explorer::new(black_box(&long)).unwrap();
+                assert_eq!(explorer.shown().len(), 4095);
+                black_box(explorer)
+            })
+        });
+        for (name, column) in [
+            ("explore_sort_text_4096_checked", 0),
+            ("explore_sort_percent_4096_checked", 1),
+            ("explore_sort_size_4096_checked", 2),
+            ("explore_sort_duration_4096_checked", 3),
+        ] {
+            group.bench_function(name, |b| {
+                let mut explorer = Explorer::new(&long).unwrap();
+                b.iter(|| {
+                    explorer.toggle_sort(black_box(&long), column);
+                    assert_eq!(explorer.shown().len(), 4095);
+                    assert!(explorer.sort().is_some());
+                    explorer.toggle_sort(&long, column);
+                    explorer.toggle_sort(&long, column);
+                    assert_eq!(explorer.sort(), None);
+                })
+            });
+        }
+        group.bench_function("explore_filter_4096_checked", |b| {
+            let mut explorer = Explorer::new(&long).unwrap();
+            b.iter(|| {
+                explorer.set_filter(black_box(&long), "pod-2 mi");
+                assert!(!explorer.shown().is_empty());
+                explorer.set_filter(&long, "!pod-2");
+                assert!(explorer.shown().len() < 4095);
+                explorer.set_filter(&long, "");
+                assert_eq!(explorer.shown().len(), 4095);
+            })
+        });
+        let mut terminal = Crosswords::new(
+            CrosswordsSize::new(80, 24),
+            CursorShape::Block,
+            VoidListener {},
+            WindowId::from(0),
+            0,
+            6000,
+        );
+        let output = format!("{}\r\n\r\nprompt ", long_rows.join("\r\n"));
+        let mut parser = Processor::default();
+        for chunk in output.as_bytes().chunks(4096) {
+            parser.advance(&mut terminal, chunk);
+        }
+        group.bench_function("viewer_capture_4096_checked", |b| {
+            b.iter(|| {
+                let table = capture(black_box(&terminal)).unwrap();
+                assert_eq!(table.source().len(), 4096);
+                assert_eq!(table.source()[4095], long_rows[4095]);
+                black_box(table)
+            })
+        });
+    }
     group.bench_function("inline_wrap_checked", |b| {
         b.iter(|| {
             for width in [9, 37, 80, 256] {

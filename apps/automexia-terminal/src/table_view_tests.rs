@@ -1077,3 +1077,69 @@ fn table_view_tells_screen_reader_and_keyboard_users_about_row_actions() {
     assert!(!headerless.hint().contains("Enter: actions"));
     assert!(!headerless.accessibility_summary().contains("Quick Actions"));
 }
+
+fn long_view(rows: usize) -> (TableView, Vec<String>) {
+    let source: Vec<String> =
+        std::iter::once(format!("{:<8}{:<8}{}", "USER", "PID", "COMMAND"))
+            .chain((1..rows).map(|row| format!("{:<8}{:<8}job-{row}", "svc", row)))
+            .collect();
+    let table = Table::detect_within(
+        source.clone(),
+        cell_width,
+        automexia_ui_model::tables::TableLimits::VIEWER,
+    )
+    .unwrap();
+    let mut view = TableView::default();
+    view.open(7, Ok(table));
+    view.fit(900.0, 400.0, 14.0, 9.0);
+    (view, source)
+}
+
+#[test]
+fn table_view_scrolls_to_the_last_row_of_a_table_longer_than_inline_presentation() {
+    use automexia_ui_model::tables::{MAX_TABLE_ROWS, MAX_VIEWER_TABLE_ROWS};
+    for rows in [MAX_TABLE_ROWS + 50, 1000, MAX_VIEWER_TABLE_ROWS] {
+        let (mut view, source) = long_view(rows);
+        assert!(view.can_format());
+        tap(&mut view, NamedKey::End);
+        let explorer = view.explorer.as_ref().unwrap();
+        assert_eq!(explorer.cursor(), rows - 2, "{rows} rows");
+        assert_eq!(explorer.cursor_row(), Some(rows - 1));
+        // The view follows the cursor all the way down, not to row 256.
+        let (top, body) = (view.viewport.row(), view.body_rows());
+        assert!(
+            (top..top + body).contains(&(rows - 2)),
+            "{rows}: {top} {body}"
+        );
+        // The cell under the cursor is the last printed row's, as printed.
+        assert_eq!(view.copy_text().unwrap(), source.join("\n"));
+        tap(&mut view, NamedKey::Home);
+        assert_eq!(
+            (
+                view.explorer.as_ref().unwrap().cursor(),
+                view.viewport.row()
+            ),
+            (0, 0)
+        );
+        // Sorting a long table keeps every row and the last-row reach.
+        press(&mut view, "s", ModifiersState::empty());
+        press(&mut view, "s", ModifiersState::empty());
+        assert_eq!(shown(&view).len(), rows - 1);
+        tap(&mut view, NamedKey::End);
+        assert_eq!(view.explorer.as_ref().unwrap().cursor(), rows - 2);
+    }
+}
+
+#[test]
+fn table_view_names_the_limits_it_enforces_when_a_capture_is_too_long() {
+    use automexia_ui_model::tables::{MAX_VIEWER_TABLE_BYTES, MAX_VIEWER_TABLE_ROWS};
+    assert_eq!(MAX_VIEWER_TABLE_ROWS, 4096);
+    assert_eq!(MAX_VIEWER_TABLE_BYTES, 1024 * 1024);
+    assert!(CAPACITY_MESSAGE.contains("4,096 rows"));
+    assert!(CAPACITY_MESSAGE.contains("1 MiB"));
+    let mut view = TableView::default();
+    view.open(7, Err(TableError::Capacity));
+    view.fit(900.0, 400.0, 14.0, 9.0);
+    assert!(view.explorer.is_none());
+    assert!(view.copy_text().is_none());
+}

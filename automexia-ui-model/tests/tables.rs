@@ -1,4 +1,8 @@
-use automexia_ui_model::tables::{Table, TableError, TableViewport};
+use automexia_ui_model::tables::{
+    CandidateSchema, DetectionError, Table, TableDetectionBudget, TableError,
+    TableLimits, TableViewport, MAX_TABLE_BYTES, MAX_TABLE_ROWS, MAX_VIEWER_TABLE_BYTES,
+    MAX_VIEWER_TABLE_ROWS,
+};
 
 #[path = "support/compact_table_fixture.rs"]
 mod compact_table_fixture;
@@ -1031,4 +1035,150 @@ fn blank_corner_requires_numeric_columns_and_real_row_labels() {
             );
         }
     }
+}
+
+/// A `ps`-shaped table with `rows` source rows in all: one header and
+/// `rows - 1` data rows, printed in fixed columns.
+fn long_rows(rows: usize) -> Vec<String> {
+    std::iter::once(format!("{:<8}{:<8}{}", "USER", "PID", "COMMAND"))
+        .chain(
+            (1..rows)
+                .map(|row| format!("{:<8}{:<8}{}", "svc", row, format!("job-{row}"))),
+        )
+        .collect()
+}
+
+#[test]
+fn inline_limits_stay_strict_while_the_viewer_holds_a_longer_table() {
+    assert_eq!(TableLimits::INLINE.rows(), MAX_TABLE_ROWS);
+    assert_eq!(TableLimits::INLINE.bytes(), MAX_TABLE_BYTES);
+    assert_eq!(TableLimits::VIEWER.rows(), MAX_VIEWER_TABLE_ROWS);
+    assert_eq!(TableLimits::VIEWER.bytes(), MAX_VIEWER_TABLE_BYTES);
+    assert_eq!((MAX_TABLE_ROWS, MAX_TABLE_BYTES), (256, 256 * 1024));
+    assert_eq!(
+        (MAX_VIEWER_TABLE_ROWS, MAX_VIEWER_TABLE_BYTES),
+        (4096, 1 << 20)
+    );
+
+    // Inline recognition is exactly as before: 256 rows pass, 257 do not.
+    assert!(Table::detect(long_rows(MAX_TABLE_ROWS), cells).is_ok());
+    assert_eq!(
+        Table::detect(long_rows(MAX_TABLE_ROWS + 1), cells).err(),
+        Some(TableError::Capacity)
+    );
+    // The viewer takes the same text up to its own limit, byte for byte.
+    for rows in [MAX_TABLE_ROWS + 1, 1000, MAX_VIEWER_TABLE_ROWS] {
+        let source = long_rows(rows);
+        let table = Table::detect_within(source.clone(), cells, TableLimits::VIEWER)
+            .unwrap_or_else(|error| panic!("{rows} rows: {error:?}"));
+        assert_eq!(table.source(), source);
+        assert_eq!(table.column_starts(), &[0, 8, 16]);
+    }
+    // One row over the viewer limit is refused, never cut short.
+    assert_eq!(
+        Table::detect_within(
+            long_rows(MAX_VIEWER_TABLE_ROWS + 1),
+            cells,
+            TableLimits::VIEWER
+        )
+        .err(),
+        Some(TableError::Capacity)
+    );
+}
+
+#[test]
+fn the_byte_limit_follows_the_limits_it_is_given() {
+    // 300 rows of about 910 bytes: over inline's 256 KiB, inside the viewer's
+    // 1 MiB. Four times as many rows pass the row limit but not the byte limit.
+    let wide = |rows: usize| -> Vec<String> {
+        std::iter::once(format!("{:<10}{}", "NAME", "VALUE"))
+            .chain((1..rows).map(|row| format!("{:<10}{}", row, "x".repeat(900))))
+            .collect()
+    };
+    let inline_bytes = |rows: &[String]| rows.iter().map(String::len).sum::<usize>();
+    let medium = wide(300);
+    assert!(inline_bytes(&medium) > MAX_TABLE_BYTES);
+    assert_eq!(
+        Table::detect(medium.clone(), cells).err(),
+        Some(TableError::Capacity)
+    );
+    assert!(Table::detect_within(medium, cells, TableLimits::VIEWER).is_ok());
+    let huge = wide(1300);
+    assert!(inline_bytes(&huge) > MAX_VIEWER_TABLE_BYTES);
+    assert!(huge.len() <= MAX_VIEWER_TABLE_ROWS);
+    assert_eq!(
+        Table::detect_within(huge, cells, TableLimits::VIEWER).err(),
+        Some(TableError::Capacity)
+    );
+}
+
+#[test]
+fn the_detection_budget_keeps_inline_limits_unless_asked_otherwise() {
+    let mut inline = TableDetectionBudget::default();
+    assert_eq!(inline.limits(), TableLimits::INLINE);
+    assert_eq!(
+        inline.detect(long_rows(MAX_TABLE_ROWS + 1), cells).err(),
+        Some(DetectionError::Table(TableError::Capacity))
+    );
+    assert_eq!(
+        inline.attempts(),
+        0,
+        "a refused size never spends an attempt"
+    );
+
+    let mut viewer = TableDetectionBudget::with_limits(TableLimits::VIEWER);
+    assert_eq!(viewer.limits(), TableLimits::VIEWER);
+    assert!(viewer.detect(long_rows(1000), cells).is_ok());
+    assert_eq!(viewer.attempts(), 1);
+    assert_eq!(
+        viewer
+            .detect(long_rows(MAX_VIEWER_TABLE_ROWS + 1), cells)
+            .err(),
+        Some(DetectionError::Table(TableError::Capacity))
+    );
+    assert_eq!(viewer.attempts(), 1);
+}
+
+#[test]
+fn candidate_admission_uses_the_budget_limits_for_the_prefix() {
+    let prefix = long_rows(300);
+    let next = format!("{:<8}{:<8}{}", "svc", 300, "job-300");
+    fn rows(prefix: &[String]) -> Vec<&str> {
+        prefix.iter().map(String::as_str).collect()
+    }
+
+    // Inline: a 300-row prefix is over the limit and spends no attempt.
+    let mut budget = TableDetectionBudget::default();
+    assert_eq!(
+        CandidateSchema::default().admits_row(rows(&prefix), &next, cells, &mut budget),
+        Err(DetectionError::Table(TableError::Capacity))
+    );
+    assert_eq!(budget.attempts(), 0);
+
+    // Viewer: the same prefix is admitted, and one past the viewer limit is not.
+    let mut budget = TableDetectionBudget::with_limits(TableLimits::VIEWER);
+    assert_eq!(
+        CandidateSchema::default().admits_row(rows(&prefix), &next, cells, &mut budget),
+        Ok(true)
+    );
+    let over = long_rows(MAX_VIEWER_TABLE_ROWS + 1);
+    let mut budget = TableDetectionBudget::with_limits(TableLimits::VIEWER);
+    assert_eq!(
+        CandidateSchema::default().admits_row(rows(&over), &next, cells, &mut budget),
+        Err(DetectionError::Table(TableError::Capacity))
+    );
+    assert_eq!(budget.attempts(), 0);
+}
+
+#[test]
+fn the_viewport_reaches_the_last_row_of_the_longest_viewer_table() {
+    let mut view = TableViewport::default();
+    view.fit(40, MAX_VIEWER_TABLE_ROWS, 40, 24);
+    view.scroll(0, isize::MAX);
+    assert_eq!(view.row(), MAX_VIEWER_TABLE_ROWS - 24);
+    assert!(!view.scroll(0, 1));
+    // A caller can never scroll past the longest table the viewer holds.
+    view.fit(40, MAX_VIEWER_TABLE_ROWS * 10, 40, 24);
+    view.scroll(0, isize::MAX);
+    assert_eq!(view.row(), MAX_VIEWER_TABLE_ROWS - 24);
 }

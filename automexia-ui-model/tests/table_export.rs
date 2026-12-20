@@ -2,7 +2,10 @@
 //! own cell text, leave out rule rows, and refuse column formats without header
 //! evidence. Fixtures use fictional values; no real host, user or path appears.
 
-use automexia_ui_model::tables::{ExportError, ExportFormat, Table, MAX_EXPORT_BYTES};
+use automexia_ui_model::tables::{
+    ExportError, ExportFormat, Table, TableLimits, MAX_EXPORT_BYTES,
+    MAX_VIEWER_TABLE_ROWS,
+};
 use proptest::prelude::*;
 
 fn cells(text: &str) -> usize {
@@ -482,5 +485,31 @@ proptest! {
             }
         }
         prop_assert_eq!(json.as_array().unwrap().len(), expected.len() - 1);
+    }
+}
+
+#[test]
+fn every_format_exports_the_longest_viewer_table_within_the_ceiling() {
+    let source: Vec<String> =
+        std::iter::once(format!("{:<8}{:<8}{}", "NAME", "PID", "NOTE"))
+            .chain((1..MAX_VIEWER_TABLE_ROWS).map(|n| {
+                format!("{:<8}{:<8}{}", format!("job-{n}"), n, "a, \"quoted\" note")
+            }))
+            .collect();
+    let table = Table::detect_within(source.clone(), cells, TableLimits::VIEWER).unwrap();
+    assert_eq!(
+        table.export(ExportFormat::Plain).unwrap(),
+        source.join("\n")
+    );
+    for (format, lines) in [
+        (ExportFormat::Tsv, MAX_VIEWER_TABLE_ROWS),
+        (ExportFormat::Csv, MAX_VIEWER_TABLE_ROWS),
+        (ExportFormat::Markdown, MAX_VIEWER_TABLE_ROWS + 1),
+        (ExportFormat::Json, MAX_VIEWER_TABLE_ROWS + 1),
+    ] {
+        let text = table.export(format).unwrap();
+        assert!(text.len() < MAX_EXPORT_BYTES, "{format:?}");
+        assert_eq!(text.lines().count(), lines, "{format:?}");
+        assert!(text.contains("job-4095"), "{format:?}");
     }
 }

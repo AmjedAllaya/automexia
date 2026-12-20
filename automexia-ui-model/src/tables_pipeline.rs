@@ -9,28 +9,45 @@ pub enum DetectionError {
 }
 
 /// Bootstrap and final detection share a ceiling; at least half remains for
-/// complete models. A cached schema does not consume additional attempts.
-#[derive(Default)]
+/// complete models. A cached schema does not consume additional attempts. The
+/// row and byte limits default to inline presentation's; only an explicit
+/// action, such as the focused viewer, asks for [`TableLimits::VIEWER`].
 pub struct TableDetectionBudget {
     attempts: usize,
+    limits: TableLimits,
+}
+impl Default for TableDetectionBudget {
+    fn default() -> Self {
+        Self::with_limits(TableLimits::INLINE)
+    }
 }
 impl TableDetectionBudget {
+    pub const fn with_limits(limits: TableLimits) -> Self {
+        Self {
+            attempts: 0,
+            limits,
+        }
+    }
     pub fn attempts(&self) -> usize {
         self.attempts
+    }
+    pub fn limits(&self) -> TableLimits {
+        self.limits
     }
     pub fn detect(
         &mut self,
         source: Vec<String>,
         cell_width: impl Fn(&str) -> usize,
     ) -> Result<Table, DetectionError> {
-        if source.len() > MAX_TABLE_ROWS {
+        if source.len() > self.limits.rows() {
             return Err(DetectionError::Table(TableError::Capacity));
         }
         if self.attempts >= MAX_TABLE_MODEL_ATTEMPTS {
             return Err(DetectionError::Budget);
         }
         self.attempts += 1;
-        Table::detect(source, cell_width).map_err(DetectionError::Table)
+        Table::detect_within(source, cell_width, self.limits)
+            .map_err(DetectionError::Table)
     }
     fn has_schema_budget(&self) -> bool {
         self.attempts < MAX_TABLE_MODEL_ATTEMPTS / 2
@@ -75,14 +92,15 @@ impl CandidateSchema {
         if !budget.has_schema_budget() {
             return Err(DetectionError::Budget);
         }
+        let limits = budget.limits();
         let mut source = Vec::new();
         let mut bytes = 0usize;
         for line in prefix {
             bytes = bytes
                 .checked_add(line.len())
-                .filter(|bytes| *bytes <= MAX_TABLE_BYTES)
+                .filter(|bytes| *bytes <= limits.bytes())
                 .ok_or(DetectionError::Table(TableError::Capacity))?;
-            if source.len() >= MAX_TABLE_ROWS {
+            if source.len() >= limits.rows() {
                 return Err(DetectionError::Table(TableError::Capacity));
             }
             source.push(line.to_owned());
@@ -99,10 +117,10 @@ impl CandidateSchema {
                 }
             }
         }
-        if source.len() >= MAX_TABLE_ROWS
+        if source.len() >= limits.rows()
             || bytes
                 .checked_add(row.len())
-                .is_none_or(|bytes| bytes > MAX_TABLE_BYTES)
+                .is_none_or(|bytes| bytes > limits.bytes())
         {
             return Err(DetectionError::Table(TableError::Capacity));
         }

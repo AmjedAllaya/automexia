@@ -2580,7 +2580,10 @@ This isolated CPU surface does not certify native modal compositor ordering.
 
 Run `cargo bench -p automexia-terminal --bench automexia_services -- core_table_view`
 for correctness-checked 256-row capture, export, explorer open, sort and filter,
-and resize/scroll timing. Measurements
+and resize/scroll timing, and the same at the viewer's 4,096-row limit
+(`viewer_detect_4096_checked`, `viewer_capture_4096_checked`,
+`explore_open_4096_checked`, `explore_sort_*_4096_checked`,
+`explore_filter_4096_checked`). Measurements
 cover the bounded model, not PTY, clipboard, native input or compositor latency.
 Also run the full application, VT, shortcut/checker mutation and contributor
 readiness suites. Native validation must exercise opening from selection and
