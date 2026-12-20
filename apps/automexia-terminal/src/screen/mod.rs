@@ -1900,10 +1900,13 @@ impl Screen<'_> {
                 current_context
                     .renderable_content
                     .update_cursor_config(&config.cursor);
-                let shape = config.cursor.shape;
-                terminal.cursor_shape = shape;
-                terminal.default_cursor_shape = shape;
-                terminal.blinking_cursor = config.cursor.blinking;
+                // The cursor on screen takes the new default only while no
+                // program chose a style: a reload must not undo the
+                // insert-mode beam of an editor that is running.
+                terminal.set_default_cursor_style(
+                    config.cursor.shape,
+                    config.cursor.blinking,
+                );
                 drop(terminal);
             }
         }

@@ -1398,6 +1398,19 @@ scrolling commands (IL, DL, SU, SD, RI) end a soft wrap whose next row changed
 and keep the wraps of rows that moved together; and a combining mark written
 while a wrap is pending attaches to the character in the last column.
 
+Redraw completeness has its own tests in `rio-vt`, taken from the behaviour Rio's
+terminal tests pin down. The renderer keeps a copy of the visible rows and
+refreshes only the rows the terminal marked, and it is woken only when the
+terminal reports damage, so every operation that changes what is on screen must
+mark it. A seeded random-input test (`damage_burst_tests`) drives bursts of text,
+control sequences, scrolling and resizes through the parser and compares, after
+each burst, the incrementally refreshed copy with a fresh one; it also requires
+that every changed row carries its own mark and that the burst was announced. It
+runs 200 seeds by default and names the seed and the last bursts when it fails,
+so a failure reproduces. Changing the cursor's visibility, shape or blinking is
+damage of the cursor row (`cursor_style_tests`), and repeating the current style
+is not.
+
 ### esctest conformance report
 
 The `Terminal conformance (esctest, report only)` job of the manual `Deep

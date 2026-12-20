@@ -188,6 +188,14 @@ Unix and is used by the open-config action.
 | `effects.custom-mouse-cursor` | bool / `false` | Enable renderer custom pointer effect. |
 | `effects.trail-cursor` | bool / `false` | Enable cursor trail animation. Resize/layout changes snap rather than animate from stale geometry. |
 
+`cursor.shape` and `cursor.blinking` are the default cursor style. A program can
+change the style while it runs (`DECSCUSR`, `CSI ? 12 h/l`, `OSC 50`), and
+`CSI 0 SP q` or a reset returns to the default, blinking included. Reloading the
+configuration changes the cursor right away in terminals where no program chose a
+style, and leaves a style a program chose alone until the program selects the
+default again, so saving the configuration does not undo an editor's insert-mode
+beam.
+
 ## Window
 
 ```toml
