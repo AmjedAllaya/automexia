@@ -652,7 +652,6 @@ cannot prove. At the last review these were:
 | Update | Why it waits |
 |---|---|
 | `windows` 0.62 to 0.101 and `process-wrap` 10 to 11 | The vendored `third-party/accesskit-windows` adapter fails to compile against the new COM object model, and `process-wrap` 11 needs the same `windows` generation, so the two move together. Porting needs native Windows runs of the accessibility adapter. |
-| `objc2` 0.5 to 0.6 and `objc2-app-kit` 0.2 to 0.3 | The vendored `third-party/accesskit-macos` adapter does not compile against the new Objective-C bindings (its `DeclaredClass` macros and `NSView` message types change), and the accessibility contract requires a source review of every adapter change. Porting needs native macOS runs. |
 
 Move one of these when the migration is scheduled: port the vendored adapter,
 raise the matching requirement in its `Cargo.toml`, and let the full CI run on
