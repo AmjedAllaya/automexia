@@ -260,5 +260,29 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn("over its", error)
 
 
+class ProfilerScriptTests(unittest.TestCase):
+    """Windows PowerShell 5.1 leaves $PSScriptRoot empty in a parameter default
+    when a script runs with -File, which is how CI starts the profiler."""
+
+    SOURCE = (ROOT / "tools/ci/profile_powershell_load.ps1").read_text(encoding="utf-8")
+
+    def parameter_block(self) -> str:
+        start = self.SOURCE.index("\nparam(")
+        end = self.SOURCE.index("\n)", start)
+        return self.SOURCE[start:end]
+
+    def test_no_parameter_default_depends_on_the_script_location(self) -> None:
+        block = self.parameter_block()
+        self.assertIn("$ScriptPath", block)
+        for variable in ("$PSScriptRoot", "$MyInvocation", "$PSCommandPath"):
+            self.assertNotIn(variable, block, f"{variable} is empty in a 5.1 parameter default")
+
+    def test_the_default_is_built_in_the_body_from_an_absolute_folder(self) -> None:
+        body = self.SOURCE[self.SOURCE.index("\n)", self.SOURCE.index("\nparam(")):]
+        self.assertIn("if (-not $ScriptPath)", body)
+        self.assertIn("$PSScriptRoot", body.split("$clock", 1)[0])
+        self.assertIn("$MyInvocation.MyCommand.Path", body.split("$clock", 1)[0])
+
+
 if __name__ == "__main__":
     unittest.main()
