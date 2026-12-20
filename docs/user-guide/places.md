@@ -109,4 +109,4 @@ because it stores folder names.
 
 See the [CLI reference](../CLI-REFERENCE.md#go-to-a-place),
 [shell integration](../SHELL-INTEGRATION.md) and
-[ADR 0108](../adr/0108-named-places-for-directory-changes.md).
+[ADR 0112](../adr/0112-named-places-for-directory-changes.md).

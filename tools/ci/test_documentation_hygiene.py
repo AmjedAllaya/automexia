@@ -24,6 +24,33 @@ class DocumentationHygieneTests(unittest.TestCase):
             (root / "page.md").write_bytes(payload)
             return CHECKER.validate(root)
 
+    def write_adrs(self, root: Path, names: list[str]) -> None:
+        directory = root / "docs" / "adr"
+        directory.mkdir(parents=True)
+        for name in names:
+            (directory / name).write_bytes(b"# Decision\n")
+
+    def test_two_adrs_sharing_a_number_are_rejected(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_adrs(
+                root, ["0101-first.md", "0101-second.md", "0102-other.md"]
+            )
+            with self.assertRaisesRegex(
+                CHECKER.DocumentationHygieneError,
+                "ADR numbers must be unique.*0101: 0101-first.md, 0101-second.md",
+            ):
+                CHECKER.validate(root)
+
+    def test_distinct_adr_numbers_pass(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_adrs(root, ["0101-first.md", "0102-second.md"])
+            self.assertEqual(CHECKER.validate(root), {"files": 2, "lines": 2})
+
+    def test_the_repository_has_no_shared_adr_numbers(self) -> None:
+        self.assertEqual(CHECKER.adr_number_collisions(), {})
+
     def test_valid_markdown_passes(self) -> None:
         self.assertEqual(
             self.validate_payload(b"# Page\n\n```text\nvalue\n```\n"),

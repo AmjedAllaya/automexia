@@ -21,6 +21,7 @@ MAX_MARKDOWN_BYTES = 8 * 1024 * 1024
 FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 MERGE_MARKER = re.compile(r"^(?:<{7,}|>{7,}|\|{7,})(?:\s|$)")
+ADR_FILENAME = re.compile(r"^(\d{4})-.+\.md$")
 
 
 class DocumentationHygieneError(ValueError):
@@ -108,7 +109,32 @@ def validate_markdown_payload(
     return len(text.splitlines())
 
 
+def adr_number_collisions(root: Path = ROOT) -> dict[str, list[str]]:
+    """Map each ADR number used by more than one file in docs/adr to its files."""
+    directory = root / "docs" / "adr"
+    if not directory.is_dir():
+        return {}
+    names_by_number: dict[str, list[str]] = {}
+    for path in sorted(directory.iterdir()):
+        match = ADR_FILENAME.match(path.name)
+        if match:
+            names_by_number.setdefault(match.group(1), []).append(path.name)
+    return {
+        number: names for number, names in names_by_number.items() if len(names) > 1
+    }
+
+
 def validate(root: Path = ROOT) -> dict[str, int]:
+    collisions = adr_number_collisions(root)
+    if collisions:
+        detail = "; ".join(
+            f"{number}: {', '.join(names)}"
+            for number, names in sorted(collisions.items())
+        )
+        raise DocumentationHygieneError(
+            f"ADR numbers must be unique, but these are shared ({detail}); "
+            "give the later ADR the next unused number"
+        )
     files = markdown_files(root)
     lines = 0
     for path in files:
