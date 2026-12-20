@@ -647,15 +647,13 @@ to, so merge `main` into it when it falls behind):
 
 A major update stays unmerged, and its pull request is closed so that Dependabot
 proposes the next release instead, when merging it would need work that CI
-cannot prove. At the last review these were:
+cannot prove. At the last review none waited: the vendored Windows and macOS
+accessibility adapters were ported to `windows` 0.101 and `objc2` 0.6, and
+`bindgen` 0.73 resolves against `prettyplease` 0.3.
 
-| Update | Why it waits |
-|---|---|
-| `windows` 0.62 to 0.101 and `process-wrap` 10 to 11 | The vendored `third-party/accesskit-windows` adapter fails to compile against the new COM object model, and `process-wrap` 11 needs the same `windows` generation, so the two move together. Porting needs native Windows runs of the accessibility adapter. |
-
-Move one of these when the migration is scheduled: port the vendored adapter,
-raise the matching requirement in its `Cargo.toml`, and let the full CI run on
-Windows or macOS.
+When a major update has to wait, list it here with the reason. Move it when the
+migration is scheduled: port the vendored adapter, raise the matching
+requirement in its `Cargo.toml`, and let the full CI run on Windows or macOS.
 
 The protected-path rule in [Governance](../GOVERNANCE.md) is separate because a
 repository can only satisfy it once a second independent reviewer exists. The

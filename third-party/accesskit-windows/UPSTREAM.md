@@ -33,6 +33,19 @@ Local changes:
 - Disable publication and scope dependencies/source to Windows so the workspace
   remains buildable on other platforms.
 
+The adapter is ported from the `windows` 0.62 bindings to `windows` and
+`windows-core` 0.101, the generation `rio-notifier` and `process-wrap` 11 now use,
+so the first-party Windows code shares one set of COM bindings. The generated
+`_Impl` wrappers now dereference to the implementing struct, so the text-range
+methods name that struct directly instead of reading a `this` field, and the
+helper that unwraps an optional interface argument takes the new `InRef`
+projection. The identity check that rejects foreign text-range providers still
+goes through `cast_object_ref`, which keeps returning E_NOINTERFACE for them.
+Test code formats `BSTR` through `display()`. UIA method signatures, error codes
+and locking are unchanged. wgpu-hal, gpu-allocator and cpal still use the
+previous `windows` generation, so `deny.toml` records the duplicate with its
+reason.
+
 This local package is not the unmodified registry package and must not receive
 its registry audit. All transitive registry dependencies keep their existing
 review requirements. Native UIA tests are separate from Narrator/NVDA usability,
