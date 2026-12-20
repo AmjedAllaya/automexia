@@ -28,7 +28,7 @@ API_VERSION = "2026-03-10"
 CODEOWNER_LOGIN = re.compile(
     r"@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:/[A-Za-z0-9_.-]{1,100})?\Z"
 )
-EXPECTED_REPOSITORY = "AmjedAllaya/automexia-terminal"
+EXPECTED_REPOSITORY = "AmjedAllaya/automexia"
 EXPECTED_WORKFLOWS = {
     "accessibility-native.yml": "Native accessibility API assurance",
     "ci.yml": "CI",
@@ -406,6 +406,7 @@ def validate_github_free_private_policy(policy: dict[str, Any]) -> dict[str, int
         "mode",
         "ordinary_ci",
         "paid_github_features_not_used",
+        "public_repository_features_not_adopted",
         "release",
         "release_platforms",
         "schema",
@@ -510,17 +511,26 @@ def validate_github_free_private_policy(policy: dict[str, Any]) -> dict[str, int
         "GitHub-Free release policy keys drifted",
     )
 
+    # The source repository is public, so attestations, environment reviewers,
+    # dependency review, code scanning and rulesets cost nothing on GitHub Free.
+    # They are listed as not adopted yet, not as paid; each moves out of this
+    # list in the change that adopts it. Only larger runners remain paid.
     paid_features = policy.get("paid_github_features_not_used")
     require(
-        paid_features
-        == [
-            "private artifact attestations",
-            "private protected-environment reviewers",
-            "GitHub Code Security dependency review",
-            "private CodeQL result upload",
-            "private ruleset enforcement",
-        ],
+        paid_features == ["larger hosted runners"],
         "GitHub-Free excluded feature inventory drifted",
+    )
+    not_adopted = policy.get("public_repository_features_not_adopted")
+    require(
+        not_adopted
+        == [
+            "artifact attestations",
+            "protected-environment reviewers",
+            "dependency review",
+            "code scanning result upload",
+            "ruleset enforcement",
+        ],
+        "public-repository feature adoption inventory drifted",
     )
     require(
         policy.get("release_platforms")
@@ -596,7 +606,7 @@ def validate_policy(policy: dict[str, Any]) -> dict[str, int]:
     require(policy.get("schema") == 1, "repository protection schema must be 1")
     require(
         policy.get("repository") == EXPECTED_REPOSITORY,
-        "repository identity must remain AmjedAllaya/automexia-terminal",
+        f"repository identity must remain {EXPECTED_REPOSITORY}",
     )
     require(policy.get("default_branch") == "main", "protected default branch must remain main")
     exact_mapping(

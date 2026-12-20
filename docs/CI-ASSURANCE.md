@@ -25,7 +25,7 @@ it does not waive any test or signing requirement for either channel.
 | Manual deep, S1, S2, and native OpenSSH workflows | Implemented as bounded opt-in/controlled workflow contracts | Their declared self-hosted runners, hardware, evidence manifests, and independent review remain required |
 | Stable release graph and artifact trust | Implemented and mutation-tested through final package/signature/publication boundaries | Production signing identities, notarization, active S1/S2 evidence, governance audit, and a real release run remain required |
 | Build and CI critical-path controls | Source-complete, mutation-tested, and exercised by exact-commit cold/warm run `33593793029`; local readiness avoids a duplicate compile, quality uses a versioned compiler cache, and native packages run beside quality while staying cold | GitHub eviction, quota, rate limiting, runner variance, and longitudinal evidence remain external |
-| GitHub branch/ruleset enforcement | Locally versioned and remotely auditable | Private GitHub Free does not expose the required server-side branch/ruleset controls |
+| GitHub branch/ruleset enforcement | Locally versioned; `tools/ci/github_state_audit.py` reads the real settings with GET requests only | The repository is public, so GitHub Free offers rulesets, but the [2026-12-20 audit](#github-settings-audit) found none configured; server-side rules are planned (release-train step 34) |
 
 Authenticated inspection on 2026-08-31 found the then-latest `main` CI run stopped
 before runner assignment with zero steps. GitHub reported an account payment or
@@ -35,7 +35,9 @@ protection API continues to report the private-plan upgrade/public-visibility
 prerequisite. Source changes cannot legitimately hide either condition. Actions
 execution subsequently became available: exact-commit PR run `33593759776` and
 Linux rehearsal run `33593793029` passed on 2026-09-02. That later execution
-evidence does not change the separate private-plan branch-protection limit.
+evidence did not change the separate private-plan branch-protection limit. The
+repository has since become public, which removes that plan limit; see
+[GitHub settings audit](#github-settings-audit) for what is configured now.
 
 ## Workflow ownership
 
@@ -161,8 +163,8 @@ before a pull request meets it:
   or registry outage does not open an issue.
 - It compiles nothing and installs no Rust toolchain: it downloads the same
   pinned `cargo-audit` binary as `ci.yml`. A run takes about two minutes of
-  hosted Linux time, which is the reason a scheduled run is acceptable on the
-  Free/private edition where the fuzz and sanitizer workflows stay manual.
+  hosted Linux time. The fuzz and sanitizer workflows stay manual; scheduling
+  them is planned (release-train step 19).
 - A pull request that changes the workflow file runs the audit once without
   touching any issue, so the workflow is exercised before it reaches `main`.
 - Setting the repository variable `AUTOMEXIA_DEPENDENCY_WATCH` to `off` skips the
@@ -507,9 +509,9 @@ remain appropriate for a frozen, accepted contract that only changes by a
 deliberate contract revision.
 
 The ordinary Rust job preserves complete all-feature Clippy, Nextest, and
-documentation coverage within the standard private GitHub Free Linux runner.
-That runner currently provides 2 CPUs, 8 GiB of memory, and 14 GB of storage;
-a public repository's standard runner provides 4 CPUs and 16 GiB. The job
+documentation coverage within the standard GitHub-hosted Linux runner. For this
+public repository that runner provides 4 CPUs, 16 GiB of memory, and 14 GB of
+storage; a private repository's standard runner provides 2 CPUs and 8 GiB. The job
 disables disposable dev/test debug information and removes Clippy artifacts
 before the separate all-feature test build, and it sizes its Cargo build jobs
 and Nextest threads from the runner it actually received (see
@@ -678,7 +680,7 @@ workflow would then restart the Windows and macOS builds too.
 This is a repository-owned check, not an unbypassable server rule: a writer can
 still change the checker in the same pull request, which is why the checker and
 the workflow are themselves protected paths. See
-[GitHub Free private governance](../.github/BRANCH-PROTECTION.md).
+[Repository governance](../.github/BRANCH-PROTECTION.md).
 
 ## Coverage contract
 
@@ -809,6 +811,93 @@ Release maintainers additionally follow `.github/FREE-PRIVATE-PRODUCTION-SETUP.m
 exact hosted commit, native OS, controlled hardware, signing/notarization,
 assistive-technology, or human governance evidence declared there.
 
+## GitHub settings audit
+
+`tools/ci/github_state_audit.py` answers what GitHub actually applies to the
+repository, as opposed to what the protection contract and the guides intend.
+It reads the repository settings, rulesets and classic branch protection for
+the default branch, tag rules for `v*`, the Actions policy, default token
+permissions, the approval policy for outside contributors' workflows, secret
+and variable names, environments with their protection rules, secret scanning,
+push protection, private vulnerability reporting, Dependabot, code scanning,
+immutable releases, collaborators and CODEOWNERS coverage.
+
+- It sends HTTP GET requests only and uses the Python standard library only, so
+  it runs on any operating system with Python and changes nothing on GitHub.
+- The token comes from `GH_TOKEN` or `GITHUB_TOKEN`, or from `gh auth token`
+  when the GitHub CLI is installed. With none of them it exits with
+  instructions. It sends the token only to the API origin and refuses a
+  redirect to another host.
+- The report lists setting names and states. GitHub never returns secret
+  values, variable values are discarded on arrival, and the token is redacted
+  from anything printed.
+- A setting the token may not read is reported as not readable with the HTTP
+  status, never guessed. The exit code is 0 when every setting was read, 2 when
+  some were not readable, and 1 on an error such as a rejected token or a rate
+  limit.
+- Output is Markdown by default and versioned JSON with `--json`; `--output`
+  writes UTF-8 on every platform. `--replay` renders a recorded set of
+  responses without any network access.
+- `tools/ci/test_github_state_audit.py` replays the recordings in
+  `tests/fixtures/github-audit/` (fictional names), drives the HTTP client
+  against an in-memory opener to prove that every request is an authenticated
+  GET to the API origin, rejects mutated sources that could send another
+  method, and asserts that neither the token nor a variable value reaches the
+  output.
+
+Run it after any change to visibility, collaborators, rulesets, environments or
+security settings:
+
+```text
+python3 tools/ci/github_state_audit.py --output github-settings-audit.md
+```
+
+### Results on 2026-12-20
+
+Read with the repository-scoped integration token of a maintenance session. The
+Actions settings, secret and variable names, environments, collaborators and
+code scanning uploads were not readable with that token; they stay pending
+until the owner runs the audit with an administrator's token.
+
+| Setting | State | Outcome |
+|---|---|---|
+| Visibility | public | Already fine; the guides now describe a public repository |
+| Merge methods, auto-merge, branch deletion, web sign-off | squash only; auto-merge off; head branches deleted; sign-off required | Already fine; matches the protection contract |
+| Rulesets, rules in force on `main`, classic branch protection | none | Planned: rulesets for `main`, `v*` tags and train branches (release-train step 34) |
+| Tag rules for `v*` | none | Planned (release-train step 34); immutable releases already stop changes to published releases |
+| Immutable releases | enabled | Already fine |
+| Secret scanning and push protection | disabled | Enable now: free for public repositories (listed in release-train step 34) |
+| Private vulnerability reporting | disabled | Enable now: `SECURITY.md` points reporters to a private channel, and this is that channel on GitHub (listed in release-train step 34) |
+| Dependabot alerts and security updates | enabled | Already fine |
+| Code scanning default setup | not configured | Not adopted; optional for a public repository and a separate decision (release-train step 34) |
+| Code scanning results uploaded | not readable | Pending the owner's run |
+| Actions policy, default token permissions, outside-contributor approval | not readable | Pending the owner's run; release-train step 34 sets them to the contract |
+| Repository secrets and variables (names) | not readable | Pending the owner's run; release credentials move into environments in release-train step 23 |
+| Environments | not readable | Pending the owner's run; `release-prepare` (release-train step 12), `release-publish` and `release-signing` (step 23) are planned |
+| Collaborators and pending invitations | not readable | Pending the owner's run; a second reviewer is release-train step 35 |
+| CODEOWNERS | `CODEOWNERS` with a repository-wide rule, one owner, no errors reported by GitHub | Already fine; the owner's push access is confirmed by the owner's run |
+| Repository name | `AmjedAllaya/automexia` | Correction needed: see the stale claims below |
+
+Stale claims corrected in the same change: this document, both guides in
+`.github/` that described a private repository, `.github/SECURITY-BOUNDARIES.md`,
+`GOVERNANCE.md`, `CONTRIBUTING.md`, the feature lists in
+`.github/repository-protection.json` (the five controls it called paid are free
+here and now sit under `public_repository_features_not_adopted`; only larger
+runners remain paid), and the repository name in the paid-plan branch of
+`tools/ci/repository_protection.py`.
+
+Stale claims left for the step that changes their owner:
+
+| Claim | Where | Step |
+|---|---|---|
+| The contract mode is named `github-free-private`, and the stable-release finding `github-free-private-manual-governance` carries the same name | `.github/repository-protection.json`, `.github/scripts/check_free_plan_contract.py`, `tools/ci/stable_release.py` | Release-train step 34, which rewrites the contract when enforcement turns on |
+| The free-plan contract rejects artifact attestations, dependency review and environments as paid-only private features | `.github/scripts/check_free_plan_contract.py` | Lifted by the steps that adopt each feature: 26, 32 and 23 |
+| The source repository is named `AmjedAllaya/automexia-terminal`; the Linux Early Access authorizer compares the live repository name with it | `tools/ci/public_distribution.py`, `tests/assurance/release-trust-policy-v1.json`, `Cargo.toml` package metadata, the configuration starter link | Release-train step 4, which already edits `public_distribution.py` |
+| Releases are described as produced under the private plan without attestations | `docs/RELEASE-TRUST.md` | Release-train step 26 |
+
+Accepted ADRs and dated research audits keep their historical wording; a later
+ADR records a changed decision.
+
 ## Free-plan design and recovery
 
 Routine PR jobs use Linux, plus one native Windows and one native macOS compile
@@ -821,10 +910,14 @@ target with the default features, without linking or running tests. The macOS
 check runs on the arm64 `macos-26` runner only; the Intel architecture, linking
 and packaging stay in the release gates. Internal release coverage also uses
 standard Windows hosted time because platform-matched coverage is more
-trustworthy than comparing different compiler/OS reports. On a private
-repository the compile checks spend included Actions minutes at the Windows and
-macOS rates (macOS minutes cost the most); if quota runs out, hosted evidence is
-blocked and must be rerun rather than treated as passing. The same applies when
+trustworthy than comparing different compiler/OS reports. Standard
+GitHub-hosted runners are free for public repositories, so on this repository
+the compile checks spend no Actions minutes. On a private repository they would
+spend included minutes at the Windows and macOS rates (macOS minutes cost the
+most); if quota ran out, hosted evidence would be blocked and must be rerun
+rather than treated as passing. Larger runners are billed even for public
+repositories, which is why the protection contract lists them as the paid
+feature it does not use. Hosted evidence is also blocked when
 GitHub has no free macOS arm64 runner: the job is cancelled after about 15
 minutes with no steps and the annotation "The job was not acquired by Runner of
 type hosted even after multiple attempts". That is hosted capacity, not a build
@@ -832,8 +925,9 @@ result. [Runner capacity retry](#runner-capacity-retry) re-runs it automatically
 at most twice; after that, re-run the failed job by hand (Actions, "Re-run failed
 jobs") and never read the cancellation as a pass or as a macOS compile error. GitHub documents full Action SHAs as the only
 immutable third-party Action reference and applies included-minute/storage limits
-to private repositories. Keep paid overage disabled for a hard zero-cost ceiling:
-quota exhaustion then blocks hosted evidence rather than charging.
+to private repositories. Should the repository become private again, keep paid
+overage disabled for a hard zero-cost ceiling: quota exhaustion then blocks
+hosted evidence rather than charging.
 
 When jobs finish with no runner and no steps, inspect the check annotation before
 changing source. Restore the account's Actions eligibility or wait for quota,
