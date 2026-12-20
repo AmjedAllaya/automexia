@@ -45,7 +45,7 @@ name = "native-accessibility-smoke"
 path = "examples/native_accessibility_smoke.rs"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies.objc2-app-kit]
-version = "0.2.0"
+version = "0.3.2"
 features = ["NSApplication", "NSGraphics"]
 
 [target.'cfg(target_os = "macos")'.dependencies.accesskit]
@@ -63,7 +63,7 @@ default-features = false
 version = "0.5.1"
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2-app-kit]
-version = "0.2.0"
+version = "0.3.2"
 features = [
     "NSAccessibility",
     "NSAccessibilityConstants",
