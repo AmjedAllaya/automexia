@@ -26,12 +26,13 @@ objc2-user-notifications = { version = "0.3.2", features = [
 zbus = { version = "5", features = ["blocking"] }
 
 [target.'cfg(windows)'.dependencies]
-# Bumped from `0.58` to `0.62` so this doesn't pull a second copy of
-# the `windows` crate alongside sugarloaf's pin (see
-# `sugarloaf/Cargo.toml` for the wgpu-hal / gpu-allocator
-# version-mismatch story). `Data_Xml_Dom` + `UI_Notifications` are
-# stable across both versions.
-windows = { version = "0.62", features = [
+# Tracks the `windows` generation used by `accesskit_windows` and
+# `process-wrap` so the first-party Windows code shares one copy. Third
+# parties (wgpu-hal, gpu-allocator, cpal; see `sugarloaf/Cargo.toml` and
+# the `windows@0.62.2` skip reasons in `deny.toml`) still pin the
+# previous generation, so two copies remain until they move.
+# `Data_Xml_Dom` + `UI_Notifications` are stable across both versions.
+windows = { version = "0.101", features = [
     "Data_Xml_Dom",
     "UI_Notifications",
 ] }
