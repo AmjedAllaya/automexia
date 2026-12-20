@@ -1062,6 +1062,10 @@ criteria = "safe-to-deploy"
 version = "6.0.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.dirs]]
+version = "7.0.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.dirs-next]]
 version = "1.0.2"
 criteria = "safe-to-deploy"
