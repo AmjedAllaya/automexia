@@ -2031,12 +2031,17 @@ using the candidates the failed jobs retain.
    when that step cannot finish. `tools/ci/install_macos_qa_tools.py` keeps
    Homebrew on Apple Silicon. Homebrew publishes no bottles for Intel Macs and
    would compile about thirty formulae there, so on Intel the script creates a
-   private environment of pinned prebuilt conda-forge packages with a micromamba
-   binary whose SHA-256 is pinned in the script, and exposes only `fish`, `bash`
-   and `magick` to later steps. Nothing is installed system-wide, the tools only
-   run the QA checks and are never shipped, and a digest mismatch, a missing
-   executable or an unexpected tool version fails the step. When Homebrew or
-   conda-forge publishes newer builds, update the pins in the script together.
+   private environment of pinned prebuilt conda-forge packages. The micromamba
+   binary that creates it comes from the immutable conda-forge package of that
+   release, not from a re-uploadable release asset: the script pins the SHA-256
+   of the package and of the `bin/micromamba` member inside it, extracts only
+   that one regular file, and writes the executable only after both digests
+   match. It exposes only `fish`, `bash` and `magick` to later steps. Nothing is
+   installed system-wide, the tools only run the QA checks and are never
+   shipped, and a digest mismatch, a missing or unexpected archive member, a
+   missing executable or an unexpected tool version fails the step. When
+   Homebrew or conda-forge publishes newer builds, update the pins in the script
+   together.
 2. Download each artifact to be replaced into its own new, empty directory, for
    example `gh run download RUN_ID --name visual-candidates-windows-2022 --dir DIRECTORY`,
    and review it as described above. Explain every intended difference and never
