@@ -682,8 +682,9 @@ version = "2.0.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.bindgen]]
-version = "0.72.1"
+version = "0.73.2"
 criteria = "safe-to-deploy"
+notes = "Version-specific compatibility review; see reviews/2026-12-bindgen-0.73.md. Not an independent full audit."
 
 [[exemptions.bit-set]]
 version = "0.8.0"
@@ -2107,8 +2108,9 @@ version = "1.4.1"
 criteria = "safe-to-run"
 
 [[exemptions.prettyplease]]
-version = "0.2.37"
+version = "0.3.0"
 criteria = "safe-to-deploy"
+notes = "Version-specific compatibility review; see reviews/2026-12-bindgen-0.73.md. Not an independent full audit."
 
 [[exemptions.proc-macro-crate]]
 version = "3.5.0"
@@ -2365,10 +2367,6 @@ criteria = "safe-to-deploy"
 
 [[exemptions.sharded-slab]]
 version = "0.1.7"
-criteria = "safe-to-deploy"
-
-[[exemptions.shlex]]
-version = "1.3.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.shlex]]
