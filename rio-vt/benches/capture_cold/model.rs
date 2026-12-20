@@ -7,7 +7,7 @@ use std::hint::black_box;
 use std::time::Duration;
 
 use rio_vt::ansi::CursorShape;
-use rio_vt::crosswords::archive::{DisplayCapture, MAX_CELLS, MAX_LINES};
+use rio_vt::crosswords::archive::{CaptureBuffers, DisplayCapture, MAX_CELLS, MAX_LINES};
 use rio_vt::crosswords::grid::row::Row;
 use rio_vt::crosswords::grid::Dimensions;
 use rio_vt::crosswords::pos::Line;
@@ -27,15 +27,23 @@ pub enum Strategy {
     SingleBuffer,
     /// What it replaced: one cloned `Row` allocation per line.
     PerRowClones,
+    /// What the recovery worker does: the single buffer, with its pages mapped
+    /// before the terminal lock is taken, so only the copy is timed.
+    Prefaulted,
 }
 
 impl Strategy {
-    pub const ALL: [Strategy; 2] = [Strategy::SingleBuffer, Strategy::PerRowClones];
+    pub const ALL: [Strategy; 3] = [
+        Strategy::SingleBuffer,
+        Strategy::PerRowClones,
+        Strategy::Prefaulted,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Strategy::SingleBuffer => "single_buffer",
             Strategy::PerRowClones => "per_row_clones",
+            Strategy::Prefaulted => "prefaulted_buffer",
         }
     }
 
@@ -87,11 +95,33 @@ pub enum Captured {
     PerRowClones(Vec<Row<Square>>),
 }
 
-pub fn capture(strategy: Strategy, source: &Crosswords<VoidListener>) -> Captured {
+/// Work a strategy does before it takes the lock, so the caller can keep it
+/// outside the timed step.
+pub fn prepare(
+    strategy: Strategy,
+    source: &Crosswords<VoidListener>,
+) -> Option<CaptureBuffers> {
+    match strategy {
+        Strategy::Prefaulted => Some(CaptureBuffers::prefaulted(
+            source.capture_plan(black_box(MAX_CELLS)),
+        )),
+        Strategy::SingleBuffer | Strategy::PerRowClones => None,
+    }
+}
+
+pub fn capture(
+    strategy: Strategy,
+    source: &Crosswords<VoidListener>,
+    prepared: Option<CaptureBuffers>,
+) -> Captured {
     match strategy {
         Strategy::SingleBuffer => {
             Captured::SingleBuffer(source.capture_display(black_box(MAX_CELLS)))
         }
+        Strategy::Prefaulted => Captured::SingleBuffer(
+            source
+                .capture_display_into(black_box(MAX_CELLS), prepared.unwrap_or_default()),
+        ),
         Strategy::PerRowClones => {
             let end = source.grid.screen_lines() as i32;
             Captured::PerRowClones(
