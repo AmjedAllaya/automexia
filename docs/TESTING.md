@@ -2695,6 +2695,12 @@ preserve sentinels, reject missing parents and linked/directory destinations, an
 verify staging cleanup. Run actual `--write-config` exit-code checks against the
 fresh binary with isolated absolute and relative targets. Never use a real profile.
 
+The `test_scroll_*` cases load real TOML through the configuration loader: valid
+and whole-number values are kept; zero, negative, extreme (`1e300`, `1e-320`) and
+infinite values clamp to `0.01..=10000`; `nan` falls back to the default; and a
+`[scroll]` table with only one key keeps the other key's default. They fail on a
+loader that accepts the raw number.
+
 The Windows run could not create its symlink fixture without additional privilege;
 that branch is external evidence despite the enclosing test's success. Run it on
 native Linux along with private-mode assertions, and test macOS startup failures

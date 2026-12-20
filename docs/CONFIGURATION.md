@@ -179,8 +179,8 @@ Unix and is used by the open-config action.
 | `cursor.shape` | cursor shape / `Block` | Terminal cursor shape. |
 | `cursor.blinking` | bool / `false` | Enable cursor blink. |
 | `cursor.blinking-interval` | milliseconds / `800` | Blink interval. |
-| `scroll.multiplier` | float / `3.0` | Wheel/trackpad scale numerator. |
-| `scroll.divider` | float / `1.0` | Wheel/trackpad scale divisor. |
+| `scroll.multiplier` | float / `3.0` | Wheel/trackpad scale numerator. Values outside `0.01` to `10000` are clamped to that range (a warning is logged); `nan` falls back to the default. |
+| `scroll.divider` | float / `1.0` | Wheel/trackpad scale divisor. Same range and clamping as `scroll.multiplier`, so a hand-edited `0`, negative or non-finite value cannot divide by zero, reverse the scroll direction or freeze scrolling. A key left out of `[scroll]` keeps its own default. |
 | `bell.audio` | bool / Windows/macOS true, Linux false | Use the native/system audio bell. Bursts of BEL output ring at most once per 200 ms per pane. |
 | `notifications.from-output` | bool / `true` | Let programs show desktop notifications (OSC 9 and OSC 777) while their window is unfocused. See [Terminal output permissions](#terminal-output-permissions). |
 | `agents.enabled` | bool / `false` | Let AI coding agents started in new panes report to the agent workspace. See [Agent workspace](#agent-workspace). |
