@@ -1,8 +1,10 @@
 """The native macOS QA tools install where Homebrew builds no bottles, and nowhere unpinned."""
 import hashlib
+import io
 import os
 import re
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -52,41 +54,126 @@ class CommandTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             installer.download_command("http://example.invalid/micromamba", Path("/tmp/out"))
 
-    def test_pinned_digest_is_a_sha256_for_the_pinned_release(self):
+    def test_pinned_digests_are_sha256_values_for_the_pinned_conda_forge_package(self):
+        self.assertRegex(installer.MICROMAMBA_PACKAGE_SHA256, r"^[0-9a-f]{64}$")
         self.assertRegex(installer.MICROMAMBA_SHA256, r"^[0-9a-f]{64}$")
-        self.assertIn(installer.MICROMAMBA_VERSION, installer.MICROMAMBA_URL)
-        self.assertTrue(installer.MICROMAMBA_URL.startswith(
-            "https://github.com/mamba-org/micromamba-releases/releases/download/"))
+        self.assertNotEqual(installer.MICROMAMBA_PACKAGE_SHA256, installer.MICROMAMBA_SHA256)
+        self.assertEqual(
+            installer.MICROMAMBA_URL,
+            "https://conda.anaconda.org/conda-forge/osx-64/"
+            f"micromamba-{installer.MICROMAMBA_VERSION}.tar.bz2")
+        self.assertEqual(installer.MICROMAMBA_MEMBER, "bin/micromamba")
+
+    def test_the_bootstrap_does_not_depend_on_a_replaceable_release_asset(self):
+        source = Path(installer.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("micromamba-releases", re.sub(r"(?m)^\s*#.*$", "", source))
+
+
+def package_bytes(members):
+    """A conda-style .tar.bz2 holding the given (name, payload or TarInfo, payload) members."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:bz2") as archive:
+        for name, payload, kind in members:
+            info = tarfile.TarInfo(name)
+            info.type = kind
+            if kind == tarfile.SYMTYPE:
+                info.linkname = "/etc/passwd"
+                archive.addfile(info)
+            else:
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+    return buffer.getvalue()
 
 
 class FetchTests(unittest.TestCase):
-    def test_a_download_that_differs_from_the_pinned_digest_is_deleted_and_refused(self):
+    def fetch(self, package, *, package_digest=None, binary_digest=None, maximum=None):
+        """Run fetch_micromamba with `package` as the download and the given pins."""
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary) / "micromamba"
+            requested = []
 
             def fake_run(argv, **kwargs):
-                destination.write_bytes(b"not the pinned binary")
+                requested.append(argv)
+                Path(argv[argv.index("--output") + 1]).write_bytes(package)
                 return subprocess.CompletedProcess(argv, 0)
 
-            with mock.patch.object(installer.subprocess, "run", fake_run):
-                with self.assertRaisesRegex(RuntimeError, "pinned digest"):
-                    installer.fetch_micromamba(destination)
-            self.assertFalse(destination.exists())
+            patches = [
+                mock.patch.object(installer.subprocess, "run", fake_run),
+                mock.patch.object(installer, "MICROMAMBA_PACKAGE_SHA256",
+                                  package_digest or hashlib.sha256(package).hexdigest()),
+            ]
+            if binary_digest is not None:
+                patches.append(mock.patch.object(installer, "MICROMAMBA_SHA256", binary_digest))
+            if maximum is not None:
+                patches.append(mock.patch.object(installer, "MICROMAMBA_MAX_BYTES", maximum))
+            for patch in patches:
+                patch.start()
+            try:
+                try:
+                    result = installer.fetch_micromamba(destination)
+                    outcome = (result, destination.read_bytes(),
+                               os.access(destination, os.X_OK) or os.name == "nt")
+                except Exception as error:
+                    outcome = error
+                leftovers = sorted(path.name for path in Path(temporary).iterdir())
+            finally:
+                for patch in reversed(patches):
+                    patch.stop()
+            return outcome, leftovers, requested
+
+    def test_a_package_that_differs_from_its_pinned_digest_is_refused_and_removed(self):
+        package = package_bytes([("bin/micromamba", b"payload", tarfile.REGTYPE)])
+        outcome, leftovers, requested = self.fetch(package, package_digest="0" * 64)
+        self.assertIsInstance(outcome, RuntimeError)
+        self.assertRegex(str(outcome), "package .* does not match its pinned digest")
+        self.assertEqual(leftovers, [], "neither the package nor the binary may remain")
+        self.assertEqual(len(requested), 1)
+        self.assertEqual(requested[0][-1], installer.MICROMAMBA_URL)
+
+    def test_a_binary_that_differs_from_its_pinned_digest_is_refused_and_removed(self):
+        package = package_bytes([("bin/micromamba", b"another binary", tarfile.REGTYPE)])
+        outcome, leftovers, _ = self.fetch(package, binary_digest=hashlib.sha256(b"pinned").hexdigest())
+        self.assertIsInstance(outcome, RuntimeError)
+        self.assertRegex(str(outcome), "micromamba .* does not match its pinned digest")
+        self.assertEqual(leftovers, [])
 
     def test_the_pinned_bytes_are_accepted_and_made_executable(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            destination = Path(temporary) / "micromamba"
-            payload = b"pinned fixture"
-            digest = hashlib.sha256(payload).hexdigest()
+        payload = b"pinned fixture"
+        package = package_bytes([("info/index.json", b"{}", tarfile.REGTYPE),
+                                 ("bin/micromamba", payload, tarfile.REGTYPE)])
+        outcome, leftovers, _ = self.fetch(package, binary_digest=hashlib.sha256(payload).hexdigest())
+        self.assertNotIsInstance(outcome, Exception)
+        _, content, executable = outcome
+        self.assertEqual(content, payload)
+        self.assertTrue(executable)
+        self.assertEqual(leftovers, ["micromamba"], "the package download must not remain")
 
-            def fake_run(argv, **kwargs):
-                destination.write_bytes(payload)
-                return subprocess.CompletedProcess(argv, 0)
+    def test_a_package_without_the_binary_is_refused(self):
+        package = package_bytes([("bin/other", b"payload", tarfile.REGTYPE)])
+        outcome, leftovers, _ = self.fetch(package)
+        self.assertIsInstance(outcome, RuntimeError)
+        self.assertRegex(str(outcome), "does not contain bin/micromamba")
+        self.assertEqual(leftovers, [])
 
-            with mock.patch.object(installer.subprocess, "run", fake_run), \
-                    mock.patch.object(installer, "MICROMAMBA_SHA256", digest):
-                self.assertEqual(installer.fetch_micromamba(destination), destination)
-            self.assertTrue(os.access(destination, os.X_OK) or os.name == "nt")
+    def test_a_link_in_place_of_the_binary_is_refused(self):
+        package = package_bytes([("bin/micromamba", b"", tarfile.SYMTYPE)])
+        outcome, leftovers, _ = self.fetch(package)
+        self.assertIsInstance(outcome, RuntimeError)
+        self.assertRegex(str(outcome), "not a regular file")
+        self.assertEqual(leftovers, [])
+
+    def test_an_oversized_binary_is_refused_before_it_is_read(self):
+        package = package_bytes([("bin/micromamba", b"x" * 64, tarfile.REGTYPE)])
+        outcome, leftovers, _ = self.fetch(package, maximum=16)
+        self.assertIsInstance(outcome, RuntimeError)
+        self.assertRegex(str(outcome), "too large")
+        self.assertEqual(leftovers, [])
+
+    def test_an_unreadable_package_with_the_pinned_digest_is_an_error_not_a_crash(self):
+        outcome, leftovers, _ = self.fetch(b"not a bzip2 tar archive")
+        self.assertIsInstance(outcome, RuntimeError)
+        self.assertRegex(str(outcome), "cannot be read")
+        self.assertEqual(leftovers, [])
 
 
 class ExposeAndVerifyTests(unittest.TestCase):
