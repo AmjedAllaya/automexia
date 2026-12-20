@@ -24,10 +24,33 @@ work on non-Latin keyboard layouts.
 **Terminal compatibility.** Text is measured with Unicode 18 data, and Unicode 18
 emoji are recognised. Added private mode 2048 size reports, the backarrow key
 mode (DECBKM), CSI 19 t and the modifyOtherKeys query. Origin mode sends the
-cursor home when it is turned on or off.
+cursor home when it is turned on or off. Relative cursor moves now stop at the
+margins of a scrolling region, and a DCS string keeps UTF-8 text in its payload
+and still ends with `ESC \`. F21 to F25 now send their sequences, and the
+embeddable key encoder follows xterm and Ghostty on more key combinations.
 
-**Security and extensions.** Wasmtime is updated for three RustSec advisories.
-The agent workspace can be turned on and off in Extensions.
+**Cursor, resizing and images.** A change to the cursor's shape, blinking or
+visibility is drawn at once instead of at the next output. The `vi-cursor` colour
+now colours the cursor while a pane is in Vi mode. Making the window narrower and
+then wide again keeps the cursor with its text, and output you cleared stays
+cleared. Images shown with Kitty Unicode placeholders now draw when a program
+transmits them and then places them, as Neovim image plugins do, and deleted
+image data gives its memory back.
+
+**Command line, tables and settings.** `amx cd` takes places you name in a
+`[places]` table in `amx.toml`. The focused table viewer and Copy Table Output
+now hold up to 4,096 rows and 1 MiB, up from 256 rows and 256 KiB. A hand-edited
+`scroll.multiplier` or `scroll.divider` outside a safe range is clamped when the
+configuration is read. In a Flatpak sandbox, the host login shell starts with
+`TERM=xterm-256color` when the host has no Automexia terminfo entry.
+
+**Startup and responsiveness.** A new Fish or PowerShell 7 session loads the
+shell integration sooner, and a workspace checkpoint holds the terminal lock for
+less time.
+
+**Security and extensions.** Wasmtime is updated for three RustSec advisories,
+and other dependencies are refreshed. The agent workspace can be turned on and
+off in Extensions.
 
 The existing `0.0.1_alpha`, `v0.0.2-alpha`, `v0.0.3-alpha`, `v0.0.4-alpha` and
 `v0.0.5-alpha` releases are unchanged. This release keeps the Windows runtime
