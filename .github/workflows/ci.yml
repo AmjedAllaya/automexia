@@ -389,7 +389,9 @@ jobs:
     # themes the step took about 20 minutes inside a job that took 66 to 68
     # minutes, and an earlier 90-minute limit cancelled that job in its final
     # cleanup although every step had passed. The limit stays generous because
-    # every new theme adds scenes here.
+    # every new theme adds scenes here. The capture tests and the image
+    # comparisons are independent, so the tool runs as many of them at once as
+    # the sizing step measured test threads (one on a two-CPU runner).
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -454,7 +456,7 @@ jobs:
       - name: Enforce reviewed Linux visual baseline
         run: |
           cargo build -p xtask --locked
-          python tools/ci/visual_quality.py --build --xtask target/debug/xtask --output artifacts/visual-quality --baseline-receipts tests/fixtures/visual-baselines/ubuntu-24.04.json --baseline-images tests/fixtures/visual-baselines/images --require-baseline
+          python tools/ci/visual_quality.py --build --xtask target/debug/xtask --output artifacts/visual-quality --baseline-receipts tests/fixtures/visual-baselines/ubuntu-24.04.json --baseline-images tests/fixtures/visual-baselines/images --require-baseline --jobs "$NEXTEST_TEST_THREADS"
 
       - name: Report compiler cache statistics
         if: ${{ always() && steps.sccache.outcome == 'success' }}

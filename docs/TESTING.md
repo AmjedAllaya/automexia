@@ -1802,6 +1802,11 @@ Each discovered visual test runs exactly once in an owned process, with a
 two-minute deadline per test and thirty minutes for the entire capture campaign.
 Partial logs survive timeouts; ignored, empty or partial runs cannot pass. This
 separates a slow platform's total raster workload from a stuck individual test.
+`--jobs N` (1 to 8, default 1) runs that many capture tests, and later that many
+image comparisons, at once in separate worker processes; the log keeps discovery
+order, a failure stops new work and reports the lowest-index failure, and the run
+prints `Visual stage seconds` (also stored in `summary.json`). The hosted Linux
+job passes its measured test-thread count; on a small machine leave it at 1.
 Use a new output directory for every run. `--build` resolves Cargo's reported test
 artifact; `--test-binary` requires the caller to establish source/build identity.
 The report binds the binary digest, commit and local source fingerprint and

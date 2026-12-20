@@ -399,6 +399,21 @@ instead of being ignored. The workflow itself must not assign either
 environment name; the free-plan checker rejects a fixed value, a missing or
 duplicated sizing step, and a sizing step placed after the first Rust command.
 
+The visual baseline job uses the same measured value. It passes
+`--jobs "$NEXTEST_TEST_THREADS"` to `tools/ci/visual_quality.py`, which runs the
+independent capture tests, and then the per-capture image comparisons, that many
+at a time. Before this each of the 31 capture tests (about nine minutes in all
+at their reported times) and each of 1,063 comparisons ran alone. The tool's
+own process owner serves one command per Python process, so each worker is a
+separate process that owns its own commands. A failure stops new work, lets the
+running tests finish under their own two-minute deadlines, and reports the
+failure with the lowest index, never whichever finished first. Evidence order,
+the log order and the thirty-minute campaign ceiling are unchanged, and `--jobs`
+defaults to one, which is also what a two-CPU runner resolves to and what the
+native macOS and Windows visual jobs keep. Every run now prints and records
+`Visual stage seconds` (build, capture, seal, compare) in `summary.json`, so a
+slow run shows which stage grew instead of one opaque step time.
+
 Nextest's `ci` profile keeps `retries = 1` with `flaky-result = "fail"`, so a
 test that only passes on retry still fails the job. Raising parallelism cannot
 therefore hide an order- or load-dependent test: it surfaces as a failure that

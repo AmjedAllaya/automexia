@@ -1,13 +1,36 @@
 """Evidence-contract regressions; renderer and pixel tests live with their owners."""
 import hashlib
 import json
+import os
+import pickle
 import re
 from pathlib import Path
+import stat
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 import visual_quality as visual
+
+
+# Pool workers import these by name, so they live at module level.
+def pool_double(value):
+    return value * 2
+
+
+def pool_fail(message):
+    raise ValueError(message)
+
+
+def pool_wait_then_fail(release, message):
+    deadline = time.monotonic() + 20
+    while not Path(release).exists():
+        if time.monotonic() > deadline:
+            raise RuntimeError('the failing call never finished')
+        time.sleep(0.02)
+    raise ValueError(message)
 
 
 class VisualQualityTests(unittest.TestCase):
@@ -190,6 +213,152 @@ class VisualQualityTests(unittest.TestCase):
                 patch.object(visual.time, 'monotonic', side_effect=[1, visual.CAMPAIGN_SECONDS + 2]), self.assertRaises(visual.CommandFailure):
             visual.capture_tests(self.root, {}, log)
         self.assertEqual(command.call_count, 1)
+
+    def test_job_count_is_a_small_whole_number(self):
+        self.assertEqual(visual.jobs_argument('1'), 1)
+        self.assertEqual(visual.jobs_argument(str(visual.MAX_JOBS)), visual.MAX_JOBS)
+        for value in ('0', '9', '10', '-1', '1.5', '', 'auto', ' 2', '01', '٢'):
+            with self.subTest(value=value), self.assertRaises(visual.argparse.ArgumentTypeError):
+                visual.jobs_argument(value)
+        with self.assertRaises(SystemExit):
+            visual.main(['--test-binary', str(self.root / 'x'), '--xtask', str(self.root / 'y'),
+                         '--output', str(self.root / 'out'), '--jobs', '99'])
+        with self.assertRaises(ValueError):
+            visual.run_bounded(0, 1, lambda index: (pool_double, (1,)), lambda index, result: None)
+
+    def test_command_failure_crosses_a_process_boundary_without_its_argv(self):
+        original = visual.CommandFailure(['git', 'diff', 'secret-argument'], True, False, b'partial output')
+        copy = pickle.loads(pickle.dumps(original))
+        self.assertEqual((copy.command_kind, copy.reason, copy.output), ('git-diff', 'deadline', b'partial output'))
+        for argv, timed_out, process_error, reason in ((['tool'], False, True, 'process-owner'),
+                                                       (['tool'], False, False, 'missing-exit-status')):
+            copy = pickle.loads(pickle.dumps(visual.CommandFailure(argv, timed_out, process_error)))
+            self.assertEqual((copy.command_kind, copy.reason), ('visual-tool', reason))
+        self.assertNotIn(b'secret-argument', pickle.dumps(original))
+
+    def test_one_job_runs_in_order_and_stops_at_the_first_failure(self):
+        ran, started, collected = [], [], []
+        def prepare(index):
+            ran.append(index)
+            return (pool_fail, ('second',)) if index == 1 else (pool_double, (index,))
+        with self.assertRaises(ValueError) as caught:
+            visual.run_bounded(1, 4, prepare, lambda index, result: collected.append((index, result)), started=started.append)
+        self.assertEqual(str(caught.exception), 'second')
+        self.assertEqual((ran, started, collected), ([0, 1], [0, 1], [(0, 0)]))
+
+    def test_parallel_results_are_collected_for_every_call(self):
+        collected = {}
+        visual.run_bounded(3, 6, lambda index: (pool_double, (index,)), lambda index, result: collected.update({index: result}))
+        self.assertEqual(collected, {index: index * 2 for index in range(6)})
+
+    def test_parallel_failure_is_the_lowest_index_and_nothing_starts_after_it(self):
+        release = self.root / 'release'
+        prepared, failures, started = [], [], []
+        def prepare(index):
+            prepared.append(index)
+            return ((pool_wait_then_fail, (str(release), 'slow first')) if index == 0
+                    else (pool_fail, ('fast second',)) if index == 1 else (pool_double, (index,)))
+        def failed(index, error):
+            failures.append((index, str(error)))
+            # Only now may the earlier call finish, so call 1 failed first.
+            release.write_text('go')
+        with self.assertRaises(ValueError) as caught:
+            visual.run_bounded(2, 4, prepare, lambda index, result: None, failed, started.append)
+        self.assertEqual(str(caught.exception), 'slow first')
+        self.assertEqual(prepared, [0, 1])
+        self.assertEqual(failures, [(1, 'fast second'), (0, 'slow first')])
+        self.assertEqual(started[-1], 0)
+
+    @unittest.skipIf(os.name == 'nt', 'the fixture harness is a POSIX script')
+    def test_capture_runs_tests_at_the_same_time_and_logs_them_in_discovery_order(self):
+        marks = self.root / 'marks'
+        marks.mkdir()
+        harness = self.root / 'harness'
+        harness.write_text(f"""#!{sys.executable}
+import os, sys, time
+from pathlib import Path
+names = ['a::visual_quality_one', 'b::visual_quality_two', 'c::visual_quality_three']
+if '--list' in sys.argv:
+    print(chr(10).join(name + ': test' for name in names))
+    sys.exit(0)
+marks = Path(os.environ['FIXTURE_MARKS'])
+(marks / sys.argv[1].replace(':', '_')).write_text('started')
+# Two tests can only both pass this point when they really overlap.
+deadline = time.monotonic() + 15
+while len(list(marks.iterdir())) < 2:
+    if time.monotonic() > deadline:
+        print('no concurrent peer')
+        sys.exit(3)
+    time.sleep(0.02)
+print('test result: ok. 1 passed; 0 failed; 0 ignored;')
+""", encoding='utf8')
+        harness.chmod(harness.stat().st_mode | stat.S_IXUSR)
+        log = self.root / 'concurrent.log'
+        visual.capture_tests(harness, dict(os.environ, FIXTURE_MARKS=str(marks)), log, 2)
+        text = log.read_text()
+        self.assertEqual(text.count('test result: ok. 1 passed'), 3)
+        self.assertLess(text.index('== a::visual_quality_one =='), text.index('== b::visual_quality_two =='))
+        self.assertLess(text.index('== b::visual_quality_two =='), text.index('== c::visual_quality_three =='))
+
+    def test_capture_with_jobs_keeps_the_failure_log_and_the_campaign_deadline(self):
+        log = self.root / 'jobs.log'
+        listing = b'a::visual_quality_one: test\nb::visual_quality_two: test\n'
+        success = b'test result: ok. 1 passed; 0 failed; 0 ignored;'
+        # Fake `command` runs in this process, so exercise the bounded runner with one worker.
+        with patch.object(visual, 'command', side_effect=[(0, listing), (0, success),
+                          visual.CommandFailure(['fixture'], True, False, b'second timed out')]), \
+                self.assertRaises(visual.CommandFailure):
+            visual.capture_tests(self.root / 'harness', {}, log, 1)
+        text = log.read_bytes()
+        self.assertIn(success, text)
+        self.assertIn(b'second timed out', text)
+        self.assertLess(text.index(b'== a::visual_quality_one =='), text.index(b'== b::visual_quality_two =='))
+
+    def test_per_capture_check_keeps_the_sequential_verdicts(self):
+        directory = self.root / 'check'
+        for name in ('captures', 'diffs', 'expected-receipts', 'expected-images'):
+            (directory / name).mkdir(parents=True)
+        def context(**updates):
+            values = dict(xtask=Path('xtask'), captures=directory / 'captures', diffs=directory / 'diffs',
+                          receipt_dir=directory / 'expected-receipts', expected_images=directory / 'expected-images',
+                          baseline=None, baseline_receipts=False, baseline_images=None)
+            values.update(updates)
+            return visual.CaseContext(**values)
+        actual = directory / 'captures' / 'case.json'
+        with patch.object(visual, 'compare', return_value={'status': 'failed', 'changed_pixels': 7}):
+            self.assertEqual(visual.check_case(context(), 'case', 'cell-shift', actual, None),
+                             ({'scenario': 'case', 'variant': 'cell-shift', 'status': 'verified', 'changed_pixels': 7}, False))
+            with self.assertRaises(ValueError):
+                visual.check_case(context(), 'case', 'restored', actual, None)
+        # Without a baseline the capture is only validated, and nothing is reported.
+        with patch.object(visual, 'command', return_value=(0, b'')) as command:
+            self.assertEqual(visual.check_case(context(), 'case', 'correct', actual, None), (None, False))
+        self.assertEqual(command.call_args.args[0][1:3], ['visual-diff', '--validate-metadata'])
+        with patch.object(visual, 'command', return_value=(1, b'')), self.assertRaises(ValueError):
+            visual.check_case(context(), 'case', 'correct', actual, None)
+        # A baseline that has no entry for the capture rejects it.
+        with patch.object(visual, 'command', return_value=(0, b'')):
+            self.assertEqual(visual.check_case(context(baseline_receipts=True), 'case', 'correct', actual, None),
+                             ({'scenario': 'case', 'status': 'baseline-missing'}, True))
+        # A receipt is written, compared, and a changed pixel is a baseline failure.
+        with patch.object(visual, 'compare', return_value={'status': 'failed'}) as compare:
+            result = visual.check_case(context(baseline_receipts=True), 'case', 'correct', actual, {'receipt': True})
+        self.assertEqual(result, ({'scenario': 'case', 'status': 'failed'}, True))
+        self.assertEqual(json.loads((directory / 'expected-receipts' / 'case.json').read_bytes()), {'receipt': True})
+        self.assertTrue(compare.call_args.kwargs['receipt'])
+
+    def test_stage_timings_are_recorded_even_when_a_stage_fails(self):
+        target = self.root / 'timed'
+        (self.root / 'test').write_bytes(b'fixture-binary')
+        with patch.object(visual, 'source_fingerprint', return_value='c' * 64), \
+                patch.object(visual, 'command', side_effect=[(0, b'b' * 40), (0, b''), (0, b'test result: ok. 0 passed;')]):
+            visual.main(['--test-binary', str(self.root / 'test'), '--xtask', str(self.root / 'xtask'), '--output', str(target), '--jobs', '1'])
+        summary = json.loads((target / 'summary.json').read_bytes())
+        self.assertEqual(summary['jobs'], 1)
+        self.assertEqual(list(summary['timings']), ['build-harness', 'capture'])
+        self.assertTrue(all(isinstance(value, float) and value >= 0 for value in summary['timings'].values()))
+        self.assertEqual(visual.timing_line({'capture': 1.5, 'seal-captures': 0.25}),
+                         'Visual stage seconds: capture=1.5, seal-captures=0.25')
 
     def test_receipts_reject_dirty_partial_duplicate_and_unbounded_inventories(self):
         path = self.root / 'receipts.json'
@@ -377,6 +546,10 @@ class VisualQualityTests(unittest.TestCase):
                              'tests/fixtures/visual-baselines/', '--output artifacts/visual-quality'):
                 self.assertIn(required, commands[0], name)
             self.assertNotIn('||', commands[0], name)
+        # The Linux job sizes the workers from the runner; the native jobs keep one.
+        ci = (visual.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf8')
+        command = next(line.strip() for line in ci.splitlines() if line.strip().startswith('python tools/ci/visual_quality.py '))
+        self.assertIn('--jobs "$NEXTEST_TEST_THREADS"', command)
 
 
 if __name__ == '__main__':
