@@ -364,6 +364,19 @@ strings cannot launch processes, evaluate a shell, read arbitrary files, or
 bypass user confirmation. Terminal and parser fuzz corpora include fragmented,
 oversized, Unicode, control-character, and historical failure cases.
 
+An OSC, APC, or DCS string ends in one of two ways: `ESC \` (7-bit ST, and BEL
+for OSC) finishes and dispatches it, and CAN or SUB abandons it without
+dispatching. A DCS payload is bytes, and every byte from 0x80 to 0xFF belongs to
+it, as in APC, SOS and PM strings. A raw 0x9C is not an 8-bit ST and a raw 0x9B
+does not open a CSI there, because both are UTF-8 continuation bytes in payloads
+such as the text of a multiplexer notification (`Ü` is `C3 9C`). A program that
+ends a DCS string with a bare 0x9C leaves it open until the next `ESC`, CAN, or
+SUB, so it must send `ESC \` instead. OSC numeric
+fields, such as palette indices, progress values, and semantic-prompt ids, are
+plain ASCII digits: a leading `+` or a digit separator is rejected, not
+accepted as a number. `OSC 22` with an empty name hands the mouse pointer back
+to the terminal.
+
 Glyph Protocol registrations are bounded twice. The wire payload is capped at
 64 KiB, and the decoded outline is capped at 64 KiB (5,461 points) because the
 `glyf` flag encoding expands a small payload many times over. A larger outline,
