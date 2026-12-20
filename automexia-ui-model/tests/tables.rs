@@ -1041,10 +1041,7 @@ fn blank_corner_requires_numeric_columns_and_real_row_labels() {
 /// `rows - 1` data rows, printed in fixed columns.
 fn long_rows(rows: usize) -> Vec<String> {
     std::iter::once(format!("{:<8}{:<8}{}", "USER", "PID", "COMMAND"))
-        .chain(
-            (1..rows)
-                .map(|row| format!("{:<8}{:<8}{}", "svc", row, format!("job-{row}"))),
-        )
+        .chain((1..rows).map(|row| format!("{:<8}{:<8}job-{row}", "svc", row)))
         .collect()
 }
 
