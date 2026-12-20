@@ -114,8 +114,8 @@ path or library content that was refused, and nothing is changed when it fails.
 These commands are served by the optional agent workspace extension, which
 parses its own arguments and prints its own help. They follow AI coding agents
 (Claude Code and Codex) that run in your panes and let you answer their
-approvals in one place. They do nothing until `[agents] enabled = true` is set;
-see the [agent workspace guide](user-guide/agent-workspace.md) for the whole
+approvals in one place. They do nothing until you turn the extension on (in
+Extensions in the command palette, or with `[agents] enabled = true`); see the [agent workspace guide](user-guide/agent-workspace.md) for the whole
 flow. Write `agent` as the first argument, as the installed hooks do.
 
 | Command | Behavior |

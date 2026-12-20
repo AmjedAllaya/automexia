@@ -103,6 +103,9 @@ The application's agent code (paths, pane variables and the `automexia agent`
 command line) now lives in the extension's `integration` module and reaches the
 application only through `HostFacts`, a settings handle and the two hosting
 points.
+Like the other optional extensions it is listed in the extension list, starts
+off and is turned on or off there; an explicit choice wins and `[agents] enabled`
+decides until it is used, so existing configurations keep working.
 
 ## Table row actions
 

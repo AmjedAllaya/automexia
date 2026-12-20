@@ -18,6 +18,23 @@ pub struct Settings {
     pub on_error: ErrorMode,
 }
 
+impl Settings {
+    /// These settings with the person's explicit extension switch applied.
+    ///
+    /// Turning the extension on or off from the extension list is a deliberate
+    /// choice, so it wins over `enabled` in the configuration. With no choice
+    /// (`None`), the configuration decides, which keeps every configuration
+    /// written before the extension had a switch working as it did. The switch
+    /// never changes `on_error`.
+    #[must_use]
+    pub fn with_switch(self, switch: Option<bool>) -> Self {
+        Self {
+            enabled: switch.unwrap_or(self.enabled),
+            ..self
+        }
+    }
+}
+
 /// A shared, cheaply readable copy of the current [`Settings`].
 ///
 /// Clones see the same value, so the application can keep one clone to publish
@@ -59,6 +76,36 @@ mod tests {
         let settings = Settings::default();
         assert!(!settings.enabled);
         assert_eq!(settings.on_error, ErrorMode::Defer);
+    }
+
+    #[test]
+    fn an_explicit_switch_wins_and_no_switch_leaves_the_configuration_alone() {
+        let configured_on = Settings {
+            enabled: true,
+            on_error: ErrorMode::Deny,
+        };
+        let configured_off = Settings {
+            enabled: false,
+            on_error: ErrorMode::Deny,
+        };
+        assert_eq!(configured_on.with_switch(None), configured_on);
+        assert_eq!(configured_off.with_switch(None), configured_off);
+        assert_eq!(
+            configured_on.with_switch(Some(false)),
+            Settings {
+                enabled: false,
+                on_error: ErrorMode::Deny
+            },
+            "turning it off in the extension list beats `enabled = true`"
+        );
+        assert_eq!(
+            configured_off.with_switch(Some(true)),
+            Settings {
+                enabled: true,
+                on_error: ErrorMode::Deny
+            },
+            "turning it on keeps the configured `on-error`"
+        );
     }
 
     #[test]

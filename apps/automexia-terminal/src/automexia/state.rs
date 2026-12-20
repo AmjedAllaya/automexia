@@ -46,6 +46,33 @@ pub fn is_installed(_manifest: &ExtensionManifest) -> bool {
     false
 }
 
+/// What the person chose for `manifest` on purpose: `Some(true)` when they
+/// turned it on, `Some(false)` when they turned it off (which wins over every
+/// other marker), and `None` when they never chose. `None` also covers a
+/// machine with no configuration directory, so an extension that reads this
+/// from a command line never fails because of it.
+///
+/// This lets an extension keep an older, setting-based way of being enabled
+/// working until the person uses its switch for the first time.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn explicit_choice(manifest: &ExtensionManifest) -> Option<bool> {
+    let root = rio_backend::config::product::try_config_dir_path()?.join("extensions");
+    explicit_choice_in(&root, &legacy_root_dir(), manifest.id)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn explicit_choice_in(root: &Path, legacy_root: &Path, id: &str) -> Option<bool> {
+    if marker_at(root, id, "disabled").is_file() {
+        Some(false)
+    } else if marker_at(root, id, "installed").is_file()
+        || marker_at(legacy_root, id, "installed").is_file()
+    {
+        Some(true)
+    } else {
+        None
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn set_installed(
     manifest: &ExtensionManifest,
@@ -152,6 +179,44 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ))
+    }
+
+    #[test]
+    fn an_explicit_choice_is_the_disabled_marker_then_an_installed_marker_then_none() {
+        let root = temporary_root("explicit");
+        let current = root.join("automexia");
+        let legacy = root.join("rio");
+        let id = "example.extension";
+        assert_eq!(
+            explicit_choice_in(&current, &legacy, id),
+            None,
+            "never chosen"
+        );
+
+        let installed = marker_at(&current, id, "installed");
+        fs::create_dir_all(installed.parent().unwrap()).unwrap();
+        fs::write(&installed, "enabled=true\n").unwrap();
+        assert_eq!(explicit_choice_in(&current, &legacy, id), Some(true));
+
+        let disabled = marker_at(&current, id, "disabled");
+        fs::write(&disabled, "enabled=false\n").unwrap();
+        assert_eq!(
+            explicit_choice_in(&current, &legacy, id),
+            Some(false),
+            "an explicit disable beats an installed marker"
+        );
+
+        fs::remove_file(&installed).unwrap();
+        fs::remove_file(&disabled).unwrap();
+        let legacy_installed = marker_at(&legacy, id, "installed");
+        fs::create_dir_all(legacy_installed.parent().unwrap()).unwrap();
+        fs::write(&legacy_installed, "enabled=true\n").unwrap();
+        assert_eq!(
+            explicit_choice_in(&current, &legacy, id),
+            Some(true),
+            "an older installation's marker still counts"
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

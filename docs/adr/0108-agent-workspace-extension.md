@@ -87,7 +87,7 @@ hook settings on request, and pulls in `ed25519-dalek`, `sha2`, `glob` and
 | 2 | Add the generic pane environment and extension command contracts and the application registry | In source |
 | 3 | Move the application seam into the extension and use the generic points | In source |
 | 4 | Move `[agents]` out of the core configuration; the extension reads its own table | In source |
-| 5 | Optional: list the manifest in the extension catalog with an enable toggle that respects `[agents] enabled` | Deferred |
+| 5 | List the manifest in the extension catalog with an on/off switch; an explicit switch wins and `[agents] enabled` still decides until it is used | In source |
 
 Each stage is a separate pull request that keeps `automexia agent` and the hook
 contract working.
@@ -146,24 +146,45 @@ The extension parses `[agents]` with its own `deny_unknown_fields` schema:
 - `[agents] enabled` and `[agents] on-error` keep their names and meaning, and
   no file is rewritten.
 
-### Why the catalog listing is deferred
+## Stage 5: the extension is listed and switched like the others
 
-The extension catalog, its inventory and its settings projection currently
-describe provider adapters whose activation is release-gated, and they show
-every other entry as unavailable. Listing the agent workspace there would mean
-teaching that screen a second kind of entry and defining how an explicit
-enable marker combines with `[agents] enabled`, which is a separate decision.
-Other first-party extension crates (for example SSH) are not listed either.
-Until then the extension is enabled by `[agents] enabled = true` and disabled
-by leaving it off or setting `false`; its manifest (`ID`, `MANIFEST`) is ready
-for the catalog when that decision is made.
+Every other first-party extension that the application ships appears in the
+extension list (the "Extensions" page of the command palette), starts off, and
+is turned on or off there. The agent workspace now does the same, so it follows
+the same pattern instead of being enabled only by a configuration key.
+
+- **Catalog.** The extension's `MANIFEST` is in the built-in catalog
+  (`automexia/builtins/mod.rs`), with `default_enabled: false` and the same least
+  authority as before. The application's inventory, the on/off toggle and the
+  install markers (`<config>/extensions/<id>/{installed,disabled}`) are the
+  existing ones; nothing in them knows what an agent is.
+- **One rule for "on".** The person's explicit choice in the list wins. With no
+  choice, `[agents] enabled` decides, so every configuration written before the
+  extension had a switch behaves exactly as it did, and nothing is rewritten on
+  upgrade. A configuration that turns the workspace on shows as installed in the
+  list, and turning it off there writes the `disabled` marker, which then beats
+  the file. Removing the marker returns control to the file. A `[agents]` table
+  that does not fit still leaves the workspace off, whatever the switch says,
+  and `automexia agent status` says why.
+- **Where the rule lives.** The extension owns it (`Settings::with_switch`,
+  `HostFacts::effective_settings`). The application hands over one plain fact,
+  the person's explicit choice read from its extension state, and applies the
+  result in memory. The choice is read when a configuration is applied and when
+  the switch changes, never when a pane is created, so the pane path still does
+  no file access. `automexia agent` reads the same choice, so `status`, `doctor`
+  and the panes agree.
+- **No new row in Settings.** The extension's own settings already have a page
+  (`[agents]`, owned by the extension). The extension projection skips the agent
+  workspace, so it does not show the provider-activation notice that belongs to
+  provider adapters.
 
 ## Consequences
 
 - After stage 4 the terminal core contains no agent type, command, setting or
   environment name. The application's one binding file
   (`automexia/builtins/agent_workspace.rs`) names the extension, and the
-  feature stays off unless `[agents] enabled = true`.
+  feature stays off until the person turns the extension on in the extension
+  list or sets `[agents] enabled = true`.
 - The extension gains `clap` as a dependency for its command line, and the
   `amx` console launcher links it. The launcher only calls the hook entry, so
   the command-line code is not on its path.

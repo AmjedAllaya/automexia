@@ -129,6 +129,32 @@ fn all_registered_providers_are_unavailable_summaries_without_fake_toggles() {
     Catalog::new(1, entries).unwrap();
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn an_installed_agent_workspace_adds_no_provider_notice_and_no_fake_feature() {
+    let installed = item(crate::automexia::builtins::agent_workspace::ID, true);
+    let entries = extension_settings(&[installed], |_| {
+        panic!("the agent workspace has no declared feature preference here")
+    })
+    .unwrap();
+    assert!(
+        entries.is_empty(),
+        "its settings live on its own page, not as a provider summary"
+    );
+    // Listing it next to a provider changes nothing for the provider.
+    let both = [
+        item(crate::automexia::builtins::agent_workspace::ID, true),
+        item("automexia.devops-aws", true),
+    ];
+    let entries = extension_settings(&both, |_| None).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert!(is_known_boolean_feature(DEVOPS_CONTEXT_STATUS_ID));
+    assert!(!is_known_boolean_feature(
+        crate::automexia::builtins::agent_workspace::ID
+    ));
+    Catalog::new(1, entries).unwrap();
+}
+
 #[test]
 fn arbitrary_installed_ids_cannot_register_features() {
     assert_eq!(

@@ -78,6 +78,14 @@ those facts and returns the extension's registration. The agent workspace is the
 reference: `extensions/agent-workspace/src/integration/` and
 `apps/automexia-terminal/src/automexia/builtins/agent_workspace.rs`.
 
+An extension is also listed in the built-in catalog (`MANIFESTS`) so it appears
+in the extension list, starts off and is turned on or off there like the others.
+When an extension had a setting before it had a switch, it decides how the two
+combine and says so in its ADR; the agent workspace lets an explicit switch win
+and otherwise keeps honoring `[agents] enabled`. The application hands the
+extension only the person's choice as a plain value read from its extension
+state.
+
 ## Ownership rules
 
 1. Core owns terminal input, PTY/process lifecycle, VT state, rendering,
