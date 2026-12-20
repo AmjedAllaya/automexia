@@ -871,6 +871,11 @@ search-focused-match-background, search-focused-match-foreground,
 hint-foreground, hint-background
 ```
 
+`cursor` colors the terminal cursor, unless a program sets its own with OSC 12.
+`vi-cursor` colors it while that pane is in Vi mode (a program's OSC 12 colour
+does not apply there), and it follows the pane: another tab or split that is not
+in Vi mode keeps `cursor`. The trail cursor effect uses the same colour.
+
 Colors accept six ASCII hexadecimal digits (`RRGGBB`) or eight (`RRGGBBAA`),
 with an optional leading `#` and either letter case. Alpha defaults to opaque.
 Whitespace, extra markers and Unicode lookalike digits are rejected. Conversion

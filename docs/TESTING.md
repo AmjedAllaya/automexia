@@ -2723,6 +2723,12 @@ preserve sentinels, reject missing parents and linked/directory destinations, an
 verify staging cleanup. Run actual `--write-config` exit-code checks against the
 fresh binary with isolated absolute and relative targets. Never use a real profile.
 
+The `cursor_color_tests` and `snapshot_tracks_vi_mode_per_terminal` cases (run
+`cargo test -p automexia-terminal --bin automexia -- cursor_color_tests snapshot_tracks_vi_mode`)
+cover the cursor colour choice (`vi-cursor` in Vi mode, OSC 12 over `cursor`
+outside it) and that Vi mode is recorded per terminal; the drawn pixels need a
+native GPU run, which these do not claim.
+
 The `test_scroll_*` cases load real TOML through the configuration loader: valid
 and whole-number values are kept; zero, negative, extreme (`1e300`, `1e-320`) and
 infinite values clamp to `0.01..=10000`; `nan` falls back to the default; and a
