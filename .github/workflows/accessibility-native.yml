@@ -171,6 +171,14 @@ jobs:
           cargo build -p automexia-terminal --bin automexia --features visual-test-hooks --locked
           if ($LASTEXITCODE -ne 0) { throw 'Native UIA fixture build failed' }
           & tests/integration/resize-stress-windows.ps1 -Binary target/debug/automexia.exe -UseCpuRenderer -AccessibilityOnly
+      - name: Native Windows UIA adapter regression tests
+        if: always() && !cancelled() && runner.os == 'Windows' && steps.visual.outcome != 'skipped'
+        shell: pwsh
+        run: |
+          python tools/ci/check_accessibility_contract.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p accesskit_windows --lib --locked -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Native Windows shared color picker keyboard and pointer focus
         if: always() && !cancelled() && runner.os == 'Windows' && steps.visual.outcome != 'skipped'
         shell: powershell
