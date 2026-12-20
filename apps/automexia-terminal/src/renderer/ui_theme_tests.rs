@@ -165,7 +165,9 @@ fn chrome_decoration_focus_and_text_have_distinct_roles() {
         (CARD_RADIUS, CONTROL_RADIUS, KEYCAP_RADIUS),
         (12.0, 8.0, 5.0)
     );
-    assert!(POPOVER_RADIUS > CONTROL_RADIUS && POPOVER_RADIUS < CARD_RADIUS);
+    const {
+        assert!(POPOVER_RADIUS > CONTROL_RADIUS && POPOVER_RADIUS < CARD_RADIUS);
+    }
 }
 
 #[test]
