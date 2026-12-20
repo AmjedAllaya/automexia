@@ -15,7 +15,7 @@ MAX_FILE_BYTES = 128 * 1024
 MAX_TOTAL_BYTES = 512 * 1024
 # Canonical UTF-8/LF text digests; updating these requires source review.
 VENDOR_HASHES = {
-    'Cargo.toml': '3b3af85187449beba705b21dcd5882ac56813a86542717b030e63a8786094507',
+    'Cargo.toml': '918ef7374d9cc967e65c033678a6b313fd59356afbfdc47eb0e66afe2f645adf',
     'LICENSE-APACHE': '62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a',
     'LICENSE-MIT': '23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3',
     'LICENSE.chromium': '845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308',
@@ -29,10 +29,10 @@ VENDOR_HASHES = {
     'src/tests/mod.rs': '051e571de660dcd5abe6f43c9cbbf8f835c76528ab47e1620837fec3d74cb480',
     'src/tests/simple.rs': 'a044abb981df3005c82ad898d96b4b19ecf948714844ae52cf1570306c0f2384',
     'src/tests/subclassed.rs': 'c1694fd0bcf65a4789741ca9fda27c2a193a28dc18b2b852df59500d6f396188',
-    'src/text.rs': 'e5daefece532bdb6b330b03338cd1a3531541efa905912d701eaea4d8a3f13bc',
-    'src/util.rs': '0c62979e8189dcb2a75935f998d59ad32ba6f33cd2277266b595725d5c0866ae',
+    'src/text.rs': '87cb58b4fc17ee62e9dfc64d2fb8895bb4bc21fc56eb0f871303ec1e8ecdfcad',
+    'src/util.rs': 'b8d5af69bbf708e5f5f1b5a1ac52db617acd6bf149e32e97eaec5243515d60ea',
     'src/window_handle.rs': 'dec1d78c81784a18c50f066e89d57d0fe02a7c9199a11e47a0833f8b9113d8c2',
-    'UPSTREAM.md': 'd0ce62855b26e01537a1ce35dc71284cd1734328ada708a756bc05deaffa8d9a',
+    'UPSTREAM.md': 'e77a7c7157fa45d7e02bf24b66aa1e61f8530c20ad06c84b23aac708a6a0d3d0',
 }
 
 
