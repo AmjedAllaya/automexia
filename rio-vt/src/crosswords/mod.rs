@@ -8468,6 +8468,8 @@ mod damage_burst_tests;
 #[cfg(test)]
 mod pending_wrap_mark_tests;
 #[cfg(test)]
+mod reflow_cursor_tests;
+#[cfg(test)]
 mod relative_cursor_tests;
 #[cfg(test)]
 mod soft_wrap_tests;

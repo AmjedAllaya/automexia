@@ -755,6 +755,17 @@ substituting WSL 1 or changing the host's virtualization settings.
 
 ## Live resize preservation
 
+Column reflow keeps the cursor with its text. `rio-vt` tests (`reflow_cursor_tests`
+and the reflow cases in `grid/tests.rs`, taken from Rio's reflow tests) cover a
+shrink that wraps the cursor's line, a grow that rejoins it (also when its head is
+in history and the cursor is on the top row), a wide character displaced by the
+shrink, a pending wrap, the saved cursor, the blank rows under the cursor
+take instead of history, a scrolled viewport, and the image row map. Cleared
+output must stay cleared across a shrink and grow back, a grow never drops rows
+that hold output, and a shorter window keeps the rest of the cursor's wrapped
+line. A native (ConPTY) viewport is not covered by the room accounting: it keeps
+its own repaint rules, so these cases run on the unix reflow only.
+
 `cargo xtask test resize-stress` runs the library stress tests **and** the
 `resize_repaint`, `live_resize` and `pane_editor_resize` integration binaries.
 Previously its default library-only name filter omitted the native cases;
