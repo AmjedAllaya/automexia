@@ -798,6 +798,14 @@ where
     pub cursor_shape: CursorShape,
     pub default_cursor_shape: CursorShape,
     pub blinking_cursor: bool,
+    /// Whether the cursor blinks by default: what `CSI 0 SP q` and a reset go
+    /// back to, together with `default_cursor_shape`.
+    pub default_blinking_cursor: bool,
+    /// No program chose a style since the last `CSI 0 SP q` or reset, so the
+    /// cursor on screen still follows the defaults. Only then does a new
+    /// default (a configuration reload) change it, which keeps a reload from
+    /// undoing the insert-mode beam of an editor that is running.
+    cursor_is_default: bool,
     pub window_id: WindowId,
     pub route_id: usize,
     title_stack: Vec<String>,
@@ -942,6 +950,8 @@ impl<U: EventListener> Crosswords<U> {
             default_cursor_shape: cursor_shape,
             cursor_shape,
             blinking_cursor: false,
+            default_blinking_cursor: false,
+            cursor_is_default: true,
             window_id,
             route_id,
             title_stack: Default::default(),
@@ -2300,6 +2310,41 @@ impl<U: EventListener> Crosswords<U> {
         self.damage.damage_line(line);
     }
 
+    /// The cursor changed how it looks without moving: DECTCEM showed or hid
+    /// it, or DECSCUSR, OSC 50 or the blinking mode changed its shape or
+    /// blinking. A burst that does nothing else still has to wake the renderer
+    /// of the terminal that sent it. `CursorBlinkingChange` only redraws the
+    /// focused route and marks nothing to draw, and OSC 50 and DECTCEM sent no
+    /// event at all, so an editor switching to a beam in a split pane, or a
+    /// program hiding the cursor, left the old cursor on screen until output
+    /// arrived. The cursor row is the one damaged: no cell on it changed.
+    #[inline]
+    fn damage_cursor_appearance(&mut self) {
+        self.damage_cursor_line();
+    }
+
+    /// Show the cursor as `shape`, blinking or not, and damage it only when
+    /// that is a change: repeating the current style is not news.
+    fn show_cursor_style(&mut self, shape: CursorShape, blinking: bool) {
+        if shape != self.cursor_shape || blinking != self.blinking_cursor {
+            self.cursor_shape = shape;
+            self.blinking_cursor = blinking;
+            self.damage_cursor_appearance();
+        }
+    }
+
+    /// Set the default cursor style from the configuration. The cursor on
+    /// screen takes it only while it still follows the defaults: a style a
+    /// program chose stays until the program selects the default again
+    /// (`CSI 0 SP q`), which is then the new one.
+    pub fn set_default_cursor_style(&mut self, shape: CursorShape, blinking: bool) {
+        self.default_cursor_shape = shape;
+        self.default_blinking_cursor = blinking;
+        if self.cursor_is_default {
+            self.show_cursor_style(shape, blinking);
+        }
+    }
+
     #[inline]
     pub fn damage_cursor(&mut self) {
         self.damage_cursor_line();
@@ -2378,7 +2423,16 @@ impl<U: EventListener> Crosswords<U> {
         // Scroll between origin and bottom
         self.grid.sync_template_style();
         self.grid.scroll_down(&region, lines);
-        self.mark_fully_damaged();
+        // A reverse index inside a scroll region moves only the region's rows,
+        // so only they are damaged; the full screen coalesces into full
+        // damage, like `scroll_up_relative`. The grid marked the rows itself.
+        if region.start.0 == 0 && region.end.0 as usize == self.grid.screen_lines() {
+            self.mark_fully_damaged();
+        } else {
+            for line in region.start.0..region.end.0 {
+                self.damage.damage_line(line as usize);
+            }
+        }
         // Partial-region scrolls move grid-plane images with their
         // content (kitty placements float and are not adjusted).
         self.shift_atlas_placements_in_region(&region, lines as i64);
@@ -2410,10 +2464,16 @@ impl<U: EventListener> Crosswords<U> {
 
         // At the history cap a pinned viewport cannot absorb a new row;
         // the entire historical view slides and therefore needs a full
-        // repaint, not only active scroll-region damage.
+        // repaint, not only active scroll-region damage. The same holds when
+        // the region ends above the bottom and a fixed row below it is on
+        // screen: the offset grew, but the fixed rows kept their grid index,
+        // so they moved down the viewport without changing, which the
+        // region's damage does not cover.
+        let offset = self.grid.display_offset();
         if region.start == 0
             && pinned_offset != 0
-            && self.grid.display_offset() != pinned_offset.saturating_add(lines)
+            && (offset != pinned_offset.saturating_add(lines)
+                || region.end.0 as usize + offset < self.grid.screen_lines())
         {
             self.mark_fully_damaged();
         }
@@ -4649,7 +4709,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             NamedPrivateMode::SetRestoreCursor => self.save_cursor_position(),
             NamedPrivateMode::ShowCursor => {
                 self.native_repaint = NativeRepaint::Idle;
-                self.mode.insert(Mode::SHOW_CURSOR);
+                if !self.mode.contains(Mode::SHOW_CURSOR) {
+                    self.mode.insert(Mode::SHOW_CURSOR);
+                    self.damage_cursor_appearance();
+                }
             }
             NamedPrivateMode::CursorKeys => self.mode.insert(Mode::APP_CURSOR),
             // Mouse protocols are mutually exclusive.
@@ -4698,7 +4761,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
-                self.blinking_cursor = true;
+                if !self.blinking_cursor {
+                    self.blinking_cursor = true;
+                    self.damage_cursor_appearance();
+                }
                 self.event_proxy
                     .send_event(RioEvent::CursorBlinkingChange, self.window_id);
             }
@@ -4780,7 +4846,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 if self.native_repaint == NativeRepaint::AwaitingHide {
                     self.native_repaint = NativeRepaint::AwaitingHome;
                 }
-                self.mode.remove(Mode::SHOW_CURSOR);
+                if self.mode.contains(Mode::SHOW_CURSOR) {
+                    self.mode.remove(Mode::SHOW_CURSOR);
+                    self.damage_cursor_appearance();
+                }
             }
             NamedPrivateMode::CursorKeys => self.mode.remove(Mode::APP_CURSOR),
             // The mouse protocols are one setting, so resetting any of them
@@ -4806,7 +4875,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
-                self.blinking_cursor = false;
+                if self.blinking_cursor {
+                    self.blinking_cursor = false;
+                    self.damage_cursor_appearance();
+                }
                 self.event_proxy
                     .send_event(RioEvent::CursorBlinkingChange, self.window_id);
             }
@@ -5227,7 +5299,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
             std::mem::swap(&mut self.grid, &mut self.inactive_grid);
         }
         self.active_charset = Default::default();
+        self.cursor_is_default = true;
         self.cursor_shape = self.default_cursor_shape;
+        self.blinking_cursor = self.default_blinking_cursor;
         self.grid.reset();
         self.inactive_grid.reset();
         self.scroll_region = Line(0)..Line(self.grid.screen_lines() as i32);
@@ -5301,10 +5375,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // A saved cursor now restores to the home position with the defaults.
         self.grid.saved_cursor = Cursor::default();
 
-        // xterm also clears modifyOtherKeys and the cursor style. Only the
-        // shape has a stored default here; DECSCUSR 0 keeps the blink state.
+        // xterm also clears modifyOtherKeys and the cursor style, which goes
+        // back to the default shape and blink, as `CSI 0 SP q` does.
         self.modify_other_keys = 0;
+        self.cursor_is_default = true;
         self.cursor_shape = self.default_cursor_shape;
+        self.blinking_cursor = self.default_blinking_cursor;
         self.event_proxy
             .send_event(RioEvent::CursorBlinkingChange, self.window_id);
         self.damage_cursor();
@@ -5843,20 +5919,31 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn set_cursor_style(&mut self, style: Option<CursorShape>, blinking: bool) {
-        if let Some(cursor_shape) = style {
-            self.cursor_shape = cursor_shape;
-        } else {
-            self.cursor_shape = self.default_cursor_shape;
+        // `CSI 0 SP q` is the default style, blinking included. The blink the
+        // parser derives from the parameter's parity says nothing for it, so a
+        // configured blinking cursor used to come back steady.
+        match style {
+            None => {
+                self.cursor_is_default = true;
+                self.show_cursor_style(
+                    self.default_cursor_shape,
+                    self.default_blinking_cursor,
+                );
+            }
+            Some(shape) => {
+                self.cursor_is_default = false;
+                self.show_cursor_style(shape, blinking);
+            }
         }
-
-        self.blinking_cursor = blinking;
         self.event_proxy
             .send_event(RioEvent::CursorBlinkingChange, self.window_id);
     }
 
     #[inline]
     fn set_cursor_shape(&mut self, shape: CursorShape) {
-        self.cursor_shape = shape;
+        // OSC 50 `CursorShape=` is a program's choice, like DECSCUSR.
+        self.cursor_is_default = false;
+        self.show_cursor_style(shape, self.blinking_cursor);
     }
 
     #[inline]
@@ -5958,6 +6045,13 @@ impl<U: EventListener> Handler for Crosswords<U> {
                     if let Some(extras) = self.grid.extras_table.get_mut(id) {
                         extras.zerowidth.push(c);
                     }
+                    // The slot changed, not the cell, so no cell write marks
+                    // the row. The snapshot refreshes the extras of dirty rows
+                    // only: without this a mark that arrives after the last
+                    // frame (the second one of a stack, a `REP` of one) stayed
+                    // missing from the renderer's copy until the row was
+                    // written again.
+                    self.grid[row].dirty = true;
                 }
                 _ => {
                     let mut extras = existing.cloned().unwrap_or_default();
@@ -6771,6 +6865,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             let cell = self.grid.cursor_square();
             if cell.c() == '\0' {
                 cell.set_c(c);
+                // The cell changed even if the cursor stays put, as it does
+                // on the last column, so the cursor move does not mark it.
+                let row = self.grid.cursor.pos.row.0 as usize;
+                self.damage.damage_line(row);
             }
 
             loop {
@@ -8363,6 +8461,10 @@ mod in_band_size_reports_tests;
 #[cfg(test)]
 mod soft_reset_tests;
 
+#[cfg(test)]
+mod cursor_style_tests;
+#[cfg(test)]
+mod damage_burst_tests;
 #[cfg(test)]
 mod pending_wrap_mark_tests;
 #[cfg(test)]

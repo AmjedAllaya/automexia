@@ -134,6 +134,29 @@ fn region_edit(total: usize) -> Vec<u8> {
     unit.repeat(total / unit.len() + 1).into_bytes()
 }
 
+/// A full-screen program's redraw: the cursor hidden while the rows are
+/// painted, then shown again with the style the program wants. Measures the
+/// cursor visibility and style changes, which damage the cursor row.
+fn cursor_appearance(total: usize) -> Vec<u8> {
+    let unit = "\x1b[?25l\x1b[3;1Hstatus line text\x1b[6 q\x1b[4;1Hmore text\x1b[?12l\x1b[?25h\x1b[2 q\x1b[?12h\r\n";
+    unit.repeat(total / unit.len() + 1).into_bytes()
+}
+
+/// A scroll region moved down with reverse index, as pagers and editors do,
+/// with text written into it.
+fn region_reverse_index(total: usize) -> Vec<u8> {
+    let unit = "\x1b[5;30r\x1b[5;1H\x1bM\x1bM\x1bM text in the region\x1b[20;1H\x1bM\r\n";
+    unit.repeat(total / unit.len() + 1).into_bytes()
+}
+
+/// Stacked combining marks and tabs: the paths that write a cell's extras or a
+/// tab character, with the cursor moving or standing still.
+fn marks_and_tabs(total: usize) -> Vec<u8> {
+    let unit =
+        "e\u{301}\u{323}\u{302} a\u{301}\u{323} \tword\tmore\t\t\t\t\t\t\t\t\t\r\n";
+    unit.repeat(total / unit.len() + 1).into_bytes()
+}
+
 /// Sink that counts instead of mutating a grid: parser cost in isolation.
 #[derive(Default)]
 struct NoopPerform {
@@ -354,12 +377,15 @@ fn bench(c: &mut Criterion) {
     });
 
     const BYTES: usize = 4 * 1024 * 1024;
-    let cases: [(&str, Vec<u8>); 5] = [
+    let cases: [(&str, Vec<u8>); 8] = [
         ("plain", plain(BYTES)),
         ("ansi_mixed", ansi_mixed(BYTES)),
         ("ansi_two_styles", ansi_two_styles(BYTES)),
         ("ansi_bare_csi", ansi_bare_csi(BYTES)),
         ("region_edit", region_edit(BYTES)),
+        ("cursor_appearance", cursor_appearance(BYTES)),
+        ("region_reverse_index", region_reverse_index(BYTES)),
+        ("marks_and_tabs", marks_and_tabs(BYTES)),
     ];
 
     let mut group = c.benchmark_group("vt_input");
