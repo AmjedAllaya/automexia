@@ -177,9 +177,18 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         [Text.Encoding]::UTF8.GetBytes([Environment]::UserName)
     )
     $script:AutomexiaShellExecutable = try {
-        (Get-Process -Id $PID -ErrorAction Stop).Path
-    } catch {
         if ($PSVersionTable.PSEdition -eq 'Core') {
+            # One system call, where the cmdlet costs several milliseconds the
+            # first time a session uses it.
+            [Environment]::ProcessPath
+        } else {
+            (Get-Process -Id $PID -ErrorAction Stop).Path
+        }
+    } catch {
+        $null
+    }
+    if ([string]::IsNullOrEmpty($script:AutomexiaShellExecutable)) {
+        $script:AutomexiaShellExecutable = if ($PSVersionTable.PSEdition -eq 'Core') {
             Join-Path $PSHOME 'pwsh.exe'
         } else {
             Join-Path $PSHOME 'powershell.exe'
@@ -203,8 +212,11 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
         }
         $invalid = $env:AUTOMEXIA_CONTEXT_PATH_HINTS -eq '0'
         foreach ($hintValue in $hintValues) {
-            if ([Text.Encoding]::UTF8.GetByteCount($hintValue) -gt 4096 -or
-                $hintValue -match '\p{Cc}') {
+            # An empty value is always valid; most of them are, so skip the
+            # byte count and the pattern match for them.
+            if ($hintValue.Length -ne 0 -and
+                ([Text.Encoding]::UTF8.GetByteCount($hintValue) -gt 4096 -or
+                $hintValue -match '\p{Cc}')) {
                 $invalid = $true
                 break
             }
@@ -242,8 +254,10 @@ if (($env:TERM_PROGRAM -eq 'Automexia' -or $env:AUTOMEXIA_SHELL_INTEGRATION -eq 
             } else {
                 [string][Environment]::GetEnvironmentVariable($name, 'Process')
             }
-            if ([Text.Encoding]::UTF8.GetByteCount($value) -gt 256 -or
-                $value -match '\p{Cc}') {
+            # Most selectors are unset: an empty value needs no further check.
+            if ($value.Length -ne 0 -and
+                ([Text.Encoding]::UTF8.GetByteCount($value) -gt 256 -or
+                $value -match '\p{Cc}')) {
                 $value = ''
             }
             $value
@@ -727,6 +741,13 @@ if (-not $global:AutomexiaAliasLoaderInitialized) {
             return $false
         }
 
+        return Read-AutomexiaAliasGeneration $generation
+    }
+
+    # The second half of reading a candidate. PowerShell compiles a function
+    # the first time it runs, and a session without persistent aliases returns
+    # before this point, so it never pays to compile the manifest checks.
+    function script:Read-AutomexiaAliasGeneration([string]$generation) {
         $generationDirectory = Join-Path $script:AutomexiaAliasRoot "generations\$generation"
         if (-not (Test-AutomexiaAliasPrivateItem $generationDirectory $true)) {
             $script:AutomexiaAliasState = 'Tampered'
