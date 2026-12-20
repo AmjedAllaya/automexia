@@ -147,6 +147,17 @@ pub struct DisplayCapture {
     combining: rustc_hash::FxHashMap<u16, Vec<char>>,
     truncated: bool,
 }
+/// The span of the grid one capture reads.
+struct CaptureWindow<'a> {
+    grid: &'a Grid<Square>,
+    columns: usize,
+    /// One past the newest captured line.
+    end: usize,
+    /// Lines captured, newest last.
+    count: usize,
+    /// Lines the grid holds that a capture could take.
+    available: usize,
+}
 /// What the archive keeps of one grid row besides its cells.
 struct CapturedRow {
     /// Number of cells this row owns in [`DisplayCapture::cells`].
@@ -155,6 +166,53 @@ struct CapturedRow {
     result: Option<SemanticCommandResult>,
     boundary: Option<SemanticCommandBoundary>,
     input: Option<SemanticInput>,
+}
+/// How much one capture will hold, found without copying a cell. It is a
+/// size for the buffers, not a promise: the pane can change before the capture
+/// that uses it, and the capture then simply grows the buffers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CapturePlan {
+    rows: usize,
+    cells: usize,
+}
+impl CapturePlan {
+    pub fn rows(self) -> usize {
+        self.rows
+    }
+    pub fn cells(self) -> usize {
+        self.cells
+    }
+}
+/// Memory for one capture, prepared before the terminal lock is taken.
+///
+/// A fresh allocation of this size is unmapped memory: the operating system
+/// maps and zeroes each page when the capture first writes to it, and that
+/// page-fault work, a few milliseconds for a full pane, would otherwise happen
+/// while the terminal lock is held. [`CaptureBuffers::prefaulted`] touches the
+/// pages first, outside the lock, so the capture under the lock is only the
+/// copy. The default value holds nothing and the capture allocates as needed.
+#[derive(Default)]
+pub struct CaptureBuffers {
+    cells: Vec<Square>,
+    rows: Vec<CapturedRow>,
+}
+impl CaptureBuffers {
+    /// Allocate for `plan` and map the cell pages now. The writes go through
+    /// `black_box` so the allocation is written and not turned into a request
+    /// for zeroed memory, which the operating system would map lazily again.
+    pub fn prefaulted(plan: CapturePlan) -> Self {
+        let mut cells = Vec::with_capacity(plan.cells);
+        cells.resize(plan.cells, std::hint::black_box(Square::default()));
+        cells.clear();
+        Self {
+            cells,
+            rows: Vec::with_capacity(plan.rows),
+        }
+    }
+    /// Cells the buffer can take without growing.
+    pub fn cell_capacity(&self) -> usize {
+        self.cells.capacity()
+    }
 }
 impl DisplayCapture {
     pub fn into_archive(self) -> DisplayArchive {
@@ -237,10 +295,10 @@ impl DisplayCapture {
 }
 
 impl<T: EventListener> Crosswords<T> {
-    /// Called by the off-thread recovery owner. The caller bounds lock duration
-    /// by the cell budget; serialization/compression never runs under this lock.
-    pub fn capture_display(&self, cell_budget: usize) -> DisplayCapture {
-        // Archive the ordinary buffer while an editor owns the alternate screen.
+    /// The rows a capture takes: the ordinary buffer even while an editor owns
+    /// the alternate screen, the lines that hold content or the cursor, and as
+    /// many of the newest of them as the line and cell limits allow.
+    fn capture_window(&self, cell_budget: usize) -> CaptureWindow<'_> {
         let grid = if self.mode.contains(super::Mode::ALT_SCREEN) {
             &self.inactive_grid
         } else {
@@ -265,10 +323,57 @@ impl<T: EventListener> Crosswords<T> {
         let count = available
             .min(MAX_LINES)
             .min(cell_budget.min(MAX_CELLS) / columns.max(1));
+        CaptureWindow {
+            grid,
+            columns,
+            end,
+            count,
+            available,
+        }
+    }
+
+    /// Size the buffers of the capture that [`Self::capture_display_into`]
+    /// would take now. It reads the same rows the capture does and copies
+    /// nothing, so it is cheap enough for a brief lock.
+    pub fn capture_plan(&self, cell_budget: usize) -> CapturePlan {
+        let window = self.capture_window(cell_budget);
+        CapturePlan {
+            rows: window.count,
+            cells: window.count.saturating_mul(window.columns),
+        }
+    }
+
+    /// Called by the off-thread recovery owner. The caller bounds lock duration
+    /// by the cell budget; serialization/compression never runs under this lock.
+    pub fn capture_display(&self, cell_budget: usize) -> DisplayCapture {
+        self.capture_display_into(cell_budget, CaptureBuffers::default())
+    }
+
+    /// [`Self::capture_display`] into buffers prepared beforehand. A buffer
+    /// that is too small, because the pane grew after it was sized, is grown
+    /// like any `Vec`, so the result never depends on how the buffers were made.
+    pub fn capture_display_into(
+        &self,
+        cell_budget: usize,
+        buffers: CaptureBuffers,
+    ) -> DisplayCapture {
+        let CaptureWindow {
+            grid,
+            columns,
+            end,
+            count,
+            available,
+        } = self.capture_window(cell_budget);
         // One buffer for every row: the copy is a block move per line and the
         // allocator is touched twice, not once per line.
-        let mut cells = Vec::with_capacity(count.saturating_mul(columns));
-        let mut rows = Vec::with_capacity(count);
+        let CaptureBuffers {
+            mut cells,
+            mut rows,
+        } = buffers;
+        cells.clear();
+        rows.clear();
+        cells.reserve_exact(count.saturating_mul(columns));
+        rows.reserve_exact(count);
         let mut combining = rustc_hash::FxHashMap::default();
         for line in (end as i32 - count as i32)..end as i32 {
             let row = &grid[Line(line)];
