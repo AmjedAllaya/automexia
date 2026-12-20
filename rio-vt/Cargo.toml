@@ -97,3 +97,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_System_Threading"] }
 [[bench]]
 name = "vt_input"
 harness = false
+
+[[bench]]
+name = "capture_cold"
+harness = false

@@ -273,6 +273,22 @@ jobs:
       - name: Shell integration syntax and contract smoke
         run: bash tools/ci/test_shell_sources.sh
 
+      - name: Shell integration load-time ceilings and cold recovery capture smoke
+        # Loading the integration costs a few milliseconds in Bash and Zsh and
+        # about ten in Fish on a hosted runner. The ceilings are a tenth of a
+        # second or less, so only a new process, a blocking read or a loop that
+        # grows with its input trips them; the table is the evidence, not the
+        # ceiling. The cold capture runs one sample to keep its parent/child
+        # protocol and the production capture path compiling and working.
+        run: |
+          set -euo pipefail
+          python3 tools/ci/measure_shell_startup.py \
+            --shell bash --shell zsh --shell fish \
+            --require bash --require zsh --require fish \
+            --samples 25 --ceiling bash=40 --ceiling zsh=40 --ceiling fish=100 \
+            --summary "$GITHUB_STEP_SUMMARY"
+          cargo test -p rio-vt --bench capture_cold --all-features --locked
+
       - name: SSH actual-generator Bash, Zsh and Fish controlling-PTY regression
         run: python3 tools/ci/check_ssh_library.py --shell-only --require-posix-shells
 

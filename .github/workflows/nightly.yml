@@ -364,6 +364,14 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-xcb-dev
     - name: Run the performance fixes' benchmarks and check each against the behavior it replaced
       run: python tools/ci/perf_trend.py run --output target/performance/trend.json --summary "$GITHUB_STEP_SUMMARY"
+    - name: Install the shells whose load time is reported
+      run: sudo apt-get install -y --no-install-recommends zsh fish
+    - name: Report shell integration load time and the cold first recovery capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        python tools/ci/measure_shell_startup.py --samples 25 --summary "$GITHUB_STEP_SUMMARY"
+        cargo bench -p rio-vt --bench capture_cold --locked | tee -a "$GITHUB_STEP_SUMMARY"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       if: always()
       with:
