@@ -1355,6 +1355,15 @@ Terminal tests cover:
 Independent oracles compare exact bytes, cells, cursor state, modes, visible
 rows, semantic events, and final images where appropriate.
 
+Cursor addressing and soft wraps have their own tests in `rio-vt`, taken from the
+behaviour Ghostty's terminal tests pin down and checked against the DEC and xterm
+descriptions: relative cursor moves (CUU, CUD, CNL, CPL, VPR) stop at the margin
+of the scrolling region the cursor is in; CHA, HPA, VPA and VPR address the
+scrolling region, not the screen, while origin mode is set; erase and the line
+scrolling commands (IL, DL, SU, SD, RI) end a soft wrap whose next row changed
+and keep the wraps of rows that moved together; and a combining mark written
+while a wrap is pending attaches to the character in the last column.
+
 ### esctest conformance report
 
 The `Terminal conformance (esctest, report only)` job of the manual `Deep

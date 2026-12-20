@@ -125,6 +125,15 @@ fn ansi_bare_csi(total: usize) -> Vec<u8> {
     line.repeat(total / line.len() + 1).into_bytes()
 }
 
+/// A scrolling region edited the way full-screen programs edit one: lines
+/// inserted, deleted and scrolled inside it, with the cursor moved by relative
+/// and column-absolute moves between them. Measures the commands that end soft
+/// wraps and stop at margins.
+fn region_edit(total: usize) -> Vec<u8> {
+    let unit = "\x1b[5;30r\x1b[10;1H\x1b[L\x1b[2M\x1b[3A\x1b[2B\x1b[5G\x1b[S\x1b[T\x1b[E\x1b[F\x1b[3e text\r\n";
+    unit.repeat(total / unit.len() + 1).into_bytes()
+}
+
 /// Sink that counts instead of mutating a grid: parser cost in isolation.
 #[derive(Default)]
 struct NoopPerform {
@@ -256,11 +265,12 @@ fn bench(c: &mut Criterion) {
     });
 
     const BYTES: usize = 4 * 1024 * 1024;
-    let cases: [(&str, Vec<u8>); 4] = [
+    let cases: [(&str, Vec<u8>); 5] = [
         ("plain", plain(BYTES)),
         ("ansi_mixed", ansi_mixed(BYTES)),
         ("ansi_two_styles", ansi_two_styles(BYTES)),
         ("ansi_bare_csi", ansi_bare_csi(BYTES)),
+        ("region_edit", region_edit(BYTES)),
     ];
 
     let mut group = c.benchmark_group("vt_input");

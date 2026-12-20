@@ -237,6 +237,10 @@ pub trait Handler {
     /// Set cursor to specific column.
     fn goto_col(&mut self, _: Column) {}
 
+    /// Move the cursor down `rows` rows of the frame CUP addresses, keeping its
+    /// column (VPR).
+    fn goto_row_relative(&mut self, _: usize) {}
+
     /// Insert blank characters in current line starting from cursor.
     fn insert_blank(&mut self, _: usize) {}
 
@@ -1485,7 +1489,8 @@ impl<U: Handler> Perform for Performer<'_, U> {
         match (action, intermediates) {
             ('@', []) => handler.insert_blank(next_param_or(1) as usize),
             ('A', []) => handler.move_up(next_param_or(1) as usize),
-            ('B', []) | ('e', []) => handler.move_down(next_param_or(1) as usize),
+            ('B', []) => handler.move_down(next_param_or(1) as usize),
+            ('e', []) => handler.goto_row_relative(next_param_or(1) as usize),
             ('b', []) => {
                 if let Some(c) = self.state.preceding_char {
                     for _ in 0..next_param_or(1) {
