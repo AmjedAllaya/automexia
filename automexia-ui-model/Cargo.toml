@@ -26,3 +26,7 @@ serde_json = { workspace = true }
 [[bench]]
 name = "semantic_table_presentation"
 harness = false
+
+[[bench]]
+name = "quick_action_manager"
+harness = false

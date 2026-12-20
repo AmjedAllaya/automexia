@@ -44,7 +44,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -107,7 +107,7 @@ jobs:
           --history target/performance/previous/history.json "${fresh[@]}" \
           --output-history target/performance/history/history.json \
           --measured-on "$(date -u +%F)" --summary "$GITHUB_STEP_SUMMARY" --annotate
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       if: ${{ !cancelled() }}
       with:
         name: performance-trend
@@ -115,7 +115,7 @@ jobs:
         if-no-files-found: ignore
         retention-days: 30
         overwrite: true
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (steps.history.outputs.state == 'fetched' || steps.history.outputs.state == 'none' || steps.history.outputs.state == 'fresh') }}
       with:
         name: performance-trend-history

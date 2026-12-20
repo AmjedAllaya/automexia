@@ -15,8 +15,9 @@ use automexia_command_productivity::actions::{
 use automexia_ui_model::tables::RowContext;
 
 /// Shown when the table has no action to offer, which is how it starts out for
-/// everyone who has not written one.
-pub(super) const NO_ACTIONS_NOTICE: &str = "No Quick Action applies to this table. Add a table_row section to a typed action to offer one here.";
+/// everyone who has not made one. Each line is one palette row, so none is cut,
+/// and it names what a person sees in the editor rather than the file's fields.
+pub(super) const NO_ACTIONS_NOTICE: &str = "No Quick Action fits this table yet.\nMake a command with blanks, like: kubectl logs {pod}\nThen pick Fill from a table to name the column for {pod}.";
 
 pub(super) struct TableRow {
     /// Shared with the search request, which outlives a single call.

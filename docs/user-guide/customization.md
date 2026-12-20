@@ -662,11 +662,16 @@ a UI override, **Use configuration** carries the current-theme badge.
 Try **Aurora Night** for cyan/violet, **Solar Dusk** for amber/rose,
 **Forest Operator** for green/mint, **Arctic Glass** for cool slate,
 **Obsidian Mist** for a true black background (it lets an OLED display switch its
-background pixels off) with soft, natural colors and gentler text contrast, or
-**Arctic Day** for a light background. Obsidian Mist is a comfort theme, not a
-high-contrast one; text and the accent colors still meet the 4.5:1 readability
-floor. Preview labels identify built-in, local and saved palettes; unreadable
-files and low contrast have visible explanations.
+background pixels off) with soft, natural colors and gentler text contrast,
+**Catppuccin Mocha** for the dark pastel Catppuccin look, **Catppuccin Latte** for
+its light counterpart, or **Arctic Day** for a light background. Obsidian Mist is a
+comfort theme, not a high-contrast one; text and the accent colors still meet the
+4.5:1 readability floor. Both Catppuccin themes use the official Catppuccin
+colors. Latte was designed for softer contrast than this floor allows, so its
+theme file darkens the few accents that fall below it (green, yellow, blue,
+magenta, cyan and some bright variants) and lists each change; Mocha changes only
+bright black, for the same reason. Preview labels identify built-in, local and
+saved palettes; unreadable files and low contrast have visible explanations.
 The header, tab titles, pane footers, menus and their categories, settings and
 dialogs follow the previewed or applied theme. Tab labels remain readable even
 with a custom tab color. Escape restores these surfaces along with the terminal.
@@ -687,6 +692,11 @@ Choose one approach deliberately:
 - **Fixed theme** when you always want one palette.
 - **Adaptive theme** when you follow OS light/dark appearance.
 - **Force theme** when app appearance must be independent of the host.
+
+Catppuccin Mocha and Latte make a matching dark and light pair. To follow the OS
+appearance with them, use **Customize** and **Save copy** on each; the copies are
+written to `themes/` as `user-<name>-<number>.toml`, and `adaptive-theme` takes
+those file names without `.toml`.
 
 Both adaptive theme files must load successfully. Theme/config failures do not replace the current runtime state with partially parsed values; Automexia keeps the last known-good configuration.
 

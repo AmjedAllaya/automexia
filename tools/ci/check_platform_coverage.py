@@ -147,7 +147,7 @@ def validate_ci(workflow: dict[str, Any]) -> None:
 
     for name, value, timeout in (
         ("policy", policy, 30),
-        ("quality", quality, 90),
+        ("quality", quality, 120),
         ("dependency-security", dependency_security, 30),
         ("release-candidate", release_candidate, 30),
     ):
@@ -251,8 +251,9 @@ def validate_ci(workflow: dict[str, Any]) -> None:
         "CI release-candidate-coverage must be read-only",
     )
     require(
-        set(release_coverage.get("needs", [])) == {"quality", "release-candidate"},
-        "CI release-candidate-coverage must wait for quality and release-candidate validation",
+        set(release_coverage.get("needs", []))
+        == {"quality", "native-ui", "visual-baseline", "release-candidate"},
+        "CI release-candidate-coverage must wait for every Linux quality job and release-candidate validation",
     )
     expected_coverage_environment = {
         "BASE_SHA": "${{ github.event.pull_request.base.sha }}",

@@ -38,7 +38,7 @@ class RustToolchainTests(unittest.TestCase):
                     with self.subTest(workflow=name, job=index):
                         # Ubuntu 22.04 ships Python 3.10, without stdlib tomllib.
                         self.assertTrue(any(
-                            previous.get('uses') == 'actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97'
+                            previous.get('uses') == 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
                             and previous.get('with', {}).get('python-version') == '3.12'
                             for previous in steps[:position]
                         ))

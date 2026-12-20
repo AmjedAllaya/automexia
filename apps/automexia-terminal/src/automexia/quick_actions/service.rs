@@ -4,7 +4,8 @@ use automexia_command_productivity::actions::{QuickAction, QuickActionDocument};
 use parking_lot::RwLock;
 
 use super::store::{
-    LoadOrigin, QuickActionSnapshot, QuickActionStore, StoreError, StoreErrorCode,
+    BulkChange, LoadOrigin, QuickActionSnapshot, QuickActionStore, StoreError,
+    StoreErrorCode,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +155,15 @@ impl QuickActionService {
         action_id: &str,
     ) -> Result<Arc<QuickActionSnapshot>, StoreError> {
         let snapshot = self.store.delete(expected_revision, action_id)?;
+        self.publish_saved(snapshot)
+    }
+
+    pub fn bulk(
+        &self,
+        expected_revision: u64,
+        change: BulkChange,
+    ) -> Result<Arc<QuickActionSnapshot>, StoreError> {
+        let snapshot = self.store.bulk(expected_revision, change)?;
         self.publish_saved(snapshot)
     }
 

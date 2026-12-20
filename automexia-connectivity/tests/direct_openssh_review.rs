@@ -3,16 +3,17 @@ use std::collections::BTreeMap;
 use automexia_connectivity::connections::{
     parse_direct_openssh_agent_identities, prepare_direct_openssh,
     prepare_direct_openssh_identity_status, resolve_connection_plan,
-    review_direct_openssh as review_direct_openssh_at, AuthState, ConnectionModelError,
-    ConnectionObservation, ConnectionProfileV1, ConnectionSource, DestinationSurface,
-    DirectOpenSshDestinationKind, DirectOpenSshHostKeyEvidence,
-    DirectOpenSshHostKeyProvenance, DirectOpenSshHostTrustEvidence,
-    DirectOpenSshHostTrustPolicy, DirectOpenSshIdentityReadiness, DirectOpenSshReview,
-    DirectOpenSshReviewEvidence, EnvironmentCapsuleTemplate, EnvironmentClassification,
-    EnvironmentKind, EnvironmentRisk, HostTrustState, IdentityKind, IdentityReference,
-    OpaqueReference, PlanContext, ProviderKind, ResolvedConnectionPlan,
-    ResolvedExecutable, SourceKind, ToolState, TransportDescriptor, TransportState,
-    CONNECTION_SCHEMA_VERSION, DIRECT_OPENSSH_MANAGED_OPTIONS,
+    review_direct_openssh as review_direct_openssh_at, validate_direct_openssh_arguments,
+    AuthState, ConnectionModelError, ConnectionObservation, ConnectionProfileV1,
+    ConnectionSource, DestinationSurface, DirectOpenSshDestinationKind,
+    DirectOpenSshHostKeyEvidence, DirectOpenSshHostKeyProvenance,
+    DirectOpenSshHostTrustEvidence, DirectOpenSshHostTrustPolicy,
+    DirectOpenSshIdentityReadiness, DirectOpenSshReview, DirectOpenSshReviewEvidence,
+    EnvironmentCapsuleTemplate, EnvironmentClassification, EnvironmentKind,
+    EnvironmentRisk, HostTrustState, IdentityKind, IdentityReference, OpaqueReference,
+    PlanContext, ProviderKind, ResolvedConnectionPlan, ResolvedExecutable, SourceKind,
+    ToolState, TransportDescriptor, TransportState, CONNECTION_SCHEMA_VERSION,
+    DIRECT_OPENSSH_COMPATIBILITY_OPTION, DIRECT_OPENSSH_MANAGED_OPTIONS,
     DIRECT_OPENSSH_ROUTED_OPTIONS,
 };
 
@@ -828,8 +829,142 @@ fn m4_typed_user_and_port_are_distinct_exact_arguments() {
     assert_eq!(arguments, expected);
     assert_eq!(
         reviewed.request.user_owned_command(),
-        format!("ssh {}", expected.join(" "))
+        copied_command(&expected)
     );
+}
+
+/// The copied command as the shell sees it: the compatibility option, which the
+/// vector starts with, is the only quoted word (an unquoted comma list is a
+/// syntax error in PowerShell).
+fn copied_command(arguments: &[String]) -> String {
+    let words = arguments
+        .iter()
+        .map(|argument| {
+            if argument == DIRECT_OPENSSH_COMPATIBILITY_OPTION {
+                format!("\"{argument}\"")
+            } else {
+                argument.clone()
+            }
+        })
+        .collect::<Vec<_>>();
+    format!("ssh {}", words.join(" "))
+}
+
+#[test]
+fn managed_launch_runs_on_openssh_clients_that_predate_the_managed_options() {
+    // OpenSSH exits 255 with "Bad configuration option" for an option it does
+    // not know unless `IgnoreUnknown` named it earlier on the command line.
+    let ignored = DIRECT_OPENSSH_COMPATIBILITY_OPTION
+        .strip_prefix("-oIgnoreUnknown=")
+        .unwrap()
+        .split(',')
+        .collect::<Vec<_>>();
+    for name in [
+        "EnableEscapeCommandline",
+        "ForkAfterAuthentication",
+        "RemoteCommand",
+        "StdinNull",
+    ] {
+        assert!(ignored.contains(&name), "{name}");
+    }
+    // Exact option names only: a wildcard or negation would also hide
+    // misspelled options in the user's configuration.
+    assert!(ignored.iter().all(|name| {
+        !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    }));
+    // Every managed option an older client may lack is listed, so a new managed
+    // option from a recent OpenSSH release cannot silently break older clients.
+    let managed = DIRECT_OPENSSH_MANAGED_OPTIONS
+        .iter()
+        .chain(DIRECT_OPENSSH_ROUTED_OPTIONS)
+        .filter_map(|argument| argument.strip_prefix("-o"))
+        .filter_map(|option| option.split('=').next())
+        .collect::<Vec<_>>();
+    for name in [
+        "EnableEscapeCommandline",
+        "ForkAfterAuthentication",
+        "StdinNull",
+    ] {
+        assert!(managed.contains(&name), "{name} is no longer managed");
+    }
+
+    // The option applies only to options parsed after it, so it comes first, and
+    // it appears once.
+    for options in [
+        DIRECT_OPENSSH_MANAGED_OPTIONS,
+        DIRECT_OPENSSH_ROUTED_OPTIONS,
+    ] {
+        assert_eq!(options[0], DIRECT_OPENSSH_COMPATIBILITY_OPTION);
+        assert_eq!(
+            options
+                .iter()
+                .filter(|argument| argument.starts_with("-oIgnoreUnknown="))
+                .count(),
+            1
+        );
+    }
+
+    for profile in [typed_explicit_profile(), routed_alias_profile()] {
+        let reviewed = review_direct_openssh(
+            &profile,
+            &plan(&profile),
+            &observation(&profile),
+            HostTrustState::Unknown,
+        )
+        .unwrap();
+        let arguments = reviewed.request.arguments();
+        assert_eq!(arguments[0], DIRECT_OPENSSH_COMPATIBILITY_OPTION);
+        let command = reviewed.request.user_owned_command();
+        // Quoted and first, and the copied text carries exactly the reviewed
+        // vector: one option, not a second prepended copy.
+        assert!(
+            command.starts_with(&format!(
+                "ssh \"{DIRECT_OPENSSH_COMPATIBILITY_OPTION}\" -oAddKeysToAgent=no "
+            )),
+            "{command}"
+        );
+        assert_eq!(command.matches("IgnoreUnknown").count(), 1, "{command}");
+        assert_eq!(command, copied_command(arguments));
+        // Only the compatibility option is quoted; nothing else needs a shell.
+        assert_eq!(command.matches('"').count(), 2, "{command}");
+    }
+}
+
+#[test]
+fn the_compatibility_option_cannot_be_dropped_moved_or_widened() {
+    let profile = typed_explicit_profile();
+    let reviewed = review_direct_openssh(
+        &profile,
+        &plan(&profile),
+        &observation(&profile),
+        HostTrustState::Unknown,
+    )
+    .unwrap();
+    let original = reviewed.request.arguments().to_vec();
+    validate_direct_openssh_arguments(&original).unwrap();
+
+    let mut dropped = original.clone();
+    dropped.remove(0);
+    assert!(validate_direct_openssh_arguments(&dropped).is_err());
+
+    let mut moved = original.clone();
+    let option = moved.remove(0);
+    moved.insert(1, option);
+    assert!(validate_direct_openssh_arguments(&moved).is_err());
+
+    for widened in [
+        "-oIgnoreUnknown=*",
+        "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain,ProxyCommand",
+        "-oIgnoreUnknown=EnableEscapeCommandline",
+    ] {
+        let mut changed = original.clone();
+        changed[0] = widened.into();
+        assert!(validate_direct_openssh_arguments(&changed).is_err(), "{widened}");
+    }
+
+    let mut duplicated = original;
+    duplicated.insert(0, DIRECT_OPENSSH_COMPATIBILITY_OPTION.into());
+    assert!(validate_direct_openssh_arguments(&duplicated).is_err());
 }
 
 #[test]
@@ -878,7 +1013,9 @@ fn m4_route_change_invalidates_review_and_copy_handoff_never_executes() {
     )
     .unwrap();
     let command = reviewed.request.user_owned_command();
-    assert!(command.starts_with("ssh -oAddKeysToAgent=no "));
+    assert!(command.starts_with(&format!(
+        "ssh \"{DIRECT_OPENSSH_COMPATIBILITY_OPTION}\" -oAddKeysToAgent=no "
+    )));
     assert!(command.ends_with(" -J edge,operator@bastion.example:2200 prod"));
     assert!(!command.contains('\n'));
     assert!(!command.contains('\r'));

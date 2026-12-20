@@ -1025,7 +1025,7 @@ fn reviewed_command_is_a_single_line_the_prompt_insertion_accepts_without_enter(
 
     // The exact hardened command the review shows, as one bounded line that
     // ends with the reviewed destination.
-    assert!(command.starts_with("ssh -o"), "{command}");
+    assert!(command.starts_with("ssh \"-oIgnoreUnknown="), "{command}");
     assert!(command.ends_with(" beta"), "{command}");
     assert!(command.contains("-oProxyCommand=none"), "{command}");
     let insert = PasteRequest::reviewed_action_insert(&command)
@@ -1141,4 +1141,295 @@ fn editors_opened_after_a_remembered_view_start_from_the_saved_revision() {
     assert_eq!(editor.library.revision, runtime.snapshot().library.revision);
     assert_eq!(editor.library.revision, 1);
     assert!(editor.library.preferences.recent_only);
+}
+
+fn open_and_scan(
+    root: &std::path::Path,
+    files: Vec<std::path::PathBuf>,
+) -> (ConnectionHubRuntime, ConnectionHubController) {
+    let runtime = ConnectionHubRuntime::open_at_root(root);
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut controller = ConnectionHubController::new(runtime.clone());
+    controller.open("hub");
+    let review = controller
+        .review_exact_files(files, GrantKind::User, Box::new(|| {}))
+        .unwrap();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    controller
+        .confirm_reviewed_scan(review, Box::new(|| {}))
+        .unwrap();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    (runtime, controller)
+}
+
+fn names(controller: &ConnectionHubController) -> Vec<String> {
+    controller
+        .presentation(
+            Viewport::new(1280.0, 800.0, 1.0),
+            HubVisualPreferences::default(),
+        )
+        .view
+        .rows
+        .iter()
+        .map(|row| row.display_name.clone())
+        .collect()
+}
+
+#[test]
+fn scan_again_is_offered_only_after_a_confirmed_scan_and_picks_up_edits() {
+    let temporary = tempfile::tempdir().unwrap();
+    let config = temporary.path().join("config");
+    fs::write(&config, "Host alpha\n  HostName alpha.example.test\n").unwrap();
+
+    // Nothing confirmed yet: no action, no way to call it.
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut idle = ConnectionHubController::new(runtime);
+    idle.open("hub");
+    assert!(!idle.can_rescan());
+    assert_eq!(
+        idle.rescan_reviewed_files(Box::new(|| {})),
+        Err(HubRuntimeErrorCode::NoReviewedFiles)
+    );
+    drop(idle);
+
+    let (runtime, mut controller) = open_and_scan(temporary.path(), vec![config.clone()]);
+    assert!(controller.can_rescan());
+    let view = controller.presentation(
+        Viewport::new(1280.0, 800.0, 1.0),
+        HubVisualPreferences::default(),
+    );
+    assert_eq!(view.rescan_file_count, 1);
+    assert_eq!(names(&controller), ["alpha"]);
+
+    fs::write(
+        &config,
+        "Host alpha\n  HostName alpha.example.test\nHost gamma\n  HostName gamma.example.test\n",
+    )
+    .unwrap();
+    controller
+        .rescan_reviewed_files(Box::new(|| {}))
+        .expect("the confirmed file can be scanned again");
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    assert_eq!(names(&controller), ["alpha", "gamma"]);
+    assert!(controller.can_rescan());
+}
+
+#[test]
+fn scan_again_is_inert_while_anything_else_owns_the_hub() {
+    let temporary = tempfile::tempdir().unwrap();
+    let config = temporary.path().join("config");
+    fs::write(&config, "Host alpha\n  HostName alpha.example.test\n").unwrap();
+    let (runtime, mut controller) = open_and_scan(temporary.path(), vec![config.clone()]);
+    let offered = |controller: &ConnectionHubController| {
+        controller
+            .presentation(
+                Viewport::new(1280.0, 800.0, 1.0),
+                HubVisualPreferences::default(),
+            )
+            .rescan_file_count
+    };
+    assert!(controller.can_rescan());
+    assert_eq!(offered(&controller), 1);
+
+    // A typed host, a tag edit and a pending metadata change each own the
+    // screen, so the action is neither offered nor accepted.
+    assert!(controller.begin_literal_destination_entry());
+    assert!(!controller.can_rescan());
+    assert_eq!(offered(&controller), 0);
+    assert_eq!(
+        controller.rescan_reviewed_files(Box::new(|| {})),
+        Err(HubRuntimeErrorCode::NoReviewedFiles)
+    );
+    controller.cancel_literal_destination_entry();
+
+    controller.begin_tag_editor_at(0);
+    assert!(!controller.can_rescan());
+    assert_eq!(offered(&controller), 0);
+    controller.cancel_tag_editor();
+    assert!(controller.can_rescan());
+
+    // Choosing files again hides it until that review is answered.
+    let review = controller
+        .review_exact_files(vec![config.clone()], GrantKind::User, Box::new(|| {}))
+        .unwrap();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    assert!(matches!(
+        controller
+            .presentation(
+                Viewport::new(1280.0, 800.0, 1.0),
+                HubVisualPreferences::default(),
+            )
+            .grant_review,
+        GrantReviewState::Ready { .. }
+    ));
+    assert!(!controller.can_rescan());
+    assert_eq!(offered(&controller), 0);
+    controller.cancel_grant_review();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    assert!(controller.can_rescan());
+    let _ = review;
+
+    // Other sections and the SSH picker never scan.
+    assert!(controller.open_workspaces());
+    assert!(!controller.can_rescan());
+    assert!(controller.open_connections());
+    assert!(controller.can_rescan());
+    controller.open_ssh_picker("picker");
+    assert!(!controller.can_rescan());
+    assert_eq!(offered(&controller), 0);
+    controller.close();
+    assert!(!controller.can_rescan());
+    assert_eq!(
+        controller.rescan_reviewed_files(Box::new(|| {})),
+        Err(HubRuntimeErrorCode::NoReviewedFiles)
+    );
+}
+
+const NOISY_CONFIG: &str = "Host alpha\n  HostName alpha.example.test\n  ProxyCommand nc %h %p\nHost beta\n  HostName beta.example.test\nMatch host other\n  User nobody\n";
+
+fn selected(controller: &ConnectionHubController) -> Option<String> {
+    view(controller)
+        .view
+        .rows
+        .iter()
+        .find(|row| row.selected)
+        .map(|row| row.id.clone())
+}
+
+fn view(
+    controller: &ConnectionHubController,
+) -> automexia_terminal::automexia::connections::HubControllerPresentation {
+    controller.presentation(
+        Viewport::new(1280.0, 800.0, 1.0),
+        HubVisualPreferences::default(),
+    )
+}
+
+#[test]
+fn scan_notes_explain_what_the_scan_skipped_and_follow_the_next_scan() {
+    let temporary = tempfile::tempdir().unwrap();
+    let config = temporary.path().join("config");
+    fs::write(&config, NOISY_CONFIG).unwrap();
+
+    // Before any scan there is nothing to explain.
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    let mut idle = ConnectionHubController::new(runtime);
+    idle.open("hub");
+    assert!(!idle.can_open_scan_notes());
+    assert!(!idle.open_scan_notes());
+    assert_eq!(view(&idle).scan_note_count, 0);
+    drop(idle);
+
+    let (runtime, mut controller) = open_and_scan(temporary.path(), vec![config.clone()]);
+    assert!(controller.can_open_scan_notes());
+    let offered = view(&controller);
+    assert_eq!(offered.scan_note_count, 2);
+    assert!(offered.scan_notes.is_none(), "closed until it is asked for");
+
+    // Opening it is read only, hides the rescan action, and shows the notes.
+    assert!(controller.open_scan_notes());
+    assert!(controller.scan_notes_are_open());
+    assert!(!controller.can_rescan());
+    let open = view(&controller);
+    assert_eq!(open.rescan_file_count, 0);
+    let notes = open.scan_notes.expect("the notes are shown");
+    assert_eq!(notes.total, 2);
+    assert!(notes
+        .notes
+        .iter()
+        .any(|note| note.message.starts_with("proxycommand excluded")));
+    assert!(notes
+        .notes
+        .iter()
+        .any(|note| note.message.starts_with("conditional Match block excluded")));
+    // The panel owns the wheel and the arrows: they walk its notes and never
+    // the connection list behind it.
+    assert_eq!(names(&controller).len(), 2);
+    let before = selected(&controller);
+    assert!(before.is_some());
+    assert_eq!(open.scan_notes_cursor, 0);
+    assert!(controller.scroll_lines(-3.0));
+    assert_eq!(view(&controller).scan_notes_cursor, 1);
+    assert_eq!(selected(&controller), before);
+    assert!(!controller.scroll_lines(-3.0), "stops at the last note");
+    assert!(controller.move_scan_notes_cursor(-5));
+    assert_eq!(view(&controller).scan_notes_cursor, 0);
+    assert!(!controller.move_scan_notes_cursor(-1));
+    controller.scan_notes_cursor_to_end();
+    assert_eq!(view(&controller).scan_notes_cursor, 1);
+    controller.scan_notes_cursor_to_start();
+    assert_eq!(view(&controller).scan_notes_cursor, 0);
+    assert!(view(&controller)
+        .view
+        .accessibility_tree
+        .iter()
+        .any(|node| node.id == "scan-notes" && node.modal));
+    assert_eq!(selected(&controller), before);
+    controller.close_scan_notes();
+    assert!(!controller.scan_notes_are_open());
+    assert!(controller.can_rescan());
+
+    // A scan of a cleaned file removes the notes, and an open panel with it.
+    assert!(controller.open_scan_notes());
+    fs::write(&config, "Host alpha\n  HostName alpha.example.test\n").unwrap();
+    runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    assert!(!controller.scan_notes_are_open());
+    assert!(!controller.can_open_scan_notes());
+    assert_eq!(view(&controller).scan_note_count, 0);
+}
+
+#[test]
+fn scan_notes_are_inert_while_anything_else_owns_the_hub() {
+    let temporary = tempfile::tempdir().unwrap();
+    let config = temporary.path().join("config");
+    fs::write(&config, NOISY_CONFIG).unwrap();
+    let (runtime, mut controller) = open_and_scan(temporary.path(), vec![config.clone()]);
+    assert!(controller.can_open_scan_notes());
+
+    assert!(controller.begin_literal_destination_entry());
+    assert!(!controller.can_open_scan_notes());
+    assert!(!controller.open_scan_notes());
+    assert_eq!(view(&controller).scan_note_count, 0);
+    controller.cancel_literal_destination_entry();
+
+    controller.begin_tag_editor_at(0);
+    assert!(!controller.can_open_scan_notes());
+    controller.cancel_tag_editor();
+
+    let review = controller
+        .review_exact_files(vec![config.clone()], GrantKind::User, Box::new(|| {}))
+        .unwrap();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    assert!(!controller.can_open_scan_notes());
+    controller.cancel_grant_review();
+    assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+    controller.sync();
+    let _ = review;
+    assert!(controller.can_open_scan_notes());
+
+    assert!(controller.open_workspaces());
+    assert!(!controller.can_open_scan_notes());
+    assert!(controller.open_connections());
+    controller.open_ssh_picker("picker");
+    assert!(!controller.can_open_scan_notes());
+    assert_eq!(view(&controller).scan_note_count, 0);
+
+    // Closing the Hub drops an open panel; reopening starts without it.
+    controller.open("hub");
+    controller.sync();
+    assert!(controller.open_scan_notes());
+    controller.close();
+    controller.open("hub");
+    controller.sync();
+    assert!(!controller.scan_notes_are_open());
 }

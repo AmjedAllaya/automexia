@@ -516,12 +516,12 @@ class CollectorTests(unittest.TestCase):
         probe = unix_ui_probe()
         for state in [{}, {'settings': {}}, {'settings': {'gallery': None}}]:
             self.assertFalse(probe.theme_gallery_ready(state))
-        # The configuration row plus all six bundled themes make a complete library.
-        for gallery in [{}, {'count': 1, 'busy': False}, {'count': 6, 'busy': False},
-                        {'count': 7, 'busy': True}, {'count': 7}]:
+        # The configuration row plus all eight bundled themes make a complete library.
+        for gallery in [{}, {'count': 1, 'busy': False}, {'count': 8, 'busy': False},
+                        {'count': 9, 'busy': True}, {'count': 9}]:
             with self.subTest(gallery=gallery):
                 self.assertFalse(probe.theme_gallery_ready({'settings': {'gallery': gallery}}))
-        self.assertTrue(probe.theme_gallery_ready({'settings': {'gallery': {'count': 7, 'busy': False}}}))
+        self.assertTrue(probe.theme_gallery_ready({'settings': {'gallery': {'count': 9, 'busy': False}}}))
 
     def test_native_geometry_waits_for_scale_and_size_in_either_event_order(self):
         probe = unix_ui_probe()

@@ -83,6 +83,14 @@ class VisualQualityTests(unittest.TestCase):
                     if identity['platform'] == 'linux':
                         self.assertNotRegex(identity['os_version'], r'^\d+\.\d+')
 
+    def test_receipts_keep_room_for_the_capture_bound(self):
+        # Receipts are read under a 2 MiB limit; a full campaign at the capture
+        # bound must still fit, so a bound raised too far fails here, not on a runner.
+        for path in sorted((visual.ROOT / 'tests/fixtures/visual-baselines').glob('*.json')):
+            captures = json.loads(path.read_text(encoding='utf8'))['captures']
+            with self.subTest(receipts=path.name):
+                self.assertLessEqual(path.stat().st_size / len(captures) * visual.MAX_CASES, 2 * visual.MAX_OUTPUT)
+
     def test_empty_partial_and_duplicate_matrices_cannot_pass(self):
         for cases in ([], [('case', 'correct', self.root)], [('case', 'correct', self.root)] * 2):
             with self.assertRaises(ValueError):
@@ -95,7 +103,8 @@ class VisualQualityTests(unittest.TestCase):
         pages = re.findall(r'=> \(.*?, "([a-z-]+)"\),', cases_block)
         self.assertIn('full-settings', pages)
         self.assertEqual(len(pages), len(set(pages)))
-        themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day', 'obsidian-mist')
+        themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day', 'obsidian-mist',
+                  'catppuccin-mocha', 'catppuccin-latte')
         scales = (100, 125, 150, 175, 200)
         cases = [(f'settings-{page}-{theme}-{scale}', 'correct', self.root)
                  for page in pages for theme in themes for scale in scales]
@@ -105,6 +114,8 @@ class VisualQualityTests(unittest.TestCase):
         cases += [('glyph-mutations', variant, self.root)
                   for variant in visual.MUTATIONS | {'correct', 'restored'}]
         visual.validate_inventory(cases)
+        # A theme added without raising the bound would fail only on a runner.
+        self.assertLessEqual(len(cases), visual.MAX_CASES)
         for case in cases:
             if case[0].startswith('settings-full-settings-'):
                 with self.subTest(missing=case[0]), self.assertRaises(ValueError):
@@ -176,7 +187,7 @@ class VisualQualityTests(unittest.TestCase):
             visual.capture_tests(self.root, {}, log)
         self.assertIn(b'partial fixture output', log.read_bytes())
         with patch.object(visual, 'command', return_value=(0, b'a::visual_quality: test')) as command, \
-                patch.object(visual.time, 'monotonic', side_effect=[1, 1202]), self.assertRaises(visual.CommandFailure):
+                patch.object(visual.time, 'monotonic', side_effect=[1, visual.CAMPAIGN_SECONDS + 2]), self.assertRaises(visual.CommandFailure):
             visual.capture_tests(self.root, {}, log)
         self.assertEqual(command.call_count, 1)
 

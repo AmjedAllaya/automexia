@@ -234,7 +234,8 @@ class PlatformCoverageTests(unittest.TestCase):
         coverage = self.ci["jobs"]["release-candidate-coverage"]
         self.assertEqual(coverage["runs-on"], "windows-2025")
         self.assertEqual(
-            set(coverage["needs"]), {"quality", "release-candidate"}
+            set(coverage["needs"]),
+            {"quality", "native-ui", "visual-baseline", "release-candidate"},
         )
         self.assertEqual(
             coverage["env"],
@@ -716,7 +717,7 @@ class PlatformCoverageTests(unittest.TestCase):
         altered = copy.deepcopy(self.f5_openssh_assurance)
         altered["jobs"]["validate"]["steps"].append(
             {
-                "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+                "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
                 "with": {
                     "name": "private-evidence",
                     "path": "target/private-manifest.json",

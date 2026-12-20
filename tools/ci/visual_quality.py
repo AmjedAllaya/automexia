@@ -21,7 +21,16 @@ import qa_process
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / 'tests/assurance/visual-diff-policy-v1.json'
-MAX_CASES = 1024
+# One capture campaign is 130 scenes per built-in theme plus 23 shared ones, so a
+# new theme needs headroom here. Each scene adds about 1.7 KB to a runner's
+# reference receipt, which stays under its 2 MiB read limit up to this many
+# captures (checked against the committed receipts by test_visual_quality).
+MAX_CASES = 1200
+# Whole-campaign ceiling for the capture tests. Every built-in theme adds to each
+# test's raster work, and the slowest hosted runner (macOS Intel) needs about
+# 47 s a test with eight themes, roughly 20 minutes in all. Thirty minutes keeps
+# headroom for further themes inside the 90-minute job limit.
+CAMPAIGN_SECONDS = 1800
 MAX_JSON = 65536
 MAX_IMAGE = 64 * 1024 * 1024
 MAX_OUTPUT = 1024 * 1024
@@ -101,7 +110,7 @@ def capture_tests(binary: Path, environment: dict[str, str], log_path: Path) -> 
     """Bound individual tests, not 448 raster frames as one opaque process.
 
     Slow hosted CPUs get the same assertions. A hung case is retired after
-    at most two minutes, with a twenty-minute ceiling for the whole campaign.
+    at most two minutes, with a thirty-minute ceiling for the whole campaign.
     Partial output survives failure; it is never treated as passing evidence.
     """
     code, listing = command([str(binary), 'visual_quality', '--list', '--format=terse'], 30, environment)
@@ -109,7 +118,7 @@ def capture_tests(binary: Path, environment: dict[str, str], log_path: Path) -> 
     pattern = re.compile(r'(?:[A-Za-z0-9_]+::)*[A-Za-z0-9_]*visual_quality[A-Za-z0-9_]*: test\Z')
     if code or not 1 <= len(names) <= 64 or len(set(names)) != len(names) or any(not pattern.fullmatch(n) for n in names):
         raise ValueError('visual test inventory is empty, duplicated or malformed')
-    deadline = time.monotonic() + 1200
+    deadline = time.monotonic() + CAMPAIGN_SECONDS
     log = bytearray()
     for entry in names:
         name = entry.removesuffix(': test')
@@ -331,7 +340,8 @@ def read_baseline_image(directory: Path, metadata: dict) -> bytes:
 
 def expected_inventory() -> set[tuple[str, str]]:
     """Every (scenario, variant) one complete capture campaign must produce."""
-    themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day', 'obsidian-mist')
+    themes = ('aurora-night', 'solar-dusk', 'forest-operator', 'arctic-glass', 'arctic-day', 'obsidian-mist',
+              'catppuccin-mocha', 'catppuccin-latte')
     pages = ('full-settings', 'header', 'footer', 'panes', 'background', 'window-controls', 'fonts', 'timestamps', 'tables',
              'tags', 'output', 'kubernetes', 'customizations', 'terminal-interface', 'theme-gallery', 'color-picker', 'font-picker',
              'tag-page', 'output-severity', 'output-band', 'kubernetes-severity', 'profiles', 'profile-edit',

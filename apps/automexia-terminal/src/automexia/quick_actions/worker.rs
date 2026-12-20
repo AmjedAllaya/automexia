@@ -22,10 +22,10 @@ use automexia_extension_runtime::{
 };
 
 use super::{
-    apply_import, export_to_path, preview_import, ExportPreview, ImportPreview,
-    QuickActionMonitor, QuickActionService, QuickActionStore, ServiceStatus, StoreError,
-    StoreErrorCode, TransferError, WorkspaceActionStore, WorkspaceTrustStore,
-    WORKSPACE_ACTION_DIRECTORY_NAME, WORKSPACE_ACTION_FILE_NAME,
+    apply_import, export_to_path, preview_import, BulkChange, ExportPreview,
+    ImportPreview, QuickActionMonitor, QuickActionService, QuickActionStore,
+    ServiceStatus, StoreError, StoreErrorCode, TransferError, WorkspaceActionStore,
+    WorkspaceTrustStore, WORKSPACE_ACTION_DIRECTORY_NAME, WORKSPACE_ACTION_FILE_NAME,
 };
 
 const SEARCH_POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -162,6 +162,8 @@ pub enum ActionMutation {
     Create(QuickAction),
     Update(QuickAction),
     Delete(String),
+    /// One change to several actions, saved together or not at all.
+    Bulk(BulkChange),
     /// Portable-file work. It shares the one-per-route queue with edits, so file
     /// reads and writes run on the worker and never on a terminal thread.
     Transfer(TransferRequest),
@@ -870,6 +872,7 @@ fn run_worker(run: WorkerRun) {
                     service.update(request.revision, &action.id.clone(), action)
                 }
                 ActionMutation::Delete(id) => service.delete(request.revision, &id),
+                ActionMutation::Bulk(change) => service.bulk(request.revision, change),
                 ActionMutation::Transfer(operation) => {
                     transfer = Some(run_transfer(service, request.revision, operation));
                     Ok(service.snapshot())
@@ -1483,6 +1486,100 @@ mod tests {
     }
 
     #[test]
+    fn manager_changes_are_one_revision_each_and_are_taken_back_exactly() {
+        use automexia_command_productivity::actions::materialize_pack_action;
+        let root = tempfile::tempdir().unwrap();
+        let runtime = QuickActionRuntime::open(root.path().join("actions")).unwrap();
+        let run = |revision: u64, operation: ActionMutation| {
+            let (sender, receiver) = mpsc::channel();
+            let id = runtime
+                .submit_mutation(
+                    8,
+                    revision,
+                    operation,
+                    Box::new(move || {
+                        let _ = sender.send(());
+                    }),
+                )
+                .unwrap();
+            receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+            runtime.take_mutation_result(8, id).unwrap().result
+        };
+        let saved = || {
+            let mut actions = runtime
+                .service()
+                .unwrap()
+                .snapshot()
+                .actions()
+                .document()
+                .actions
+                .clone();
+            actions.sort_by(|a, b| a.id.cmp(&b.id));
+            actions
+        };
+        let starter = materialize_pack_action("git", "git.status").unwrap();
+        let ids = vec![starter.id.clone(), action(0).id, action(1).id];
+        let mut revision = 0;
+        for created in [starter, action(0), action(1)] {
+            revision = run(revision, ActionMutation::Create(created)).unwrap();
+        }
+        let before = saved();
+        assert_eq!(before.len(), 3);
+
+        // Turning three actions off, a starter among them, is one revision.
+        let off = run(
+            revision,
+            ActionMutation::Bulk(BulkChange::SetEnabled {
+                ids: ids.clone(),
+                enabled: false,
+            }),
+        );
+        assert_eq!(off, Ok(revision + 1));
+        revision += 1;
+        assert!(saved().iter().all(|action| !action.enabled));
+
+        // A change made from an older view is refused and changes nothing.
+        let stale = run(
+            revision - 1,
+            ActionMutation::Bulk(BulkChange::SetEnabled {
+                ids: ids.clone(),
+                enabled: true,
+            }),
+        );
+        assert_eq!(stale, Err(StoreErrorCode::StaleRevision));
+        assert!(saved().iter().all(|action| !action.enabled));
+
+        // Taking it back restores every action exactly.
+        revision = run(
+            revision,
+            ActionMutation::Bulk(BulkChange::SetEnabled {
+                ids: ids.clone(),
+                enabled: true,
+            }),
+        )
+        .unwrap();
+        assert_eq!(saved(), before);
+
+        // Deleting many is one revision, and restoring them brings back the
+        // same actions, starter provenance included.
+        revision = run(
+            revision,
+            ActionMutation::Bulk(BulkChange::Delete { ids: ids.clone() }),
+        )
+        .unwrap();
+        assert!(saved().is_empty());
+        let restored = run(
+            revision,
+            ActionMutation::Bulk(BulkChange::Restore {
+                actions: before.clone(),
+            }),
+        );
+        assert_eq!(restored, Ok(revision + 1));
+        assert_eq!(saved(), before);
+        runtime.request_shutdown();
+    }
+
+    #[test]
     fn every_reviewed_starter_saves_through_the_editor_mutation_path() {
         use automexia_command_productivity::actions::{
             builtin_packs, materialize_pack_action,
@@ -1744,6 +1841,11 @@ mod tests {
         };
         assert_eq!(preview.imported_actions, 3);
         assert!(preview.conflicts.is_empty());
+        // The preview names every action that would arrive, so the person can
+        // see what they are importing and that none of it replaces their own.
+        assert_eq!(preview.entries.len(), 3);
+        assert!(preview.entries.iter().all(|entry| !entry.replaces));
+        assert!(preview.entries.iter().all(|entry| !entry.name.is_empty()));
         // Previewing imports nothing.
         assert!(saved_ids(&target).is_empty());
         let Ok(TransferReport::Imported(imported)) = transfer(
@@ -1797,6 +1899,15 @@ mod tests {
             panic!("the preview should succeed");
         };
         assert_eq!(preview.conflicts, ["search.action-0"]);
+        // Exactly the action that is already saved is marked as replacing it.
+        assert_eq!(
+            preview
+                .entries
+                .iter()
+                .filter(|entry| entry.replaces)
+                .count(),
+            preview.conflicts.len()
+        );
         // Without replace the import is refused and nothing changes.
         assert_eq!(
             transfer(

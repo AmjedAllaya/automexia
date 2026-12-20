@@ -968,6 +968,18 @@ fn benchmark_palette_browse_search_and_back() {
     criterion.final_summary();
 }
 #[test]
+fn pointer_outside_the_panel_never_moves_selection() {
+    // Pointer movement over the terminal is outside every possible panel rect.
+    let (width, height, scale) = (1280.0, 800.0, 1.0);
+    let mut palette = CommandPalette::new();
+    palette.set_enabled(true);
+    let before = palette.selected_index;
+    assert!(!palette.hover(4.0, 4.0, width, height, scale));
+    assert!(!palette.hover(width - 4.0, height - 4.0, width, height, scale));
+    assert_eq!(palette.selected_index, before);
+}
+
+#[test]
 fn f2_enters_shortcut_editing_without_executing_the_selected_command() {
     let mut palette = CommandPalette::new();
     palette.set_enabled(true);

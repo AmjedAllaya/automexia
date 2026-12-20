@@ -42,13 +42,36 @@ const DIRECT_OPENSSH_IDENTITY_EXECUTABLE_ID: &str = "ssh-add";
 const DIRECT_OPENSSH_IDENTITY_ARGUMENTS: &[&str] = &["-l", "-E", "sha256"];
 const DIRECT_OPENSSH_CAPABILITY: &str = "session.launch";
 
+/// The first option of every managed argument vector.
+///
+/// OpenSSH exits with "Bad configuration option" for an option its client does
+/// not know, and the managed options below name settings that older clients
+/// lack: `EnableEscapeCommandline` (OpenSSH 9.2), `ForkAfterAuthentication` and
+/// `StdinNull` (8.7) and `RemoteCommand` (7.6). Without this option the session
+/// fails to start on Ubuntu 22.04 (8.9), Debian 11, RHEL 8 and 9, macOS 13 and
+/// older Windows clients. A client that does not know an option cannot have the
+/// behavior it guards against configured, so ignoring exactly these names never
+/// weakens a client that does know them; it still applies every other managed
+/// option and still rejects every unknown option that is not listed.
+///
+/// The option must come first because `IgnoreUnknown` only applies to options
+/// parsed after it, and OpenSSH keeps only the first `IgnoreUnknown` it sees, so
+/// this one replaces an `IgnoreUnknown` line in the user's configuration for
+/// the session. It therefore also names `UseKeychain`, the option that
+/// cross-platform configurations most commonly list there and that only Apple's
+/// client knows. Names are exact: a wildcard would hide misspelled options in
+/// the user's configuration.
+pub const DIRECT_OPENSSH_COMPATIBILITY_OPTION: &str = "-oIgnoreUnknown=EnableEscapeCommandline,ForkAfterAuthentication,RemoteCommand,StdinNull,UseKeychain";
+
 /// Application-owned OpenSSH client options for the M3 direct-session grammar.
 ///
 /// These constants precede the single reviewed destination and override unsafe
 /// configuration-file defaults without accepting user-supplied option text.
 /// OpenSSH remains responsible for authentication, host-key prompts, and the
-/// encrypted network protocol.
+/// encrypted network protocol. The compatibility option is deliberately first;
+/// the remaining options are in alphabetical order.
 pub const DIRECT_OPENSSH_MANAGED_OPTIONS: &[&str] = &[
+    DIRECT_OPENSSH_COMPATIBILITY_OPTION,
     "-oAddKeysToAgent=no",
     "-oClearAllForwardings=yes",
     "-oControlMaster=no",
@@ -73,6 +96,7 @@ pub const DIRECT_OPENSSH_MANAGED_OPTIONS: &[&str] = &[
 /// so OpenSSH's first-value rule prevents a configured ProxyCommand from
 /// becoming active while preserving the reviewed, config-defined jump chain.
 pub const DIRECT_OPENSSH_ROUTED_OPTIONS: &[&str] = &[
+    DIRECT_OPENSSH_COMPATIBILITY_OPTION,
     "-oAddKeysToAgent=no",
     "-oClearAllForwardings=yes",
     "-oControlMaster=no",
@@ -89,6 +113,26 @@ pub const DIRECT_OPENSSH_ROUTED_OPTIONS: &[&str] = &[
     "-oStrictHostKeyChecking=ask",
     "-oTunnel=no",
 ];
+
+/// The text a user runs. Arguments are joined as they are, except that the
+/// compatibility option is quoted for every shell a terminal pane can run
+/// (POSIX shells, fish, PowerShell and `cmd`): an unquoted comma list is a
+/// syntax error in PowerShell. The vector itself already starts with that
+/// option, so the text carries exactly one.
+fn user_owned_command_text(arguments: &[String]) -> String {
+    let mut text = String::from("ssh");
+    for argument in arguments {
+        text.push(' ');
+        if argument == DIRECT_OPENSSH_COMPATIBILITY_OPTION {
+            text.push('"');
+            text.push_str(argument);
+            text.push('"');
+        } else {
+            text.push_str(argument);
+        }
+    }
+    text
+}
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct DirectOpenSshRoute {
@@ -245,7 +289,7 @@ impl DirectOpenSshPreparation {
     /// Return a user-owned clipboard handoff. This preparation cannot execute
     /// it and never includes a newline or implicit Enter.
     pub fn user_owned_command(&self) -> String {
-        format!("ssh {}", self.arguments.join(" "))
+        user_owned_command_text(&self.arguments)
     }
 
     pub fn reviewed_destination(&self) -> Result<&str, ConnectionModelError> {
@@ -506,7 +550,7 @@ impl DirectOpenSshRequest {
     /// Produce a user-owned clipboard handoff. The application never executes
     /// this string and never appends a newline or implicit Enter.
     pub fn user_owned_command(&self) -> String {
-        format!("ssh {}", self.arguments.join(" "))
+        user_owned_command_text(&self.arguments)
     }
 
     pub fn public_connection_id(&self) -> &str {

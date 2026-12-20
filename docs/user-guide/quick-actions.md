@@ -40,9 +40,13 @@ value it will ask you for (for example a branch name) and its risk level. Choose
 
 Adding a starter never runs it and does not check whether the tool is installed.
 If the tool is missing, your shell says so when you run the inserted command.
-Starters you add behave like any other saved action: they appear in the list,
-can be disabled or deleted from **Manage saved actions**, and are copied before
-editing. An action you already added is marked **Added**.
+The pack's page then says **Added**, and also says if the action will not show in
+the terminal you are in, because it is for another shell.
+Starters you add behave like any other saved action: they appear in the list and
+are marked **Starter** in **Manage saved actions**. Opening one shows its
+command, and lets you turn it on or off, **Delete…** it, or
+**Duplicate to change it**, because the commands of a starter are reviewed and
+fixed. An action you already added is marked **Added**.
 
 The same starters are available outside the app: `automexia packs list`,
 `automexia packs show <pack>` and `automexia packs enable <pack> <action>`.
@@ -112,7 +116,13 @@ contain passwords or tokens.
 
 A command with blanks is offered in every shell because it is quoted for the
 shell that uses it. **Works in** limits it to the shell of the terminal where you
-are creating it, and back again. An action that already exists with a word the
+are creating it, and back again. The first word is a program name such as `git`,
+not a path such as `./deploy`; Automexia says so instead of saving it.
+
+When you use the action, a value is checked as you type it. If your shell cannot
+carry it safely (for example a `%` in CMD) you are asked again with the reason,
+and pressing Enter on an empty required value asks again instead of doing
+nothing. An action that already exists with a word the
 one-line form cannot hold, such as a word with a space, keeps the editor that
 lists its arguments one by one.
 
@@ -132,7 +142,8 @@ anything:
 - for a workflow, its steps in order.
 
 Long commands continue over several rows; the review you get when you use the
-action always shows the complete command. The preview does not look for the
+action always shows the complete command, however long, and a reason an action
+cannot be used is shown in full too. The preview does not look for the
 program, so it works the same on a machine that does not have it.
 
 ## Save a command
@@ -143,9 +154,15 @@ keeps PowerShell, CMD, Bash, Zsh and Fish commands separate; the same text can
 have different meanings in different shells.
 
 Open a field with Enter. `Ctrl/Cmd+A` selects its value, typing or paste replaces
-it, Enter accepts it and Escape cancels that field edit. `Ctrl/Cmd+S` saves the
-draft. Saving never runs the command. Escape from the editor asks before
-discarding changes.
+it, Enter accepts it and Escape cancels that field edit. Paste works in the
+fields and in the question for a value: a trailing line break is dropped and a tab
+becomes a space, while text of several lines is not pasted, because a saved
+command and a value are one line. `Ctrl/Cmd+S` saves the draft. Saving never runs
+the command. Escape from the editor asks before discarding changes, and only
+when something changed.
+
+When a save is refused, the row to change is highlighted and the sentence says
+what to fix.
 
 Choose the saved action to review it. **Insert without Enter** puts its text in
 the current terminal's input buffer; edit it or press Enter yourself. **Copy**
@@ -154,19 +171,72 @@ confirmation. Existing typed actions retain their exact arguments and shell
 quoting; their public parameters are requested before review. Secret parameters
 remain unavailable in this interface.
 
-**Manage saved actions** provides editing, duplication, enable/disable and
-confirmed deletion. Built-in actions are copied before editing. Changes are
-saved to the existing `actions/actions.toml` store under the configuration
-directory. The terminal does not write a separate action preference database.
-If another window changes that store, the save fails without overwriting it.
-Your draft remains open: choose **Duplicate** to preserve it as a separate
-action, or discard it and reopen the saved version.
+Changes are saved to the existing `actions/actions.toml` store under the
+configuration directory. The terminal does not write a separate action preference
+database. If another window changes that store, the save fails without
+overwriting it and says so in a few short lines. Your draft remains open: choose
+**Duplicate** to preserve it as a separate action, or discard it and reopen the
+saved version.
+
+After you save an action that will not show in the list of the terminal you are in
+(it is turned off, or it is for another shell), a page says so and why, with a way
+back to the list and to **Manage saved actions**.
+
+## Manage saved actions
+
+**Manage saved actions** is where you look after everything you have saved. It is
+a list you can search, filter, and change one action or many at a time, and the
+last change can be taken back.
+
+**The list.** The first rows say how much is saved, for example
+`12 saved · 3 starters · 2 off`. Your own actions come first, then imported ones
+and starters, each by name, in the same order every time. Each row says whether
+the action is **Off** or a **Starter**, its risk, and the shell it is for, so you
+can see why one is missing from a terminal. Type to search by name.
+
+**Show** cycles the list through **All actions**, **Your actions**, **Starters**,
+**Turned off** and **Other shells** (actions that are on but are saved for a
+different shell than this terminal's). A filter that holds nothing is skipped, and
+the filter is remembered until you close Quick Actions. It only changes what the
+list shows; nothing is changed or deleted by it.
+
+**One action.** Choose an action to open its page. It shows the description, the
+whole command (or every step of a workflow), its risk, the shells it works in, its
+source (yours, imported, or which starter pack), the table columns it fills, and
+why it is not offered in this terminal if it is off or for another shell. A name
+used by more than one action is pointed out. The page offers:
+
+- **Edit** for your own and imported actions. Saving or leaving the editor
+  returns to this page.
+- **Turn off** or **Turn on**, saved at once. A turned-off action is kept but is
+  never offered.
+- **Duplicate** (or **Duplicate to change it** for a starter or other action whose
+  commands are fixed), which opens an editable copy as a draft.
+- **Delete…**, which asks first on a page that starts on **Keep it**.
+
+**Many at once.** **Change many at once…** acts on every action in the current
+filter: turn them all off or on (only those that would change are counted) or
+**Delete all…**, which lists the first names and the number of the rest before it
+asks. For example, choose the **Starters** filter to turn every starter off.
+
+**Undo.** After turning actions on or off or deleting them, an **Undo** row at the
+top of the list and of the action's page takes the change back exactly, including
+a deletion. Undo is kept until you leave the manager, edit an action, or make
+another change; it is not saved. A change made in another window since then makes
+Undo refuse and say so, and nothing is changed.
+
+Every change is one all-or-nothing save to the same store as the editor, so a
+change to many actions is never half done, and a change made from an out-of-date
+view is refused instead of overwriting another window. Actions that follow a
+workspace cannot be turned on or off here.
 
 ### If a saved action is missing
 
-- The action is saved for another shell. Open **Manage saved actions** to see its
-  shell, or switch to a terminal that uses it.
-- The action is disabled. Turn **Enabled** on in its editor.
+- The action is saved for another shell. Open **Manage saved actions** and choose
+  the **Other shells** filter, or open the action: its page names the shell. Switch
+  to a terminal that uses it.
+- The action is turned off. Choose the **Turned off** filter, open the action and
+  choose **Turn on**.
 - The search text does not match. Clear the search box.
 - Another window saved a conflicting change. Your draft stays open; use
   **Duplicate** to keep it.
@@ -248,8 +318,19 @@ an old run, even when the workspace itself is recovered.
 
 A typed action can be written to apply to the rows of a table, such as `kubectl`
 pods or `docker ps` output, and to take its values from the row you choose
-instead of asking you to type them. Add a `table_row` section to the action in
-a portable file and import it with `automexia actions import`:
+instead of asking you to type them.
+
+**In the editor.** Make a **Command with blanks**, for example
+`kubectl logs {pod}`, and open **Fill from a table**. It lists each blank, and
+for each you type the name of the table column whose cell fills it (empty means
+you are asked each time). **Also require columns** names further columns the
+table must have, and **Stop offering on tables** clears the columns. Editing the
+command later keeps the columns for blanks that are still there and drops the
+rest. The row is offered only for a command you wrote or imported that inserts or
+copies.
+
+**In a file.** The same thing can be written as a `table_row` section in a
+portable file and imported with `automexia actions import`:
 
 ```toml
 [actions.table_row]
@@ -304,7 +385,8 @@ computers or keeps a backup. Both work on files on the computer Automexia runs o
   working folder (which only mean something on their own machine), are left out, and
   the result says how many.
 - **Import actions from a file** asks for the file, then shows what is in it before
-  anything changes: how many actions, and how many already exist here. **Import**
+  anything changes: how many actions, which ones (by name, with their risk, up to
+  six and then a count), and which of those would replace one you already have. **Import**
   saves them; if some already exist, the only way forward is the plainly named
   **Replace and import**, and the highlight starts on the safe row. If your actions
   change in another window between the preview and the import, the import is refused

@@ -31,6 +31,8 @@ pub use integration_scope::IntegrationScopeInfo;
 #[cfg(test)]
 mod alt_screen_tests;
 #[cfg(test)]
+mod report_queries_tests;
+#[cfg(test)]
 mod user_var_chronology_tests;
 #[cfg(test)]
 mod user_vars_tests;
@@ -266,6 +268,7 @@ bitflags! {
         const MOUSE_REPORT_X10        = 1 << 23;
         const WIN32_INPUT             = 1 << 24;
         const REPORT_COLOR_SCHEME     = 1 << 25;
+        const BACKARROW_KEY           = 1 << 26;
         const MOUSE_MODE = Self::MOUSE_REPORT_CLICK.bits() | Self::MOUSE_MOTION.bits() | Self::MOUSE_DRAG.bits() | Self::MOUSE_REPORT_X10.bits();
         const KITTY_KEYBOARD_PROTOCOL = Self::DISAMBIGUATE_ESC_CODES.bits()
                                       | Self::REPORT_EVENT_TYPES.bits()
@@ -276,6 +279,7 @@ bitflags! {
 
         const SIXEL_DISPLAY             = 1 << 28;
         const SIXEL_PRIV_PALETTE        = 1 << 29;
+        const IN_BAND_SIZE_REPORTS      = 1 << 30;
         const SIXEL_CURSOR_TO_THE_RIGHT = 1 << 31;
     }
 }
@@ -1663,6 +1667,8 @@ impl<U: EventListener> Crosswords<U> {
                         self.graphics.kitty_graphics_dirty = true;
                     }
                 }
+                // The pixel size of the text area changed with the cells.
+                self.report_size_if_requested();
             }
             info!("Crosswords::resize dimensions unchanged");
             return;
@@ -1894,6 +1900,33 @@ impl<U: EventListener> Crosswords<U> {
         // no PTY bytes arrived. Force one complete renderer snapshot so a
         // resize frame cannot combine new overlays with stale row buffers.
         self.mark_fully_damaged();
+
+        self.report_size_if_requested();
+    }
+
+    /// Tell a program that asked for in-band size reports (mode 2048) the new
+    /// size. Nothing is sent unless the mode is set.
+    fn report_size_if_requested(&self) {
+        if self.mode.contains(Mode::IN_BAND_SIZE_REPORTS) {
+            self.send_in_band_size_report();
+        }
+    }
+
+    /// `CSI 48 ; rows ; columns ; height ; width t`: the size in cells, then the
+    /// text area in pixels. The pixel sizes are zero while the cell size is not
+    /// known yet, which the protocol allows.
+    fn send_in_band_size_report(&self) {
+        let rows = self.grid.screen_lines();
+        let columns = self.grid.columns();
+        let cell_width = self.graphics.cell_width.max(0.0).round() as usize;
+        let cell_height = self.graphics.cell_height.max(0.0).round() as usize;
+        let text = format!(
+            "\x1b[48;{rows};{columns};{};{}t",
+            rows * cell_height,
+            columns * cell_width
+        );
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
     }
 
     /// Toggle the vi mode.
@@ -4552,7 +4585,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::AlternateScroll => self.mode.insert(Mode::ALTERNATE_SCROLL),
             NamedPrivateMode::LineWrap => self.mode.insert(Mode::LINE_WRAP),
-            NamedPrivateMode::Origin => self.mode.insert(Mode::ORIGIN),
+            NamedPrivateMode::Origin => {
+                self.mode.insert(Mode::ORIGIN);
+                // VT100 and xterm home the cursor when the mode changes, to
+                // the top of the scrolling region while the mode is set.
+                self.goto(Line(0), Column(0));
+            }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
                 self.blinking_cursor = true;
@@ -4563,6 +4601,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
             NamedPrivateMode::Win32Input => self.mode.insert(Mode::WIN32_INPUT),
             NamedPrivateMode::ReportColorScheme => {
                 self.mode.insert(Mode::REPORT_COLOR_SCHEME)
+            }
+            NamedPrivateMode::BackarrowKey => self.mode.insert(Mode::BACKARROW_KEY),
+            NamedPrivateMode::InBandSizeReports => {
+                self.mode.insert(Mode::IN_BAND_SIZE_REPORTS);
+                // Setting the mode asks for the size right away.
+                self.send_in_band_size_report();
             }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
@@ -4651,7 +4695,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             NamedPrivateMode::Utf8Mouse => self.mode.remove(Mode::UTF8_MOUSE),
             NamedPrivateMode::AlternateScroll => self.mode.remove(Mode::ALTERNATE_SCROLL),
             NamedPrivateMode::LineWrap => self.mode.remove(Mode::LINE_WRAP),
-            NamedPrivateMode::Origin => self.mode.remove(Mode::ORIGIN),
+            NamedPrivateMode::Origin => {
+                self.mode.remove(Mode::ORIGIN);
+                self.goto(Line(0), Column(0));
+            }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
                 self.blinking_cursor = false;
@@ -4662,6 +4709,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             NamedPrivateMode::Win32Input => self.mode.remove(Mode::WIN32_INPUT),
             NamedPrivateMode::ReportColorScheme => {
                 self.mode.remove(Mode::REPORT_COLOR_SCHEME)
+            }
+            NamedPrivateMode::BackarrowKey => self.mode.remove(Mode::BACKARROW_KEY),
+            NamedPrivateMode::InBandSizeReports => {
+                self.mode.remove(Mode::IN_BAND_SIZE_REPORTS)
             }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
@@ -4724,6 +4775,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 }
                 NamedPrivateMode::ReportColorScheme => {
                     self.mode.contains(Mode::REPORT_COLOR_SCHEME).into()
+                }
+                NamedPrivateMode::BackarrowKey => {
+                    self.mode.contains(Mode::BACKARROW_KEY).into()
+                }
+                NamedPrivateMode::InBandSizeReports => {
+                    self.mode.contains(Mode::IN_BAND_SIZE_REPORTS).into()
                 }
                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
             },
@@ -5098,10 +5155,11 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // bookkeeping stay in one place. The reset values are the defaults:
         // replace (IRM), visible cursor (DECTCEM), absolute origin (DECOM),
         // autowrap on (DECAWM, as xterm does), normal cursor keys (DECCKM)
-        // and numeric keypad (DECNKM). None of these moves the cursor.
+        // and numeric keypad (DECNKM). None of these moves the cursor, which
+        // is why origin mode is cleared directly: `CSI ? 6 l` homes the cursor.
         self.unset_mode(AnsiMode::Named(NamedMode::Insert));
         self.set_private_mode(PrivateMode::Named(NamedPrivateMode::ShowCursor));
-        self.unset_private_mode(PrivateMode::Named(NamedPrivateMode::Origin));
+        self.mode.remove(Mode::ORIGIN);
         self.set_private_mode(PrivateMode::Named(NamedPrivateMode::LineWrap));
         self.unset_private_mode(PrivateMode::Named(NamedPrivateMode::CursorKeys));
         self.unset_keypad_application_mode();
@@ -6136,6 +6194,14 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     #[inline]
+    fn report_modify_other_keys(&mut self) {
+        // The same shape as the command that sets the level, as xterm answers.
+        let text = format!("\x1b[>4;{}m", self.modify_other_keys);
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
     fn report_keyboard_mode(&mut self) {
         let current_mode = self.keyboard_mode_stack[self.keyboard_mode_idx];
         let text = format!("\x1b[?{current_mode}u");
@@ -6772,6 +6838,19 @@ impl<U: EventListener> Handler for Crosswords<U> {
             self.grid.columns()
         );
         debug!("text_area_size_chars {:?}", text);
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
+    fn screen_size_chars(&mut self) {
+        // There is no way to see the monitor from here, so the answer is the
+        // text area, in the `CSI 9` form that tells it apart from `CSI 18 t`.
+        let text = format!(
+            "\x1b[9;{};{}t",
+            self.grid.screen_lines(),
+            self.grid.columns()
+        );
         self.event_proxy
             .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
     }
@@ -8142,6 +8221,8 @@ impl<U: EventListener> Crosswords<U> {
 }
 
 #[cfg(test)]
+mod backarrow_key_tests;
+#[cfg(test)]
 mod color_scheme_tests;
 
 #[cfg(test)]
@@ -8153,6 +8234,8 @@ mod device_status_tests;
 #[cfg(test)]
 mod command_actions_tests;
 
+#[cfg(test)]
+mod in_band_size_reports_tests;
 #[cfg(test)]
 mod soft_reset_tests;
 
@@ -14536,3 +14619,7 @@ mod metadata_boolean_history_tests {
 
 #[cfg(test)]
 mod checksum_tests;
+#[cfg(test)]
+mod emoji_data_tests;
+#[cfg(test)]
+mod origin_mode_tests;

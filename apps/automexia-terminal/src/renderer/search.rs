@@ -955,19 +955,20 @@ fn elide_from_start(
     if sugarloaf.text_mut().measure(text, opts) <= max_width {
         return text.to_string();
     }
-    let chars: Vec<char> = text.chars().collect();
+    // Probe char-boundary offsets and measure borrowed suffixes, so each probe
+    // avoids allocating a new string.
+    let starts: Vec<usize> = text.char_indices().map(|(index, _)| index).collect();
     let mut low = 0;
-    let mut high = chars.len();
+    let mut high = starts.len();
     while low < high {
         let mid = (low + high) / 2;
-        let candidate: String = chars[mid..].iter().collect();
-        if sugarloaf.text_mut().measure(&candidate, opts) > max_width {
+        if sugarloaf.text_mut().measure(&text[starts[mid]..], opts) > max_width {
             low = mid + 1;
         } else {
             high = mid;
         }
     }
-    chars[low..].iter().collect()
+    text[starts.get(low).copied().unwrap_or(text.len())..].to_string()
 }
 
 #[cfg(test)]

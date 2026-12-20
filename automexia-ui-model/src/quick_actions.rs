@@ -1,10 +1,12 @@
 //! Renderer-independent Quick Action list, review, and responsive semantics.
 
 use automexia_command_productivity::actions::{
-    builtin_packs, expand_for_shell, ActionTemplate, ArgumentToken, ExpansionError,
-    PackAction, PackManifest, Placeholder, PlaceholderBindings, PlaceholderSensitivity,
-    QuickAction, QuickActionError, RiskClass, ShellKind, ValidationCode, ValidationError,
-    MAX_ARGUMENTS_PER_ACTION, MAX_PLACEHOLDERS_PER_ACTION,
+    builtin_packs, expand_for_shell, normalize_column_name, ActionProvenance,
+    ActionTemplate, ArgumentToken, ColumnBinding, ExpansionError, PackAction,
+    PackManifest, Placeholder, PlaceholderBindings, PlaceholderSensitivity, QuickAction,
+    QuickActionError, RiskClass, ShellKind, TableRowBinding, ValidationCode,
+    ValidationError, MAX_ARGUMENTS_PER_ACTION, MAX_PLACEHOLDERS_PER_ACTION,
+    MAX_TABLE_COLUMN_NAME_BYTES, MAX_TABLE_REQUIRED_COLUMNS,
 };
 
 pub const MIN_ACTION_SURFACE_WIDTH: f32 = 280.0;
@@ -123,6 +125,10 @@ pub struct QuickActionReviewView {
     pub action_id: String,
     pub title: String,
     pub command_preview: String,
+    /// The exact command cut into display rows, or, when the action cannot be
+    /// used, the reason cut into lines. The palette shows one row per line and
+    /// elides what does not fit, so nothing to be read may stay in one long line.
+    pub command_lines: Vec<String>,
     pub command_context_label: String,
     pub risk_label: &'static str,
     pub risk: QuickActionRisk,
@@ -151,10 +157,16 @@ impl QuickActionReviewView {
             risk,
             QuickActionRisk::Destructive | QuickActionRisk::Privileged
         );
+        let command_lines = if mode == QuickActionMode::Unavailable {
+            wrap_guidance(&command_preview)
+        } else {
+            command_display_rows(&command_preview)
+        };
         Self {
             action_id,
             title: title.clone(),
             command_preview,
+            command_lines,
             command_context_label: "Exact command".into(),
             risk_label: risk_name,
             risk,
@@ -220,6 +232,95 @@ pub const fn risk_label(risk: QuickActionRisk) -> &'static str {
 /// Longest guidance line this module promises to produce for ordinary input.
 /// The palette elides anything longer, so tests hold the wording to this bound.
 pub const MAX_GUIDANCE_LINE_CHARS: usize = 60;
+
+/// Width that wrapped text is cut to. It is a little narrower than
+/// [`MAX_GUIDANCE_LINE_CHARS`] because a page long enough to scroll shows a
+/// scrollbar, which takes the room of a few characters from every row.
+pub const WRAP_GUIDANCE_CHARS: usize = 54;
+
+/// Breaks `text` into lines of at most [`WRAP_GUIDANCE_CHARS`] characters at
+/// word boundaries. The palette shows one line per row and elides what does not
+/// fit, so a sentence that a person has to read must arrive as short lines.
+/// Existing line breaks are kept, and a word longer than a line is cut.
+pub fn wrap_guidance(text: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut current = String::new();
+        for word in paragraph.split_whitespace() {
+            let mut word = word;
+            loop {
+                let separator = usize::from(!current.is_empty());
+                if current.chars().count() + separator + word.chars().count()
+                    <= WRAP_GUIDANCE_CHARS
+                {
+                    if separator == 1 {
+                        current.push(' ');
+                    }
+                    current.push_str(word);
+                    break;
+                }
+                if !current.is_empty() {
+                    lines.push(std::mem::take(&mut current));
+                    continue;
+                }
+                // The word alone is longer than a line: cut it and go on.
+                let cut = word
+                    .char_indices()
+                    .nth(WRAP_GUIDANCE_CHARS)
+                    .map_or(word.len(), |(index, _)| index);
+                lines.push(word[..cut].to_owned());
+                word = &word[cut..];
+            }
+        }
+        if !current.is_empty() {
+            lines.push(current);
+        }
+    }
+    lines
+}
+
+/// The whole command cut into rows of [`PREVIEW_ROW_CHARS`] characters, with no
+/// character left out. The review of a command must show all of it: a person
+/// who cannot read the end of a command cannot decide whether to use it. A cut
+/// can fall inside a word, so a row never adds or drops a character.
+pub fn command_display_rows(command: &str) -> Vec<String> {
+    let chars: Vec<char> = command.chars().collect();
+    if chars.is_empty() {
+        return vec![String::new()];
+    }
+    chars
+        .chunks(PREVIEW_ROW_CHARS)
+        .map(|chunk| chunk.iter().collect())
+        .collect()
+}
+
+/// What a pasted block becomes in a one-line field. A command copied from a page
+/// or a terminal usually ends with a line break, and tabs are common, so those
+/// are tidied instead of refusing the whole paste. Text of more than one line, or
+/// with any other control character, is refused (`None`) because a saved command
+/// and a value are one line.
+pub fn single_line_paste(text: &str) -> Option<String> {
+    let text = text.trim_matches(['\r', '\n']);
+    if text.contains(['\r', '\n']) {
+        return None;
+    }
+    let tidied: String = text
+        .chars()
+        .map(|character| if character == '\t' { ' ' } else { character })
+        .collect();
+    (!tidied.chars().any(char::is_control)).then_some(tidied)
+}
+
+/// Name of a shell as people write it.
+pub const fn shell_name(shell: ShellKind) -> &'static str {
+    match shell {
+        ShellKind::Powershell => "PowerShell",
+        ShellKind::Cmd => "CMD",
+        ShellKind::Bash => "Bash",
+        ShellKind::Zsh => "Zsh",
+        ShellKind::Fish => "Fish",
+    }
+}
 
 /// Title of the in-app explanation page.
 pub const HELP_PAGE_TITLE: &str = "How Quick Actions work";
@@ -379,7 +480,13 @@ pub fn find_starter(
 /// The command a starter would insert, shown before anything is saved.
 /// Parameters appear as `<name>`; exact quoting is shown at review time.
 pub fn starter_command_preview(entry: &PackAction) -> String {
-    match &entry.action.template {
+    template_command_preview(&entry.action.template)
+}
+
+/// A template's command as words, with each parameter shown as `<name>`. It is
+/// for reading a saved action; the exact, quoted command is built at review.
+pub fn template_command_preview(template: &ActionTemplate) -> String {
+    match template {
         ActionTemplate::TypedArgv {
             executable_id,
             arguments,
@@ -461,11 +568,22 @@ pub fn starter_review_controls(
     already_added: bool,
 ) -> Vec<QuickActionControl> {
     let text = |label: String| QuickActionControl::new("", label, "");
-    let mut rows = vec![
-        text(entry.action.description.clone()),
-        text(format!("Command: {}", starter_command_preview(entry))),
-        text(risk_hint(entry.action.risk.into()).to_owned()),
-    ];
+    let mut rows: Vec<QuickActionControl> = wrap_guidance(&entry.action.description)
+        .into_iter()
+        .map(text)
+        .collect();
+    // The whole command is shown, because a row is cut at the palette's width.
+    rows.push(text("Command:".into()));
+    rows.extend(
+        command_display_rows(&starter_command_preview(entry))
+            .into_iter()
+            .map(text),
+    );
+    rows.extend(
+        wrap_guidance(risk_hint(entry.action.risk.into()))
+            .into_iter()
+            .map(text),
+    );
     if !entry.action.placeholders.is_empty() {
         let names: Vec<&str> = entry
             .action
@@ -539,6 +657,8 @@ pub enum BlanksProblem {
     Empty,
     /// The first word is a blank, but it must be the program.
     ProgramIsBlank,
+    /// The program is a path or has characters a program name cannot have.
+    ProgramNotAName,
     /// A word has braces that do not form a valid `{name}`.
     BadBlank,
     /// A word uses shell syntax, which is passed as written and never expanded.
@@ -556,6 +676,9 @@ impl BlanksProblem {
             Self::Empty => "Type a command first, like: git switch {branch}",
             Self::ProgramIsBlank => {
                 "Start with the program, like git. Blanks come after."
+            }
+            Self::ProgramNotAName => {
+                "A program is a name like git, not a path. Use One command."
             }
             Self::BadBlank => "Write a blank as its own word, like {branch}.",
             Self::ShellSyntax => "Quotes, pipes and $ are not expanded. Use One command.",
@@ -584,6 +707,18 @@ fn is_shell_syntax(character: char) -> bool {
     )
 }
 
+/// A portable program name, the form the saved action accepts: letters, digits
+/// and `.`, `_`, `+`, `-`, starting with a letter or digit. A path such as
+/// `./deploy.sh` would be refused when saving, so it is refused as soon as it is typed.
+fn is_program_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name.is_ascii()
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-')
+        })
+}
+
 fn is_blank_name(name: &str) -> bool {
     (1..=32).contains(&name.len())
         && name.is_ascii()
@@ -607,6 +742,9 @@ pub fn parse_command_with_blanks(line: &str) -> Result<CommandWithBlanks, Blanks
     }
     if program.contains(['{', '}']) {
         return Err(BlanksProblem::ProgramIsBlank);
+    }
+    if !is_program_name(program) {
+        return Err(BlanksProblem::ProgramNotAName);
     }
     let mut arguments = Vec::new();
     let mut blanks: Vec<String> = Vec::new();
@@ -888,6 +1026,104 @@ pub fn import_done_controls(actions: usize) -> Vec<QuickActionControl> {
     rows
 }
 
+/// One action of a previewed import file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportItem {
+    pub name: String,
+    pub risk: QuickActionRisk,
+    /// Whether importing it would replace an action that is already saved.
+    pub replaces: bool,
+}
+
+/// Most imported actions named on the review page before the rest are counted.
+pub const MAX_LISTED_IMPORTS: usize = 6;
+
+/// Rows that name what a previewed file holds, so a person can see which actions
+/// would arrive, how risky they are and which of their own they would replace,
+/// before choosing to import. Shown between the counts and the import choice.
+pub fn import_listing_controls(items: &[ImportItem]) -> Vec<QuickActionControl> {
+    let mut rows: Vec<QuickActionControl> = items
+        .iter()
+        .take(MAX_LISTED_IMPORTS)
+        .map(|item| {
+            let risk = risk_label(item.risk);
+            QuickActionControl::new(
+                "",
+                item.name.clone(),
+                if item.replaces {
+                    format!("{risk} · Replaces yours")
+                } else {
+                    risk.to_owned()
+                },
+            )
+        })
+        .collect();
+    if items.len() > MAX_LISTED_IMPORTS {
+        rows.push(QuickActionControl::new(
+            "",
+            format!("…and {} more.", items.len() - MAX_LISTED_IMPORTS),
+            "",
+        ));
+    }
+    rows
+}
+
+/// Title of the page shown when a saved action will not be in the list.
+pub const SAVED_PAGE_TITLE: &str = "Quick Action saved";
+
+/// Why an action that was just saved will not show in the list of the terminal in
+/// use, in short lines. `None` means it will show, so no page is needed.
+pub fn hidden_after_save(
+    enabled: bool,
+    shells: &[ShellKind],
+    current: ShellKind,
+) -> Option<Vec<String>> {
+    if !enabled {
+        return Some(vec![
+            "It is turned off, so the list will not show it.".into(),
+            "Turn Enabled on in its editor to use it.".into(),
+        ]);
+    }
+    if shells.contains(&current) {
+        return None;
+    }
+    let names: Vec<&str> = shells.iter().map(|shell| shell_name(*shell)).collect();
+    Some(vec![
+        format!(
+            "It is saved for {}, not for {}.",
+            names.join(", "),
+            shell_name(current)
+        ),
+        "It shows only in terminals that use that shell.".into(),
+    ])
+}
+
+/// Rows for the page that says a saved action will not show in the list.
+pub fn saved_controls(name: &str, reasons: &[String]) -> Vec<QuickActionControl> {
+    let text = |label: String| QuickActionControl::new("", label, "");
+    let mut rows: Vec<QuickActionControl> = wrap_guidance(&format!("Saved {name}."))
+        .into_iter()
+        .map(text)
+        .collect();
+    rows.extend(reasons.iter().cloned().map(text));
+    rows.push(QuickActionControl::new(
+        BACK_TO_LIST_CONTROL_ID,
+        "Back to Quick Actions",
+        "Esc",
+    ));
+    rows.push(QuickActionControl::new(
+        "manage",
+        "Manage saved actions",
+        "Edit · Turn off · Delete · Undo",
+    ));
+    rows
+}
+
+/// The line that confirms a starter was added, shown on its pack's page.
+pub fn starter_added_line(name: &str) -> String {
+    format!("Added {name}. It is saved, never run.")
+}
+
 /// Control that opens the preview of the draft being edited.
 pub const PREVIEW_CONTROL_ID: &str = "preview";
 
@@ -1101,6 +1337,231 @@ pub fn preview_controls(input: &PreviewInput<'_>) -> Vec<QuickActionControl> {
     rows
 }
 
+/// Hint on the page of a starter that was added to the person's actions. Its
+/// commands are reviewed and fixed, so it can be turned off or deleted, and a
+/// copy is made to change it.
+pub const STARTER_COPY_HINT: &str = "From a starter pack. Duplicate it to change it.";
+
+/// What the saved-actions list says next to an action: whether it is turned off
+/// or came from a starter pack, its risk and the shells it appears in. This is
+/// where a person finds out why an action is missing from a terminal.
+pub fn manage_detail(action: &QuickAction) -> String {
+    manage_detail_parts(action).join(" · ")
+}
+
+/// The facts [`manage_detail`] joins, most important first: off, starter, risk,
+/// then the shells.
+pub(crate) fn manage_detail_parts(action: &QuickAction) -> Vec<String> {
+    let shells = match action.shells.as_slice() {
+        [] => "No shell".to_owned(),
+        [shell] => shell_name(*shell).to_owned(),
+        many if many.len() >= 5 => "Every shell".to_owned(),
+        many => format!("{} shells", many.len()),
+    };
+    let mut parts = Vec::new();
+    if !action.enabled {
+        parts.push("Off".to_owned());
+    }
+    if matches!(action.provenance, ActionProvenance::BuiltIn { .. }) {
+        parts.push("Starter".to_owned());
+    }
+    parts.push(risk_label(action.risk.into()).to_owned());
+    parts.push(shells);
+    parts
+}
+
+/// Whether an action was added from a starter pack. Its reviewed commands are
+/// fixed, so the editor offers to turn it off, delete it or copy it, not to
+/// change it in place.
+pub fn is_starter_copy(action: &QuickAction) -> bool {
+    matches!(action.provenance, ActionProvenance::BuiltIn { .. })
+}
+
+/// Control in the editor that opens the table page.
+pub const TABLE_ROW_CONTROL_ID: &str = "table-row";
+
+/// Title of the page that connects blanks to table columns.
+pub const TABLE_ROW_PAGE_TITLE: &str = "Fill from a table";
+
+/// Prefix of the control that names the column filling one blank.
+pub const TABLE_COLUMN_PREFIX: &str = "column:";
+
+/// Control that names further columns a table must have.
+pub const TABLE_REQUIRES_CONTROL_ID: &str = "table-requires";
+
+/// Control that stops offering the action on tables.
+pub const TABLE_OFF_CONTROL_ID: &str = "table-off";
+
+/// The column that fills `placeholder`, if one is named.
+pub fn column_for<'a>(
+    binding: Option<&'a TableRowBinding>,
+    placeholder: &str,
+) -> Option<&'a str> {
+    binding?
+        .bindings
+        .iter()
+        .find(|column| column.placeholder == placeholder)
+        .map(|column| column.column.as_str())
+}
+
+/// Short label for the editor row: `Off`, the column, or the first column and
+/// how many more.
+pub fn table_row_summary(binding: Option<&TableRowBinding>) -> String {
+    match binding.map(|binding| binding.bindings.as_slice()) {
+        None | Some([]) => "Off".to_owned(),
+        Some([only]) => only.column.clone(),
+        Some([first, rest @ ..]) => format!("{} +{}", first.column, rest.len()),
+    }
+}
+
+/// `binding` with the column for `placeholder` set to `column`, or removed when
+/// `column` is empty. Without any column left the action is not a table action,
+/// so nothing is returned.
+pub fn with_column(
+    binding: Option<TableRowBinding>,
+    placeholder: &str,
+    column: &str,
+) -> Option<TableRowBinding> {
+    let column = column.trim();
+    let mut binding = binding.unwrap_or(TableRowBinding {
+        requires: Vec::new(),
+        bindings: Vec::new(),
+    });
+    binding
+        .bindings
+        .retain(|existing| existing.placeholder != placeholder);
+    if !column.is_empty() {
+        binding.bindings.push(ColumnBinding {
+            placeholder: placeholder.to_owned(),
+            column: column.to_owned(),
+        });
+    }
+    (!binding.bindings.is_empty()).then_some(binding)
+}
+
+/// `binding` without columns for blanks that no longer exist. A command edited
+/// to drop a blank must not keep a column for it, because that would stop the
+/// action from saving.
+pub fn prune_table_row(
+    binding: Option<TableRowBinding>,
+    placeholders: &[Placeholder],
+) -> Option<TableRowBinding> {
+    let mut binding = binding?;
+    binding.bindings.retain(|column| {
+        placeholders
+            .iter()
+            .any(|placeholder| placeholder.name == column.placeholder)
+    });
+    (!binding.bindings.is_empty()).then_some(binding)
+}
+
+/// Column names typed as `A, B, C`, without blanks or repeats (names are
+/// compared the way tables are, ignoring case and extra spaces).
+pub fn parse_required_columns(input: &str) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut names = Vec::new();
+    for part in input.split(',') {
+        let name = part.trim();
+        let key = normalize_column_name(name);
+        if key.is_empty() || seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        names.push(name.to_owned());
+    }
+    names.truncate(MAX_TABLE_REQUIRED_COLUMNS);
+    names
+}
+
+/// Why a typed column name cannot be used, if it cannot.
+pub fn column_name_problem(name: &str) -> Option<String> {
+    (name.trim().len() > MAX_TABLE_COLUMN_NAME_BYTES)
+        .then(|| format!("A column name is at most {MAX_TABLE_COLUMN_NAME_BYTES} bytes."))
+}
+
+/// Rows for the page that connects blanks to table columns.
+pub fn table_row_controls(
+    placeholders: &[Placeholder],
+    binding: Option<&TableRowBinding>,
+) -> Vec<QuickActionControl> {
+    let text = |label: &str| QuickActionControl::new("", label, "");
+    let mut rows = vec![
+        text("Offer this command for a row you pick in a table."),
+        text("Name the table column whose cell fills each blank."),
+        text("A blank with no column is asked for as usual."),
+    ];
+    for (index, placeholder) in placeholders.iter().enumerate() {
+        // A secret is never read out of a table, so it has no column to name.
+        if placeholder.sensitivity == PlaceholderSensitivity::SecretReference {
+            continue;
+        }
+        rows.push(QuickActionControl::new(
+            format!("{TABLE_COLUMN_PREFIX}{index}"),
+            format!("Column for {{{}}}", placeholder.name),
+            column_for(binding, &placeholder.name).unwrap_or("Ask each time"),
+        ));
+    }
+    if let Some(binding) = binding.filter(|binding| !binding.bindings.is_empty()) {
+        rows.push(QuickActionControl::new(
+            TABLE_REQUIRES_CONTROL_ID,
+            "Also require columns",
+            if binding.requires.is_empty() {
+                "None".to_owned()
+            } else {
+                binding.requires.join(", ")
+            },
+        ));
+        rows.push(QuickActionControl::new(
+            TABLE_OFF_CONTROL_ID,
+            "Stop offering on tables",
+            "Clears the columns",
+        ));
+    }
+    rows.push(QuickActionControl::new("editor", "Back to editing", "Esc"));
+    rows
+}
+
+/// Why a command cannot be reviewed or used, in words for the review page.
+pub fn review_problem(error: &ExpansionError, shell: &str) -> String {
+    match error {
+        ExpansionError::MissingPlaceholder(name) => {
+            format!("A value is needed for {{{name}}}.")
+        }
+        ExpansionError::UnsafeValue => {
+            format!("A value cannot be used safely in {shell}.")
+        }
+        ExpansionError::UnsupportedShell => {
+            format!("This action is not offered in {shell}.")
+        }
+        ExpansionError::CommandTooLarge => "The command is too long to use.".into(),
+        ExpansionError::SecretReferenceUnavailable(_) => {
+            "Secret values are not available yet.".into()
+        }
+        ExpansionError::Disabled => "This action is turned off.".into(),
+        ExpansionError::ExactLaunchDisabled => {
+            "Running a command directly is not available yet.".into()
+        }
+        ExpansionError::WorkflowNeedsReview => {
+            "Open the workflow to review it, then choose Run.".into()
+        }
+    }
+}
+
+/// The prompt for a value, optionally leading with what was wrong with the last
+/// try. The prompt shows only while the field is empty, which is when a person
+/// who just pressed Enter without typing needs to read it.
+pub fn value_prompt(placeholder: &Placeholder, note: Option<&str>) -> String {
+    let suffix = if placeholder.required {
+        " (required)"
+    } else {
+        " (optional)"
+    };
+    match note {
+        Some(note) => format!("{note} · {}{suffix}", placeholder.prompt),
+        None => format!("{}{suffix}", placeholder.prompt),
+    }
+}
+
 /// A short, actionable sentence for a rejected save. The validator's stable
 /// code stays available to scripts; people get the field and what to do.
 pub fn save_problem_message(error: &QuickActionError) -> String {
@@ -1116,6 +1577,26 @@ pub fn save_problem_message(error: &QuickActionError) -> String {
 }
 
 fn validation_message(problem: &ValidationError) -> String {
+    if problem.field.starts_with("table_row") {
+        return match problem.code {
+            ValidationCode::TooManyTableColumns => "Too many table columns. Remove some.",
+            ValidationCode::DuplicateTableColumn => {
+                "Required table columns must all differ."
+            }
+            ValidationCode::EmptyText => "A table column name is empty. Type one.",
+            ValidationCode::StringTooLong => {
+                "A table column name is too long. Shorten it."
+            }
+            ValidationCode::MissingPlaceholder | ValidationCode::DuplicatePlaceholder => {
+                "A table column does not match a blank. Set it again."
+            }
+            ValidationCode::TableRowDenied => {
+                "Fill from a table needs a command you wrote."
+            }
+            _ => "The table columns cannot be saved. Check them.",
+        }
+        .into();
+    }
     let field = field_label(problem.field);
     match problem.code {
         ValidationCode::EmptyText => format!("{field} is empty. Fill it in, then Save."),
@@ -2301,5 +2782,332 @@ mod guidance_tests {
                 label.chars().count()
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod review_fix_tests {
+    use super::*;
+    use automexia_command_productivity::actions::{
+        ActionScope, ExecutionMode, PlaceholderSensitivity, WorkingDirectoryPolicy,
+    };
+
+    fn blank(name: &str) -> Placeholder {
+        Placeholder {
+            name: name.into(),
+            prompt: format!("Which {name}?"),
+            required: true,
+            default: None,
+            sensitivity: PlaceholderSensitivity::Public,
+        }
+    }
+
+    fn typed(command: &str) -> QuickAction {
+        let parsed = parse_command_with_blanks(command).expect("fixture parses");
+        let (template, placeholders) = parsed.into_template(&[]);
+        QuickAction {
+            id: "typed-1".into(),
+            display_name: "Show logs".into(),
+            description: String::new(),
+            tags: vec![],
+            scope: ActionScope::GlobalUser,
+            shells: vec![ShellKind::Bash],
+            template,
+            placeholders,
+            working_directory_policy: WorkingDirectoryPolicy::Inherit,
+            risk: RiskClass::ReadOnly,
+            execution: ExecutionMode::Insert,
+            provenance: ActionProvenance::User,
+            enabled: true,
+            alias_projection: None,
+            table_row: None,
+        }
+    }
+
+    #[test]
+    fn wrapped_guidance_keeps_every_word_and_fits_a_row() {
+        let text = "Saved for Bash, not for PowerShell. It shows only in terminals that use that shell, so nothing is lost.";
+        let lines = wrap_guidance(text);
+        assert!(lines.len() >= 2);
+        assert!(lines
+            .iter()
+            .all(|line| line.chars().count() <= WRAP_GUIDANCE_CHARS));
+        assert_eq!(lines.join(" "), text);
+        assert!(wrap_guidance("").is_empty());
+        // A word longer than a row is cut instead of being lost.
+        let long = "x".repeat(WRAP_GUIDANCE_CHARS * 2 + 5);
+        let cut = wrap_guidance(&long);
+        assert_eq!(cut.concat(), long);
+        assert!(cut
+            .iter()
+            .all(|line| line.chars().count() <= WRAP_GUIDANCE_CHARS));
+    }
+
+    #[test]
+    fn a_long_command_is_shown_whole_across_rows() {
+        let command = format!("git 'log' '{}'", "a".repeat(400));
+        let rows = command_display_rows(&command);
+        assert!(rows.len() > 6, "no row cap may hide the end of a command");
+        assert!(rows
+            .iter()
+            .all(|row| row.chars().count() <= PREVIEW_ROW_CHARS));
+        assert_eq!(rows.concat(), command);
+        assert_eq!(command_display_rows(""), vec![String::new()]);
+        // Multi-byte characters are never cut in the middle.
+        let wide = "é".repeat(PREVIEW_ROW_CHARS + 3);
+        assert_eq!(command_display_rows(&wide).concat(), wide);
+    }
+
+    #[test]
+    fn the_review_shows_the_whole_command_or_the_whole_reason() {
+        let command = format!("kubectl 'logs' '{}'", "p".repeat(200));
+        let view = QuickActionReviewView::new(
+            "a".into(),
+            "Logs".into(),
+            command.clone(),
+            QuickActionRisk::ReadOnly,
+            QuickActionMode::Insert,
+        );
+        assert_eq!(view.command_lines.concat(), command);
+        let reason = "This action needs another folder. Change folder in the shell, or use an action that runs where you are.";
+        let view = QuickActionReviewView::new(
+            "a".into(),
+            "Logs".into(),
+            reason.into(),
+            QuickActionRisk::ReadOnly,
+            QuickActionMode::Unavailable,
+        );
+        assert_eq!(view.command_lines.join(" "), reason);
+        assert!(view
+            .command_lines
+            .iter()
+            .all(|line| line.chars().count() <= MAX_GUIDANCE_LINE_CHARS));
+    }
+
+    #[test]
+    fn pasting_tidies_one_line_and_refuses_the_rest() {
+        assert_eq!(
+            single_line_paste("git status\n").as_deref(),
+            Some("git status")
+        );
+        assert_eq!(
+            single_line_paste("git status\r\n").as_deref(),
+            Some("git status")
+        );
+        assert_eq!(
+            single_line_paste("git\tstatus").as_deref(),
+            Some("git status")
+        );
+        assert_eq!(single_line_paste("").as_deref(), Some(""));
+        assert_eq!(single_line_paste("one\ntwo"), None);
+        assert_eq!(single_line_paste("bell\u{7}"), None);
+        assert_eq!(single_line_paste("esc\u{1b}[31m"), None);
+    }
+
+    #[test]
+    fn the_list_says_which_actions_are_off_or_for_another_shell() {
+        let mut action = typed("kubectl logs {pod}");
+        assert_eq!(manage_detail(&action), "Read-only · Bash");
+        action.enabled = false;
+        assert_eq!(manage_detail(&action), "Off · Read-only · Bash");
+        action.shells = vec![ShellKind::Bash, ShellKind::Zsh];
+        assert!(manage_detail(&action).ends_with("2 shells"));
+        action.shells = vec![
+            ShellKind::Bash,
+            ShellKind::Zsh,
+            ShellKind::Fish,
+            ShellKind::Cmd,
+            ShellKind::Powershell,
+        ];
+        assert!(manage_detail(&action).ends_with("Every shell"));
+        action.provenance = ActionProvenance::BuiltIn {
+            pack_id: "p".into(),
+            version: "1".into(),
+        };
+        assert!(manage_detail(&action).contains("Starter"));
+        assert!(is_starter_copy(&action));
+    }
+
+    #[test]
+    fn a_table_column_is_set_replaced_cleared_and_pruned() {
+        let one = with_column(None, "pod", " Name ").expect("a column was named");
+        assert_eq!(column_for(Some(&one), "pod"), Some("Name"));
+        let replaced = with_column(Some(one.clone()), "pod", "Pod").unwrap();
+        assert_eq!(replaced.bindings.len(), 1);
+        assert_eq!(column_for(Some(&replaced), "pod"), Some("Pod"));
+        // Clearing the last column leaves no table action at all.
+        assert!(with_column(Some(replaced.clone()), "pod", "  ").is_none());
+        let two = with_column(Some(replaced), "ns", "Namespace").unwrap();
+        assert_eq!(table_row_summary(Some(&two)), "Pod +1");
+        assert_eq!(table_row_summary(None), "Off");
+        // A blank that left the command takes its column with it.
+        let kept = prune_table_row(Some(two.clone()), &[blank("pod")]).unwrap();
+        assert_eq!(kept.bindings.len(), 1);
+        assert!(prune_table_row(Some(two), &[blank("other")]).is_none());
+        assert!(prune_table_row(None, &[blank("pod")]).is_none());
+    }
+
+    #[test]
+    fn required_columns_are_trimmed_unique_and_bounded() {
+        assert_eq!(
+            parse_required_columns(" Name , Status,, name ,Ready "),
+            ["Name", "Status", "Ready"]
+        );
+        assert!(parse_required_columns(" , ").is_empty());
+        let many = (0..MAX_TABLE_REQUIRED_COLUMNS + 5)
+            .map(|index| format!("c{index}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(
+            parse_required_columns(&many).len(),
+            MAX_TABLE_REQUIRED_COLUMNS
+        );
+        assert!(column_name_problem("Name").is_none());
+        assert!(
+            column_name_problem(&"n".repeat(MAX_TABLE_COLUMN_NAME_BYTES + 1)).is_some()
+        );
+    }
+
+    #[test]
+    fn the_table_page_lists_each_blank_and_hides_secrets() {
+        let mut secret = blank("token");
+        secret.sensitivity = PlaceholderSensitivity::SecretReference;
+        let placeholders = [blank("pod"), secret];
+        let rows = table_row_controls(&placeholders, None);
+        let ids: Vec<&str> = rows
+            .iter()
+            .filter(|row| !row.id.is_empty())
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(ids, ["column:0", "editor"]);
+        let bound = with_column(None, "pod", "Name");
+        let rows = table_row_controls(&placeholders, bound.as_ref());
+        assert!(rows.iter().any(|row| row.id == TABLE_REQUIRES_CONTROL_ID));
+        assert!(rows.iter().any(|row| row.id == TABLE_OFF_CONTROL_ID));
+        assert!(rows
+            .iter()
+            .any(|row| row.label == "Column for {pod}" && row.detail == "Name"));
+        for row in &rows {
+            assert!(row.label.chars().count() <= MAX_GUIDANCE_LINE_CHARS);
+        }
+    }
+
+    #[test]
+    fn a_command_must_name_a_program_not_a_path() {
+        for line in ["./deploy {env}", "/usr/bin/git status", "../tool {x}"] {
+            assert_eq!(
+                parse_command_with_blanks(line).unwrap_err(),
+                BlanksProblem::ProgramNotAName,
+                "{line}"
+            );
+        }
+        assert!(parse_command_with_blanks("git switch {branch}").is_ok());
+        assert!(
+            BlanksProblem::ProgramNotAName.message().chars().count()
+                <= MAX_GUIDANCE_LINE_CHARS
+        );
+    }
+
+    #[test]
+    fn every_review_problem_is_plain_language_that_fits_a_row() {
+        for error in [
+            ExpansionError::MissingPlaceholder("pod".into()),
+            ExpansionError::UnsafeValue,
+            ExpansionError::UnsupportedShell,
+            ExpansionError::CommandTooLarge,
+            ExpansionError::SecretReferenceUnavailable("token".into()),
+            ExpansionError::Disabled,
+            ExpansionError::ExactLaunchDisabled,
+            ExpansionError::WorkflowNeedsReview,
+        ] {
+            let text = review_problem(&error, "PowerShell");
+            assert!(
+                text.chars().count() <= MAX_GUIDANCE_LINE_CHARS + 8,
+                "{text}"
+            );
+            for jargon in ["D3", "broker", "future", "expanded"] {
+                assert!(!text.contains(jargon), "{text}");
+            }
+        }
+        assert!(review_problem(&ExpansionError::UnsafeValue, "CMD").contains("CMD"));
+    }
+
+    #[test]
+    fn a_refused_value_is_asked_for_again_with_the_reason() {
+        let pod = blank("pod");
+        assert_eq!(value_prompt(&pod, None), "Which pod? (required)");
+        assert_eq!(
+            value_prompt(&pod, Some("A value is needed")),
+            "A value is needed · Which pod? (required)"
+        );
+        let mut optional = blank("ns");
+        optional.required = false;
+        assert!(value_prompt(&optional, None).ends_with("(optional)"));
+    }
+
+    #[test]
+    fn a_saved_action_that_will_not_show_says_why() {
+        assert!(hidden_after_save(true, &[ShellKind::Bash], ShellKind::Bash).is_none());
+        let off = hidden_after_save(false, &[ShellKind::Bash], ShellKind::Bash).unwrap();
+        assert!(off[0].contains("turned off"));
+        let other =
+            hidden_after_save(true, &[ShellKind::Bash, ShellKind::Zsh], ShellKind::Fish)
+                .unwrap();
+        assert!(other[0].contains("Bash, Zsh") && other[0].contains("Fish"));
+        let rows = saved_controls("Show logs", &other);
+        assert_eq!(rows.last().unwrap().id, "manage");
+        assert!(rows.iter().any(|row| row.id == BACK_TO_LIST_CONTROL_ID));
+        for row in rows.iter().filter(|row| row.id.is_empty()) {
+            assert!(row.label.chars().count() <= MAX_GUIDANCE_LINE_CHARS);
+        }
+        assert!(starter_added_line("Git status").contains("never run"));
+    }
+
+    #[test]
+    fn an_import_names_what_arrives_and_what_it_replaces() {
+        let items: Vec<ImportItem> = (0..9)
+            .map(|index| ImportItem {
+                name: format!("Action {index}"),
+                risk: QuickActionRisk::Destructive,
+                replaces: index == 1,
+            })
+            .collect();
+        let rows = import_listing_controls(&items);
+        assert_eq!(rows.len(), MAX_LISTED_IMPORTS + 1);
+        assert!(rows.iter().all(|row| row.id.is_empty()));
+        assert_eq!(rows[0].label, "Action 0");
+        assert_eq!(rows[0].detail, risk_label(QuickActionRisk::Destructive));
+        assert!(rows[1].detail.ends_with("Replaces yours"));
+        assert_eq!(rows.last().unwrap().label, "…and 3 more.");
+        assert!(import_listing_controls(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_starter_review_shows_the_whole_command() {
+        let (_, entry) = builtin_packs()
+            .iter()
+            .flat_map(|pack| pack.actions.iter().map(move |entry| (pack, entry)))
+            .next()
+            .expect("a starter exists");
+        let rows = starter_review_controls(entry, false);
+        let mut command = String::new();
+        let mut after_label = false;
+        for row in &rows {
+            if row.label == "Command:" {
+                after_label = true;
+                continue;
+            }
+            if after_label && row.id.is_empty() {
+                if row.label == risk_hint(entry.action.risk.into()) {
+                    break;
+                }
+                command.push_str(&row.label);
+            }
+        }
+        assert!(
+            command.starts_with(&starter_command_preview(entry)[..1]),
+            "{command}"
+        );
+        assert_eq!(command, starter_command_preview(entry));
     }
 }

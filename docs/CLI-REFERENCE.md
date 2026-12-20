@@ -103,6 +103,12 @@ available where the command help advertises it. Credential values, provider
 login, native configuration mutation, implicit Enter, and hidden shell
 evaluation are outside these command contracts.
 
+A failing `automexia workspaces` command prints one line that starts with
+`workspace command failed:`, says in a sentence what happened and what to do next
+(for example to preview again to see the current revision), and ends with a
+stable `(code Name)` suffix that scripts can match. It never repeats the input,
+path or library content that was refused, and nothing is changed when it fails.
+
 ## Agent workspace
 
 These commands are served by the optional agent workspace extension, which
@@ -402,7 +408,7 @@ It performs no SSH or config probe.
 `automexia ssh-integration inspect -- host-alias` classifies a proposed invocation
 and prints a redacted JSON preview, not an executable command or authorization.
 
-Inspect options are `--mode auto|off|required`, `--shell unknown|bash|zsh|fish|powershell`,
+Inspect options are `--mode auto|off|required`, `--shell unknown|bash|zsh|fish|powershell|pwsh`,
 `--startup login|interactive`, `--tty`, `--posix-account-shell`,
 `--permit-session-files`, and `--assume-compatible-config`. These describe preview
 assumptions only; they do not observe a remote server, grant capabilities, or

@@ -34,6 +34,8 @@ REVIEWED_ACTION_PINS = {
         "ece7cb06caefa5fff74198d8649806c4678c61a1",
         # v7: bounded manifest retries and ESM migration; repository inputs remain compatible.
         "5fda3b95a4ea91299a34e894583c3862153e4b97",
+        # v7.1.0: opt-in `mirror`/`mirror-token` inputs (unused here; default source unchanged) and npm/cache bumps.
+        "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
     },
     "mozilla-actions/sccache-action": {
         "fc920bf0ec8de6ee65d409111f7ec508035751ba",

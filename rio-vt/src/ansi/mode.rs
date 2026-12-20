@@ -60,6 +60,7 @@ impl PrivateMode {
             12 => Self::Named(NamedPrivateMode::BlinkingCursor),
             25 => Self::Named(NamedPrivateMode::ShowCursor),
             47 => Self::Named(NamedPrivateMode::SwapScreenLegacy),
+            67 => Self::Named(NamedPrivateMode::BackarrowKey),
             1000 => Self::Named(NamedPrivateMode::ReportMouseClicks),
             1002 => Self::Named(NamedPrivateMode::ReportCellMouseMotion),
             1003 => Self::Named(NamedPrivateMode::ReportAllMouseMotion),
@@ -74,6 +75,7 @@ impl PrivateMode {
             2004 => Self::Named(NamedPrivateMode::BracketedPaste),
             2026 => Self::Named(NamedPrivateMode::SyncUpdate),
             2031 => Self::Named(NamedPrivateMode::ReportColorScheme),
+            2048 => Self::Named(NamedPrivateMode::InBandSizeReports),
             9001 => Self::Named(NamedPrivateMode::Win32Input),
             _ => Self::Unknown(mode),
         }
@@ -123,6 +125,9 @@ pub enum NamedPrivateMode {
     /// Legacy alternate screen (xterm `47`): swap screens, keep what the
     /// alternate screen held, and carry the cursor across in both directions.
     SwapScreenLegacy = 47,
+    /// Backarrow key mode (DECBKM, `67`). Reset (the default) the Backspace key
+    /// sends DEL (`0x7f`); set it sends BS (`0x08`).
+    BackarrowKey = 67,
     ReportMouseClicks = 1000,
     ReportCellMouseMotion = 1002,
     ReportAllMouseMotion = 1003,
@@ -143,6 +148,10 @@ pub enum NamedPrivateMode {
     SyncUpdate = 2026,
     /// Report the colour scheme (`CSI ? 997 ; Ps n`) whenever it changes.
     ReportColorScheme = 2031,
+    /// In-band size reports (`2048`): the terminal writes `CSI 48 ; rows ;
+    /// columns ; height ; width t` when the mode is set and again whenever the
+    /// size changes while it stays set.
+    InBandSizeReports = 2048,
     /// Microsoft ConPTY lossless `KEY_EVENT_RECORD` transport.
     Win32Input = 9001,
 }

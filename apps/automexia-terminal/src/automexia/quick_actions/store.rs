@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     fmt,
     fs::{self, TryLockError},
     io::Write,
@@ -75,6 +76,52 @@ impl StoreErrorCode {
             Self::UnsupportedPersistentScope => "unsupported-persistent-scope",
         }
     }
+}
+
+impl StoreErrorCode {
+    /// One short sentence for a person whose save was refused: what happened and
+    /// what to do next. The stable code stays available to scripts.
+    pub const fn advice(self) -> &'static str {
+        match self {
+            Self::StaleRevision => "Another window changed your actions.",
+            Self::ActionAlreadyExists => "That action is already saved.",
+            Self::ActionNotFound => "That action was removed in another window.",
+            Self::Busy => "Another save is in progress. Try again.",
+            Self::ModelRejected
+            | Self::ActionIdMismatch
+            | Self::UnsupportedPersistentScope => {
+                "These details cannot be saved. Check each field."
+            }
+            Self::SourceTooLarge | Self::MemoryLimit | Self::StateDirectoryLimit => {
+                "Too much is saved. Remove some actions first."
+            }
+            Self::RecoveryRequired | Self::RecoveryNotRequired => {
+                "The saved actions need recovery: automexia actions recover."
+            }
+            Self::Io
+            | Self::LinkRejected
+            | Self::NotDirectory
+            | Self::NotRegularFile
+            | Self::PrivatePermissions
+            | Self::InvalidRoot
+            | Self::SourceChanged
+            | Self::InvalidUtf8
+            | Self::RevisionOverflow => {
+                "The actions file could not be written. Check its folder."
+            }
+        }
+    }
+}
+
+/// A change to several saved actions that is saved all together or not at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BulkChange {
+    /// Turn the named actions on or off.
+    SetEnabled { ids: Vec<String>, enabled: bool },
+    /// Remove the named actions.
+    Delete { ids: Vec<String> },
+    /// Put back actions that were removed, which is how a removal is undone.
+    Restore { actions: Vec<QuickAction> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -373,6 +420,61 @@ impl QuickActionStore {
                 return Err(StoreError::new(StoreErrorCode::ActionNotFound));
             };
             document.actions.remove(index);
+            Ok(())
+        })
+    }
+
+    /// Applies one change to several actions as a single saved revision, so the
+    /// manager never leaves a half-done bulk edit: either every action changes or
+    /// none does, and the change is undone by one more revision.
+    pub fn bulk(
+        &self,
+        expected_revision: u64,
+        change: BulkChange,
+    ) -> Result<Arc<QuickActionSnapshot>, StoreError> {
+        self.transact(expected_revision, move |document| {
+            match change {
+                BulkChange::SetEnabled { ids, enabled } => {
+                    let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
+                    let mut found = 0;
+                    for action in document
+                        .actions
+                        .iter_mut()
+                        .filter(|action| wanted.contains(action.id.as_str()))
+                    {
+                        action.enabled = enabled;
+                        found += 1;
+                    }
+                    if found != wanted.len() {
+                        return Err(StoreError::new(StoreErrorCode::ActionNotFound));
+                    }
+                }
+                BulkChange::Delete { ids } => {
+                    let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
+                    let before = document.actions.len();
+                    document
+                        .actions
+                        .retain(|action| !wanted.contains(action.id.as_str()));
+                    if before - document.actions.len() != wanted.len() {
+                        return Err(StoreError::new(StoreErrorCode::ActionNotFound));
+                    }
+                }
+                BulkChange::Restore { actions } => {
+                    let mut present: HashSet<String> = document
+                        .actions
+                        .iter()
+                        .map(|action| action.id.clone())
+                        .collect();
+                    for action in actions {
+                        if !present.insert(action.id.clone()) {
+                            return Err(StoreError::new(
+                                StoreErrorCode::ActionAlreadyExists,
+                            ));
+                        }
+                        document.actions.push(action);
+                    }
+                }
+            }
             Ok(())
         })
     }
@@ -794,6 +896,44 @@ mod tests {
     };
     use std::sync::{Arc as Shared, Barrier};
 
+    #[test]
+    fn every_store_failure_has_short_advice_a_person_can_act_on() {
+        for code in [
+            StoreErrorCode::Io,
+            StoreErrorCode::LinkRejected,
+            StoreErrorCode::NotDirectory,
+            StoreErrorCode::NotRegularFile,
+            StoreErrorCode::PrivatePermissions,
+            StoreErrorCode::InvalidRoot,
+            StoreErrorCode::SourceTooLarge,
+            StoreErrorCode::SourceChanged,
+            StoreErrorCode::InvalidUtf8,
+            StoreErrorCode::ModelRejected,
+            StoreErrorCode::MemoryLimit,
+            StoreErrorCode::Busy,
+            StoreErrorCode::StaleRevision,
+            StoreErrorCode::RevisionOverflow,
+            StoreErrorCode::RecoveryRequired,
+            StoreErrorCode::RecoveryNotRequired,
+            StoreErrorCode::ActionAlreadyExists,
+            StoreErrorCode::ActionNotFound,
+            StoreErrorCode::ActionIdMismatch,
+            StoreErrorCode::StateDirectoryLimit,
+            StoreErrorCode::UnsupportedPersistentScope,
+        ] {
+            let advice = code.advice();
+            // One sentence that fits a row, with no path or internal code in it.
+            assert!(advice.chars().count() <= 60, "{code:?}: {advice:?}");
+            assert!(advice.ends_with('.'), "{code:?}: {advice:?}");
+            assert!(!advice.contains('/') || advice.contains("automexia actions"));
+            assert!(!advice.contains(code.as_str()), "{code:?}: {advice:?}");
+        }
+        // The stale case names what to do about it, because it is the common one.
+        assert!(StoreErrorCode::StaleRevision
+            .advice()
+            .contains("Another window"));
+    }
+
     fn action(id: &str) -> QuickAction {
         QuickAction {
             id: id.into(),
@@ -850,6 +990,176 @@ mod tests {
         assert_eq!(deleted.revision(), 3);
         assert!(deleted.actions().document().actions.is_empty());
         assert_eq!(store.load().unwrap().snapshot.revision(), 3);
+    }
+
+    fn ids(snapshot: &QuickActionSnapshot) -> Vec<String> {
+        snapshot
+            .actions()
+            .document()
+            .actions
+            .iter()
+            .map(|action| action.id.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_bulk_change_is_one_revision_and_is_undone_by_another() {
+        let (_root, store) = store();
+        let mut revision = 0;
+        for id in ["act-a", "act-b", "act-c", "act-d"] {
+            revision = store.create(revision, action(id)).unwrap().revision();
+        }
+        assert_eq!(revision, 4);
+
+        // Turning several off is one saved revision, not one per action.
+        let off = store
+            .bulk(
+                4,
+                BulkChange::SetEnabled {
+                    ids: vec!["act-a".into(), "act-c".into()],
+                    enabled: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(off.revision(), 5);
+        let states: Vec<(String, bool)> = off
+            .actions()
+            .document()
+            .actions
+            .iter()
+            .map(|action| (action.id.clone(), action.enabled))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("act-a".to_owned(), false),
+                ("act-b".to_owned(), true),
+                ("act-c".to_owned(), false),
+                ("act-d".to_owned(), true)
+            ]
+        );
+        let on = store
+            .bulk(
+                5,
+                BulkChange::SetEnabled {
+                    ids: vec!["act-a".into(), "act-c".into()],
+                    enabled: true,
+                },
+            )
+            .unwrap();
+        assert!(on.actions().document().actions.iter().all(|a| a.enabled));
+
+        // Deleting several is one revision, and Restore puts them back.
+        let removed: Vec<QuickAction> = on
+            .actions()
+            .document()
+            .actions
+            .iter()
+            .filter(|action| action.id == "act-b" || action.id == "act-d")
+            .cloned()
+            .collect();
+        let deleted = store
+            .bulk(
+                6,
+                BulkChange::Delete {
+                    ids: vec!["act-b".into(), "act-d".into()],
+                },
+            )
+            .unwrap();
+        assert_eq!(deleted.revision(), 7);
+        assert_eq!(ids(&deleted), ["act-a", "act-c"]);
+        let restored = store
+            .bulk(7, BulkChange::Restore { actions: removed })
+            .unwrap();
+        assert_eq!(restored.revision(), 8);
+        let mut all = ids(&restored);
+        all.sort();
+        assert_eq!(all, ["act-a", "act-b", "act-c", "act-d"]);
+        assert_eq!(store.load().unwrap().snapshot.revision(), 8);
+    }
+
+    #[test]
+    fn naming_an_action_twice_changes_it_once() {
+        let (_root, store) = store();
+        store.create(0, action("act-a")).unwrap();
+        store.create(1, action("act-b")).unwrap();
+        let off = store
+            .bulk(
+                2,
+                BulkChange::SetEnabled {
+                    ids: vec!["act-a".into(), "act-a".into()],
+                    enabled: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(off.revision(), 3);
+        let gone = store
+            .bulk(
+                3,
+                BulkChange::Delete {
+                    ids: vec!["act-b".into(), "act-b".into()],
+                },
+            )
+            .unwrap();
+        assert_eq!(ids(&gone), ["act-a"]);
+        assert!(!gone.actions().document().actions[0].enabled);
+    }
+
+    #[test]
+    fn a_bulk_change_that_cannot_complete_changes_nothing() {
+        let (_root, store) = store();
+        store.create(0, action("act-a")).unwrap();
+        store.create(1, action("act-b")).unwrap();
+        let before = store.load().unwrap().snapshot;
+
+        // One action is gone (removed in another window): nothing is changed.
+        for change in [
+            BulkChange::SetEnabled {
+                ids: vec!["act-a".into(), "act-missing".into()],
+                enabled: false,
+            },
+            BulkChange::Delete {
+                ids: vec!["act-a".into(), "act-missing".into()],
+            },
+        ] {
+            let error = store.bulk(2, change).unwrap_err();
+            assert_eq!(error.code(), StoreErrorCode::ActionNotFound);
+        }
+        // Restoring over an action that exists is refused whole.
+        let error = store
+            .bulk(
+                2,
+                BulkChange::Restore {
+                    actions: vec![action("act-c"), action("act-a")],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), StoreErrorCode::ActionAlreadyExists);
+        // The same action twice in one restore is refused whole as well.
+        let error = store
+            .bulk(
+                2,
+                BulkChange::Restore {
+                    actions: vec![action("act-c"), action("act-c")],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), StoreErrorCode::ActionAlreadyExists);
+        // A change made against an old revision is refused too.
+        let error = store
+            .bulk(
+                1,
+                BulkChange::Delete {
+                    ids: vec!["act-a".into()],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), StoreErrorCode::StaleRevision);
+
+        let after = store.load().unwrap().snapshot;
+        assert_eq!(after.revision(), before.revision());
+        assert_eq!(ids(&after), ["act-a", "act-b"]);
+        assert!(after.actions().document().actions.iter().all(|a| a.enabled));
     }
 
     #[test]
