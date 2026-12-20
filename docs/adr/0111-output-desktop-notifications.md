@@ -1,4 +1,4 @@
-# ADR 0101: Output-requested desktop notifications
+# ADR 0111: Output-requested desktop notifications
 
 Status: Implemented in source; native desktop evidence is platform-specific.
 

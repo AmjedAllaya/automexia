@@ -9,4 +9,4 @@ Added
   an `amxcd <place>` macro that does the same without changing how `amx` reads
   its arguments; `--print` prints the folder for scripts. No history, cache or
   stored data is added, and nothing runs at startup or at the prompt. See the
-  places guide and ADR 0108.
+  places guide and ADR 0112.

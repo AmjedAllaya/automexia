@@ -1,4 +1,4 @@
-# ADR 0108: Named places for directory changes
+# ADR 0112: Named places for directory changes
 
 Status: accepted for `amx cd [place]`.
 
