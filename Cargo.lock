@@ -3552,6 +3552,7 @@ dependencies = [
  "automexia-ui-model",
  "bitflags 2.13.2",
  "corcovado",
+ "criterion",
  "rio-fonts",
  "rio-graphics",
  "rio-vt",

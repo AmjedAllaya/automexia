@@ -376,6 +376,21 @@ returns to DEL as well. Programs that use the enhanced keyboard protocol to repo
 every key keep receiving the protocol's own code for Backspace, whatever this mode
 says.
 
+## Function keys and modified keys
+
+F1 to F4 send `SS3 P` to `SS3 S`, F5 to F12 send `CSI 15 ~` to `CSI 24 ~` and F13
+to F20 continue as `CSI 25 ~` to `CSI 34 ~`, the numbers xterm uses. F21 to F25
+send `CSI 42 ~` to `CSI 46 ~`. A modifier adds the usual parameter, so Ctrl+F13
+is `CSI 25 ; 5 ~`. F26 to F35 have no legacy sequence and reach a program only
+through the enhanced keyboard protocol. Custom bindings name function keys
+`f1` to `f20`.
+
+The enhanced keyboard protocol (`CSI > 1 u` and its flags) is the way for a
+program to tell modified keys apart. Automexia also tracks and reports the
+`modifyOtherKeys` level (`CSI > 4 ; level m`, queried with `CSI ? 4 m`), but
+does not yet send modified keys in that `CSI 27 ; modifiers ; code ~` form, so a
+program that relies on it should ask for the enhanced protocol instead.
+
 ## Mouse input
 
 - Drag primary/left mouse to select. Double/triple click expands by semantic
