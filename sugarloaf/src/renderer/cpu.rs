@@ -1280,3 +1280,77 @@ mod image_overlay_tests {
         assert!(buf.iter().all(|&px| px == 0x0012_3456));
     }
 }
+
+#[cfg(test)]
+mod simd_lane_tests {
+    use super::*;
+
+    /// Distinct, alpha-free background pixels, so a swapped, repeated or
+    /// dropped SIMD lane changes the result.
+    fn background(index: usize) -> u32 {
+        let n = index as u32 + 1;
+        (((n * 37) & 0xff) << 16) | (((n * 73) & 0xff) << 8) | ((n * 11 + 5) & 0xff)
+    }
+
+    #[test]
+    fn translucent_fill_matches_the_scalar_blend_in_every_simd_width() {
+        // 15 pixels per row run as 8 + 4 + 3: the 256-bit lanes, the 128-bit
+        // lanes and the scalar tail all handle part of every row.
+        let (stride, height) = (20usize, 3usize);
+        let (x0, x1) = (2usize, 17usize);
+        let (r, g, b, a) = (200u8, 100u8, 40u8, 128u8);
+        let mut buf: Vec<u32> = (0..stride * height).map(background).collect();
+        let before = buf.clone();
+
+        fill_translucent_simd(
+            &mut buf,
+            stride as i32,
+            x0 as i32,
+            0,
+            x1 as i32,
+            height as i32,
+            r,
+            g,
+            b,
+            a,
+        );
+
+        let premultiply = |channel: u8| ((channel as u32 * a as u32 + 127) / 255) as u8;
+        let src = pack_premul(premultiply(r), premultiply(g), premultiply(b), a);
+        for y in 0..height {
+            for x in 0..stride {
+                let index = y * stride + x;
+                let expected = if (x0..x1).contains(&x) {
+                    blend_over_swar(src, before[index]) & 0x00ff_ffff
+                } else {
+                    before[index]
+                };
+                assert_eq!(buf[index], expected, "pixel ({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn per_lane_glyph_blend_matches_the_scalar_blend() {
+        // Fully transparent, fully opaque and two partial coverages, one per lane.
+        let src = [
+            pack_premul(0, 0, 0, 0),
+            pack_premul(255, 128, 0, 255),
+            pack_premul(30, 20, 10, 64),
+            pack_premul(100, 50, 0, 128),
+        ];
+        let dst = [background(0), background(1), background(2), background(3)];
+
+        let src_lanes = u32x4::from_array(src);
+        let dst_lanes = u32x4::from_array(dst);
+        let out = blend_over_simd_var_src_x4(src_lanes, dst_lanes).to_array();
+
+        for (lane, (&s, &d)) in src.iter().zip(&dst).enumerate() {
+            assert_eq!(
+                out[lane] & 0x00ff_ffff,
+                blend_over_swar(s, d) & 0x00ff_ffff,
+                "lane {lane}"
+            );
+        }
+    }
+}
