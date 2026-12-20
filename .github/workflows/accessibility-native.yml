@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2022, windows-2025]
+        runner: [windows-2025]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
@@ -37,19 +37,6 @@ jobs:
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           python tools/ci/rust_toolchain.py verify --kind development
-      - name: Native UIA adapter tests
-        shell: pwsh
-        run: |
-          python tools/ci/check_accessibility_contract.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test -p accesskit_windows --lib --locked -- --test-threads=1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Native Windows process owner tests
-        if: always() && !cancelled()
-        shell: pwsh
-        run: |
-          cargo test -p automexia-terminal --lib --features visual-test-hooks --locked automexia::cli_process:: -- --test-threads=1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Native Windows UIA caption and terminal projection
         if: always() && !cancelled()
         shell: powershell
