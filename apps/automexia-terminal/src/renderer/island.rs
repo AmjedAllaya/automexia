@@ -4086,7 +4086,8 @@ mod tests {
                         "caption controls must not paint decorative underline rails: {decorative_rails:#?}"
                     );
 
-                    let expected_ops = 16 + if maximized { 2 } else { 0 };
+                    // Three flat plates (two layers each) plus the four glyph strokes.
+                    let expected_ops = 10 + if maximized { 2 } else { 0 };
                     assert_eq!(
                         canvas.ops.len(),
                         expected_ops,
