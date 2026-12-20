@@ -1444,6 +1444,19 @@ so a failure reproduces. Changing the cursor's visibility, shape or blinking is
 damage of the cursor row (`cursor_style_tests`), and repeating the current style
 is not.
 
+Kitty Unicode placeholders have their own tests in `rio-vt`
+(`kitty_upload_tests`, `ansi::kitty_virtual`, `ansi::graphics::kitty_texture_tests`),
+taken from the behaviour Rio's tests pin down. They feed real APC sequences through
+the parser and record what reaches the renderer: `a=t` followed by `a=p,U=1` must
+queue the pixels exactly once, a re-place must not resend them, a retransmit of a
+placed image must, and an image the alternate screen overwrote must come back when
+its screen does; deleting image data must return its bytes to the memory budget and
+free its texture; and a placeholder cell with no underline colour must resolve to
+the image's placement (the lowest id when several exist, never a different image's).
+The virtual placement table is bounded, and the `kitty_unicode_placeholders` and
+`kitty_placeholder_resolve` cases of the `vt_input` benchmark measure the input path
+and the worst-case lookup with a full table.
+
 ### esctest conformance report
 
 The `Terminal conformance (esctest, report only)` job of the manual `Deep

@@ -3423,7 +3423,11 @@ impl<U: EventListener> Crosswords<U> {
         // own image cache, placements, number map, and virtual placements.
         // (Marks the overlay layer dirty as a side effect so the renderer
         // rebuilds against the new active screen.)
-        self.graphics.swap_kitty_screen_state();
+        if self.graphics.swap_kitty_screen_state() {
+            // The other screen overwrote or freed the textures this screen's
+            // placements draw from; the pixels are queued again.
+            self.send_graphics_updates();
+        }
         self.mark_fully_damaged();
     }
 
@@ -7525,24 +7529,23 @@ impl<U: EventListener> Handler for Crosswords<U> {
             "Storing kitty graphic: id={}, {}x{}",
             image_id, graphic.width, graphic.height
         );
-        // Retransmission of an id with live placements: refresh their
-        // grid footprint against the new dimensions and push the new
-        // pixels so the display updates without a re-place.
+        // Retransmission of an id with live placements, direct or virtual
+        // (placeholder cells): refresh their grid footprint against the new
+        // dimensions and push the new pixels so the display updates without
+        // a re-place.
         let has_placements = self
             .graphics
             .kitty_placements
             .keys()
+            .chain(self.graphics.kitty_virtual_placements.keys())
             .any(|(id, _)| *id == image_id);
         let image_width = graphic.width;
         let image_height = graphic.height;
-        let pixel_data = has_placements.then(|| graphic.clone());
         self.graphics.store_kitty_image(image_id, None, graphic);
 
-        if let Some(pixel_data) = pixel_data {
+        if has_placements {
             self.refresh_placements_for_image(image_id, image_width, image_height);
-            self.graphics.pending_images.push((image_id, pixel_data));
-            self.graphics.kitty_graphics_dirty = true;
-            self.send_graphics_updates();
+            self.ensure_kitty_upload(image_id);
         }
     }
 
@@ -7572,13 +7575,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
         let image_height = graphic_data.height;
 
         if placement.virtual_placement {
-            let pixel_data = graphic_data.clone();
             self.graphics
                 .store_kitty_image(image_id, None, graphic_data);
             self.refresh_placements_for_image(image_id, image_width, image_height);
-            self.graphics.pending_images.push((image_id, pixel_data));
-            self.graphics.kitty_graphics_dirty = true;
-            self.send_graphics_updates();
+            self.ensure_kitty_upload(image_id);
             self.place_virtual_graphic(placement);
             return;
         }
@@ -7621,6 +7621,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // visible cells and composites the image at those positions.
         if placement.virtual_placement {
             self.place_virtual_graphic(placement);
+            // `a=t` stored the pixels without sending them to the GPU, which
+            // is deferred to the first placement (the `a=p,U=1` sequence image
+            // plugins emit). Without this the placeholder cells stay blank.
+            self.ensure_kitty_upload(image_id);
             return true;
         }
 
@@ -7650,7 +7654,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 overlay_changed = true;
 
                 if delete.delete_data {
-                    self.graphics.kitty_images.clear();
+                    // Through the shared helper so the memory budget and the
+                    // textures follow the images.
+                    self.graphics.delete_kitty_images(|_, _| true);
                     self.graphics.kitty_image_numbers.clear();
                 }
             }
@@ -8321,16 +8327,10 @@ impl<U: EventListener> Crosswords<U> {
             transmit_time,
         };
 
-        // Check if this placement already exists with the same transmit_time
-        // (avoids re-uploading identical pixel data to GPU every frame)
-        let needs_upload = match self
-            .graphics
-            .kitty_placements
-            .get(&(image_id, placement_id))
-        {
-            Some(existing) => existing.transmit_time != transmit_time,
-            None => true,
-        };
+        // Upload only when the texture does not already hold these pixels:
+        // another placement or a virtual placement of the same image may have
+        // sent them, and re-placing an image must not resend them.
+        let needs_upload = !self.graphics.is_kitty_uploaded(image_id);
 
         self.graphics
             .kitty_placements
@@ -8339,6 +8339,9 @@ impl<U: EventListener> Crosswords<U> {
 
         // Only push pixel data when image data actually changed
         if needs_upload {
+            self.graphics
+                .kitty_texture_contents
+                .insert(image_id, transmit_time);
             self.graphics.pending_images.push((image_id, graphic_data));
             self.send_graphics_updates();
         }
@@ -8404,6 +8407,18 @@ impl<U: EventListener> Crosswords<U> {
         self.grid.cursor.should_wrap = false;
     }
 
+    /// Queue the stored pixels of `image_id` for the GPU unless the texture
+    /// already holds them. Returns whether an upload was queued.
+    fn ensure_kitty_upload(&mut self, image_id: u32) -> bool {
+        if self.graphics.queue_kitty_upload(image_id) {
+            self.graphics.kitty_graphics_dirty = true;
+            self.send_graphics_updates();
+            true
+        } else {
+            false
+        }
+    }
+
     /// Register a virtual placement (kitty graphics `a=p,U=1`).
     ///
     /// Per the spec, this command only declares metadata — it does NOT
@@ -8435,9 +8450,15 @@ impl<U: EventListener> Crosswords<U> {
             width: placement.width,
             height: placement.height,
         };
-        self.graphics
-            .kitty_virtual_placements
-            .insert((placement.image_id, placement.placement_id), vp);
+        let key = (placement.image_id, placement.placement_id);
+        if self.graphics.kitty_virtual_placements.len()
+            >= crate::ansi::graphics::MAX_VIRTUAL_PLACEMENTS
+            && !self.graphics.kitty_virtual_placements.contains_key(&key)
+        {
+            debug!("Virtual placement table is full; ignoring {key:?}");
+            return;
+        }
+        self.graphics.kitty_virtual_placements.insert(key, vp);
         self.graphics.kitty_graphics_dirty = true;
     }
 }
@@ -8465,6 +8486,8 @@ mod soft_reset_tests;
 mod cursor_style_tests;
 #[cfg(test)]
 mod damage_burst_tests;
+#[cfg(test)]
+mod kitty_upload_tests;
 #[cfg(test)]
 mod pending_wrap_mark_tests;
 #[cfg(test)]
