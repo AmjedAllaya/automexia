@@ -1,0 +1,108 @@
+# Weekly release train runbook
+
+This guide is the one place for how the weekly release train runs: its calendar,
+who does what, when a week is skipped, the checklists, and the fallback when the
+automation is unavailable. [ADR 0113](adr/0113-weekly-release-train.md) records
+why the train exists and its shape. This guide holds the times, thresholds and
+procedures that change more often.
+
+The train is built in stages, so this guide is a skeleton. Every section carries
+a status line that uses the repository's [status language](DOCUMENTATION.md#status-language):
+
+- `Status: Available` means the behavior exists and the section describes it.
+- `Status: Not implemented (planned, step N)` means nothing described in the
+  section runs yet. The number names the delivery step that completes the
+  section. A section stays not implemented until everything it describes exists,
+  and the pull request that completes it changes its status in the same change.
+
+Until a section is available, do not rely on it. Release with
+[Releasing](../RELEASING.md).
+
+## What exists today
+
+Status: Available
+
+A release is started and published by the repository owner:
+
+- The owner starts the first-alpha workflow by hand from `main`, and it builds the
+  exact `main` commit through the native quality, packaging and reproducibility
+  gates described in [Releasing](../RELEASING.md#dispatching-the-first-alpha).
+- The owner verifies and publishes the signed bundle from their own machine with
+  `tools/ci/first_alpha_publish.py`, which creates one immutable GitHub prerelease.
+- The version is written in several files by hand. Nothing runs on a schedule for
+  releases, and nothing in the repository decides that a week should be skipped.
+- [Release trust](RELEASE-TRUST.md) and
+  [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
+  trust and distribution contracts that every release keeps.
+
+## Calendar
+
+Status: Not implemented (planned, step 25)
+
+Times are UTC. Once the automation exists they are repository variables, so
+moving the cut by a day is a settings change and not a code change.
+
+| Day | Time | What happens |
+|---|---|---|
+| Monday to Wednesday | any | Changes to workflows, `tools/ci/`, `packaging/` and shell integration may merge |
+| Friday | 14:41 | Cut: the week's plan, the release pull request and the freeze start |
+| Saturday | 05:43 | Rehearsal of the candidate; nothing is published |
+| Sunday | 06:29 | Go/no-go and the final build of the merged commit |
+| Monday | 05:11 | Verification of the published assets |
+| Monday | 12:00 | Approval deadline; an unapproved train expires and publishes nothing |
+
+## Roles
+
+Status: Not implemented (planned, step 23)
+
+Under [ADR 0040](adr/0040-owner-authorized-linux-releases.md) the repository
+owner holds every role today. This section will assign each responsibility to
+an accountable person, the one who does the work and a backup, and will say which
+credential or environment each role uses:
+
+- the go decision and publication approval;
+- the release pipeline and tooling;
+- signing credentials, keys and their rotation;
+- native platform evidence for Windows, macOS and Linux;
+- security advisories and dependency exceptions;
+- release notes, documentation and the train report.
+
+## Skip rules
+
+Status: Not implemented (planned, step 13)
+
+[ADR 0113](adr/0113-weekly-release-train.md#decision) fixes the conditions under
+which a week is skipped. This section will hold the exact checks, where each one
+reads its evidence, the wording of the skip report, and how the owner marks a
+week as no-train.
+
+## Checklists
+
+Status: Not implemented (planned, step 21)
+
+One checklist per moment of the week, written so that a second person can follow
+it without prior knowledge of the train:
+
+- release preview, ahead of the cut;
+- cut and freeze;
+- rehearsal review;
+- go/no-go and approval;
+- verification and close-out.
+
+## Turning the train off
+
+Status: Not implemented (planned, step 13)
+
+The repository variable `AUTOMEXIA_RELEASE_TRAIN=off` stops every scheduled
+action of the train. This section will say where to set it, what keeps working
+while it is off, and how to turn the train back on.
+
+## Break-glass
+
+Status: Not implemented (planned, step 27)
+
+The fallback when the automation or its approval path is unavailable: publishing
+by hand with the existing owner-run publisher, and rotating a credential that
+may have leaked. Until the train publishes from CI, the owner-run publisher
+described under [What exists today](#what-exists-today) is the only publication
+path.
