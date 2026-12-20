@@ -474,8 +474,7 @@ Rejected, with reasons:
 * `output_structure` group in `automexia_services.rs`: engine cost per screen.
 * `preview` test in `grid_structure_tests.rs`: renders the corpus screens through
   the production classification, background, glyph and CPU raster paths with the
-  engine off and on in the reference dark and light themes and both Catppuccin
-  flavors, and asserts that no
+  engine off and on in every built-in theme, and asserts that no
   glyph moves; the only addition is a credential prompt's icon. Set
   `AUTOMEXIA_OUTPUT_PREVIEW_DIR` to an existing directory to
   write side-by-side before/after PNGs for review.
