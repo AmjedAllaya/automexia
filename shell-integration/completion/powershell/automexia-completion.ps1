@@ -43,15 +43,20 @@ if (-not $global:AutomexiaCompletionAdapterLoaded) {
             $script:AutomexiaCompletionRoot,
             (Join-Path $script:AutomexiaCompletionRoot 'powershell')
         )) {
+            # Most sessions have no generated completion at all. Reading the
+            # attributes of a missing path throws, and the first exception a
+            # PowerShell session raises costs several milliseconds, so ask
+            # whether the directory exists first: one probe and no exception.
+            # A missing entry is fine; an entry that is not a directory is not.
+            if (-not [IO.Directory]::Exists($candidate)) {
+                if ([IO.File]::Exists($candidate)) { return $false }
+                continue
+            }
             try {
                 # File.GetAttributes is one direct local filesystem probe. The
                 # provider-based Test-Path/Get-Item pair doubled shell-startup
                 # I/O and made the completion adapter miss its 50 ms budget.
                 $attributes = [IO.File]::GetAttributes($candidate)
-            } catch [IO.FileNotFoundException] {
-                continue
-            } catch [IO.DirectoryNotFoundException] {
-                continue
             } catch {
                 return $false
             }
@@ -67,9 +72,12 @@ if (-not $global:AutomexiaCompletionAdapterLoaded) {
         $script:AutomexiaCompletionSkipped.Add('state:unsafe-path')
     }
 
+    # Nothing can load unless the generated powershell directory exists, so a
+    # session without one skips the per-file probes below.
     if ($script:AutomexiaCompletionPathSafe -and
         $env:AUTOMEXIA_COMPLETION_DISABLED -ne '1' -and
-        -not (Test-Path -LiteralPath (Join-Path $script:AutomexiaCompletionRoot '.disabled') -PathType Leaf)) {
+        -not [IO.File]::Exists((Join-Path $script:AutomexiaCompletionRoot '.disabled')) -and
+        [IO.Directory]::Exists((Join-Path $script:AutomexiaCompletionRoot 'powershell'))) {
         foreach ($target in @('kubectl', 'oc', 'helm')) {
             $file = Join-Path $script:AutomexiaCompletionRoot "powershell\$target.ps1"
             $digestPath = "$file.sha256"
@@ -135,7 +143,7 @@ if (-not $global:AutomexiaCompletionAdapterLoaded) {
             State = if (-not $script:AutomexiaCompletionPathSafe) {
                 'UnsafePath/NativeFallback'
             } elseif ($env:AUTOMEXIA_COMPLETION_DISABLED -eq '1' -or
-                ($script:AutomexiaCompletionRoot -and (Test-Path -LiteralPath (Join-Path $script:AutomexiaCompletionRoot '.disabled')))) {
+                ($script:AutomexiaCompletionRoot -and [IO.File]::Exists((Join-Path $script:AutomexiaCompletionRoot '.disabled')))) {
                 'Disabled'
             } else { 'Enabled' }
             Loaded = @($script:AutomexiaCompletionLoaded)

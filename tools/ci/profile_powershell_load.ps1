@@ -48,19 +48,24 @@ $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$t
 if ($errors.Count -gt 0) { throw "The integration script has $($errors.Count) parse errors." }
 
 # Offsets of the end of every statement inside the bodies of the top-level `if`
-# blocks, and inside the `if` and `try` blocks nested in them, down to three
-# levels. Functions and loops are left alone: they do not run at load, or run a
-# data-dependent number of times. Marks are sorted by position, so a block's own
-# mark is the small remainder after its last inner statement.
+# blocks, inside the `if` and `try` blocks nested in them, and inside function
+# bodies, down to four levels. Loops are left alone: they run a data-dependent
+# number of times. A statement inside a function body is only timed while the
+# load calls the function, and then it is charged to the statement that ran it.
+# Marks are sorted by position, so a block's own mark is the small remainder
+# after its last inner statement.
 $marks = [Collections.Generic.List[object]]::new()
 function Add-Marks($Statements, [int]$Depth) {
     foreach ($statement in $Statements) {
-        if ($Depth -lt 3) {
+        if ($Depth -lt 4) {
             if ($statement -is [System.Management.Automation.Language.IfStatementAst]) {
                 foreach ($clause in $statement.Clauses) { Add-Marks $clause.Item2.Statements ($Depth + 1) }
                 if ($null -ne $statement.ElseClause) { Add-Marks $statement.ElseClause.Statements ($Depth + 1) }
             } elseif ($statement -is [System.Management.Automation.Language.TryStatementAst]) {
                 Add-Marks $statement.Body.Statements ($Depth + 1)
+            } elseif ($statement -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                      $null -ne $statement.Body.EndBlock) {
+                Add-Marks $statement.Body.EndBlock.Statements ($Depth + 1)
             }
         }
         $marks.Add([pscustomobject]@{ End = $statement.Extent.EndOffset; Statement = $statement })
@@ -101,20 +106,32 @@ try { . $block 2>$null } finally { [Console]::SetOut($console) }
 $ErrorActionPreference = 'Stop'
 $total = $global:AutomexiaProfileClock.Elapsed.TotalMilliseconds
 
-$rows = [Collections.Generic.List[object]]::new()
+# Each mark is a reading of the stopwatch taken after a statement, in the order
+# the statements ran, so the time since the previous reading belongs to that
+# statement. A statement that runs more than once is summed.
+$byIndex = @{}
 $previous = 0.0
 for ($i = 0; $i -lt $global:AutomexiaProfileMarks.Count; $i++) {
     $mark = $global:AutomexiaProfileMarks[$i]
+    $elapsed = $mark.Elapsed - $previous
+    $previous = $mark.Elapsed
+    if ($byIndex.ContainsKey($mark.Index)) {
+        $row = $byIndex[$mark.Index]
+        $row.Milliseconds += $elapsed
+        $row.Runs += 1
+        continue
+    }
     $statement = $marks[$mark.Index].Statement
     $label = ($statement.Extent.Text -split "`r?`n")[0].Trim()
     if ($label.Length -gt 72) { $label = $label.Substring(0, 72) + '...' }
-    $rows.Add([pscustomobject]@{
-        Milliseconds = $mark.Elapsed - $previous
+    $byIndex[$mark.Index] = [pscustomobject]@{
+        Milliseconds = $elapsed
+        Runs         = 1
         Line         = $statement.Extent.StartLineNumber
         Statement    = $label
-    })
-    $previous = $mark.Elapsed
+    }
 }
+$rows = @($byIndex.Values)
 
 $slowest = @($rows | Sort-Object Milliseconds -Descending | Select-Object -First $Top)
 $lines = [Collections.Generic.List[string]]::new()
@@ -122,10 +139,10 @@ $lines.Add("### PowerShell integration load, by statement ($($PSVersionTable.PSE
 $lines.Add('')
 $lines.Add(('Not integration costs: first command lookup {0:N1} ms, PSReadLine import {1:N1} ms. Parse and compile: {2:N1} ms. Running the script: {3:N1} ms.' -f $firstLookup, $editorImport, $compile, $total))
 $lines.Add('')
-$lines.Add('| ms | Line | Statement |')
-$lines.Add('| ---: | ---: | --- |')
+$lines.Add('| ms | Runs | Line | Statement |')
+$lines.Add('| ---: | ---: | ---: | --- |')
 foreach ($row in $slowest) {
-    $lines.Add(('| {0:N1} | {1} | `{2}` |' -f $row.Milliseconds, $row.Line, $row.Statement.Replace('|', '\|').Replace('`', "'")))
+    $lines.Add(('| {0:N1} | {1} | {2} | `{3}` |' -f $row.Milliseconds, $row.Runs, $row.Line, $row.Statement.Replace('|', '\|').Replace('`', "'")))
 }
 $lines.Add('')
 $report = $lines -join "`n"

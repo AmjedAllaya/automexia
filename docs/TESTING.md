@@ -634,6 +634,24 @@ milliseconds for Bash, Zsh and Fish and about 20 ms for PowerShell 7, so the
 startup work, not parsing, decides the total and lazy loading of function bodies
 would save little; the reductions target the work.
 
+PowerShell differs from the other shells in one respect: it compiles a script block the first
+time it runs, so a long function costs its compile time even when it returns at its first check.
+The profiler lists the statements that run inside the functions the load calls, which is how
+the load was traced to three costs that a session without generated completion or aliases did
+not need: reading the attributes of the generated completion directories, which raises an
+exception for each missing one (the first exception of a PowerShell session costs several
+milliseconds), probing every completion file when the directory is missing, and compiling the
+manifest checks of the alias reader, which now sit in a second function that runs only when a
+generation exists. PowerShell 7 also reads its own executable path with one system call
+instead of `Get-Process`. On hosted Windows runners the total load of PowerShell 7 fell from
+about 300 ms to about 275 ms (two paired runs: 307.6 to 274.4 ms and 297.2 to 277.5 ms), and
+Windows PowerShell 5.1 stayed within the noise of its 330 ms (332.7 to 325.3 ms and 330.7 to
+330.0 ms). What remains is dominated by calls into PSReadLine and the format data
+(`Set-PSReadLineOption -Colors` about 25 to 38 ms and `Update-FormatData` about 24 to 36 ms),
+which the integration applies synchronously on purpose, because deferring either one raced an
+accepted command and could hang ConPTY. `tools/ci/test_shell_integration.ps1` passes under
+both editions after the change, including the completion adapter and persistent alias cases.
+
 ## WSL startup benchmark and background warm-up
 
 `native_wsl_startup_benchmark.py` measures where the time goes when `wsl` starts,
