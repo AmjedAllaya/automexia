@@ -3,7 +3,7 @@
 
 use automexia_ui_model::tables::{
     is_candidate_line, is_rule_line, CandidateSchema, DetectionError, Table,
-    TableDetectionBudget, TableError, MAX_TABLE_BYTES, MAX_TABLE_ROWS,
+    TableDetectionBudget, TableError, TableLimits,
 };
 use rio_backend::{
     crosswords::{
@@ -19,6 +19,11 @@ pub fn cell_width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
+/// Native rows an unselected scan may cover beyond the longest table the
+/// viewer accepts, so the prompt and any output printed after a table do not
+/// push its header out of reach.
+const SCAN_SLACK_ROWS: usize = 256;
+
 /// The terminal's own text for a captured table: one source row per line, with
 /// no borders, colors or presentation line breaks. The focused viewer and the
 /// direct copy command share this so both always copy the same text.
@@ -27,14 +32,20 @@ pub fn plain_text(table: &Table) -> String {
 }
 
 /// Capture the selected or most recent table and return its plain text. The
-/// terminal grid, selection and cursor are left untouched.
+/// terminal grid, selection and cursor are left untouched. This is an explicit
+/// action, so it uses the viewer's limits, not inline presentation's.
 pub fn capture_plain_text<T: EventListener>(
     terminal: &Crosswords<T>,
 ) -> Result<String, TableError> {
     capture(terminal).map(|table| plain_text(&table))
 }
 
+/// Capture the selected or most recent table for the focused viewer. This runs
+/// once per explicit action, so it accepts a table up to
+/// [`TableLimits::VIEWER`]; one over the limit is reported as
+/// [`TableError::Capacity`], never cut short.
 pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, TableError> {
+    let limits = TableLimits::VIEWER;
     if terminal
         .mode()
         .intersects(Mode::ALT_SCREEN | Mode::MOUSE_MODE)
@@ -48,8 +59,8 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
     {
         let text = if range.is_block {
             let rows = (range.end.row.0 as i64 - range.start.row.0 as i64 + 1) as usize;
-            if rows > MAX_TABLE_ROWS
-                || rows.saturating_mul(terminal.columns()) > MAX_TABLE_BYTES
+            if rows > limits.rows()
+                || rows.saturating_mul(terminal.columns()) > limits.bytes()
             {
                 return Err(TableError::Capacity);
             }
@@ -62,7 +73,7 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
                     .bounds_to_display_string_bounded(
                         Pos::new(Line(row), range.start.col),
                         Pos::new(Line(row), range.end.col),
-                        MAX_TABLE_BYTES.saturating_sub(text.len()),
+                        limits.bytes().saturating_sub(text.len()),
                     )
                     .map_err(|_| TableError::Capacity)?;
                 text.push_str(&line);
@@ -70,15 +81,19 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
             text
         } else {
             terminal
-                .bounds_to_display_string_bounded(range.start, range.end, MAX_TABLE_BYTES)
+                .bounds_to_display_string_bounded(range.start, range.end, limits.bytes())
                 .map_err(|_| TableError::Capacity)?
         };
-        return Table::detect(text.lines().map(str::to_owned).collect(), cell_width);
+        return Table::detect_within(
+            text.lines().map(str::to_owned).collect(),
+            cell_width,
+            limits,
+        );
     }
     // Scan only after an explicit user action. Bound native cells as well as
     // bytes and rows; an 8K pane must not multiply a history-sized operation.
     let columns = terminal.columns();
-    let count = (MAX_TABLE_BYTES / columns.max(1)).min(4096);
+    let count = (limits.bytes() / columns.max(1)).min(limits.rows() + SCAN_SLACK_ROWS);
     if count == 0 {
         return Err(TableError::Capacity);
     }
@@ -90,20 +105,27 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
         .bounds_to_display_string_bounded(
             Pos::new(start, Column(0)),
             Pos::new(end, terminal.grid.last_column()),
-            MAX_TABLE_BYTES,
+            limits.bytes(),
         )
         .map_err(|_| TableError::Capacity)?;
+    // The scan covers a fixed number of native rows. When history continues
+    // above it, a table that starts on the window's first line may have begun
+    // earlier, and showing only its tail would look complete when it is not.
+    let history_above = start > terminal.grid.topmost_line();
     let mut candidate: Vec<String> = Vec::new();
+    let mut candidate_at_top = false;
     let mut candidates = Vec::new();
     let mut schema = CandidateSchema::default();
-    let mut budget = TableDetectionBudget::default();
+    let mut budget = TableDetectionBudget::with_limits(limits);
     let mut single_column_ruled = false;
     let mut lines = text
         .lines()
         .skip(usize::from(partial))
         .chain(std::iter::once(""))
         .peekable();
+    let mut index = 0usize;
     while let Some(line) = lines.next() {
+        index += 1;
         let ordinary = is_candidate_line(line);
         let followed_by_rule =
             !is_rule_line(line) && lines.peek().is_some_and(|next| is_rule_line(next));
@@ -129,13 +151,16 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
                     Err(_) => false,
                 });
         if continues {
-            if candidate.len() >= MAX_TABLE_ROWS {
+            if candidate.len() >= limits.rows() {
                 return Err(TableError::Capacity);
+            }
+            if candidate.is_empty() {
+                candidate_at_top = index == 1 && history_above;
             }
             candidate.push(line.to_owned());
         } else {
             if candidate.len() >= 2 {
-                candidates.push(std::mem::take(&mut candidate));
+                candidates.push((std::mem::take(&mut candidate), candidate_at_top));
             } else {
                 candidate.clear();
             }
@@ -143,8 +168,10 @@ pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, Tabl
             single_column_ruled = false;
         }
     }
-    for source in candidates.into_iter().rev() {
+    for (source, at_top) in candidates.into_iter().rev() {
         match budget.detect(source, cell_width) {
+            // Over-limit, not cut: the whole table is not in reach, so say so.
+            Ok(_) if at_top => return Err(TableError::Capacity),
             Ok(table) => return Ok(table),
             Err(DetectionError::Table(TableError::NotTable)) => (),
             Err(DetectionError::Table(error)) => return Err(error),
@@ -167,14 +194,33 @@ mod tests {
     };
 
     fn terminal() -> Crosswords<VoidListener> {
+        terminal_with_history(2000)
+    }
+
+    fn terminal_with_history(history: usize) -> Crosswords<VoidListener> {
         Crosswords::new(
             CrosswordsSize::new(80, 24),
             CursorShape::Block,
             VoidListener {},
             WindowId::from(0),
             0,
-            2000,
+            history,
         )
+    }
+
+    /// A `ps`-shaped table of `rows` source rows (one header and `rows - 1`
+    /// data rows), as the terminal would print it.
+    fn long_table(rows: usize) -> Vec<String> {
+        std::iter::once(format!("{:<8}{:<8}{}", "USER", "PID", "COMMAND"))
+            .chain((1..rows).map(|row| format!("{:<8}{:<8}job-{row}", "svc", row)))
+            .collect()
+    }
+
+    fn print(terminal: &mut Crosswords<VoidListener>, text: &str) {
+        let mut parser = Processor::default();
+        for chunk in text.as_bytes().chunks(4096) {
+            parser.advance(terminal, chunk);
+        }
     }
 
     #[test]
@@ -379,8 +425,11 @@ mod tests {
 
     #[test]
     fn core_table_capture_bounds_blank_rectangular_history_before_scanning() {
-        let mut terminal = terminal();
-        Processor::default().advance(&mut terminal, &b"\r\n".repeat(300));
+        let mut terminal = terminal_with_history(6000);
+        print(
+            &mut terminal,
+            &"\r\n".repeat(automexia_ui_model::tables::MAX_VIEWER_TABLE_ROWS + 100),
+        );
         let mut selected = Selection::new(
             SelectionType::Block,
             Pos::new(terminal.grid.topmost_line(), Column(0)),
@@ -455,5 +504,110 @@ mod tests {
             table.source(),
             ["Name     Count", "            1", "           23"]
         );
+    }
+
+    #[test]
+    fn viewer_capture_holds_a_table_longer_than_inline_presentation() {
+        let source = long_table(1000);
+        let mut terminal = terminal_with_history(6000);
+        print(
+            &mut terminal,
+            &format!("{}\r\n\r\nprompt ", source.join("\r\n")),
+        );
+        let cursor = terminal.cursor();
+
+        // Discovery without a selection.
+        let table = capture(&terminal).unwrap();
+        assert_eq!(table.source(), source);
+        assert_eq!(table.column_starts(), &[0, 8, 16]);
+        assert_eq!(capture_plain_text(&terminal).unwrap(), source.join("\n"));
+
+        // An explicit selection of the same rows gives the same table.
+        let first = 22 - source.len() as i32;
+        let mut selected = Selection::new(
+            SelectionType::Simple,
+            Pos::new(Line(first), Column(0)),
+            Side::Left,
+        );
+        selected.update(Pos::new(Line(21), Column(79)), Side::Right);
+        terminal.selection = Some(selected);
+        assert_eq!(capture(&terminal).unwrap().source(), source);
+        assert!(terminal.selection.is_some());
+        assert_eq!(terminal.cursor(), cursor);
+    }
+
+    #[test]
+    fn viewer_capture_finds_the_longest_table_behind_trailing_output() {
+        use automexia_ui_model::tables::MAX_VIEWER_TABLE_ROWS;
+        let source = long_table(MAX_VIEWER_TABLE_ROWS);
+        let mut terminal = terminal_with_history(8000);
+        let trailing: String = (0..100).map(|n| format!("done {n}\r\n")).collect();
+        print(
+            &mut terminal,
+            &format!("{}\r\n\r\n{trailing}\r\nprompt ", source.join("\r\n")),
+        );
+        let table = capture(&terminal).unwrap();
+        assert_eq!(table.source().len(), MAX_VIEWER_TABLE_ROWS);
+        assert_eq!(table.source(), source);
+    }
+
+    #[test]
+    fn viewer_capture_refuses_a_table_over_the_limit_instead_of_cutting_it() {
+        use automexia_ui_model::tables::MAX_VIEWER_TABLE_ROWS;
+        let source = long_table(MAX_VIEWER_TABLE_ROWS + 1);
+        let mut terminal = terminal_with_history(8000);
+        print(
+            &mut terminal,
+            &format!("{}\r\n\r\nprompt ", source.join("\r\n")),
+        );
+        assert_eq!(capture(&terminal).unwrap_err(), TableError::Capacity);
+        assert_eq!(capture_plain_text(&terminal), Err(TableError::Capacity));
+
+        let first = 22 - source.len() as i32;
+        let mut selected = Selection::new(
+            SelectionType::Simple,
+            Pos::new(Line(first), Column(0)),
+            Side::Left,
+        );
+        selected.update(Pos::new(Line(21), Column(79)), Side::Right);
+        terminal.selection = Some(selected);
+        assert_eq!(capture(&terminal).unwrap_err(), TableError::Capacity);
+        // Nothing is cut: the same table is accepted once it fits.
+        let mut terminal = terminal_with_history(8000);
+        let source = long_table(MAX_VIEWER_TABLE_ROWS);
+        print(
+            &mut terminal,
+            &format!("{}\r\n\r\nprompt ", source.join("\r\n")),
+        );
+        assert_eq!(capture(&terminal).unwrap().source(), source);
+    }
+
+    #[test]
+    fn viewer_capture_never_shows_the_tail_of_a_table_cut_by_the_scan_window() {
+        use automexia_ui_model::tables::MAX_VIEWER_TABLE_ROWS;
+        // 4,000 rows are inside the viewer's limit, but 600 lines of output
+        // after them push the header out of the 4,352-row scan window.
+        let source = long_table(4000);
+        assert!(source.len() < MAX_VIEWER_TABLE_ROWS);
+        let mut terminal = terminal_with_history(8000);
+        let trailing: String = (0..600).map(|n| format!("done {n}\r\n")).collect();
+        print(
+            &mut terminal,
+            &format!("{}\r\n\r\n{trailing}prompt ", source.join("\r\n")),
+        );
+        assert_eq!(capture(&terminal).unwrap_err(), TableError::Capacity);
+        // Selecting the table's own rows still opens it, whole.
+        let first = 22 - 600 - source.len() as i32;
+        let mut selected = Selection::new(
+            SelectionType::Simple,
+            Pos::new(Line(first), Column(0)),
+            Side::Left,
+        );
+        selected.update(
+            Pos::new(Line(first + source.len() as i32 - 1), Column(79)),
+            Side::Right,
+        );
+        terminal.selection = Some(selected);
+        assert_eq!(capture(&terminal).unwrap().source(), source);
     }
 }

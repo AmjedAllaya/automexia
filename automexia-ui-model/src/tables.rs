@@ -8,6 +8,11 @@ pub const MAX_TABLE_BYTES: usize = 256 * 1024;
 pub const MAX_TABLE_ROWS: usize = 256;
 pub const MAX_TABLE_CELLS: usize = 4096;
 pub const MAX_TABLE_COLUMNS: usize = 64;
+/// The focused viewer captures only after an explicit action and draws no
+/// per-row inline geometry, so it may hold a longer table than inline
+/// presentation does. Inline presentation keeps the strict limits above.
+pub const MAX_VIEWER_TABLE_BYTES: usize = 1024 * 1024;
+pub const MAX_VIEWER_TABLE_ROWS: usize = 4096;
 /// Independent expansion budgets; narrow presentation cannot multiply a bounded
 /// source into unbounded row geometry or per-fragment allocations.
 pub const MAX_WRAPPED_TABLE_LINES: usize = 4096;
@@ -15,6 +20,41 @@ pub const MAX_WRAPPED_TABLE_FRAGMENTS: usize = 32 * 1024;
 // Keep compact aligned values (sizes, percentages, counts) readable, without
 // making a long identifier or an arbitrary source field an unbreakable column.
 const MAX_COMPACT_ALIGNED_WIDTH: usize = 16;
+
+/// How many rows and source bytes one captured table may hold.
+///
+/// Inline presentation recognizes tables continuously near the viewport and
+/// must stay cheap, so it keeps [`TableLimits::INLINE`]. The focused viewer
+/// runs once per explicit action and may use [`TableLimits::VIEWER`], which is
+/// what lets a long `ps` or `kubectl get pods -A` be sorted, filtered and
+/// copied. Every other bound (cells per row, columns, detection attempts) is
+/// shared and unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableLimits {
+    rows: usize,
+    bytes: usize,
+}
+
+impl TableLimits {
+    /// Inline presentation: 256 rows and 256 KiB.
+    pub const INLINE: Self = Self {
+        rows: MAX_TABLE_ROWS,
+        bytes: MAX_TABLE_BYTES,
+    };
+    /// The focused viewer and Copy Table Output: 4,096 rows and 1 MiB.
+    pub const VIEWER: Self = Self {
+        rows: MAX_VIEWER_TABLE_ROWS,
+        bytes: MAX_VIEWER_TABLE_BYTES,
+    };
+
+    pub const fn rows(self) -> usize {
+        self.rows
+    }
+
+    pub const fn bytes(self) -> usize {
+        self.bytes
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableError {
@@ -265,8 +305,19 @@ impl Table {
         source: Vec<String>,
         cell_width: impl Fn(&str) -> usize,
     ) -> Result<Self, TableError> {
-        if source.len() > MAX_TABLE_ROWS
-            || source.iter().map(String::len).sum::<usize>() > MAX_TABLE_BYTES
+        Self::detect_within(source, cell_width, TableLimits::INLINE)
+    }
+
+    /// [`Table::detect`] with explicit row and byte limits. A table over
+    /// `limits` is rejected as [`TableError::Capacity`], never cut short, so a
+    /// sort or a copy can never act on a partial table that looks complete.
+    pub fn detect_within(
+        source: Vec<String>,
+        cell_width: impl Fn(&str) -> usize,
+        limits: TableLimits,
+    ) -> Result<Self, TableError> {
+        if source.len() > limits.rows
+            || source.iter().map(String::len).sum::<usize>() > limits.bytes
         {
             return Err(TableError::Capacity);
         }
@@ -1074,7 +1125,7 @@ impl TableViewport {
         self.max_row = if visible_rows == 0 {
             0
         } else {
-            rows.min(MAX_TABLE_ROWS).saturating_sub(visible_rows)
+            rows.min(MAX_VIEWER_TABLE_ROWS).saturating_sub(visible_rows)
         };
         self.column = self.column.min(self.max_column);
         self.row = self.row.min(self.max_row);
