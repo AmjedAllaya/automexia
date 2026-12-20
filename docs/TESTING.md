@@ -600,6 +600,40 @@ system and packaged ConPTY runtime when validating Windows delivery. These
 process tests do not establish GUI pixels; the shared glyph and native rendering
 gates remain separate.
 
+## Shell integration load time
+
+A new pane pays for the integration script before the first prompt, so the cost
+is measured per shell instead of guessed from the file size.
+`python3 tools/ci/measure_shell_startup.py` runs paired, interleaved samples in a
+throwaway home with the user's startup files out of the way and reports, for
+Bash, Zsh, Fish, PowerShell 7 and Windows PowerShell 5.1 (whichever are
+installed), the median, p10 and p90 of three deltas against an idle shell of the
+same kind: parse only (`-n`, or the PowerShell parser), the startup work the
+script does, and the total load. A witness variable proves the script ran, so a
+shell that silently skipped it cannot report a fast load. `--require SHELL` fails
+when a shell is missing, `--ceiling SHELL=MS` fails when its p90 load exceeds
+that bound, `--json` writes the numbers and `--summary` appends the table to a
+job summary. A shell that is not installed is reported as such and skipped.
+`python3 -m unittest tools/ci/test_measure_shell_startup.py` covers the
+statistics, the isolation, the witness check, the ceilings and the report with a
+fake runner and a real Bash. `pwsh -NoProfile -File tools/ci/profile_powershell_load.ps1`
+(also Windows PowerShell) times every top-level statement of the PowerShell script
+and prints the slowest, separating the first command lookup and the PSReadLine
+import that the console host pays anyway.
+
+The `quality` job gates Bash, Zsh and Fish with ceilings an order of magnitude
+above their hosted p90, which catches a new process, a blocking read or an input
+dependent loop, not a 20% drift. The native Windows job in the manual
+accessibility workflow reports both PowerShell editions and the per-statement
+profile, and the scheduled performance trend reports every shell next to the
+cold capture below. Read the tables as relative evidence on one runner kind.
+One set of hosted medians for the total load before any reduction was about 4 ms
+for Bash, 4 ms for Zsh and 15 ms for Fish on Linux, 50 ms (Bash 3.2), 17 ms and
+30 ms on macOS, and 260 to 300 ms for PowerShell on Windows. Parsing is a few
+milliseconds for Bash, Zsh and Fish and about 20 ms for PowerShell 7, so the
+startup work, not parsing, decides the total and lazy loading of function bodies
+would save little; the reductions target the work.
+
 ## WSL startup benchmark and background warm-up
 
 `native_wsl_startup_benchmark.py` measures where the time goes when `wsl` starts,
@@ -2717,8 +2751,17 @@ measured in the same run), the off-lock archive conversion and the idle stamp re
 10,000-line pane, and `cargo bench -p automexia-terminal --bench automexia_services
 session_recovery_checkpoint --locked -- --noplot` reports a four-pane idle-cycle check and
 the encode step. Criterion reuses freed buffers, so the capture timing is warm; the first
-capture after a quiet period pays extra page faults. Treat both as ratio and regression
-evidence on one runner, not as a user-facing latency claim. Protection tests reject tampered history;
+capture after a quiet period pays extra page faults. `cargo bench -p rio-vt --bench capture_cold
+--locked` measures that cold case: each sample is a fresh child process that builds a
+10,000-line pane, evicts the caches, and times eight consecutive captures, reporting the first,
+the second and the steady value for the single-buffer capture and the per-line-clone method it
+replaced, interleaved. Hosted runs show the first capture at about 4 ms on Linux and 1.7 ms on
+macOS against 0.6 to 0.8 ms steady, and about 3.3 ms on every capture on Windows, so the first
+capture after a quiet period is the one that holds the terminal lock longest. `cargo test -p
+rio-vt --test capture_cold_model` checks that both strategies capture a full pane and that
+a cut-off or malformed child report stops the benchmark, and `cargo test -p rio-vt --bench
+capture_cold` runs one sample as a smoke check in the `quality` job. Treat both as
+ratio and regression evidence on one runner, not as a user-facing latency claim. Protection tests reject tampered history;
 Unix unit tests use the real cipher with an in-memory key store. Binary `recovery` tests
 exercise actual layout conversion, nested ratios, pane-local tabs, opt-outs and
 fresh route identities. `tools/ci/check_session_recovery.py` and its mutation

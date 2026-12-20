@@ -106,6 +106,12 @@ Each run does three things:
    unexpired one. Only runs on the default branch upload the history; a manual
    dispatch on another branch is compared with it but never recorded.
 
+After the rules, the same job reports how long each installed shell takes to load
+the shell integration and what the first recovery capture costs when the process
+is cold (`tools/ci/measure_shell_startup.py` and `rio-vt/benches/capture_cold.rs`;
+see [Shell integration load time](TESTING.md#shell-integration-load-time)). Those
+tables are evidence in the job summary and are not part of the drift judgement.
+
 A failing scheduled run is the alarm: GitHub notifies the person who last
 changed the schedule when a scheduled run fails, so keep Actions notifications
 on for that person. Because a drifted run is not recorded, the baseline keeps

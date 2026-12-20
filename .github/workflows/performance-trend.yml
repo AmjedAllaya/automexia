@@ -93,6 +93,14 @@ jobs:
         echo "state=$state" >> "$GITHUB_OUTPUT"
     - name: Run the performance fixes' benchmarks and check each against the behavior it replaced
       run: python tools/ci/perf_trend.py run --output target/performance/trend.json --summary "$GITHUB_STEP_SUMMARY"
+    - name: Install the shells whose load time is reported
+      run: sudo apt-get install -y --no-install-recommends zsh fish
+    - name: Report shell integration load time and the cold first recovery capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        python tools/ci/measure_shell_startup.py --samples 25 --summary "$GITHUB_STEP_SUMMARY"
+        cargo bench -p rio-vt --bench capture_cold --locked | tee -a "$GITHUB_STEP_SUMMARY"
     - name: Compare with the recorded history and keep it for the next run
       if: ${{ !cancelled() && hashFiles('target/performance/trend.json') != '' }}
       env:
