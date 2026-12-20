@@ -412,7 +412,16 @@ the log order and the thirty-minute campaign ceiling are unchanged, and `--jobs`
 defaults to one, which is also what a two-CPU runner resolves to and what the
 native macOS and Windows visual jobs keep. Every run now prints and records
 `Visual stage seconds` (build, capture, seal, compare) in `summary.json`, so a
-slow run shows which stage grew instead of one opaque step time.
+slow run shows which stage grew instead of one opaque step time. For the capture
+and compare stages the line also carries `-busy` (the summed wall seconds of the
+individual commands, so busy divided by the stage time is the concurrency
+reached), `-cpu` (the CPU seconds those commands and their children used, where
+the platform reports it, so cpu divided by busy is the cores each command used)
+and `-steal` (seconds Linux says the hypervisor took from the machine during the
+stage), which separate a slow command from a starved runner. The job builds the
+comparator (`xtask`) with `CARGO_PROFILE_DEV_OPT_LEVEL=2`: it decodes and diffs
+over a thousand image pairs, and its verdicts are integer pixel comparisons that
+do not depend on the optimization level.
 
 Nextest's `ci` profile keeps `retries = 1` with `flaky-result = "fail"`, so a
 test that only passes on retry still fails the job. Raising parallelism cannot

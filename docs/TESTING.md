@@ -1805,8 +1805,10 @@ separates a slow platform's total raster workload from a stuck individual test.
 `--jobs N` (1 to 8, default 1) runs that many capture tests, and later that many
 image comparisons, at once in separate worker processes; the log keeps discovery
 order, a failure stops new work and reports the lowest-index failure, and the run
-prints `Visual stage seconds` (also stored in `summary.json`). The hosted Linux
-job passes its measured test-thread count; on a small machine leave it at 1.
+prints `Visual stage seconds` (also stored in `summary.json`, with the summed command
+time, CPU time and hypervisor steal of the capture and compare stages where the
+platform reports them). The hosted Linux job passes its measured test-thread
+count; on a small machine leave it at 1.
 Use a new output directory for every run. `--build` resolves Cargo's reported test
 artifact; `--test-binary` requires the caller to establish source/build identity.
 The report binds the binary digest, commit and local source fingerprint and

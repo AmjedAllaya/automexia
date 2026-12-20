@@ -314,6 +314,31 @@ print('test result: ok. 1 passed; 0 failed; 0 ignored;')
         self.assertIn(b'second timed out', text)
         self.assertLess(text.index(b'== a::visual_quality_one =='), text.index(b'== b::visual_quality_two =='))
 
+    def test_calls_report_their_wall_time_and_child_cpu_in_both_modes(self):
+        result, wall, cpu = visual.measured(pool_double, 4)
+        self.assertEqual(result, 8)
+        self.assertGreaterEqual(wall, 0)
+        self.assertTrue(cpu is None or cpu >= 0)
+        for jobs in (1, 2):
+            with self.subTest(jobs=jobs):
+                tally, collected = {}, {}
+                visual.run_bounded(jobs, 3, lambda index: (pool_double, (index,)),
+                                   lambda index, value: collected.update({index: value}), tally=tally)
+                self.assertEqual(collected, {0: 0, 1: 2, 2: 4})
+                self.assertGreater(tally['busy'], 0)
+                self.assertTrue('cpu' not in tally or tally['cpu'] >= 0)
+
+    def test_cpu_steal_comes_from_the_kernel_counters_when_present(self):
+        from unittest.mock import mock_open
+
+        with patch('builtins.open', mock_open(read_data=b'cpu  1 2 3 4 5 6 7 800 0 0\ncpu0 1 2 3 4 5 6 7 8 0 0\n')), \
+                patch.object(visual.os, 'sysconf', return_value=100):
+            self.assertEqual(visual.cpu_steal_seconds(), 8.0)
+        with patch('builtins.open', side_effect=FileNotFoundError):
+            self.assertIsNone(visual.cpu_steal_seconds())
+        with patch('builtins.open', mock_open(read_data=b'cpu 1 2\n')):
+            self.assertIsNone(visual.cpu_steal_seconds())
+
     def test_per_capture_check_keeps_the_sequential_verdicts(self):
         directory = self.root / 'check'
         for name in ('captures', 'diffs', 'expected-receipts', 'expected-images'):
@@ -355,7 +380,8 @@ print('test result: ok. 1 passed; 0 failed; 0 ignored;')
             visual.main(['--test-binary', str(self.root / 'test'), '--xtask', str(self.root / 'xtask'), '--output', str(target), '--jobs', '1'])
         summary = json.loads((target / 'summary.json').read_bytes())
         self.assertEqual(summary['jobs'], 1)
-        self.assertEqual(list(summary['timings']), ['build-harness', 'capture'])
+        self.assertEqual([key for key in summary['timings'] if not key.endswith(('-steal', '-busy', '-cpu'))],
+                         ['build-harness', 'capture'])
         self.assertTrue(all(isinstance(value, float) and value >= 0 for value in summary['timings'].values()))
         self.assertEqual(visual.timing_line({'capture': 1.5, 'seal-captures': 0.25}),
                          'Visual stage seconds: capture=1.5, seal-captures=0.25')
