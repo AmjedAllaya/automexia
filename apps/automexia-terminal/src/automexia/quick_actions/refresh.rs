@@ -22,6 +22,7 @@ pub enum WatchErrorCode {
     WatchNotFound,
     InvalidConfig,
     WatchLimit,
+    WatchStartFailed,
     Disconnected,
 }
 
@@ -92,6 +93,10 @@ fn redacted_notify_error(error: &notify::Error) -> WatchErrorCode {
         ErrorKind::WatchNotFound => WatchErrorCode::WatchNotFound,
         ErrorKind::InvalidConfig(_) => WatchErrorCode::InvalidConfig,
         ErrorKind::MaxFilesWatch => WatchErrorCode::WatchLimit,
+        ErrorKind::WatchStartFailed => WatchErrorCode::WatchStartFailed,
+        // `notify::ErrorKind` is non-exhaustive: a kind added later still maps
+        // to one fixed code instead of echoing backend text or paths.
+        _ => WatchErrorCode::Generic,
     }
 }
 
@@ -370,6 +375,16 @@ mod tests {
         let rendered = format!("{:?}", redacted_notify_error(&error));
         assert!(!rendered.contains("TOP-SECRET"));
         assert!(!rendered.contains("private"));
+    }
+
+    #[test]
+    fn watcher_start_failure_maps_to_its_own_fixed_code() {
+        let error = notify::Error::new(notify::ErrorKind::WatchStartFailed)
+            .add_path(PathBuf::from("C:/private/actions.toml"));
+        assert_eq!(
+            redacted_notify_error(&error),
+            WatchErrorCode::WatchStartFailed
+        );
     }
 
     #[test]

@@ -142,6 +142,10 @@ fn redacted_notify_error(error: &notify::Error) -> String {
         ErrorKind::WatchNotFound => "watch-not-found".into(),
         ErrorKind::InvalidConfig(_) => "invalid-config".into(),
         ErrorKind::MaxFilesWatch => "watch-limit".into(),
+        ErrorKind::WatchStartFailed => "watch-start-failed".into(),
+        // `notify::ErrorKind` is non-exhaustive: a kind added later still maps
+        // to one fixed label instead of echoing backend text or paths.
+        _ => "other".into(),
     }
 }
 
@@ -393,6 +397,13 @@ mod tests {
         assert_eq!(redacted, "generic");
         assert!(!redacted.contains("TOP-SECRET"));
         assert!(!redacted.contains("private"));
+    }
+
+    #[test]
+    fn watcher_start_failure_has_a_fixed_label() {
+        let error = notify::Error::new(notify::ErrorKind::WatchStartFailed)
+            .add_path(PathBuf::from("C:/private/ssh/config"));
+        assert_eq!(redacted_notify_error(&error), "watch-start-failed");
     }
 
     #[test]
