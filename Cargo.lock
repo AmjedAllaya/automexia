@@ -280,11 +280,11 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "approx"
-version = "0.5.1"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cab112f0a86d568ea0e627cc1d6be74a1e9cd55214684db5561995f6dad897c6"
+checksum = "b26ef1abb587d09002f7f3167b3fffc877cbcbb4639fb6c1a701579b4510757a"
 dependencies = [
- "num-traits",
+ "paste",
 ]
 
 [[package]]
@@ -523,12 +523,12 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "automexia-agent-workspace"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
  "clap",
  "criterion",
- "dirs",
+ "dirs 7.0.0",
  "ed25519-dalek",
  "getrandom 0.4.3",
  "glob",
@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-command-productivity"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-connectivity",
  "automexia-extension-api",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-connectivity"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
  "base64",
@@ -571,11 +571,11 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
  "criterion",
- "dirs",
+ "dirs 7.0.0",
  "libc",
  "proptest",
  "serde",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-aws"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-azure"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-gcp"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -625,7 +625,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-kubernetes"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-openshift"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-ssh"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
  "criterion",
@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-teleport"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -684,7 +684,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-ecosystem"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "criterion",
  "proptest",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-ecosystem-runtime"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-ecosystem",
@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-extension-api"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "criterion",
  "serde",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-extension-runtime"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
  "loom",
@@ -736,7 +736,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-image"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "image",
  "libc",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-keybindings"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "criterion",
  "proptest",
@@ -756,11 +756,11 @@ dependencies = [
 
 [[package]]
 name = "automexia-process-test-fixture"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 
 [[package]]
 name = "automexia-renderer-benchmarks"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "criterion",
  "parking_lot",
@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-ssh-integration"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-connectivity",
  "automexia-terminal-protocol",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-terminal"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -817,7 +817,7 @@ dependencies = [
  "core-foundation 0.10.1",
  "cpal",
  "criterion",
- "dirs",
+ "dirs 7.0.0",
  "dunce",
  "flate2",
  "futures",
@@ -870,11 +870,11 @@ dependencies = [
 
 [[package]]
 name = "automexia-terminal-protocol"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 
 [[package]]
 name = "automexia-ui-model"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "accesskit",
  "automexia-command-productivity",
@@ -2074,6 +2074,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dirs"
+version = "7.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d57d423b3c82e89b9a24ca3091fee61f456a26edbd28d26c65906f4bc1dcd8f"
+dependencies = [
+ "dirs-sys",
+]
+
+[[package]]
 name = "dirs-next"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2453,7 +2462,7 @@ dependencies = [
  "core-foundation 0.9.4",
  "core-graphics 0.23.2",
  "core-text 20.1.0",
- "dirs",
+ "dirs 6.0.0",
  "dwrote",
  "float-ord",
  "freetype-sys",
@@ -3505,7 +3514,7 @@ dependencies = [
 
 [[package]]
 name = "librio"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
  "automexia-ui-model",
@@ -3523,7 +3532,7 @@ dependencies = [
 
 [[package]]
 name = "librio-wasm"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "js-sys",
  "librio",
@@ -5203,7 +5212,7 @@ version = "0.4.0"
 dependencies = [
  "automexia-keybindings",
  "base64",
- "dirs",
+ "dirs 7.0.0",
  "onig",
  "regex",
  "rio-graphics",
@@ -6098,7 +6107,7 @@ version = "0.4.0"
 dependencies = [
  "corcovado",
  "criterion",
- "dirs",
+ "dirs 7.0.0",
  "libc",
  "miow",
  "parking_lot",

@@ -1,5 +1,6 @@
 //! Indexed theme metadata and saved selection, using the backend palette model.
 use rio_backend::config::{
+    builtin_themes::BUILTIN_THEMES,
     colors::{ColorBuilder, Format},
     theme::{AppearanceTheme, Theme, ThemeError},
 };
@@ -150,74 +151,23 @@ pub fn text_contrast(theme: &Theme) -> f32 {
 }
 
 pub fn builtins() -> Vec<ThemeDescriptor> {
-    const BUILTINS: [(&str, &str, &str, &str); 8] = [
-        (
-            "aurora-night",
-            "Aurora Night",
-            "Indigo nights · cyan and violet",
-            include_str!("../../../../themes/aurora-night.toml"),
-        ),
-        (
-            "solar-dusk",
-            "Solar Dusk",
-            "Warm charcoal · amber and rose",
-            include_str!("../../../../themes/solar-dusk.toml"),
-        ),
-        (
-            "forest-operator",
-            "Forest Operator",
-            "Deep evergreen · mint and fern",
-            include_str!("../../../../themes/forest-operator.toml"),
-        ),
-        (
-            "arctic-glass",
-            "Arctic Glass",
-            "Slate blue · frosted silver",
-            include_str!("../../../../themes/arctic-glass.toml"),
-        ),
-        (
-            "arctic-day",
-            "Arctic Day",
-            "Soft daylight · crisp blue ink",
-            include_str!("../../../../themes/arctic-day.toml"),
-        ),
-        (
-            "obsidian-mist",
-            "Obsidian Mist",
-            "True black · soft natural tones",
-            include_str!("../../../../themes/obsidian-mist.toml"),
-        ),
-        (
-            "catppuccin-mocha",
-            "Catppuccin Mocha",
-            "Cozy dark · soothing pastels",
-            include_str!("../../../../themes/catppuccin-mocha.toml"),
-        ),
-        (
-            "catppuccin-latte",
-            "Catppuccin Latte",
-            "Creamy light · rich accents",
-            include_str!("../../../../themes/catppuccin-latte.toml"),
-        ),
-    ];
-    BUILTINS
-        .into_iter()
-        .map(
-            |(id, name, description, source)| match Theme::parse_for_gallery(source) {
+    BUILTIN_THEMES
+        .iter()
+        .map(|builtin| {
+            let id = format!("builtin:{}", builtin.id);
+            match Theme::parse_for_gallery(builtin.source) {
                 Ok(theme) => ThemeDescriptor::parsed(
-                    format!("builtin:{id}"),
-                    name.into(),
-                    description.into(),
+                    id,
+                    builtin.name.into(),
+                    builtin.description.into(),
                     ThemeSource::BuiltIn,
                     theme,
                 ),
-                Err(error) => ThemeDescriptor::invalid(
-                    format!("builtin:{id}"),
-                    name.into(),
-                    error.to_string(),
-                ),
-            },
-        )
+                Err(error) => {
+                    ThemeDescriptor::invalid(id, builtin.name.into(), error.to_string())
+                }
+            }
+        })
         .collect()
 }
 

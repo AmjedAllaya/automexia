@@ -46,7 +46,7 @@ jobs:
         import tomllib
         from pathlib import Path
         version = tomllib.loads(Path('Cargo.toml').read_text())['workspace']['package']['version']
-        if version != '0.0.5-alpha':
+        if version != '0.0.6-alpha':
             raise SystemExit('first-alpha workflow cannot publish another version')
         PY
         main_commit="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
@@ -54,7 +54,7 @@ jobs:
         python tools/ci/first_alpha.py brand > "$RUNNER_TEMP/first-alpha-brand.json"
         python tools/ci/test_release_identity.py -k debian_changelog
         printf 'commit=%s
-        version=0.0.5-alpha
+        version=0.0.6-alpha
         ' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       id: identity
       env:
@@ -102,7 +102,7 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y --no-install-recommends glslang-tools libasound2-dev libfontconfig1-dev
         libxkbcommon-dev libwayland-dev libx11-xcb-dev shellcheck zsh fish fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
     - name: Install pinned release quality tools
-      uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
+      uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
       with:
         tool: cargo-nextest@0.9.137,cargo-audit@0.22.0,cargo-deny@0.20.2
     - name: Formatting
@@ -742,7 +742,7 @@ jobs:
         codesign --force --sign - "$app"
         codesign --verify --deep --strict "$app"
         codesign -dv "$app" 2>&1 | grep -F 'Signature=adhoc'
-        hdiutil create -volname 'Automexia Terminal Alpha' -srcfolder dist -ov -format UDZO packages/automexia-terminal-0.0.5-alpha-universal.dmg
+        hdiutil create -volname 'Automexia Terminal Alpha' -srcfolder dist -ov -format UDZO packages/automexia-terminal-0.0.6-alpha-universal.dmg
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: packages-macos-universal

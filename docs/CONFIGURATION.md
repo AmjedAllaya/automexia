@@ -138,8 +138,8 @@ blinking = false
 |---|---|---|
 | `working-dir` | path / unset | Initial directory. Invalid CLI overrides warn and use the safe default. |
 | `line-height` | float / `1.22` | Shared cell-line metric across every shell and OS; it does not insert blank PTY rows. |
-| `theme` | string / empty | Loads `themes/<name>.toml`. |
-| `adaptive-theme` | `{ dark, light }` / unset | Names two theme files selected by appearance. Both must load successfully. |
+| `theme` | string / empty | Loads `themes/<name>.toml`, or the built-in theme of that name (such as `obsidian-mist` or `catppuccin-mocha`) when no such file exists. |
+| `adaptive-theme` | `{ dark, light }` / unset | Names two themes selected by appearance, each a theme file or a built-in theme name. Both must load successfully. |
 | `force-theme` | `dark` or `light` / unset | Force appearance instead of following the host. |
 | `margin` | 1, 2, or 4 floats / `[2]` | CSS-like terminal content margin. Two values mean vertical/horizontal. |
 | `env-vars` | string array / `[]` | Extra `NAME=VALUE` entries for child sessions. Names are trimmed; values may be empty or contain additional equals signs. Platform entries append. Missing separators, empty names or NUL reject the whole candidate before application. Do not store secrets in committed config. |
@@ -833,7 +833,11 @@ digest; this does not renew publisher signature trust after local profile tamper
 
 ## Themes and colors
 
-A named theme lives at `themes/<name>.toml`:
+A named theme lives at `themes/<name>.toml`. The built-in themes need no file:
+`aurora-night`, `solar-dusk`, `forest-operator`, `arctic-glass`, `arctic-day`,
+`obsidian-mist`, `catppuccin-mocha` and `catppuccin-latte` load by name. A file
+with one of those names in `themes/` takes their place, and a broken one is
+reported instead of falling back to the bundled palette.
 
 ```toml
 [colors]
@@ -1114,7 +1118,7 @@ window are dropped.
 On Windows, notifications appear for installed copies. The installer's Start
 menu shortcut registers the application ID that notifications use; a copy run
 without installing has no registered ID, so Windows does not show them.
-See [ADR 0101](adr/0101-output-desktop-notifications.md) for the policy and
+See [ADR 0111](adr/0111-output-desktop-notifications.md) for the policy and
 its ownership.
 
 ## Agent workspace

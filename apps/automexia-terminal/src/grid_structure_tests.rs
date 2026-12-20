@@ -622,8 +622,7 @@ fn emphasis_boundary_splits_shaping_runs_and_changes_the_glyph_face() {
 
 /// Fixture screens (shared with the engine's corpus tests) rendered through the
 /// production classification, background, glyph and CPU raster paths with the
-/// engine off and on, in the reference dark and light themes and both Catppuccin
-/// flavors.
+/// engine off and on, in every built-in theme.
 mod preview {
     use super::*;
 
@@ -962,16 +961,11 @@ mod preview {
         let output = std::env::var_os("AUTOMEXIA_OUTPUT_PREVIEW_DIR")
             .map(std::path::PathBuf::from);
         let themes = crate::automexia::theme_gallery::builtins();
-        for wanted in [
-            "Aurora Night",
-            "Arctic Day",
-            "Catppuccin Mocha",
-            "Catppuccin Latte",
-        ] {
-            let entry = themes
-                .iter()
-                .find(|entry| entry.name == wanted)
-                .unwrap_or_else(|| panic!("built-in theme {wanted} is missing"));
+        // Every built-in theme, so a newly bundled theme cannot ship without
+        // its output being checked.
+        assert!(themes.len() >= 8, "built-in themes are missing");
+        for entry in &themes {
+            let wanted = entry.name.as_str();
             let colors = entry.theme.as_ref().unwrap().colors;
             let slug = wanted.to_ascii_lowercase().replace(' ', "-");
             for (scene, parts) in SCENES {

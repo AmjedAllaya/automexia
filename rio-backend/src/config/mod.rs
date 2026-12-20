@@ -1,5 +1,6 @@
 pub mod bell;
 pub mod bindings;
+pub mod builtin_themes;
 // `colors` and `ConfigError` moved to the `rio-vt` core crate; re-export
 // so `rio_backend::config::{colors, ConfigError}` keep resolving.
 pub use rio_vt::config::{colors, ConfigError};
@@ -481,10 +482,18 @@ impl Config {
             .and_then(|platform| platform.theme.as_ref())
             .unwrap_or(&self.theme)
             .clone();
+        // A file in the configuration's themes/ directory wins, so an edited
+        // copy keeps working; otherwise a bundled theme of the same name loads.
         let load = |name: &str| {
-            Self::load_theme(&theme_root.join(name).with_extension("toml"))
-                .map(|theme| theme.colors)
-                .map_err(ConfigError::ErrLoadingTheme)
+            let path = theme_root.join(name).with_extension("toml");
+            match builtin_themes::find(name) {
+                Some(builtin) if !path.exists() => {
+                    Theme::parse(builtin.source).map_err(|error| error.to_string())
+                }
+                _ => Self::load_theme(&path),
+            }
+            .map(|theme| theme.colors)
+            .map_err(ConfigError::ErrLoadingTheme)
         };
         let colors = if theme.is_empty() {
             self.colors
