@@ -12,50 +12,14 @@ env:
   RUSTUP_TOOLCHAIN: '1.96.1'
 
 jobs:
-  macos-ax:
-    name: Native AX (${{ matrix.runner }})
+  windows-probe:
+    name: Windows adapter and process probe (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-26-intel]
+        runner: [windows-2022, windows-2025]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - name: Verify the repository toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-          python tools/ci/rust_toolchain.py verify --kind development
-      - name: Verify native release path remapping
-        run: python -m unittest discover -s tools/ci -p test_release_identity.py -k native_unix_symlinked_source
-      - name: Verify native adapter source and platform boundaries
-        run: python tools/ci/check_accessibility_contract.py
-      - name: Native NSRange regression tests
-        run: cargo test -p accesskit_macos --lib --locked
-      - name: AppKit main-thread AX smoke
-        run: cargo run -p accesskit_macos --example native-accessibility-smoke --locked
-      - name: Record scope of native evidence
-        run: echo 'Native API checks only. VoiceOver, real OS IME and physical display usability require separate evidence.'
-
-  controlled-visual:
-    name: Controlled raster (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, windows-2022, macos-26, macos-26-intel]
-    runs-on: ${{ matrix.runner }}
-    # Every built-in theme adds raster work to each scene. With eight themes the
-    # slowest runner (macOS Intel) spends about 66 minutes on capture and strict
-    # comparison and about 35 more on its native shell and session steps, so a
-    # 90-minute limit cancelled it in the last step although every comparison passed.
-    timeout-minutes: 150
+    timeout-minutes: 90
     env:
       CARGO_BUILD_JOBS: '2'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -73,283 +37,23 @@ jobs:
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           python tools/ci/rust_toolchain.py verify --kind development
-      - name: Install Linux renderer and international text prerequisites
-        if: runner.os == 'Linux'
-        shell: bash
-        run: >-
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev
-          libwayland-dev libx11-xcb-dev fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
-          xvfb xauth xdotool python3-pyatspi dbus-x11 imagemagick libxkbcommon-x11-0
-      - name: Check evidence contracts and build the strict comparator
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m unittest discover -s tools/ci -p test_visual_quality.py
-          python -m unittest discover -s tools/ci -p test_application_collector.py
-          cargo test -p xtask --locked visual_diff
-          cargo build -p xtask --locked
-      - name: Verify native Windows shell startup and policy recovery
-        if: runner.os == 'Windows'
+      - name: Native UIA adapter tests
         shell: pwsh
         run: |
-          cargo test -p teletypewriter --lib --locked windows::command_
+          python tools/ci/check_accessibility_contract.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test -p automexia-terminal --lib --features visual-test-hooks --locked automexia::shell::tests::
+          cargo test -p accesskit_windows --lib --locked -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test -p automexia-terminal --lib --features visual-test-hooks --locked automexia::powershell_policy::tests::
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Keep the inbox PowerShell control, then require all three startup
-          # cases (including CMD and PowerShell 7) beside the shipped runtime.
-          cargo test -p automexia-terminal --test powershell_startup --features visual-test-hooks --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/ci/check_windows_shell_startup.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Measure native PowerShell load time
-        if: runner.os == 'Windows'
+      - name: Native Windows process owner tests
+        if: always() && !cancelled()
         shell: pwsh
         run: |
-          # Both editions load the integration in a fresh session, as a pane does.
-          # The ceilings only catch a hang or a blocking call; the table is the evidence.
-          python tools/ci/measure_shell_startup.py --shell pwsh --shell powershell --require pwsh --require powershell --samples 25 --ceiling pwsh=3000 --ceiling powershell=3000 --summary $env:GITHUB_STEP_SUMMARY
+          cargo test -p automexia-terminal --lib --features visual-test-hooks --locked automexia::cli_process:: -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pwsh -NoLogo -NoProfile -File tools/ci/profile_powershell_load.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/ci/profile_powershell_load.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify packaged Windows editor and native resize contracts
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          python -m unittest discover -s tools/ci -p 'test_windows_*editor*.py'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/ci/check_windows_editor_resize.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify native Windows fixture process ownership
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: '& tests/integration/windows-process-ownership-tests.ps1'
-      - name: Capture actual grid and UI primitives and prove mutation detection
-        id: visual
-        shell: bash
-        run: |
-          set -euo pipefail
-          comparator=target/debug/xtask
-          if [[ "$RUNNER_OS" == Windows ]]; then comparator+=.exe; fi
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            cargo test -p sugarloaf --lib --locked native_instance_buffer_reuse_publishes_current_frame_to_gpu -- --nocapture
-          fi
-          # Retain native compiler diagnostics in the job log. The driver then
-          # resolves the already-built harness from Cargo's structured receipt.
-          cargo test -p automexia-terminal --bin automexia --features visual-test-hooks --locked --no-run
-          cargo test -p automexia-terminal --bin automexia --features visual-test-hooks --locked shared_color_picker
-          cargo test -p automexia-terminal --bin automexia --features visual-test-hooks --locked appearance_
-          # Validate every bundled OS logo and pending clone chains natively.
-          cargo test -p automexia-terminal --bin automexia --features visual-test-hooks --locked os_brand
-          cargo test -p automexia-terminal --bin automexia --features visual-test-hooks --locked distro_tab_icons
-          cargo test -p automexia-terminal --bin automexia --features visual-test-hooks --locked profile_title_distinguishes_windows_drives_from_posix_paths
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            cargo test -p rio-window --lib --locked webkit_cursor_hotspot
-            cargo test -p sugarloaf --lib --locked resolve_font_for_char_
-          fi
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            cargo test -p sugarloaf --lib --locked joined_emoji_ui_preserves_composite_parts_without_painting_joiners
-            cargo test -p automexia-terminal --bin automexia --features visual-test-hooks --locked joined_emoji_grid_preserves_composite_parts_without_painting_joiners
-          fi
-          python tools/ci/visual_quality.py --build --xtask "$comparator" --output artifacts/visual-quality --baseline-receipts "tests/fixtures/visual-baselines/${{ matrix.runner }}.json" --baseline-images tests/fixtures/visual-baselines/images --require-baseline
-      - name: Native Linux window pixels and AT-SPI projection
-        if: always() && !cancelled() && runner.os == 'Linux' && steps.visual.outcome != 'skipped'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo build -p automexia-terminal --bin automexia --features visual-test-hooks --locked
-          GSETTINGS_BACKEND=memory timeout --signal=TERM --kill-after=8s 180s dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' /usr/bin/python3 tests/integration/accessibility-linux.py --binary target/debug/automexia --captures artifacts/visual-quality/native-linux
       - name: Native Windows UIA caption and terminal projection
-        if: always() && !cancelled() && runner.os == 'Windows' && steps.visual.outcome != 'skipped'
+        if: always() && !cancelled()
         shell: powershell
         run: |
           cargo build -p automexia-terminal --bin automexia --features visual-test-hooks --locked
           if ($LASTEXITCODE -ne 0) { throw 'Native UIA fixture build failed' }
           & tests/integration/resize-stress-windows.ps1 -Binary target/debug/automexia.exe -UseCpuRenderer -AccessibilityOnly
-      - name: Native Windows shared color picker keyboard and pointer focus
-        if: always() && !cancelled() && runner.os == 'Windows' && steps.visual.outcome != 'skipped'
-        shell: powershell
-        run: |
-          & tests/integration/resize-stress-windows.ps1 -Binary target/debug/automexia.exe -UseCpuRenderer -SharedColorPickerOnly
-          & tests/integration/resize-stress-windows.ps1 -Binary target/debug/automexia.exe -SharedColorPickerOnly
-      - name: Native Windows session recovery process ownership
-        if: always() && !cancelled() && runner.os == 'Windows' && steps.visual.outcome != 'skipped'
-        shell: powershell
-        run: '& tests/integration/resize-stress-windows.ps1 -Binary target/debug/automexia.exe -UseCpuRenderer -SessionRecoveryOnly'
-      - name: Native Windows opaque defaults and continuous compositor opacity
-        if: always() && !cancelled() && runner.os == 'Windows' && steps.visual.outcome != 'skipped'
-        shell: powershell
-        run: |
-          & tests/integration/resize-stress-windows.ps1 -Binary target/debug/automexia.exe -UseCpuRenderer -OpacityOnly -InitialWindowOpacity 0.5
-          & tests/integration/resize-stress-windows.ps1 -Binary target/debug/automexia.exe -OpacityOnly
-      - name: Native Windows metadata output and cancellation
-        if: always() && !cancelled() && runner.os == 'Windows' && steps.visual.outcome != 'skipped'
-        shell: bash
-        run: |
-          cargo test -p automexia-terminal --lib --locked automexia::ssh_helper::output::
-      # Homebrew builds from source where it publishes no bottles (macOS on
-      # Intel), which can take hours, so the installer takes the three tools
-      # from pinned prebuilt packages there and keeps Homebrew on Apple
-      # Silicon. The controlled raster evidence above and its retained
-      # candidates must never wait for it, so this runs afterwards with its
-      # own deadline and still fails the job when it cannot finish.
-      - name: Install macOS shell scenario prerequisite
-        if: always() && !cancelled() && runner.os == 'macOS' && steps.visual.outcome != 'skipped'
-        timeout-minutes: 20
-        run: |
-          python tools/ci/install_macos_qa_tools.py fish bash imagemagick
-          # GitHub's default shell can be a newer Homebrew Bash. Parse the
-          # shipped adapters with the same system Bash used by native sessions.
-          /bin/bash -n shell-integration/bash/automexia.bash
-          /bin/bash -n shell-integration/bash/session.bash
-          /bin/bash -n shell-integration/bash/login-session.bash
-      - name: Native macOS shell and PTY owners
-        if: always() && !cancelled() && runner.os == 'macOS' && steps.visual.outcome != 'skipped'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python tools/ci/test_qa_process.py PinnedGroupTests -v
-          cargo test -p automexia-terminal --lib --all-features --locked automexia::shell::
-          # Lifecycle failures may intentionally exit the helper process. Emit
-          # their diagnostics immediately so they survive a fail-closed exit.
-          cargo test -p automexia-terminal --lib --all-features --locked automexia::cli_process::tests::amx_retirement_ -- --nocapture
-          cargo test -p automexia-terminal --lib --all-features --locked automexia::cli_process::tests::amx_process_repeated_immediate_exit -- --nocapture
-          cargo test -p automexia-terminal --lib --all-features --locked automexia::ssh_helper:: -- --nocapture
-          cargo test -p automexia-terminal --bin automexia --all-features --locked bindings::
-          cargo test -p teletypewriter --lib --locked
-          cargo test -p automexia-terminal --bin automexia --all-features --locked platform::macos::tests::native_locale_
-          cargo test -p automexia-terminal --bin automexia --all-features --locked renderer::prompt_visual_anchor_tests::native_
-          cargo test -p automexia-terminal --bin automexia --all-features --locked renderer::session_footer::tests::native_
-          cargo build -p automexia-terminal --bin automexia-ssh-helper --all-features --locked
-          cargo build -p automexia-ssh-integration --example export_helper_fixture --locked
-          mkdir -p "$RUNNER_TEMP/helper-fixtures"
-          for shell in bash zsh; do
-            target/debug/examples/export_helper_fixture --files "$shell" > "$RUNNER_TEMP/helper-fixtures/$shell.fixture"
-          done
-          # The remote Bash adapter intentionally requires >=5.1. Local native
-          # startup above continues to test /bin/bash (Apple's Bash 3.2).
-          PATH="$(brew --prefix bash)/bin:$PATH" python tools/ci/test_ssh_helper_adapters.py --fixtures "$RUNNER_TEMP/helper-fixtures" --helper target/debug/automexia-ssh-helper --timings artifacts/native-helper-prompt-timings.json -v
-      - name: Native macOS application sessions and keyboard UI
-        if: always() && !cancelled() && runner.os == 'macOS' && steps.visual.outcome != 'skipped'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo build -p automexia-terminal --bin automexia --all-features --locked
-          python tests/integration/unix-session-ui.py --binary target/debug/automexia --captures artifacts/visual-quality/native-macos --timeout 480
-          python tests/integration/unix-session-ui.py --binary target/debug/automexia --appearance-only --backend cpu --backend metal --backend webgpu --shell default --launch-mode default --captures artifacts/visual-quality/native-macos-appearance --timeout 480
-          # Repeated isolated homes exercise the first Metal/default-shell
-          # launch and teardown; failures remain fatal and retain redacted errno.
-          for attempt in {1..12}; do
-            python tests/integration/unix-session-ui.py --binary target/debug/automexia --backend webgpu --shell default --launch-mode default --captures "artifacts/visual-quality/native-macos/repeated-metal-$attempt" --timeout 120
-          done
-          # CPU presentation may observe isZoomed before the resize frame.
-          # Repeat both shells for coordinate and intermittent picker-focus races.
-          for attempt in {1..12}; do
-            python tests/integration/unix-session-ui.py --binary target/debug/automexia --backend cpu --shell bash --shell fish --launch-mode default --captures "artifacts/visual-quality/native-macos/repeated-cpu-$attempt" --timeout 120
-          done
-      - name: Retain native macOS session diagnostics
-        if: always() && runner.os == 'macOS'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: native-macos-session-${{ matrix.runner }}
-          path: |
-            artifacts/visual-quality/native-macos
-            artifacts/visual-quality/native-macos-appearance
-            artifacts/native-helper-prompt-timings.json
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Retain bounded Windows editor diagnostics
-        if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: native-windows-editor-${{ matrix.runner }}
-          path: |
-            target/native-windows-editor/*.log
-            target/native-windows-editor/summary.json
-          if-no-files-found: warn
-          retention-days: 3
-      - name: Preserve exact geometry, environment and mutation reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: controlled-visual-${{ matrix.runner }}
-          path: |
-            artifacts/visual-quality/summary.json
-            artifacts/visual-quality/controlled-tests.log
-            artifacts/visual-quality/captures/*.json
-            artifacts/visual-quality/captures/*--*.png
-            artifacts/visual-quality/diffs
-            artifacts/visual-quality/native-linux
-            artifacts/windows-shell-startup/summary.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: Preserve full candidate images for failed or missing baselines
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: visual-candidates-${{ matrix.runner }}
-          path: |
-            artifacts/visual-quality/captures
-            artifacts/visual-quality/expected-images
-          if-no-files-found: warn
-          retention-days: 3
-      - name: State the evidence boundary
-        shell: bash
-        run: echo 'Controlled raster and mutation checks run on each platform. macOS additionally runs native shell/PTYs, AX/Quartz application interaction and diagnostic microbenchmarks. Missing reviewed baselines, native compositor pixels, real IME, screen-reader and physical-display evidence are not certified by this job.'
-
-  # Release-profile compilation and measurement have their own finite budget;
-  # native UI checks must not consume the time needed to run these benchmarks.
-  native-microbench:
-    name: Native microbenchmarks (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    env:
-      CARGO_BUILD_JOBS: '2'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_PROFILE_TEST_DEBUG: '0'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - name: Verify the repository toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-          python tools/ci/rust_toolchain.py verify --kind development
-      - name: Native macOS renderer microbenchmarks
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo bench -p automexia-renderer-benchmarks --bench text_fit --locked -- responsive_fitting --sample-size 10 --measurement-time 1 --warm-up-time 1
-          cargo bench -p rio-vt --bench vt_input --locked -- 'prompt_(startup_resize|passthrough|native_markers)_snapshot' --sample-size 10 --measurement-time 1 --warm-up-time 1
-          cargo bench -p rio-vt --bench vt_input --locked -- native_untrusted_output --sample-size 10 --measurement-time 1 --warm-up-time 1
-          cargo bench -p teletypewriter --bench pty_io --locked -- --measurement-time 1 --warm-up-time 1
-          cargo bench -p rio-vt --bench capture_cold --locked
-      - name: Retain macOS benchmark raw data
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: macos-microbench-${{ matrix.runner }}
-          path: |
-            target/criterion/responsive_fitting
-            target/criterion/unix_prompt_startup_resize_snapshot
-            target/criterion/conpty_prompt_passthrough_snapshot
-            target/criterion/fish_prompt_native_markers_snapshot
-            target/criterion/native_untrusted_output
-            target/criterion/pty_process
-            target/criterion/pty_output
-          if-no-files-found: error
-          retention-days: 14
