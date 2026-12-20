@@ -7,7 +7,7 @@
 #[path = "../benches/capture_cold/model.rs"]
 mod model;
 
-use model::{capture, full_pane, median, parse_sample, percentile_90, Strategy};
+use model::{capture, full_pane, median, parse_sample, percentile_90, prepare, Strategy};
 use rio_vt::crosswords::archive::MAX_LINES;
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ fn both_strategies_capture_the_whole_line_budget_of_the_same_pane() {
     let pane = full_pane();
     for strategy in Strategy::ALL {
         assert_eq!(
-            capture(strategy, &pane).verified_rows(),
+            capture(strategy, &pane, prepare(strategy, &pane)).verified_rows(),
             MAX_LINES,
             "{} must capture a full pane so the strategies compare like with like",
             strategy.name()

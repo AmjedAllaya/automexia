@@ -1,11 +1,33 @@
 use rio_backend::{
     crosswords::{
-        archive::{ContentStamp, DisplayArchive},
+        archive::{CaptureBuffers, ContentStamp, DisplayArchive},
         Crosswords,
     },
     event::{sync::FairMutex, EventListener},
 };
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// How long a capture waits for the terminal lock before giving the cycle up.
+const LOCK_PATIENCE: Duration = Duration::from_millis(100);
+
+/// Run `read` under the terminal lock, taking the lock without waiting on
+/// output that is being processed, and retrying until `until`.
+fn with_terminal<T: EventListener, R>(
+    terminal: &FairMutex<Crosswords<T>>,
+    until: Instant,
+    read: impl FnOnce(&Crosswords<T>) -> R,
+) -> Option<R> {
+    loop {
+        if let Some(guard) = terminal.try_lock_unfair() {
+            return Some(read(&*guard));
+        }
+        if Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
 
 type Capture = Arc<dyn Fn(usize) -> Option<DisplayArchive> + Send + Sync>;
 
@@ -37,18 +59,21 @@ impl HistorySource {
         stamp: ContentStamp,
     ) -> Self {
         let capture: Capture = Arc::new(move |budget| {
-            let until = std::time::Instant::now() + std::time::Duration::from_millis(100);
-            loop {
-                if let Some(terminal) = terminal.try_lock_unfair() {
-                    let captured = terminal.capture_display(budget);
-                    drop(terminal);
-                    return Some(captured.into_archive());
-                }
-                if std::time::Instant::now() >= until {
-                    return None;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
+            let until = Instant::now() + LOCK_PATIENCE;
+            // Size the buffers under a brief lock, then map their pages with
+            // the lock released: a fresh buffer of a full pane takes the
+            // operating system a few milliseconds of page faults to hand out,
+            // and that time belongs to this worker, not to the terminal. The
+            // capture itself, under the lock again, is then only the copy.
+            // A pane that grew in between simply grows the buffers.
+            let plan = with_terminal(&terminal, until, |terminal| {
+                terminal.capture_plan(budget)
+            })?;
+            let buffers = CaptureBuffers::prefaulted(plan);
+            let captured = with_terminal(&terminal, until, |terminal| {
+                terminal.capture_display_into(budget, buffers)
+            })?;
+            Some(captured.into_archive())
         });
         Self {
             capture,

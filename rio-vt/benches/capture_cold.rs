@@ -31,8 +31,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use model::{
-    capture, evict_caches, full_pane, median, parse_sample, percentile_90, Sample,
-    Strategy, COLUMNS,
+    capture, evict_caches, full_pane, median, parse_sample, percentile_90, prepare,
+    Sample, Strategy, COLUMNS,
 };
 use rio_vt::crosswords::archive::MAX_LINES;
 
@@ -54,8 +54,10 @@ fn child(strategy: Strategy) {
     for _ in 0..CAPTURES {
         // The recovery worker has dropped the previous capture by the next cycle.
         drop(last.take());
+        // Whatever a strategy does before it takes the lock is not timed.
+        let prepared = prepare(strategy, &source);
         let started = Instant::now();
-        let captured = black_box(capture(strategy, &source));
+        let captured = black_box(capture(strategy, &source, prepared));
         times.push(started.elapsed());
         last = Some(captured);
     }
@@ -123,10 +125,10 @@ fn main() {
     // `cargo bench` passes `--bench`; `cargo test --benches` passes nothing.
     let full = std::env::args().any(|argument| argument == "--bench");
     let samples = if full { FULL_SAMPLES } else { SMOKE_SAMPLES };
-    let mut first: [Vec<Duration>; 2] = Default::default();
-    let mut second: [Vec<Duration>; 2] = Default::default();
-    let mut steady: [Vec<Duration>; 2] = Default::default();
-    // Interleaved, so drift on a shared machine reaches both strategies alike.
+    let mut first: [Vec<Duration>; Strategy::ALL.len()] = Default::default();
+    let mut second: [Vec<Duration>; Strategy::ALL.len()] = Default::default();
+    let mut steady: [Vec<Duration>; Strategy::ALL.len()] = Default::default();
+    // Interleaved, so drift on a shared machine reaches every strategy alike.
     for _ in 0..samples {
         for (index, strategy) in Strategy::ALL.into_iter().enumerate() {
             match run_child(strategy) {
@@ -164,11 +166,20 @@ fn main() {
             first_median / steady_median.max(f64::MIN_POSITIVE),
         );
     }
-    let single = milliseconds(median(&first[0]));
-    let clones = milliseconds(median(&first[1]));
+    let first_of = |wanted: Strategy| -> f64 {
+        Strategy::ALL
+            .into_iter()
+            .position(|strategy| strategy == wanted)
+            .map_or(0.0, |index| milliseconds(median(&first[index])))
+    };
+    let single = first_of(Strategy::SingleBuffer);
+    let clones = first_of(Strategy::PerRowClones);
+    let prefaulted = first_of(Strategy::Prefaulted);
     println!(
-        "\nFirst capture: the single buffer takes {single:.2} ms and the per-row clones \
-         {clones:.2} ms ({:.1}x).",
+        "\nFirst capture under the lock: the single buffer takes {single:.2} ms, the per-row \
+         clones {clones:.2} ms ({:.1}x) and the single buffer with its pages mapped beforehand \
+         {prefaulted:.2} ms ({:.1}x faster than the single buffer).",
         clones / single.max(f64::MIN_POSITIVE),
+        single / prefaulted.max(f64::MIN_POSITIVE),
     );
 }

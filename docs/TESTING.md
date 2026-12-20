@@ -2742,7 +2742,14 @@ breaks equality, a failed capture re-arms the next cycle, and an unchanged save 
 reloads or rewrites the previous file unless that file was replaced.
 The capture copies every row into one cell buffer while the terminal lock is held, so the
 lock is held for a block copy per line and a fixed number of allocations rather than one
-allocation per line; `rio-vt/tests/display_capture_allocations.rs` counts the allocations of
+allocation per line. The recovery worker sizes that buffer under a brief lock
+(`Crosswords::capture_plan`), allocates it and touches its pages with the lock released
+(`CaptureBuffers::prefaulted`), and takes the lock again only for `capture_display_into`, so
+the operating system's page-fault work on a fresh buffer is not done under the lock; a pane
+that grew in between grows the buffers like any vector and the archive is identical whichever
+buffers were used (`rio-vt/tests/display_capture_allocations.rs`, and the `HistorySource`
+tests in `session_recovery/tests.rs`, which also check that the wait for the lock stays
+bounded); `rio-vt/tests/display_capture_allocations.rs` counts the allocations of
 a full 10,000-line capture, fails if they grow with the line count, and checks that each
 line keeps its own text and prompt mark when rows are cut to the column limit.
 `cargo bench -p rio-vt --bench vt_input display_capture --locked -- --noplot` reports the
@@ -2755,9 +2762,13 @@ capture after a quiet period pays extra page faults. `cargo bench -p rio-vt --be
 --locked` measures that cold case: each sample is a fresh child process that builds a
 10,000-line pane, evicts the caches, and times eight consecutive captures, reporting the first,
 the second and the steady value for the single-buffer capture and the per-line-clone method it
-replaced, interleaved. Hosted runs show the first capture at about 4 ms on Linux and 1.7 ms on
-macOS against 0.6 to 0.8 ms steady, and about 3.3 ms on every capture on Windows, so the first
-capture after a quiet period is the one that holds the terminal lock longest. `cargo test -p
+replaced, and the single buffer with its pages mapped beforehand (`prefaulted_buffer`, the
+recovery worker's way; its preparation is outside the timed step), interleaved. Hosted runs show
+the first single-buffer capture at about 3 to 4 ms on Linux and 1.4 to 1.7 ms on macOS against
+0.6 to 0.8 ms steady, and 2.5 to 3.3 ms on every capture on Windows, so the first capture after
+a quiet period is the one that holds the terminal lock longest. With the pages mapped
+beforehand the first capture took 1.2 ms on Linux, 1.4 ms on Windows and 0.8 ms on macOS (two
+hosted runs agreed within 0.1 ms). `cargo test -p
 rio-vt --test capture_cold_model` checks that both strategies capture a full pane and that
 a cut-off or malformed child report stops the benchmark, and `cargo test -p rio-vt --bench
 capture_cold` runs one sample as a smoke check in the `quality` job. Treat both as
