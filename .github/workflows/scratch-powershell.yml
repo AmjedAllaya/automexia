@@ -1,0 +1,63 @@
+name: Scratch PowerShell startup evidence
+on:
+  push:
+    branches: ['scratch/powershell-**']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Check out the base for comparison
+        shell: bash
+        run: git worktree add "$RUNNER_TEMP/base" origin/perf/shell-load-measurement
+      - name: Base, head, base, head
+        shell: bash
+        run: |
+          for round in 1 2; do
+            for side in base head; do
+              if [ "$side" = base ]; then tool="$RUNNER_TEMP/base/tools/ci/measure_shell_startup.py"; else tool=tools/ci/measure_shell_startup.py; fi
+              echo "### $side, round $round" >> "$GITHUB_STEP_SUMMARY"
+              python "$tool" --shell pwsh --shell powershell --samples 25 --summary "$GITHUB_STEP_SUMMARY"
+            done
+          done
+      - name: Breakdown pwsh (head)
+        shell: pwsh
+        run: ./tools/ci/profile_powershell_load.ps1 -Top 30
+      - name: Breakdown Windows PowerShell (head)
+        shell: powershell
+        run: ./tools/ci/profile_powershell_load.ps1 -Top 30
+      - name: Integration test, Windows PowerShell, base
+        if: always()
+        shell: powershell
+        run: |
+          $root = "$env:RUNNER_TEMP\base"
+          & powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$root\tools\ci\test_shell_integration.ps1"
+          "exit=$LASTEXITCODE"
+      - name: Integration test, Windows PowerShell, head
+        if: always()
+        shell: powershell
+        run: |
+          & powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools\ci\test_shell_integration.ps1
+          "exit=$LASTEXITCODE"
+      - name: Integration test, PowerShell 7, base
+        if: always()
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP\base"
+          & pwsh -NoLogo -NoProfile -File "$root\tools\ci\test_shell_integration.ps1"
+          "exit=$LASTEXITCODE"
+      - name: Integration test, PowerShell 7, head
+        if: always()
+        shell: pwsh
+        run: |
+          & pwsh -NoLogo -NoProfile -File tools\ci\test_shell_integration.ps1
+          "exit=$LASTEXITCODE"
