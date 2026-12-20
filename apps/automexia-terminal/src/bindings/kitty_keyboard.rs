@@ -287,39 +287,7 @@ impl SequenceBuilder {
         } else {
             "1"
         };
-        let (base, terminator) = match named {
-            NamedKey::PageUp => ("5", SequenceTerminator::Normal('~')),
-            NamedKey::PageDown => ("6", SequenceTerminator::Normal('~')),
-            NamedKey::Insert => ("2", SequenceTerminator::Normal('~')),
-            NamedKey::Delete => ("3", SequenceTerminator::Normal('~')),
-            NamedKey::Home => (one_based, SequenceTerminator::Normal('H')),
-            NamedKey::End => (one_based, SequenceTerminator::Normal('F')),
-            NamedKey::ArrowLeft => (one_based, SequenceTerminator::Normal('D')),
-            NamedKey::ArrowRight => (one_based, SequenceTerminator::Normal('C')),
-            NamedKey::ArrowUp => (one_based, SequenceTerminator::Normal('A')),
-            NamedKey::ArrowDown => (one_based, SequenceTerminator::Normal('B')),
-            NamedKey::F1 => (one_based, SequenceTerminator::Normal('P')),
-            NamedKey::F2 => (one_based, SequenceTerminator::Normal('Q')),
-            NamedKey::F3 => (one_based, SequenceTerminator::Normal('R')),
-            NamedKey::F4 => (one_based, SequenceTerminator::Normal('S')),
-            NamedKey::F5 => ("15", SequenceTerminator::Normal('~')),
-            NamedKey::F6 => ("17", SequenceTerminator::Normal('~')),
-            NamedKey::F7 => ("18", SequenceTerminator::Normal('~')),
-            NamedKey::F8 => ("19", SequenceTerminator::Normal('~')),
-            NamedKey::F9 => ("20", SequenceTerminator::Normal('~')),
-            NamedKey::F10 => ("21", SequenceTerminator::Normal('~')),
-            NamedKey::F11 => ("23", SequenceTerminator::Normal('~')),
-            NamedKey::F12 => ("24", SequenceTerminator::Normal('~')),
-            NamedKey::F13 => ("25", SequenceTerminator::Normal('~')),
-            NamedKey::F14 => ("26", SequenceTerminator::Normal('~')),
-            NamedKey::F15 => ("28", SequenceTerminator::Normal('~')),
-            NamedKey::F16 => ("29", SequenceTerminator::Normal('~')),
-            NamedKey::F17 => ("31", SequenceTerminator::Normal('~')),
-            NamedKey::F18 => ("32", SequenceTerminator::Normal('~')),
-            NamedKey::F19 => ("33", SequenceTerminator::Normal('~')),
-            NamedKey::F20 => ("34", SequenceTerminator::Normal('~')),
-            _ => return None,
-        };
+        let (base, terminator) = legacy_named_key(named, one_based)?;
 
         Some(SequenceBase::new(base.into(), terminator))
     }
@@ -393,6 +361,55 @@ impl SequenceBuilder {
     }
 }
 
+/// The sequence a named key has outside the kitty protocol: the parameter (or
+/// `one_based` for the keys whose default parameter 1 may be left out) and the
+/// final byte. F1 to F4 end in `P` to `S`, F5 to F20 use the `CSI n ~` numbers
+/// xterm assigns, and F21 to F25 use 42 to 46. A key with no legacy sequence,
+/// such as F26 or Escape, returns `None`.
+fn legacy_named_key(
+    named: NamedKey,
+    one_based: &'static str,
+) -> Option<(&'static str, SequenceTerminator)> {
+    Some(match named {
+        NamedKey::PageUp => ("5", SequenceTerminator::Normal('~')),
+        NamedKey::PageDown => ("6", SequenceTerminator::Normal('~')),
+        NamedKey::Insert => ("2", SequenceTerminator::Normal('~')),
+        NamedKey::Delete => ("3", SequenceTerminator::Normal('~')),
+        NamedKey::Home => (one_based, SequenceTerminator::Normal('H')),
+        NamedKey::End => (one_based, SequenceTerminator::Normal('F')),
+        NamedKey::ArrowLeft => (one_based, SequenceTerminator::Normal('D')),
+        NamedKey::ArrowRight => (one_based, SequenceTerminator::Normal('C')),
+        NamedKey::ArrowUp => (one_based, SequenceTerminator::Normal('A')),
+        NamedKey::ArrowDown => (one_based, SequenceTerminator::Normal('B')),
+        NamedKey::F1 => (one_based, SequenceTerminator::Normal('P')),
+        NamedKey::F2 => (one_based, SequenceTerminator::Normal('Q')),
+        NamedKey::F3 => (one_based, SequenceTerminator::Normal('R')),
+        NamedKey::F4 => (one_based, SequenceTerminator::Normal('S')),
+        NamedKey::F5 => ("15", SequenceTerminator::Normal('~')),
+        NamedKey::F6 => ("17", SequenceTerminator::Normal('~')),
+        NamedKey::F7 => ("18", SequenceTerminator::Normal('~')),
+        NamedKey::F8 => ("19", SequenceTerminator::Normal('~')),
+        NamedKey::F9 => ("20", SequenceTerminator::Normal('~')),
+        NamedKey::F10 => ("21", SequenceTerminator::Normal('~')),
+        NamedKey::F11 => ("23", SequenceTerminator::Normal('~')),
+        NamedKey::F12 => ("24", SequenceTerminator::Normal('~')),
+        NamedKey::F13 => ("25", SequenceTerminator::Normal('~')),
+        NamedKey::F14 => ("26", SequenceTerminator::Normal('~')),
+        NamedKey::F15 => ("28", SequenceTerminator::Normal('~')),
+        NamedKey::F16 => ("29", SequenceTerminator::Normal('~')),
+        NamedKey::F17 => ("31", SequenceTerminator::Normal('~')),
+        NamedKey::F18 => ("32", SequenceTerminator::Normal('~')),
+        NamedKey::F19 => ("33", SequenceTerminator::Normal('~')),
+        NamedKey::F20 => ("34", SequenceTerminator::Normal('~')),
+        NamedKey::F21 => ("42", SequenceTerminator::Normal('~')),
+        NamedKey::F22 => ("43", SequenceTerminator::Normal('~')),
+        NamedKey::F23 => ("44", SequenceTerminator::Normal('~')),
+        NamedKey::F24 => ("45", SequenceTerminator::Normal('~')),
+        NamedKey::F25 => ("46", SequenceTerminator::Normal('~')),
+        _ => return None,
+    })
+}
+
 pub struct SequenceBase {
     /// The base of the payload, which is the `number` and optionally an alt base from the kitty
     /// spec.
@@ -463,4 +480,116 @@ fn is_control_character(text: &str) -> bool {
     // does not match the reported text (`^H`), despite not technically being part of C0 or C1.
     let codepoint = text.bytes().next().unwrap();
     text.len() == 1 && (codepoint < 0x20 || (0x7f..=0x9f).contains(&codepoint))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TILDE: fn(&'static str) -> (&'static str, SequenceTerminator) =
+        |number| (number, SequenceTerminator::Normal('~'));
+
+    #[test]
+    fn f13_through_f25_have_legacy_sequences() {
+        // The `CSI n ~` numbers Ghostty assigns, which continue xterm's run.
+        let expected = [
+            (NamedKey::F13, "25"),
+            (NamedKey::F14, "26"),
+            (NamedKey::F15, "28"),
+            (NamedKey::F16, "29"),
+            (NamedKey::F17, "31"),
+            (NamedKey::F18, "32"),
+            (NamedKey::F19, "33"),
+            (NamedKey::F20, "34"),
+            (NamedKey::F21, "42"),
+            (NamedKey::F22, "43"),
+            (NamedKey::F23, "44"),
+            (NamedKey::F24, "45"),
+            (NamedKey::F25, "46"),
+        ];
+        for (named, number) in expected {
+            assert_eq!(
+                legacy_named_key(named, ""),
+                Some(TILDE(number)),
+                "{named:?}"
+            );
+            // The number does not depend on whether a modifier follows.
+            assert_eq!(
+                legacy_named_key(named, "1"),
+                Some(TILDE(number)),
+                "{named:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn function_keys_have_distinct_legacy_numbers() {
+        let mut seen = std::collections::HashSet::new();
+        for named in [
+            NamedKey::F5,
+            NamedKey::F6,
+            NamedKey::F7,
+            NamedKey::F8,
+            NamedKey::F9,
+            NamedKey::F10,
+            NamedKey::F11,
+            NamedKey::F12,
+            NamedKey::F13,
+            NamedKey::F14,
+            NamedKey::F15,
+            NamedKey::F16,
+            NamedKey::F17,
+            NamedKey::F18,
+            NamedKey::F19,
+            NamedKey::F20,
+            NamedKey::F21,
+            NamedKey::F22,
+            NamedKey::F23,
+            NamedKey::F24,
+            NamedKey::F25,
+            NamedKey::Insert,
+            NamedKey::Delete,
+            NamedKey::PageUp,
+            NamedKey::PageDown,
+        ] {
+            let (number, terminator) =
+                legacy_named_key(named, "").expect("tilde key has a sequence");
+            assert_eq!(terminator, SequenceTerminator::Normal('~'), "{named:?}");
+            assert!(seen.insert(number), "{named:?} repeats {number}");
+        }
+    }
+
+    #[test]
+    fn f1_through_f4_keep_the_optional_parameter() {
+        for (named, final_byte) in [
+            (NamedKey::F1, 'P'),
+            (NamedKey::F2, 'Q'),
+            (NamedKey::F3, 'R'),
+            (NamedKey::F4, 'S'),
+        ] {
+            assert_eq!(
+                legacy_named_key(named, ""),
+                Some(("", SequenceTerminator::Normal(final_byte)))
+            );
+            assert_eq!(
+                legacy_named_key(named, "1"),
+                Some(("1", SequenceTerminator::Normal(final_byte)))
+            );
+        }
+    }
+
+    #[test]
+    fn keys_without_a_legacy_sequence_are_not_invented() {
+        for named in [
+            NamedKey::F26,
+            NamedKey::F35,
+            NamedKey::Escape,
+            NamedKey::Enter,
+            NamedKey::Tab,
+            NamedKey::Backspace,
+            NamedKey::Shift,
+        ] {
+            assert_eq!(legacy_named_key(named, ""), None, "{named:?}");
+        }
+    }
 }
