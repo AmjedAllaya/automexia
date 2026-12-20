@@ -683,7 +683,8 @@ customizations is never required. Theme browsing still stays temporary until App
 
 The top-level config supports:
 
-- `theme = "name"` to load `themes/name.toml`;
+- `theme = "name"` to load `themes/name.toml`, or the built-in theme of that
+  name, such as `obsidian-mist`, when there is no such file;
 - `adaptive-theme = { dark = "...", light = "..." }` to switch based on appearance;
 - `force-theme = "dark"` or `"light"` to force one appearance.
 
@@ -694,9 +695,12 @@ Choose one approach deliberately:
 - **Force theme** when app appearance must be independent of the host.
 
 Catppuccin Mocha and Latte make a matching dark and light pair. To follow the OS
-appearance with them, use **Customize** and **Save copy** on each; the copies are
-written to `themes/` as `user-<name>-<number>.toml`, and `adaptive-theme` takes
-those file names without `.toml`.
+appearance with them, use
+`adaptive-theme = { dark = "catppuccin-mocha", light = "catppuccin-latte" }`.
+Every built-in theme loads by its name in lower case with hyphens (`aurora-night`,
+`solar-dusk`, `forest-operator`, `arctic-glass`, `arctic-day`, `obsidian-mist`,
+`catppuccin-mocha`, `catppuccin-latte`). A file of the same name in `themes/`
+takes precedence.
 
 Both adaptive theme files must load successfully. Theme/config failures do not replace the current runtime state with partially parsed values; Automexia keeps the last known-good configuration.
 

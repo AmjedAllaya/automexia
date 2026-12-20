@@ -176,3 +176,84 @@ fn explicit_palette_bypasses_default_selection_and_invalid_env_never_calls_selec
     )
     .is_err());
 }
+
+fn builtin_colors(id: &str) -> Colors {
+    Theme::parse(builtin_themes::find(id).unwrap().source)
+        .unwrap()
+        .colors
+}
+
+#[test]
+fn every_built_in_theme_resolves_by_name_without_a_themes_directory() {
+    // An empty configuration root, as on a fresh install.
+    let root = tempfile::tempdir().unwrap();
+    let absent = root.path().join("themes");
+    for builtin in builtin_themes::BUILTIN_THEMES {
+        let mut config = Config::decode_with_default_colors(
+            &format!("theme = '{}'\n", builtin.id),
+            defaults::unified_colors(),
+        )
+        .unwrap();
+        config.resolve_themes(&absent).unwrap();
+        assert_eq!(config.theme, builtin.id);
+        assert_eq!(config.colors, builtin_colors(builtin.id), "{}", builtin.id);
+    }
+}
+
+#[test]
+fn adaptive_pair_resolves_built_in_themes_and_strict_loader_accepts_them() {
+    let root = tempfile::tempdir().unwrap();
+    let config_path = root.path().join("config.toml");
+    std::fs::write(
+        &config_path,
+        "theme = 'obsidian-mist'\n[adaptive-theme]\nlight = 'catppuccin-latte'\ndark = 'catppuccin-mocha'\n",
+    )
+    .unwrap();
+    let config =
+        Config::try_load_from_path(&config_path, root.path(), defaults::unified_colors())
+            .unwrap();
+    assert_eq!(config.colors, builtin_colors("obsidian-mist"));
+    let adaptive = config.adaptive_colors.unwrap();
+    assert_eq!(adaptive.light, Some(builtin_colors("catppuccin-latte")));
+    assert_eq!(adaptive.dark, Some(builtin_colors("catppuccin-mocha")));
+}
+
+#[test]
+fn a_user_theme_file_overrides_the_built_in_theme_of_the_same_name() {
+    let root = tempfile::tempdir().unwrap();
+    write_theme(root.path(), "catppuccin-mocha", "#123456");
+    let mut config = Config::decode_with_default_colors(
+        "theme = 'catppuccin-mocha'\n",
+        defaults::unified_colors(),
+    )
+    .unwrap();
+    config.resolve_themes(root.path()).unwrap();
+    assert_eq!(config.colors.red, hex_to_color_arr("#123456"));
+    assert_ne!(config.colors.red, builtin_colors("catppuccin-mocha").red);
+
+    // A broken copy is reported, not silently replaced by the bundled one.
+    std::fs::write(
+        root.path().join("catppuccin-mocha.toml"),
+        "[colors]\nred = 1\n",
+    )
+    .unwrap();
+    let before = config.clone();
+    assert!(matches!(
+        config.resolve_themes(root.path()),
+        Err(ConfigError::ErrLoadingTheme(_))
+    ));
+    assert_eq!(config, before);
+}
+
+#[test]
+fn near_miss_names_do_not_resolve_to_built_in_themes() {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["Catppuccin-Mocha", "catppuccin-mocha ", "catppuccin"] {
+        let mut config = Config::decode_with_default_colors(
+            &format!("theme = '{name}'\n"),
+            defaults::unified_colors(),
+        )
+        .unwrap();
+        assert!(config.resolve_themes(root.path()).is_err(), "{name}");
+    }
+}
