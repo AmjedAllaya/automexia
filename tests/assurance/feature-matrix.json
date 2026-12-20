@@ -1027,7 +1027,7 @@
         "accessibility": {"level": "not_applicable", "evidence": [], "rationale": "Embedding APIs do not define a standalone interface; the embedding consumer owns presentation accessibility."},
         "correctness": {"level": "pr", "evidence": ["librio/src/capi.rs", "librio/src/lib.rs", "librio-wasm/src/lib.rs"]},
         "security": {"level": "nightly", "evidence": ["librio/src/capi.rs", ".github/workflows/nightly.yml#fuzz"]},
-        "performance": {"level": "external", "evidence": ["docs/STABILIZATION-ROADMAP.md#s1-executable-benchmark-pipeline"]},
+        "performance": {"level": "controlled", "evidence": ["librio/benches/key_encode.rs", "docs/STABILIZATION-ROADMAP.md#s1-executable-benchmark-pipeline"], "rationale": "The key_encode benchmark measures the key encoder over mixed batches in legacy, modifyOtherKeys and kitty modes, and over the F13 to F25 range. Embedding latency in a host application needs separate evidence."},
         "resource_lifetime": {"level": "pr", "evidence": ["librio/src/capi.rs", "librio/src/lib.rs"]},
         "storage_hygiene": {"level": "not_applicable", "evidence": [], "rationale": "The embedding boundary owns no persistent storage."},
         "resilience": {"level": "pr", "evidence": ["librio/src/capi.rs", "librio/src/lib.rs"]},
