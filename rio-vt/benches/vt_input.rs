@@ -521,6 +521,32 @@ fn bench(c: &mut Criterion) {
         })
     });
 
+    // Reflow of a deep scrollback of wrapped lines, with the cursor on a short
+    // prompt row and blank rows under it: the shrink wraps every long line, the
+    // grow joins them back, and the rows under the cursor take part of the wrap.
+    let mut wrapped_terminal = Crosswords::new(
+        CrosswordsSize::new(120, 30),
+        CursorShape::Block,
+        VoidListener {},
+        WindowId::from(0),
+        0,
+        20_000,
+    );
+    let mut wrapped_processor = Processor::default();
+    let wrapped_line = format!("{}\r\n", "wrapped output ".repeat(10));
+    wrapped_processor
+        .advance(&mut wrapped_terminal, wrapped_line.repeat(5_000).as_bytes());
+    wrapped_processor.advance(&mut wrapped_terminal, b"$ \x1b[3A");
+    let mut wrapped_narrow = true;
+    c.bench_function("reflow_wrapped_scrollback_5000_lines", |b| {
+        b.iter(|| {
+            let columns = if wrapped_narrow { 80 } else { 120 };
+            wrapped_narrow = !wrapped_narrow;
+            wrapped_terminal.resize(CrosswordsSize::new(columns, 30));
+            std::hint::black_box(&wrapped_terminal);
+        })
+    });
+
     // Shell history navigation is a clear-and-repaint workload. Keep a deep
     // scrollback behind the active semantic prompt so this benchmark catches
     // accidental O(scrollback) work in Up Arrow/Ctrl+R handling.
