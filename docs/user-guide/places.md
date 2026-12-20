@@ -11,7 +11,8 @@ amx cd --print downloads
 so you can type `desktop` or `home` instead of a full path. With no argument it
 lists the places and where each one points right now. A place can be followed by
 a subfolder: `amx cd documents/reports`. The command never creates a folder,
-runs a file, or remembers where you have been.
+runs a file, or remembers where you have been. You can add names of your own in
+[Your own places](#your-own-places).
 
 ## Places
 
@@ -45,6 +46,51 @@ assumed about your machine:
 
 A place whose folder does not exist is shown as `(not found)` in the list and
 refused by `amx cd`. Nothing is created.
+
+## Your own places
+
+Name the folders you use most in `amx.toml`, the preferences file that also holds
+the `amx edit` setting. It sits beside `config.toml` in your Automexia
+configuration directory. You create and edit it yourself; Automexia never writes
+it.
+
+```toml
+version = 1
+
+[places]
+work = "~/src/work"
+notes = "~/Documents/notes"
+shared = "D:\\Shared"
+```
+
+Then `amx cd work`, `amx cd notes/ideas` and `amx cd wo` work like the built-in
+places, and `amx cd` lists them under "Your places". The file is read each time
+you run `amx cd`, so a change applies to the next command without a new session.
+
+| Rule | Detail |
+|---|---|
+| Name | Up to 32 letters, digits, `-` or `_`, starting with a letter. Not case sensitive: `Work` and `work` are one name, so defining both is refused. |
+| Folder | `~`, `~/subfolder`, or an absolute path. `~` is your home as the asking shell sees it. |
+| Not expanded | Variables such as `$HOME` or `%USERPROFILE%` are not expanded, and a relative path is refused. Write `~/...` for your home. |
+| Not followed | `..` is refused, and so is control or bidirectional text. A folder name is data and never a command. |
+| Size | At most 64 places, in a file of at most 16 KiB. |
+| Replaces a built-in | `desktop = "~/Projects"` makes `desktop` (and `desk`) go there. The short forms follow the place they stand for: `docs` goes to your `documents`. |
+
+In a Windows-backed WSL session the file is the Windows `amx.toml`: `~` is
+the distribution's home there, a path such as `/srv/data` is a folder in the
+distribution, and a drive path such as `D:\Notes` opens through the drive mount
+(`/mnt/d`). A definition with no folder in the current session, such as a drive
+path in a Linux shell or `~` without a home directory, is listed as `(not
+available on this system)`. A folder that does not exist is `(not found)`.
+
+The file is strict, as for `amx edit`. A wrong version, an unknown key, an
+invalid name or folder, or a place that is not text makes the whole file unusable
+for places, instead of leaving a different set than you wrote. Built-in places
+keep working. `amx cd` then says your own places are not loaded, an unknown name
+says why, and a successful answer is followed by one line on the error stream.
+Fix or remove the file to bring them back. A build from before this feature
+refuses an `amx.toml` that has a `[places]` table when `amx edit` reads it, so
+remove the table before going back to such a build.
 
 ## Shells
 
@@ -93,9 +139,10 @@ also available as `automexia cd` outside an integrated session.
 - On Windows, subfolder names that Windows would treat as devices or streams are
   refused.
 - Errors never repeat what you typed.
-- There is no history, cache, database, file or background work. Each run reads
-  the platform's folder answers once, so the cost is one short process when you
-  use it and nothing at startup or at the prompt.
+- There is no history, cache, database or background work, and Automexia writes
+  no file. Each run reads the platform's folder answers and, if it exists, your
+  `amx.toml` once, so the cost is one short process when you use it and nothing
+  at startup or at the prompt.
 - Folder lookups on a slow or offline network location can wait on the system,
   as other path commands do.
 

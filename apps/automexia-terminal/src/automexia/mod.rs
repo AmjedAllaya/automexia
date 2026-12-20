@@ -8,6 +8,7 @@ pub mod api;
 pub mod browser_search;
 pub mod builtins;
 pub(crate) mod cli_process;
+pub(crate) mod command_preferences;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod connections;
 pub mod desktop_open;

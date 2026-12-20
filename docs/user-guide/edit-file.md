@@ -32,7 +32,8 @@ version = 1
 editor = "vscode-insiders"
 ```
 
-Supported values are `vscode`, `vscode-insiders`, and `disabled`. `--editor`
+`editor` is optional, and the same file may hold a `[places]` table for
+[`amx cd`](places.md#your-own-places). Supported values are `vscode`, `vscode-insiders`, and `disabled`. `--editor`
 overrides the preference for one invocation, but cannot bypass `disabled`.
 To undo a customization, edit or remove this file yourself. Automexia reads it
 only when explicitly asked to edit a file, and never creates or updates it.

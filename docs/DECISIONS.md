@@ -152,4 +152,6 @@ never rewrites, reflows or changes copied text, and it can be turned off.
 [ADR 0112](adr/0112-named-places-for-directory-changes.md) adds `amx cd <place>`:
 the helper resolves a named folder from the platform's own answers and each
 integrated shell enters it. It stores nothing and adds no startup or prompt work;
-a learned, history-based jump is a separate opt-in decision.
+a learned, history-based jump is a separate opt-in decision. A `[places]` table in
+the user `amx.toml` adds names of your own, read only when the command runs; an
+unusable file leaves the built-in places working and says so.

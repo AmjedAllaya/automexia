@@ -94,11 +94,13 @@ credentials in configuration; use the existing connection credential source.
 ## Explicit command preferences
 
 Optional `amx.toml` beside `config.toml` configures only the explicit `amx edit`
-desktop handoff. It is not loaded at terminal startup and does not replace the
-terminal settings editor. Use `version = 1` and `editor = "vscode"`,
-`"vscode-insiders"` or `"disabled"`. The strict regular-file limit is 16 KiB;
+desktop handoff and the places of `amx cd`. It is not loaded at terminal startup
+and does not replace the terminal settings editor. Use `version = 1`, an optional
+`editor = "vscode"`, `"vscode-insiders"` or `"disabled"`, and an optional
+`[places]` table of names and folders. The strict regular-file limit is 16 KiB;
 unknown/invalid fields fail closed. Automexia never writes this file. See
-[editor configuration, overrides and rollback](user-guide/edit-file.md).
+[editor configuration, overrides and rollback](user-guide/edit-file.md) and
+[your own places](user-guide/places.md#your-own-places).
 
 ## Minimal example
 

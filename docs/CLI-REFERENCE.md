@@ -44,7 +44,8 @@ documents, downloads, pictures, music, videos, and `winhome` in Windows-backed
 WSL) or resolves one. `--print` prints the folder without changing anything; a
 bare `cd <place>` only works in an integrated shell, whose `amx` function enters
 the printed folder (in Command Prompt, the `amxcd <place>` macro does). Names are
-not case sensitive and a unique prefix works. See
+not case sensitive and a unique prefix works. A `[places]` table in the user
+`amx.toml` adds names of your own, which win over a built-in name. See
 [places and their limits](user-guide/places.md).
 
 ## Open a directory
@@ -58,7 +59,8 @@ it. Files are rejected. See [directory opening and platform limits](user-guide/o
 `automexia edit <file> [--line N] [--column N]` requests an existing file in
 Visual Studio Code by default. `--preview` prints the encoded destination without
 opening an editor. `--editor vscode-insiders` selects Insiders for one invocation;
-strict user-root `amx.toml` preferences can select or disable editing. See
+strict user-root `amx.toml` preferences can select or disable editing (the same
+file may name places for `amx cd`). See
 [editor behavior and limits](user-guide/edit-file.md). The same command is
 available as `amx edit` in integrated shells.
 
