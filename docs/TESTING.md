@@ -1673,9 +1673,20 @@ no process and no subshell beyond the shell itself (Fish's own thread is not a p
 Run `bash tools/ci/test_shell_integration.sh` to repeat both. Sourcing the integration in a
 fresh shell took a median of about 10.2 ms before and 6.6 ms after in `bash --noprofile
 --norc`, about 14.3 ms before and 10.4 ms after in `zsh -f`, and about 35 ms before and 30
-ms after in `fish --no-config` (most of Fish's remainder is parsing its scripts), on a
-four-core Linux container, with `sh`, `dd`, `awk` and `uname` and their forks removed; WSL
-pays more for each start. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
+ms after in `fish --no-config`, on a four-core Linux container, with `sh`, `dd`, `awk` and
+`uname` and their forks removed; WSL pays more for each start. Parsing is not what remains in
+Fish: `python3 tools/ci/measure_shell_startup.py --shell fish` (see [Shell integration load
+time](#shell-integration-load-time)) shows about 1.5 ms of parsing and, before the encoder
+below, about 20 ms of work, about half of it in `__automexia_base64`, whose per-byte `math` and
+`string sub` command substitutions cost about 70 to 80 microseconds each in Fish against about
+8 for the builtin inside. The encoder now takes every byte in one `printf`, computes the four
+alphabet positions of a group with `math` inside one command substitution and looks them up by
+index in an alphabet cached for the session; the OS parser answers the common double-quoted
+shape and the `NAME`, `PRETTY_NAME`, `ID` and `VERSION_ID` lines with a single `string match`
+each; and the prompt hook skips empty selector hints. `test_shell_integration.sh` still holds
+the encoder to RFC 4648 on the same inputs, and the identity parity files above are unchanged.
+A hosted Linux run measured the total load at 14.8 ms before and 6.6 ms after, and a hosted
+macOS run 29.8 ms before and 16.0 ms after. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
 file the way the helper's first argument does and is not a user setting.
 
 `amx cd <place>` is covered in three layers. The Rust unit tests of `places.rs` cover name

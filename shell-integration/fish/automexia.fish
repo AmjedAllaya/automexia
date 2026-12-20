@@ -78,48 +78,52 @@ function __automexia_initialize
     # exposes the UTF-8 bytes: each byte is %XX or an unreserved ASCII
     # character. Print the RFC 4648 base64 of $value, or return 1 before the
     # byte loop when it holds more than $limit bytes.
+    #
+    # A command substitution costs Fish about 70 microseconds, nine times what
+    # the builtin inside it costs, and this runs for every identity field of
+    # every new shell. So each stage is one substitution over the whole value,
+    # not one per byte: printf turns every token into its byte at once, and one
+    # loop inside one substitution prints every group's four alphabet positions.
+    set -g __automexia_base64_alphabet (string split '' -- ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/)
     function __automexia_base64 --argument-names value limit
-        set -l escaped (string escape --style=url -- "$value")
-        set -l percents (string replace -ar '[^%]' '' -- "$escaped")
-        set -l escaped_length (string length -- "$escaped")
-        set -l percent_count (string length -- "$percents")
-        set -l total (math "$escaped_length - 2 * $percent_count")
+        set -l tokens (string match -ar '%[0-9A-Fa-f]{2}|.' -- (string escape --style=url -- "$value"))
+        set -l total (count $tokens)
         test $total -le $limit; or return 1
-        set -l alphabet (string split '' -- ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/)
-        set -l digits 0 1 2 3 4 5 6 7 8 9 A B C D E F
-        set -l bytes
-        for token in (string match -ar '%[0-9A-Fa-f]{2}|.' -- "$escaped")
-            if test (string length -- "$token") -eq 3
-                set token (string upper -- "$token")
-                set -l high (contains -i -- (string sub -s 2 -l 1 -- "$token") $digits)
-                set -l low (contains -i -- (string sub -s 3 -l 1 -- "$token") $digits)
-                set -a bytes (math "($high - 1) * 16 + $low - 1")
-            else
-                # A leading quote makes printf report the character's code.
-                set -a bytes (printf '%d' "'$token")
-            end
-        end
-        set -l remainder (math "$total % 3")
+        set -q tokens[1]; or return 0
+        # printf reads 0xHH as that byte and 'c as the code of the character c.
+        set -l operands (string replace -r '^%(..)$' '0x$1' -- $tokens)
+        set operands (string replace -r '^(.)$' "'"'$1' -- $operands)
+        set -l bytes (printf '%d\n' $operands)
         # Zero bytes complete the last group; padding replaces their sextets.
-        set -a bytes 0 0
-        set -l encoded ''
-        set -l index 1
-        while test $index -le $total
-            set -l b0 $bytes[$index]
-            set -l b1 $bytes[(math $index + 1)]
-            set -l b2 $bytes[(math $index + 2)]
-            set -l c0 (math "floor($b0 / 4) + 1")
-            set -l c1 (math "($b0 % 4) * 16 + floor($b1 / 16) + 1")
-            set -l c2 (math "($b1 % 16) * 4 + floor($b2 / 64) + 1")
-            set -l c3 (math "$b2 % 64 + 1")
-            set encoded "$encoded$alphabet[$c0]$alphabet[$c1]$alphabet[$c2]$alphabet[$c3]"
-            set index (math $index + 3)
+        set -l remainder (math "$total % 3")
+        switch $remainder
+            case 1
+                set -a bytes 0 0
+            case 2
+                set -a bytes 0
         end
-        if test $remainder -ne 0
-            set -l keep (math (string length -- "$encoded") - 3 + $remainder)
-            set encoded (string sub -l $keep -- "$encoded")(string repeat -n (math 3 - $remainder) =)
+        set -l positions (
+            while set -q bytes[1]
+                set -l b0 $bytes[1]
+                set -l b1 $bytes[2]
+                set -l b2 $bytes[3]
+                set -e bytes[1..3]
+                math "floor($b0 / 4) + 1"
+                math "($b0 % 4) * 16 + floor($b1 / 16) + 1"
+                math "($b1 % 16) * 4 + floor($b2 / 64) + 1"
+                math "$b2 % 64 + 1"
+            end
+        )
+        set -l encoded $__automexia_base64_alphabet[$positions]
+        switch $remainder
+            case 1
+                set -e encoded[-2..-1]
+                set -a encoded = =
+            case 2
+                set -e encoded[-1]
+                set -a encoded =
         end
-        printf '%s' "$encoded"
+        printf '%s' $encoded
     end
 
     function __automexia_hint_encode --argument-names value
@@ -176,8 +180,12 @@ function __automexia_initialize
     # a presence bit, never by its value or credentials.
     function __automexia_publish_selector_hints
         set -l names DOCKER_CONTEXT DOCKER_HOST_PRESENT AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION AZURE_CLOUD_NAME CLOUDSDK_ACTIVE_CONFIG_NAME CLOUDSDK_CORE_PROJECT CLOUDSDK_COMPUTE_REGION TF_WORKSPACE AUTOMEXIA_ENV ENVIRONMENT APP_ENV NODE_ENV
-        set -l index 1
-        for name in $names
+        # This runs before every prompt, and a command substitution costs Fish
+        # about 70 microseconds. A literal index list and a test on the value
+        # before any check or encoding keep the usual pass, where most of these
+        # variables are unset, free of substitutions.
+        for index in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+            set -l name $names[$index]
             set -l value ''
             if test "$name" = DOCKER_HOST_PRESENT
                 set value 0
@@ -190,33 +198,37 @@ function __automexia_initialize
                     set value "$selected[1]"
                 end
             end
-            if test (string length -- "$value") -gt 256; or \
-                    string match -rq '[\x00-\x1f\x7f-\x9f]' -- "$value"
-                set value ''
+            if test -n "$value"
+                if test (string length -- "$value") -gt 256; or \
+                        string match -rq '[\x00-\x1f\x7f-\x9f]' -- "$value"
+                    set value ''
+                end
             end
             if not set -q __automexia_selector_ready; or \
                     test "$value" != "$__automexia_selector_values[$index]"
                 set -g __automexia_selector_values[$index] "$value"
-                set -l encoded (__automexia_hint_encode "$value")
-                if test $status -ne 0
-                    set encoded ''
-                else
-                    # Fish counts Unicode scalars above; base64 independently
-                    # enforces the receiver's 256-byte UTF-8 selector limit.
-                    set -l size (string length -- "$encoded")
-                    if test $size -gt 344; or \
-                            begin
-                                test $size -eq 344; and \
-                                    not string match -q '*==' -- "$encoded"
-                            end
+                set -l encoded ''
+                if test -n "$value"
+                    set encoded (__automexia_hint_encode "$value")
+                    if test $status -ne 0
                         set encoded ''
+                    else
+                        # Fish counts Unicode scalars above; base64 independently
+                        # enforces the receiver's 256-byte UTF-8 selector limit.
+                        set -l size (string length -- "$encoded")
+                        if test $size -gt 344; or \
+                                begin
+                                    test $size -eq 344; and \
+                                        not string match -q '*==' -- "$encoded"
+                                end
+                            set encoded ''
+                        end
                     end
                 end
                 set -g __automexia_selector_frames[$index] "$encoded"
             end
             printf '\e]1337;SetUserVar=automexia_env_%s=%s\a' \
                 "$name" "$__automexia_selector_frames[$index]"
-            set index (math --scale 0 "$index + 1")
         end
         set -g __automexia_selector_ready 1
     end
@@ -227,6 +239,14 @@ function __automexia_initialize
     # this function (see __automexia_os_identity), where characters are bytes.
     function __automexia_os_value_parse --argument-names raw
         set -g __automexia_os_value ''
+        # The usual value, plain text in double quotes, takes one match. Only
+        # printable ASCII reaches here, so the only whitespace to trim is a
+        # space; anything else, such as a backslash, goes through the full parse.
+        set -l plain (string match -r '^ *"([^"\\\\$`]{0,256})" *$' -- "$raw")
+        if set -q plain[2]
+            set -g __automexia_os_value "$plain[2]"
+            return 0
+        end
         set raw (string trim -- "$raw")
         set -l length (string length -- "$raw")
         test $length -gt 1024; and return 0
@@ -309,24 +329,41 @@ function __automexia_initialize
         # A final newline leaves an empty element that is not a record.
         string match -rq '\n$' -- "$data"; and set -e lines[-1]
         test (count $lines) -le 2000; or return 1
-        set -l name ''
-        set -l pretty ''
-        set -l id ''
-        set -l release_version ''
-        for line in $lines
-            set -l fields (string match -r '^(NAME|PRETTY_NAME|ID|VERSION_ID)=(.*)$' -- "$line"); or continue
-            __automexia_os_value_parse "$fields[3]"
+        # One match reads every field. A key that appears twice keeps its last
+        # line, as a second assignment would, and a field that is never used
+        # (PRETTY_NAME and ID only matter when NAME is empty) is never parsed.
+        set -l fields (string match -r '^(NAME|PRETTY_NAME|ID|VERSION_ID)=(.*)$' -- $lines)
+        set -l raw_name ''
+        set -l raw_pretty ''
+        set -l raw_id ''
+        set -l raw_version ''
+        while set -q fields[3]
             switch "$fields[2]"
                 case NAME
-                    set name "$__automexia_os_value"
+                    set raw_name "$fields[3]"
                 case PRETTY_NAME
-                    set pretty "$__automexia_os_value"
+                    set raw_pretty "$fields[3]"
                 case ID
-                    set id "$__automexia_os_value"
+                    set raw_id "$fields[3]"
                 case VERSION_ID
-                    set release_version "$__automexia_os_value"
+                    set raw_version "$fields[3]"
+            end
+            set -e fields[1..3]
+        end
+        __automexia_os_value_parse "$raw_name"
+        set -l name "$__automexia_os_value"
+        set -l pretty ''
+        set -l id ''
+        if test -z "$name"
+            __automexia_os_value_parse "$raw_pretty"
+            set pretty "$__automexia_os_value"
+            if test -z "$pretty"
+                __automexia_os_value_parse "$raw_id"
+                set id "$__automexia_os_value"
             end
         end
+        __automexia_os_value_parse "$raw_version"
+        set -l release_version "$__automexia_os_value"
         if test -n "$name"
             set -g __automexia_os_name "$name"
         else if test -n "$pretty"
