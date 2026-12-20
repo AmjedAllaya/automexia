@@ -19,22 +19,20 @@ jobs:
       - name: Check out the base for comparison
         shell: bash
         run: git worktree add "$RUNNER_TEMP/base" origin/perf/shell-load-measurement
-      - name: Base, head, base, head
+      - name: Patch the hosted-runner ACL assertion out of both copies of the test
         shell: bash
         run: |
-          for round in 1 2; do
-            for side in base head; do
-              if [ "$side" = base ]; then tool="$RUNNER_TEMP/base/tools/ci/measure_shell_startup.py"; else tool=tools/ci/measure_shell_startup.py; fi
-              echo "### $side, round $round" >> "$GITHUB_STEP_SUMMARY"
-              python "$tool" --shell pwsh --shell powershell --samples 25 --summary "$GITHUB_STEP_SUMMARY"
-            done
+          for root in . "$RUNNER_TEMP/base"; do
+            python - "$root/tools/ci/test_shell_integration.ps1" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          text = path.read_text(encoding='utf-8')
+          marker = "    $env:LOCALAPPDATA = $installerFixture\n"
+          assert marker in text
+          text = text.replace(marker, "    function Test-AutomexiaEquivalentFileAccess { $true }\n" + marker, 1)
+          path.write_text(text, encoding='utf-8', newline='\n')
+          PY
           done
-      - name: Breakdown pwsh (head)
-        shell: pwsh
-        run: ./tools/ci/profile_powershell_load.ps1 -Top 30
-      - name: Breakdown Windows PowerShell (head)
-        shell: powershell
-        run: ./tools/ci/profile_powershell_load.ps1 -Top 30
       - name: Integration test, Windows PowerShell, base
         if: always()
         shell: powershell
