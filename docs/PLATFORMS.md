@@ -60,6 +60,15 @@ The installed terminfo entries (`automexia` and `xterm-automexia`) extend
 Neovim, detect truecolor even when `COLORTERM` was not passed down to them (for
 example through `sudo`).
 
+A pane advertises `xterm-automexia` only when the local system has that entry,
+and `xterm-256color` otherwise. Inside a Flatpak sandbox, Automexia starts your
+login shell on the host with `flatpak-spawn --host`, and the sandbox cannot see
+the host's terminfo directories. It therefore asks the host once, with
+`infocmp xterm-automexia`, and starts the shell with `xterm-automexia` only when
+the host reports the entry. A host without the entry, without `infocmp`, or with
+unexpected output gets `xterm-256color`. A `TERM` set through `env-vars` is used
+as written.
+
 ## macOS
 
 macOS owns native window behavior, Metal/WGPU integration, universal binary

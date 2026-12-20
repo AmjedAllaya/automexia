@@ -761,11 +761,23 @@ fn create_pty_with_spawn_inner(
         {
             builder = Command::new("flatpak-spawn");
 
+            // The host, not this sandbox, decides which terminal type its
+            // shell can use, so ask it once together with the login shell. A
+            // `TERM` set through `env-vars` is the user's choice and wins.
+            let output = std::process::Command::new("flatpak-spawn")
+                .args(["--host", "sh", "-c", FLATPAK_HOST_PROBE])
+                .output()?;
+            let configured = env.as_deref().and_then(configured_term);
+            let (shell, term) = parse_flatpak_host_probe(
+                &String::from_utf8_lossy(&output.stdout),
+                configured,
+            );
+
             let mut with_args = vec![
                 "--host".to_string(),
                 "--watch-bus".to_string(),
                 "--env=COLORTERM=truecolor".to_string(),
-                "--env=TERM=xterm-automexia".to_string(),
+                format!("--env=TERM={term}"),
             ];
 
             if let Some(directory) = working_directory {
@@ -775,12 +787,7 @@ fn create_pty_with_spawn_inner(
                 ));
             }
 
-            let output = std::process::Command::new("flatpak-spawn")
-                .args(["--host", "sh", "-c", "echo $SHELL"])
-                .output()?;
-            let shell = String::from_utf8_lossy(&output.stdout);
-
-            with_args.push(shell.trim().to_string());
+            with_args.push(shell);
             with_args.push("-l".to_string());
 
             builder.args(with_args);
@@ -1354,6 +1361,174 @@ where
             .spawn()?
             .wait()
             .map(|_| ())
+    }
+}
+
+/// Automexia's own terminal type, which only a host with its terminfo entry
+/// can describe.
+#[cfg(any(target_os = "linux", test))]
+const FLATPAK_PRIVATE_TERM: &str = "xterm-automexia";
+
+/// The terminal type every host knows.
+#[cfg(any(target_os = "linux", test))]
+const FLATPAK_PORTABLE_TERM: &str = "xterm-256color";
+
+/// Runs on the host through `flatpak-spawn --host sh -c`. The first line is the
+/// login shell and the second the terminal type the host can describe.
+/// `infocmp` searches the host's own terminfo directories, which this sandbox
+/// cannot see; a host without `infocmp` or without the entry reports the
+/// portable type.
+#[cfg(any(target_os = "linux", test))]
+const FLATPAK_HOST_PROBE: &str = r#"echo "$SHELL"; if infocmp xterm-automexia >/dev/null 2>&1; then echo xterm-automexia; else echo xterm-256color; fi"#;
+
+/// The last `TERM` a caller put in the launch environment, if any. The value
+/// is passed as one argument and never evaluated by a shell.
+#[cfg(any(target_os = "linux", test))]
+fn configured_term(env: &[(String, String)]) -> Option<&str> {
+    env.iter()
+        .rev()
+        .find(|(name, value)| name == "TERM" && !value.is_empty())
+        .map(|(_, value)| value.as_str())
+}
+
+/// Splits the host probe output into the host's login shell and the `TERM`
+/// its shell starts with. A configured `TERM` wins. Otherwise only Automexia's
+/// own name, when the host reported it, is used; anything else, including
+/// empty or unexpected output, selects the portable type.
+#[cfg(any(target_os = "linux", test))]
+fn parse_flatpak_host_probe(output: &str, configured: Option<&str>) -> (String, String) {
+    let mut lines = output.lines();
+    let shell = lines.next().unwrap_or_default().trim().to_string();
+    let reported = match lines.next().map(str::trim) {
+        Some(FLATPAK_PRIVATE_TERM) => FLATPAK_PRIVATE_TERM,
+        _ => FLATPAK_PORTABLE_TERM,
+    };
+    (shell, configured.unwrap_or(reported).to_string())
+}
+
+#[cfg(test)]
+mod flatpak_host_term_tests {
+    use super::{configured_term, parse_flatpak_host_probe, FLATPAK_HOST_PROBE};
+
+    #[test]
+    fn a_host_that_describes_the_private_terminal_keeps_it() {
+        let (shell, term) =
+            parse_flatpak_host_probe("/usr/bin/fish\nxterm-automexia\n", None);
+        assert_eq!(shell, "/usr/bin/fish");
+        assert_eq!(term, "xterm-automexia");
+    }
+
+    #[test]
+    fn a_host_without_the_entry_gets_the_portable_terminal() {
+        let (shell, term) = parse_flatpak_host_probe("/bin/bash\nxterm-256color\n", None);
+        assert_eq!(shell, "/bin/bash");
+        assert_eq!(term, "xterm-256color");
+    }
+
+    #[test]
+    fn missing_or_unexpected_probe_output_never_selects_the_private_terminal() {
+        for output in [
+            "",
+            "\n",
+            "/bin/sh",
+            "/bin/sh\n",
+            "/bin/sh\n\n",
+            "/bin/sh\nXterm-Automexia\n",
+            "/bin/sh\nxterm-automexia2\n",
+            "/bin/sh\nautomexia\n",
+            "/bin/sh\nunknown\n",
+        ] {
+            let (_, term) = parse_flatpak_host_probe(output, None);
+            assert_eq!(term, "xterm-256color", "{output:?}");
+        }
+    }
+
+    #[test]
+    fn the_shell_line_is_trimmed_and_may_be_empty() {
+        assert_eq!(
+            parse_flatpak_host_probe("  /bin/zsh \r\nxterm-256color", None).0,
+            "/bin/zsh"
+        );
+        assert_eq!(parse_flatpak_host_probe("", None).0, "");
+    }
+
+    #[test]
+    fn a_configured_terminal_wins_over_the_host_report() {
+        for output in [
+            "/bin/sh\nxterm-automexia\n",
+            "/bin/sh\nxterm-256color\n",
+            "",
+        ] {
+            let (_, term) = parse_flatpak_host_probe(output, Some("tmux-256color"));
+            assert_eq!(term, "tmux-256color", "{output:?}");
+        }
+    }
+
+    #[test]
+    fn the_last_non_empty_configured_terminal_is_used() {
+        let pair = |name: &str, value: &str| (name.to_string(), value.to_string());
+        assert_eq!(configured_term(&[]), None);
+        assert_eq!(configured_term(&[pair("COLORTERM", "truecolor")]), None);
+        assert_eq!(configured_term(&[pair("TERM", "")]), None);
+        assert_eq!(
+            configured_term(&[pair("TERM", "screen"), pair("TERM", "xterm-256color")]),
+            Some("xterm-256color")
+        );
+        assert_eq!(
+            configured_term(&[pair("TERM", "screen"), pair("TERM", "")]),
+            Some("screen")
+        );
+    }
+
+    /// Runs the real probe under `sh` with a login shell and search path the
+    /// test controls. `infocmp` is a shell function so the test never writes an
+    /// executable file; `None` leaves it unavailable, as on a minimal host.
+    fn run_probe(infocmp_status: Option<i32>) -> String {
+        let script = match infocmp_status {
+            Some(status) => {
+                format!("infocmp() {{ return {status}; }}; {FLATPAK_HOST_PROBE}")
+            }
+            None => FLATPAK_HOST_PROBE.to_string(),
+        };
+        let empty = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", &script])
+            .env_clear()
+            .env("PATH", empty.path())
+            .env("SHELL", "/fixture/login shell")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    #[test]
+    fn the_real_probe_reports_the_login_shell_and_the_terminal_the_host_describes() {
+        let described = run_probe(Some(0));
+        assert_eq!(described, "/fixture/login shell\nxterm-automexia\n");
+        assert_eq!(
+            parse_flatpak_host_probe(&described, None),
+            (
+                "/fixture/login shell".to_string(),
+                "xterm-automexia".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn the_real_probe_falls_back_when_infocmp_fails_or_is_missing() {
+        for status in [Some(1), Some(127), None] {
+            let output = run_probe(status);
+            assert_eq!(
+                output, "/fixture/login shell\nxterm-256color\n",
+                "{status:?}"
+            );
+            assert_eq!(
+                parse_flatpak_host_probe(&output, None).1,
+                "xterm-256color",
+                "{status:?}"
+            );
+        }
     }
 }
 
