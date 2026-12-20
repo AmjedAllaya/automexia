@@ -52,5 +52,6 @@ review requirements. Native UIA tests are separate from Narrator/NVDA usability,
 macOS AX and Linux AT-SPI certification. This local crate remains unpublished.
 
 Run `cargo test -p accesskit_windows --lib -- --test-threads=1` on an unlocked
-Windows desktop. Update/replace this override only after rerunning the boundary
+Windows desktop; the Native accessibility API assurance workflow runs it on a
+hosted Windows runner. Update/replace this override only after rerunning the boundary
 regressions, reviewing the replacement source, and verifying native behavior.

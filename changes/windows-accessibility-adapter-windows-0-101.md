@@ -10,3 +10,5 @@ Changed
   its whole job is empty. Automexia already terminates the job when the leader
   exits, so process-tree ownership behaves as before.
 - Record the review of the new dependencies in `supply-chain/reviews`.
+- Run the Windows adapter's own UI Automation tests in the native accessibility
+  workflow. They previously had to be run by hand on a Windows desktop.

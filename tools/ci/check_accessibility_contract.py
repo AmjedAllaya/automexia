@@ -32,7 +32,7 @@ VENDOR_HASHES = {
     'src/text.rs': '87cb58b4fc17ee62e9dfc64d2fb8895bb4bc21fc56eb0f871303ec1e8ecdfcad',
     'src/util.rs': 'b8d5af69bbf708e5f5f1b5a1ac52db617acd6bf149e32e97eaec5243515d60ea',
     'src/window_handle.rs': 'dec1d78c81784a18c50f066e89d57d0fe02a7c9199a11e47a0833f8b9113d8c2',
-    'UPSTREAM.md': 'e77a7c7157fa45d7e02bf24b66aa1e61f8530c20ad06c84b23aac708a6a0d3d0',
+    'UPSTREAM.md': '4d619f412cc6f060a9212f390486809851a6896cfc6be62472145945d056e2d3',
 }
 
 
