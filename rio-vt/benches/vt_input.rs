@@ -1221,8 +1221,97 @@ fn native_untrusted_output(c: &mut Criterion) {
     group.finish();
 }
 
+/// Kitty Unicode placeholder images: the costs a program pays on the input
+/// path (an image plugin transmitting a frame and placing it with `U=1`, then
+/// re-placing it on a relayout) and the per-run lookup the renderer pays for a
+/// placeholder cell that names no placement id.
+fn kitty_unicode_placeholders(c: &mut Criterion) {
+    let mut group = c.benchmark_group("kitty_unicode_placeholders");
+
+    // A 24 x 24 RGBA image: 2,304 bytes, 3,072 base64 characters.
+    let payload = "A".repeat(3072);
+    let transmit = |id: u32| {
+        format!("\x1b_Ga=t,q=2,f=32,s=24,v=24,i={id};{payload}\x1b\\").into_bytes()
+    };
+    let place =
+        |id: u32| format!("\x1b_Ga=p,q=2,U=1,i={id},p=11,c=4,r=2\x1b\\").into_bytes();
+
+    // One frame: retransmit an image that is already placed, then place it.
+    let mut terminal = term();
+    let mut parser = Processor::default();
+    let frames: Vec<(Vec<u8>, Vec<u8>)> =
+        (1..=4).map(|id| (transmit(id), place(id))).collect();
+    for (transmit, place) in &frames {
+        parser.advance(&mut terminal, transmit);
+        parser.advance(&mut terminal, place);
+    }
+    let mut next = 0usize;
+    group.bench_function("transmit_and_place_24px", |b| {
+        b.iter(|| {
+            let (transmit, place) = &frames[next % frames.len()];
+            next += 1;
+            parser.advance(&mut terminal, std::hint::black_box(transmit));
+            parser.advance(&mut terminal, std::hint::black_box(place));
+        })
+    });
+
+    // A relayout re-places the image it already sent.
+    group.bench_function("replace_uploaded_image", |b| {
+        let (_, place) = &frames[0];
+        b.iter(|| parser.advance(&mut terminal, std::hint::black_box(place)))
+    });
+    group.finish();
+}
+
+/// The renderer resolves one placement per placeholder run. With a fully
+/// populated table and a run that names no placement id, the lookup scans every
+/// placement of the image; this is the worst case the table bound allows.
+fn kitty_placeholder_resolve(c: &mut Criterion) {
+    use rio_vt::ansi::graphics::{VirtualPlacement, MAX_VIRTUAL_PLACEMENTS};
+    use rio_vt::ansi::kitty_virtual::resolve_virtual_placement;
+
+    let mut group = c.benchmark_group("kitty_placeholder_resolve");
+    let mut placements = rustc_hash::FxHashMap::default();
+    for id in 1..=MAX_VIRTUAL_PLACEMENTS as u32 {
+        placements.insert(
+            (7, id),
+            VirtualPlacement {
+                image_id: 7,
+                placement_id: id,
+                columns: 4,
+                rows: 2,
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+            },
+        );
+    }
+    group.bench_function("exact_placement_id", |b| {
+        b.iter(|| {
+            std::hint::black_box(resolve_virtual_placement(
+                &placements,
+                std::hint::black_box(7),
+                std::hint::black_box(512),
+            ))
+        })
+    });
+    group.bench_function("any_placement_full_table", |b| {
+        b.iter(|| {
+            std::hint::black_box(resolve_virtual_placement(
+                &placements,
+                std::hint::black_box(7),
+                std::hint::black_box(0),
+            ))
+        })
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    kitty_unicode_placeholders,
+    kitty_placeholder_resolve,
     native_untrusted_output,
     wsl_setup_input_hint,
     color_setup,

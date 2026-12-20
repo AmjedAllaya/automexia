@@ -1,6 +1,8 @@
 // Kitty graphics protocol virtual placement encoding/decoding
 
+use crate::ansi::graphics::VirtualPlacement;
 use crate::config::colors::{AnsiColor, ColorRgb};
+use rustc_hash::FxHashMap;
 
 /// The Kitty Unicode placeholder codepoint (U+10EEEE). Cells containing
 /// this codepoint are interpreted as image placeholders; their fg color
@@ -651,9 +653,122 @@ pub fn compute_run_geometry(
     })
 }
 
+/// Resolve the virtual placement a placeholder run refers to.
+///
+/// The placement id comes from the cell's underline colour. Per the kitty
+/// graphics protocol, "if it's omitted or zero, the terminal may choose any
+/// virtual placement of the given image", and clients routinely omit it:
+/// Neovim's TUI only emits the underline colour (SGR 58) for cells that carry
+/// an underline attribute, so the placeholder cells of an image plugin that
+/// registered its placement with `p=N` arrive with `placement_id == 0`. An
+/// absent underline colour and an explicit black one both decode to 0
+/// (`color_to_id`), matching kitty.
+///
+/// A non-zero id must match exactly, as in kitty. For id 0 an explicit `p=0`
+/// placement wins; otherwise the placement with the lowest id for that image
+/// is chosen, so the result never depends on hash-map iteration order. Every
+/// placeholder run is resolved on the render path, so the common cases
+/// (exact key, or `p=0`) stay a single lookup and only the id-0 fallback
+/// scans the map, which holds at most the bounded number of live virtual
+/// placements.
+pub fn resolve_virtual_placement(
+    placements: &FxHashMap<(u32, u32), VirtualPlacement>,
+    image_id: u32,
+    placement_id: u32,
+) -> Option<&VirtualPlacement> {
+    if placement_id != 0 {
+        return placements.get(&(image_id, placement_id));
+    }
+    if let Some(vp) = placements.get(&(image_id, 0)) {
+        return Some(vp);
+    }
+    placements
+        .iter()
+        .filter(|((img, _), _)| *img == image_id)
+        .min_by_key(|((_, pid), _)| *pid)
+        .map(|(_, vp)| vp)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn vp(image_id: u32, placement_id: u32) -> VirtualPlacement {
+        VirtualPlacement {
+            image_id,
+            placement_id,
+            columns: 4,
+            rows: 2,
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        }
+    }
+
+    #[test]
+    fn resolve_zero_placement_id_falls_back_to_any_placement_of_image() {
+        // An image plugin registers `p=11`; Neovim never sends the underline
+        // colour for non-underlined cells, so the cells decode to id 0.
+        let mut m = FxHashMap::default();
+        m.insert((7, 11), vp(7, 11));
+        m.insert((8, 3), vp(8, 3));
+        let got = resolve_virtual_placement(&m, 7, 0).expect("placement");
+        assert_eq!((got.image_id, got.placement_id), (7, 11));
+        assert!(resolve_virtual_placement(&m, 9, 0).is_none());
+    }
+
+    #[test]
+    fn resolve_zero_placement_id_prefers_lowest_id() {
+        let mut m = FxHashMap::default();
+        m.insert((7, 11), vp(7, 11));
+        m.insert((7, 0), vp(7, 0));
+        m.insert((7, 5), vp(7, 5));
+        let got = resolve_virtual_placement(&m, 7, 0).unwrap();
+        assert_eq!(got.placement_id, 0);
+        m.remove(&(7, 0));
+        assert_eq!(resolve_virtual_placement(&m, 7, 0).unwrap().placement_id, 5);
+    }
+
+    #[test]
+    fn resolve_zero_placement_id_is_independent_of_insertion_order() {
+        let ids = [40u32, 12, 99, 3, 57];
+        for rotation in 0..ids.len() {
+            let mut m = FxHashMap::default();
+            for k in 0..ids.len() {
+                let id = ids[(k + rotation) % ids.len()];
+                m.insert((7, id), vp(7, id));
+            }
+            assert_eq!(resolve_virtual_placement(&m, 7, 0).unwrap().placement_id, 3);
+        }
+    }
+
+    #[test]
+    fn resolve_nonzero_placement_id_must_match_exactly() {
+        let mut m = FxHashMap::default();
+        m.insert((7, 11), vp(7, 11));
+        m.insert((7, 0), vp(7, 0));
+        assert_eq!(
+            resolve_virtual_placement(&m, 7, 11).unwrap().placement_id,
+            11
+        );
+        assert!(resolve_virtual_placement(&m, 7, 12).is_none());
+        assert!(resolve_virtual_placement(&m, 8, 11).is_none());
+    }
+
+    #[test]
+    fn placeholder_cell_without_underline_colour_resolves_a_numbered_placement() {
+        // Cell as an application emits it: indexed foreground for the image
+        // id, row/column diacritics, no underline colour.
+        let combining = [DIACRITICS[1], DIACRITICS[2]];
+        let run = IncompletePlacement::from_cell(AnsiColor::Indexed(7), None, &combining)
+            .complete();
+        assert_eq!((run.image_id, run.placement_id), (7, 0));
+        let mut m = FxHashMap::default();
+        m.insert((7, 11), vp(7, 11));
+        let got = resolve_virtual_placement(&m, run.image_id, run.placement_id);
+        assert_eq!(got.map(|v| v.placement_id), Some(11));
+    }
 
     #[test]
     fn test_diacritic_conversion() {
