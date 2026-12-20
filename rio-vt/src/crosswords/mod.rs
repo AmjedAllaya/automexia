@@ -746,6 +746,15 @@ pub struct SessionActivity {
 /// without limit. No script stacks anywhere near this many marks on one base.
 const MAX_ZEROWIDTH_PER_CELL: usize = 64;
 
+/// Which way a scroll command moved the rows it shifted.
+#[derive(Clone, Copy)]
+enum ShiftedRows {
+    /// Toward the top of the screen (DL, SU): blank rows enter at the bottom.
+    Up,
+    /// Toward the bottom of the screen (IL, SD, RI): blank rows enter at the top.
+    Down,
+}
+
 #[derive(Debug)]
 pub struct Crosswords<U>
 where
@@ -2180,6 +2189,102 @@ impl<U: EventListener> Crosswords<U> {
         // under it; never report a position before the first row.
         let row = (pos.row.0 - top).max(0) as usize + 1;
         (row, pos.col.0 + 1)
+    }
+
+    /// The row `goto` counts from: the top margin while origin mode is set,
+    /// the top of the screen otherwise.
+    #[inline]
+    fn origin_row_offset(&self) -> Line {
+        if self.mode.contains(Mode::ORIGIN) {
+            self.scroll_region.start
+        } else {
+            Line(0)
+        }
+    }
+
+    /// `goto` for a row that is already absolute, such as the cursor's own.
+    #[inline]
+    fn goto_absolute_row(&mut self, row: Line, col: Column) {
+        let relative = row - self.origin_row_offset();
+        self.goto(relative, col);
+    }
+
+    /// The row CUU moves to. The cursor stops at the top margin when it is in
+    /// or below the scrolling region, and at the top of the screen when it is
+    /// above the region.
+    #[inline]
+    fn cursor_row_after_up(&self, rows: usize) -> Line {
+        let row = self.grid.cursor.pos.row;
+        let top = if row >= self.scroll_region.start {
+            self.scroll_region.start
+        } else {
+            Line(0)
+        };
+        std::cmp::max(row - rows, top)
+    }
+
+    /// The row CUD moves to. The cursor stops at the bottom margin when it is
+    /// in or above the scrolling region, and at the bottom of the screen when
+    /// it is below the region.
+    #[inline]
+    fn cursor_row_after_down(&self, rows: usize) -> Line {
+        let row = self.grid.cursor.pos.row;
+        let bottom = if row < self.scroll_region.end {
+            self.scroll_region.end - 1
+        } else {
+            self.grid.bottommost_line()
+        };
+        std::cmp::min(row + rows, bottom)
+    }
+
+    /// End the soft wrap of `line`: its last cell no longer says the text
+    /// continues on the next row.
+    fn end_soft_wrap(&mut self, line: Line) {
+        let last_column = self.grid.last_column();
+        // Read first: a mutable index would grow the row's occupied length for
+        // every row this looks at, wrapped or not.
+        if !self.grid[line][last_column].wrapline() {
+            return;
+        }
+        let cell = &mut self.grid[line][last_column];
+        cell.set_wrapline(false);
+        // A wide character that did not fit leaves a spacer here, and only
+        // while it continues on the next row.
+        if matches!(cell.wide(), Wide::LeadingSpacer) {
+            cell.set_wide(Wide::Narrow);
+        }
+    }
+
+    /// Keep soft wraps honest after IL, DL, SU, SD or RI moved the rows of
+    /// `origin..scroll_region.end` by `lines`.
+    ///
+    /// Rows that moved together stay joined, so their wraps are kept. A wrap
+    /// only breaks where the row below changed: above the shifted rows, whose
+    /// next row now is a different one, and on the last row that kept its text
+    /// when the rows below it were shifted out. Left alone, a later resize
+    /// would reflow those rows into one line that never was one.
+    fn end_soft_wraps_around_scroll(
+        &mut self,
+        origin: Line,
+        lines: usize,
+        direction: ShiftedRows,
+    ) {
+        let end = self.scroll_region.end;
+        let height = (end.0 - origin.0).max(0) as usize;
+        let moved = std::cmp::min(lines, height);
+        if moved == 0 {
+            return;
+        }
+        if origin.0 > 0 {
+            self.end_soft_wrap(Line(origin.0 - 1));
+        }
+        if moved < height {
+            let last_kept = match direction {
+                ShiftedRows::Up => Line(end.0 - moved as i32 - 1),
+                ShiftedRows::Down => Line(end.0 - 1),
+            };
+            self.end_soft_wrap(last_kept);
+        }
     }
 
     /// Damage the entire line at the cursor position
@@ -4902,7 +5007,18 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn goto_col(&mut self, col: Column) {
-        self.goto(self.grid.cursor.pos.row, col)
+        // `goto` takes a row relative to the top margin while origin mode is
+        // set, and the cursor row is already absolute.
+        self.goto_absolute_row(self.grid.cursor.pos.row, col)
+    }
+
+    #[inline]
+    fn goto_row_relative(&mut self, rows: usize) {
+        // VPR moves by whole rows in the frame CUP uses: the screen, or the
+        // scrolling region in origin mode. It stops at the edge of that frame,
+        // not at a margin the cursor sits inside of like CUD does.
+        let relative = self.grid.cursor.pos.row - self.origin_row_offset();
+        self.goto(relative + rows, self.grid.cursor.pos.col)
     }
 
     #[inline]
@@ -4920,28 +5036,33 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn move_up(&mut self, rows: usize) {
-        self.goto(self.grid.cursor.pos.row - rows, self.grid.cursor.pos.col)
+        let row = self.cursor_row_after_up(rows);
+        self.goto_absolute_row(row, self.grid.cursor.pos.col)
     }
 
     #[inline]
     fn move_down(&mut self, rows: usize) {
-        self.goto(self.grid.cursor.pos.row + rows, self.grid.cursor.pos.col)
+        let row = self.cursor_row_after_down(rows);
+        self.goto_absolute_row(row, self.grid.cursor.pos.col)
     }
 
     #[inline]
     fn move_down_and_cr(&mut self, rows: usize) {
-        self.goto(self.grid.cursor.pos.row + rows, Column(0))
+        let row = self.cursor_row_after_down(rows);
+        self.goto_absolute_row(row, Column(0))
     }
 
     #[inline]
     fn move_up_and_cr(&mut self, lines: usize) {
-        self.goto(self.grid.cursor.pos.row - lines, Column(0))
+        let row = self.cursor_row_after_up(lines);
+        self.goto_absolute_row(row, Column(0))
     }
 
     #[inline]
     fn scroll_up(&mut self, lines: usize) {
         let origin = self.scroll_region.start;
         self.scroll_up_relative(origin, lines);
+        self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Up);
     }
 
     #[inline]
@@ -4951,6 +5072,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
         if lines > 0 && self.scroll_region.contains(&origin) {
             self.scroll_up_relative(origin, lines);
+            self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Up);
         }
     }
 
@@ -5038,6 +5160,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     fn scroll_down(&mut self, lines: usize) {
         let origin = self.scroll_region.start;
         self.scroll_down_relative(origin, lines);
+        self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Down);
     }
 
     #[inline]
@@ -5045,6 +5168,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         let origin = self.grid.cursor.pos.row;
         if self.scroll_region.contains(&origin) {
             self.scroll_down_relative(origin, lines);
+            self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Down);
         }
     }
 
@@ -8238,6 +8362,13 @@ mod command_actions_tests;
 mod in_band_size_reports_tests;
 #[cfg(test)]
 mod soft_reset_tests;
+
+#[cfg(test)]
+mod pending_wrap_mark_tests;
+#[cfg(test)]
+mod relative_cursor_tests;
+#[cfg(test)]
+mod soft_wrap_tests;
 
 #[cfg(test)]
 mod tests {
