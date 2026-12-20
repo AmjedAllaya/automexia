@@ -57,6 +57,7 @@ from check_provider_auth_m7 import validate_repository as validate_provider_auth
 from check_provider_quick_actions_cp4 import (
     validate_repository as validate_provider_quick_actions_cp4,
 )
+from check_dependabot_pins import validate as validate_dependabot_pins
 from check_documentation_coverage import validate as validate_documentation_coverage
 from check_documentation_hygiene import validate as validate_documentation_hygiene
 from check_devops_alias_spec import validate_repository as validate_devops_alias_spec
@@ -330,6 +331,7 @@ def validate() -> None:
     counts["Markdown hygiene"] = validate_documentation_hygiene()
     counts["public/private documentation boundary"] = validate_repository_aligned_docs()
     counts["pinned Actions"] = validate_action_pins()
+    counts["Dependabot-ignored exact pins"] = validate_dependabot_pins()["pinned"]
 
     validate_repository_workflows()
     counts["platform workflow matrix"] = 1

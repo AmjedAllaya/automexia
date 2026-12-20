@@ -442,6 +442,10 @@ parallelism effect from an ordinary regression.
   command and unconditional trigger. It also freezes the
   checksum-pinned ShellCheck installation and explicit actionlint integration so
   workflow shell diagnostics cannot disappear on a contributor platform.
+- `tools/ci/check_dependabot_pins.py` reads every `Cargo.toml` and keeps the
+  Cargo `ignore` list in `.github/dependabot.yml` equal to the set of exact
+  `=x.y.z` pins; `tools/ci/test_dependabot_pins.py` covers every manifest shape,
+  both directions of drift and malformed or limited ignore entries.
 - `tools/ci/check_platform_coverage.py` parses workflow YAML and validates job
   graphs, permissions, timeouts, runners, evidence environments, signing,
   packaging, and final publication dependencies. Its mutation suite removes or
@@ -578,6 +582,32 @@ opened by an automation account whose login ends in `[bot]`, such as Dependabot,
 cannot certify the sign-off or write a fragment, so those rules do not apply to
 it; its title and protected-path review are still checked, and
 `.github/dependabot.yml` gives its titles a Conventional Commits prefix.
+
+### Dependabot and exact pins
+
+Cargo updates come in two shapes. One pull request carries every minor and patch
+release (`groups.cargo` with `update-types: [minor, patch]`), and each major
+release gets its own pull request, so one breaking crate cannot hold back the
+rest and its checks name the crate that needs work.
+
+A dependency written `name = "=1.2.3"` is a reviewed pin: other policy checks
+hold its exact text (for example the `zip` and Wasmtime parser pins of the
+ecosystem contract, and `flate2`, which stays on the PNG-compatible family). A
+Dependabot bump of one can never pass by itself, and when such crates were part
+of the grouped update they failed every job of an 80-update pull request at its
+first step. They are therefore listed under `ignore` in `.github/dependabot.yml`,
+and `tools/ci/check_dependabot_pins.py` (run by `tools/ci/validate_repository.py`
+in the repository policy job) fails when an exact pin is missing from that list
+or when an ignore entry names a crate that is no longer exactly pinned. Add a
+pin and its ignore entry in the same pull request, and remove both together.
+
+To update a pinned crate, edit its exact version, the policy text that holds it,
+and the lockfiles in one pull request and let the full CI run. GitHub applies
+`ignore` to security updates as well, so Dependabot will not open a security pull
+request for a pinned crate; an advisory in one still fails the `Dependency
+security` job and the scheduled dependency watch, which is the signal to update
+the pin by hand. To let Dependabot propose a crate again, loosen its pin and
+delete its ignore entry.
 
 The protected-path rule in [Governance](../GOVERNANCE.md) is separate because a
 repository can only satisfy it once a second independent reviewer exists. The
