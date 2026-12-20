@@ -609,6 +609,50 @@ security` job and the scheduled dependency watch, which is the signal to update
 the pin by hand. To let Dependabot propose a crate again, loosen its pin and
 delete its ignore entry.
 
+#### Landing a Dependabot update
+
+A green Dependabot pull request is rare for a graph this strict, because a
+dependency change has to satisfy several reviewed baselines at once. Work through
+them in order, and put every fix on the Dependabot branch with a normal commit
+(never a rebase, because Dependabot stops updating a branch someone else pushed
+to, so merge `main` into it when it falls behind):
+
+1. **Cargo Vet.** Every locked version needs an exemption or an import. Move the
+   version-specific exemption of an updated crate to its new version, add one for a
+   new crate (`safe-to-run` is enough for a package only tests reach), delete the
+   ones for packages that left the lockfile, and write a record under
+   `supply-chain/reviews/` with the crates.io evidence and its limits. See
+   [the supply-chain notes](../supply-chain/README.md).
+2. **Cargo Deny.** Two versions of one crate fail the `bans` check. Prefer moving
+   every Automexia crate to the new version, and add an exact-version `skip` with
+   its reason to `deny.toml` only while a third-party crate still needs the old
+   one.
+3. **Fuzz lockfile.** Dependabot proposes `fuzz/Cargo.lock` separately and later,
+   and a root pull request that merges first leaves it behind. Refresh it with
+   `cargo update` inside `fuzz/`, pinned to the versions the root lockfile
+   reviewed, so that `tools/ci/test_release_identity.py` still finds the same
+   release identity and reviewed packages in both lockfiles.
+4. **Code that the new release breaks.** Deprecations fail Clippy under
+   `-D warnings`, and a `#[non_exhaustive]` enum needs a wildcard arm. Engine
+   changes need a newly added inline or integration test (see
+   [Pull request policy](#pull-request-policy)).
+
+#### Major updates that wait for a migration
+
+A major update stays unmerged, and its pull request is closed so that Dependabot
+proposes the next release instead, when merging it would need work that CI
+cannot prove. At the last review these were:
+
+| Update | Why it waits |
+|---|---|
+| `windows` 0.62 to 0.101 and `process-wrap` 10 to 11 | The vendored `third-party/accesskit-windows` adapter fails to compile against the new COM object model, and `process-wrap` 11 needs the same `windows` generation, so the two move together. Porting needs native Windows runs of the accessibility adapter. |
+| `objc2` 0.5 to 0.6 and `objc2-app-kit` 0.2 to 0.3 | The vendored `third-party/accesskit-macos` adapter does not compile against the new Objective-C bindings (its `DeclaredClass` macros and `NSView` message types change), and the accessibility contract requires a source review of every adapter change. Porting needs native macOS runs. |
+| `bindgen` 0.72 to 0.73 | Release 0.73.2 builds against `syn` 3 while the released `prettyplease` still uses `syn` 2, so it does not compile on macOS. It waits for a release that resolves the mismatch. |
+
+Move one of these when the migration is scheduled: port the vendored adapter,
+raise the matching requirement in its `Cargo.toml`, and let the full CI run on
+Windows or macOS.
+
 The protected-path rule in [Governance](../GOVERNANCE.md) is separate because a
 repository can only satisfy it once a second independent reviewer exists. The
 check counts approvals that are bound to the exact head commit, excludes the
