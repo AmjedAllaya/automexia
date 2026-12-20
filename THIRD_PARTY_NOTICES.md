@@ -9,6 +9,52 @@ The inherited Rio, Sugarloaf, Corcovado, Teletypewriter, and related engine
 sources retain their upstream MIT notices. See `LICENSE`, `NOTICE.md`, and the
 crate-local license files.
 
+## Ghostty-derived code
+
+Parts of the engine were ported from, or closely follow, Ghostty
+(https://github.com/ghostty-org/ghostty), which is licensed under the MIT
+license reproduced below. That license applies to the identified parts and to
+nothing else in Automexia.
+
+- `sugarloaf/src/grid/shaders/grid.metal` and `grid.wgsl`: the full-screen vertex,
+  cell background and (Metal) cell text shader logic, ported from Ghostty's
+  `src/renderer/shaders/shaders.metal`.
+- `rio-fonts/src/nerd_font.rs`: the Nerd Font glyph constraint table and the
+  scaling and alignment logic, ported from `src/font/nerd_font_attributes.zig` and
+  `src/font/face.zig`. Ghostty generates that table from the `font-patcher`
+  metadata of Nerd Fonts (https://github.com/ryanoasis/nerd-fonts), whose source
+  code is licensed under the MIT license, Copyright (c) 2014 Ryan L McIntyre.
+- `rio-backend/src/config/hints.rs`: the default URL and path matching pattern,
+  derived from `src/config/url.zig`.
+- Other files cite Ghostty in their comments where they follow its design, for
+  example Kitty graphics placeholder placement in `rio-vt/src/ansi/kitty_virtual.rs`,
+  font fallback and variation handling under `sugarloaf/src/font/`, and image
+  layering in `sugarloaf/src/renderer/`. This notice applies to them as well.
+
+```text
+MIT License
+
+Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## RustCrypto InOut
 
 `third-party/inout/` contains a modified copy of InOut 0.2.2, licensed under
@@ -40,6 +86,38 @@ SIL Open Font License 1.1. The complete license is preserved at
 from the Nerd Fonts Symbols Only distribution and is distributed under the SIL
 Open Font License 1.1. The complete applicable license is preserved beside the
 font. Upstream: https://github.com/ryanoasis/nerd-fonts
+
+## Catppuccin palettes
+
+`themes/catppuccin-mocha.toml` and `themes/catppuccin-latte.toml` use the color
+values of the Catppuccin Mocha and Latte flavors and the role mapping of the
+official Catppuccin terminal ports, and are licensed under the MIT license below.
+Their headers list the few values Automexia changed to meet its text-contrast
+floor. Upstream: https://github.com/catppuccin/catppuccin
+
+```text
+MIT License
+
+Copyright (c) 2021 Catppuccin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## librashader-derived runtime files
 

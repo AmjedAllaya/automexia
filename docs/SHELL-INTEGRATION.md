@@ -79,6 +79,11 @@ shipped Bash integration after configuring its prompt. No profile is rewritten.
 The macOS system Bash is supported without requiring a Homebrew replacement.
 Bash before 4.4 uses a session-local command-boundary hook that preserves an
 existing DEBUG hook and command exit status; newer Bash uses its native PS0.
+Either path marks the start of each accepted command line exactly once, and
+never before its prompt is drawn: the older hook is armed only when Readline
+shows the prompt, after every prompt hook has run, so a hook that follows the
+integration in `PROMPT_COMMAND` is not mistaken for a typed command. The
+shell integration contract test drives a real PTY through both paths.
 Neither path changes history settings or Readline bindings.
 
 On Linux, ordinary Bash, Zsh and Fish sessions also load the packaged integration
@@ -140,6 +145,35 @@ PowerShell/PSReadLine, CMD, Bash/Readline, Zsh/ZLE, and Fish keep native command
 editing and completion. Disabling Automexia integration restores ordinary shell
 behavior.
 
+### Typed `ssh`
+
+Bash, Zsh and Fish sessions that run inside Automexia define an `ssh` function
+that starts the same system OpenSSH through `automexia +ssh --integration
+terminal`. The remote shell keeps working when the host has no `xterm-automexia`
+terminfo entry: the function makes `ssh` start with `TERM=xterm-256color` and
+offers `COLORTERM`, `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` to the host (see
+[terminal compatibility](CLI-REFERENCE.md#ssh-integration-planning) for the exact
+rules). It does not probe the configuration, inject a remote adapter or refuse
+to connect, and your arguments, standard streams and exit status reach OpenSSH
+unchanged.
+
+The function falls back to plain `command ssh` when the session's Automexia
+executable is unset, missing or not executable, and for the Windows executable
+seen from WSL. It never replaces an `ssh` alias or function you already
+defined. `type ssh` shows a function while it is active; use `command ssh` for
+the bare system client. Set `AUTOMEXIA_SSH=0` before the integration loads, or
+`AUTOMEXIA_SHELL_INTEGRATION=0`, to leave `ssh` untouched. To stop only the
+environment offer while keeping the `TERM` repair, run
+`automexia +ssh --integration terminal --forward-env=false -- host` directly.
+
+The function also carries the opt-in remote terminal definition: with
+`AUTOMEXIA_SSH_TERMINFO=1` in the shell, the first `ssh` to each host installs
+Automexia's terminfo entry into that account's `~/.terminfo` and the host then
+receives `xterm-automexia` unchanged. The install is off by default, bounded,
+remembered per host and never blocks the connection; see
+[terminal compatibility](CLI-REFERENCE.md#ssh-integration-planning) and
+`automexia +ssh-cache`.
+
 ### Icon-aware listings
 
 Enhanced listings preserve native objects and bytes in pipelines. Explicit
@@ -181,9 +215,12 @@ same check. Automexia's in-app popup can offer **Install Bash integration** and
 ```powershell
 automexia shell-integration doctor --wsl
 automexia shell-integration doctor --wsl Ubuntu --offer-install
+automexia shell-integration doctor --wsl --startup
 ```
 
-`--offer-install` opens the native setup dialog. For a WSL profile, select
+`--offer-install` opens the native setup dialog. `--startup` times a WSL
+launch instead and shows where the time goes; see
+[Troubleshooting](TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open). For a WSL profile, select
 **Check WSL setup** under **Settings → Profiles** to open the in-app popup.
 The check reads shell setup and listing-tool availability for the
 distribution's default user. A supported Ubuntu or Debian distribution with missing `eza` can offer
@@ -208,6 +245,26 @@ temporary resources.
 
 No integration hook presses Enter, launches an unrelated process, reads
 credentials, or contacts a network merely because the user types.
+
+### Directory names
+
+A directory name is as untrusted as any other shell output: a cloned repository
+or an unpacked archive can hold one containing an escape or bell byte. Printed
+raw, such a name would end the sequence that carries it and let the rest run as
+terminal output, for example an OSC 52 clipboard write. Bash, Zsh, Fish and
+PowerShell therefore never print the working directory raw:
+
+- The OSC 7 location report is percent-encoded. Every UTF-8 byte except letters,
+  digits and `- . _ ~ / :` becomes `%XX`, so `;`, `?`, `#` and `%` in a name can
+  no longer truncate or misread it. The terminal decodes it back to the exact
+  directory, and a name that is not valid UTF-8 simply reports no directory.
+- Control characters are removed from the window title.
+- Control characters in the prompt's path row are shown as `?`.
+
+This is done with shell builtins, so the prompt hook still starts no process.
+Windows `cmd.exe` paths cannot contain control characters and are not changed.
+`tools/ci/test_shell_escape_injection.py` runs each prompt hook in a directory
+with hostile names and inspects the exact bytes sent to the terminal.
 
 ## Testing
 

@@ -1,20 +1,168 @@
 # Quick Actions and reviewed workflows
 
-Open **Quick Actions** from `Ctrl+Shift+P` (`Cmd+Shift+P` on macOS). Use the arrows or Tab to choose a row,
-Enter to open it, and Escape to go back. Typing searches actions and management
-commands. All rows also support pointer activation.
+A **Quick Action** is a saved command you review before it reaches your
+terminal. Nothing runs on its own: you choose an action, read the exact
+command, and then insert it on your prompt (you press Enter) or copy it. A
+**workflow** is an ordered list of up to 32 such commands that Automexia sends
+one at a time after you approve it.
+
+## Open Quick Actions
+
+Press `Ctrl+Shift+O` (`Cmd+Shift+O` on macOS). You can also open the command
+palette with `Ctrl+Shift+P` (`Cmd+Shift+P`) and choose **Quick Actions** under
+**Tools**. Use the arrows or Tab to choose a row, Enter to open it, and Escape
+to go back. Typing searches actions and management commands. All rows also
+support pointer activation.
+
+A fresh installation shows no actions yet. The list explains what to do next,
+and **How Quick Actions work** opens a short in-app guide with the same ideas as
+this page.
+
+## Try it in two minutes
+
+1. Open Quick Actions, choose **New Quick Action**, then **One command**.
+2. Open **Name** and type a name. Open **Command** and type a command for your
+   shell. Leave **Risk level** as it is unless the command only reads
+   information.
+3. Choose **Preview** to see what will be inserted, then **Save** (`Ctrl/Cmd+S`).
+   Neither runs the command.
+4. Back in the list, choose your action. Read the exact command, then choose
+   **Insert without Enter**. The command appears on your prompt. Edit it if you
+   like, then press Enter yourself.
+
+## Start from a ready-made action
+
+Choose **Browse starter actions** to see reviewed, ready-made commands grouped by
+tool, such as Git, Docker, Kubernetes, Helm, Terraform and the major cloud
+command-line tools. Open a tool, then an action, to read the exact command, any
+value it will ask you for (for example a branch name) and its risk level. Choose
+**Add to my Quick Actions** to save your own copy.
+
+Adding a starter never runs it and does not check whether the tool is installed.
+If the tool is missing, your shell says so when you run the inserted command.
+The pack's page then says **Added**, and also says if the action will not show in
+the terminal you are in, because it is for another shell.
+Starters you add behave like any other saved action: they appear in the list and
+are marked **Starter** in **Manage saved actions**. Opening one shows its
+command, and lets you turn it on or off, **Delete…** it, or
+**Duplicate to change it**, because the commands of a starter are reviewed and
+fixed. An action you already added is marked **Added**.
+
+The same starters are available outside the app: `automexia packs list`,
+`automexia packs show <pack>` and `automexia packs enable <pack> <action>`.
+
+## Risk levels
+
+Risk is a label you set so Automexia knows how carefully to ask.
+
+| Level | Meaning | Extra confirmation |
+| --- | --- | --- |
+| Read-only | Only shows information | No |
+| Mutating | Changes something; review before Enter | No |
+| Destructive | Can delete or overwrite data | Yes, a second confirmation |
+| Privileged | Needs elevated rights | Yes, a second confirmation |
+
+New actions start as **Mutating**. The editor describes each level when you
+change it.
+
+## Where an action appears
+
+An action is saved for one shell and appears only in terminals that use that
+shell, because the same text can mean different things in PowerShell, CMD, Bash,
+Zsh and Fish. If you saved an action and cannot see it, check that the current
+terminal uses the same shell. When actions exist only for other shells, the list
+says how many and where they appear. **Manage saved actions** always lists every
+action, including disabled ones.
+
+## Choose what to make
+
+**New Quick Action** (`Ctrl/Cmd+N` inside the action list) asks what you want
+to make. Each choice is explained on the page.
+
+| Choice | Use it for |
+| --- | --- |
+| One command | A line you type often. It is inserted exactly as you wrote it. |
+| Command with blanks | A program with values that change, such as `git switch {branch}`. |
+| Several steps | A workflow: commands that run one after another after you approve. |
+| Start from a ready-made one | The starter actions above. |
+
+`Ctrl/Cmd+Shift+N` skips the question and starts a workflow.
+
+## Make a command that asks for values
+
+Choose **Command with blanks** and write the command the way you would type it,
+with `{name}` where a value goes:
+
+```text
+git switch {branch}
+```
+
+A blank is its own word, and its name uses lowercase letters, digits, `-` and
+`_`. Use the same name twice to ask for it once. After you accept the command
+the editor shows each blank with the question Automexia will ask, for example
+**Question for {branch}**. Open it to change the wording. Editing the command
+later keeps the questions for blanks that are still there.
+
+When you use the action Automexia asks for each value, then shows the exact
+command before anything reaches your terminal. Each value is passed as one
+word, quoted for your shell, so a value such as `x; rm -rf y` stays text and
+cannot add a second command.
+
+Every word is passed exactly as written, so pipes, redirects, quotes, `$` and
+backticks are not expanded. Automexia says so instead of saving something that
+would quietly do nothing; choose **One command** for a line that needs shell
+syntax. Names, descriptions and questions never run anything and should not
+contain passwords or tokens.
+
+A command with blanks is offered in every shell because it is quoted for the
+shell that uses it. **Works in** limits it to the shell of the terminal where you
+are creating it, and back again. The first word is a program name such as `git`,
+not a path such as `./deploy`; Automexia says so instead of saving it.
+
+When you use the action, a value is checked as you type it. If your shell cannot
+carry it safely (for example a `%` in CMD) you are asked again with the reason,
+and pressing Enter on an empty required value asks again instead of doing
+nothing. An action that already exists with a word the
+one-line form cannot hold, such as a word with a space, keeps the editor that
+lists its arguments one by one.
+
+## Preview before you save
+
+**Preview** is a row in the editor. It shows, without running or saving
+anything:
+
+- whether the draft can be saved, and if not, the first thing to fix, in the same
+  words **Save** would use;
+- the exact command your shell would receive. For a command with blanks each
+  blank gets an example value, `example-branch` for `{branch}` unless the blank has
+  a default, and the command is quoted for the shell of the terminal you are in
+  (or the first shell the action supports);
+- **Try a value for {branch}**, to type another value and see how it is quoted.
+  A value the shell cannot carry safely is explained rather than altered;
+- for a workflow, its steps in order.
+
+Long commands continue over several rows; the review you get when you use the
+action always shows the complete command, however long, and a reason an action
+cannot be used is shown in full too. The preview does not look for the
+program, so it works the same on a machine that does not have it.
 
 ## Save a command
 
-Choose **New Quick Action** (`Ctrl/Cmd+N` inside the action list). Enter a name,
-the command text and its shell. Description is optional. The shell selector
+Choose **New Quick Action** (`Ctrl/Cmd+N` inside the action list), then **One
+command**. Enter a name, the command text and its shell. Description is optional. The shell selector
 keeps PowerShell, CMD, Bash, Zsh and Fish commands separate; the same text can
 have different meanings in different shells.
 
 Open a field with Enter. `Ctrl/Cmd+A` selects its value, typing or paste replaces
-it, Enter accepts it and Escape cancels that field edit. `Ctrl/Cmd+S` saves the
-draft. Saving never runs the command. Escape from the editor asks before
-discarding changes.
+it, Enter accepts it and Escape cancels that field edit. Paste works in the
+fields and in the question for a value: a trailing line break is dropped and a tab
+becomes a space, while text of several lines is not pasted, because a saved
+command and a value are one line. `Ctrl/Cmd+S` saves the draft. Saving never runs
+the command. Escape from the editor asks before discarding changes, and only
+when something changed.
+
+When a save is refused, the row to change is highlighted and the sentence says
+what to fix.
 
 Choose the saved action to review it. **Insert without Enter** puts its text in
 the current terminal's input buffer; edit it or press Enter yourself. **Copy**
@@ -23,17 +171,80 @@ confirmation. Existing typed actions retain their exact arguments and shell
 quoting; their public parameters are requested before review. Secret parameters
 remain unavailable in this interface.
 
-**Manage saved actions** provides editing, duplication, enable/disable and
-confirmed deletion. Built-in actions are copied before editing. Changes are
-saved to the existing `actions/actions.toml` store under the configuration
-directory. The terminal does not write a separate action preference database.
-If another window changes that store, the save fails without overwriting it.
-Your draft remains open: choose **Duplicate** to preserve it as a separate
-action, or discard it and reopen the saved version.
+Changes are saved to the existing `actions/actions.toml` store under the
+configuration directory. The terminal does not write a separate action preference
+database. If another window changes that store, the save fails without
+overwriting it and says so in a few short lines. Your draft remains open: choose
+**Duplicate** to preserve it as a separate action, or discard it and reopen the
+saved version.
+
+After you save an action that will not show in the list of the terminal you are in
+(it is turned off, or it is for another shell), a page says so and why, with a way
+back to the list and to **Manage saved actions**.
+
+## Manage saved actions
+
+**Manage saved actions** is where you look after everything you have saved. It is
+a list you can search, filter, and change one action or many at a time, and the
+last change can be taken back.
+
+**The list.** The first rows say how much is saved, for example
+`12 saved · 3 starters · 2 off`. Your own actions come first, then imported ones
+and starters, each by name, in the same order every time. Each row says whether
+the action is **Off** or a **Starter**, its risk, and the shell it is for, so you
+can see why one is missing from a terminal. Type to search by name.
+
+**Show** cycles the list through **All actions**, **Your actions**, **Starters**,
+**Turned off** and **Other shells** (actions that are on but are saved for a
+different shell than this terminal's). A filter that holds nothing is skipped, and
+the filter is remembered until you close Quick Actions. It only changes what the
+list shows; nothing is changed or deleted by it.
+
+**One action.** Choose an action to open its page. It shows the description, the
+whole command (or every step of a workflow), its risk, the shells it works in, its
+source (yours, imported, or which starter pack), the table columns it fills, and
+why it is not offered in this terminal if it is off or for another shell. A name
+used by more than one action is pointed out. The page offers:
+
+- **Edit** for your own and imported actions. Saving or leaving the editor
+  returns to this page.
+- **Turn off** or **Turn on**, saved at once. A turned-off action is kept but is
+  never offered.
+- **Duplicate** (or **Duplicate to change it** for a starter or other action whose
+  commands are fixed), which opens an editable copy as a draft.
+- **Delete…**, which asks first on a page that starts on **Keep it**.
+
+**Many at once.** **Change many at once…** acts on every action in the current
+filter: turn them all off or on (only those that would change are counted) or
+**Delete all…**, which lists the first names and the number of the rest before it
+asks. For example, choose the **Starters** filter to turn every starter off.
+
+**Undo.** After turning actions on or off or deleting them, an **Undo** row at the
+top of the list and of the action's page takes the change back exactly, including
+a deletion. Undo is kept until you leave the manager, edit an action, or make
+another change; it is not saved. A change made in another window since then makes
+Undo refuse and say so, and nothing is changed.
+
+Every change is one all-or-nothing save to the same store as the editor, so a
+change to many actions is never half done, and a change made from an out-of-date
+view is refused instead of overwriting another window. Actions that follow a
+workspace cannot be turned on or off here.
+
+### If a saved action is missing
+
+- The action is saved for another shell. Open **Manage saved actions** and choose
+  the **Other shells** filter, or open the action: its page names the shell. Switch
+  to a terminal that uses it.
+- The action is turned off. Choose the **Turned off** filter, open the action and
+  choose **Turn on**.
+- The search text does not match. Clear the search box.
+- Another window saved a conflicting change. Your draft stays open; use
+  **Duplicate** to keep it.
 
 ## Build a workflow
 
-Choose **New workflow** (`Ctrl/Cmd+Shift+N` inside Quick Actions). Name it and
+Choose **Several steps** under **New Quick Action**, or **New workflow**
+(`Ctrl/Cmd+Shift+N` inside Quick Actions). Name it and
 open **Step 1**. Each step has:
 
 - **Command:** one command line, at most 4,096 bytes. The selected shell parses
@@ -103,11 +314,91 @@ Runs are tied to their original terminal identity and are never transferred to
 a replacement pane. Closing the terminal or restarting Automexia does not resume
 an old run, even when the workspace itself is recovered.
 
+## Fill an action from a table row
+
+A typed action can be written to apply to the rows of a table, such as `kubectl`
+pods or `docker ps` output, and to take its values from the row you choose
+instead of asking you to type them.
+
+**In the editor.** Make a **Command with blanks**, for example
+`kubectl logs {pod}`, and open **Fill from a table**. It lists each blank, and
+for each you type the name of the table column whose cell fills it (empty means
+you are asked each time). **Also require columns** names further columns the
+table must have, and **Stop offering on tables** clears the columns. Editing the
+command later keeps the columns for blanks that are still there and drops the
+rest. The row is offered only for a command you wrote or imported that inserts or
+copies.
+
+**In a file.** The same thing can be written as a `table_row` section in a
+portable file and imported with `automexia actions import`:
+
+```toml
+[actions.table_row]
+requires = ["Ready"]
+bindings = [
+  { placeholder = "pod", column = "NAME" },
+  { placeholder = "namespace", column = "NAMESPACE" },
+]
+```
+
+- **`bindings`** name the table column whose cell fills each placeholder. One
+  column may fill several placeholders. A placeholder with no binding is asked
+  for as usual.
+- **`requires`** lists further columns the table must have, to tell tables apart
+  that share the bound ones. Every bound column is required already.
+- Names ignore case and extra spaces. A table that repeats a needed name does
+  not match, because the action cannot tell which cell you mean. Column order
+  and extra columns do not matter, so `-o wide` keeps working.
+- A cell that says there is no value (empty, `-`, `--`, `<none>`, `<unknown>`,
+  `<nil>`, `n/a`) fills nothing. You are asked for that value as usual, and an
+  empty answer uses the placeholder's default; the marker is never inserted as
+  if it were an argument.
+
+To use one, open the [focused table viewer](table-output.md) (**Ctrl+Shift+P →
+Tools → View Table Output**), move to a row and press **Enter**, or choose **Row
+actions**. The list shows only the actions that apply to that table. Choosing
+one fills in the row's cells, asks for anything the row did not supply, and
+opens the usual review: **Insert without Enter** or **Copy**. A table needs a
+header for this, and an action list opened this way belongs to the pane the
+table came from.
+
+The action must be a typed action that you wrote or imported, and it can only
+**insert** or **copy**. It cannot run, start a workflow, project an alias, use a
+secret reference, or ship in a built-in pack. Each cell is quoted for the shell
+like any value you type, and a cell the shell cannot carry safely (control or
+direction characters, a `%` in CMD, or more than 4,096 bytes) stops the review
+rather than being changed. A fixed set of limits applies: 32 bound columns, 32
+required columns and 128 bytes per column name.
+
+The example above is also saved as a test fixture,
+`tests/fixtures/command-productivity/cp2-quick-actions/table-row-pod-logs.toml`.
+
 ## Portable files and compatibility
 
+**Import and export** in the Quick Actions list moves your own actions between
+computers or keeps a backup. Both work on files on the computer Automexia runs on.
+
+- **Export my actions** asks where to save a new file. It suggests
+  `automexia-quick-actions.toml` in the terminal's folder when that is a folder on
+  this computer; you can type any path, and `~/` means your home folder. It never
+  overwrites an existing file. Built-in and session actions, and actions with a fixed
+  working folder (which only mean something on their own machine), are left out, and
+  the result says how many.
+- **Import actions from a file** asks for the file, then shows what is in it before
+  anything changes: how many actions, which ones (by name, with their risk, up to
+  six and then a count), and which of those would replace one you already have. **Import**
+  saves them; if some already exist, the only way forward is the plainly named
+  **Replace and import**, and the highlight starts on the safe row. If your actions
+  change in another window between the preview and the import, the import is refused
+  and you preview again. A changed, oversized, non-text, linked or otherwise
+  malformed file is refused with a one-line reason.
+
+Imported actions are saved, never run: review each one before you use it, as with
+any other. Files and paths stay on this computer; nothing is uploaded.
+
 The existing `automexia actions import` and `automexia actions export` commands
-handle portable files; use their `--help` for preview/apply and revision options.
-Import does not run an action. Review any imported command before Run.
+handle the same portable files and offer overwrite and machine-path options; use
+their `--help` for preview/apply and revision options.
 
 The action document remains schema 1. Workflows add a `workflow` template with
 its own `version = 1`, explicit ordered steps, and `mode = "run-workflow"`.
@@ -115,3 +406,8 @@ Existing insert/copy documents keep their behavior. Unknown workflow versions
 are rejected. Older builds cannot read workflow variants: export/back up the
 actions first and remove workflow entries before downgrading. Run progress and
 prompt receipts are temporary, content-free state; they are never persisted.
+
+Table row actions add an optional `table_row` section to the same schema 1
+document. Documents without it are written exactly as before. Older builds
+reject a document that has one and keep their last good copy, so before a
+downgrade export the actions and remove the `table_row` sections.

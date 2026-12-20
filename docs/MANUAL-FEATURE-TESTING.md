@@ -228,6 +228,25 @@ Temporarily make an integration resource unavailable in the isolated profile.
 Expected result: the terminal and shell still launch; the error is bounded and
 redacted; repair or disable instructions work.
 
+### SHELL-05 — named places
+
+In each installed integrated shell run `amx cd`, `amx cd desktop`, `amx cd
+Docs`, `amx cd home/<existing subfolder>`, `amx cd nowhere` and `amx cd
+--print desktop`. In Command Prompt use `amxcd` for the folder-changing forms. On Windows, repeat with a Desktop that OneDrive or an
+administrator redirected. In a Windows-backed WSL distribution, also run `amx cd
+winhome` and `amx cd desktop`, once with the default `/mnt` automount and once
+with a changed `automount.root`.
+
+Expected result: the listing shows each place and marks missing folders; a valid
+place changes the shell's directory and updates the prompt path; an unknown,
+ambiguous or missing place prints one bounded message and leaves the directory
+unchanged; `--print` changes nothing. The Windows desktop is found where it
+really is. With the default automount the WSL folders open; with a changed root
+they are reported as unavailable or fail in the shell's own `cd`, never in a
+wrong folder. In Command Prompt `amxcd desktop` changes the directory and a
+missing place leaves it unchanged; `amx google` queries behave as before; with
+`AUTOMEXIA_AMX=0` neither macro exists.
+
 ## Images
 
 ### IMAGE-01 — local raster preview
@@ -271,6 +290,30 @@ resize storms.
 
 Expected result: remote input semantics match local terminal semantics and
 closing the session cleans up the owned local client process.
+
+### SSH-04 — remote terminal type
+
+From a Bash, Zsh or Fish pane, connect to an authorized loopback fixture whose
+terminfo database has no `xterm-automexia` entry. Run `echo $TERM`, `clear`,
+`less` and `vim`, then repeat with `AUTOMEXIA_SSH_TERMINFO=1`, with
+`AUTOMEXIA_SSH=0`, and from inside `tmux`.
+
+Expected result: without the opt-in the remote `TERM` is `xterm-256color` and
+the programs work; with it the first connection reports one install line, the
+remote `TERM` is `xterm-automexia` and `infocmp xterm-automexia` finds the entry
+in the fixture account's `~/.terminfo`, and the second connection installs
+nothing. With `AUTOMEXIA_SSH=0` the plain client is used. Inside `tmux` the
+multiplexer's terminal type is untouched.
+
+### SSH-05 — install failure never blocks the session
+
+Repeat SSH-04 with the opt-in against a fixture account that has no `tic`, a
+read-only home, a `RemoteCommand`, a wrong user, and an unreachable port.
+
+Expected result: the interactive login still starts (or fails exactly as plain
+OpenSSH does) with `xterm-256color`; OpenSSH's own diagnostics stay visible; only
+the missing `tic` or read-only home is remembered, and
+`automexia +ssh-cache` lists and removes it without contacting any host.
 
 ## Accessibility and visual review
 
@@ -329,6 +372,137 @@ Uninstall after creating only synthetic configuration and sessions.
 
 Expected result: packaged files are removed, user-owned data follows the
 documented retention rule, and no child processes or startup hooks remain.
+
+## Windows host and live-agent scenarios
+
+Hosted CI compiles Windows and macOS code and runs the portable tests on Linux.
+It cannot start a Windows installer, a real WSL distribution, a signed-in
+Windows session, a desktop notification service, or a real coding agent. The
+scenarios below cover behavior that only those can show. Run each on a clean
+Windows 11 profile with WSL 2 and a systemd-enabled distribution unless the
+scenario says otherwise, and record the result with the
+[final record](#final-record) fields. A scenario you could not run is **not
+run**, never passed.
+
+### WSL-01 — first `wsl` after sign-in
+
+Install the MSI, open Automexia once, then sign out and back in to Windows
+without opening Automexia. Wait five seconds, run `wsl --list --running`, then
+run `wsl` in PowerShell and in Command Prompt.
+
+Expected result: the distribution is listed as running or starting, and `wsl`
+waits only for what is left of its start; it opens in about the time a launch
+takes when WSL already runs. Closing and reopening Automexia keeps the
+distribution running. `wsl --shutdown` or signing out ends the background
+helper. Setting `keep-warm = false` under `[wsl]` starts nothing at the next
+sign-in and stops a running helper. An upgrade leaves one helper and asks for no
+reboot, and uninstalling removes the sign-in entry
+([ADR 0101](adr/0101-wsl-sign-in-warm-up.md)).
+
+### WSL-02 — startup check
+
+Run `automexia shell-integration doctor --wsl --startup` once with WSL stopped
+and once with it running, in a distribution where Docker is installed and its
+services are enabled at boot.
+
+Expected result: the report times both launches, lists the slowest services, and
+names the change for Docker and for a `wait-online` service when either takes a
+second or more. It changes no setting and starts nothing that remains running
+beyond the shell startup files the distribution already runs. Applying a
+suggested change yourself, then running `wsl --shutdown` and the check again,
+shortens the reported boot.
+
+### WSL-03 — Docker, cloud and Terraform tags in a WSL pane
+
+In a WSL pane with no cloud variables exported, create a synthetic Docker client
+configuration, a synthetic AWS, Azure or Google Cloud profile file, and a
+`.terraform` directory, then change into the Terraform directory.
+
+Expected result: each matching tag appears without exporting anything; a symbolic
+link, an oversized file or a missing file shows no tag; an exported selector
+keeps precedence; no provider CLI or network call starts. Use only synthetic
+profile names.
+
+### WSL-04 — `wsl --shutdown` in an Automexia pane
+
+With keep-warm on and the distribution running because of it, open an integrated
+PowerShell pane and run `Get-Process wsl, automexia`: it lists the hidden `wsl.exe`
+that holds the distribution and a second `automexia.exe`, the background helper
+besides the window you are in. Then type
+exactly `wsl --shutdown`, and afterwards run `Get-Process wsl, automexia` again.
+Time a later stop with `Measure-Command { wsl --shutdown }`, then repeat with
+`keep-warm = false` after waiting a minute.
+
+Expected result: once the command returns, the hidden `wsl.exe` and the helper
+are gone, `wsl --list --running` lists nothing, and nothing starts WSL again by
+itself. Typing a plain `wsl`, or opening a WSL tab, warms WSL and starts the
+helper again. `wsl --shutdown; wsl --list`, `wsl --shutdown` in Command Prompt
+and `wsl --terminate <name>` are not recognized and behave as before. The command
+takes as long as the distribution needs to stop; record both times. On a host
+without WSL, or with no registered distribution, no error appears.
+
+### AGENT-01 — live hook round trip
+
+With `[agents] enabled = true`, install the hooks for Claude Code and Codex,
+trust them in Codex, and start `automexia agent board` in its own pane. In a pane
+Automexia opened afterward, ask each agent to run an allowed command, a command
+a rule denies, and a command no rule covers.
+
+Expected result: the allowed command runs without a prompt, the denied command is
+blocked with the rule's reason, and the third waits for your answer on the board.
+Each decision appears in the audit log, and `automexia agent audit verify` passes.
+Stop the board and repeat: with `on-error = "defer"` each agent asks in its own
+prompt as before. On Windows the hook is answered by `amx.exe` without the
+desktop program starting; confirm in the process list that no second
+`automexia.exe` appears per gated call, and that the delay before an answer
+feels immediate.
+
+### AGENT-02 — agent in WSL, board on Windows
+
+Run the board on Windows and an agent inside WSL, with its hooks installed using
+the explicit settings file and `--shell posix` form from the
+[agent workspace guide](user-guide/agent-workspace.md#windows-and-wsl).
+
+Expected result: the WSL agent's calls appear on the Windows board and are
+answered, because both sides share the spool directory. Run
+`automexia agent doctor` from each side; it names anything missing and the
+command that fixes it.
+
+### AGENT-03 — doctor, worktrees, managed policy and audit export
+
+Run `automexia agent doctor`, create two worktrees for two tasks, verify a signed
+managed policy and then a tampered copy, and export the audit log, once without
+filters and once with `--since` and `--until`.
+
+Expected result: the doctor reports each check, the worktrees do not share
+uncommitted changes, and a policy that cannot be trusted makes every call ask
+rather than allow. The unfiltered JSON export verifies again with
+`automexia agent audit verify --path`; the filtered export contains exactly the
+records inside the window (`--since` included, `--until` excluded) and says it is
+a selection that cannot be verified as a chain.
+
+### NOTIFY-01 — program notifications
+
+On an installed copy, run a command that prints an OSC 9 or OSC 777
+notification while the window is focused, then while it is not, then with
+`notifications.from-output = false`, then print more than three in five seconds.
+
+Expected result: nothing appears while the window is focused; one appears while
+it is not, under Automexia's name rather than a generic one; none appear with
+the setting off; at most three appear in any five-second window. A body that
+contains markup shows as plain text.
+
+### PERF-01 — idle window
+
+Open a window with one idle pane that has about ten thousand lines of
+scrollback. Leave it unfocused for ten minutes and watch CPU and wakeups in
+Task Manager or Performance Monitor.
+
+Expected result: CPU stays near zero, the window does not redraw on a timer, and
+the session recovery file's modification time does not change while the pane is
+untouched. Typing one command updates it within the checkpoint interval. Run the
+application benchmark campaign described in [Testing](TESTING.md) on the same
+host to record the `idle_frames` and idle CPU metrics.
 
 ## Contributor verification
 

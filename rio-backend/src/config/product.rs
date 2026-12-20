@@ -11,6 +11,8 @@ pub const PRODUCT_NAME: &str = "Automexia Terminal";
 pub const EXECUTABLE_NAME: &str = "automexia";
 pub const APPLICATION_ID: &str = "io.github.AmjedAllaya.AutomexiaTerminal";
 pub const WM_CLASS: &str = "AutomexiaTerminal";
+/// Freedesktop desktop-entry and icon-theme name installed by Linux packages.
+pub const DESKTOP_ENTRY: &str = "automexia-terminal";
 pub const URL_SCHEME: &str = "automexia";
 pub const TERM_PROGRAM: &str = "Automexia";
 pub const CONFIG_HOME_ENV: &str = "AUTOMEXIA_CONFIG_HOME";

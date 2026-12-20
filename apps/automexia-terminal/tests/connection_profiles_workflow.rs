@@ -77,6 +77,49 @@ fn saved_connection_create_edit_reopen_and_confirmed_remove_use_one_library() {
 }
 
 #[test]
+fn saved_connection_takes_ipv6_and_a_pasted_destination_in_one_step() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Add);
+    enter(&mut editor, ProfileFocus::Name, "Lab IPv6");
+    enter(
+        &mut editor,
+        ProfileFocus::Host,
+        "operator@[2001:db8::1]:2222",
+    );
+    let draft = editor.draft.as_ref().unwrap();
+    assert_eq!(draft.host, "2001:db8::1");
+    assert_eq!(draft.user, "operator");
+    assert_eq!(draft.port, "2222");
+    save(&runtime, &mut editor, ProfileAction::Save);
+
+    let id = runtime.catalog()[0].summary.id.clone();
+    let prepared = runtime.prepare_direct_openssh(&id).unwrap();
+    assert_eq!(
+        prepared.profile().public_target,
+        "operator@[2001:db8::1]:2222"
+    );
+    assert!(prepared
+        .user_owned_command()
+        .ends_with(" -l operator -p 2222 2001:db8::1"));
+
+    // The saved address reopens as the same exact host, and a paste appended to
+    // an existing host is plain text that the strict save check still refuses.
+    editor.apply(ProfileAction::Edit);
+    assert_eq!(editor.draft.as_ref().unwrap().host, "2001:db8::1");
+    editor.apply(ProfileAction::Focus(ProfileFocus::Host));
+    editor.apply(ProfileAction::Append("@evil".into()));
+    assert_eq!(editor.draft.as_ref().unwrap().host, "2001:db8::1@evil");
+    assert!(matches!(
+        editor.apply(ProfileAction::Save),
+        ProfileEffect::None
+    ));
+    assert!(editor.notice.is_some());
+}
+
+#[test]
 fn saved_connection_binding_stays_external_and_never_falls_back_to_another_identity() {
     let temporary = tempfile::tempdir().unwrap();
     let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
@@ -247,4 +290,60 @@ fn saved_connections_overlay_owns_text_input_and_blocks_outer_sections() {
     controller.profile_action(ProfileAction::Key(HubKey::Escape), Box::new(|| {}));
     assert!(controller.profile_editor().is_none());
     assert!(controller.open_credentials());
+}
+
+#[test]
+fn text_a_field_refuses_is_reported_instead_of_silently_dropped() {
+    let mut editor = ProfileEditor::new(&HubLibrarySnapshot::default());
+    editor.apply(ProfileAction::Add);
+    enter(&mut editor, ProfileFocus::Name, "Team shell");
+    assert!(editor.notice.is_none());
+
+    // A paste that does not fit changes nothing and says so, to the eye and to
+    // a screen reader.
+    editor.apply(ProfileAction::Append("x".repeat(300)));
+    assert_eq!(editor.draft.as_ref().unwrap().name, "Team shell");
+    assert!(editor
+        .notice
+        .is_some_and(|notice| notice.contains("longer")));
+    assert!(editor
+        .accessibility_tree()
+        .iter()
+        .any(|node| node.id == "saved-connection-notice" && node.live));
+
+    // The next accepted edit clears the refusal.
+    editor.apply(ProfileAction::Append(" 2".into()));
+    assert_eq!(editor.draft.as_ref().unwrap().name, "Team shell 2");
+    assert!(editor.notice.is_none());
+
+    // Control and bidirectional characters are refused with their own reason.
+    for hostile in ["\u{202e}", "\n", "\u{061c}"] {
+        editor.apply(ProfileAction::Append(hostile.into()));
+        assert_eq!(editor.draft.as_ref().unwrap().name, "Team shell 2");
+        assert!(
+            editor
+                .notice
+                .is_some_and(|notice| notice.contains("characters")),
+            "{hostile:?}"
+        );
+        // Deleting is an accepted edit too, so it clears the refusal; put the
+        // character back so every round starts from the same text.
+        editor.apply(ProfileAction::Backspace);
+        assert!(editor.notice.is_none());
+        editor.apply(ProfileAction::Append("2".into()));
+    }
+
+    // A field with a short limit refuses the same way, and a refused paste is
+    // a refusal only: it never stores part of the text.
+    editor.apply(ProfileAction::Focus(ProfileFocus::Port));
+    editor.apply(ProfileAction::SelectAll);
+    editor.apply(ProfileAction::Append("2222".into()));
+    editor.apply(ProfileAction::Append("22".into()));
+    assert_eq!(editor.draft.as_ref().unwrap().port, "2222");
+    assert!(editor
+        .notice
+        .is_some_and(|notice| notice.contains("longer")));
+    editor.apply(ProfileAction::Append("2".into()));
+    assert_eq!(editor.draft.as_ref().unwrap().port, "22222");
+    assert!(editor.notice.is_none());
 }

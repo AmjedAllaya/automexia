@@ -20,7 +20,40 @@ CACHE_INITIALIZER = r'''printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v2\n' "$RU
 
 
 class FreePlanContractTests(unittest.TestCase):
-    def test_windows_package_rehearsal_is_opt_in_and_preserves_default_deep_checks(self):
+    # The manual deep workflow chooses its jobs by the `scope` input. Each scope is
+    # a promise to the person who dispatches it, so the exact membership is frozen
+    # here: a new job must be assigned a scope on purpose.
+    DEEP_SCOPE_OPTIONS = ["all", "windows-packaging", "performance"]
+    DEEP_PERFORMANCE_JOBS = {
+        "performance-trend",
+        "benchmarks-controlled",
+        "performance-controlled-windows",
+        "application-windows",
+    }
+
+    @staticmethod
+    def deep_job_runs_in_scope(job: dict, scope: str) -> bool:
+        """Evaluate only the leading `inputs.scope` clause of a job condition.
+
+        The clause must be a disjunction of `inputs.scope ==|!= '<name>'` terms,
+        optionally parenthesized; anything else is refused instead of guessed.
+        """
+        import re
+
+        condition = job.get("if")
+        if condition is None:
+            return True
+        leading = str(condition).split(" && ", 1)[0].strip()
+        results = []
+        for term in leading.split("||"):
+            match = re.fullmatch(r"inputs\.scope\s*(==|!=)\s*'([a-z-]+)'", term.strip(" ()"))
+            if match is None:
+                raise AssertionError(f"unsupported scope condition: {condition!r}")
+            equal = scope == match.group(2)
+            results.append(equal if match.group(1) == "==" else not equal)
+        return any(results)
+
+    def test_deep_scopes_select_exactly_their_promised_jobs(self):
         import yaml
 
         workflow = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8"))
@@ -28,17 +61,152 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertEqual(set(trigger), {"workflow_dispatch"})
         scope = trigger["workflow_dispatch"]["inputs"]["scope"]
         self.assertEqual(scope["default"], "all")
-        self.assertEqual(scope["options"], ["all", "windows-packaging"])
+        self.assertEqual(scope["options"], self.DEEP_SCOPE_OPTIONS)
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        for name, job in workflow["jobs"].items():
-            if name == "unsigned-windows":
-                self.assertNotIn("if", job)
-                self.assertEqual(job["strategy"]["matrix"]["target"],
-                                 ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"])
-                self.assertLessEqual(job["timeout-minutes"], 90)
-            else:
-                self.assertTrue(job["if"].startswith("inputs.scope != 'windows-packaging'"), name)
+        jobs = workflow["jobs"]
+
+        selected = {
+            option: {name for name, job in jobs.items() if self.deep_job_runs_in_scope(job, option)}
+            for option in self.DEEP_SCOPE_OPTIONS
+        }
+        self.assertEqual(selected["all"], set(jobs), "the default scope must keep every deep check")
+        self.assertEqual(selected["windows-packaging"], {"unsigned-windows"})
+        self.assertEqual(selected["performance"], self.DEEP_PERFORMANCE_JOBS)
+        for forbidden in ("fuzz", "miri", "sanitizers", "unsigned-windows", "unsigned-linux", "unsigned-macos"):
+            self.assertNotIn(forbidden, selected["performance"])
+        self.assertEqual(
+            jobs["unsigned-windows"]["strategy"]["matrix"]["target"],
+            ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"],
+        )
+        self.assertLessEqual(jobs["unsigned-windows"]["timeout-minutes"], 90)
+        for name, job in jobs.items():
             self.assertFalse(job.get("continue-on-error", False), name)
+
+    def test_self_hosted_deep_jobs_stay_gated_on_their_runner_variables_in_every_scope(self):
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8"))
+        gated = {
+            "native-gui-resize-stress": "AUTOMEXIA_NATIVE_GUI_RUNNER",
+            "native-windows-deep": "AUTOMEXIA_WINDOWS_DEEP_RUNNER",
+            "native-wsl-session-clone": "AUTOMEXIA_WSL_RUNNER",
+            "benchmarks-controlled": "AUTOMEXIA_BENCHMARK_RUNNER",
+            "performance-controlled-windows": "AUTOMEXIA_WINDOWS_PERFORMANCE_RUNNER",
+            "application-windows": "AUTOMEXIA_APPLICATION_BENCHMARK_RUNNER",
+        }
+        for name, variable in gated.items():
+            with self.subTest(job=name):
+                self.assertIn(f"vars.{variable} == '1'", workflow["jobs"][name]["if"])
+
+    def test_the_scope_evaluator_rejects_conditions_it_cannot_prove(self):
+        for condition in (
+            "github.actor == 'someone'",
+            "inputs.scope == 'all' || vars.X == '1'",
+            "contains(inputs.scope, 'all')",
+        ):
+            with self.subTest(condition=condition), self.assertRaises(AssertionError):
+                self.deep_job_runs_in_scope({"if": condition}, "all")
+        self.assertTrue(self.deep_job_runs_in_scope({}, "performance"))
+        self.assertFalse(
+            self.deep_job_runs_in_scope({"if": "inputs.scope == 'all' && (vars.X == '1')"}, "performance")
+        )
+
+    def test_only_the_watch_and_the_trend_run_on_a_schedule_and_the_trend_is_weekly_and_read_only(self):
+        import re
+        import yaml
+
+        scheduled = []
+        for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+            workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+            trigger = workflow.get("on", workflow.get(True))
+            if "schedule" in trigger:
+                scheduled.append(path.name)
+        self.assertEqual(scheduled, ["dependency-watch.yml", "performance-trend.yml"])
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/performance-trend.yml").read_text(encoding="utf-8"))
+        trigger = workflow.get("on", workflow.get(True))
+        self.assertEqual(set(trigger), {"schedule", "workflow_dispatch"})
+        (entry,) = trigger["schedule"]
+        # One run a week: a fixed minute, hour and weekday, every month.
+        self.assertRegex(entry["cron"], r"^[0-9]{1,2} [0-9]{1,2} \* \* [0-6]$")
+        self.assertEqual(workflow["permissions"], {"contents": "read", "actions": "read"})
+        self.assertEqual(set(workflow["jobs"]), {"performance-trend"})
+        job = workflow["jobs"]["performance-trend"]
+        self.assertEqual(job["runs-on"], "ubuntu-24.04")
+        self.assertLessEqual(job["timeout-minutes"], 60)
+        self.assertFalse(job.get("continue-on-error", False))
+        # A manual dispatch always runs; the schedule can be paused by a variable.
+        self.assertIn("github.event_name == 'workflow_dispatch'", job["if"])
+        self.assertIn("vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'", job["if"])
+        # An unreadable history must fail the run and must never replace the kept one.
+        uploads = [step for step in job["steps"] if step.get("with", {}).get("name") == "performance-trend-history"]
+        self.assertEqual(len(uploads), 1)
+        for state in ("fetched", "none", "fresh"):
+            self.assertIn(f"steps.history.outputs.state == '{state}'", uploads[0]["if"])
+        self.assertNotIn("'failed'", uploads[0]["if"])
+        self.assertIn("default_branch", uploads[0]["if"])
+        (failure,) = [step for step in job["steps"] if step.get("name") == "Fail when the history could not be read"]
+        self.assertIn("steps.history.outputs.state == 'failed'", failure["if"])
+        for step in job["steps"]:
+            self.assertFalse(step.get("continue-on-error", False), step.get("name"))
+            if step.get("uses", "").startswith("actions/checkout@"):
+                self.assertEqual(step["with"], {"persist-credentials": False})
+        source = (ROOT / ".github/workflows/performance-trend.yml").read_text(encoding="utf-8")
+        live = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotRegex(live, re.compile(r"secrets\.|self-hosted", re.MULTILINE))
+
+    def test_the_scheduled_trend_runs_the_same_rules_as_the_manual_performance_scope(self):
+        import yaml
+
+        def commands(path, job):
+            workflow = yaml.safe_load((ROOT / ".github/workflows" / path).read_text(encoding="utf-8"))
+            return [step["run"] for step in workflow["jobs"][job]["steps"] if "perf_trend.py run" in step.get("run", "")]
+
+        self.assertEqual(commands("performance-trend.yml", "performance-trend"),
+                         commands("nightly.yml", "performance-trend"))
+        self.assertEqual(len(commands("nightly.yml", "performance-trend")), 1)
+
+    def test_scheduled_performance_trend_mutations_are_rejected(self) -> None:
+        cron = "  - cron: '23 4 * * 1'"
+        for old, new, expected in (
+            (cron, "  - cron: '23 4 * * *'", "at most weekly"),
+            (cron, "  - cron: '*/30 * * * 1'", "at most weekly"),
+            (cron, cron + "\n  - cron: '23 4 * * 4'", "at most weekly"),
+            ("  workflow_dispatch:\n    inputs:", "  push:\n  workflow_dispatch:\n    inputs:", "only on its schedule"),
+            ("  schedule:\n", "  pull_request:\n  schedule:\n", "only on its schedule"),
+            ("  actions: read", "  actions: write", "read-only contents and actions permissions"),
+            ("  actions: read", "  actions: read\n  id-token: read", "read-only contents and actions permissions"),
+            ("  contents: read\n", "  contents: write\n", "read-only contents and actions permissions"),
+            ("    runs-on: ubuntu-24.04\n", "    runs-on: [self-hosted, Linux]\n", "GitHub-Free Ubuntu runner"),
+            ("    timeout-minutes: 60\n", "    timeout-minutes: 360\n", "60-minute hard timeout"),
+            ("    if: github.event_name == 'workflow_dispatch' || vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'\n", "",
+             "pause switch"),
+            ("  group: performance-trend\n", "  group: other\n", "single in-flight run"),
+            ("        persist-credentials: false\n", "        persist-credentials: true\n", "credential persistence"),
+            ("python tools/ci/perf_trend.py assess ", "echo skipped ", "comparison with the recorded history"),
+            ("steps.history.outputs.state == 'fetched'", "true", "keeps an unread history from replacing"),
+            ("steps.history.outputs.state == 'failed'", "false", "when the recorded history could not be read"),
+            ("    timeout-minutes: 60\n", "    timeout-minutes: 60\n    continue-on-error: true\n", "unable to ignore failures"),
+            ("      shell: bash\n", "      shell: bash\n      env:\n        TOKEN: ${{ secrets.TOKEN }}\n",
+             "unable to ignore failures"),
+            ("\njobs:\n", "\njobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n", "exactly one job"),
+        ):
+            with self.subTest(old=old, new=new):
+                result = self.run_checker_with_replacement(old, new, "performance-trend.yml")
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(expected, result.stderr)
+
+    def test_a_schedule_cannot_be_added_to_another_workflow(self) -> None:
+        for workflow, old in (
+            ("s2-assurance.yml", "on:\n  workflow_dispatch:\n"),
+            ("linux-early-access.yml", "name: Linux Early Access release\n"),
+        ):
+            with self.subTest(workflow=workflow):
+                result = self.run_checker_with_replacement(
+                    old, old + "  schedule:\n  - cron: '0 0 * * 1'\n" if old.startswith("on:") else
+                    old + "on:\n  schedule:\n  - cron: '0 0 * * 1'\n", workflow)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"{workflow} must not run on a schedule", result.stderr)
 
     def test_native_windows_process_ownership_has_real_ci_coverage(self):
         import yaml
@@ -167,7 +335,7 @@ class FreePlanContractTests(unittest.TestCase):
         import yaml
 
         pin = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
-        for name in ("ci.yml", "release.yml", "nightly.yml", "linux-early-access.yml", "accessibility-native.yml", "windows-editor-native.yml"):
+        for name in ("ci.yml", "release.yml", "nightly.yml", "linux-early-access.yml", "accessibility-native.yml", "windows-editor-native.yml", "performance-trend.yml"):
             with self.subTest(workflow=name):
                 workflow = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
                 # A global default cannot override the checkout's toolchain file.
@@ -203,7 +371,7 @@ class FreePlanContractTests(unittest.TestCase):
         }
         self.assertEqual(len(benchmark_jobs), 1)
         name, job = next(iter(benchmark_jobs.items()))
-        # The Intel UI scenarios consume most of their 90-minute budget.
+        # The Intel UI scenarios consume most of their 150-minute budget.
         # Release-profile compilation must not cancel the benchmark workload.
         self.assertNotEqual(name, "controlled-visual")
         self.assertNotIn("needs", job)
@@ -211,7 +379,7 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertFalse(job.get("continue-on-error", False))
         self.assertGreater(job["timeout-minutes"], 0)
         self.assertLessEqual(job["timeout-minutes"], 45)
-        self.assertEqual(jobs["controlled-visual"]["timeout-minutes"], 90)
+        self.assertEqual(jobs["controlled-visual"]["timeout-minutes"], 150)
         self.assertEqual(set(job["strategy"]["matrix"]["runner"]), {"macos-26", "macos-26-intel"})
         commands = []
         for step in job["steps"]:
@@ -268,6 +436,28 @@ class FreePlanContractTests(unittest.TestCase):
             source = workflow.read_text(encoding="utf-8")
             self.assertIn(old, source)
             workflow.write_text(source.replace(old, new, 1), encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, str(CHECKER)],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+
+    def run_checker_with_nth_replacement(
+        self, old: str, new: str, occurrence: int, workflow_name: str = "ci.yml"
+    ) -> subprocess.CompletedProcess[str]:
+        """Replace one specific copy of text that several jobs share."""
+        with tempfile.TemporaryDirectory(dir=TEST_TEMP_PARENT) as temporary:
+            root = Path(temporary)
+            self.populate_contract_root(root)
+            workflow = root / ".github" / "workflows" / workflow_name
+            source = workflow.read_text(encoding="utf-8")
+            position = -1
+            for _ in range(occurrence):
+                position = source.index(old, position + 1)
+            workflow.write_text(source[:position] + new + source[position + len(old) :], encoding="utf-8")
             return subprocess.run(
                 [sys.executable, str(CHECKER)],
                 cwd=root,
@@ -469,9 +659,12 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertIn("compiler cache", completed.stderr)
 
     def test_quality_cache_is_initialized_once_before_startup(self) -> None:
-        for workflow_name in ("ci.yml", "linux-early-access.yml"):
+        # Every job that restores the compiler cache initializes its generation
+        # itself: CI has three Linux jobs, Linux Early Access has one.
+        for workflow_name, cache_jobs in (("ci.yml", 3), ("linux-early-access.yml", 1)):
             source = (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
-            self.assertEqual(source.count(CACHE_INITIALIZER), 1)
+            self.assertEqual(source.count(CACHE_INITIALIZER), cache_jobs)
+            self.assertEqual(source.count("id: sccache"), cache_jobs)
             self.assertLess(source.index(CACHE_INITIALIZER), source.index("id: sccache"))
             self.assertNotIn("SCCACHE_GHA_VERSION:", source)
             # GitHub rejects env-context references in job-level env. Keep the
@@ -500,10 +693,11 @@ class FreePlanContractTests(unittest.TestCase):
     def test_linux_runner_cache_handoff_preserves_environment_file(self) -> None:
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "native Linux workflow tests require Bash")
-        for workflow_name in ("ci.yml", "linux-early-access.yml"):
+        for workflow_name, cache_jobs in (("ci.yml", 3), ("linux-early-access.yml", 1)):
             source = (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
             lines = [line.strip() for line in source.splitlines() if "SCCACHE_GHA_VERSION" in line]
-            self.assertEqual(len(lines), 1)
+            self.assertEqual(len(lines), cache_jobs)
+            self.assertEqual(len(set(lines)), 1)
             for pin, expected in (
                 ("1.96.1", "OTHER=kept\nSCCACHE_GHA_VERSION=automexia-rust-1.96.1-v2\n"),
                 ("2.0.0", "OTHER=kept\nSCCACHE_GHA_VERSION=automexia-rust-2.0.0-v2\n"),
@@ -557,6 +751,226 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertRegex(completed.stderr, r"automatic free hosted|scheduled")
 
+    def test_the_reviewed_scheduled_workflows_are_exactly_the_watch_and_the_trend(self) -> None:
+        completed = self.run_checker(
+            ("workflows/s1-assurance.yml", "\nschedule:\n  - cron: '0 0 * * *'\n")
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("s1-assurance.yml must not run on a schedule", completed.stderr)
+        self.assertIn("dependency-watch.yml and performance-trend.yml", completed.stderr)
+
+    def test_dependency_watch_stays_daily_compile_free_and_switchable(self) -> None:
+        cases = (
+            ("'17 5 * * *'", "'17 * * * *'", "exactly once a day"),
+            (
+                "    if: ${{ vars.AUTOMEXIA_DEPENDENCY_WATCH != 'off' }}\n",
+                "",
+                "repository-variable off switch",
+            ),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            ("cargo-audit audit --deny warnings", "cargo-audit audit", "warnings-denied"),
+            (
+                "        if: ${{ github.event_name != 'pull_request' }}\n",
+                "",
+                "skipped for pull requests",
+            ),
+            (
+                "permissions:\n  contents: read\nconcurrency:",
+                "permissions:\n  contents: write\nconcurrency:",
+                "may only write its tracking issue",
+            ),
+            (
+                "        id: audit\n",
+                "        id: audit\n        continue-on-error: true\n",
+                "must not ignore failures",
+            ),
+            (
+                "      - name: Fail the run when the audit failed\n",
+                "      - run: cargo build --locked\n      - name: Fail the run when the audit failed\n",
+                "compile-free",
+            ),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected):
+                completed = self.run_checker_with_replacement(
+                    old, new, "dependency-watch.yml"
+                )
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_main_policy_runs_for_every_main_commit_and_stays_cheap_and_read_only(self) -> None:
+        group = "main-policy-${{ github.event.pull_request.number || github.sha }}"
+        cases = (
+            (group, "main-policy-${{ github.ref }}", "a concurrency group per commit"),
+            (
+                "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                "cancel-in-progress: true",
+                "a concurrency group per commit",
+            ),
+            ("  push:\n    branches: [main]\n", "  push:\n", "push trigger limited to main"),
+            ("  workflow_dispatch:\n", "  workflow_dispatch:\n  merge_group:\n", "only on pushes to main"),
+            (
+                "    if: ${{ vars.AUTOMEXIA_MAIN_POLICY != 'off' }}\n",
+                "",
+                "repository-variable off switch",
+            ),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            (
+                "        run: python3 -m unittest discover -s tools/ci -p 'test_*.py'\n",
+                "        run: echo skipped\n",
+                "complete Python contract suite",
+            ),
+            (
+                "        run: python3 tools/ci/validate_repository.py\n",
+                "        run: echo skipped\n",
+                "repository validator",
+            ),
+            (
+                "permissions:\n  contents: read\nconcurrency:",
+                "permissions:\n  contents: write\nconcurrency:",
+                "read-only, hosted and unable to ignore failures",
+            ),
+            (
+                "      - name: Select Python\n",
+                "      - name: Compile\n        run: cargo build --locked\n      - name: Select Python\n",
+                "compile-free",
+            ),
+            (
+                "jobs:\n  policy:\n",
+                "jobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n  policy:\n",
+                "exactly one job",
+            ),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, old=old[:40]):
+                completed = self.run_checker_with_replacement(old, new, "main-policy.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_runner_capacity_retry_stays_a_narrow_compile_free_api_caller(self) -> None:
+        # The workflow re-runs CI with write access to Actions, so every way it
+        # could start consuming pull request code or widen its authority must
+        # fail closed, and every boundary it relies on must be pinned.
+        trigger = "  workflow_run: # zizmor: ignore[dangerous-triggers]"
+        cases = (
+            (
+                "    workflows: [CI]\n",
+                "    workflows: [CI, Stable release]\n",
+                "a trigger limited to completed CI runs",
+            ),
+            ("    types: [completed]\n", "    types: [requested]\n", "a trigger limited to completed CI runs"),
+            ("  workflow_dispatch:\n    inputs:", "  pull_request_target:\n  workflow_dispatch:\n    inputs:", "only after a CI run"),
+            ("permissions: {}\n", "permissions:\n  contents: read\n", "empty workflow-level permission set"),
+            ("      actions: write\n", "      actions: read\n", "Actions write, checks read and contents read"),
+            ("      checks: read\n", "      checks: write\n", "Actions write, checks read and contents read"),
+            ("      contents: read\n", "      contents: write\n", "Actions write, checks read and contents read"),
+            (
+                "    if: ${{ vars.AUTOMEXIA_CI_CAPACITY_RETRY != 'off' && ",
+                "    if: ${{ ",
+                "repository-variable off switch",
+            ),
+            ("    timeout-minutes: 10\n", "    timeout-minutes: 60\n", "10-minute timeout"),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            (
+                "          persist-credentials: false\n",
+                "          persist-credentials: false\n          ref: ${{ github.event.workflow_run.head_sha }}\n",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "          persist-credentials: false\n",
+                "          persist-credentials: false\n          repository: someone/else\n",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}\n",
+                "          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}\n"
+                "          BRANCH: ${{ github.event.workflow_run.head_branch }}\n"
+                "          SHA: ${{ github.event.workflow_run.head_sha }}\n",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "      - name: Decide whether",
+                "      - uses: actions/download-artifact@0123456789012345678901234567890123456789\n"
+                "      - name: Decide whether",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "          GH_TOKEN: ${{ github.token }}\n",
+                "          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}\n",
+                "must not check out or consume pull request code",
+            ),
+            (
+                "    runs-on: ubuntu-24.04\n",
+                "    runs-on: ubuntu-24.04\n    continue-on-error: true\n",
+                "unable to ignore failures",
+            ),
+            (
+                "          APPLY: ${{ github.event_name == 'workflow_run' || inputs.apply }}\n",
+                "          APPLY: 'true'\n",
+                "automatic re-runs after CI and report-only manual dispatch",
+            ),
+            (
+                '          python3 tools/ci/retry_unacquired_jobs.py "${arguments[@]}"\n',
+                "          echo skipped\n",
+                "reviewed decision script",
+            ),
+            (
+                "          python3 tools/ci/retry_unacquired_jobs.py",
+                "          cargo build --locked\n          python3 tools/ci/retry_unacquired_jobs.py",
+                "compile-free",
+            ),
+            (
+                trigger,
+                trigger + "\n    # second\n  workflow_dispatch: # zizmor: ignore[dangerous-triggers]",
+                "single reviewed dangerous-triggers exception",
+            ),
+            (
+                "jobs:\n  retry:\n",
+                "jobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n  retry:\n",
+                "exactly one job",
+            ),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, old=old[:48]):
+                completed = self.run_checker_with_replacement(old, new, "runner-capacity-retry.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_runner_capacity_retry_exception_is_the_only_unreviewed_zizmor_ignore(self) -> None:
+        # The CI contract fails the pull request when zizmor reports a high
+        # finding, so each suppression must stay reviewed and justified in place.
+        completed = self.run_checker_with_replacement(
+            "  workflow_dispatch:\n    inputs:",
+            "  workflow_dispatch: # zizmor: ignore[excessive-permissions]\n    inputs:",
+            "runner-capacity-retry.yml",
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("single reviewed dangerous-triggers exception", completed.stderr)
+
+    def test_ci_keeps_the_name_the_capacity_retry_reacts_to(self) -> None:
+        completed = self.run_checker_with_replacement("name: CI\n", "name: Continuous integration\n")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("must keep the name CI", completed.stderr)
+
+    def test_main_policy_matches_the_policy_steps_of_ci(self) -> None:
+        import yaml
+
+        def commands(path: str, job: str) -> list[str]:
+            workflow = yaml.safe_load((ROOT / ".github/workflows" / path).read_text(encoding="utf-8"))
+            return [
+                line.strip()
+                for step in workflow["jobs"][job]["steps"]
+                for line in step.get("run", "").splitlines()
+                if line.strip().startswith(("python3 ", "python "))
+            ]
+
+        watched = commands("ci.yml", "policy")
+        for command in commands("main-policy.yml", "policy"):
+            if command.startswith("python3 -m pip"):
+                continue
+            with self.subTest(command=command):
+                self.assertIn(command, watched)
+
     def test_private_environment_is_rejected(self) -> None:
         completed = self.run_checker(
             ("workflows/s2-assurance.yml", "\n  environment: stable-release\n")
@@ -583,26 +997,112 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 
-    def test_only_the_release_coverage_job_may_use_a_hosted_windows_runner(self) -> None:
-        with tempfile.TemporaryDirectory(dir=TEST_TEMP_PARENT) as temporary:
-            root = Path(temporary)
-            shutil.copytree(ROOT / ".github", root / ".github")
-            workflow = root / ".github" / "workflows" / "ci.yml"
-            source = workflow.read_text(encoding="utf-8")
-            source = source.replace(
-                "  quality:\n", "  unexpected-windows:\n    runs-on: windows-2025\n  quality:\n", 1
+    def test_only_the_release_coverage_and_compile_jobs_may_use_a_hosted_native_runner(self) -> None:
+        cases = (
+            ("unexpected-windows", "windows-2025", "unexpected-windows uses windows-2025"),
+            ("unexpected-macos", "macos-26", "unexpected-macos uses macos-26"),
+            ("unexpected-intel-macos", "macos-26-intel", "unexpected-intel-macos uses macos-26-intel"),
+        )
+        for job, runner, expected in cases:
+            with self.subTest(job=job), tempfile.TemporaryDirectory(dir=TEST_TEMP_PARENT) as temporary:
+                root = Path(temporary)
+                shutil.copytree(ROOT / ".github", root / ".github")
+                workflow = root / ".github" / "workflows" / "ci.yml"
+                source = workflow.read_text(encoding="utf-8")
+                source = source.replace(
+                    "  quality:\n", f"  {job}:\n    runs-on: {runner}\n  quality:\n", 1
+                )
+                workflow.write_text(source, encoding="utf-8")
+                completed = subprocess.run(
+                    [sys.executable, str(CHECKER)],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("only release-candidate-coverage, windows-compile and macos-compile", completed.stderr)
+            self.assertIn(expected, completed.stderr)
+
+    def test_compile_jobs_cannot_move_to_another_native_runner(self) -> None:
+        for old, new, expected in (
+            ("    runs-on: windows-2025\n    timeout-minutes: 75\n",
+             "    runs-on: macos-26\n    timeout-minutes: 75\n",
+             "windows-compile uses macos-26"),
+            ("    runs-on: macos-26\n    timeout-minutes: 75\n",
+             "    runs-on: macos-26-intel\n    timeout-minutes: 75\n",
+             "macos-compile uses macos-26-intel"),
+        ):
+            with self.subTest(expected=expected):
+                completed = self.run_checker_with_replacement(old, new)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_compile_jobs_cannot_lose_their_native_bounded_contract(self) -> None:
+        for job, check, runner in (
+            ("windows-compile", "Windows compile check", "windows-2025"),
+            ("macos-compile", "macOS compile check", "macos-26"),
+        ):
+            anchor = f"    name: {check}\n    runs-on: {runner}\n    timeout-minutes: 75\n"
+            cases = (
+                (anchor, anchor.replace(check, check.replace(" check", "")), "required check name"),
+                (anchor, anchor.replace(f"runs-on: {runner}", "runs-on: ubuntu-24.04"), "standard hosted"),
+                (anchor, anchor.replace("75", "360"), "75-minute timeout"),
+                (anchor, anchor + "    if: github.event_name == 'push'\n", "unconditionally"),
+                (anchor, anchor + "    needs: quality\n", "independently of other jobs"),
+                (anchor, anchor + "    continue-on-error: true\n", "must not ignore failure"),
             )
-            workflow.write_text(source, encoding="utf-8")
-            completed = subprocess.run(
-                [sys.executable, str(CHECKER)],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("only release-candidate-coverage", completed.stderr)
+            for old, new, expected in cases:
+                with self.subTest(job=job, expected=expected):
+                    completed = self.run_checker_with_replacement(old, new)
+                    self.assertNotEqual(completed.returncode, 0)
+                    self.assertIn(expected, completed.stderr)
+                    self.assertIn(job, completed.stderr)
+        for source_fragment in (
+            "          cargo check --workspace --all-targets --locked\n",
+            "        run: cargo check --workspace --all-targets --locked\n",
+        ):
+            with self.subTest(command=source_fragment.strip()):
+                completed = self.run_checker_with_replacement(
+                    source_fragment,
+                    source_fragment.replace(" --locked", ""),
+                )
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn("a locked native workspace compile", completed.stderr)
+
+    def test_pull_request_policy_job_cannot_lose_its_boundaries(self) -> None:
+        head = (
+            "    name: Pull request policy\n"
+            "    if: ${{ github.event_name == 'pull_request' }}\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    timeout-minutes: 10\n"
+            "    permissions:\n"
+            "      contents: read\n"
+            "      pull-requests: read\n"
+        )
+        cases = (
+            (head, head.replace("Pull request policy", "PR policy"), "required check name"),
+            (head, head.replace("    if: ${{ github.event_name == 'pull_request' }}\n", ""), "pull-request-only trigger"),
+            (head, head.replace("ubuntu-24.04", "ubuntu-latest"), "GitHub-Free Ubuntu runner"),
+            (head, head.replace("timeout-minutes: 10", "timeout-minutes: 120"), "10-minute timeout"),
+            (head, head.replace("pull-requests: read", "pull-requests: write"), "read-only contents and pull-request permissions"),
+            (head, head + "    needs: quality\n", "independently of other jobs"),
+            (head, head + "    continue-on-error: true\n", "must not ignore failure"),
+            ("          fetch-depth: 0\n          persist-credentials: false\n\n      - name: Enforce title",
+             "          persist-credentials: false\n\n      - name: Enforce title", "full history"),
+            ("python3 tools/ci/check_pr_policy.py --format-approvals",
+             "python3 tools/ci/check_pr_policy.py --count-approvals", "exact-head approval collection"),
+            ("vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'report'", "vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'enforce'",
+             "review-mode repository variable"),
+            ("vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '2'", "vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '0'",
+             "approval-count repository variable"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected):
+                completed = self.run_checker_with_replacement(old, new)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
 
     def test_required_hosted_assurance_scanners_cannot_be_removed(self) -> None:
         completed = self.run_checker(
@@ -702,19 +1202,52 @@ class FreePlanContractTests(unittest.TestCase):
     def test_quality_job_resource_envelope_cannot_be_weakened(self) -> None:
         # A real hosted run exhausted its free private-runner envelope while
         # linking the all-feature test graph. Each mutation must fail closed.
+        sizing_step = (
+            "      - name: Size build and test parallelism from the runner\n"
+            "        env:\n"
+            "          # Optional repository variables that replace the measured values.\n"
+            "          AUTOMEXIA_CI_BUILD_JOBS: ${{ vars.AUTOMEXIA_CI_BUILD_JOBS }}\n"
+            "          AUTOMEXIA_CI_TEST_THREADS: ${{ vars.AUTOMEXIA_CI_TEST_THREADS }}\n"
+            '        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"\n'
+        )
+        python_dependency_step = (
+            "      - name: Install pinned Python policy dependency\n"
+            "        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3\n"
+        )
+        toolchain_block = (
+            "      - name: Install pinned Rust toolchain\n"
+            "        shell: bash\n"
+            "        run: |\n"
+            "          set -euo pipefail\n"
+            '          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy\n'
+            "          python tools/ci/rust_toolchain.py verify --kind development\n"
+            f"          {CACHE_INITIALIZER}\n"
+        )
+        job_env = "      CARGO_PROFILE_DEV_DEBUG: '0'\n"
         cases = (
-            ("CARGO_BUILD_JOBS: '1'", "CARGO_BUILD_JOBS: '2'"),
             ("CARGO_PROFILE_DEV_DEBUG: '0'", "CARGO_PROFILE_DEV_DEBUG: '1'"),
             ("CARGO_PROFILE_TEST_DEBUG: '0'", "CARGO_PROFILE_TEST_DEBUG: '1'"),
-            ("NEXTEST_TEST_THREADS: '1'", "NEXTEST_TEST_THREADS: '2'"),
             ("run: cargo clean", "run: echo skip-clean"),
+            # The runner decides parallelism. Any fixed assignment, including the
+            # old small-runner value, is refused so it cannot starve or waste one.
+            (job_env, job_env + "      CARGO_BUILD_JOBS: '1'\n"),
+            (job_env, job_env + "      CARGO_BUILD_JOBS: '4'\n"),
+            (job_env, job_env + "      NEXTEST_TEST_THREADS: '1'\n"),
+            (job_env, job_env + "      NEXTEST_TEST_THREADS: '8'\n"),
+            # The sizing step must run exactly once, before any Rust command.
+            (sizing_step, ""),
+            (sizing_step, sizing_step + sizing_step),
             (
-                "      CARGO_BUILD_JOBS: '1'\n",
-                "      CARGO_BUILD_JOBS: '1'\n      CARGO_BUILD_JOBS: '1'\n",
+                sizing_step + python_dependency_step + toolchain_block,
+                python_dependency_step + toolchain_block + sizing_step,
+            ),
+            (
+                '        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"\n',
+                '        run: echo "sizing skipped"\n',
             ),
         )
         for old, new in cases:
-            with self.subTest(setting=old):
+            with self.subTest(setting=old, replacement=new[:60]):
                 completed = self.run_checker_with_replacement(old, new)
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn("resource envelope", completed.stderr)
@@ -735,13 +1268,76 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("resource envelope", completed.stderr)
 
+    def test_every_linux_ci_job_keeps_the_shared_resource_envelope(self) -> None:
+        # quality, native-ui and visual-baseline each measure their own runner
+        # and restore their own compiler cache, so each copy is mutated alone.
+        sizing = '        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"\n'
+        labels = {1: "quality", 2: "native UI", 3: "visual baseline"}
+        cases = (
+            (sizing, '        run: echo "sizing skipped"\n', "resource envelope must size build and test"),
+            ("      RUSTC_WRAPPER: sccache\n", "", "resource envelope must keep exactly one job-level RUSTC_WRAPPER"),
+            (
+                "      CARGO_PROFILE_DEV_DEBUG: '0'\n",
+                "      CARGO_PROFILE_DEV_DEBUG: '0'\n      CARGO_BUILD_JOBS: '1'\n",
+                "resource envelope must size CARGO_BUILD_JOBS from the runner",
+            ),
+            (
+                "      CARGO_PROFILE_DEV_DEBUG: '0'\n",
+                "      CARGO_PROFILE_DEV_DEBUG: '0'\n      NEXTEST_TEST_THREADS: '4'\n",
+                "resource envelope must size NEXTEST_TEST_THREADS from the runner",
+            ),
+            ("        id: sccache\n", "", "compiler cache must keep exactly one compiler-cache step identity"),
+            (
+                "          persist-credentials: false\n\n      - name: Select Python for compiler-policy bootstrap\n",
+                "          persist-credentials: false\n          fetch-depth: 0\n\n"
+                "      - name: Select Python for compiler-policy bootstrap\n",
+                "economical shallow checkout",
+            ),
+        )
+        for old, new, expected in cases:
+            for occurrence, label in labels.items():
+                with self.subTest(job=label, expected=expected, old=old[:40]):
+                    completed = self.run_checker_with_nth_replacement(old, new, occurrence)
+                    self.assertNotEqual(completed.returncode, 0)
+                    self.assertIn(expected, completed.stderr)
+                    self.assertIn(label, completed.stderr)
+
+    def test_the_release_gate_waits_for_every_linux_ci_job(self) -> None:
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(workflow["jobs"]["release-candidate-coverage"]["needs"]),
+            {"quality", "native-ui", "visual-baseline", "release-candidate"},
+        )
+        # The renamed artifacts keep their reviewer-facing names.
+        names = {
+            step["with"]["name"]
+            for job in ("native-ui", "visual-baseline")
+            for step in workflow["jobs"][job]["steps"]
+            if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+        }
+        self.assertEqual(
+            names,
+            {"native-linux-ui-reports", "visual-regression-reports", "visual-regression-candidates"},
+        )
+
     def test_quality_compiler_cache_is_versioned_and_non_shipping(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
             encoding="utf-8"
         )
-        quality = workflow.split("  quality:\n", 1)[1].split(
-            "  dependency-security:\n", 1
-        )[0]
+        # Each of the three Linux jobs owns the same cache contract; the first
+        # one (quality) is representative and is the one the mutations below hit.
+        for job, following in (
+            ("quality", "native-ui"),
+            ("native-ui", "visual-baseline"),
+            ("visual-baseline", "dependency-security"),
+        ):
+            body = workflow.split(f"  {job}:\n", 1)[1].split(f"  {following}:\n", 1)[0]
+            self.assertIn("SCCACHE_GHA_VERSION=automexia-rust-%s-v2", body, job)
+            self.assertIn("run: sccache --show-stats", body, job)
+            self.assertNotRegex(body, r"(?m)^\s+target(?:/.*)?\s*$", job)
+        quality = workflow.split("  quality:\n", 1)[1].split("  native-ui:\n", 1)[0]
         required = (
             "mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba",
             "version: v0.16.0",

@@ -32,15 +32,19 @@ EXPECTED_REPOSITORY = "AmjedAllaya/automexia-terminal"
 EXPECTED_WORKFLOWS = {
     "accessibility-native.yml": "Native accessibility API assurance",
     "ci.yml": "CI",
+    "dependency-watch.yml": "Dependency watch",
     "f5-openssh-assurance.yml": "F5 controlled native OpenSSH assurance",
     "linux-early-access.yml": "Linux Early Access release",
+    "main-policy.yml": "Main policy",
     "nightly.yml": "Deep assurance (manual)",
     "release.yml": "Stable release",
+    "runner-capacity-retry.yml": "Runner capacity retry",
     "first-alpha.yml": "First alpha release",
     "s1-assurance.yml": "S1 controlled assurance",
     "s2-assurance.yml": "S2 controlled activation",
     "windows-package-review.yml": "Published package review",
     "windows-editor-native.yml": "Windows editor native checks",
+    "performance-trend.yml": "Performance trend (scheduled)",
 }
 EXPECTED_DEFAULT_BRANCH_EVIDENCE_WORKFLOWS = [
     "ci.yml",
@@ -433,12 +437,18 @@ def validate_github_free_private_policy(policy: dict[str, Any]) -> dict[str, int
         "ordinary_ci keys drifted",
     )
     require(
-        ordinary.get("hosted_os") == ["ubuntu-24.04"],
-        "ordinary CI must use only the GitHub-Free Ubuntu runner",
+        ordinary.get("hosted_os") == ["ubuntu-24.04", "windows-2025", "macos-26"],
+        "ordinary CI must use only the GitHub-Free Ubuntu runner and the standard hosted "
+        "Windows and macOS compile runners",
     )
     expected_checks = {
         "Repository and workflow policy",
+        "Pull request policy",
         "Rust quality and tests",
+        "Native Linux UI and image rendering",
+        "Linux visual baseline",
+        "Windows compile check",
+        "macOS compile check",
         "Dependency security",
     }
     required_checks = ordinary.get("required_checks")

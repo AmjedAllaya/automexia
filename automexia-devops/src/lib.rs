@@ -3,24 +3,28 @@
 //! Providers inspect bounded local configuration and shell metadata. They have
 //! no network-client dependency and return versioned generic contributions.
 mod context;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod guest;
 pub mod kubernetes;
 mod locations;
 mod model;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub mod prompt_helper;
-#[cfg(any(windows, test))]
+#[cfg(not(target_arch = "wasm32"))]
+pub mod providers;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod wsl_git;
 
 use automexia_extension_api::{
-    compact_label, compact_middle, Capability, ContextContribution, ContractError,
-    DetailsAction, ExtensionId, ExtensionManifest, Freshness, IconKind, SegmentRole,
-    SessionFacts, SessionId, StatusSegment,
+    compact_label, compact_middle, join_label_parts, Capability, ContextContribution,
+    ContractError, DetailsAction, ExtensionId, ExtensionManifest, Freshness, IconKind,
+    SegmentRole, SessionFacts, SessionId, StatusSegment,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use context::attach_kubernetes_context;
 pub use context::sanitize_label;
+#[cfg(not(target_arch = "wasm32"))]
+pub use context::{attach_guest_providers, attach_kubernetes_context};
 pub use locations::{sync_location_hints, SHELL_SELECTOR_HINTS};
 pub use model::{CloudContext, DevOpsSnapshot, KubernetesContext, WslContext};
 
@@ -63,6 +67,88 @@ pub fn detect_git_only(session: &SessionFacts) -> DevOpsSnapshot {
     context::detect_git_only(session)
 }
 
+/// The text of the Docker information tag for a configured context.
+///
+/// The `default` context (and a blank or `docker` one) reads as plain `docker`;
+/// any other context shows its name, shortened to `max_chars`. Local and remote
+/// sessions share this so the same Docker client never shows two spellings.
+pub fn docker_tag_label(context: &str, max_chars: usize) -> String {
+    let context = context.trim();
+    if context.is_empty()
+        || context.eq_ignore_ascii_case("default")
+        || context.eq_ignore_ascii_case("docker")
+    {
+        "docker".to_owned()
+    } else {
+        compact_label(context, max_chars)
+    }
+}
+
+const MAX_GIT_CHARS: usize = 24;
+
+/// Marks a branch whose working tree has uncommitted changes.
+pub const GIT_CHANGES_MARK: &str = "*";
+
+/// The visible text and the accessible name of the Git branch tag.
+///
+/// `dirty` is `None` unless the user asked for the changes marker and the check
+/// completed, in which case the tag is the plain branch. A dirty tree appends
+/// [`GIT_CHANGES_MARK`] without shortening the branch below its usual bound,
+/// and the accessible name always says what the marker means, including that a
+/// checked tree is clean, so the tag never relies on a symbol alone.
+pub fn git_tag_text(branch: &str, dirty: Option<bool>) -> (String, String) {
+    let name = compact_middle(branch, MAX_GIT_CHARS);
+    match dirty {
+        None => (name.clone(), format!("Git branch {name}")),
+        Some(false) => (
+            name.clone(),
+            format!("Git branch {name}, no uncommitted changes"),
+        ),
+        Some(true) => (
+            format!("{name}{GIT_CHANGES_MARK}"),
+            format!("Git branch {name}, uncommitted changes"),
+        ),
+    }
+}
+
+/// Longest single part of a cloud or Kubernetes tag label.
+///
+/// Each part is bounded on its own so a long account or context name cannot
+/// crowd out the region or namespace beside it.
+pub const TAG_LABEL_PART_CHARS: usize = 22;
+
+/// The text of a cloud information tag: the account, then the region.
+///
+/// Both parts stay in the label (see [`join_label_parts`]) so the information
+/// bar's recipe can show either or both. A provider's `default` account name
+/// means nothing is selected and adds width without information, so it is left
+/// out whenever a region is available to show. Local and remote sessions share
+/// this so the same cloud context never reads two ways. Returns an empty string
+/// when there is nothing to show.
+pub fn cloud_tag_label(account: &str, region: &str) -> String {
+    let account = sanitize_label(account);
+    let region = sanitize_label(region);
+    let account = if account.eq_ignore_ascii_case("default") && !region.is_empty() {
+        ""
+    } else {
+        account.as_str()
+    };
+    join_label_parts(&[account, &region], TAG_LABEL_PART_CHARS)
+}
+
+/// The text of a Kubernetes information tag: the context, then the namespace.
+///
+/// The context is shortened in the middle, keeping both ends readable, and
+/// both parts are bounded independently. Local and remote sessions share this.
+/// Returns an empty string when there is nothing to show.
+pub fn kubernetes_tag_label(context: &str, namespace: &str) -> String {
+    let context = compact_middle(&sanitize_label(context), TAG_LABEL_PART_CHARS);
+    join_label_parts(
+        &[&context, &sanitize_label(namespace)],
+        TAG_LABEL_PART_CHARS,
+    )
+}
+
 pub fn contribution(
     snapshot: &DevOpsSnapshot,
     session: &SessionFacts,
@@ -72,8 +158,6 @@ pub fn contribution(
     freshness: Freshness,
 ) -> Result<ContextContribution, ContractError> {
     const MAX_CONTEXT_CHARS: usize = 22;
-    const MAX_CLOUD_CHARS: usize = 22;
-    const MAX_GIT_CHARS: usize = 24;
     const MAX_ENV_CHARS: usize = 16;
 
     let mut segments = Vec::new();
@@ -132,11 +216,11 @@ pub fn contribution(
         )?;
     }
     if let Some(branch) = &snapshot.git_branch {
-        let label = compact_middle(branch, MAX_GIT_CHARS);
+        let (label, description) = git_tag_text(branch, snapshot.git_dirty);
         push(
             "git",
-            label.clone(),
-            format!("Git branch {label}"),
+            label,
+            description,
             SegmentRole::Git,
             IconKind::Git,
             20,
@@ -144,10 +228,11 @@ pub fn contribution(
         )?;
     }
     if let Some(kubernetes) = &snapshot.kubernetes {
-        // One badge, one readable value. Context remains in the accessible name
-        // instead of adding a separator and a nearly empty truncated suffix.
-        // The public projection also accepts caller-constructed snapshots, so
-        // do not rely solely on kubeconfig's parser to sanitize either field.
+        // One badge with the context and namespace as two parts. The tag shows
+        // the namespace unless the user chooses to show the context as well, and
+        // the accessible name always carries both. The public projection also
+        // accepts caller-constructed snapshots, so do not rely solely on
+        // kubeconfig's parser to sanitize either field.
         let context = sanitize_label(&kubernetes.context);
         let namespace = if kubernetes.namespace.is_empty() {
             "default".to_owned()
@@ -155,7 +240,7 @@ pub fn contribution(
             sanitize_label(&kubernetes.namespace)
         };
         if !context.is_empty() && !namespace.is_empty() {
-            let value = compact_label(&namespace, MAX_CONTEXT_CHARS);
+            let value = kubernetes_tag_label(&context, &namespace);
             // A kubeconfig read proves only the configured selection. It cannot
             // prove the namespace still exists in the cluster. Preserve failure
             // and in-flight states and the accessible explanation without
@@ -179,13 +264,12 @@ pub fn contribution(
         }
     }
     for (index, cloud) in snapshot.clouds.iter().enumerate() {
-        let value = if !cloud.region.trim().is_empty() {
-            compact_label(&cloud.region, MAX_CLOUD_CHARS)
-        } else if !cloud.profile.trim().is_empty() {
-            compact_label(&cloud.profile, MAX_CLOUD_CHARS)
-        } else {
-            cloud.provider.to_string()
-        };
+        // Account first, then region. Both parts stay in the label so a tag
+        // can show either or both; the information-bar recipe chooses which.
+        let mut value = cloud_tag_label(&cloud.profile, &cloud.region);
+        if value.is_empty() {
+            value = cloud.provider.to_string();
+        }
         let role = cloud_role(cloud.provider);
         let mut description = format!("{} cloud context", sanitize_label(cloud.provider));
         let profile = sanitize_label(&cloud.profile);
@@ -207,15 +291,7 @@ pub fn contribution(
         )?;
     }
     if let Some(context) = &snapshot.docker {
-        let context = context.trim();
-        let value = if context.is_empty()
-            || context.eq_ignore_ascii_case("default")
-            || context.eq_ignore_ascii_case("docker")
-        {
-            "docker".to_string()
-        } else {
-            compact_label(context, MAX_CONTEXT_CHARS)
-        };
+        let value = docker_tag_label(context, MAX_CONTEXT_CHARS);
         push(
             "docker",
             value.clone(),
@@ -295,8 +371,118 @@ pub fn cloud_role(provider: &str) -> SegmentRole {
 }
 
 #[cfg(test)]
-mod projection_tests {
+mod git_tag_tests {
     use super::*;
+
+    #[test]
+    fn an_unchecked_tree_shows_the_plain_branch() {
+        assert_eq!(
+            git_tag_text("main", None),
+            ("main".to_string(), "Git branch main".to_string())
+        );
+    }
+
+    #[test]
+    fn a_clean_tree_adds_nothing_visible_but_says_so_to_assistive_technology() {
+        assert_eq!(
+            git_tag_text("main", Some(false)),
+            (
+                "main".to_string(),
+                "Git branch main, no uncommitted changes".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_dirty_tree_appends_the_mark_and_is_named_in_words() {
+        let (label, description) = git_tag_text("main", Some(true));
+        assert_eq!(label, format!("main{GIT_CHANGES_MARK}"));
+        assert_eq!(description, "Git branch main, uncommitted changes");
+        assert!(!description.contains(GIT_CHANGES_MARK));
+    }
+
+    #[test]
+    fn a_long_branch_keeps_its_bound_and_the_mark_survives_shortening() {
+        let branch = "feature/a-very-long-branch-name-that-needs-to-be-shortened";
+        let (plain, _) = git_tag_text(branch, None);
+        let (marked, description) = git_tag_text(branch, Some(true));
+        assert_eq!(marked, format!("{plain}{GIT_CHANGES_MARK}"));
+        assert!(plain.chars().count() <= 24, "{plain}");
+        assert!(marked.ends_with(GIT_CHANGES_MARK));
+        assert!(description.starts_with(&format!("Git branch {plain}")));
+    }
+}
+
+#[cfg(test)]
+mod projection_tests {
+
+    #[test]
+    fn cloud_tag_carries_account_and_region_and_drops_a_default_account() {
+        assert_eq!(
+            cloud_tag_label("prod", "eu-west-3"),
+            "prod \u{b7} eu-west-3"
+        );
+        assert_eq!(cloud_tag_label("prod", ""), "prod");
+        assert_eq!(cloud_tag_label("", "eu-west-3"), "eu-west-3");
+        assert_eq!(cloud_tag_label("", ""), "");
+        // `default` means nothing is selected: it only costs width beside a region.
+        assert_eq!(cloud_tag_label("default", "eu-west-3"), "eu-west-3");
+        assert_eq!(cloud_tag_label("DEFAULT", "eu-west-3"), "eu-west-3");
+        // With no region there is nothing else to show, so it stays visible.
+        assert_eq!(cloud_tag_label("default", ""), "default");
+        // A look-alike is a real account name.
+        assert_eq!(
+            cloud_tag_label("default-prod", "eu-west-3"),
+            "default-prod \u{b7} eu-west-3"
+        );
+    }
+
+    #[test]
+    fn cloud_tag_bounds_each_part_and_cannot_forge_a_separator() {
+        let label = cloud_tag_label(&"a".repeat(500), &"r".repeat(500));
+        assert_eq!(label.matches(LABEL_PART_SEPARATOR).count(), 1);
+        assert!(first_label_part(&label).chars().count() <= TAG_LABEL_PART_CHARS);
+        assert!(last_label_part(&label).chars().count() <= TAG_LABEL_PART_CHARS);
+        let hostile = cloud_tag_label("evil \u{b7} forged\u{202e}", "real");
+        assert_eq!(hostile, "evil forged \u{b7} real");
+        assert_eq!(last_label_part(&hostile), "real");
+    }
+
+    #[test]
+    fn kubernetes_tag_carries_context_and_namespace_with_each_bounded() {
+        assert_eq!(
+            kubernetes_tag_label("dev-cluster", "demo"),
+            "dev-cluster \u{b7} demo"
+        );
+        assert_eq!(kubernetes_tag_label("dev-cluster", ""), "dev-cluster");
+        assert_eq!(kubernetes_tag_label("", "demo"), "demo");
+        let label = kubernetes_tag_label(&"c".repeat(500), &"n".repeat(500));
+        assert!(first_label_part(&label).chars().count() <= TAG_LABEL_PART_CHARS);
+        assert!(last_label_part(&label).chars().count() <= TAG_LABEL_PART_CHARS);
+        assert_eq!(label.matches(LABEL_PART_SEPARATOR).count(), 1);
+    }
+
+    #[test]
+    fn docker_tag_reads_the_same_for_every_spelling_of_the_default_context() {
+        for context in [
+            "default",
+            "DEFAULT",
+            " default ",
+            "",
+            "   ",
+            "docker",
+            "Docker",
+        ] {
+            assert_eq!(docker_tag_label(context, 22), "docker", "{context:?}");
+        }
+        assert_eq!(docker_tag_label("desktop-linux", 22), "desktop-linux");
+        assert_eq!(docker_tag_label(" colima ", 22), "colima");
+        assert!(docker_tag_label(&"x".repeat(60), 22).chars().count() <= 22);
+    }
+    use super::*;
+    use automexia_extension_api::{
+        first_label_part, last_label_part, LABEL_PART_SEPARATOR,
+    };
 
     fn session() -> SessionFacts {
         SessionFacts {
@@ -313,6 +499,43 @@ mod projection_tests {
             shell_pid: 10,
             environment: Default::default(),
         }
+    }
+
+    #[test]
+    fn the_branch_tag_follows_the_changes_state_and_keeps_its_role() {
+        let tag = |dirty| {
+            let snapshot = DevOpsSnapshot {
+                git_branch: Some("main".into()),
+                git_dirty: dirty,
+                ..DevOpsSnapshot::default()
+            };
+            let contribution =
+                contribution(&snapshot, &session(), 1, 1, 0, Freshness::Current).unwrap();
+            let git = contribution
+                .segments
+                .iter()
+                .find(|segment| segment.role == SegmentRole::Git)
+                .expect("a branch always has a tag");
+            (
+                git.label.as_str().to_string(),
+                git.accessibility_label.as_str().to_string(),
+            )
+        };
+        assert_eq!(tag(None), git_tag_text("main", None));
+        assert_eq!(tag(Some(false)), git_tag_text("main", Some(false)));
+        assert_eq!(tag(Some(true)), git_tag_text("main", Some(true)));
+        assert_eq!(tag(Some(true)).0, "main*");
+        // Without a branch there is nothing to mark, whatever the state says.
+        let detached = DevOpsSnapshot {
+            git_dirty: Some(true),
+            ..DevOpsSnapshot::default()
+        };
+        let contribution =
+            contribution(&detached, &session(), 1, 1, 0, Freshness::Current).unwrap();
+        assert!(contribution
+            .segments
+            .iter()
+            .all(|segment| segment.role != SegmentRole::Git));
     }
 
     #[test]
@@ -405,7 +628,7 @@ mod projection_tests {
                 ),
                 (
                     "kubernetes",
-                    "demo",
+                    "dev-cluster \u{b7} demo",
                     "Configured Kubernetes context dev-cluster, namespace demo; cluster existence unverified",
                     SegmentRole::Kubernetes,
                     IconKind::Kubernetes,
@@ -416,7 +639,7 @@ mod projection_tests {
                 ),
                 (
                     "cloud-0",
-                    "eu-west-3",
+                    "prod \u{b7} eu-west-3",
                     "aws cloud context, profile prod, region eu-west-3",
                     SegmentRole::Aws,
                     IconKind::Cloud,
@@ -490,7 +713,13 @@ mod projection_tests {
             .iter()
             .find(|segment| segment.role == SegmentRole::Kubernetes)
             .expect("sanitized namespace remains visible");
-        assert_eq!(badge.label.as_str(), "demospace");
+        // Both parts are present and bounded; the hostile context cannot forge a
+        // separator, so the namespace is always the last part.
+        let label = badge.label.as_str();
+        assert_eq!(last_label_part(label), "demospace");
+        assert!(first_label_part(label).starts_with("fixture"));
+        assert!(first_label_part(label).chars().count() <= 22);
+        assert_eq!(label.matches(LABEL_PART_SEPARATOR).count(), 1);
         assert!(badge
             .accessibility_label
             .as_str()

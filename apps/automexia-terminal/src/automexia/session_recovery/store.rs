@@ -63,11 +63,31 @@ impl CloneIntoCheckpoint for Checkpoint {
     }
 }
 
+/// Cheap identity of the checkpoint file this owner last wrote. The directory
+/// lock excludes other Automexia writers, so an unchanged stamp is enough to
+/// trust that the file still holds the bytes behind `Store::digest`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+impl FileStamp {
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        metadata.is_file().then(|| Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
+
 struct Store {
     directory: PathBuf,
     _lock: WriteLock,
     protection: std::cell::RefCell<super::protection::Protection>,
     digest: std::cell::Cell<Option<[u8; 32]>>,
+    /// Stamp of `workspace.json` immediately after the write behind `digest`.
+    written: std::cell::Cell<Option<FileStamp>>,
 }
 fn cleanup_staged(directory: &Path) -> Result<(), StoreError> {
     // The lifetime lock excludes live writers. Only reserved, private regular
@@ -106,6 +126,7 @@ impl Store {
             _lock: lock,
             protection: std::cell::RefCell::new(super::protection::Protection::new(root)),
             digest: std::cell::Cell::new(None),
+            written: std::cell::Cell::new(None),
         })
     }
     fn read(&self, name: &str) -> Result<Option<Checkpoint>, StoreError> {
@@ -201,7 +222,7 @@ impl Store {
         let candidate = zeroize::Zeroizing::new(snapshot.encode()?);
         use sha2::Digest;
         let digest: [u8; 32] = sha2::Sha256::digest(candidate.as_slice()).into();
-        let (previous, recovered) = self.load()?;
+        // Foreign or non-regular backup storage is refused before any shortcut.
         match std::fs::symlink_metadata(self.directory.join("previous.json")) {
             Ok(_) => {
                 private_fs::inspect_private_file(&self.directory.join("previous.json"))?
@@ -209,6 +230,17 @@ impl Store {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return Err(StoreError::Io),
         }
+        // An unchanged checkpoint over the file this owner wrote needs neither
+        // the read, decrypt, inflate and parse of the previous file nor any
+        // write. The stamp keeps the shortcut honest: a file that was removed,
+        // replaced or resized since our write falls through to the full path.
+        if self.digest.get() == Some(digest)
+            && self.written.get().is_some()
+            && self.written.get() == FileStamp::of(&self.directory.join("workspace.json"))
+        {
+            return Ok(());
+        }
+        let (previous, recovered) = self.load()?;
         if !recovered && self.digest.get() == Some(digest) {
             return Ok(());
         }
@@ -216,6 +248,7 @@ impl Store {
             // A successful clean decision is authoritative even if backup
             // replacement fails or the process dies immediately afterwards.
             self.digest.set(None);
+            self.written.set(None);
             self.write("workspace.json", &candidate)?;
             return self.write("previous.json", &candidate);
         }
@@ -224,8 +257,12 @@ impl Store {
         } else {
             self.write("previous.json", &previous.encode()?)?;
         }
+        self.digest.set(None);
+        self.written.set(None);
         self.write("workspace.json", &candidate)?;
         self.digest.set(Some(digest));
+        self.written
+            .set(FileStamp::of(&self.directory.join("workspace.json")));
         Ok(())
     }
 }
@@ -508,6 +545,44 @@ mod tests {
         );
     }
 
+    #[test]
+    fn unchanged_checkpoint_skips_reloading_the_previous_file() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path()).unwrap();
+        let snapshot = super::super::tests::fixture();
+        store.save(&snapshot).unwrap();
+        let path = store.directory.join("workspace.json");
+        let original = std::fs::metadata(&path).unwrap();
+        // Same length and modification time but unreadable content: only a
+        // save that never reloads the file can leave it exactly as it is.
+        let tampered = vec![0xA5; original.len() as usize];
+        std::fs::write(&path, &tampered).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(original.modified().unwrap())
+            .unwrap();
+        store.save(&snapshot).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), tampered);
+    }
+    #[test]
+    fn replaced_or_removed_checkpoint_files_are_rewritten_by_an_unchanged_save() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path()).unwrap();
+        let snapshot = super::super::tests::fixture();
+        store.save(&snapshot).unwrap();
+        let path = store.directory.join("workspace.json");
+        std::fs::write(&path, b"damaged").unwrap();
+        store.save(&snapshot).unwrap();
+        assert_eq!(
+            store.load().unwrap(),
+            (Checkpoint::from(snapshot.clone()), false)
+        );
+        std::fs::remove_file(&path).unwrap();
+        store.save(&snapshot).unwrap();
+        assert_eq!(store.load().unwrap(), (Checkpoint::from(snapshot), false));
+    }
     #[test]
     fn failed_capture_without_a_followup_never_consumes_retry_data() {
         let root = tempfile::tempdir().unwrap();

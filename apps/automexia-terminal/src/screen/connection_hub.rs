@@ -8,6 +8,7 @@ use automexia_ui_model::connection_hub::{
     HubFocus, HubKey, HubRoute, HubVisualPreferences, Viewport,
 };
 use rio_backend::clipboard::{Clipboard, ClipboardType};
+use rio_backend::crosswords::Mode;
 use rio_window::{
     event::{ElementState, KeyEvent},
     keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
@@ -39,28 +40,121 @@ pub(super) fn native_connection_hub_last_hit() -> Option<String> {
         .clone()
 }
 
+/// The Latin letter a Hub mnemonic should treat a key as, in lower case.
+///
+/// A key whose layout character is ASCII keeps that character, so AZERTY,
+/// Dvorak and Colemak users press the letter printed on their keys. A key whose
+/// layout character is not ASCII (Arabic, Cyrillic, Greek, Hebrew, Devanagari
+/// and so on) can never equal a Latin mnemonic, so it counts as the letter in the
+/// same position of a US keyboard. Without that fallback every Hub shortcut
+/// (`G`, `V`, `R`, `S`, `X`, `T`, `I`, `C`, ...) would be unreachable from the
+/// keyboard on those layouts. An unidentified logical key, which native
+/// automation and a few platform input paths report, uses the physical letter
+/// too. Text fields never come through here: they keep the layout character.
 fn mnemonic_letter(logical_key: &Key, physical_key: PhysicalKey) -> Option<char> {
     match logical_key {
-        Key::Character(value) if value.chars().count() == 1 => {
-            value.chars().next().map(|value| value.to_ascii_lowercase())
+        Key::Character(value) => {
+            let mut characters = value.chars();
+            let first = characters.next()?;
+            if characters.next().is_some() {
+                return None;
+            }
+            if first.is_ascii() {
+                Some(first.to_ascii_lowercase())
+            } else {
+                physical_letter(physical_key)
+            }
         }
-        // Native automation and a small number of platform input paths can
-        // report an unidentified logical key while preserving the exact
-        // physical letter. Use that only as a fallback so alternate keyboard
-        // layouts continue to follow the user's logical character.
-        Key::Unidentified(_) => match physical_key {
-            PhysicalKey::Code(KeyCode::KeyC) => Some('c'),
-            PhysicalKey::Code(KeyCode::KeyF) => Some('f'),
-            PhysicalKey::Code(KeyCode::KeyL) => Some('l'),
-            PhysicalKey::Code(KeyCode::KeyK) => Some('k'),
-            PhysicalKey::Code(KeyCode::KeyN) => Some('n'),
-            PhysicalKey::Code(KeyCode::KeyP) => Some('p'),
-            PhysicalKey::Code(KeyCode::KeyV) => Some('v'),
-            PhysicalKey::Code(KeyCode::KeyW) => Some('w'),
-            _ => None,
-        },
+        Key::Unidentified(_) => physical_letter(physical_key),
         _ => None,
     }
+}
+
+/// The letter printed on a US keyboard at this physical position.
+fn physical_letter(physical_key: PhysicalKey) -> Option<char> {
+    let PhysicalKey::Code(code) = physical_key else {
+        return None;
+    };
+    Some(match code {
+        KeyCode::KeyA => 'a',
+        KeyCode::KeyB => 'b',
+        KeyCode::KeyC => 'c',
+        KeyCode::KeyD => 'd',
+        KeyCode::KeyE => 'e',
+        KeyCode::KeyF => 'f',
+        KeyCode::KeyG => 'g',
+        KeyCode::KeyH => 'h',
+        KeyCode::KeyI => 'i',
+        KeyCode::KeyJ => 'j',
+        KeyCode::KeyK => 'k',
+        KeyCode::KeyL => 'l',
+        KeyCode::KeyM => 'm',
+        KeyCode::KeyN => 'n',
+        KeyCode::KeyO => 'o',
+        KeyCode::KeyP => 'p',
+        KeyCode::KeyQ => 'q',
+        KeyCode::KeyR => 'r',
+        KeyCode::KeyS => 's',
+        KeyCode::KeyT => 't',
+        KeyCode::KeyU => 'u',
+        KeyCode::KeyV => 'v',
+        KeyCode::KeyW => 'w',
+        KeyCode::KeyX => 'x',
+        KeyCode::KeyY => 'y',
+        KeyCode::KeyZ => 'z',
+        _ => return None,
+    })
+}
+
+/// The catalog-list shortcuts: tags and the grouping and filter controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CatalogShortcut {
+    EditTags,
+    CycleGrouping,
+    ToggleFavorites,
+    ToggleRecent,
+    CycleSource,
+    ClearFilters,
+}
+
+fn catalog_shortcut(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+) -> Option<CatalogShortcut> {
+    match mnemonic_letter(logical_key, physical_key)? {
+        't' => Some(CatalogShortcut::EditTags),
+        'g' => Some(CatalogShortcut::CycleGrouping),
+        'v' => Some(CatalogShortcut::ToggleFavorites),
+        'r' => Some(CatalogShortcut::ToggleRecent),
+        's' => Some(CatalogShortcut::CycleSource),
+        'x' => Some(CatalogShortcut::ClearFilters),
+        _ => None,
+    }
+}
+
+/// `/` and Ctrl/Cmd+F focus the search field. On a layout whose character at
+/// the slash position is not ASCII, that physical key stands in for `/`.
+fn search_shortcut(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    modifiers: ModifiersState,
+) -> Option<HubKey> {
+    if let Key::Character(value) = logical_key {
+        if value.as_str() == "/" {
+            return Some(HubKey::Slash);
+        }
+        if !value.is_ascii()
+            && physical_key == PhysicalKey::Code(KeyCode::Slash)
+            && !modifiers.control_key()
+            && !modifiers.alt_key()
+            && !modifiers.super_key()
+        {
+            return Some(HubKey::Slash);
+        }
+    }
+    ((modifiers.control_key() || modifiers.super_key())
+        && mnemonic_letter(logical_key, physical_key) == Some('f'))
+    .then_some(HubKey::Find)
 }
 
 fn is_literal_destination_shortcut(
@@ -89,6 +183,38 @@ fn review_files_shortcut(
         && !modifiers.super_key()
         && !modifiers.alt_key()
         && mnemonic_letter(logical_key, physical_key) == Some('f')
+}
+
+/// `U` and F5 scan the last confirmed SSH files again. The letter is a text
+/// character, so it never fires while a field is taking text; F5 is not text and
+/// always can.
+fn rescan_shortcut(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    modifiers: ModifiersState,
+    text_input_active: bool,
+) -> bool {
+    if modifiers.control_key() || modifiers.super_key() || modifiers.alt_key() {
+        return false;
+    }
+    matches!(logical_key, Key::Named(NamedKey::F5))
+        || (!text_input_active && mnemonic_letter(logical_key, physical_key) == Some('u'))
+}
+
+/// `D` opens the notes about what the last scan skipped. Like every letter it
+/// never fires while a field is taking text, and a held modifier makes it
+/// something else.
+fn scan_notes_shortcut(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    modifiers: ModifiersState,
+    text_input_active: bool,
+) -> bool {
+    !text_input_active
+        && !modifiers.control_key()
+        && !modifiers.super_key()
+        && !modifiers.alt_key()
+        && mnemonic_letter(logical_key, physical_key) == Some('d')
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,50 +256,57 @@ fn hub_section_shortcut(
 
 enum ManagedApprovalAction {
     Allow(Decision),
+    InsertReviewedCommand,
     CopyReviewedCommand,
     Deny,
 }
 
 fn managed_approval_action(
     logical_key: &Key,
+    physical_key: PhysicalKey,
     modifiers: ModifiersState,
     focus: &HubFocus,
 ) -> Option<ManagedApprovalAction> {
     if modifiers.control_key() || modifiers.super_key() || modifiers.alt_key() {
         return None;
     }
-    match logical_key {
-        Key::Named(NamedKey::Enter)
-            if matches!(focus, HubFocus::Review | HubFocus::PrimaryAction) =>
-        {
-            Some(ManagedApprovalAction::Allow(Decision::AllowOnce))
-        }
-        Key::Character(value) if value.eq_ignore_ascii_case("a") => {
-            Some(ManagedApprovalAction::Allow(Decision::AllowOnce))
-        }
-        Key::Character(value) if value.eq_ignore_ascii_case("s") => {
-            Some(ManagedApprovalAction::Allow(Decision::AllowSession))
-        }
-        Key::Character(value) if value.eq_ignore_ascii_case("c") => {
-            Some(ManagedApprovalAction::CopyReviewedCommand)
-        }
-        Key::Character(value) if value.eq_ignore_ascii_case("d") => {
-            Some(ManagedApprovalAction::Deny)
-        }
+    if matches!(logical_key, Key::Named(NamedKey::Enter)) {
+        return matches!(focus, HubFocus::Review | HubFocus::PrimaryAction)
+            .then_some(ManagedApprovalAction::Allow(Decision::AllowOnce));
+    }
+    // An approval needs a deliberate character. An unidentified logical key
+    // keeps working for the actions that cannot approve anything.
+    let approves = matches!(logical_key, Key::Character(_));
+    match mnemonic_letter(logical_key, physical_key)? {
+        'a' if approves => Some(ManagedApprovalAction::Allow(Decision::AllowOnce)),
+        's' if approves => Some(ManagedApprovalAction::Allow(Decision::AllowSession)),
+        'i' => Some(ManagedApprovalAction::InsertReviewedCommand),
+        'c' => Some(ManagedApprovalAction::CopyReviewedCommand),
+        'd' => Some(ManagedApprovalAction::Deny),
         _ => None,
     }
 }
 
-fn hub_paste_shortcut(key: &Key, modifiers: ModifiersState) -> bool {
+/// A full-screen program or terminal Vi mode reads keys itself, so text
+/// inserted as if at a shell prompt would go to the wrong place.
+fn terminal_owns_keyboard(mode: Mode) -> bool {
+    mode.intersects(Mode::ALT_SCREEN | Mode::VI)
+}
+
+fn hub_paste_shortcut(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    modifiers: ModifiersState,
+) -> bool {
     if modifiers.alt_key() {
         return false;
     }
-    match key {
-        Key::Character(value) if value.eq_ignore_ascii_case("v") => {
-            modifiers.control_key() || modifiers.super_key()
-        }
+    match logical_key {
         Key::Named(NamedKey::Insert) => modifiers == ModifiersState::SHIFT,
-        _ => false,
+        _ => {
+            mnemonic_letter(logical_key, physical_key) == Some('v')
+                && (modifiers.control_key() || modifiers.super_key())
+        }
     }
 }
 
@@ -429,6 +562,63 @@ impl Screen<'_> {
                 .report_direct_openssh_diagnostic(managed_publish_diagnostic(error)),
         }
     }
+    /// Copy the exact reviewed command for the user to run in a terminal of
+    /// their choice. Keyboard `C` and the Copy command button share this one
+    /// path, so both report a failed clipboard write instead of a success.
+    pub fn copy_reviewed_openssh_command(&mut self, clipboard: &mut Clipboard) {
+        if let Some(preparation) = self.connection_hub.direct_openssh_preparation() {
+            let copied = clipboard
+                .try_set(ClipboardType::Clipboard, preparation.user_owned_command())
+                .is_ok();
+            self.connection_hub
+                .report_direct_openssh_diagnostic(if copied {
+                    "connection-trust-command-copied"
+                } else {
+                    "connection-trust-copy-failed"
+                });
+        }
+        self.sync_connection_hub();
+        self.mark_dirty();
+    }
+
+    /// Put the exact reviewed command at the prompt of the terminal under the
+    /// Hub, then close the Hub so the person can read it, edit it and press
+    /// Enter themselves. This is the route-owned reviewed-command insertion
+    /// (`deliver_action_insert`): one bounded, single-line paste to one
+    /// route-pinned terminal that is never submitted. A full-screen program or
+    /// terminal Vi mode owns the keyboard in a way a prompt insertion would
+    /// corrupt, so those keep the Hub open and point to Copy instead.
+    pub fn insert_reviewed_openssh_command(&mut self) {
+        let Some(command) = self
+            .connection_hub
+            .direct_openssh_preparation()
+            .map(|preparation| preparation.user_owned_command())
+        else {
+            return;
+        };
+        let context = self.context_manager.current();
+        let target = context.paste_target();
+        let owns_keyboard = terminal_owns_keyboard(context.terminal.lock().mode());
+        let diagnostic = if owns_keyboard {
+            "connection-insert-terminal-busy"
+        } else {
+            match self.context_manager.deliver_action_insert(target, &command) {
+                Ok(_) => {
+                    let _ = self.connection_hub.close();
+                    self.renderer.command_palette.remember_menu_origin(None);
+                    self.renderer.connection_hub.set_presentation(None);
+                    self.mark_dirty();
+                    return;
+                }
+                Err(_) => "connection-insert-failed",
+            }
+        };
+        self.connection_hub
+            .report_direct_openssh_diagnostic(diagnostic);
+        self.sync_connection_hub();
+        self.mark_dirty();
+    }
+
     pub fn connection_hub_is_active(&self) -> bool {
         self.connection_hub.is_active()
     }
@@ -546,7 +736,7 @@ impl Screen<'_> {
             return true;
         }
 
-        if hub_paste_shortcut(&key_event.logical_key, modifiers) {
+        if hub_paste_shortcut(&key_event.logical_key, key_event.physical_key, modifiers) {
             if self.connection_hub.text_input_active() {
                 if let Ok(value) = clipboard.try_get(ClipboardType::Clipboard) {
                     let _ = self.connection_hub.commit_ime(&value);
@@ -556,13 +746,60 @@ impl Screen<'_> {
             self.mark_dirty();
             return true;
         }
+        if self.connection_hub.scan_notes_are_open() {
+            // The panel is read only and owns every key: it closes, or walks its
+            // notes. Nothing reaches the list, the search field or a shortcut.
+            let page = 5;
+            match &key_event.logical_key {
+                Key::Named(NamedKey::Escape | NamedKey::Enter | NamedKey::Backspace) => {
+                    self.connection_hub.close_scan_notes();
+                }
+                Key::Named(NamedKey::ArrowLeft) if modifiers.alt_key() => {
+                    self.connection_hub.close_scan_notes();
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    self.connection_hub.move_scan_notes_cursor(-1);
+                }
+                Key::Named(NamedKey::ArrowDown) => {
+                    self.connection_hub.move_scan_notes_cursor(1);
+                }
+                Key::Named(NamedKey::PageUp) => {
+                    self.connection_hub.move_scan_notes_cursor(-page);
+                }
+                Key::Named(NamedKey::PageDown) => {
+                    self.connection_hub.move_scan_notes_cursor(page);
+                }
+                Key::Named(NamedKey::Home) => {
+                    self.connection_hub.scan_notes_cursor_to_start()
+                }
+                Key::Named(NamedKey::End) => {
+                    self.connection_hub.scan_notes_cursor_to_end()
+                }
+                _ if scan_notes_shortcut(
+                    &key_event.logical_key,
+                    key_event.physical_key,
+                    modifiers,
+                    false,
+                ) =>
+                {
+                    self.connection_hub.close_scan_notes();
+                }
+                _ => {}
+            }
+            self.sync_connection_hub();
+            self.mark_dirty();
+            return true;
+        }
         if let Some(editor) = self.connection_hub.profile_editor() {
             use crate::automexia::connections::{ProfileAction as Action, ProfileFocus};
             let typing = editor.text_focused();
             let action = match &key_event.logical_key {
-                Key::Character(value)
+                Key::Character(_)
                     if typing
-                        && value.eq_ignore_ascii_case("a")
+                        && mnemonic_letter(
+                            &key_event.logical_key,
+                            key_event.physical_key,
+                        ) == Some('a')
                         && (modifiers.control_key() || modifiers.super_key())
                         && !modifiers.alt_key() =>
                 {
@@ -615,7 +852,10 @@ impl Screen<'_> {
                 {
                     if typing {
                         Some(Action::Append(value.to_string()))
-                    } else if value.eq_ignore_ascii_case("n") && editor.draft.is_none() {
+                    } else if editor.draft.is_none()
+                        && mnemonic_letter(&key_event.logical_key, key_event.physical_key)
+                            == Some('n')
+                    {
                         Some(Action::Add)
                     } else {
                         None
@@ -639,9 +879,12 @@ impl Screen<'_> {
             };
             let typing = editor.text_focused();
             let action = match &key_event.logical_key {
-                Key::Character(value)
+                Key::Character(_)
                     if typing
-                        && value.eq_ignore_ascii_case("a")
+                        && mnemonic_letter(
+                            &key_event.logical_key,
+                            key_event.physical_key,
+                        ) == Some('a')
                         && (modifiers.control_key() || modifiers.super_key())
                         && !modifiers.alt_key() =>
                 {
@@ -694,7 +937,10 @@ impl Screen<'_> {
                 {
                     if typing {
                         Some(Action::Append(value.to_string()))
-                    } else if value.eq_ignore_ascii_case("n") && editor.draft.is_none() {
+                    } else if editor.draft.is_none()
+                        && mnemonic_letter(&key_event.logical_key, key_event.physical_key)
+                            == Some('n')
+                    {
                         Some(Action::Add)
                     } else {
                         None
@@ -841,6 +1087,7 @@ impl Screen<'_> {
         if self.connection_hub.direct_openssh_preparation().is_some() {
             match managed_approval_action(
                 &key_event.logical_key,
+                key_event.physical_key,
                 modifiers,
                 &self.connection_hub.focus(),
             ) {
@@ -850,25 +1097,12 @@ impl Screen<'_> {
                     self.mark_dirty();
                     return true;
                 }
+                Some(ManagedApprovalAction::InsertReviewedCommand) => {
+                    self.insert_reviewed_openssh_command();
+                    return true;
+                }
                 Some(ManagedApprovalAction::CopyReviewedCommand) => {
-                    if let Some(preparation) =
-                        self.connection_hub.direct_openssh_preparation()
-                    {
-                        let copied = clipboard
-                            .try_set(
-                                ClipboardType::Clipboard,
-                                preparation.user_owned_command(),
-                            )
-                            .is_ok();
-                        self.connection_hub
-                            .report_direct_openssh_diagnostic(if copied {
-                                "connection-trust-command-copied"
-                            } else {
-                                "connection-trust-copy-failed"
-                            });
-                    }
-                    self.sync_connection_hub();
-                    self.mark_dirty();
+                    self.copy_reviewed_openssh_command(clipboard);
                     return true;
                 }
                 Some(ManagedApprovalAction::Deny) => {
@@ -924,6 +1158,34 @@ impl Screen<'_> {
                 return true;
             }
         }
+        if self.connection_hub.can_open_scan_notes()
+            && scan_notes_shortcut(
+                &key_event.logical_key,
+                key_event.physical_key,
+                modifiers,
+                self.connection_hub.text_input_active(),
+            )
+        {
+            let _ = self.connection_hub.open_scan_notes();
+            self.sync_connection_hub();
+            self.mark_dirty();
+            return true;
+        }
+        if self.connection_hub.can_rescan()
+            && rescan_shortcut(
+                &key_event.logical_key,
+                key_event.physical_key,
+                modifiers,
+                self.connection_hub.text_input_active(),
+            )
+        {
+            let route_id = self.context_manager.current().route_id;
+            let wake = self.context_manager.devops_refresh_completion(route_id);
+            let _ = self.connection_hub.rescan_reviewed_files(wake);
+            self.sync_connection_hub();
+            self.mark_dirty();
+            return true;
+        }
         if self.connection_hub.can_begin_literal_destination_entry()
             && is_literal_destination_shortcut(
                 &key_event.logical_key,
@@ -943,33 +1205,34 @@ impl Screen<'_> {
             && !modifiers.super_key()
             && !modifiers.alt_key()
         {
-            let handled = match &key_event.logical_key {
-                Key::Character(value) if value.eq_ignore_ascii_case("t") => {
-                    let _ = self.connection_hub.begin_selected_tag_editor();
-                    true
-                }
-                Key::Character(value) if value.eq_ignore_ascii_case("g") => {
-                    self.connection_hub.cycle_grouping();
-                    true
-                }
-                Key::Character(value) if value.eq_ignore_ascii_case("v") => {
-                    self.connection_hub.toggle_favorites_filter();
-                    true
-                }
-                Key::Character(value) if value.eq_ignore_ascii_case("r") => {
-                    self.connection_hub.toggle_recent_filter();
-                    true
-                }
-                Key::Character(value) if value.eq_ignore_ascii_case("s") => {
-                    self.connection_hub.cycle_source_filter();
-                    true
-                }
-                Key::Character(value) if value.eq_ignore_ascii_case("x") => {
-                    self.connection_hub.clear_filters();
-                    true
-                }
-                _ => false,
-            };
+            let handled =
+                match catalog_shortcut(&key_event.logical_key, key_event.physical_key) {
+                    Some(CatalogShortcut::EditTags) => {
+                        let _ = self.connection_hub.begin_selected_tag_editor();
+                        true
+                    }
+                    Some(CatalogShortcut::CycleGrouping) => {
+                        self.connection_hub.cycle_grouping();
+                        true
+                    }
+                    Some(CatalogShortcut::ToggleFavorites) => {
+                        self.connection_hub.toggle_favorites_filter();
+                        true
+                    }
+                    Some(CatalogShortcut::ToggleRecent) => {
+                        self.connection_hub.toggle_recent_filter();
+                        true
+                    }
+                    Some(CatalogShortcut::CycleSource) => {
+                        self.connection_hub.cycle_source_filter();
+                        true
+                    }
+                    Some(CatalogShortcut::ClearFilters) => {
+                        self.connection_hub.clear_filters();
+                        true
+                    }
+                    None => false,
+                };
             if handled {
                 self.sync_connection_hub();
                 self.mark_dirty();
@@ -977,6 +1240,11 @@ impl Screen<'_> {
             }
         }
 
+        let search_key = if catalog_controls_visible {
+            search_shortcut(&key_event.logical_key, key_event.physical_key, modifiers)
+        } else {
+            None
+        };
         let key = match &key_event.logical_key {
             Key::Named(NamedKey::Escape) => Some(HubKey::Escape),
             Key::Named(NamedKey::ArrowUp) => Some(HubKey::Up),
@@ -988,18 +1256,7 @@ impl Screen<'_> {
             Key::Named(NamedKey::Enter) => Some(HubKey::Enter),
             Key::Named(NamedKey::Tab) if modifiers.shift_key() => Some(HubKey::ShiftTab),
             Key::Named(NamedKey::Tab) => Some(HubKey::Tab),
-            Key::Character(value)
-                if catalog_controls_visible && value.as_str() == "/" =>
-            {
-                Some(HubKey::Slash)
-            }
-            Key::Character(value)
-                if catalog_controls_visible
-                    && value.eq_ignore_ascii_case("f")
-                    && (modifiers.control_key() || modifiers.super_key()) =>
-            {
-                Some(HubKey::Find)
-            }
+            _ if search_key.is_some() => search_key,
             Key::Named(NamedKey::Space)
                 if !modifiers.control_key()
                     && !modifiers.alt_key()
@@ -1145,6 +1402,14 @@ impl Screen<'_> {
                     .connection_hub
                     .toggle_favorite_at(visible_start.saturating_add(visible_index));
             }
+            ConnectionHubHit::OpenScanNotes => {
+                let _ = self.connection_hub.open_scan_notes();
+            }
+            ConnectionHubHit::CloseScanNotes => self.connection_hub.close_scan_notes(),
+            ConnectionHubHit::RescanFiles => {
+                let wake = self.context_manager.devops_refresh_completion(route_id);
+                let _ = self.connection_hub.rescan_reviewed_files(wake);
+            }
             ConnectionHubHit::ConfirmReviewedScan { request } => {
                 let wake = self.context_manager.devops_refresh_completion(route_id);
                 let _ = self.connection_hub.confirm_reviewed_scan(request, wake);
@@ -1152,6 +1417,10 @@ impl Screen<'_> {
             ConnectionHubHit::CancelReviewedScan => {
                 self.connection_hub.cancel_grant_review();
             }
+            // Copying needs the clipboard, so the pointer handler routes it
+            // through `copy_reviewed_openssh_command` before reaching here.
+            ConnectionHubHit::CopyCommand => {}
+            ConnectionHubHit::InsertCommand => self.insert_reviewed_openssh_command(),
             ConnectionHubHit::ApproveOnce => {
                 self.attempt_managed_openssh(Decision::AllowOnce);
             }
@@ -1193,6 +1462,38 @@ impl Screen<'_> {
         }
     }
 
+    /// Wheel notches over the Hub, positive toward the top of its list.
+    /// Returns whether anything moved so the caller redraws only then.
+    pub fn scroll_connection_hub_lines(&mut self, lines_toward_top: f32) -> bool {
+        if !self.connection_hub.is_active() {
+            return false;
+        }
+        let moved = self.connection_hub.scroll_lines(lines_toward_top);
+        self.finish_connection_hub_scroll(moved)
+    }
+
+    /// Precision-trackpad motion over the Hub in logical pixels, positive
+    /// toward the top of its list.
+    pub fn scroll_connection_hub_pixels(&mut self, pixels_toward_top: f64) -> bool {
+        if !self.connection_hub.is_active() {
+            return false;
+        }
+        let moved = self.connection_hub.scroll_pixels(pixels_toward_top);
+        self.finish_connection_hub_scroll(moved)
+    }
+
+    pub fn reset_connection_hub_scroll_gesture(&mut self) {
+        self.connection_hub.reset_scroll_gesture();
+    }
+
+    fn finish_connection_hub_scroll(&mut self, moved: bool) -> bool {
+        if moved {
+            self.sync_connection_hub();
+            self.mark_dirty();
+        }
+        moved
+    }
+
     pub fn connection_hub_ime_commit(&mut self, value: &str) {
         if self.connection_hub.is_active() {
             let _ = self.connection_hub.commit_ime(value);
@@ -1206,12 +1507,26 @@ impl Screen<'_> {
 mod tests {
     use super::*;
 
+    fn character(value: &str) -> Key {
+        Key::Character(value.into())
+    }
+
+    fn unidentified() -> Key {
+        Key::Unidentified(rio_window::keyboard::NativeKey::Unidentified)
+    }
+
+    fn code(code: KeyCode) -> PhysicalKey {
+        PhysicalKey::Code(code)
+    }
+
     #[test]
     fn managed_approval_mnemonics_respect_focus_and_modified_keys() {
         let none = ModifiersState::empty();
+        let any = code(KeyCode::KeyQ);
         assert!(matches!(
             managed_approval_action(
                 &Key::Named(NamedKey::Enter),
+                code(KeyCode::Enter),
                 none,
                 &HubFocus::Review,
             ),
@@ -1220,6 +1535,7 @@ mod tests {
         assert!(matches!(
             managed_approval_action(
                 &Key::Named(NamedKey::Enter),
+                code(KeyCode::Enter),
                 none,
                 &HubFocus::PrimaryAction,
             ),
@@ -1227,32 +1543,539 @@ mod tests {
         ));
         assert!(managed_approval_action(
             &Key::Named(NamedKey::Enter),
+            code(KeyCode::Enter),
             none,
             &HubFocus::Back,
         )
         .is_none());
         assert!(matches!(
-            managed_approval_action(&Key::Character("a".into()), none, &HubFocus::Back,),
+            managed_approval_action(
+                &character("a"),
+                code(KeyCode::KeyA),
+                none,
+                &HubFocus::Back
+            ),
             Some(ManagedApprovalAction::Allow(Decision::AllowOnce))
         ));
         assert!(matches!(
-            managed_approval_action(&Key::Character("S".into()), none, &HubFocus::Review,),
+            managed_approval_action(
+                &character("S"),
+                code(KeyCode::KeyS),
+                none,
+                &HubFocus::Review,
+            ),
             Some(ManagedApprovalAction::Allow(Decision::AllowSession))
         ));
         assert!(matches!(
-            managed_approval_action(&Key::Character("c".into()), none, &HubFocus::Review,),
+            managed_approval_action(
+                &character("c"),
+                code(KeyCode::KeyC),
+                none,
+                &HubFocus::Review,
+            ),
             Some(ManagedApprovalAction::CopyReviewedCommand)
         ));
-        assert!(matches!(
-            managed_approval_action(&Key::Character("d".into()), none, &HubFocus::Review,),
-            Some(ManagedApprovalAction::Deny)
-        ));
+        for value in ["i", "I"] {
+            assert!(matches!(
+                managed_approval_action(
+                    &character(value),
+                    code(KeyCode::KeyI),
+                    none,
+                    &HubFocus::Back,
+                ),
+                Some(ManagedApprovalAction::InsertReviewedCommand)
+            ));
+        }
         assert!(managed_approval_action(
-            &Key::Character("a".into()),
+            &character("i"),
+            code(KeyCode::KeyI),
             ModifiersState::CONTROL,
             &HubFocus::Review,
         )
         .is_none());
+        assert!(matches!(
+            managed_approval_action(
+                &character("d"),
+                code(KeyCode::KeyD),
+                none,
+                &HubFocus::Review,
+            ),
+            Some(ManagedApprovalAction::Deny)
+        ));
+        assert!(managed_approval_action(
+            &character("a"),
+            code(KeyCode::KeyA),
+            ModifiersState::CONTROL,
+            &HubFocus::Review,
+        )
+        .is_none());
+        // A key that is not a mnemonic at all does nothing.
+        assert!(
+            managed_approval_action(&character("z"), any, none, &HubFocus::Review)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn mnemonics_follow_a_latin_layout_and_fall_back_to_the_physical_key_otherwise() {
+        // Latin layouts keep the character printed on the key, so Dvorak and
+        // AZERTY users press the letter they see.
+        assert_eq!(
+            mnemonic_letter(&character("g"), code(KeyCode::KeyI)),
+            Some('g')
+        );
+        assert_eq!(
+            mnemonic_letter(&character("G"), code(KeyCode::KeyI)),
+            Some('g')
+        );
+        assert_eq!(
+            mnemonic_letter(&character("q"), code(KeyCode::KeyA)),
+            Some('q')
+        );
+
+        // A layout whose character is not ASCII uses the US-keyboard letter at
+        // the same position: Russian, Arabic, Greek, Hebrew and Hindi samples.
+        for (value, position, expected) in [
+            ("ф", KeyCode::KeyA, 'a'),
+            ("Ы", KeyCode::KeyS, 's'),
+            ("ш", KeyCode::KeyI, 'i'),
+            ("ش", KeyCode::KeyA, 'a'),
+            ("ل", KeyCode::KeyG, 'g'),
+            ("ς", KeyCode::KeyW, 'w'),
+            ("ש", KeyCode::KeyA, 'a'),
+            ("ो", KeyCode::KeyX, 'x'),
+        ] {
+            assert_eq!(
+                mnemonic_letter(&character(value), code(position)),
+                Some(expected),
+                "{value} at {position:?}"
+            );
+        }
+
+        // Without a letter position there is nothing to fall back to, and
+        // anything that is not one character or one key is never a mnemonic.
+        assert_eq!(
+            mnemonic_letter(&character("ф"), code(KeyCode::Digit1)),
+            None
+        );
+        assert_eq!(
+            mnemonic_letter(
+                &character("ф"),
+                PhysicalKey::Unidentified(
+                    rio_window::keyboard::NativeKeyCode::Unidentified
+                )
+            ),
+            None
+        );
+        assert_eq!(mnemonic_letter(&character("фы"), code(KeyCode::KeyA)), None);
+        assert_eq!(mnemonic_letter(&character(""), code(KeyCode::KeyA)), None);
+        assert_eq!(
+            mnemonic_letter(&Key::Named(NamedKey::Enter), code(KeyCode::KeyA)),
+            None
+        );
+
+        // An unidentified logical key reports its physical letter, for every
+        // letter and not only a few.
+        for (position, expected) in [
+            (KeyCode::KeyA, 'a'),
+            (KeyCode::KeyG, 'g'),
+            (KeyCode::KeyX, 'x'),
+            (KeyCode::KeyZ, 'z'),
+        ] {
+            assert_eq!(
+                mnemonic_letter(&unidentified(), code(position)),
+                Some(expected)
+            );
+        }
+        assert_eq!(mnemonic_letter(&unidentified(), code(KeyCode::Enter)), None);
+    }
+
+    #[test]
+    fn scan_again_has_a_letter_that_never_types_and_an_always_available_function_key() {
+        let none = ModifiersState::empty();
+        // The letter works on any layout, because its key is what counts.
+        for (value, position) in [
+            ("u", KeyCode::KeyU),
+            ("U", KeyCode::KeyU),
+            ("г", KeyCode::KeyU),
+            ("ع", KeyCode::KeyU),
+        ] {
+            assert!(
+                rescan_shortcut(&character(value), code(position), none, false),
+                "{value}"
+            );
+            assert!(
+                !rescan_shortcut(&character(value), code(position), none, true),
+                "{value} is text while a field is taking text"
+            );
+        }
+        assert!(rescan_shortcut(
+            &unidentified(),
+            code(KeyCode::KeyU),
+            none,
+            false
+        ));
+        // F5 is not text, so it works even while typing.
+        for typing in [false, true] {
+            assert!(rescan_shortcut(
+                &Key::Named(NamedKey::F5),
+                code(KeyCode::F5),
+                none,
+                typing
+            ));
+        }
+        // Another key, a longer sequence or a held modifier is never scan again.
+        assert!(!rescan_shortcut(
+            &character("y"),
+            code(KeyCode::KeyY),
+            none,
+            false
+        ));
+        assert!(!rescan_shortcut(
+            &character("г"),
+            code(KeyCode::KeyG),
+            none,
+            false
+        ));
+        assert!(!rescan_shortcut(
+            &character("uu"),
+            code(KeyCode::KeyU),
+            none,
+            false
+        ));
+        assert!(!rescan_shortcut(
+            &Key::Named(NamedKey::Enter),
+            code(KeyCode::Enter),
+            none,
+            false
+        ));
+        for held in [
+            ModifiersState::CONTROL,
+            ModifiersState::ALT,
+            ModifiersState::SUPER,
+        ] {
+            assert!(!rescan_shortcut(
+                &character("u"),
+                code(KeyCode::KeyU),
+                held,
+                false
+            ));
+            assert!(!rescan_shortcut(
+                &Key::Named(NamedKey::F5),
+                code(KeyCode::F5),
+                held,
+                false
+            ));
+        }
+    }
+
+    #[test]
+    fn scan_notes_key_works_on_every_layout_and_never_types() {
+        let none = ModifiersState::empty();
+        for (value, position) in [
+            ("d", KeyCode::KeyD),
+            ("D", KeyCode::KeyD),
+            ("в", KeyCode::KeyD),
+            ("ي", KeyCode::KeyD),
+        ] {
+            assert!(
+                scan_notes_shortcut(&character(value), code(position), none, false),
+                "{value}"
+            );
+            assert!(
+                !scan_notes_shortcut(&character(value), code(position), none, true),
+                "{value} is text while a field is taking text"
+            );
+        }
+        assert!(scan_notes_shortcut(
+            &unidentified(),
+            code(KeyCode::KeyD),
+            none,
+            false
+        ));
+        assert!(!scan_notes_shortcut(
+            &character("f"),
+            code(KeyCode::KeyF),
+            none,
+            false
+        ));
+        assert!(!scan_notes_shortcut(
+            &character("в"),
+            code(KeyCode::KeyV),
+            none,
+            false
+        ));
+        assert!(!scan_notes_shortcut(
+            &character("dd"),
+            code(KeyCode::KeyD),
+            none,
+            false
+        ));
+        for held in [
+            ModifiersState::CONTROL,
+            ModifiersState::ALT,
+            ModifiersState::SUPER,
+        ] {
+            assert!(!scan_notes_shortcut(
+                &character("d"),
+                code(KeyCode::KeyD),
+                held,
+                false
+            ));
+        }
+        assert!(!scan_notes_shortcut(
+            &Key::Named(NamedKey::F5),
+            code(KeyCode::F5),
+            none,
+            false
+        ));
+    }
+
+    #[test]
+    fn every_hub_shortcut_is_reachable_from_a_russian_and_an_arabic_layout() {
+        let none = ModifiersState::empty();
+
+        // The connection list: tags, grouping and the filters.
+        for (value, position, expected) in [
+            ("е", KeyCode::KeyT, CatalogShortcut::EditTags),
+            ("п", KeyCode::KeyG, CatalogShortcut::CycleGrouping),
+            ("м", KeyCode::KeyV, CatalogShortcut::ToggleFavorites),
+            ("к", KeyCode::KeyR, CatalogShortcut::ToggleRecent),
+            ("ы", KeyCode::KeyS, CatalogShortcut::CycleSource),
+            ("ч", KeyCode::KeyX, CatalogShortcut::ClearFilters),
+            ("ف", KeyCode::KeyT, CatalogShortcut::EditTags),
+            ("ل", KeyCode::KeyG, CatalogShortcut::CycleGrouping),
+            ("ر", KeyCode::KeyV, CatalogShortcut::ToggleFavorites),
+            ("ق", KeyCode::KeyR, CatalogShortcut::ToggleRecent),
+            ("س", KeyCode::KeyS, CatalogShortcut::CycleSource),
+            ("ء", KeyCode::KeyX, CatalogShortcut::ClearFilters),
+        ] {
+            assert_eq!(
+                catalog_shortcut(&character(value), code(position)),
+                Some(expected),
+                "{value}"
+            );
+        }
+        assert_eq!(
+            catalog_shortcut(&character("g"), code(KeyCode::KeyG)),
+            Some(CatalogShortcut::CycleGrouping)
+        );
+        assert_eq!(catalog_shortcut(&character("q"), code(KeyCode::KeyQ)), None);
+        assert_eq!(catalog_shortcut(&character("й"), code(KeyCode::KeyQ)), None);
+        assert_eq!(
+            catalog_shortcut(&Key::Named(NamedKey::Enter), code(KeyCode::Enter)),
+            None
+        );
+
+        // The connection review: insert, copy and back out.
+        assert!(matches!(
+            managed_approval_action(
+                &character("ш"),
+                code(KeyCode::KeyI),
+                none,
+                &HubFocus::Review
+            ),
+            Some(ManagedApprovalAction::InsertReviewedCommand)
+        ));
+        assert!(matches!(
+            managed_approval_action(
+                &character("с"),
+                code(KeyCode::KeyC),
+                none,
+                &HubFocus::Review
+            ),
+            Some(ManagedApprovalAction::CopyReviewedCommand)
+        ));
+        assert!(matches!(
+            managed_approval_action(
+                &character("ؤ"),
+                code(KeyCode::KeyC),
+                none,
+                &HubFocus::Review
+            ),
+            Some(ManagedApprovalAction::CopyReviewedCommand)
+        ));
+        assert!(matches!(
+            managed_approval_action(
+                &character("в"),
+                code(KeyCode::KeyD),
+                none,
+                &HubFocus::Review
+            ),
+            Some(ManagedApprovalAction::Deny)
+        ));
+        // Modified keys still never act as a mnemonic.
+        assert!(managed_approval_action(
+            &character("ш"),
+            code(KeyCode::KeyI),
+            ModifiersState::CONTROL,
+            &HubFocus::Review,
+        )
+        .is_none());
+
+        // Sections, host entry and file review.
+        for (value, position, expected) in [
+            ("с", KeyCode::KeyC, HubSectionShortcut::Connections),
+            ("ц", KeyCode::KeyW, HubSectionShortcut::Workspaces),
+            ("з", KeyCode::KeyP, HubSectionShortcut::Providers),
+            ("л", KeyCode::KeyK, HubSectionShortcut::Credentials),
+            ("т", KeyCode::KeyN, HubSectionShortcut::Profiles),
+            ("ن", KeyCode::KeyN, HubSectionShortcut::Profiles),
+        ] {
+            assert_eq!(
+                hub_section_shortcut(
+                    &character(value),
+                    code(position),
+                    none,
+                    &HubFocus::Results,
+                    HubRoute::Results,
+                ),
+                Some(expected),
+                "{value}"
+            );
+        }
+        assert!(is_literal_destination_shortcut(
+            &character("д"),
+            code(KeyCode::KeyL),
+            none
+        ));
+        assert!(review_files_shortcut(
+            &character("а"),
+            code(KeyCode::KeyF),
+            none,
+            &HubFocus::Results,
+            HubRoute::Results,
+            true,
+        ));
+
+        // Search and paste.
+        assert_eq!(
+            search_shortcut(&character("/"), code(KeyCode::Slash), none),
+            Some(HubKey::Slash)
+        );
+        assert_eq!(
+            search_shortcut(&character("ظ"), code(KeyCode::Slash), none),
+            Some(HubKey::Slash)
+        );
+        assert_eq!(
+            search_shortcut(
+                &character("а"),
+                code(KeyCode::KeyF),
+                ModifiersState::CONTROL
+            ),
+            Some(HubKey::Find)
+        );
+        assert_eq!(
+            search_shortcut(&character("ب"), code(KeyCode::KeyF), ModifiersState::SUPER),
+            Some(HubKey::Find)
+        );
+        assert!(hub_paste_shortcut(
+            &character("м"),
+            code(KeyCode::KeyV),
+            ModifiersState::CONTROL
+        ));
+        assert!(hub_paste_shortcut(
+            &character("ر"),
+            code(KeyCode::KeyV),
+            ModifiersState::CONTROL | ModifiersState::SHIFT
+        ));
+    }
+
+    #[test]
+    fn layout_fallback_never_turns_plain_text_or_modified_keys_into_shortcuts() {
+        let none = ModifiersState::empty();
+        // The letter alone is not Find, and the slash fallback ignores Ctrl,
+        // Alt and Super so AltGr text and application chords stay untouched.
+        assert_eq!(
+            search_shortcut(&character("а"), code(KeyCode::KeyF), none),
+            None
+        );
+        for modifiers in [
+            ModifiersState::CONTROL,
+            ModifiersState::ALT,
+            ModifiersState::SUPER,
+        ] {
+            assert_eq!(
+                search_shortcut(&character("ظ"), code(KeyCode::Slash), modifiers),
+                None
+            );
+        }
+        // A non-Latin character on any other position, or a Latin character on
+        // the slash position, is not a slash.
+        assert_eq!(
+            search_shortcut(&character("ظ"), code(KeyCode::KeyG), none),
+            None
+        );
+        assert_eq!(
+            search_shortcut(&character("."), code(KeyCode::Slash), none),
+            None
+        );
+        // Paste needs Ctrl or Super, and never fires with Alt (AltGr).
+        for modifiers in [
+            ModifiersState::empty(),
+            ModifiersState::SHIFT,
+            ModifiersState::CONTROL | ModifiersState::ALT,
+        ] {
+            assert!(!hub_paste_shortcut(
+                &character("м"),
+                code(KeyCode::KeyV),
+                modifiers
+            ));
+        }
+        // An approval needs a deliberate character: an unidentified key can
+        // still insert or copy but can never approve.
+        for letter in [KeyCode::KeyA, KeyCode::KeyS] {
+            assert!(managed_approval_action(
+                &unidentified(),
+                code(letter),
+                none,
+                &HubFocus::Review
+            )
+            .is_none());
+        }
+        assert!(matches!(
+            managed_approval_action(
+                &unidentified(),
+                code(KeyCode::KeyC),
+                none,
+                &HubFocus::Review
+            ),
+            Some(ManagedApprovalAction::CopyReviewedCommand)
+        ));
+        // A non-Latin letter on the approval positions approves exactly like
+        // the Latin letter does.
+        assert!(matches!(
+            managed_approval_action(
+                &character("ф"),
+                code(KeyCode::KeyA),
+                none,
+                &HubFocus::Review
+            ),
+            Some(ManagedApprovalAction::Allow(Decision::AllowOnce))
+        ));
+        assert!(matches!(
+            managed_approval_action(
+                &character("ы"),
+                code(KeyCode::KeyS),
+                none,
+                &HubFocus::Review
+            ),
+            Some(ManagedApprovalAction::Allow(Decision::AllowSession))
+        ));
+    }
+
+    #[test]
+    fn insertion_is_refused_only_where_a_program_owns_the_keyboard() {
+        assert!(terminal_owns_keyboard(Mode::ALT_SCREEN));
+        assert!(terminal_owns_keyboard(Mode::VI));
+        assert!(terminal_owns_keyboard(
+            Mode::ALT_SCREEN | Mode::BRACKETED_PASTE
+        ));
+        assert!(!terminal_owns_keyboard(Mode::empty()));
+        assert!(!terminal_owns_keyboard(Mode::BRACKETED_PASTE));
+        assert!(!terminal_owns_keyboard(
+            Mode::BRACKETED_PASTE | Mode::SHOW_CURSOR
+        ));
     }
 
     #[test]
@@ -1552,57 +2375,61 @@ mod tests {
     #[test]
     fn paste_shortcuts_support_platform_conventions_without_stealing_altgr() {
         let key = Key::Character("v".into());
+        let physical = PhysicalKey::Code(KeyCode::KeyV);
         for modifiers in [
             ModifiersState::CONTROL,
             ModifiersState::CONTROL | ModifiersState::SHIFT,
             ModifiersState::SUPER,
         ] {
-            assert!(hub_paste_shortcut(&key, modifiers));
+            assert!(hub_paste_shortcut(&key, physical, modifiers));
         }
         for modifiers in [
             ModifiersState::empty(),
             ModifiersState::SHIFT,
             ModifiersState::CONTROL | ModifiersState::ALT,
         ] {
-            assert!(!hub_paste_shortcut(&key, modifiers));
+            assert!(!hub_paste_shortcut(&key, physical, modifiers));
         }
         assert!(hub_paste_shortcut(
             &Key::Named(NamedKey::Insert),
+            PhysicalKey::Code(KeyCode::Insert),
             ModifiersState::SHIFT
         ));
         assert!(!hub_paste_shortcut(
             &Key::Named(NamedKey::Enter),
+            PhysicalKey::Code(KeyCode::Enter),
             ModifiersState::CONTROL
         ));
     }
-}
-#[test]
-fn saved_and_vault_shortcuts_do_not_steal_favorites_or_text() {
-    let none = ModifiersState::empty();
-    for (letter, code, expected) in [
-        ("v", KeyCode::KeyV, None),
-        ("k", KeyCode::KeyK, Some(HubSectionShortcut::Credentials)),
-        ("n", KeyCode::KeyN, Some(HubSectionShortcut::Profiles)),
-    ] {
-        assert_eq!(
-            hub_section_shortcut(
-                &Key::Character(letter.into()),
-                PhysicalKey::Code(code),
-                none,
-                &HubFocus::Results,
-                HubRoute::Results
-            ),
-            expected
-        );
-        assert_eq!(
-            hub_section_shortcut(
-                &Key::Character(letter.into()),
-                PhysicalKey::Code(code),
-                none,
-                &HubFocus::Search,
-                HubRoute::Results
-            ),
-            None
-        );
+
+    #[test]
+    fn saved_and_vault_shortcuts_do_not_steal_favorites_or_text() {
+        let none = ModifiersState::empty();
+        for (letter, code, expected) in [
+            ("v", KeyCode::KeyV, None),
+            ("k", KeyCode::KeyK, Some(HubSectionShortcut::Credentials)),
+            ("n", KeyCode::KeyN, Some(HubSectionShortcut::Profiles)),
+        ] {
+            assert_eq!(
+                hub_section_shortcut(
+                    &Key::Character(letter.into()),
+                    PhysicalKey::Code(code),
+                    none,
+                    &HubFocus::Results,
+                    HubRoute::Results
+                ),
+                expected
+            );
+            assert_eq!(
+                hub_section_shortcut(
+                    &Key::Character(letter.into()),
+                    PhysicalKey::Code(code),
+                    none,
+                    &HubFocus::Search,
+                    HubRoute::Results
+                ),
+                None
+            );
+        }
     }
 }

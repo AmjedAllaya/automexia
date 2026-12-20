@@ -445,7 +445,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "automexia-command-productivity"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-connectivity",
  "blake3",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-connectivity"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-extension-api",
  "base64",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-extension-api",
  "dirs",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-aws"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-azure"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-gcp"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-kubernetes"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -530,7 +530,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-openshift"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-ssh"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-extension-api",
  "glob",
@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-devops-teleport"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
@@ -570,7 +570,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-ecosystem"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "serde",
  "serde_json",
@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-ecosystem-runtime"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-ecosystem",
@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-extension-api"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "serde",
  "unicode-segmentation",
@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-extension-runtime"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-extension-api",
 ]
@@ -637,7 +637,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-image"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "image",
  "libc",
@@ -645,7 +645,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-keybindings"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "serde",
  "serde_json",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-ssh-integration"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "automexia-connectivity",
  "automexia-terminal-protocol",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "automexia-terminal"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -743,11 +743,11 @@ dependencies = [
 
 [[package]]
 name = "automexia-terminal-protocol"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 
 [[package]]
 name = "automexia-ui-model"
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 dependencies = [
  "accesskit",
  "automexia-command-productivity",
@@ -1505,9 +1505,9 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures",
@@ -3851,9 +3851,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
@@ -4342,7 +4342,7 @@ dependencies = [
  "teletypewriter",
  "tracing",
  "unicode-segmentation",
- "unicode-width-16",
+ "unicode-width",
  "web-time",
  "windows-sys 0.61.2",
 ]
@@ -4532,9 +4532,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -4556,18 +4556,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4576,9 +4576,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -5417,24 +5417,24 @@ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
 name = "unicode-normalization"
-version = "0.1.25"
+version = "0.1.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fd4f6878c9cb28d874b009da9e8d183b5abc80117c40bbd187a1fde336be6e8"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
 dependencies = [
  "tinyvec",
 ]
 
 [[package]]
 name = "unicode-segmentation"
-version = "1.13.3"
+version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unicode-width"
-version = "0.2.2"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4ac048d71ede7ee76d585517add45da530660ef4390e49b098733c6e897f254"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unicode-width-16"

@@ -304,7 +304,7 @@ fn effective_configuration_observes_interactive_settings_without_remotecommand()
             .passthrough_reason(),
         None
     );
-    for value in ["yes", "force"] {
+    for value in ["true", "yes", "force"] {
         let text =
             INTERACTIVE_CONFIG.replace("requesttty auto", &format!("requesttty {value}"));
         assert_eq!(
@@ -343,6 +343,11 @@ fn effective_configuration_keeps_commands_and_noninteractive_modes_native() {
             "requesttty no",
             PassReason::NotInteractive,
         ),
+        (
+            "requesttty auto",
+            "requesttty false",
+            PassReason::NotInteractive,
+        ),
         ("stdinnull no", "stdinnull yes", PassReason::NotInteractive),
         (
             "sessiontype default",
@@ -377,6 +382,129 @@ fn effective_configuration_keeps_commands_and_noninteractive_modes_native() {
                 .passthrough_reason(),
             Some(reason)
         );
+    }
+}
+
+/// A real `ssh -G -t fixture.invalid` dump from OpenSSH 9.6 with the account
+/// name and home directory replaced. OpenSSH prints the first spelling of each
+/// multi-valued option, so a forced-terminal request reads `requesttty true`.
+const REAL_OPENSSH_9_6_DUMP: &str =
+    include_str!("fixtures/ssh-g-openssh-9.6-requesttty-true.txt");
+
+#[test]
+fn effective_configuration_accepts_the_spellings_a_real_client_prints() {
+    assert!(REAL_OPENSSH_9_6_DUMP.contains("\nrequesttty true\n"));
+    // `-t` and `RequestTTY yes` print `true`: an ordinary interactive session.
+    let observed = EffectiveConfig::parse(REAL_OPENSSH_9_6_DUMP.as_bytes()).unwrap();
+    assert_eq!(observed.passthrough_reason(), None);
+    assert!(observed.native_interactive_eligible());
+    // `-tt` and `RequestTTY force` print `force`.
+    let forced = REAL_OPENSSH_9_6_DUMP.replace("requesttty true", "requesttty force");
+    assert_eq!(
+        EffectiveConfig::parse(forced.as_bytes())
+            .unwrap()
+            .passthrough_reason(),
+        None
+    );
+    // `-T`, `RequestTTY no` and `-N` print `false`: no remote terminal.
+    let denied = REAL_OPENSSH_9_6_DUMP.replace("requesttty true", "requesttty false");
+    let observed = EffectiveConfig::parse(denied.as_bytes()).unwrap();
+    assert_eq!(
+        observed.passthrough_reason(),
+        Some(PassReason::NotInteractive)
+    );
+    assert!(!observed.native_interactive_eligible());
+}
+
+/// What `ssh -G` prints before OpenSSH 8.7, which does not know the options
+/// SessionType, StdinNull or ForkAfterAuthentication (fictional values).
+const LEGACY_CONFIG: &str =
+    "host fixture\nhostname fixture.invalid\nrequesttty auto\ncontrolmaster false\n";
+
+#[test]
+fn effective_configuration_accepts_openssh_before_8_7_without_newer_options() {
+    // The three options added in 8.7 take their defaults together.
+    assert_eq!(
+        EffectiveConfig::parse(LEGACY_CONFIG.as_bytes())
+            .unwrap()
+            .passthrough_reason(),
+        None
+    );
+    assert!(EffectiveConfig::parse(LEGACY_CONFIG.as_bytes())
+        .unwrap()
+        .native_interactive_eligible());
+    // Everything an older client does print still decides the classification.
+    for (before, after, reason) in [
+        (
+            "requesttty auto",
+            "requesttty no",
+            PassReason::NotInteractive,
+        ),
+        (
+            "controlmaster false",
+            "controlmaster yes",
+            PassReason::TransportOrControl,
+        ),
+    ] {
+        let text = LEGACY_CONFIG.replace(before, after);
+        assert_eq!(
+            EffectiveConfig::parse(text.as_bytes())
+                .unwrap()
+                .passthrough_reason(),
+            Some(reason)
+        );
+    }
+    let command = format!("{LEGACY_CONFIG}remotecommand uptime\n");
+    assert_eq!(
+        EffectiveConfig::parse(command.as_bytes())
+            .unwrap()
+            .passthrough_reason(),
+        Some(PassReason::ExplicitCommand)
+    );
+    let persistent = LEGACY_CONFIG.replace(
+        "controlmaster false",
+        "controlmaster auto\ncontrolpersist 600",
+    );
+    let observed = EffectiveConfig::parse(persistent.as_bytes()).unwrap();
+    assert_eq!(
+        observed.passthrough_reason(),
+        Some(PassReason::TransportOrControl)
+    );
+    assert!(observed.native_interactive_eligible());
+}
+
+#[test]
+fn effective_configuration_rejects_a_partial_set_of_the_8_7_options() {
+    // A real client prints all three or none. Any other mix is truncated or
+    // foreign output and must not be classified from guessed defaults.
+    for present in [
+        "sessiontype default\n",
+        "stdinnull no\n",
+        "forkafterauthentication no\n",
+        "sessiontype default\nstdinnull no\n",
+        "stdinnull no\nforkafterauthentication no\n",
+        "sessiontype default\nforkafterauthentication no\n",
+    ] {
+        let text = format!("{LEGACY_CONFIG}{present}");
+        assert_eq!(
+            EffectiveConfig::parse(text.as_bytes()),
+            Err(Error::InvalidConfiguration),
+            "{present:?}"
+        );
+    }
+}
+
+#[test]
+fn effective_configuration_still_requires_the_options_every_client_prints() {
+    for line in ["requesttty auto\n", "controlmaster false\n"] {
+        for base in [INTERACTIVE_CONFIG, LEGACY_CONFIG] {
+            let missing = base.replace(line, "");
+            assert_eq!(
+                EffectiveConfig::parse(missing.as_bytes()),
+                Err(Error::InvalidConfiguration),
+                "{line:?}"
+            );
+        }
     }
 }
 
@@ -510,7 +638,7 @@ fn native_interactive_configuration_is_independent_of_bootstrap_eligibility() {
     assert!(EffectiveConfig::parse(INTERACTIVE_CONFIG.as_bytes())
         .unwrap()
         .native_interactive_eligible());
-    for tty in ["yes", "force"] {
+    for tty in ["true", "yes", "force"] {
         let text =
             INTERACTIVE_CONFIG.replace("requesttty auto", &format!("requesttty {tty}"));
         assert!(EffectiveConfig::parse(text.as_bytes())
@@ -530,6 +658,7 @@ fn native_interactive_configuration_rejects_command_subsystem_detached_and_contr
     }
     for (before, after) in [
         ("requesttty auto", "requesttty no"),
+        ("requesttty auto", "requesttty false"),
         ("sessiontype default", "sessiontype none"),
         ("sessiontype default", "sessiontype subsystem"),
         ("stdinnull no", "stdinnull yes"),
@@ -963,4 +1092,45 @@ fn complete_generated_bootstrap_is_valid_posix_syntax() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn requests_terminal_reads_only_the_forced_terminal_options() {
+    for (arguments, expected) in [
+        (vec!["host"], false),
+        (vec!["-t", "host", "vim"], true),
+        (vec!["-tt", "host", "vim"], true),
+        (vec!["host", "-t", "vim"], true),
+        (vec!["-vt", "host"], true),
+        (vec!["-tp2222", "host", "top"], true),
+        (vec!["-t", "-T", "host", "vim"], false),
+        (vec!["-T", "-t", "host", "vim"], true),
+        (vec!["-t", "--", "host", "vim"], true),
+        // A value that merely looks like an option is not one.
+        (vec!["-o", "-t", "host"], false),
+        (vec!["-l", "-t", "host"], false),
+        (vec!["-ot", "host"], false),
+        (vec!["-i", "key", "host", "ls", "-t"], false),
+        // Words of the remote command are not options.
+        (vec!["host", "ls", "-t"], false),
+        (vec!["--", "host", "-t"], false),
+        (vec!["-W", "target:22", "-t", "host"], true),
+        (vec![], false),
+    ] {
+        assert_eq!(
+            invocation(&arguments).requests_terminal(),
+            expected,
+            "{arguments:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn requests_terminal_ignores_arguments_it_cannot_read() {
+    use std::os::unix::ffi::OsStringExt;
+    let non_unicode =
+        Invocation::new(vec![OsString::from_vec(vec![b'-', 0xff]), "host".into()])
+            .unwrap();
+    assert!(!non_unicode.requests_terminal());
 }

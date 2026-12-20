@@ -10,6 +10,7 @@ members = [
     "automexia-terminal-protocol",
     "automexia-command-productivity",
     "automexia-devops",
+    "extensions/agent-workspace",
     "extensions/devops-aws",
     "extensions/devops-azure",
     "extensions/devops-gcp",
@@ -49,7 +50,7 @@ accesskit_unix = { path = "third-party/accesskit-unix" }
 accesskit_macos = { path = "third-party/accesskit-macos" }
 
 [workspace.package]
-version = "0.0.4-alpha"
+version = "0.0.5-alpha"
 authors = [
     "Automexia Contributors",
     "Raphael Amorim <rapha850@gmail.com>",
@@ -78,26 +79,27 @@ shell-integration-environment = "AUTOMEXIA_SHELL_INTEGRATION"
 
 [workspace.dependencies]
 accesskit = "=0.25.1"
-automexia-keybindings = { path = "automexia-keybindings", version = "0.0.4-alpha" }
-automexia-extension-api = { path = "automexia-extension-api", version = "0.0.4-alpha" }
-automexia-extension-runtime = { path = "automexia-extension-runtime", version = "0.0.4-alpha" }
-automexia-ecosystem = { path = "automexia-ecosystem", version = "0.0.4-alpha" }
-automexia-ecosystem-runtime = { path = "automexia-ecosystem-runtime", version = "0.0.4-alpha" }
-automexia-connectivity = { path = "automexia-connectivity", version = "0.0.4-alpha" }
-automexia-ssh-integration = { path = "automexia-ssh-integration", version = "0.0.4-alpha" }
-automexia-terminal-protocol = { path = "automexia-terminal-protocol", version = "0.0.4-alpha" }
-automexia-command-productivity = { path = "automexia-command-productivity", version = "0.0.4-alpha" }
-automexia-process-test-fixture = { path = "tests/support/process-fixture", version = "0.0.4-alpha" }
-automexia-devops = { path = "automexia-devops", version = "0.0.4-alpha" }
-automexia-devops-aws = { path = "extensions/devops-aws", version = "0.0.4-alpha" }
-automexia-devops-azure = { path = "extensions/devops-azure", version = "0.0.4-alpha" }
-automexia-devops-gcp = { path = "extensions/devops-gcp", version = "0.0.4-alpha" }
-automexia-devops-kubernetes = { path = "extensions/devops-kubernetes", version = "0.0.4-alpha" }
-automexia-devops-openshift = { path = "extensions/devops-openshift", version = "0.0.4-alpha" }
-automexia-devops-teleport = { path = "extensions/devops-teleport", version = "0.0.4-alpha" }
-automexia-devops-ssh = { path = "extensions/devops-ssh", version = "0.0.4-alpha" }
-automexia-image = { path = "automexia-image", version = "0.0.4-alpha" }
-automexia-ui-model = { path = "automexia-ui-model", version = "0.0.4-alpha" }
+automexia-agent-workspace = { path = "extensions/agent-workspace", version = "0.0.5-alpha" }
+automexia-keybindings = { path = "automexia-keybindings", version = "0.0.5-alpha" }
+automexia-extension-api = { path = "automexia-extension-api", version = "0.0.5-alpha" }
+automexia-extension-runtime = { path = "automexia-extension-runtime", version = "0.0.5-alpha" }
+automexia-ecosystem = { path = "automexia-ecosystem", version = "0.0.5-alpha" }
+automexia-ecosystem-runtime = { path = "automexia-ecosystem-runtime", version = "0.0.5-alpha" }
+automexia-connectivity = { path = "automexia-connectivity", version = "0.0.5-alpha" }
+automexia-ssh-integration = { path = "automexia-ssh-integration", version = "0.0.5-alpha" }
+automexia-terminal-protocol = { path = "automexia-terminal-protocol", version = "0.0.5-alpha" }
+automexia-command-productivity = { path = "automexia-command-productivity", version = "0.0.5-alpha" }
+automexia-process-test-fixture = { path = "tests/support/process-fixture", version = "0.0.5-alpha" }
+automexia-devops = { path = "automexia-devops", version = "0.0.5-alpha" }
+automexia-devops-aws = { path = "extensions/devops-aws", version = "0.0.5-alpha" }
+automexia-devops-azure = { path = "extensions/devops-azure", version = "0.0.5-alpha" }
+automexia-devops-gcp = { path = "extensions/devops-gcp", version = "0.0.5-alpha" }
+automexia-devops-kubernetes = { path = "extensions/devops-kubernetes", version = "0.0.5-alpha" }
+automexia-devops-openshift = { path = "extensions/devops-openshift", version = "0.0.5-alpha" }
+automexia-devops-teleport = { path = "extensions/devops-teleport", version = "0.0.5-alpha" }
+automexia-devops-ssh = { path = "extensions/devops-ssh", version = "0.0.5-alpha" }
+automexia-image = { path = "automexia-image", version = "0.0.5-alpha" }
+automexia-ui-model = { path = "automexia-ui-model", version = "0.0.5-alpha" }
 
 # Note: https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#multiple-locations
 # Sugarloaf example uses path when used locally, but uses
@@ -122,10 +124,13 @@ parking_lot = { version = "0.12.5", features = [
 rustc-hash = "2.1.3"
 smallvec = { version = "1.15.2", default-features = false }
 
+# Frozen at the 0.2.0 behaviour (Unicode 16). The terminal grid does not use it
+# any more: `rio-vt` takes Unicode 18 data from `unicode-width` directly and keeps
+# the older answers only where listed in `rio-vt/src/codepoint_width/compat.rs`.
 # unicode-width = "0.2.0"
 unicode-width = { package = "unicode-width-16", version = "0.1.0" }
-unicode-segmentation = "1.13.3"
-unicode-normalization = "0.1.25"
+unicode-segmentation = "1.14.0"
+unicode-normalization = "0.1.26"
 simdutf = "0.7.0"
 base64 = "0.23.0"
 image_rs = { package = "image", version = "0.25.10", default-features = false, features = [
@@ -141,8 +146,8 @@ image_rs = { package = "image", version = "0.25.10", default-features = false, f
 regex = "1.12.3"
 onig = { version = "6.5.3", default-features = false }
 bytemuck = { version = "1.25.2", features = ["derive"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.145"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 serde-saphyr = { version = "=1.3.0", default-features = false, features = ["deserialize"] }
 sha2 = "0.11.0"
 tempfile = "3.23.0"
@@ -175,7 +180,7 @@ configparser = { version = "3.2.0", default-features = false }
 time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
 zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
-wasmtime = { version = "48.0.9", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "wat"] }
+wasmtime = { version = "48.0.12", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "wat"] }
 # Keep the tools on the reviewed Wasmtime parser generation (D7/CP6).
 wit-parser = "=0.254.2"
 wat = "=1.254.2"
@@ -206,6 +211,11 @@ incremental = true
 
 [profile.dev.package."*"]
 debug = false
+
+# `cargo dev` and `cargo automexia` raise dependencies and engine crates to opt-level 2
+# for that one build through `--config` (see AUTOMEXIA_LAUNCH_OPT_LEVEL in
+# CONTRIBUTING.md). Keeping the profile itself at opt-level 0 leaves
+# `cargo check`, `cargo test` and the CI gates untouched.
 
 # Shell line editors can repaint the active prompt several times for one
 # history-navigation key. Keep the VT parser/reflow hot path representative of

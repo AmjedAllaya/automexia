@@ -290,7 +290,11 @@ impl InlineTables {
                 else {
                     continue;
                 };
-                let layout = match table.wrap(snapshot.columns, cell_width) {
+                let laid_out = match snapshot.layout {
+                    Some(options) => table.layout(snapshot.columns, options, cell_width),
+                    None => table.wrap(snapshot.columns, cell_width),
+                };
+                let layout = match laid_out {
                     Ok(layout) => layout,
                     Err(error) => {
                         use automexia_ui_model::tables::WrapError;
@@ -318,6 +322,7 @@ impl InlineTables {
                     layout,
                     prefix,
                     sources,
+                    severities: Default::default(),
                 });
                 break;
             }

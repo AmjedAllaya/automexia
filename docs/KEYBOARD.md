@@ -26,7 +26,19 @@ The existing configuration-editor shortcut remains unchanged.
 **Ctrl+Shift+F7** opens the [focused table view](user-guide/table-output.md)
 with the Automexia profile on all platforms, including macOS. The configurable
 action is `ViewTableOutput`; Escape returns to the terminal. The command is
-also available under the command palette's Tools category.
+also available under the command palette's Tools category. Inside the view the
+arrow keys move a row and cell cursor (**Shift+arrows** pan), **/** filters,
+**S** sorts, **Space** marks, **Y**, **Shift+Y** and **C** copy a cell, rows or
+a column, **I** inserts at the prompt without Enter, **Enter** lists the Quick
+Actions you wrote for the row under the cursor, and **F** (**Shift+F**
+backwards) chooses whether Copy writes plain text, TSV, CSV, Markdown or JSON.
+These keys belong to the open view only.
+
+**Ctrl+Shift+F9** copies the selected table, or the most recent one, straight to
+the clipboard as the terminal's original plain text, without opening the view.
+The configurable action is `CopyTableOutput`; it is also under **Tools** as
+**Copy Table Output**. If nothing can be copied, the table view opens and
+says why.
 
 ### Windows, tabs, and panes
 
@@ -80,6 +92,7 @@ and `Ctrl+Shift+PageUp/PageDown` reorders it. Linux/BSD also supports
 | `F11` or `Alt+Enter` | Toggle fullscreen on Windows. |
 | `Ctrl+Alt+I` | Preview the selected or pointer-targeted local raster image. |
 | `Ctrl+Shift+P` | Open the command palette. |
+| `Ctrl+Shift+O` | Open Quick Actions: saved commands you review before use. |
 | `Ctrl+Shift+L` | List registered font families. |
 | `Ctrl+,` (Windows) / `Ctrl+Shift+,` (Linux/BSD) | Open the configuration file in the configured editor. |
 | `Ctrl+Alt+Space` | Toggle the quake window on Windows. |
@@ -173,10 +186,15 @@ adds Enter to an unfinished command.
 | `Ctrl+Cmd+F` | Toggle fullscreen. |
 | `Cmd+Alt+I` | Preview selected image. |
 | `Cmd+Shift+P` | Open command palette. |
+| `Cmd+Shift+O` | Open Quick Actions: saved commands you review before use. |
 | `Cmd+Shift+L` | List registered font families. |
 | `Cmd+Alt+Shift+T` | Toggle light/dark appearance. |
 | `Cmd+,` | Open the configuration file. |
 | `Cmd+Q`, `Cmd+H`, `Cmd+Alt+H`, `Cmd+M` | Quit, hide, hide others, minimize. |
+
+The keypad Enter key types a carriage return, the same as the main Return key.
+macOS reports it with the ETX control character (`Ctrl+C`) as its text, so
+Automexia substitutes Return for that key before it reaches the shell.
 
 Keyboard selection (`Shift+Arrow`, with `Ctrl` for horizontal word motion)
 remains platform-neutral. A pointer click without a drag is never reused as
@@ -346,6 +364,17 @@ limited to 4 KiB of UTF-8 and never reaches the PTY.
 | `Ctrl+W` | Delete the previous query word. |
 | `Ctrl+P` or Up with query focused | Previous query from search history. |
 | `Ctrl+N` or Down with query focused | Next query from search history. |
+
+## Backspace
+
+Backspace sends DEL (`0x7f`), which is what current shells and terminfo entries
+expect. A program that was written for terminals whose Backspace sends BS (`0x08`)
+can ask for that with DEC private mode 67, the backarrow key mode (DECBKM):
+`CSI ? 67 h` makes Backspace, Shift+Backspace and Alt+Backspace send BS (with the
+Escape prefix for Alt), and `CSI ? 67 l` returns to DEL. A full reset (`RIS`)
+returns to DEL as well. Programs that use the enhanced keyboard protocol to report
+every key keep receiving the protocol's own code for Backspace, whatever this mode
+says.
 
 ## Mouse input
 

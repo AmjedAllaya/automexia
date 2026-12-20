@@ -11,6 +11,7 @@ use std::net::{IpAddr, Ipv6Addr};
 use automexia_extension_api::SessionId;
 use serde::Serialize;
 
+use super::direct_openssh::DIRECT_OPENSSH_COMPATIBILITY_OPTION;
 use super::model::{
     ConnectionModelError, ConnectionModelErrorCode, ConnectionProfileV1, EnvironmentRisk,
     TunnelKind, TunnelLifetime,
@@ -24,9 +25,12 @@ pub const MAX_DIRECT_OPENSSH_TUNNEL_HOST_BYTES: usize = 512;
 /// `-F none` is intentionally part of the exact argv prefix. OpenSSH documents
 /// that `ClearAllForwardings` also clears command-line forwards, while disabling
 /// it without `-F none` would inherit unreviewed forwards from configuration.
+/// The compatibility option follows `-F none` and precedes every other `-o`
+/// option, so a client that predates the options below still accepts them.
 pub const DIRECT_OPENSSH_TUNNEL_MANAGED_OPTIONS: &[&str] = &[
     "-F",
     "none",
+    DIRECT_OPENSSH_COMPATIBILITY_OPTION,
     "-oAddKeysToAgent=no",
     "-oCompression=no",
     "-oControlMaster=no",

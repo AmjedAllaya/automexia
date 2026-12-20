@@ -1,0 +1,53 @@
+# Catppuccin Latte - Automexia built-in palette
+# Copy this theme to customize it.
+# Colors come from the official Catppuccin Latte palette and its terminal ports
+# (https://github.com/catppuccin/catppuccin, MIT; see THIRD_PARTY_NOTICES.md).
+# Selection is Overlay 2 at 20% over Base, as in the official ports.
+# Latte's accents were designed for roughly 3:1 on Base, below the 4.5:1 floor
+# that terminal text needs here. Each accent under the floor is darkened with the
+# same hue and saturation, only as far as needed to reach 4.6:1 on Base (3.2:1 for
+# the cursor and focus lines, which carry no text). Values that already pass keep
+# the official hex:
+#   green  #40a02b -> #317c21     light-green   #49af3d -> #347b2b
+#   yellow #df8e1d -> #986014     light-yellow  #eea02d -> #99600c
+#   blue   #1e66f5 -> #1660f5     light-blue    #456eff -> #2c5aff
+#   magenta #ea76cb -> #c51e99    light-magenta #fe85d8 -> #ce028e
+#   cyan   #179299 -> #13787e     light-cyan    #2d9fa8 -> #22777e
+#   light-red #de293e -> #d32035  light-black   #6c6f85 -> #696b81
+#   cursor (Rosewater) #dc8a78 -> #d26750
+#   vi-cursor and split-active (Lavender) #7287fd -> #647bfd
+# The search highlight and hint backgrounds reuse the darkened yellow and cyan.
+[colors]
+background = "#eff1f5"
+foreground = "#4c4f69"
+dim-foreground = "#5c5f77"
+cursor = "#d26750"
+vi-cursor = "#647bfd"
+tabs = "#5c5f77"
+tabs-active = "#4c4f69"
+selection-background = "#d8dae1"
+selection-foreground = "#4c4f69"
+split = "#ccd0da"
+split-active = "#647bfd"
+search-match-background = "#d8dae1"
+search-match-foreground = "#4c4f69"
+search-focused-match-background = "#986014"
+search-focused-match-foreground = "#eff1f5"
+hint-background = "#13787e"
+hint-foreground = "#eff1f5"
+black = "#5c5f77"
+red = "#d20f39"
+green = "#317c21"
+yellow = "#986014"
+blue = "#1660f5"
+magenta = "#c51e99"
+cyan = "#13787e"
+white = "#acb0be"
+light-black = "#696b81"
+light-red = "#d32035"
+light-green = "#347b2b"
+light-yellow = "#99600c"
+light-blue = "#2c5aff"
+light-magenta = "#ce028e"
+light-cyan = "#22777e"
+light-white = "#bcc0cc"

@@ -1,3 +1,11 @@
+automexia-terminal (0.0.5~alpha-1) unstable; urgency=medium
+
+  * Keep WSL warm in the background and show Git, Docker and cloud tags in WSL panes.
+  * Add readable command output, inline tables, Quick Actions and Connection Hub updates.
+  * Harden terminal compatibility, shell integration and macOS input handling.
+
+ -- Automexia Contributors <AmjedAllaya@users.noreply.github.com>  Sun, 13 Dec 2026 00:00:00 +0000
+
 automexia-terminal (0.0.4~alpha-1) unstable; urgency=medium
 
   * Preserve WSL distro, user, shell and directory when cloning sessions.

@@ -1,0 +1,42 @@
+# Catppuccin Mocha - Automexia built-in palette
+# Copy this theme to customize it.
+# Colors come from the official Catppuccin Mocha palette and its terminal ports
+# (https://github.com/catppuccin/catppuccin, MIT; see THIRD_PARTY_NOTICES.md).
+# Selection is Overlay 2 at 20% over Base, as in the official ports.
+# One value differs from the ports: bright black is Overlay 2 (#9399b2) instead
+# of Surface 2 (#585b70), which would sit at 2.5:1 on Base, below the 4.5:1
+# floor that dim prompt text needs here.
+[colors]
+background = "#1e1e2e"
+foreground = "#cdd6f4"
+dim-foreground = "#a6adc8"
+cursor = "#f5e0dc"
+vi-cursor = "#b4befe"
+tabs = "#a6adc8"
+tabs-active = "#cdd6f4"
+selection-background = "#353749"
+selection-foreground = "#cdd6f4"
+split = "#313244"
+split-active = "#b4befe"
+search-match-background = "#353749"
+search-match-foreground = "#cdd6f4"
+search-focused-match-background = "#f9e2af"
+search-focused-match-foreground = "#1e1e2e"
+hint-background = "#94e2d5"
+hint-foreground = "#1e1e2e"
+black = "#45475a"
+red = "#f38ba8"
+green = "#a6e3a1"
+yellow = "#f9e2af"
+blue = "#89b4fa"
+magenta = "#f5c2e7"
+cyan = "#94e2d5"
+white = "#a6adc8"
+light-black = "#9399b2"
+light-red = "#f37799"
+light-green = "#89d88b"
+light-yellow = "#ebd391"
+light-blue = "#74a8fc"
+light-magenta = "#f2aede"
+light-cyan = "#6bd7ca"
+light-white = "#bac2de"

@@ -241,6 +241,12 @@ impl<U: EventListener> Crosswords<U> {
         !self.integration_scope_active() && self.wsl_setup_receipt() == Some(receipt)
     }
 
+    #[cfg(any(windows, test))]
+    pub(crate) fn notify_wsl_shutdown(&self) {
+        self.event_proxy
+            .send_event(crate::event::RioEvent::WslShutdown, self.window_id);
+    }
+
     #[cfg(windows)]
     pub(crate) fn notify_wsl_setup_hint(&self, receipt: WslSetupReceipt) {
         self.event_proxy.send_event(

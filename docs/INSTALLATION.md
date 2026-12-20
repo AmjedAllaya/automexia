@@ -7,9 +7,13 @@ Local builds are not signed release packages.
 
 For published installers and portable packages, use
 **[Automexia Releases](https://github.com/AmjedAllaya/automexia/releases)**.
-The `v0.0.4-alpha` pipeline targets Windows MSI/ZIP, Linux DEB/RPM/tar.gz and a
+The `v0.0.5-alpha` pipeline targets Windows MSI/ZIP, Linux DEB/RPM/tar.gz and a
 universal macOS DMG. Check the release's assets and validation notes; source
-availability does not mean a signed package has been published.
+availability does not mean a signed package has been published. A package
+carries the release's version, so the Windows installer for `v0.0.5-alpha` shows
+`0.0.5`. When it shows an older number, that release has no Windows installer
+yet and you downloaded the newest one that exists. Run `automexia --version`
+after installing to confirm what is installed.
 
 If you already have a working checkout, continue with
 [Getting started](GETTING-STARTED.md). The older separate Linux prerelease has
@@ -257,8 +261,9 @@ See how much space the project build directory uses:
 cargo storage
 ```
 
-After closing every Automexia window launched from the checkout, remove only
-the repository-owned Cargo build artifacts:
+Remove only the repository-owned Cargo build artifacts. Windows reports
+"Access is denied" if a program started from `target` still runs; see
+[Troubleshooting](TROUBLESHOOTING.md#cargo-clean-or-cargo-purge-reports-access-is-denied-on-windows):
 
 ```text
 cargo purge

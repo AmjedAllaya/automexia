@@ -19,6 +19,21 @@ pub fn cell_width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
+/// The terminal's own text for a captured table: one source row per line, with
+/// no borders, colors or presentation line breaks. The focused viewer and the
+/// direct copy command share this so both always copy the same text.
+pub fn plain_text(table: &Table) -> String {
+    table.source().join("\n")
+}
+
+/// Capture the selected or most recent table and return its plain text. The
+/// terminal grid, selection and cursor are left untouched.
+pub fn capture_plain_text<T: EventListener>(
+    terminal: &Crosswords<T>,
+) -> Result<String, TableError> {
+    capture(terminal).map(|table| plain_text(&table))
+}
+
 pub fn capture<T: EventListener>(terminal: &Crosswords<T>) -> Result<Table, TableError> {
     if terminal
         .mode()
@@ -257,6 +272,75 @@ mod tests {
             )
             .is_err());
         assert_eq!(terminal.selection_to_string(), selected);
+    }
+
+    #[test]
+    fn plain_text_is_the_original_grid_text_and_leaves_the_terminal_untouched() {
+        let mut terminal = terminal();
+        let mut parser = Processor::default();
+        let output = "NAME  STATUS   AGE\r\napi   Running  3d\r\nweb   Pending  17s\r\n\r\nprompt ";
+        parser.advance(&mut terminal, output.as_bytes());
+        let cursor = terminal.cursor();
+        let grid = terminal.bounds_to_string(
+            Pos::new(Line(0), Column(0)),
+            Pos::new(Line(4), Column(79)),
+        );
+        let text = capture_plain_text(&terminal).unwrap();
+        assert_eq!(
+            text,
+            "NAME  STATUS   AGE\napi   Running  3d\nweb   Pending  17s"
+        );
+        assert!(!text.contains(['│', '─', '┌', '…']));
+        assert!(!text.contains('\r'));
+        assert_eq!(terminal.cursor(), cursor);
+        assert!(terminal.selection.is_none());
+        assert_eq!(
+            terminal.bounds_to_string(
+                Pos::new(Line(0), Column(0)),
+                Pos::new(Line(4), Column(79))
+            ),
+            grid
+        );
+    }
+
+    #[test]
+    fn plain_text_is_identical_at_every_width_and_with_a_selection() {
+        let source = "NAME       IMAGE                                     PORTS\n\
+                      web        registry.example.test/team/web:1.2.3      0.0.0.0:8080->80/tcp\n\
+                      worker     registry.example.test/team/worker:1.2.3   -";
+        let mut terminal = terminal();
+        let mut parser = Processor::default();
+        parser.advance(&mut terminal, source.replace('\n', "\r\n").as_bytes());
+        terminal.resize(CrosswordsSize::new(200, 24));
+        let expected = capture_plain_text(&terminal).unwrap();
+        assert_eq!(expected, source);
+        // The layout width never reaches the copied text: only the grid does.
+        for columns in [200, 240, 400] {
+            terminal.resize(CrosswordsSize::new(columns, 24));
+            assert_eq!(capture_plain_text(&terminal).unwrap(), expected);
+        }
+        let mut selected = Selection::new(
+            SelectionType::Simple,
+            Pos::new(Line(0), Column(0)),
+            Side::Left,
+        );
+        selected.update(Pos::new(Line(1), Column(79)), Side::Right);
+        terminal.selection = Some(selected);
+        let copied = capture_plain_text(&terminal).unwrap();
+        let lines: Vec<_> = copied.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("NAME"));
+        assert!(terminal.selection.is_some());
+    }
+
+    #[test]
+    fn plain_text_reports_why_nothing_was_copied() {
+        let mut terminal = terminal();
+        let mut parser = Processor::default();
+        parser.advance(&mut terminal, b"ordinary output\r\nsecond line");
+        assert_eq!(capture_plain_text(&terminal), Err(TableError::NotTable));
+        parser.advance(&mut terminal, b"\x1b[?1049hNAME  READY\r\napi   1/1");
+        assert_eq!(capture_plain_text(&terminal), Err(TableError::NotTable));
     }
 
     #[test]

@@ -2,7 +2,8 @@
 <!--
   WiX v3 fragment consumed by cargo-packager 0.11.8. The packager owns the
   automexia.exe, PATH, shortcut, automexia://, upgrade, and uninstall entries;
-  this fragment adds the Explorer launch surfaces and pinned Microsoft transport.
+  this fragment adds the Explorer launch surfaces, the WSL sign-in warm-up and
+  pinned Microsoft transport.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
@@ -87,6 +88,15 @@
           </RegistryKey>
         </RegistryKey>
       </Component>
+      <!-- Each person's warm-up exits at once unless they use Automexia with keep-warm on. -->
+      <Component Id="AutomexiaWslWarmUp" Guid="*" Win64="yes">
+        <RegistryValue Root="HKLM"
+                       Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                       Name="AutomexiaWslWarmUp"
+                       Type="string"
+                       Value="&quot;[!Path]&quot; --automexia-wsl-warm-up"
+                       KeyPath="yes" />
+      </Component>
     </DirectoryRef>
     <ComponentGroup Id="AutomexiaContextMenuComponents">
       <ComponentRef Id="AutomexiaPowerShellEditor" />
@@ -102,6 +112,7 @@
       <ComponentRef Id="AutomexiaConptyArm64HostComponent" />
       <ComponentRef Id="AutomexiaDirectoryContextMenu" />
       <ComponentRef Id="AutomexiaBackgroundContextMenu" />
+      <ComponentRef Id="AutomexiaWslWarmUp" />
     </ComponentGroup>
   </Fragment>
 </Wix>

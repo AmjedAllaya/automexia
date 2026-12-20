@@ -802,9 +802,47 @@ impl Parser {
         }
     }
 
-    /// Add OSC param separator.
+    /// Handle an OSC `;`: it ends a parameter, except inside a payload that is
+    /// kept whole, where it is ordinary text.
     #[inline]
     fn action_osc_put_param(&mut self) {
+        if self.osc_payload_is_verbatim() {
+            self.action_osc_put(b';');
+            return;
+        }
+        self.push_osc_param();
+    }
+
+    /// Whether the text after the parameters collected so far is one verbatim
+    /// payload, not a list of `;`-separated values.
+    ///
+    /// A directory (OSC 7), a hyperlink URI (OSC 8) and a notification body
+    /// (OSC 9, OSC 777) may contain `;`, so splitting them would truncate the
+    /// value at the first one and, past [`MAX_OSC_PARAMS`], drop what follows.
+    /// OSC 9;4 progress is the one OSC 9 form that is a parameter list.
+    #[inline]
+    fn osc_payload_is_verbatim(&self) -> bool {
+        let param = |index: usize| {
+            let (start, end) = self.osc_params[index];
+            self.osc_raw.slice(start, end)
+        };
+        match self.osc_num_params {
+            1 => param(0) == b"7",
+            2 => match param(0) {
+                // `8;<link params>;<URI>`: the URI is everything after the
+                // second `;`.
+                b"8" => true,
+                b"9" => param(1) != b"4",
+                _ => false,
+            },
+            3 => param(0) == b"777" && param(1) == b"notify",
+            _ => false,
+        }
+    }
+
+    /// Close the current OSC parameter at the end of the bytes seen so far.
+    #[inline]
+    fn push_osc_param(&mut self) {
         if self.osc_overflowed {
             return;
         }
@@ -840,7 +878,7 @@ impl Parser {
 
     fn osc_end<P: Perform>(&mut self, performer: &mut P, byte: u8) {
         if !self.osc_overflowed {
-            self.action_osc_put_param();
+            self.push_osc_param();
         }
         self.osc_dispatch(performer, byte);
         self.osc_cancel();
@@ -1899,6 +1937,115 @@ mod tests {
             }
             _ => panic!("expected osc sequence"),
         }
+    }
+
+    /// Dispatch one OSC and return its parameters.
+    fn osc_params_of(input: &[u8]) -> Vec<Vec<u8>> {
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::default();
+        parser.advance(&mut dispatcher, input);
+        match &dispatcher.dispatched[0] {
+            Sequence::Osc(params, _) => params.clone(),
+            other => panic!("expected osc sequence, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn osc8_uri_keeps_semicolons_past_the_param_limit() {
+        let uri = format!("https://x.example/a{}", ";b".repeat(MAX_OSC_PARAMS + 1));
+        let input = format!("\x1b]8;id=1;{uri}\x1b\\").into_bytes();
+
+        assert_eq!(
+            osc_params_of(&input),
+            vec![b"8".to_vec(), b"id=1".to_vec(), uri.into_bytes()]
+        );
+    }
+
+    #[test]
+    fn osc7_directory_keeps_semicolons_past_the_param_limit() {
+        let path = format!("file:///tmp/a{}", ";b".repeat(MAX_OSC_PARAMS + 1));
+        let input = format!("\x1b]7;{path}\x07").into_bytes();
+
+        assert_eq!(
+            osc_params_of(&input),
+            vec![b"7".to_vec(), path.into_bytes()]
+        );
+    }
+
+    #[test]
+    fn osc9_and_osc777_bodies_keep_semicolons() {
+        let text = format!("a{}", ";b".repeat(MAX_OSC_PARAMS + 1));
+
+        // The sub-command splits off; the rest of an OSC 9 payload is whole.
+        let input = format!("\x1b]9;x;{text}\x07").into_bytes();
+        assert_eq!(
+            osc_params_of(&input),
+            vec![b"9".to_vec(), b"x".to_vec(), text.clone().into_bytes()]
+        );
+
+        // `777;notify;<title>;<body>`: the body is whole.
+        let input = format!("\x1b]777;notify;title;{text}\x07").into_bytes();
+        assert_eq!(
+            osc_params_of(&input),
+            vec![
+                b"777".to_vec(),
+                b"notify".to_vec(),
+                b"title".to_vec(),
+                text.into_bytes()
+            ]
+        );
+    }
+
+    #[test]
+    fn osc_parameter_lists_still_split() {
+        // OSC 9;4 progress is a list, not text.
+        assert_eq!(
+            osc_params_of(b"\x1b]9;4;1;50\x07"),
+            vec![b"9".to_vec(), b"4".to_vec(), b"1".to_vec(), b"50".to_vec()]
+        );
+        // So are the other numbers whose handlers take positional values.
+        assert_eq!(
+            osc_params_of(b"\x1b]4;1;rgb:ff/00/00;2;?\x07"),
+            vec![
+                b"4".to_vec(),
+                b"1".to_vec(),
+                b"rgb:ff/00/00".to_vec(),
+                b"2".to_vec(),
+                b"?".to_vec()
+            ]
+        );
+        assert_eq!(
+            osc_params_of(b"\x1b]133;D;0\x07"),
+            vec![b"133".to_vec(), b"D".to_vec(), b"0".to_vec()]
+        );
+        // OSC 8 with an empty URI still closes the link.
+        assert_eq!(
+            osc_params_of(b"\x1b]8;;\x07"),
+            vec![b"8".to_vec(), Vec::new(), Vec::new()]
+        );
+    }
+
+    #[test]
+    fn oversized_verbatim_osc_is_still_rejected() {
+        struct Rejections(Vec<Vec<Vec<u8>>>, usize);
+        impl Perform for Rejections {
+            fn osc_dispatch(&mut self, _params: &[&[u8]], _bell: bool) {
+                self.1 += 1;
+            }
+            fn osc_rejected(&mut self, params: &[&[u8]]) {
+                self.0.push(params.iter().map(|p| p.to_vec()).collect());
+            }
+        }
+
+        let mut input = b"\x1b]8;;https://x.example/".to_vec();
+        input.extend(std::iter::repeat_n(b';', MAX_OSC_RAW_LEN + 64));
+        input.push(0x07);
+        let mut sink = Rejections(Vec::new(), 0);
+        Parser::default().advance(&mut sink, &input);
+
+        // Never executed as a truncated link, and reported once.
+        assert_eq!(sink.1, 0);
+        assert_eq!(sink.0.len(), 1);
     }
 
     #[test]

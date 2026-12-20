@@ -35,6 +35,7 @@ use super::receipts::{
     ManagedReceiptDocument, ManagedReceiptLoadOrigin, ManagedReceiptPersistenceState,
     ManagedReceiptRecord, ManagedReceiptSink, ManagedReceiptStore, MAX_MANAGED_RECEIPTS,
 };
+use super::scan_notes::ScanNotes;
 use super::{ProviderProductError, ProviderProductSnapshot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +72,22 @@ pub fn platform_setup_guidance(platform: PlatformFamily) -> SetupGuidance {
     }
 }
 
+/// The folder where OpenSSH keeps a person's own configuration, offered only as
+/// the starting folder of the explicit file chooser. It is never scanned: the
+/// person still chooses and reviews every file. Returns `None` when there is no
+/// home folder or no `.ssh` folder inside it, so the chooser keeps its normal
+/// starting folder on machines without OpenSSH set up.
+pub fn openssh_file_chooser_folder() -> Option<std::path::PathBuf> {
+    openssh_file_chooser_folder_in(dirs::home_dir())
+}
+
+fn openssh_file_chooser_folder_in(
+    home: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    home.map(|home| home.join(".ssh"))
+        .filter(|folder| folder.is_dir())
+}
+
 const SELECTION_DIAGNOSTIC: &str = "ssh-inventory-selection-rejected";
 const REFRESH_DIAGNOSTIC: &str = "ssh-inventory-refresh-failed";
 const WORKER_BUSY_DIAGNOSTIC: &str = "connection-worker-busy";
@@ -104,6 +121,7 @@ pub enum HubRuntimeErrorCode {
     UnsupportedConnectionRoute,
     InvalidConnection,
     StaleReconnect,
+    NoReviewedFiles,
 }
 
 impl HubRuntimeErrorCode {
@@ -122,6 +140,7 @@ impl HubRuntimeErrorCode {
             Self::UnsupportedConnectionRoute => "connection-route-not-supported",
             Self::InvalidConnection => "connection-review-invalid",
             Self::StaleReconnect => "connection-reconnect-stale",
+            Self::NoReviewedFiles => "connection-no-reviewed-files",
         }
     }
 }
@@ -232,6 +251,12 @@ pub struct HubRuntimeSnapshot {
     pub receipt_count: usize,
     pub library: HubLibrarySnapshot,
     pub providers: ProviderProductSnapshot,
+    /// How many reviewed files "scan again" would read; zero when none were
+    /// confirmed and scanned successfully in this run.
+    pub rescan_file_count: usize,
+    /// What the last successful scan skipped or left out, such as conditional
+    /// `Match` blocks and executable directives. Empty before any scan.
+    pub scan_notes: Arc<ScanNotes>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -312,6 +337,14 @@ struct RuntimeData {
     metadata: MetadataDocument,
     grant_review: GrantReviewState,
     reviewed_grants: Option<(u64, Vec<InventoryGrant>)>,
+    /// The exact files the person last confirmed that then scanned
+    /// successfully. They live in memory only: a new confirmed scan replaces
+    /// them and they are gone when the app exits, so "scan again" never reads a
+    /// file the person did not choose in this run.
+    rescan_grants: Option<Vec<InventoryGrant>>,
+    /// Replaced by each successful scan and kept when a scan fails, like the
+    /// catalog they explain. Never persisted.
+    scan_notes: Arc<ScanNotes>,
     metadata_change: HubMetadataChangeState,
     library_change: HubMetadataChangeState,
     store_state: HubStoreState,
@@ -402,6 +435,8 @@ impl ConnectionHubRuntime {
                 metadata: MetadataDocument::default(),
                 grant_review: GrantReviewState::None,
                 reviewed_grants: None,
+                rescan_grants: None,
+                scan_notes: Arc::new(ScanNotes::default()),
                 metadata_change: HubMetadataChangeState::Idle,
                 library_change: HubMetadataChangeState::Idle,
                 store_state: HubStoreState::Initializing,
@@ -458,6 +493,8 @@ impl ConnectionHubRuntime {
                     metadata: MetadataDocument::default(),
                     grant_review: GrantReviewState::None,
                     reviewed_grants: None,
+                    rescan_grants: None,
+                    scan_notes: Arc::new(ScanNotes::default()),
                     metadata_change: HubMetadataChangeState::Idle,
                     library_change: HubMetadataChangeState::Idle,
                     store_state: HubStoreState::Unavailable {
@@ -616,6 +653,25 @@ impl ConnectionHubRuntime {
             if *request != reviewed_request || *request != data.requested {
                 return Err(HubRuntimeErrorCode::StaleReview);
             }
+            Ok(Work::Scan {
+                grants: grants.clone(),
+                cancellation: ScanCancellation::default(),
+            })
+        })
+    }
+
+    /// Scan the files the person last confirmed again, for example after
+    /// editing a config. The files are the exact ones from that confirmed
+    /// review, held in memory only; nothing new is chosen, so no new file access
+    /// is granted. A failed scan keeps the last good catalog, as any scan does.
+    pub fn rescan_reviewed_files(
+        &self,
+        wake: CompletionWake,
+    ) -> Result<u64, HubRuntimeErrorCode> {
+        self.submit_request(Some(wake), |data| {
+            let Some(grants) = &data.rescan_grants else {
+                return Err(HubRuntimeErrorCode::NoReviewedFiles);
+            };
             Ok(Work::Scan {
                 grants: grants.clone(),
                 cancellation: ScanCancellation::default(),
@@ -937,6 +993,10 @@ impl ConnectionHubRuntime {
             receipt_count: data.receipt_records.len(),
             library: data.library.clone(),
             providers: data.providers.clone(),
+            rescan_file_count: data.rescan_grants.as_ref().map_or(0, |grants| {
+                grants.iter().map(|grant| grant.entries().len()).sum()
+            }),
+            scan_notes: Arc::clone(&data.scan_notes),
         }
     }
 
@@ -1418,7 +1478,7 @@ fn safe_path_display(path: &Path) -> String {
     display
 }
 
-fn unsafe_format_character(character: char) -> bool {
+pub(super) fn unsafe_format_character(character: char) -> bool {
     let codepoint = character as u32;
     codepoint == 0x061c
         || (0x200b..=0x200f).contains(&codepoint)
@@ -1468,6 +1528,7 @@ fn complete_scan(
     let Ok(outcome) = outcome else {
         return complete_scan_failure(inner, request);
     };
+    let notes = ScanNotes::from_diagnostics(&outcome.diagnostics, &grants);
     let records = outcome.snapshot.records;
     let (metadata, library) = {
         let data = lock(&inner.data);
@@ -1482,6 +1543,8 @@ fn complete_scan(
     }
     data.records = Arc::new(records);
     data.catalog = Arc::new(catalog);
+    data.rescan_grants = Some(grants);
+    data.scan_notes = Arc::new(notes);
     data.successful_generation = request;
     data.completed = data.completed.max(request);
     data.active_cancellation = None;
@@ -1872,6 +1935,29 @@ mod tests {
         CONNECTION_SCHEMA_VERSION,
     };
 
+    #[test]
+    fn file_chooser_starts_in_the_openssh_folder_only_when_it_exists() {
+        let home = tempfile::tempdir().unwrap();
+        // No home folder, or a home without .ssh: keep the chooser's own default.
+        assert_eq!(openssh_file_chooser_folder_in(None), None);
+        assert_eq!(
+            openssh_file_chooser_folder_in(Some(home.path().to_path_buf())),
+            None
+        );
+        // A file named .ssh is not a folder to start in.
+        std::fs::write(home.path().join(".ssh"), b"not a folder").unwrap();
+        assert_eq!(
+            openssh_file_chooser_folder_in(Some(home.path().to_path_buf())),
+            None
+        );
+        std::fs::remove_file(home.path().join(".ssh")).unwrap();
+        std::fs::create_dir(home.path().join(".ssh")).unwrap();
+        assert_eq!(
+            openssh_file_chooser_folder_in(Some(home.path().to_path_buf())),
+            Some(home.path().join(".ssh"))
+        );
+    }
+
     struct PausedWorker(Arc<(Mutex<bool>, Condvar)>);
 
     impl Drop for PausedWorker {
@@ -2029,6 +2115,143 @@ mod tests {
         );
         assert_eq!(lock(&runtime.inner.data).requested, before);
         drop(paused);
+    }
+
+    fn catalog_names(runtime: &ConnectionHubRuntime) -> Vec<String> {
+        let mut names = runtime
+            .catalog()
+            .iter()
+            .map(|entry| entry.summary.display_name.clone())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn scan_again_reads_the_confirmed_files_again_and_only_those() {
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+
+        // Nothing was confirmed in this run, so there is nothing to scan again.
+        assert_eq!(runtime.snapshot().rescan_file_count, 0);
+        assert_eq!(
+            runtime.rescan_reviewed_files(Box::new(|| {})),
+            Err(HubRuntimeErrorCode::NoReviewedFiles)
+        );
+        assert_eq!(runtime.state(), HubRuntimeState::InitialSetup);
+
+        let (source, _) = test_inventory(temporary.path());
+        let review = runtime
+            .review_exact_files(vec![source.clone()], GrantKind::User, Box::new(|| {}))
+            .unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        // A review that was only looked at grants nothing.
+        assert_eq!(runtime.snapshot().rescan_file_count, 0);
+        runtime
+            .confirm_reviewed_scan(review, Box::new(|| {}))
+            .unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert_eq!(runtime.snapshot().rescan_file_count, 1);
+        assert_eq!(catalog_names(&runtime), ["example"]);
+
+        // Editing the file and scanning again picks up the change without
+        // choosing the file again.
+        std::fs::write(
+            &source,
+            "Host example\n HostName example.test\nHost added\n HostName added.test\n",
+        )
+        .unwrap();
+        let before = lock(&runtime.inner.data).requested;
+        let request = runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+        assert_eq!(request, before + 1);
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert!(matches!(runtime.state(), HubRuntimeState::Ready { .. }));
+        assert_eq!(catalog_names(&runtime), ["added", "example"]);
+        assert_eq!(runtime.snapshot().rescan_file_count, 1);
+
+        // A file next to it that was never chosen is never read.
+        let other = temporary.path().join("other");
+        std::fs::write(&other, "Host stranger\n HostName stranger.test\n").unwrap();
+        let request = runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+        assert!(request > before);
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert_eq!(catalog_names(&runtime), ["added", "example"]);
+    }
+
+    #[test]
+    fn a_failed_scan_again_keeps_the_last_good_catalog_and_can_be_retried() {
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let (source, grant) = test_inventory(temporary.path());
+        assert_ne!(runtime.request_explicit_scan(vec![grant]), 0);
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert_eq!(runtime.snapshot().rescan_file_count, 1);
+
+        let saved = std::fs::read(&source).unwrap();
+        std::fs::remove_file(&source).unwrap();
+        runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert!(matches!(runtime.state(), HubRuntimeState::Stale { .. }));
+        // The people who chose the file keep their last good list, and the
+        // choice survives so they can retry once the file is back.
+        assert_eq!(catalog_names(&runtime), ["example"]);
+        assert_eq!(runtime.snapshot().rescan_file_count, 1);
+
+        std::fs::write(&source, saved).unwrap();
+        runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert!(matches!(runtime.state(), HubRuntimeState::Ready { .. }));
+        assert_eq!(catalog_names(&runtime), ["example"]);
+    }
+
+    #[test]
+    fn confirming_different_files_replaces_what_scan_again_reads() {
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let (first, grant) = test_inventory(temporary.path());
+        assert_ne!(runtime.request_explicit_scan(vec![grant]), 0);
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+
+        let second = temporary.path().join("second");
+        std::fs::write(&second, "Host second\n HostName second.test\n").unwrap();
+        let review = runtime
+            .review_exact_files(vec![second.clone()], GrantKind::User, Box::new(|| {}))
+            .unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        // Choosing again does not forget the old files until the new ones are
+        // confirmed and scanned.
+        assert_eq!(runtime.snapshot().rescan_file_count, 1);
+        runtime
+            .confirm_reviewed_scan(review, Box::new(|| {}))
+            .unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert_eq!(catalog_names(&runtime), ["second"]);
+
+        // The first file changes, but it is no longer one the person chose.
+        std::fs::write(&first, "Host changed\n HostName changed.test\n").unwrap();
+        runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert_eq!(catalog_names(&runtime), ["second"]);
+        assert_eq!(runtime.snapshot().rescan_file_count, 1);
+    }
+
+    #[test]
+    fn scan_again_is_refused_once_the_worker_has_stopped() {
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let (_, grant) = test_inventory(temporary.path());
+        assert_ne!(runtime.request_explicit_scan(vec![grant]), 0);
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+
+        runtime.shutdown();
+        assert_eq!(
+            runtime.rescan_reviewed_files(Box::new(|| {})),
+            Err(HubRuntimeErrorCode::WorkerUnavailable)
+        );
     }
 
     #[test]
@@ -2394,5 +2617,58 @@ mod provider_runtime_contracts {
                 .code(),
             crate::automexia::connections::ProviderProductErrorCode::RuntimeUnavailable
         );
+    }
+
+    #[test]
+    fn a_scan_keeps_notes_about_what_it_skipped_until_the_next_scan_replaces_them() {
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert!(runtime.snapshot().scan_notes.is_empty());
+
+        let source = temporary.path().join("config");
+        let noisy = "Host example\n HostName example.test\n ProxyCommand nc %h %p\nMatch host other\n User q\n";
+        std::fs::write(&source, noisy).unwrap();
+        let grant = InventoryGrant::new(
+            "selected-1",
+            temporary.path(),
+            [&source],
+            GrantKind::User,
+        )
+        .unwrap();
+        assert_ne!(runtime.request_explicit_scan(vec![grant]), 0);
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let notes = runtime.snapshot().scan_notes;
+        assert_eq!(notes.total, 2);
+        assert_eq!(notes.omitted(), 0);
+        let mut messages = notes
+            .notes
+            .iter()
+            .map(|note| note.message.as_str())
+            .collect::<Vec<_>>();
+        messages.sort_unstable();
+        assert!(messages[0].starts_with("conditional Match block excluded"));
+        assert!(messages[1].starts_with("proxycommand excluded"));
+        // Only the folder and name of the chosen file are shown.
+        assert!(notes.notes.iter().all(|note| note.file.ends_with("/config")
+            && !note
+                .file
+                .contains(temporary.path().to_string_lossy().as_ref())));
+
+        // A failed scan keeps the notes that explain the catalog still on show.
+        let missing = temporary.path().join("moved");
+        std::fs::rename(&source, &missing).unwrap();
+        runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert!(matches!(runtime.state(), HubRuntimeState::Stale { .. }));
+        assert_eq!(runtime.snapshot().scan_notes.total, 2);
+
+        // The next successful scan replaces them, and a clean file leaves none.
+        std::fs::rename(&missing, &source).unwrap();
+        std::fs::write(&source, "Host example\n HostName example.test\n").unwrap();
+        runtime.rescan_reviewed_files(Box::new(|| {})).unwrap();
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        assert!(matches!(runtime.state(), HubRuntimeState::Ready { .. }));
+        assert!(runtime.snapshot().scan_notes.is_empty());
     }
 }

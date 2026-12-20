@@ -13,6 +13,7 @@ Explain the failure with evidence, fix its owning contract, and retain a regress
 2. Identify the exact source or package: revision, dirty source identity, artifact digest, target, features, compiler, OS, shell, and relevant configuration origin. A development build and a downloaded installer are different cases.
 3. Preserve the first failure's exit status, bounded redacted logs, seed/input, and owned-process state. Do not print user commands, secrets, home paths, or unrestricted environment dumps.
 4. Trace the live path through its entrypoint, dispatch, state owner, platform adapter, and observable result. Inspect feature gates and configuration precedence before assuming the code is reachable.
+5. Investigate the reporting machine read-only. Do not edit its OS, WSL, shell, service, or tool configuration to make the symptom disappear; that hides the cause from every other user.
 
 Read [references/failure-modes.md](references/failure-modes.md) only for the observed failure class. Load `$automexia-isolated-validation` before executing a reproduction; never try the application or test on the personal workstation.
 
@@ -32,7 +33,7 @@ Keep a small working record: **hypothesis, supporting evidence, predicted observ
 When implementation is authorized, load `$automexia-feature-planning` for a contract-impacting fix and `$automexia-terminal-assurance` when terminal boundaries are involved.
 
 1. Add or identify a real-path regression that fails for the observed reason. Verify its target and nonzero test count. A setup error or missing dependency is not the intended failing assertion.
-2. Implement the smallest correction in the existing owner. Preserve legitimate behavior, security policy, compatibility, and cleanup ownership.
+2. Implement the smallest correction in the existing owner. Preserve legitimate behavior, security policy, compatibility, and cleanup ownership. The correction lives in Automexia and covers every user who can hit the cause. When the cause is in the user's environment, ship detection, an actionable hint, or a documented opt-in tip rather than a local edit, as the root contract's "Fix it in Automexia for every user" requires.
 3. Run the regression, legitimate control, relevant negative/boundary cases, and owning target in the verified isolated environment. Reproduce package-only defects against newly built package bytes as well as source tests.
 4. Explain why the change removes the cause. Review important callers and adjacent platforms for the same mechanism without broadening into unrelated repairs.
 5. Remove task-owned temporary instrumentation or retain it only with bounded, redacted production behavior and a clear owner. Self-review the final non-trivial diff with `$automexia-code-review`.

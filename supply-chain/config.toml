@@ -498,7 +498,7 @@ audit-as-crates-io = true
 audit-as-crates-io = true
 
 [[exemptions.ab_glyph]]
-version = "0.2.32"
+version = "0.2.33"
 criteria = "safe-to-deploy"
 
 [[exemptions.ab_glyph_rasterizer]]
@@ -1015,7 +1015,7 @@ version = "1.2.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.curve25519-dalek]]
-version = "5.0.0"
+version = "5.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.curve25519-dalek-derive]]
@@ -1939,7 +1939,7 @@ version = "0.2.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.owned_ttf_parser]]
-version = "0.25.1"
+version = "0.25.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.page_size]]
@@ -2015,7 +2015,7 @@ version = "1.1.13"
 criteria = "safe-to-deploy"
 
 [[exemptions.pin-project-lite]]
-version = "0.2.17"
+version = "0.2.19"
 criteria = "safe-to-deploy"
 
 [[exemptions.piper]]
@@ -2332,7 +2332,7 @@ version = "1.0.28"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde]]
-version = "1.0.229"
+version = "1.0.230"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde-saphyr]]
@@ -2340,15 +2340,15 @@ version = "1.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_core]]
-version = "1.0.229"
+version = "1.0.230"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_derive]]
-version = "1.0.229"
+version = "1.0.230"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_json]]
-version = "1.0.151"
+version = "1.0.157"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_repr]]
@@ -2692,15 +2692,15 @@ version = "1.0.24"
 criteria = "safe-to-deploy"
 
 [[exemptions.unicode-normalization]]
-version = "0.1.25"
+version = "0.1.26"
 criteria = "safe-to-deploy"
 
 [[exemptions.unicode-segmentation]]
-version = "1.13.3"
+version = "1.14.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.unicode-width]]
-version = "0.2.2"
+version = "0.2.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.unicode-width-16]]

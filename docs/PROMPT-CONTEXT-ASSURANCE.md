@@ -31,7 +31,9 @@ shell metadata without waiting for discovery. Window-title changes no longer
 cancel valid discovery or discard its cache; directory, process, shell identity
 and path-hint changes still do. During initial WSL discovery, the existing worker
 publishes available local context before waiting for guest Git and Kubernetes
-reads. Git does not guess Linux mount mappings from the Windows filesystem.
+reads. Git for a WSL pane is never read on the discovery worker; the helper maps
+a path below the default `/mnt/<drive>` mount to the matching Windows drive path
+and reads it there with the native link and volume checks.
 The existing 100 ms pending-context timer observes this intermediate state;
 the completion wake publishes the final result. An ordinary background refresh
 retains the previous namespace until it completes, avoiding a periodic blink.
@@ -56,10 +58,50 @@ The bundled console entrypoint serves this request directly, avoiding repeated
 desktop-image startup. A single-binary developer build uses desktop dispatch.
 
 The same helper reads Git HEAD metadata in Linux-native repositories and linked
-worktrees. Git and Kubernetes have independent read scopes. Git metadata is
+worktrees and submodules, and in repositories on Windows drives below
+`/mnt/<drive>`. Git and Kubernetes have independent read scopes. Git metadata is
 limited to 4 KiB per file and 64 parent directories; links, device/remote paths
-and traversal outside the selected distro are rejected. Missing or slow reads
-omit the branch rather than borrowing a Windows repository's branch.
+and traversal outside the selected distro are rejected. A drive path is accepted
+only as a plain absolute path below a single-letter drive: traversal, alternate
+streams, reserved device names, wildcards, controls and overlong components have
+no Windows spelling and stay on the guest route. Worktree and submodule pointers
+spelled as a Windows drive (`C:/...`) or as `/mnt/<drive>/...` map to each other;
+UNC and device spellings are refused. Missing or slow reads omit the branch
+rather than borrowing a Windows repository's branch.
+
+The helper also reads the guest's Docker client configuration. It resolves the
+home exactly as the kubeconfig lookup does (an exported HOME, then the conventional
+layout for the validated shell user, never the Windows home), then reads at most
+`~/.docker/config.json` (1 MiB, one read) and checks the `~/.docker` directory
+(two entry checks in total). A parseable file yields its `currentContext` or
+`default`; a missing, malformed, oversized or linked file still counts the
+directory as a configured client; no directory or a linked one yields no badge.
+The result is only the file-derived default: `DOCKER_CONTEXT` and the `DOCKER_HOST`
+presence bit published by the shell hooks keep their precedence in native
+discovery, and the guest value is never used when either selector is present.
+The helper's Docker scope follows the DevOps feature switch, is absent from
+requests of older application builds (no read), and a reply without it is accepted.
+
+The same helper resolves the guest's AWS, Azure and GCP selections and the
+Terraform workspace with the selection code native sessions use
+(`automexia_devops::providers`); only the filesystem differs. Reads are limited to
+`~/.aws/config`, `~/.azure/{config,azureProfile.json}`,
+`~/.config/gcloud/{active_config,configurations/config_<name>}` and
+`<cwd>/.terraform/environment` (each at most 1 MiB, links rejected, no ancestor
+search for Terraform). The request carries only the public selector names in
+`guest::SELECTORS` besides `HOME` and `KUBECONFIG`; no credential, endpoint or
+profile secret is forwarded or read into a reply. A selector value above
+512 bytes, or a request that would exceed the 8 KiB ceiling with them, is never
+truncated: the cloud and Terraform scopes are dropped for that request while Git,
+Kubernetes and Docker still run. A reply above the 4 KiB ceiling (long multibyte
+labels) sheds the cloud, then Terraform, then Docker fields before it would lose
+the Git branch or Kubernetes context. Explicit selectors keep their precedence in
+the merge: a guest cloud entry only supplies a missing provider or adds the
+configured region to an entry naming the same profile, and the Terraform file
+only fills a missing workspace.
+No daemon, socket, `docker` command or network client is touched, and
+`DOCKER_CONFIG` is not published by the shell hooks, so a custom client directory
+is not visible to a WSL session.
 
 The passive parser accepts YAML mapping reordering, quoted labels, inline maps
 and JSON. The first file defining a named context wins, including an omitted
@@ -84,9 +126,10 @@ are retained for Unix/guest shells; native Windows PowerShell retains five bound
 location values. Windows candidates are dropped when a guest or older hook resumes,
 and are never forwarded to the guest helper. Generic serialization/debug output
 excludes these values. Normal prompts replay cached
-frames without new encoder processes; Unix encoding needs the existing base64
-and tr utilities when a value changes. Bash 3.2 has an export-attribute subshell
-fallback; native macOS execution of that fallback remains a separate gate.
+frames without new encoder processes. Bash, Zsh and Fish encode values
+in-process, so neither startup nor a changed value launches an encoder. Bash 3.2
+has an export-attribute subshell fallback; native macOS execution of that
+fallback remains a separate gate.
 
 CMD reference-v1 frames are the explicit exception to copying identity into every
 frame: they resolve a bounded, complete prior registration from the same terminal.
@@ -159,7 +202,8 @@ The same report separately records startup plus two validated prompts. Immediate
 identity projection is benchmarked independently, with a literal username oracle.
 Title-storm, all-input invalidation, intermediate publication, namespace retention,
 stale operation and renderer pending-latch tests guard the loading behavior.
-The Zsh regression verifies that the real encoder does not hash an unrelated
-executable at the end of PATH; it does not rely on a machine-specific timeout.
+The Zsh regression verifies that startup and the real frame builder do not hash
+an unrelated executable at the end of PATH; it does not rely on a
+machine-specific timeout.
 
 See [ADR 0055](adr/0055-session-local-prompt-discovery.md) for the ownership boundary.

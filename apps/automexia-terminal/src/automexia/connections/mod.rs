@@ -10,6 +10,8 @@ mod provider_transients;
 mod providers;
 mod receipts;
 mod runtime;
+mod scan_notes;
+mod wheel;
 mod workspaces;
 mod workspaces_cli;
 pub use controller::{
@@ -52,11 +54,12 @@ pub use receipts::{
     MAX_MANAGED_RECEIPTS, MAX_MANAGED_RECEIPT_BYTES,
 };
 pub use runtime::{
-    platform_setup_guidance, ConnectionHubRuntime, GrantReviewState, HubLibrarySnapshot,
-    HubMetadataChangeState, HubMetadataValues, HubRuntimeErrorCode, HubRuntimeSnapshot,
-    HubRuntimeState, HubStoreState, MetadataChangeReview, PlatformFamily,
-    ReviewedGrantFile, SetupGuidance,
+    openssh_file_chooser_folder, platform_setup_guidance, ConnectionHubRuntime,
+    GrantReviewState, HubLibrarySnapshot, HubMetadataChangeState, HubMetadataValues,
+    HubRuntimeErrorCode, HubRuntimeSnapshot, HubRuntimeState, HubStoreState,
+    MetadataChangeReview, PlatformFamily, ReviewedGrantFile, SetupGuidance,
 };
+pub use scan_notes::{ScanNote, ScanNotes, MAX_SCAN_NOTE_KINDS};
 pub use workspaces::{
     m6_activation_readiness, review_library_broadcast, review_library_recipe,
     review_library_workspace_restore, M6ActivationBlocker, M6ActivationReadiness,

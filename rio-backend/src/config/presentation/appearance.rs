@@ -170,6 +170,100 @@ pub enum TagStyle {
     Plain,
 }
 
+/// Whether, and how thoroughly, the Git branch tag marks uncommitted changes.
+///
+/// Anything other than `Off` makes Automexia run `git status` for the session's
+/// repository (see ADR 0105), so it is opt-in. Each choice is persisted by its
+/// [`id`](Self::id); changing an id would break saved settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GitChangesMarker {
+    /// No marker, and no `git` process. The default.
+    #[default]
+    Off,
+    /// Mark edited, staged and conflicted tracked files. Untracked files are
+    /// not searched for, which keeps the check fast in large repositories.
+    Tracked,
+    /// Also mark untracked files that are not ignored.
+    All,
+}
+
+impl GitChangesMarker {
+    pub const ALL: &'static [Self] = &[Self::Off, Self::Tracked, Self::All];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Tracked => "tracked",
+            Self::All => "all",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Tracked => "Tracked files",
+            Self::All => "Tracked and new files",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|value| value.id() == id)
+    }
+
+    /// Whether the marker is requested at all.
+    pub const fn is_enabled(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+}
+
+fn is_default_git_changes(value: &GitChangesMarker) -> bool {
+    *value == GitChangesMarker::default()
+}
+
+macro_rules! tag_label_choices {
+    ($(#[$doc:meta])* $name:ident, $default:ident,
+     $( $variant:ident => ($id:literal, $label:literal) ),+ $(,)?) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+        #[serde(rename_all = "kebab-case")]
+        pub enum $name { $( $variant ),+ }
+        impl Default for $name {
+            fn default() -> Self { Self::$default }
+        }
+        impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+            pub const fn id(self) -> &'static str { match self { $(Self::$variant => $id),+ } }
+            pub const fn label(self) -> &'static str { match self { $(Self::$variant => $label),+ } }
+            pub fn from_id(id: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|value| value.id() == id)
+            }
+        }
+    };
+}
+
+tag_label_choices!(
+    /// What the Kubernetes information tag shows of the configured selection.
+    /// The accessible name always carries both parts.
+    KubernetesTagLabel, Namespace,
+    Namespace => ("namespace", "Namespace"),
+    Context => ("context", "Context"),
+    ContextAndNamespace => ("context-and-namespace", "Context and namespace"),
+);
+
+tag_label_choices!(
+    /// What a cloud information tag shows: the AWS profile, Azure subscription
+    /// or Google Cloud project, its region, or both.
+    CloudTagLabel, AccountAndRegion,
+    AccountAndRegion => ("account-and-region", "Account and region"),
+    Account => ("account", "Account"),
+    Region => ("region", "Region"),
+);
+
+fn is_default_label<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HighlightStyle {
@@ -259,6 +353,12 @@ pub struct TagAppearance {
     pub style: TagStyle,
     pub opacity: OpacityPercent,
     pub colors: TagColors,
+    #[serde(skip_serializing_if = "is_default_label")]
+    pub kubernetes_label: KubernetesTagLabel,
+    #[serde(skip_serializing_if = "is_default_label")]
+    pub cloud_label: CloudTagLabel,
+    #[serde(skip_serializing_if = "is_default_git_changes")]
+    pub git_changes: GitChangesMarker,
 }
 
 impl Default for TagAppearance {
@@ -268,6 +368,9 @@ impl Default for TagAppearance {
             style: TagStyle::default(),
             opacity: OpacityPercent::default(),
             colors: TagColors::default(),
+            kubernetes_label: KubernetesTagLabel::default(),
+            cloud_label: CloudTagLabel::default(),
+            git_changes: GitChangesMarker::default(),
         }
     }
 }

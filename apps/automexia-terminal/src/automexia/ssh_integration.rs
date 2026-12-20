@@ -54,6 +54,7 @@ pub enum Shell {
     Fish,
     #[value(name = "powershell")]
     PowerShell,
+    Pwsh,
 }
 #[derive(Clone, Copy, ValueEnum)]
 pub enum Startup {
@@ -112,6 +113,7 @@ pub fn report(
             Shell::Zsh => integration::RemoteShell::Zsh,
             Shell::Fish => integration::RemoteShell::Fish,
             Shell::PowerShell => integration::RemoteShell::PowerShell,
+            Shell::Pwsh => integration::RemoteShell::Pwsh,
         };
         options.startup = match startup {
             Startup::Login => integration::Startup::Login,

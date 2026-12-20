@@ -36,6 +36,38 @@ Selection respects wrapped lines, wide characters, grapheme clusters, and
 scrollback. Copy and paste are explicit and route-scoped. Paste never appends
 Enter.
 
+## Full-screen programs
+
+Editors, pagers and other full-screen programs draw on the alternate screen and
+hand the ordinary screen back untouched when they exit. Automexia supports the
+three ways programs ask for it. Mode 1049 (`CSI ? 1049 h`), used by current
+terminfo entries, starts the alternate screen blank and returns to the cursor the
+program left. The older modes 47 and 1047, used by `rxvt`, `xterm-r6` and other
+legacy entries and by programs written for them, swap screens without blanking the
+alternate one and carry the cursor with the switch, and mode 1047 blanks the
+alternate screen when the program leaves. Mode 1048 saves and restores the cursor
+alone, as `ESC 7` and `ESC 8` do, so a program that asks for 1048 and 1047
+separately gets the same result as 1049.
+
+A program can also confine itself to part of the screen: it sets a scrolling
+region (`CSI top ; bottom r`) and turns on origin mode (`CSI ? 6 h`), after which
+cursor positions count from the top of that region and cannot leave it. Turning
+origin mode on or off sends the cursor home, to the top-left of the region while
+it is on and to the top-left of the screen while it is off, as VT100 and xterm do.
+The soft reset (below) clears origin mode without moving the cursor.
+
+## Wide and invisible characters
+
+Every character takes zero, one or two cells, and the cursor, selection and
+reflow all count cells the same way the program that wrote the text does.
+Automexia measures with Unicode 18 data, so characters added in Unicode 17 and 18
+(new emoji, Tangut and Khitan ideographs, combining marks) take the cells a
+current program expects instead of one cell each. Characters that already existed
+keep the widths they had before the refresh, because programs that count with
+`wcwidth` or an older Unicode table would otherwise drift out of step: the soft
+hyphen stays one cell, the Hangul fillers keep theirs, and no character is ever
+wider than two cells.
+
 ## Appearance
 
 Themes, fonts, cursor, opacity, line spacing, tab appearance, active-pane
@@ -55,6 +87,32 @@ and duration information. It never changes the command or pipeline output.
 
 Completed output cues remain passive and redundant with terminal text. Reduced
 motion removes nonessential transitions without removing status.
+
+## Soft reset
+
+A program or script can send the soft terminal reset (DECSTR, `CSI ! p`, for
+example `printf '\033[!p'`) to undo what a previous program left behind without
+wiping the screen. It restores insert/replace, origin and autowrap modes, the
+visible cursor and its shape, normal cursor keys and keypad, the full-screen
+scrolling region, the text style, the character sets and the saved cursor, and it
+turns modifyOtherKeys off. It does not clear the screen or scrollback, move the
+cursor, change tab stops, the title or the colour palette, leave the alternate
+screen, or touch prompt marks and keyboard-protocol settings. Cursor blinking
+keeps its current setting. The full reset (RIS, `ESC c`) is unchanged and still
+clears everything.
+
+## Emoji and variation selectors
+
+Automexia recognises emoji from Unicode 18 data. A variation selector, U+FE0F
+for emoji style or U+FE0E for text style, is kept with the emoji it follows, so
+copying the text or saving the session preserves the choice the program made.
+A selector after something that is not an emoji, such as a letter or a space, is
+dropped. The selector never changes the width of a cell: programs and shells
+count cells per character, and a width that moved when a selector arrived would
+put the cursor in a different place from where they expect it.
+
+Contributors refresh the tables with `tools/ci/refresh_emoji_tables.py`, which
+reads a local Unicode data directory and downloads nothing.
 
 ## Accessibility and privacy
 

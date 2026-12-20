@@ -17,6 +17,9 @@ it does not waive any test or signing requirement for either channel.
 | Area | Source/local status | Remaining external evidence |
 |---|---|---|
 | Ordinary PR policy, Rust quality, dependency security | Implemented, mutation-tested, and passed in exact-commit run `33593759776` | Repeat on every changed commit; native and controlled evidence remains separate |
+| Native Windows compile check | Implemented and mutation-tested: every PR and push to `main` runs `cargo check --workspace --all-targets --locked` on the standard Windows runner | The first hosted run, its cache behavior, and the Actions minutes it uses are observed on GitHub, not claimed here |
+| Native macOS compile check | Implemented and mutation-tested: every PR and push to `main` runs the same locked workspace compile on the standard `macos-26` (arm64) runner | Its hosted run, cache behavior, and runner minutes are observed on GitHub, not claimed here; the Intel architecture is compiled only in release gates |
+| Pull request policy (title, sign-off, changelog, documentation, tests, protected-path review) | Implemented, mutation-tested and exercised end to end against real Git history; the protected-path review reports by default and blocks only when the repository opts in | A second independent reviewer must exist before blocking mode can be satisfied; the first hosted run is observed on GitHub, not claimed here |
 | Internal release validation | Implemented and mutation-tested | A real internal `release/X.Y.Z` PR must run it |
 | Windows/MSVC coverage ratchet | Implemented with exact commit, platform, path, size, and changed-owned-line binding | The standard Windows runner must execute successfully within available Actions quota |
 | Manual deep, S1, S2, and native OpenSSH workflows | Implemented as bounded opt-in/controlled workflow contracts | Their declared self-hosted runners, hardware, evidence manifests, and independent review remain required |
@@ -38,22 +41,231 @@ evidence does not change the separate private-plan branch-protection limit.
 
 | Workflow | Trigger and owner |
 |---|---|
-| `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, dependency security, Linux release validation, and release-only Windows coverage |
+| `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
+| `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
+| `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
+| `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI run whose only failures are hosted jobs that never received a runner, at most twice; see [Runner capacity retry](#runner-capacity-retry) |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
+| `.github/workflows/performance-trend.yml` | Weekly hosted Linux run of the same-run speedup rules, with the trend history and drift check (also manual) |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
 | `.github/workflows/s2-assurance.yml` | Manual independently reviewed performance-baseline activation |
 | `.github/workflows/release.yml` | Merged internal release PR authorization through signed immutable publication |
 
-The manual deep workflow defaults to all checks. Select `windows-packaging` to
-build and verify only x64 and ARM64 MSI/ZIP candidates on hosted Windows runners.
-This scoped rehearsal checks CRT imports and compiled installer branding and
-retains Actions artifacts; it does not publish a release or prove clean-OS startup.
+The manual deep workflow defaults to all checks. Its `scope` input selects one
+of three promises, and `test_free_plan_contract.py` freezes exactly which jobs
+each one runs:
+
+| Scope | Jobs |
+|---|---|
+| `all` (default) | Every job: fuzzing, Miri, sanitizers, benchmark compilation, the performance jobs, packaging and the opt-in self-hosted native checks |
+| `windows-packaging` | Only the x64 and ARM64 MSI/ZIP candidates on hosted Windows runners |
+| `performance` | Only the hosted Linux `performance-trend` job, plus the self-hosted `benchmarks-controlled`, `performance-controlled-windows` and `application-windows` jobs when their runner variables are set; no fuzzing, Miri, sanitizers or packaging |
+
+The `windows-packaging` rehearsal checks CRT imports and compiled installer
+branding and retains Actions artifacts; it does not publish a release or prove
+clean-OS startup. The `performance` scope is the quick way to run the same-run
+speedup rules and collect `trend.json` on any branch; the self-hosted jobs it
+includes stay skipped, exactly as in `all`, until their
+`AUTOMEXIA_*_RUNNER` repository variables are set. Every job must be assigned to
+a scope on purpose, so a new job cannot silently join the cheap scopes.
+
+## Scheduled performance trend
+
+The manual deep workflow is the only place the performance fixes' benchmarks
+used to run, and only when someone dispatched it, so nothing noticed a fix
+getting lost between releases. `.github/workflows/performance-trend.yml` is one
+of the two scheduled workflows in this edition (the other is the
+[dependency watch](#dependency-watch)) and runs the same `perf_trend.py run`
+command as the deep workflow's `performance-trend` job. It exists to answer one
+question regularly: is each performance fix still doing its job?
+
+| Property | Value |
+|---|---|
+| Schedule | Mondays at 04:23 UTC, plus manual dispatch on any branch |
+| Cost | One hosted Linux job, about 16 minutes (the first hosted run of the same job), hard-stopped at 60 minutes: roughly 70 minutes a month of the free allowance |
+| Permissions | `contents: read` and `actions: read` (to list and download the previous history); no secrets, no self-hosted runner, no write access |
+| Pause | Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `0`. A manual dispatch ignores the variable |
+| Single flight | One run at a time, because each run reads and rewrites the history |
+
+Each run does three things:
+
+1. Runs the speedup rules. A rule that falls below its floor fails the run, as
+   in the deep workflow (see [Performance fix evidence](TESTING.md#performance-fix-evidence)).
+2. Compares each speedup with the median of the newest eight recorded runs
+   (`perf_trend.py assess`). A speedup under 60% of that baseline is drift: the
+   fix is still above its floor but has lost most of its margin, so the run
+   fails and names the rule in the job summary and as an error annotation.
+   Median times are listed with the same baseline, and a median more than 25%
+   above it is only a warning, because shared runners are noisy and a single
+   machine generation change can move every absolute time. A baseline needs at
+   least three recorded runs; until then a rule shows `collecting`.
+3. Appends the run to the history when every rule passed and nothing drifted,
+   and uploads it as the `performance-trend-history` artifact (90 days, one
+   `history.json` of at most 52 runs). The next run downloads the newest
+   unexpired one. Only runs on the default branch upload the history; a manual
+   dispatch on another branch is compared with it but never recorded.
+
+A failing scheduled run is the alarm: GitHub notifies the person who last
+changed the schedule when a scheduled run fails, so keep Actions notifications
+on for that person. Because a drifted run is not recorded, the baseline keeps
+describing the last good state and the run stays red every week until the
+cause is fixed. When the new level is intended, or the runner image changed,
+dispatch the workflow with **new_baseline** checked: it discards the recorded
+history and starts again from that run.
+
+Limits to know about:
+
+- The history lives in an artifact, not in the repository. If no run uploads one
+  for 90 days (the workflow was paused, or GitHub disabled the schedule of a public
+  repository after 60 days without activity), the next run finds none and starts a new
+  baseline; that run says so in its summary. A history that is missing, too
+  large, or fails validation is never trusted: the run names the problem and
+  starts a new baseline.
+- The speedup rules cover only the fixes listed in
+  `tests/fixtures/performance/trend-rules-v1.json`. Idle CPU, startup time and
+  frame pacing still need controlled hardware.
+- Hosted runners vary. The drift test therefore compares speedups measured side
+  by side in one process, never absolute times, and it needs a large drop.
 
 All workflows default to read-only contents. External Actions must use a
 reviewed repository and a full lowercase 40-character commit. Only the final
 publication job receives `contents: write`; signing credentials stay in their
 dedicated jobs.
+
+## Dependency watch
+
+A crate can be yanked, or a RustSec advisory published, at any time without a
+change in this repository. The `Dependency security` job in `ci.yml` audits the
+live registry state, so one such event fails that job on every open pull request
+at once, whatever the pull request changed. It has happened twice: `wide` 1.6.0
+(see [Security debt](SECURITY-DEBT.md)) and `owned_ttf_parser` 0.25.1.
+
+`dependency-watch.yml` runs the same `cargo audit --deny warnings` against the
+default branch once a day and on manual dispatch, so the failure is reported
+before a pull request meets it:
+
+- It keeps at most one open tracking issue. The first failing run opens it, each
+  later failing run refreshes it instead of adding another, and the first
+  passing run closes it. The issue lists the audit output and the usual
+  remedies: update a yanked crate with `cargo update -p <crate> --precise
+  <version>` and move its Cargo Vet exemption, or record a reviewed exception in
+  `.cargo/audit.toml`, `deny.toml` and `docs/SECURITY-DEBT.md`.
+- A failing audit is retried once after a minute, so a short advisory-database
+  or registry outage does not open an issue.
+- It compiles nothing and installs no Rust toolchain: it downloads the same
+  pinned `cargo-audit` binary as `ci.yml`. A run takes about two minutes of
+  hosted Linux time, which is the reason a scheduled run is acceptable on the
+  Free/private edition where the fuzz and sanitizer workflows stay manual.
+- A pull request that changes the workflow file runs the audit once without
+  touching any issue, so the workflow is exercised before it reaches `main`.
+- Setting the repository variable `AUTOMEXIA_DEPENDENCY_WATCH` to `off` skips the
+  job. Removing the variable turns it back on.
+
+The watch covers the RustSec audit only. Cargo Deny and Cargo Vet stay in the
+pull-request job: Cargo Vet reads only the lockfile and the repository's own
+records, and Cargo Deny reads the same advisory database, so an advisory shows
+up in the watch first. A difference between the two ignore lists would still show
+first on a pull request.
+
+`check_free_plan_contract.py` and its mutation tests freeze the boundary: it is
+one of the two workflows allowed to run on a schedule (the other is the
+performance trend), it runs exactly once a day, it keeps the off switch and the pull-request exception, it may write only its
+tracking issue, and it must stay compile-free.
+
+## Main policy
+
+`ci.yml` keeps one concurrency group per branch and never cancels a running run
+of `main`. GitHub still replaces an older *pending* run in a group with a newer
+one, so when merges land close together the older commit's run is cancelled
+before it starts. On 2026-12-11 five of the seven commits around the command-count
+failure had no completed run. Two pull requests had each passed on their own
+base, their merge was red, and no run on that merge commit said so; the failure
+surfaced several merges later on someone else's pull request.
+
+`main-policy.yml` closes that gap for the part of CI that catches this kind of
+failure. It runs on every push to `main` in a concurrency group named for the
+commit, so no run is ever replaced, and it executes the same Python policy
+commands as the `Repository and workflow policy` job in `ci.yml`: the Action pin
+check, the free-plan contract, the assurance policies, `validate_repository.py`
+and the complete `tools/ci` unittest suite. It leaves out the steps that download
+tools (actionlint, zizmor, Semgrep) and everything that compiles; the full CI run
+still covers those when it is not cancelled.
+
+- A red run is attached to the commit that caused it, so the culprit is the commit
+  shown, not the next pull request to fail.
+- It compiles nothing and installs only the pinned PyYAML. Expect about three
+  minutes of hosted Linux time per commit that reaches `main`.
+- A pull request that changes the workflow file runs it once, so the workflow is
+  exercised before it reaches `main`. Manual dispatch is also available.
+- Setting the repository variable `AUTOMEXIA_MAIN_POLICY` to `off` skips the job.
+  Removing the variable turns it back on.
+- `test_main_policy_matches_the_policy_steps_of_ci` fails if the workflow runs a
+  command that the policy job in `ci.yml` does not, so the two cannot drift.
+  `check_free_plan_contract.py` freezes the rest: push-to-`main` only, one job,
+  a concurrency group per commit that cancels nothing on `main`, read-only
+  permissions, no secrets, and compile-free.
+
+## Runner capacity retry
+
+GitHub sometimes has no free hosted macOS arm64 runner. The `macOS compile
+check` job then waits about 15 minutes, ends as `cancelled` with no steps and no
+runner, and carries the failure annotation "The job was not acquired by Runner of
+type hosted even after multiple attempts". On 2026-12-17 and 2026-12-18 five of
+the six failed `ci.yml` runs lost their macOS runner this way, and in three of
+them it was the only failure; one of those had already used a second attempt.
+Nothing was compiled, so the red check says nothing about the change, yet it
+stayed red until someone re-ran it by hand.
+
+A running workflow cannot re-run itself, so `runner-capacity-retry.yml` reacts to
+the finished `CI` run and `tools/ci/retry_unacquired_jobs.py` makes the decision.
+It re-runs the failed jobs of that run only when all of these hold:
+
+- the workflow is on the reviewed allow-list (`.github/workflows/ci.yml` only;
+  release and publication workflows are never re-run automatically) and the run
+  came from this repository, so a fork's run is left for a maintainer;
+- the run finished as `failure` or `cancelled` and has fewer than three attempts,
+  which allows the original attempt plus at most two automatic re-runs;
+- every job that did not succeed or skip is `cancelled` or `failed`, ran no step,
+  never held a runner, and has a failure-level annotation containing the
+  signature above. The GitHub notice "jobs targeting macOS arm64 runners may
+  experience longer queue times" is not that signature.
+
+One job that did run and did not pass therefore prevents the re-run, and so does
+a job cancelled by a newer push or by a person, because neither carries the
+annotation. A real test, policy or compile failure is never retried or hidden;
+the job list is also refused when it is truncated. Each decision is printed as one
+JSON line and added to the job summary, including why a run was not re-run.
+
+- The workflow checks out only the default branch and calls the Actions API. It
+  never checks out, downloads or executes pull request code and has no secrets.
+  Its permissions are `actions: write` (to re-run), `checks: read` (to read the
+  annotation) and `contents: read`. `workflow_run` is the one trigger zizmor
+  reports as dangerous, so the checker allows exactly one reviewed
+  `zizmor: ignore[dangerous-triggers]` comment, on that trigger, and rejects
+  `ref`, `repository`, artifact, cache and secret use.
+- The cost is bounded: each automatic attempt waits at most the same 15 minutes for
+  a runner, so a run that never gets a macOS runner stops after three attempts
+  with the failure still visible, and a run that does get one finishes in about
+  four minutes. A macOS job that eventually runs bills the same as a first try.
+- Setting the repository variable `AUTOMEXIA_CI_CAPACITY_RETRY` to `off` skips the
+  workflow; removing the variable turns it back on.
+- Manual dispatch with a CI `run_id` reports the decision for any run without
+  changing anything. Tick `apply` to let it re-run. This is also the way to check
+  the behavior after a change, because a `workflow_run` workflow cannot run from
+  a pull request: GitHub uses the copy on the default branch.
+- `test_retry_unacquired_jobs.py` pins the decision with the real API shapes of a
+  capacity failure: re-run, mixed failure, newer-push cancellation, notice-only
+  annotation, attempt budget, fork, other workflow, truncated list, malformed
+  input and API failure. `check_free_plan_contract.py` freezes the trigger,
+  permissions, off switch, `APPLY` rule, timeout, single job, and the absence of
+  pull request code, secrets, and compilation.
+
+The 15-minute wait and the notice are GitHub's, so this does not make a missing
+runner available; it removes the manual step and the unread red check. A pull
+request whose macOS job still fails after three attempts, or from a fork, needs
+**Re-run failed jobs** from the Checks tab after capacity returns. Do not merge
+it with that job red and never treat the cancellation as a pass.
 
 ## Build performance and artifact isolation
 
@@ -80,6 +292,33 @@ download; Automexia derives the `automexia-rust-1.96.1-v2` cache
 generation from `RUSTUP_TOOLCHAIN` and reports cache statistics. Cache misses, eviction, and service
 limits degrade only performance. `cargo clean` remains between Clippy and
 Nextest to bound the runner filesystem.
+
+The ordinary Linux CI runs as three parallel jobs, each on its own runner:
+
+| Job | What it owns |
+|---|---|
+| `Rust quality and tests` (`quality`) | Pinned-toolchain and MSRV checks, formatting, Clippy, the isolated terminal-core feature builds, Nextest, the QA runner mutations, the Loom model, documentation tests, and the shell and SSH regressions |
+| `Native Linux UI and image rendering` (`native-ui`) | The image-rendering regression, then the all-feature application driven under X11 and Wayland (sessions, defaults, saved opacity, reset and restart) |
+| `Linux visual baseline` (`visual-baseline`) | The reviewed raster baseline comparison and the visual comparison reports |
+
+They used to be steps of one job that took 66 to 68 minutes end to end, so the
+longest of them now sets the wall-clock time instead of their sum. No step was
+removed, reordered within its group, or given a looser limit. Each job installs
+the same toolchain and native packages, sizes its own parallelism, initializes
+its own compiler-cache generation and restores the same lockfile-bound caches;
+the free-plan checker holds all three to the same resource envelope and rejects
+a missing or shared copy. `release-candidate-coverage` waits for all three, and
+`repository-protection.json` lists each job name as a required check.
+
+The `quality` and `visual-baseline` jobs keep the 120-minute limit and
+`native-ui` has 60 minutes. Each built-in theme adds scenes to the reviewed
+visual baseline, which is why that job keeps the generous limit: with eight
+themes the visual step took about 20 minutes, and an earlier 90-minute limit on
+the single job cancelled it in its final cleanup after every step had passed.
+The platform-coverage check pins the `quality` limit. The artifacts keep their
+reviewer-facing names: `visual-regression-reports` and
+`visual-regression-candidates` come from the visual job, and the X11 and Wayland
+session captures are now `native-linux-ui-reports`.
 
 The setup step appends the cache generation to `GITHUB_ENV` before sccache
 starts. A job-level `env` expression cannot reference the `env` context;
@@ -130,6 +369,42 @@ twice: 38m20s with 474 hits and 1,681 misses, then 13m44s with 2,153 hits and
 2 misses. Both attempts reported no cache errors; the exact warm reduction was
 64.2%.
 
+### Runner-sized parallelism
+
+The first step of each ordinary Linux quality job runs
+`tools/ci/runner_resources.py`, which measures the CPUs and memory the job
+actually received, including any container quota, and appends
+`CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS` to the job environment. The rule
+is the same on every runner:
+
+| Quantity | Value |
+|---|---|
+| Test threads | `CPUs - 1`, at least 1, at most 8; one CPU stays free for the runner service so a saturated job cannot lose its heartbeat |
+| Cargo build jobs | the smaller of `CPUs - 1` and `memory GiB / 5` (rounded down), at least 1, at most 8; each concurrent rustc and linker of the all-feature graph needs memory as well as a CPU |
+| Unreadable CPU count or memory | one build job, and one test thread when the CPU count is unknown; never a guess |
+
+The 2-CPU/8-GiB private-runner envelope that once lost runner communication
+therefore still resolves to one build job and one test thread; only larger
+runners use their extra capacity. A 4-CPU/16-GiB public-repository runner
+resolves to three of each. The step prints the measured CPUs, memory, and chosen
+values as one JSON line, so every run records which envelope it executed in.
+
+The repository variables `AUTOMEXIA_CI_BUILD_JOBS` and
+`AUTOMEXIA_CI_TEST_THREADS` (Settings, Secrets and variables, Actions,
+Variables) replace the measured value with a whole number from 1 to 8. They are
+the documented reversal: set both to `1` to restore the previous fixed
+behavior without a code change, and delete them to return to measuring. An
+unset or empty variable means no override, and a malformed value fails the step
+instead of being ignored. The workflow itself must not assign either
+environment name; the free-plan checker rejects a fixed value, a missing or
+duplicated sizing step, and a sizing step placed after the first Rust command.
+
+Nextest's `ci` profile keeps `retries = 1` with `flaky-result = "fail"`, so a
+test that only passes on retry still fails the job. Raising parallelism cannot
+therefore hide an order- or load-dependent test: it surfaces as a failure that
+names the test, and the override above is the quick way to separate a
+parallelism effect from an ordinary regression.
+
 ## Checker and mutation ownership
 
 - `.github/scripts/check_action_pins.py` bounds workflow count/bytes, rejects
@@ -137,7 +412,10 @@ twice: 38m20s with 474 hits and 1,681 misses, then 13m44s with 2,153 hits and
   `tools/ci/test_action_pins.py` mutates every branch.
 - `.github/scripts/check_free_plan_contract.py` freezes the seven-workflow
   inventory, excludes paid-only private features, and permits a standard hosted
-  Windows runner only for `release-candidate-coverage`. It also freezes the
+  Windows or macOS runner only for `release-candidate-coverage` (Windows),
+  `windows-compile` and `macos-compile`, each on its recorded runner. For the
+  two compile jobs it freezes the runner, timeout, permissions, locked native
+  command and unconditional trigger. It also freezes the
   checksum-pinned ShellCheck installation and explicit actionlint integration so
   workflow shell diagnostics cannot disappear on a contributor platform.
 - `tools/ci/check_platform_coverage.py` parses workflow YAML and validates job
@@ -175,14 +453,35 @@ out of a hand-maintained list. Platform-specific `.ps1`, shell, native GUI,
 hardware, fuzz, sanitizer, and packaging tests remain explicit because their
 environments are not portable Python unit-test environments.
 
+The documentation coverage suite keeps an explicit, reviewed set of top-level
+`automexia` commands so a parser regression cannot silently shrink both the
+source registry and the documented inventory. The expected command count is
+derived from that reviewed set, so adding a command means adding it to the set
+once rather than also editing a separate number. When the set and the source
+differ, the failure names the commands that are new and the ones that went
+missing, and says which file to edit.
+
+Policy tests must not pin an exact count of something a checker discovers, such
+as CLI flags, benchmarks, fuzz targets or feature entries. Two pull requests that
+each add one item pass on their own base, both edit the same number to the same
+value, and merge without a conflict into a count that is one short, so `main`
+fails although neither pull request did. Use a floor (`assertGreaterEqual`) to
+catch discovery shrinking, compare an explicit reviewed set, or derive the
+expectation from that set. The checker itself already requires evidence or
+documentation for every item it finds, so growth is reviewed there. Exact counts
+remain appropriate for a frozen, accepted contract that only changes by a
+deliberate contract revision.
+
 The ordinary Rust job preserves complete all-feature Clippy, Nextest, and
 documentation coverage within the standard private GitHub Free Linux runner.
-That runner currently provides 2 CPUs, 8 GiB of memory, and 14 GB of storage.
-The job therefore uses one Cargo build worker, one Nextest worker, disables
-disposable dev/test debug information, and removes Clippy artifacts before the
-separate all-feature test build. The free-plan checker and mutation suite reject
-weakened limits, missing cleanup, and cleanup reordered outside the
-Clippy-to-Nextest boundary.
+That runner currently provides 2 CPUs, 8 GiB of memory, and 14 GB of storage;
+a public repository's standard runner provides 4 CPUs and 16 GiB. The job
+disables disposable dev/test debug information and removes Clippy artifacts
+before the separate all-feature test build, and it sizes its Cargo build jobs
+and Nextest threads from the runner it actually received (see
+[Runner-sized parallelism](#runner-sized-parallelism)). The free-plan checker
+and mutation suite reject weakened limits, missing cleanup, and cleanup
+reordered outside the Clippy-to-Nextest boundary.
 
 This envelope was added after the exact 2026-09-01 hosted commit passed
 all-feature Clippy but lost runner communication during the test build. GitHub's
@@ -238,6 +537,48 @@ existing symlink, type, private-permission, size, digest, and tamper decisions.
 Three repeated native WSL runs reported 38 ms, 37 ms, and 45 ms p95. The real
 shell test remains the performance oracle, while the CP1 checker and mutation
 suite prevent removal of the batching and portable combined-metadata contract.
+
+## Pull request policy
+
+Every pull request runs `Pull request policy` (the `pr-policy` job in `ci.yml`),
+which executes `tools/ci/check_pr_policy.py` against the exact base and head
+commits. It always fails a pull request whose title is not Conventional Commits
+compatible, whose non-merge commits lack a `Signed-off-by` line, that has neither
+a `changes/` fragment nor an exempt label (`documentation`, `tests-only`,
+`internal-maintenance`), that changes code or configuration without a `docs/*.md`
+update, or that changes inherited engine Rust without a focused test. Two
+narrow exemptions exist. A pull request that changes only dependency manifests,
+lockfiles, `deny.toml` or `supply-chain/` records and carries the
+`internal-maintenance` label needs no documentation update. A pull request
+opened by an automation account whose login ends in `[bot]`, such as Dependabot,
+cannot certify the sign-off or write a fragment, so those rules do not apply to
+it; its title and protected-path review are still checked, and
+`.github/dependabot.yml` gives its titles a Conventional Commits prefix.
+
+The protected-path rule in [Governance](../GOVERNANCE.md) is separate because a
+repository can only satisfy it once a second independent reviewer exists. The
+check counts approvals that are bound to the exact head commit, excludes the
+author and bots, and keeps each person's latest review. Two repository
+variables (Settings, Secrets and variables, Actions, Variables) choose what an
+unsatisfied rule does:
+
+| Variable | Values | Default |
+|---|---|---|
+| `AUTOMEXIA_PROTECTED_PATH_REVIEW` | `report` annotates the pull request and the job summary but passes; `enforce` fails the check | `report` |
+| `AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS` | whole number from 1 to 10 | `2` |
+
+An unrecognized value fails the check instead of falling back to a default.
+Enable blocking by setting `AUTOMEXIA_PROTECTED_PATH_REVIEW=enforce` after a
+second reviewer has accepted access, and reverse it by deleting the variable.
+The check reads the title, labels and reviews when it runs, so after an edit, a
+label change or a new approval, re-run only this job from the pull request's
+Checks tab. It does not run again on those events by itself, because the
+workflow would then restart the Windows and macOS builds too.
+
+This is a repository-owned check, not an unbypassable server rule: a writer can
+still change the checker in the same pull request, which is why the checker and
+the workflow are themselves protected paths. See
+[GitHub Free private governance](../.github/BRANCH-PROTECTION.md).
 
 ## Coverage contract
 
@@ -370,9 +711,26 @@ assistive-technology, or human governance evidence declared there.
 
 ## Free-plan design and recovery
 
-Routine PR jobs use Linux only. Internal release coverage uses standard Windows
-hosted time because platform-matched coverage is more trustworthy than comparing
-different compiler/OS reports. GitHub documents full Action SHAs as the only
+Routine PR jobs use Linux, plus one native Windows and one native macOS compile
+check. Those checks exist because Linux never compiles code behind `cfg(windows)`,
+`cfg(target_os = "macos")` or dependencies scoped to either platform: a
+`getrandom` dependency declared for Unix only merged with all Linux checks green
+and then failed to build on Windows. Each runs
+`cargo check --workspace --all-targets --locked`, which compiles every workspace
+target with the default features, without linking or running tests. The macOS
+check runs on the arm64 `macos-26` runner only; the Intel architecture, linking
+and packaging stay in the release gates. Internal release coverage also uses
+standard Windows hosted time because platform-matched coverage is more
+trustworthy than comparing different compiler/OS reports. On a private
+repository the compile checks spend included Actions minutes at the Windows and
+macOS rates (macOS minutes cost the most); if quota runs out, hosted evidence is
+blocked and must be rerun rather than treated as passing. The same applies when
+GitHub has no free macOS arm64 runner: the job is cancelled after about 15
+minutes with no steps and the annotation "The job was not acquired by Runner of
+type hosted even after multiple attempts". That is hosted capacity, not a build
+result. [Runner capacity retry](#runner-capacity-retry) re-runs it automatically
+at most twice; after that, re-run the failed job by hand (Actions, "Re-run failed
+jobs") and never read the cancellation as a pass or as a macOS compile error. GitHub documents full Action SHAs as the only
 immutable third-party Action reference and applies included-minute/storage limits
 to private repositories. Keep paid overage disabled for a hard zero-cost ceiling:
 quota exhaustion then blocks hosted evidence rather than charging.

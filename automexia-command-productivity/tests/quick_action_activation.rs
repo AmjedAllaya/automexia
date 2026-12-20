@@ -1,9 +1,9 @@
 use automexia_command_productivity::actions::{
-    expand_for_shell, merge_action_search_hits, ActionIndex, ActionLayer,
-    ActionProvenance, ActionScope, ActionSearchHit, ActionTemplate, ArgumentToken,
-    ExecutionMode, ExpansionError, LayerIdentity, Placeholder, PlaceholderBindings,
-    PlaceholderSensitivity, QuickAction, RiskClass, SearchContext, ShellKind,
-    WorkingDirectoryPolicy,
+    check_value_for_shell, expand_for_shell, merge_action_search_hits, ActionIndex,
+    ActionLayer, ActionProvenance, ActionScope, ActionSearchHit, ActionTemplate,
+    ArgumentToken, ExecutionMode, ExpansionError, LayerIdentity, Placeholder,
+    PlaceholderBindings, PlaceholderSensitivity, QuickAction, RiskClass, SearchContext,
+    ShellKind, WorkingDirectoryPolicy,
 };
 use std::sync::Arc;
 
@@ -97,6 +97,7 @@ fn action(id: &str, scope: ActionScope, shell: ShellKind) -> QuickAction {
         provenance: ActionProvenance::User,
         enabled: true,
         alias_projection: None,
+        table_row: None,
     }
 }
 
@@ -560,4 +561,43 @@ proptest::proptest! {
         proptest::prop_assert_eq!(hits.first().map(|hit| hit.score), expected);
         proptest::prop_assert_eq!(hits.len(), usize::from(expected.is_some()));
     }
+}
+
+#[test]
+fn one_typed_value_is_checked_for_a_shell_as_the_full_expansion_would() {
+    // Whatever a full expansion refuses for a value, the per-value check refuses
+    // too, so a person is told when they type it instead of after every blank.
+    let hostile = [
+        ("bell\u{7}", ShellKind::Bash),
+        ("line\nbreak", ShellKind::Zsh),
+        ("bidi\u{202e}override", ShellKind::Fish),
+        ("smart \u{2019}quote", ShellKind::Powershell),
+        ("50% off", ShellKind::Cmd),
+        ("a & b", ShellKind::Cmd),
+        ("say \"hi\"", ShellKind::Cmd),
+    ];
+    for (value, shell) in hostile {
+        assert_eq!(
+            check_value_for_shell(shell, value),
+            Err(ExpansionError::UnsafeValue),
+            "{value:?} in {shell:?}"
+        );
+    }
+    // Ordinary text, spaces, quotes and Unicode are fine where the shell can
+    // quote them, and the same value is checked per shell.
+    for (value, shell) in [
+        ("web 01", ShellKind::Bash),
+        ("it's", ShellKind::Bash),
+        ("naïve café", ShellKind::Fish),
+        ("with \"quotes\"", ShellKind::Zsh),
+        ("it's", ShellKind::Powershell),
+        ("C:\\Program Files", ShellKind::Cmd),
+        ("", ShellKind::Bash),
+    ] {
+        assert_eq!(check_value_for_shell(shell, value), Ok(()), "{value:?}");
+    }
+    assert_eq!(
+        check_value_for_shell(ShellKind::Bash, &"x".repeat(1 << 20)),
+        Err(ExpansionError::UnsafeValue)
+    );
 }

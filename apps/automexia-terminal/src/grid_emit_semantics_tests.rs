@@ -12,6 +12,9 @@ use std::sync::Arc;
 #[path = "grid_visual_quality_tests.rs"]
 mod visual_quality_tests;
 
+#[path = "grid_structure_tests.rs"]
+mod structure_tests;
+
 #[test]
 fn concealed_runs_preserve_cells_without_emitting_ink_through_selection_or_hints() {
     let fonts = crate::visual_quality::fonts();
@@ -540,9 +543,8 @@ const APT_DOWNLOAD: &str =
 #[test]
 fn package_progress_accents_follow_complete_output_through_reflow() {
     use crate::automexia::api::SemanticSeverity;
-    use crate::automexia::output_semantics::{
-        OperationalPart, OutputClassification, OutputDomain,
-    };
+    use crate::automexia::output_semantics::{OutputClassification, OutputDomain};
+    use automexia_ui_model::output_structure::FieldRole;
     use rio_backend::crosswords::grid::row::SemanticPrompt;
     use rio_backend::crosswords::grid::Scroll;
 
@@ -567,7 +569,7 @@ fn package_progress_accents_follow_complete_output_through_reflow() {
         term.scroll_display(Scroll::Top);
         let (rows, _, _) = snapshot(&mut term);
         let mut classes = Vec::new();
-        let mut accents = Vec::new();
+        let mut accents = OutputAccents::default();
         let mut scratch = String::new();
         classify_visible_output_with_accents(
             &rows,
@@ -592,11 +594,11 @@ fn package_progress_accents_follow_complete_output_through_reflow() {
         );
         assert_eq!(rows[output_rows].semantic_prompt, SemanticPrompt::Prompt);
         let fields = [
-            ("Get:1", OperationalPart::Phase),
-            ("https://repo.invalid", OperationalPart::Detail),
-            ("pkg-error", OperationalPart::Subject),
-            ("1.2-3", OperationalPart::Version),
-            ("[241 kB]", OperationalPart::Measurement),
+            ("Get:1", FieldRole::Phase),
+            ("https://repo.invalid", FieldRole::Detail),
+            ("pkg-error", FieldRole::Subject),
+            ("1.2-3", FieldRole::Version),
+            ("[241 kB]", FieldRole::Number),
         ]
         .map(|(text, part)| {
             let start = APT_DOWNLOAD.find(text).unwrap();
@@ -607,8 +609,7 @@ fn package_progress_accents_follow_complete_output_through_reflow() {
             let actual = output_accents_at(&accents, offset / width).and_then(|spans| {
                 spans
                     .iter()
-                    .flatten()
-                    .find(|span| (span.start..span.end).contains(&column))
+                    .find(|span| (span.start..span.end).contains(&(column as u16)))
                     .map(|span| span.role)
             });
             let expected = fields
@@ -647,7 +648,7 @@ fn package_progress_colors_reach_glyphs_and_respect_terminal_styles() {
     let mut term = terminal(&format!("{APT_DOWNLOAD}\r\n{ansi}\r\n"));
     let (rows, styles, extras) = snapshot(&mut term);
     let mut classes = Vec::new();
-    let mut accents = Vec::new();
+    let mut accents = OutputAccents::default();
     classify_visible_output_with_accents(
         &rows,
         80,
@@ -666,6 +667,10 @@ fn package_progress_colors_reach_glyphs_and_respect_terminal_styles() {
     let mut rasterizer = GridGlyphRasterizer::new();
     let mut grid = GridRenderer::Cpu(CpuGridRenderer::new(80, 12));
     let term_colors = TermColors::default();
+    let ink = crate::output_structure::StructureInk::new(
+        &UiTheme::from_colors(&renderer.named_colors),
+        &Default::default(),
+    );
     let package = APT_DOWNLOAD.find("pkg-error").unwrap() as u16;
     let amount = APT_DOWNLOAD.find("241").unwrap() as u16;
     let url = APT_DOWNLOAD.find("repo.invalid").unwrap() as u16;
@@ -703,7 +708,8 @@ fn package_progress_colors_reach_glyphs_and_respect_terminal_styles() {
                 &mut glyphs,
                 classes[index],
                 None,
-                output_accents_at(&accents, index),
+                output_accents_at(&accents, index)
+                    .map(|spans| OutputPaint { spans, ink: &ink }),
             );
             let color_at = |column| {
                 glyphs

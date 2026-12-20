@@ -73,7 +73,7 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color -shellcheck "$RUNNER_TEMP/shellcheck"
 
       - name: Install pinned zizmor 1.21.0
-        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
         with:
           tool: zizmor@1.21.0
           fallback: none
@@ -116,19 +116,61 @@ jobs:
       - name: Prove Semgrep rules detect their canary
         run: python3 tools/ci/test_free_security_tools.py --tool semgrep
 
+  pr-policy:
+    name: Pull request policy
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Enforce title, sign-off, changelog, documentation, test and protected-path review policy
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PROTECTED_REVIEW_MODE: ${{ vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'report' }}
+          PROTECTED_MIN_APPROVALS: ${{ vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '2' }}
+        run: |
+          set -euo pipefail
+          # Read the title, labels and reviews live so re-running only this job
+          # after an edit, a label change or a new approval sees the change.
+          PR_TITLE="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .title)"
+          PR_LABELS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' | paste -sd, -)"
+          APPROVAL_LOGINS="$(
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" |
+              python3 tools/ci/check_pr_policy.py --format-approvals
+          )"
+          export PR_TITLE PR_LABELS APPROVAL_LOGINS
+          python3 tools/ci/check_pr_policy.py
+
   quality:
     name: Rust quality and tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # The native Linux UI regression and the reviewed visual baseline run as
+    # their own jobs below, in parallel with this one. Their steps used to follow
+    # these in a single job that took 66 to 68 minutes.
+    timeout-minutes: 120
     permissions:
       contents: read
     env:
-      # Private GitHub Free runners expose a small 2-CPU/8-GiB/14-GB envelope.
-      # Keep the runner service responsive while compiling the full feature graph.
-      CARGO_BUILD_JOBS: '1'
+      # Private GitHub Free runners expose a small 2-CPU/8-GiB/14-GB envelope;
+      # public repositories get 4 CPUs and 16 GiB. CARGO_BUILD_JOBS and
+      # NEXTEST_TEST_THREADS are therefore sized from the runner that the job
+      # actually landed on by the first step below, never fixed here: the small
+      # runner still gets one of each, a larger one gets more.
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      NEXTEST_TEST_THREADS: '1'
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_ENABLED: 'true'
     steps:
@@ -138,9 +180,15 @@ jobs:
           persist-credentials: false
 
       - name: Select Python for compiler-policy bootstrap
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
+      - name: Size build and test parallelism from the runner
+        env:
+          # Optional repository variables that replace the measured values.
+          AUTOMEXIA_CI_BUILD_JOBS: ${{ vars.AUTOMEXIA_CI_BUILD_JOBS }}
+          AUTOMEXIA_CI_TEST_THREADS: ${{ vars.AUTOMEXIA_CI_TEST_THREADS }}
+        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"
       - name: Install pinned Python policy dependency
         run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
       - name: Install pinned Rust toolchain
@@ -176,7 +224,7 @@ jobs:
           version: v0.16.0
 
       - name: Install pinned test runner
-        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
         with:
           tool: cargo-nextest@0.9.137
 
@@ -219,9 +267,6 @@ jobs:
         env:
           RUSTFLAGS: --cfg loom --check-cfg=cfg(loom)
 
-      - name: Image rendering and resource regression
-        run: cargo xtask test image-rendering
-
       - name: Workspace documentation tests
         run: cargo test --workspace --all-features --doc --locked
 
@@ -230,6 +275,79 @@ jobs:
 
       - name: SSH actual-generator Bash, Zsh and Fish controlling-PTY regression
         run: python3 tools/ci/check_ssh_library.py --shell-only --require-posix-shells
+
+      - name: Report compiler cache statistics
+        if: ${{ always() && steps.sccache.outcome == 'success' }}
+        run: sccache --show-stats
+
+  native-ui:
+    name: Native Linux UI and image rendering
+    # Runs beside the quality and visual-baseline jobs. It builds the all-feature
+    # application once and drives it under X11 and Wayland, so it needs the same
+    # display, GPU-driver and font packages as the visual baseline.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      # Sized exactly like the quality job: the sizing step below measures the
+      # runner, so no fixed job or thread count is assigned here.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: 'true'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select Python for compiler-policy bootstrap
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Size build and test parallelism from the runner
+        env:
+          # Optional repository variables that replace the measured values.
+          AUTOMEXIA_CI_BUILD_JOBS: ${{ vars.AUTOMEXIA_CI_BUILD_JOBS }}
+          AUTOMEXIA_CI_TEST_THREADS: ${{ vars.AUTOMEXIA_CI_TEST_THREADS }}
+        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"
+      - name: Install pinned Python policy dependency
+        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          python tools/ci/rust_toolchain.py verify --kind development
+          printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v2\n' "$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Install native Linux build dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev
+          libwayland-dev libx11-xcb-dev shellcheck zsh fish
+          fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
+          xvfb xauth xdotool x11-utils imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 sway grim
+
+      - name: Cache Cargo registry and Git sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-sources-v1-${{ runner.os }}-
+
+      - name: Install checksum-verified compiler cache
+        id: sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+        with:
+          version: v0.16.0
+
+      - name: Image rendering and resource regression
+        run: cargo xtask test image-rendering
 
       - name: Native Linux session and UI regression
         shell: bash
@@ -252,22 +370,103 @@ jobs:
         if: ${{ always() && steps.sccache.outcome == 'success' }}
         run: sccache --show-stats
 
+      - name: Preserve native Linux UI reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-linux-ui-reports
+          path: |
+            artifacts/native-linux-sessions
+            artifacts/native-wayland-sessions
+            artifacts/native-x11-appearance
+            artifacts/native-wayland-appearance
+          if-no-files-found: warn
+          retention-days: 14
+
+  visual-baseline:
+    name: Linux visual baseline
+    # Each built-in theme adds scenes to the reviewed visual baseline. With eight
+    # themes the step took about 20 minutes inside a job that took 66 to 68
+    # minutes, and an earlier 90-minute limit cancelled that job in its final
+    # cleanup although every step had passed. The limit stays generous because
+    # every new theme adds scenes here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      # Sized exactly like the quality job: the sizing step below measures the
+      # runner, so no fixed job or thread count is assigned here.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: 'true'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select Python for compiler-policy bootstrap
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Size build and test parallelism from the runner
+        env:
+          # Optional repository variables that replace the measured values.
+          AUTOMEXIA_CI_BUILD_JOBS: ${{ vars.AUTOMEXIA_CI_BUILD_JOBS }}
+          AUTOMEXIA_CI_TEST_THREADS: ${{ vars.AUTOMEXIA_CI_TEST_THREADS }}
+        run: python tools/ci/runner_resources.py --github-env "$GITHUB_ENV"
+      - name: Install pinned Python policy dependency
+        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          python tools/ci/rust_toolchain.py verify --kind development
+          printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v2\n' "$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Install native Linux build dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev
+          libwayland-dev libx11-xcb-dev shellcheck zsh fish
+          fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
+          xvfb xauth xdotool x11-utils imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 sway grim
+
+      - name: Cache Cargo registry and Git sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-sources-v1-${{ runner.os }}-
+
+      - name: Install checksum-verified compiler cache
+        id: sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+        with:
+          version: v0.16.0
+
       - name: Enforce reviewed Linux visual baseline
         run: |
           cargo build -p xtask --locked
           python tools/ci/visual_quality.py --build --xtask target/debug/xtask --output artifacts/visual-quality --baseline-receipts tests/fixtures/visual-baselines/ubuntu-24.04.json --baseline-images tests/fixtures/visual-baselines/images --require-baseline
 
+      - name: Report compiler cache statistics
+        if: ${{ always() && steps.sccache.outcome == 'success' }}
+        run: sccache --show-stats
+
       - name: Preserve visual comparison reports
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: visual-regression-reports
           path: |
             artifacts/visual-quality/summary.json
-            artifacts/native-linux-sessions
-            artifacts/native-wayland-sessions
-            artifacts/native-x11-appearance
-            artifacts/native-wayland-appearance
             artifacts/visual-quality/controlled-tests.log
             artifacts/visual-quality/captures/*.json
             artifacts/visual-quality/captures/*--*.png
@@ -277,7 +476,7 @@ jobs:
 
       - name: Preserve visual candidates for review
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: visual-regression-candidates
           path: |
@@ -300,7 +499,7 @@ jobs:
           persist-credentials: false
 
       - name: Select Python for compiler-policy bootstrap
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
       - name: Verify effective Rust compiler and Cargo
@@ -310,7 +509,7 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           python tools/ci/rust_toolchain.py verify --kind development
       - name: Install pinned Rust security tools
-        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
         with:
           tool: cargo-audit@0.22.0,cargo-deny@0.20.2,cargo-vet@0.10.2
 
@@ -359,6 +558,103 @@ jobs:
       - name: Prove Gitleaks detects its committed canary
         run: python3 tools/ci/test_free_security_tools.py --tool gitleaks
 
+  windows-compile:
+    name: Windows compile check
+    runs-on: windows-2025
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select Python for compiler-policy bootstrap
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install pinned Python policy dependency
+        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
+          python tools/ci/rust_toolchain.py verify --kind development
+          if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
+
+      - name: Cache Cargo registry and Git sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-sources-v1-${{ runner.os }}-
+
+      - name: Cache Windows compile artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: target
+          key: windows-compile-v1-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            windows-compile-v1-${{ env.RUSTUP_TOOLCHAIN }}-
+
+      - name: Compile every workspace target natively on Windows
+        shell: pwsh
+        run: |
+          cargo check --workspace --all-targets --locked
+          if ($LASTEXITCODE -ne 0) { throw 'native Windows compile check failed' }
+
+  macos-compile:
+    name: macOS compile check
+    runs-on: macos-26
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select Python for compiler-policy bootstrap
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install pinned Python policy dependency
+        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          python tools/ci/rust_toolchain.py verify --kind development
+
+      - name: Cache Cargo registry and Git sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-sources-v1-${{ runner.os }}-
+
+      - name: Cache macOS compile artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: target
+          key: macos-compile-v1-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            macos-compile-v1-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-
+
+      - name: Compile every workspace target natively on macOS
+        shell: bash
+        run: cargo check --workspace --all-targets --locked
+
   release-candidate:
     name: Release candidate gate
     if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release/linux/') && github.event.pull_request.head.repo.full_name == github.repository }}
@@ -374,7 +670,7 @@ jobs:
           persist-credentials: false
 
       - name: Select Python for compiler-policy bootstrap
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
       - name: Validate internal release branch, SemVer, version, and protected paths
@@ -410,6 +706,8 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release/linux/') && github.event.pull_request.head.repo.full_name == github.repository }}
     needs:
       - quality
+      - native-ui
+      - visual-baseline
       - release-candidate
     runs-on: windows-2025
     timeout-minutes: 120
@@ -429,7 +727,7 @@ jobs:
           persist-credentials: false
 
       - name: Select Python for compiler-policy bootstrap
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
       - name: Install pinned Python policy dependency
@@ -443,7 +741,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
 
       - name: Install pinned coverage tool
-        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
         with:
           tool: cargo-llvm-cov@0.6.18
 

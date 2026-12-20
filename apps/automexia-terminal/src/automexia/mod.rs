@@ -19,10 +19,13 @@ pub mod editor;
 #[doc(hidden)]
 pub mod export;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod extension_host;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod font_preferences;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod general_preferences;
 pub mod ghostty_migration;
+mod git_changes;
 pub mod google;
 #[doc(hidden)]
 pub mod inline_tables;
@@ -37,6 +40,7 @@ pub mod migration;
 pub mod output_semantics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod package_customizations;
+pub mod places;
 #[cfg(windows)]
 pub(crate) mod powershell_policy;
 #[cfg(not(target_arch = "wasm32"))]
@@ -60,10 +64,14 @@ pub mod shell;
 pub mod shell_integration;
 #[doc(hidden)]
 pub mod shortcut_preferences;
+pub mod ssh_cache;
 #[doc(hidden)]
 pub mod ssh_helper;
 pub mod ssh_integration;
 pub(crate) mod ssh_scope;
+pub(crate) mod ssh_terminal;
+pub(crate) mod ssh_terminfo;
+pub(crate) mod ssh_terminfo_cache;
 pub(crate) mod ssh_upload;
 pub mod ssh_wrapper;
 mod state;

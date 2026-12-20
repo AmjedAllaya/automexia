@@ -1,0 +1,51 @@
+Plain	On branch main
+Plain	Your branch is ahead of [quoted|'origin/main'] by [number|2] commits.
+Blank	
+Heading	[heading|Changes to be committed:]
+Plain	  (use [quoted|"git restore --staged <file>..."] to unstage)
+KeyValue		[success|new file:]   [path|docs/new.md]
+KeyValue		[info|renamed:]    [path|old.rs] -> [path|src/new.rs]
+Blank	
+Heading	[heading|Changes not staged for commit:]
+KeyValue		[warning|modified:]   [path|src/main.rs]
+KeyValue		[error|deleted:]    [path|old.txt]
+Blank	
+Heading	[heading|Unmerged paths:]
+KeyValue		[error|both modified:]   [path|src/lib.rs]
+KeyValue		[error|deleted by us:]   [path|gone.txt]
+Blank	
+Heading	[heading|Untracked files:]
+Items		[item|notes.md]
+Blank	
+Plain	 [warning|M] [path|src/main.rs]
+Plain	[warning|M]  [path|src/staged.rs]
+Plain	[success|A]  [path|src/added.rs]
+Plain	[warning|M][warning|M] [path|src/both.rs]
+Plain	[error|D]  [path|gone.rs]
+Plain	[info|R]  [path|old.rs] -> new.rs
+Plain	[error|U][error|U] [path|src/conflict.rs]
+Plain	[muted|?][muted|?] [path|notes.md]
+Plain	[muted|!][muted|!] [path|target/]
+Plain	A README.md
+Plain	M and N are letters
+Plain	To [url|https://git.example.invalid/alice/widget.git]
+Plain	   [identifier|1a2b3c4..5d6e7f8]  main -> main
+Plain	 [error|!] [[error|rejected]]        main -> main (non-fast-forward)
+ListItem	 [marker|*] [[success|new branch]]      feature -> origin/feature
+ListItem	 [marker|*] [[success|new tag]]         [version|v1.0] -> [version|v1.0]
+ListItem	 [marker|-] [[error|deleted]]         (none) -> old
+ListItem	 [marker|=] [[muted|up to date]]      dev -> origin/dev
+ListItem	 [marker|+] [identifier|1a2b3c4...5d6e7f8] topic -> topic (forced update)
+Plain	[error|CONFLICT] (content): Merge conflict in [path|src/main.rs]
+Plain	 [path|src/main.rs] [muted||] [number|12] [added|++++++++][removed|----]
+Plain	 [path|docs/new.md] [muted||]  [number|4] [added|++++]
+Plain	 old.txt     [muted||]  [number|3] [removed|---]
+Plain	 [number|3] files changed, [added|12 insertions(+)], [removed|4 deletions(-)]
+Plain	 [number|1] file changed, [added|1 insertion(+)]
+Plain	 [number|1] file changed, [removed|2 deletions(-)]
+Plain	 create mode [number|100644] [path|docs/new.md]
+Plain	 delete mode [number|100644] old.txt
+KeyValue	[label|Modified:] yesterday
+KeyValue	  [label|modified:] nothing at all here
+Plain	a [muted||] b ++
+Plain	the [added|12 insertions(+)] were a typo

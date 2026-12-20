@@ -7,11 +7,14 @@ use automexia_connectivity::connections::{
 };
 use automexia_devops_ssh::GrantKind;
 use automexia_extension_runtime::CompletionWake;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::direct_openssh::{
     parse_literal_direct_openssh_port, prepare_literal_direct_openssh_typed,
-    validate_literal_direct_openssh_destination, validate_literal_direct_openssh_user,
-    CurrentDirectOpenSshReview, CurrentDirectOpenSshReviewError,
+    split_literal_destination, validate_literal_direct_openssh_destination,
+    validate_literal_direct_openssh_destination_draft,
+    validate_literal_direct_openssh_user, CurrentDirectOpenSshReview,
+    CurrentDirectOpenSshReviewError,
 };
 use automexia_ui_model::connection_hub::{
     apply_hub_key, hub_catalog_controls_visible, project_connection_catalog,
@@ -27,11 +30,13 @@ use automexia_ui_model::connection_hub::{
     WorkspaceRestoreView, MAX_CATALOG_QUERY_BYTES, MAX_VISIBLE_ROWS,
 };
 
+use super::scan_notes::ScanNotes;
+use super::wheel::WheelAccumulator;
 use super::{
     platform_setup_guidance, review_library_workspace_restore, ConnectionHubRuntime,
-    GrantReviewState, HubLibrarySnapshot, HubMetadataChangeState, HubRuntimeErrorCode,
-    HubRuntimeSnapshot, HubRuntimeState, HubStoreState, MetadataChangeReview,
-    PlatformFamily, ProviderProductPublication, SetupGuidance,
+    GrantReviewState, HubLibrarySnapshot, HubMetadataChangeState, HubPreferences,
+    HubRuntimeErrorCode, HubRuntimeSnapshot, HubRuntimeState, HubStoreState, LibraryEdit,
+    MetadataChangeReview, PlatformFamily, ProviderProductPublication, SetupGuidance,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +117,16 @@ pub struct HubControllerPresentation {
     pub workspace_restore: Option<WorkspaceRestoreView>,
     pub provider_catalog: Option<ProviderCatalogView>,
     pub provider_review: Option<ProviderReviewView>,
+    /// How many files "scan again" would read right now; zero when the action
+    /// is not offered, which includes while an editor or review is open.
+    pub rescan_file_count: usize,
+    /// How many items the last scan skipped; zero when scan notes are not
+    /// offered right now, which includes while an editor or review is open.
+    pub scan_note_count: usize,
+    /// The notes themselves while the scan notes panel is open.
+    pub scan_notes: Option<Arc<ScanNotes>>,
+    /// The note the panel is on, so a long list can be walked on a small card.
+    pub scan_notes_cursor: usize,
 }
 
 pub struct ConnectionHubController {
@@ -142,6 +157,9 @@ pub struct ConnectionHubController {
     #[cfg(test)]
     projection_refresh_count: u64,
     library_preferences_applied: bool,
+    /// The view last handed to the library worker, so closing the Hub twice
+    /// before the first save is visible does not queue the same edit again.
+    preferences_submitted: Option<HubPreferences>,
     active: bool,
     workspace_selected_index: usize,
     workspace_restore: Option<WorkspaceRestorePlan>,
@@ -149,6 +167,96 @@ pub struct ConnectionHubController {
     provider_selected_index: usize,
     provider_review: Option<ProviderCatalogItem>,
     provider_review_revision: u64,
+    wheel: WheelAccumulator,
+    scan_notes_open: bool,
+    scan_notes_cursor: usize,
+}
+
+/// The accessibility tree while the scan notes panel is open: one modal dialog
+/// holding every note as a row with its full wording, and the way out.
+fn scan_notes_accessibility_tree(
+    notes: &ScanNotes,
+    cursor: usize,
+) -> Vec<automexia_ui_model::connection_hub::AccessibilityNode> {
+    use automexia_ui_model::connection_hub::{AccessibilityNode, AccessibilityRole};
+    let node = |id: String,
+                role: AccessibilityRole,
+                name: String,
+                description: String,
+                modal: bool,
+                focusable: bool,
+                selected: bool,
+                actions: Vec<String>| AccessibilityNode {
+        id,
+        role,
+        name,
+        description,
+        modal,
+        focusable,
+        selected,
+        disabled: false,
+        live: false,
+        actions,
+    };
+    let mut nodes = vec![node(
+        "scan-notes".into(),
+        AccessibilityRole::Dialog,
+        "Scan notes".into(),
+        format!(
+            "{} item(s) the scan skipped on purpose. Nothing was changed or run.",
+            notes.total
+        ),
+        true,
+        false,
+        false,
+        Vec::new(),
+    )];
+    for (index, note) in notes.notes.iter().enumerate() {
+        nodes.push(node(
+            format!("scan-note-{index}"),
+            AccessibilityRole::Row,
+            format!("{}: {}, {} time(s)", note.file, note.message, note.count),
+            String::new(),
+            false,
+            true,
+            index == cursor,
+            Vec::new(),
+        ));
+    }
+    if notes.omitted() > 0 {
+        nodes.push(node(
+            "scan-notes-omitted".into(),
+            AccessibilityRole::Status,
+            format!(
+                "{} more item(s) of other kinds are not listed",
+                notes.omitted()
+            ),
+            String::new(),
+            false,
+            false,
+            false,
+            Vec::new(),
+        ));
+    }
+    nodes.push(node(
+        "scan-notes-close".into(),
+        AccessibilityRole::Button,
+        "Close scan notes. Escape".into(),
+        String::new(),
+        false,
+        true,
+        false,
+        vec!["activate".into()],
+    ));
+    nodes
+}
+
+/// `current` moved by `delta` and clamped into `0..count`, or `None` when the
+/// list is empty or the move would leave the selection where it is.
+fn stepped_index(current: usize, delta: isize, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let target = current.saturating_add_signed(delta).min(last);
+    (target != current).then_some(target)
 }
 
 impl ConnectionHubController {
@@ -197,6 +305,7 @@ impl ConnectionHubController {
             #[cfg(test)]
             projection_refresh_count: 1,
             library_preferences_applied: false,
+            preferences_submitted: None,
             active: false,
             workspace_selected_index: 0,
             workspace_restore: None,
@@ -204,6 +313,9 @@ impl ConnectionHubController {
             provider_selected_index: 0,
             provider_review: None,
             provider_review_revision: 0,
+            wheel: WheelAccumulator::default(),
+            scan_notes_open: false,
+            scan_notes_cursor: 0,
         }
     }
 
@@ -214,6 +326,7 @@ impl ConnectionHubController {
         self.clear_direct_openssh_preparation();
         self.workspace_restore = None;
         self.provider_review = None;
+        self.scan_notes_open = false;
         self.active = true;
         self.interaction = InteractionState::new(
             self.projection.indices.len(),
@@ -266,12 +379,63 @@ impl ConnectionHubController {
         self.workspace_restore = None;
         self.provider_review = None;
         self.ime_preedit = None;
+        self.wheel.reset();
+        self.scan_notes_open = false;
         self.active = false;
         if let Some(query) = self.hub_query_before_picker.take() {
             self.query = query;
             self.refresh_projection();
         }
+        self.remember_view();
         self.interaction.opener_id.clone()
+    }
+
+    /// The part of the query that is a standing view rather than a search.
+    fn view_preferences(&self) -> HubPreferences {
+        HubPreferences {
+            grouping: self.query.grouping,
+            favorites_only: self.query.favorites_only,
+            recent_only: self.query.recent_only,
+            tag: self.query.tag.clone(),
+            source: self.query.source,
+        }
+    }
+
+    /// Remember grouping and filters for the next launch. This runs once when
+    /// the Hub closes, never while typing or toggling: the save goes to the
+    /// library worker, so it never touches the disk on an input path, and it
+    /// can never race an open editor because none is open at that point.
+    /// Search text is deliberately not remembered, and the SSH picker's own
+    /// clean query has already been swapped back out before this runs.
+    ///
+    /// Until the saved view has been read once, the in-memory view is only the
+    /// default, so saving then would erase the person's real settings.
+    fn remember_view(&mut self) {
+        if !self.library_preferences_applied {
+            return;
+        }
+        let view = self.view_preferences();
+        let stored = &self.runtime_snapshot.library.preferences;
+        let pending = self.preferences_submitted.as_ref();
+        if view == *stored && pending.is_none() || pending == Some(&view) {
+            return;
+        }
+        let revision = self.runtime_snapshot.library.revision;
+        // Best effort: a refused save (store unavailable, newer revision) is
+        // simply tried again the next time the Hub closes.
+        if self
+            .runtime
+            .apply_library_edit(
+                revision,
+                LibraryEdit::SetPreferences {
+                    preferences: view.clone(),
+                },
+                Box::new(|| {}),
+            )
+            .is_ok()
+        {
+            self.preferences_submitted = Some(view);
+        }
     }
 
     pub fn query(&self) -> &str {
@@ -673,9 +837,26 @@ impl ConnectionHubController {
                 let Some(current) = self.literal_destination.as_ref() else {
                     return false;
                 };
+                // A destination pasted into an empty host field, such as
+                // `operator@host:2222` or `[2001:db8::1]:2222`, fills the
+                // separate host, user and port fields. Typed characters never
+                // take this path, so an IPv6 colon stays part of the host.
+                if current.is_empty() && value.chars().nth(1).is_some() {
+                    if let Some(parts) = split_literal_destination(value) {
+                        self.literal_destination = Some(parts.host);
+                        if let Some(user) = parts.user {
+                            self.literal_user = user;
+                        }
+                        if let Some(port) = parts.port {
+                            self.literal_port = port;
+                        }
+                        self.literal_destination_diagnostic = None;
+                        return true;
+                    }
+                }
                 let mut candidate = current.clone();
                 candidate.push_str(value);
-                validate_literal_direct_openssh_destination(&candidate)
+                validate_literal_direct_openssh_destination_draft(&candidate)
                     .map(|()| self.literal_destination = Some(candidate))
             }
             HubFocus::LiteralUser => {
@@ -865,7 +1046,7 @@ impl ConnectionHubController {
                 HubFocus::LiteralDestination => {
                     let mut candidate = destination.clone();
                     candidate.push_str(value);
-                    validate_literal_direct_openssh_destination(&candidate)
+                    validate_literal_direct_openssh_destination_draft(&candidate)
                 }
                 HubFocus::LiteralUser => {
                     let mut candidate = self.literal_user.clone();
@@ -1011,7 +1192,7 @@ impl ConnectionHubController {
 
     pub fn backspace_search(&mut self) {
         let mut next = self.query.text.clone();
-        next.pop();
+        pop_grapheme(&mut next);
         let _ = self.set_search_text(&next);
     }
 
@@ -1096,8 +1277,207 @@ impl ConnectionHubController {
             .min(last);
     }
 
+    /// Mouse-wheel motion in lines, positive toward the top of the list. The
+    /// wheel moves the same selection the arrow keys do and nothing else.
+    pub fn scroll_lines(&mut self, lines_toward_top: f32) -> bool {
+        let rows = self.wheel.push_lines(lines_toward_top);
+        self.scroll_rows(rows)
+    }
+
+    /// Precision-trackpad motion in logical pixels, positive toward the top.
+    pub fn scroll_pixels(&mut self, pixels_toward_top: f64) -> bool {
+        let rows = self.wheel.push_pixels(pixels_toward_top);
+        self.scroll_rows(rows)
+    }
+
+    /// Forget a partial row at the start or end of a trackpad gesture.
+    pub fn reset_scroll_gesture(&mut self) {
+        self.wheel.reset();
+    }
+
+    /// Move the list the wheel is over by whole rows (`+` toward the end).
+    /// Inert while an editor, a typed host, a tag edit or a pending change owns
+    /// input, so the wheel can never alter what a review is about to confirm.
+    fn scroll_rows(&mut self, rows_toward_end: isize) -> bool {
+        if rows_toward_end == 0 {
+            return false;
+        }
+        if self.scan_notes_open {
+            // The panel owns the wheel: it walks the notes and nothing behind.
+            let moved = self.move_scan_notes_cursor(rows_toward_end);
+            if !moved {
+                self.wheel.reset();
+            }
+            return moved;
+        }
+        let moved = self.active
+            && self.profile_editor.is_none()
+            && self.credential_editor.is_none()
+            && self.tag_editor.is_none()
+            && self.literal_destination.is_none()
+            && self.metadata_review.is_none()
+            && self.move_list_selection(rows_toward_end);
+        if !moved {
+            // At an end of the list or nothing to scroll: stale momentum must
+            // not have to be cancelled before the opposite direction moves.
+            self.wheel.reset();
+        }
+        moved
+    }
+
+    fn move_list_selection(&mut self, rows_toward_end: isize) -> bool {
+        if matches!(
+            self.owned_grant_review(),
+            Some(GrantReviewState::Ready { .. })
+        ) {
+            let before = self.grant_review_offset;
+            self.scroll_grant_review(rows_toward_end);
+            return self.grant_review_offset != before;
+        }
+        match self.interaction.route {
+            HubRoute::Results if self.catalog_controls_visible() => {
+                let count = self.projection.indices.len();
+                let Some(target) = stepped_index(
+                    self.interaction.selected_index,
+                    rows_toward_end,
+                    count,
+                ) else {
+                    return false;
+                };
+                // Wheeling must not pull the caret out of the search field.
+                let searching = self.interaction.focus == HubFocus::Search;
+                self.select_projected_index(target);
+                if searching {
+                    self.interaction.focus = HubFocus::Search;
+                }
+                true
+            }
+            HubRoute::Workspaces => {
+                let count = self.workspace_count();
+                stepped_index(self.workspace_selected_index, rows_toward_end, count)
+                    .is_some_and(|target| self.select_workspace_index(target))
+            }
+            HubRoute::Providers => {
+                let count = self.provider_count();
+                stepped_index(self.provider_selected_index, rows_toward_end, count)
+                    .is_some_and(|target| self.select_provider_index(target))
+            }
+            _ => false,
+        }
+    }
+
     pub fn cancel_grant_review(&mut self) {
         self.discard_owned_review();
+    }
+
+    /// Whether the Hub can scan the last confirmed files again right now: some
+    /// were confirmed and scanned in this run, no scan is already running, and
+    /// nothing else (an editor, a review, a typed host, the SSH picker) owns
+    /// the screen or is about to confirm a change.
+    pub fn can_rescan(&self) -> bool {
+        self.results_are_idle()
+            && self.runtime_snapshot.rescan_file_count > 0
+            && !self.scan_notes_open
+    }
+
+    /// The connection list is showing and nothing else owns the screen: no
+    /// scan is running and no editor, review, typed host or picker is open.
+    fn results_are_idle(&self) -> bool {
+        self.active
+            && !self.is_ssh_picker()
+            && self.interaction.route == HubRoute::Results
+            && !matches!(
+                self.runtime_snapshot.state,
+                HubRuntimeState::Initializing | HubRuntimeState::Loading { .. }
+            )
+            && self.profile_editor.is_none()
+            && self.credential_editor.is_none()
+            && self.literal_destination.is_none()
+            && self.metadata_review.is_none()
+            && self.tag_editor.is_none()
+            && self.owned_grant_review().is_none()
+    }
+
+    fn results_are_idle_with_notes(&self) -> bool {
+        self.results_are_idle() && !self.runtime_snapshot.scan_notes.is_empty()
+    }
+
+    /// Whether the last scan skipped anything worth explaining and the Hub is
+    /// idle enough to show the explanation.
+    pub fn can_open_scan_notes(&self) -> bool {
+        self.results_are_idle() && !self.runtime_snapshot.scan_notes.is_empty()
+    }
+
+    pub const fn scan_notes_are_open(&self) -> bool {
+        self.scan_notes_open
+    }
+
+    /// Show what the last scan skipped. Read only: it changes nothing and
+    /// reads no file.
+    pub fn open_scan_notes(&mut self) -> bool {
+        if !self.can_open_scan_notes() {
+            return false;
+        }
+        self.scan_notes_open = true;
+        self.scan_notes_cursor = 0;
+        self.wheel.reset();
+        true
+    }
+
+    /// Move the note the panel is on by `delta` (`+` toward the end), kept
+    /// inside the list. Returns whether it moved.
+    pub fn move_scan_notes_cursor(&mut self, delta: isize) -> bool {
+        if !self.scan_notes_open {
+            return false;
+        }
+        let last = self
+            .runtime_snapshot
+            .scan_notes
+            .notes
+            .len()
+            .saturating_sub(1);
+        let next = self
+            .scan_notes_cursor
+            .saturating_add_signed(delta)
+            .min(last);
+        let moved = next != self.scan_notes_cursor;
+        self.scan_notes_cursor = next;
+        moved
+    }
+
+    pub fn scan_notes_cursor_to_end(&mut self) {
+        if self.scan_notes_open {
+            self.scan_notes_cursor = self
+                .runtime_snapshot
+                .scan_notes
+                .notes
+                .len()
+                .saturating_sub(1);
+        }
+    }
+
+    pub fn scan_notes_cursor_to_start(&mut self) {
+        if self.scan_notes_open {
+            self.scan_notes_cursor = 0;
+        }
+    }
+
+    pub fn close_scan_notes(&mut self) {
+        self.scan_notes_open = false;
+    }
+
+    /// Scan the files the person last confirmed again, without asking for
+    /// them again. The grants are the exact ones from that confirmed review,
+    /// held in memory only, so this reads nothing the person did not choose in
+    /// this run. Returns the request id so the caller can wait for the result.
+    pub fn rescan_reviewed_files(
+        &mut self,
+        wake: CompletionWake,
+    ) -> Result<u64, HubRuntimeErrorCode> {
+        if !self.can_rescan() {
+            return Err(HubRuntimeErrorCode::NoReviewedFiles);
+        }
+        self.runtime.rescan_reviewed_files(wake)
     }
 
     pub fn sync(&mut self) {
@@ -1118,6 +1498,18 @@ impl ConnectionHubController {
             || self.runtime_snapshot.metadata_revision != next_snapshot.metadata_revision
             || catalog_changed;
         self.runtime_snapshot = next_snapshot;
+        // The notes describe the catalog behind them: a new scan, an editor or
+        // a section change takes the panel away.
+        if self.scan_notes_open && !self.results_are_idle_with_notes() {
+            self.scan_notes_open = false;
+        }
+        if self
+            .preferences_submitted
+            .as_ref()
+            .is_some_and(|view| *view == self.runtime_snapshot.library.preferences)
+        {
+            self.preferences_submitted = None;
+        }
         if providers_changed {
             self.provider_review = None;
             self.provider_selected_index = self
@@ -1213,6 +1605,12 @@ impl ConnectionHubController {
                     node.description = "Uses system OpenSSH. Recent hosts first. Enter previews; authentication, keys, agents and host-key policy stay with OpenSSH.".into();
                 }
             }
+        }
+        if self.scan_notes_open {
+            view.accessibility_tree = scan_notes_accessibility_tree(
+                &self.runtime_snapshot.scan_notes,
+                self.scan_notes_cursor,
+            );
         }
         if let Some(editor) = &self.credential_editor {
             view.accessibility_tree = editor.accessibility_tree();
@@ -1312,6 +1710,20 @@ impl ConnectionHubController {
             workspace_restore,
             provider_catalog,
             provider_review,
+            rescan_file_count: if self.can_rescan() {
+                self.runtime_snapshot.rescan_file_count
+            } else {
+                0
+            },
+            scan_note_count: if self.can_open_scan_notes() {
+                self.runtime_snapshot.scan_notes.total
+            } else {
+                0
+            },
+            scan_notes: self
+                .scan_notes_open
+                .then(|| Arc::clone(&self.runtime_snapshot.scan_notes)),
+            scan_notes_cursor: self.scan_notes_cursor,
         }
     }
 
@@ -1588,7 +2000,7 @@ impl ConnectionHubController {
 
     pub fn backspace_tag_editor(&mut self) {
         if let Some(editor) = self.tag_editor.as_mut() {
-            editor.pop();
+            pop_grapheme(editor);
         }
     }
 
@@ -1861,6 +2273,15 @@ fn projected_summaries(
         .collect()
 }
 
+/// Remove the last user-perceived character, as the saved-connection and
+/// credential editors do, so Backspace never leaves an orphaned combining mark,
+/// emoji modifier or half of a flag behind.
+fn pop_grapheme(text: &mut String) {
+    if let Some((start, _)) = text.grapheme_indices(true).next_back() {
+        text.truncate(start);
+    }
+}
+
 pub(super) fn unsafe_metadata_character(character: char) -> bool {
     let codepoint = character as u32;
     character.is_control()
@@ -1998,7 +2419,7 @@ mod tests {
         assert_eq!(
             controller.literal_destination_diagnostic(),
             Some(
-                "Use one host or alias with letters, numbers, dots, underscores, or hyphens."
+                "Use one host or alias with letters, numbers, dots, underscores, or hyphens, or a full IPv6 address."
             )
         );
         assert!(controller.append_literal_destination(".example.invalid"));

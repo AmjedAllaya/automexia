@@ -1,6 +1,7 @@
 """Keep runtime companions reachable in each declarative package format."""
 
 from pathlib import Path
+import re
 import tomllib
 import unittest
 import xml.etree.ElementTree as ET
@@ -36,6 +37,32 @@ class PackageContentsTests(unittest.TestCase):
                 for arch in ("x64", "arm64"):
                     self.assertIsNotNone(root.find(f"w:Directory[@Name='{arch}']/w:Component/w:File[@Name='OpenConsole.exe']", ns))
                 self.assertIsNone(root.find("w:Component/w:File[@Name='OpenConsole.exe']", ns))
+
+    def test_windows_installers_register_one_sign_in_warm_up(self):
+        source = (ROOT / "apps/automexia-terminal/src/automexia/wsl/keep_warm.rs").read_text(encoding="utf-8")
+        match = re.search(r'pub const WARM_UP_FLAG: &str = "([^"]+)";', source)
+        self.assertIsNotNone(match)
+        flag = match.group(1)
+        for name, namespace, executable in (
+            ("automexia.wxs", "http://schemas.microsoft.com/wix/2006/wi", "[!Path]"),
+            ("automexia-arm64.wxs", "http://wixtoolset.org/schemas/v4/wxs", "[#AutomexiaExecutable]"),
+        ):
+            with self.subTest(installer=name):
+                document = ET.parse(ROOT / "packaging/windows" / name)
+                ns = {"w": namespace}
+                references = [item.attrib["Id"] for item in document.findall(".//w:ComponentRef", ns)]
+                entries = [(component, value) for component in document.findall(".//w:Component", ns)
+                           for value in component.iter(f"{{{namespace}}}RegistryValue")
+                           if value.attrib.get("Key", "").lower()
+                           == "software\\microsoft\\windows\\currentversion\\run"]
+                self.assertEqual(len(entries), 1)
+                component, value = entries[0]
+                # Per machine, so uninstall removes it for everyone; each
+                # person's warm-up decides for itself whether to run.
+                self.assertEqual(value.attrib["Root"], "HKLM")
+                self.assertEqual(value.attrib["Type"], "string")
+                self.assertEqual(value.attrib["Value"], f'"{executable}" {flag}')
+                self.assertEqual(references.count(component.attrib["Id"]), 1)
 
     def test_arm64_msi_has_complete_shell_tree_and_repairable_components(self):
         document = ET.parse(ROOT / "packaging/windows/automexia-arm64.wxs")

@@ -112,7 +112,7 @@ fn guest_destination(distribution: &str, path: &str) -> io::Result<String> {
     ))
 }
 
-fn windows_directory_component(part: &str) -> bool {
+pub(super) fn windows_directory_component(part: &str) -> bool {
     if part.is_empty()
         || part.ends_with(['.', ' '])
         || part

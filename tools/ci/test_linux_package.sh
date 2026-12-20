@@ -61,6 +61,13 @@ grep -qF 'x-scheme-handler/automexia;' /usr/share/applications/automexia-termina
 test -f /usr/share/icons/hicolor/512x512/apps/automexia-terminal.png
 infocmp automexia >/dev/null
 infocmp xterm-automexia >/dev/null
+# Both names must advertise 24-bit colour so terminfo-driven programs see it.
+for terminfo_name in automexia xterm-automexia; do
+  terminfo_caps="$(infocmp -x "$terminfo_name")"
+  grep -qF 'Tc,' <<<"$terminfo_caps"
+  grep -qF 'setrgbf=' <<<"$terminfo_caps"
+  grep -qF 'setrgbb=' <<<"$terminfo_caps"
+done
 test -f /usr/share/doc/automexia-terminal/NOTICE.md
 test -f /usr/share/doc/automexia-terminal/THIRD_PARTY_NOTICES.md
 

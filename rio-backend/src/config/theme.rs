@@ -112,6 +112,37 @@ mod gallery_tests {
     use super::*;
 
     #[test]
+    fn appearance_agrees_with_the_color_scheme_programs_are_told() {
+        use crate::ansi::color_scheme::ColorScheme;
+        // A theme is light or dark to the user (this gallery) and to programs
+        // (`CSI ? 996 n`) by one rule. Sweep greys and the primaries.
+        let mut samples: Vec<[f32; 3]> = (0..=20)
+            .map(|step| {
+                let level = step as f32 / 20.0;
+                [level, level, level]
+            })
+            .collect();
+        samples.extend([
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.98, 0.97, 0.94],
+            [0.06, 0.07, 0.11],
+        ]);
+        for [r, g, b] in samples {
+            let mut theme =
+                Theme::parse_for_gallery("[colors]\nbackground = '#000000'\n").unwrap();
+            theme.colors.background.0 = [r, g, b, 1.0];
+            let scheme = ColorScheme::from_srgb([r, g, b]);
+            let expected = match scheme {
+                ColorScheme::Light => AppearanceTheme::Light,
+                ColorScheme::Dark => AppearanceTheme::Dark,
+            };
+            assert_eq!(theme.appearance(), expected, "background {r} {g} {b}");
+        }
+    }
+
+    #[test]
     fn gallery_reuses_partial_palette_defaults_and_canonical_hex_roundtrip() {
         let source = "[colors]\nbackground = '#101820'\nforeground = '#dfebf7'\nselection-background = '#abcdef80'\ndim-blue = '#123456'\n";
         let theme = Theme::parse_for_gallery(source).unwrap();

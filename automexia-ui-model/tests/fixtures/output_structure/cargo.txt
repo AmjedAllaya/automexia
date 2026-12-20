@@ -1,0 +1,15 @@
+   Compiling serde v1.0.200
+   Compiling tokio v1.38.0 (/srv/work/tokio)
+   Compiling my-app v0.1.0 (/srv/work/my-app)
+warning: unused variable: `x`
+ --> src/main.rs:4:9
+  |
+4 |     let x = 5;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+  |
+  = note: `#[warn(unused_variables)]` on by default
+
+error[E0308]: mismatched types
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.21s
+     Running `target/debug/my-app`
+test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.31s

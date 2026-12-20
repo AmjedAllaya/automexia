@@ -29,10 +29,15 @@ mod integration_scope;
 pub use integration_scope::IntegrationScopeInfo;
 
 #[cfg(test)]
+mod alt_screen_tests;
+#[cfg(test)]
+mod report_queries_tests;
+#[cfg(test)]
 mod user_var_chronology_tests;
 #[cfg(test)]
 mod user_vars_tests;
 
+use crate::ansi::device_status;
 use crate::ansi::graphics::Graphics;
 use crate::ansi::graphics::KittyPlacement;
 use crate::ansi::graphics::UpdateQueues;
@@ -47,7 +52,7 @@ use crate::ansi::{
 use crate::config::colors::{self, ColorRgb};
 use crate::crosswords::colors::term::TermColors;
 use crate::crosswords::grid::{Dimensions, Grid, Scroll};
-use crate::crosswords::square::{CellFlags, Wide};
+use crate::crosswords::square::{CellFlags, ContentTag, Wide};
 use crate::event::WindowId;
 use crate::event::{EventListener, RioEvent, TerminalDamage};
 use crate::performer::handler::{
@@ -77,6 +82,17 @@ pub type NamedColor = colors::NamedColor;
 
 pub const MIN_COLUMNS: usize = 2;
 pub const MIN_LINES: usize = 1;
+
+/// Shortest gap between two bell events from one terminal. BEL is a single
+/// output byte, so without coalescing a program can queue one UI event (and
+/// one audible bell) per byte.
+const MIN_BELL_INTERVAL: crate::time::Duration = crate::time::Duration::from_millis(200);
+
+/// Whether a bell at `now` is far enough from the last emitted one.
+#[inline]
+fn bell_due(last: Option<crate::time::Instant>, now: crate::time::Instant) -> bool {
+    last.is_none_or(|last| now.saturating_duration_since(last) >= MIN_BELL_INTERVAL)
+}
 
 fn unix_millis_from_system_time(time: std::time::SystemTime) -> Option<u64> {
     time.duration_since(std::time::UNIX_EPOCH)
@@ -251,6 +267,8 @@ bitflags! {
         const REPORT_ASSOCIATED_TEXT  = 1 << 22;
         const MOUSE_REPORT_X10        = 1 << 23;
         const WIN32_INPUT             = 1 << 24;
+        const REPORT_COLOR_SCHEME     = 1 << 25;
+        const BACKARROW_KEY           = 1 << 26;
         const MOUSE_MODE = Self::MOUSE_REPORT_CLICK.bits() | Self::MOUSE_MOTION.bits() | Self::MOUSE_DRAG.bits() | Self::MOUSE_REPORT_X10.bits();
         const KITTY_KEYBOARD_PROTOCOL = Self::DISAMBIGUATE_ESC_CODES.bits()
                                       | Self::REPORT_EVENT_TYPES.bits()
@@ -261,8 +279,20 @@ bitflags! {
 
         const SIXEL_DISPLAY             = 1 << 28;
         const SIXEL_PRIV_PALETTE        = 1 << 29;
+        const IN_BAND_SIZE_REPORTS      = 1 << 30;
         const SIXEL_CURSOR_TO_THE_RIGHT = 1 << 31;
     }
+}
+
+/// How a switch between the primary and alternate screens treats the alternate
+/// screen's contents and the cursor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ScreenSwitch {
+    /// Mode 1049: the alternate screen starts blank at the current cursor.
+    Fresh,
+    /// Modes 47 and 1047: the alternate screen keeps its contents and the cursor
+    /// travels with the switch in both directions.
+    Keep,
 }
 
 /// The state of the [`Mode`] and [`PrivateMode`].
@@ -710,6 +740,12 @@ pub struct SessionActivity {
     pub remote_used: bool,
 }
 
+/// Most combining marks one cell keeps; later ones are dropped. Every mark is
+/// stored in the cell's extras slot, so an unbounded run (`e` U+0301 repeated
+/// with `ESC[65535b`) would grow one cell, and the work to shape and copy it,
+/// without limit. No script stacks anywhere near this many marks on one base.
+const MAX_ZEROWIDTH_PER_CELL: usize = 64;
+
 #[derive(Debug)]
 pub struct Crosswords<U>
 where
@@ -784,6 +820,11 @@ where
     /// Pane-local identity for completed commands. It is independent from
     /// physical rows so renderer pulses remain stable through reflow.
     semantic_command_result_sequence: u64,
+    /// Process-unique identity of this terminal for [`archive::ContentStamp`].
+    instance_id: u64,
+    /// Advances whenever archived display content may have changed. See
+    /// [`archive::ContentStamp`] for the soundness contract.
+    display_generation: u64,
     command_action_generation: u64,
     command_action_last: Option<command_actions::CommandHandle>,
     workflow_input: command_actions::WorkflowInputState,
@@ -797,6 +838,15 @@ where
     /// Whether a `TerminalDamaged` event is already in flight to the renderer.
     /// Set by PTY thread before sending; cleared by renderer after extracting damage.
     pub damage_event_in_flight: bool,
+    /// When the last bell event was emitted; see [`MIN_BELL_INTERVAL`].
+    last_bell: Option<crate::time::Instant>,
+
+    /// Whether DECRQCRA is answered. Off unless the host opts in, because
+    /// checksumming one cell at a time reads the screen back to the program.
+    checksum_reports: bool,
+    /// The checksum flags a full reset restores, and the ones in effect.
+    checksum_default: crate::ansi::checksum::ChecksumFlags,
+    checksum_flags: crate::ansi::checksum::ChecksumFlags,
 
     // The stack for the keyboard modes.
     modify_other_keys: u8,
@@ -807,6 +857,21 @@ where
 }
 
 impl<U: EventListener> Crosswords<U> {
+    /// Record that archived display content may have changed. This is a plain
+    /// counter bump: callers that cannot prove a change is impossible must
+    /// call it, and extra calls only cost a redundant capture.
+    #[inline]
+    pub(crate) fn touch_display(&mut self) {
+        self.display_generation = self.display_generation.wrapping_add(1);
+    }
+
+    /// Cheap identity of this terminal's archived display at this instant.
+    /// See [`archive::ContentStamp`] for what equality proves.
+    #[inline]
+    pub fn content_stamp(&self) -> archive::ContentStamp {
+        archive::ContentStamp::new(self.instance_id, self.display_generation)
+    }
+
     pub fn session_activity(&self) -> SessionActivity {
         let millis = |elapsed: std::time::Duration| {
             elapsed.as_millis().min(u64::MAX as u128) as u64
@@ -884,6 +949,8 @@ impl<U: EventListener> Crosswords<U> {
             semantic_command_started: None,
             semantic_command_output_observed: false,
             semantic_command_result_sequence: 0,
+            instance_id: archive::next_instance_id(),
+            display_generation: 0,
             command_action_generation: 0,
             command_action_last: None,
             workflow_input: command_actions::WorkflowInputState::default(),
@@ -891,6 +958,10 @@ impl<U: EventListener> Crosswords<U> {
             session_activity: SessionActivity::default(),
             pending_semantic_command_boundary: None,
             damage_event_in_flight: false,
+            last_bell: None,
+            checksum_reports: false,
+            checksum_default: crate::ansi::checksum::ChecksumFlags::empty(),
+            checksum_flags: crate::ansi::checksum::ChecksumFlags::empty(),
             modify_other_keys: 0,
             keyboard_mode_stack: Default::default(),
             keyboard_mode_idx: 0,
@@ -1199,17 +1270,20 @@ impl<U: EventListener> Crosswords<U> {
     /// Clear the visible viewport without discarding saved scrollback.
     #[inline]
     pub fn clear_visible_screen(&mut self) {
+        self.touch_display();
         self.clear_screen(ClearMode::All);
     }
 
     #[inline]
     pub fn clear_saved_history(&mut self) {
+        self.touch_display();
         self.clear_screen(ClearMode::Saved);
     }
 
     /// Clear the visible screen and all scrollback as one terminal action.
     #[inline]
     pub fn clear_screen_and_history(&mut self) {
+        self.touch_display();
         self.clear_screen(ClearMode::All);
         self.clear_screen(ClearMode::Saved);
     }
@@ -1279,6 +1353,7 @@ impl<U: EventListener> Crosswords<U> {
     /// the display here. Wrapped rows immediately before the cursor remain
     /// part of the same edit line; no bytes are written to the PTY.
     pub fn clear_window_preserving_input(&mut self) -> usize {
+        self.touch_display();
         self.grid.scroll_display(Scroll::Bottom);
         let lines = self.grid.screen_lines();
         if lines == 0 || self.grid.columns() == 0 {
@@ -1539,6 +1614,7 @@ impl<U: EventListener> Crosswords<U> {
     }
 
     fn resize_grid<S: Dimensions>(&mut self, size: S) {
+        self.touch_display();
         let old_cols = self.grid.columns();
         let old_lines = self.grid.screen_lines();
         let num_cols = size.columns();
@@ -1591,6 +1667,8 @@ impl<U: EventListener> Crosswords<U> {
                         self.graphics.kitty_graphics_dirty = true;
                     }
                 }
+                // The pixel size of the text area changed with the cells.
+                self.report_size_if_requested();
             }
             info!("Crosswords::resize dimensions unchanged");
             return;
@@ -1822,6 +1900,33 @@ impl<U: EventListener> Crosswords<U> {
         // no PTY bytes arrived. Force one complete renderer snapshot so a
         // resize frame cannot combine new overlays with stale row buffers.
         self.mark_fully_damaged();
+
+        self.report_size_if_requested();
+    }
+
+    /// Tell a program that asked for in-band size reports (mode 2048) the new
+    /// size. Nothing is sent unless the mode is set.
+    fn report_size_if_requested(&self) {
+        if self.mode.contains(Mode::IN_BAND_SIZE_REPORTS) {
+            self.send_in_band_size_report();
+        }
+    }
+
+    /// `CSI 48 ; rows ; columns ; height ; width t`: the size in cells, then the
+    /// text area in pixels. The pixel sizes are zero while the cell size is not
+    /// known yet, which the protocol allows.
+    fn send_in_band_size_report(&self) {
+        let rows = self.grid.screen_lines();
+        let columns = self.grid.columns();
+        let cell_width = self.graphics.cell_width.max(0.0).round() as usize;
+        let cell_height = self.graphics.cell_height.max(0.0).round() as usize;
+        let text = format!(
+            "\x1b[48;{rows};{columns};{};{}t",
+            rows * cell_height,
+            columns * cell_width
+        );
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
     }
 
     /// Toggle the vi mode.
@@ -2059,6 +2164,22 @@ impl<U: EventListener> Crosswords<U> {
         self.grid
             .total_lines()
             .saturating_sub(self.grid.screen_lines())
+    }
+
+    /// The cursor position as a program addresses it: 1-based, and relative to
+    /// the top margin while origin mode is set, so a position read back with
+    /// CPR can be fed straight into CUP.
+    fn reported_cursor_position(&self) -> (usize, usize) {
+        let pos = self.grid.cursor.pos;
+        let top = if self.mode.contains(Mode::ORIGIN) {
+            self.scroll_region.start.0
+        } else {
+            0
+        };
+        // The cursor can sit above the margin after the region was changed
+        // under it; never report a position before the first row.
+        let row = (pos.row.0 - top).max(0) as usize + 1;
+        (row, pos.col.0 + 1)
     }
 
     /// Damage the entire line at the cursor position
@@ -2925,6 +3046,78 @@ impl<U: EventListener> Crosswords<U> {
         self.mark_fully_damaged();
     }
 
+    /// Answer DECRQCRA (`CSI Pi ; Pg ; Pt ; Pl ; Pb ; Pr * y`) and honour
+    /// XTCHECKSUM (`CSI Ps # y`), starting from `default_flags`.
+    ///
+    /// Programs can checksum the screen one cell at a time, which reads back
+    /// text they did not write, so the terminal ignores both until the host calls
+    /// this. It exists for conformance suites; an application should not enable
+    /// it for the programs a user runs.
+    pub fn enable_checksum_reports(
+        &mut self,
+        default_flags: crate::ansi::checksum::ChecksumFlags,
+    ) {
+        self.checksum_reports = true;
+        self.checksum_default = default_flags;
+        self.checksum_flags = default_flags;
+    }
+
+    /// The checksum of a rectangle of the active screen. Coordinates are
+    /// 1-based and zero means omitted. In origin mode they are relative to the
+    /// top margin. They are clamped to the screen, and an empty rectangle sums
+    /// to zero.
+    fn rectangle_checksum(&self, top: u16, left: u16, bottom: u16, right: u16) -> u16 {
+        use crate::ansi::checksum::Checksum;
+        use crate::crosswords::style::StyleFlags;
+
+        let rows = self.grid.screen_lines();
+        let columns = self.grid.columns();
+        if rows == 0 || columns == 0 {
+            return 0;
+        }
+
+        let top_margin = if self.mode.contains(Mode::ORIGIN) {
+            self.scroll_region.start.0.max(0) as usize
+        } else {
+            0
+        };
+        let limit = |value: u16, default: usize, margin: usize, max: usize| {
+            let value = if value == 0 {
+                default
+            } else {
+                usize::from(value)
+            };
+            value.saturating_add(margin).clamp(1, max)
+        };
+        let top = limit(top, 1, top_margin, rows);
+        let left = limit(left, 1, 0, columns);
+        let bottom = limit(bottom, rows, top_margin, rows);
+        let right = limit(right, columns, 0, columns);
+        if top > bottom || left > right {
+            return 0;
+        }
+
+        let mut sum = Checksum::new(self.checksum_flags);
+        for line in top - 1..bottom {
+            let row = &self.grid[Line(line as i32)];
+            for column in left - 1..right {
+                let square = &row[Column(column)];
+                // A cell that only carries a background keeps colour bits where
+                // the character would be, and has never held text.
+                if square.content_tag() != ContentTag::Codepoint {
+                    sum.add('\0', false, StyleFlags::empty());
+                    continue;
+                }
+                sum.add(
+                    square.c(),
+                    square.wide() == Wide::Spacer,
+                    self.grid.style_of(square).flags,
+                );
+            }
+        }
+        sum.finish()
+    }
+
     /// The active xterm `modifyOtherKeys` level, or `None` when disabled.
     ///
     /// Set by `CSI > 4 ; n m`. An embedder that encodes key events needs this
@@ -2994,7 +3187,39 @@ impl<U: EventListener> Crosswords<U> {
         cursor
     }
 
+    /// Switch between the primary and alternate screens the way DECSET 1049
+    /// does: the alternate screen starts blank at the current cursor and the
+    /// primary screen's saved cursor is replaced.
     pub fn swap_alt(&mut self) {
+        self.switch_screen(ScreenSwitch::Fresh);
+    }
+
+    /// Blank the alternate screen and drop what it stashed. It must be the
+    /// inactive screen, so call it while the primary screen is showing.
+    fn discard_alternate_screen_contents(&mut self) {
+        self.inactive_grid.sync_template_style();
+        self.inactive_grid.reset_region(..);
+
+        // The alt screen starts blank: sixel/iTerm2 placements
+        // stashed from a previous alt session die with its
+        // contents (DEC grid-plane semantics; kitty state
+        // intentionally persists per screen).
+        let stale = &mut self.graphics.kitty_inactive_screen;
+        if !stale.atlas_placements.is_empty() {
+            let keys: Vec<u64> = stale.atlas_key_refs.keys().copied().collect();
+            {
+                let mut removals = self.graphics.texture_operations.lock();
+                removals.extend(keys.iter().copied());
+            }
+            stale.atlas_placements.clear();
+            stale.atlas_key_refs.clear();
+            self.graphics.untrack_atlas_keys(&keys);
+            self.send_graphics_updates();
+        }
+    }
+
+    fn switch_screen(&mut self, kind: ScreenSwitch) {
+        self.touch_display();
         self.invalidate_command_actions();
         self.suspend_active_prompt_follow();
         self.shell_clear_deadline = None;
@@ -3003,29 +3228,17 @@ impl<U: EventListener> Crosswords<U> {
             // Set alt screen cursor to the current primary screen cursor.
             self.inactive_grid.cursor = self.grid.cursor.clone();
 
-            // Drop information about the primary screens saved cursor.
-            self.grid.saved_cursor = self.grid.cursor.clone();
+            if kind == ScreenSwitch::Fresh {
+                // Drop information about the primary screens saved cursor.
+                self.grid.saved_cursor = self.grid.cursor.clone();
 
-            // Reset alternate screen contents.
-            self.inactive_grid.sync_template_style();
-            self.inactive_grid.reset_region(..);
-
-            // The alt screen starts blank: sixel/iTerm2 placements
-            // stashed from a previous alt session die with its
-            // contents (DEC grid-plane semantics; kitty state
-            // intentionally persists per screen).
-            let stale = &mut self.graphics.kitty_inactive_screen;
-            if !stale.atlas_placements.is_empty() {
-                let keys: Vec<u64> = stale.atlas_key_refs.keys().copied().collect();
-                {
-                    let mut removals = self.graphics.texture_operations.lock();
-                    removals.extend(keys.iter().copied());
-                }
-                stale.atlas_placements.clear();
-                stale.atlas_key_refs.clear();
-                self.graphics.untrack_atlas_keys(&keys);
-                self.send_graphics_updates();
+                self.discard_alternate_screen_contents();
             }
+        } else if kind == ScreenSwitch::Keep {
+            // The legacy modes share one cursor between the screens, so leaving
+            // takes it back to the primary screen. Mode 1049 instead returns to
+            // the position the primary screen already holds.
+            self.inactive_grid.cursor = self.grid.cursor.clone();
         }
 
         mem::swap(
@@ -4322,6 +4535,13 @@ impl<U: EventListener> Handler for Crosswords<U> {
                     self.swap_alt();
                 }
             }
+            NamedPrivateMode::SwapScreenLegacy
+            | NamedPrivateMode::SwapScreenClearOnExit => {
+                if !self.mode.contains(Mode::ALT_SCREEN) {
+                    self.switch_screen(ScreenSwitch::Keep);
+                }
+            }
+            NamedPrivateMode::SetRestoreCursor => self.save_cursor_position(),
             NamedPrivateMode::ShowCursor => {
                 self.native_repaint = NativeRepaint::Idle;
                 self.mode.insert(Mode::SHOW_CURSOR);
@@ -4365,7 +4585,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::AlternateScroll => self.mode.insert(Mode::ALTERNATE_SCROLL),
             NamedPrivateMode::LineWrap => self.mode.insert(Mode::LINE_WRAP),
-            NamedPrivateMode::Origin => self.mode.insert(Mode::ORIGIN),
+            NamedPrivateMode::Origin => {
+                self.mode.insert(Mode::ORIGIN);
+                // VT100 and xterm home the cursor when the mode changes, to
+                // the top of the scrolling region while the mode is set.
+                self.goto(Line(0), Column(0));
+            }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
                 self.blinking_cursor = true;
@@ -4374,6 +4599,15 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::SyncUpdate => (),
             NamedPrivateMode::Win32Input => self.mode.insert(Mode::WIN32_INPUT),
+            NamedPrivateMode::ReportColorScheme => {
+                self.mode.insert(Mode::REPORT_COLOR_SCHEME)
+            }
+            NamedPrivateMode::BackarrowKey => self.mode.insert(Mode::BACKARROW_KEY),
+            NamedPrivateMode::InBandSizeReports => {
+                self.mode.insert(Mode::IN_BAND_SIZE_REPORTS);
+                // Setting the mode asks for the size right away.
+                self.send_in_band_size_report();
+            }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             // Presentation eligibility belongs to this terminal, including an
@@ -4422,6 +4656,21 @@ impl<U: EventListener> Handler for Crosswords<U> {
                     self.swap_alt();
                 }
             }
+            NamedPrivateMode::SwapScreenLegacy => {
+                if self.mode.contains(Mode::ALT_SCREEN) {
+                    self.switch_screen(ScreenSwitch::Keep);
+                }
+            }
+            NamedPrivateMode::SwapScreenClearOnExit => {
+                if self.mode.contains(Mode::ALT_SCREEN) {
+                    self.switch_screen(ScreenSwitch::Keep);
+                    // Switching first leaves the alternate screen inactive, which
+                    // is what the shared helper clears; the result is the same as
+                    // clearing it before leaving.
+                    self.discard_alternate_screen_contents();
+                }
+            }
+            NamedPrivateMode::SetRestoreCursor => self.restore_cursor_position(),
             NamedPrivateMode::ShowCursor => {
                 if self.native_repaint == NativeRepaint::AwaitingHide {
                     self.native_repaint = NativeRepaint::AwaitingHome;
@@ -4446,7 +4695,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             NamedPrivateMode::Utf8Mouse => self.mode.remove(Mode::UTF8_MOUSE),
             NamedPrivateMode::AlternateScroll => self.mode.remove(Mode::ALTERNATE_SCROLL),
             NamedPrivateMode::LineWrap => self.mode.remove(Mode::LINE_WRAP),
-            NamedPrivateMode::Origin => self.mode.remove(Mode::ORIGIN),
+            NamedPrivateMode::Origin => {
+                self.mode.remove(Mode::ORIGIN);
+                self.goto(Line(0), Column(0));
+            }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
                 self.blinking_cursor = false;
@@ -4455,6 +4707,13 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::SyncUpdate => (),
             NamedPrivateMode::Win32Input => self.mode.remove(Mode::WIN32_INPUT),
+            NamedPrivateMode::ReportColorScheme => {
+                self.mode.remove(Mode::REPORT_COLOR_SCHEME)
+            }
+            NamedPrivateMode::BackarrowKey => self.mode.remove(Mode::BACKARROW_KEY),
+            NamedPrivateMode::InBandSizeReports => {
+                self.mode.remove(Mode::IN_BAND_SIZE_REPORTS)
+            }
         }
         if had_mouse_reporting != self.mode.intersects(Mode::MOUSE_MODE) {
             self.mark_fully_damaged();
@@ -4500,15 +4759,28 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 NamedPrivateMode::UrgencyHints => {
                     self.mode.contains(Mode::URGENCY_HINTS).into()
                 }
-                NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
+                NamedPrivateMode::SwapScreenAndSetRestoreCursor
+                | NamedPrivateMode::SwapScreenLegacy
+                | NamedPrivateMode::SwapScreenClearOnExit => {
                     self.mode.contains(Mode::ALT_SCREEN).into()
                 }
+                // An action, not a state: there is nothing to be set.
+                NamedPrivateMode::SetRestoreCursor => ModeState::Reset,
                 NamedPrivateMode::BracketedPaste => {
                     self.mode.contains(Mode::BRACKETED_PASTE).into()
                 }
                 NamedPrivateMode::SyncUpdate => ModeState::Reset,
                 NamedPrivateMode::Win32Input => {
                     self.mode.contains(Mode::WIN32_INPUT).into()
+                }
+                NamedPrivateMode::ReportColorScheme => {
+                    self.mode.contains(Mode::REPORT_COLOR_SCHEME).into()
+                }
+                NamedPrivateMode::BackarrowKey => {
+                    self.mode.contains(Mode::BACKARROW_KEY).into()
+                }
+                NamedPrivateMode::InBandSizeReports => {
+                    self.mode.contains(Mode::IN_BAND_SIZE_REPORTS).into()
                 }
                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
             },
@@ -4838,6 +5110,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.tabs = TabStops::new(self.grid.columns());
         self.title_stack = Vec::new();
         self.modify_other_keys = 0;
+        self.checksum_flags = self.checksum_default;
         self.keyboard_mode_stack = [0; KEYBOARD_MODE_STACK_MAX_DEPTH];
         self.inactive_keyboard_mode_stack = [0; KEYBOARD_MODE_STACK_MAX_DEPTH];
         self.keyboard_mode_idx = 0;
@@ -4871,6 +5144,46 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.event_proxy
             .send_event(RioEvent::CursorBlinkingChange, self.window_id);
         self.mark_fully_damaged();
+    }
+
+    /// DECSTR: undo the modes, margins and pen a program may have left behind
+    /// without touching what is on screen, the cursor position, the tab stops,
+    /// the title, the palette or Automexia's own prompt tracking.
+    #[inline]
+    fn soft_reset(&mut self) {
+        // Reuse the handlers behind `CSI ... h/l` so damage and repaint
+        // bookkeeping stay in one place. The reset values are the defaults:
+        // replace (IRM), visible cursor (DECTCEM), absolute origin (DECOM),
+        // autowrap on (DECAWM, as xterm does), normal cursor keys (DECCKM)
+        // and numeric keypad (DECNKM). None of these moves the cursor, which
+        // is why origin mode is cleared directly: `CSI ? 6 l` homes the cursor.
+        self.unset_mode(AnsiMode::Named(NamedMode::Insert));
+        self.set_private_mode(PrivateMode::Named(NamedPrivateMode::ShowCursor));
+        self.mode.remove(Mode::ORIGIN);
+        self.set_private_mode(PrivateMode::Named(NamedPrivateMode::LineWrap));
+        self.unset_private_mode(PrivateMode::Named(NamedPrivateMode::CursorKeys));
+        self.unset_keypad_application_mode();
+
+        // Full-screen scrolling region.
+        self.scroll_region = Line(0)..Line(self.grid.screen_lines() as i32);
+
+        // Pen (SGR) back to the default, and the character sets with it.
+        // Hyperlink state belongs to OSC 8, not to DECSTR.
+        self.grid
+            .set_template_style(crate::crosswords::style::Style::default());
+        self.active_charset = Default::default();
+        self.grid.cursor.charsets = Default::default();
+
+        // A saved cursor now restores to the home position with the defaults.
+        self.grid.saved_cursor = Cursor::default();
+
+        // xterm also clears modifyOtherKeys and the cursor style. Only the
+        // shape has a stored default here; DECSCUSR 0 keeps the blink state.
+        self.modify_other_keys = 0;
+        self.cursor_shape = self.default_cursor_shape;
+        self.event_proxy
+            .send_event(RioEvent::CursorBlinkingChange, self.window_id);
+        self.damage_cursor();
     }
 
     #[inline]
@@ -5188,6 +5501,20 @@ impl<U: EventListener> Handler for Crosswords<U> {
         }
     }
 
+    fn semantic_command_start_wsl_shutdown(&mut self) {
+        // The same proof a bare `wsl` needs: a host Enter at the current
+        // capable Windows prompt. Output alone cannot make the notification.
+        #[cfg(any(windows, test))]
+        let accepted = self
+            .accept_wsl_command_start(true, std::time::Instant::now)
+            .is_some();
+        self.semantic_command_start(false);
+        #[cfg(any(windows, test))]
+        if accepted {
+            self.notify_wsl_shutdown();
+        }
+    }
+
     fn semantic_command_end(&mut self, exit_code: Option<i32>) {
         #[cfg(any(windows, test))]
         self.clear_wsl_host_enter();
@@ -5382,6 +5709,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     fn finish_pty_batch(&mut self) {
+        // Every parsed batch can change archived rows or their semantic
+        // metadata, so the batch boundary is the one place that covers all of
+        // the parser's mutators without taxing the per-character hot path.
+        self.touch_display();
         self.reconcile_active_prompt();
         self.refresh_active_prompt_follow();
     }
@@ -5477,20 +5808,46 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 }
             }
 
-            let cell = &mut self.grid[row][column];
-            let existing_id = cell.extras_id();
-            if let Some(id) = existing_id {
-                if let Some(extras) = self.grid.extras_table.get_mut(id) {
-                    extras.zerowidth.push(c);
+            // Extras slots are not reference-counted: every cell written under
+            // one OSC 8 hyperlink shares the cursor template's slot, which holds
+            // the link and no marks. Pushing a mark into that slot would attach
+            // it to the whole link, and to every later cell written under the
+            // template. Copy such a slot instead, so the marked cell gets its own
+            // (marks + hyperlink) slot and its neighbors keep theirs. Any other
+            // slot belongs to this cell alone and is extended in place.
+            //
+            // Adapted from raphamorim/rio aec5eb7 (MIT): a cell keeps a bounded
+            // number of marks and drops the rest, so a run such as `e`, U+0301
+            // and `ESC[65535b` cannot grow one cell without limit.
+            let existing_id = self.grid[row][column].extras_id();
+            let existing = existing_id.and_then(|id| self.grid.extras_table.get(id));
+            if existing
+                .is_some_and(|extras| extras.zerowidth.len() >= MAX_ZEROWIDTH_PER_CELL)
+            {
+                return;
+            }
+            let shared_link_slot = existing.is_some_and(|extras| {
+                extras.hyperlink.is_some() && extras.zerowidth.is_empty()
+            });
+            match existing_id {
+                Some(id) if !shared_link_slot => {
+                    if let Some(extras) = self.grid.extras_table.get_mut(id) {
+                        extras.zerowidth.push(c);
+                    }
                 }
-            } else {
-                let mut extras = crate::crosswords::square::Extras::default();
-                extras.zerowidth.push(c);
-                let id = self.grid.alloc_extras(extras);
-                let cell = &mut self.grid[row][column];
-                cell.set_extras_id(Some(id));
-                cell.insert_cell_flag(CellFlags::GRAPHEME);
-                self.grid[row].has_extras = true;
+                _ => {
+                    let mut extras = existing.cloned().unwrap_or_default();
+                    extras.zerowidth.push(c);
+                    let id = self.grid.alloc_extras(extras);
+                    if id == 0 {
+                        // The slot table is full; keep the previous content.
+                        return;
+                    }
+                    let cell = &mut self.grid[row][column];
+                    cell.set_extras_id(Some(id));
+                    cell.insert_cell_flag(CellFlags::GRAPHEME);
+                    self.grid[row].has_extras = true;
+                }
             }
             // This mutates a previously painted cell and returns before
             // the ordinary write-path damage bookkeeping. Repaint the
@@ -5837,6 +6194,14 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     #[inline]
+    fn report_modify_other_keys(&mut self) {
+        // The same shape as the command that sets the level, as xterm answers.
+        let text = format!("\x1b[>4;{}m", self.modify_other_keys);
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
     fn report_keyboard_mode(&mut self) {
         let current_mode = self.keyboard_mode_stack[self.keyboard_mode_idx];
         let text = format!("\x1b[?{current_mode}u");
@@ -5900,13 +6265,42 @@ impl<U: EventListener> Handler for Crosswords<U> {
                     .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
             }
             6 => {
-                let pos = self.grid.cursor.pos;
-                let text = format!("\x1b[{};{}R", pos.row + 1, pos.col + 1);
+                let (row, col) = self.reported_cursor_position();
+                let text = format!("\x1b[{row};{col}R");
                 self.event_proxy
                     .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
             }
             _ => debug!("unknown device status query: {}", arg),
         };
+    }
+
+    #[inline]
+    fn extended_cursor_position(&mut self) {
+        // DECXCPR adds the page number. The terminal has a single page.
+        let (row, col) = self.reported_cursor_position();
+        let text = format!("\x1b[?{row};{col};1R");
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
+    fn private_device_status(&mut self, request: usize, id: u16) {
+        let text = if request == 63 {
+            device_status::memory_checksum_report(id)
+        } else if let Some(status) = device_status::FixedStatus::from_request(request) {
+            status.report().to_owned()
+        } else {
+            debug!("unknown private device status query: {}", request);
+            return;
+        };
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
+    fn color_scheme_request(&mut self) {
+        self.event_proxy
+            .send_event(RioEvent::ColorSchemeRequest(self.route_id), self.window_id);
     }
 
     #[inline]
@@ -6210,6 +6604,13 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn bell(&mut self) {
+        // Coalesce bursts: one bell per interval still alerts the user, while
+        // a stream of BEL bytes cannot flood the UI event loop.
+        let now = crate::time::Instant::now();
+        if !bell_due(self.last_bell, now) {
+            return;
+        }
+        self.last_bell = Some(now);
         self.event_proxy.send_event(RioEvent::Bell, self.window_id);
     }
 
@@ -6439,6 +6840,45 @@ impl<U: EventListener> Handler for Crosswords<U> {
         debug!("text_area_size_chars {:?}", text);
         self.event_proxy
             .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
+    fn screen_size_chars(&mut self) {
+        // There is no way to see the monitor from here, so the answer is the
+        // text area, in the `CSI 9` form that tells it apart from `CSI 18 t`.
+        let text = format!(
+            "\x1b[9;{};{}t",
+            self.grid.screen_lines(),
+            self.grid.columns()
+        );
+        self.event_proxy
+            .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
+    }
+
+    #[inline]
+    fn checksum_rectangle(
+        &mut self,
+        id: u16,
+        top: u16,
+        left: u16,
+        bottom: u16,
+        right: u16,
+    ) {
+        if !self.checksum_reports {
+            return;
+        }
+        let sum = self.rectangle_checksum(top, left, bottom, right);
+        self.event_proxy.send_event(
+            RioEvent::PtyWrite(self.route_id, crate::ansi::checksum::report(id, sum)),
+            self.window_id,
+        );
+    }
+
+    #[inline]
+    fn set_checksum_flags(&mut self, flags: u16) {
+        if self.checksum_reports {
+            self.checksum_flags = crate::ansi::checksum::ChecksumFlags::from_param(flags);
+        }
     }
 
     #[inline]
@@ -7255,39 +7695,62 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 }
                 glyf_decode::DecodeError::Hinted => RegisterError::HintingUnsupported,
                 glyf_decode::DecodeError::Malformed => RegisterError::MalformedPayload,
+                glyf_decode::DecodeError::TooLarge => RegisterError::OutlineTooLarge,
             }
+        }
+
+        // §8.2: the outlines of one colour container must together stay
+        // within `MAX_DECODED_POINTS`. Each record's point count is read
+        // from its header, so this allocates nothing and decodes nothing.
+        fn container_budget(glyphs: &[Vec<u8>]) -> Result<(), RegisterError> {
+            let mut total = 0usize;
+            for glyf in glyphs {
+                total += glyf_decode::peek_point_count(glyf).map_err(translate)?;
+                if total > glyf_decode::MAX_DECODED_POINTS {
+                    return Err(RegisterError::OutlineTooLarge);
+                }
+            }
+            Ok(())
         }
 
         // Validate the monochrome `glyf` payload at register time so a
         // bad outline produces a clear error response. For COLR
-        // containers, validation is render-time only — re-decoding
-        // every carried outline (up to 1024 per registration) on the
-        // hot register path costs more than it saves, and the parser
-        // already catches the common-case malformation. A
-        // structurally-broken COLR payload manifests as tofu at first
-        // render rather than a register-time error; that's the
-        // accepted trade-off.
+        // containers, full validation stays render-time only: re-decoding
+        // every carried outline (up to 1024 per registration) on the hot
+        // register path costs more than it saves, and the parser already
+        // catches the common-case malformation. A structurally-broken COLR
+        // payload manifests as tofu at first render rather than a
+        // register-time error; that's the accepted trade-off. The one
+        // register-time check containers do get is the §8.2 decoded-size
+        // budget, because it exists to keep hostile payloads away from the
+        // decoder's allocations.
         let (stored, upm) = match payload {
             GlyphPayload::Glyf { glyf, upm } => {
                 glyf_decode::decode(&glyf).map_err(translate)?;
                 (StoredPayload::Glyf { glyf }, upm)
             }
-            GlyphPayload::ColrV0 { container, upm } => (
-                StoredPayload::ColrV0 {
-                    glyphs: container.glyphs,
-                    colr: container.colr,
-                    cpal: container.cpal,
-                },
-                upm,
-            ),
-            GlyphPayload::ColrV1 { container, upm } => (
-                StoredPayload::ColrV1 {
-                    glyphs: container.glyphs,
-                    colr: container.colr,
-                    cpal: container.cpal,
-                },
-                upm,
-            ),
+            GlyphPayload::ColrV0 { container, upm } => {
+                container_budget(&container.glyphs)?;
+                (
+                    StoredPayload::ColrV0 {
+                        glyphs: container.glyphs,
+                        colr: container.colr,
+                        cpal: container.cpal,
+                    },
+                    upm,
+                )
+            }
+            GlyphPayload::ColrV1 { container, upm } => {
+                container_budget(&container.glyphs)?;
+                (
+                    StoredPayload::ColrV1 {
+                        glyphs: container.glyphs,
+                        colr: container.colr,
+                        cpal: container.cpal,
+                    },
+                    upm,
+                )
+            }
         };
 
         // Lazily allocate the registry — idle terminals that never see
@@ -7758,10 +8221,23 @@ impl<U: EventListener> Crosswords<U> {
 }
 
 #[cfg(test)]
+mod backarrow_key_tests;
+#[cfg(test)]
+mod color_scheme_tests;
+
+#[cfg(test)]
 mod input_color_tests;
 
 #[cfg(test)]
+mod device_status_tests;
+
+#[cfg(test)]
 mod command_actions_tests;
+
+#[cfg(test)]
+mod in_band_size_reports_tests;
+#[cfg(test)]
+mod soft_reset_tests;
 
 #[cfg(test)]
 mod tests {
@@ -9941,6 +10417,109 @@ mod tests {
         // Decode failed before the registry was touched, so it stays
         // uninitialised.
         assert!(cw.glyph_registry.is_none());
+    }
+
+    // A simple glyph declaring `n` points in a few wire bytes: the §8.2
+    // decode-amplification payload. Runs stay at 255 points because
+    // `read-fonts` keeps its repeat counter in a `u8`.
+    #[cfg(feature = "graphics")]
+    fn dense_glyf_bytes(n: usize) -> Vec<u8> {
+        let mut v = Vec::new();
+        v.extend_from_slice(&1i16.to_be_bytes()); // numberOfContours
+        v.extend_from_slice(&[0u8; 8]); // bounding box
+        v.extend_from_slice(&((n - 1) as u16).to_be_bytes()); // endPtsOfContours
+        v.extend_from_slice(&0u16.to_be_bytes()); // instructionLength
+        let flag = 0x01 | 0x08 | 0x10 | 0x20; // on-curve|repeat|x-same|y-same
+        let mut left = n;
+        while left > 0 {
+            let run = left.min(255);
+            v.push(flag);
+            v.push((run - 1) as u8);
+            left -= run;
+        }
+        v
+    }
+
+    #[cfg(feature = "graphics")]
+    #[test]
+    fn glyph_protocol_register_rejects_oversized_outline() {
+        use crate::ansi::glyph_protocol::RegisterError;
+        use rio_graphics::glyph::glyf_decode::MAX_DECODED_POINTS;
+        let mut cw = make_crosswords();
+
+        let v = dense_glyf_bytes(MAX_DECODED_POINTS + 1);
+        let res = Handler::glyph_register(&mut cw, 0xE0A0, glyf_payload(v, 1000), 1);
+        assert_eq!(res, Err(RegisterError::OutlineTooLarge));
+        // Rejected before the registry was touched.
+        assert!(cw.glyph_registry.is_none());
+    }
+
+    #[cfg(feature = "graphics")]
+    #[test]
+    fn glyph_protocol_register_accepts_outline_at_budget() {
+        use rio_graphics::glyph::glyf_decode::MAX_DECODED_POINTS;
+        let mut cw = make_crosswords();
+
+        let v = dense_glyf_bytes(MAX_DECODED_POINTS);
+        let res = Handler::glyph_register(&mut cw, 0xE0A0, glyf_payload(v, 1000), 1);
+        assert!(res.is_ok());
+        assert!(registry_contains(&cw, 0xE0A0));
+    }
+
+    #[cfg(feature = "graphics")]
+    #[test]
+    fn glyph_protocol_register_rejects_container_over_budget() {
+        use crate::ansi::glyph_protocol::{ColrContainer, GlyphPayload, RegisterError};
+        use rio_graphics::glyph::glyf_decode::MAX_DECODED_POINTS;
+        let mut cw = make_crosswords();
+
+        // Each outline is under the per-outline budget but together they
+        // exceed the per-registration budget. The budget check runs before
+        // any COLR parsing, so placeholder table bytes are enough here.
+        let half = MAX_DECODED_POINTS / 2 + 1;
+        for payload in [
+            GlyphPayload::ColrV0 {
+                container: ColrContainer {
+                    glyphs: vec![dense_glyf_bytes(half), dense_glyf_bytes(half)],
+                    colr: vec![0u8; 4],
+                    cpal: Vec::new(),
+                },
+                upm: 1000,
+            },
+            GlyphPayload::ColrV1 {
+                container: ColrContainer {
+                    glyphs: vec![dense_glyf_bytes(half), dense_glyf_bytes(half)],
+                    colr: vec![0u8; 4],
+                    cpal: Vec::new(),
+                },
+                upm: 1000,
+            },
+        ] {
+            let res = Handler::glyph_register(&mut cw, 0xE0A0, payload, 1);
+            assert_eq!(res, Err(RegisterError::OutlineTooLarge));
+            assert!(cw.glyph_registry.is_none());
+        }
+
+        // The same number of points, kept within the budget, registers.
+        let container = ColrContainer {
+            glyphs: vec![
+                dense_glyf_bytes(MAX_DECODED_POINTS / 2),
+                dense_glyf_bytes(MAX_DECODED_POINTS / 2),
+            ],
+            colr: vec![0u8; 4],
+            cpal: Vec::new(),
+        };
+        let res = Handler::glyph_register(
+            &mut cw,
+            0xE0A0,
+            GlyphPayload::ColrV0 {
+                container,
+                upm: 1000,
+            },
+            1,
+        );
+        assert!(res.is_ok());
+        assert!(registry_contains(&cw, 0xE0A0));
     }
 
     #[cfg(feature = "graphics")]
@@ -12540,6 +13119,62 @@ mod tests {
     }
 
     #[test]
+    fn bell_bursts_emit_one_event_per_interval() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        #[derive(Clone)]
+        struct BellCounter {
+            bells: Rc<RefCell<usize>>,
+        }
+
+        impl EventListener for BellCounter {
+            fn send_event(&self, event: RioEvent, _id: WindowId) {
+                if matches!(event, RioEvent::Bell) {
+                    *self.bells.borrow_mut() += 1;
+                }
+            }
+        }
+
+        let bells = Rc::new(RefCell::new(0));
+        let mut term = Crosswords::new(
+            CrosswordsSize::new(10, 10),
+            CursorShape::Block,
+            BellCounter {
+                bells: bells.clone(),
+            },
+            WindowId::from(0),
+            0,
+            10,
+        );
+        let mut parser = crate::performer::handler::Processor::default();
+        parser.advance(&mut term, &[0x07_u8; 4096]);
+        assert_eq!(*bells.borrow(), 1, "a BEL burst rings once");
+
+        // The next bell after the interval rings again.
+        term.last_bell = term
+            .last_bell
+            .and_then(|last| last.checked_sub(MIN_BELL_INTERVAL));
+        parser.advance(&mut term, b"\x07\x07");
+        assert_eq!(*bells.borrow(), 2);
+    }
+
+    #[test]
+    fn bell_due_respects_the_minimum_interval() {
+        let now = crate::time::Instant::now();
+        let later = now + MIN_BELL_INTERVAL;
+        assert!(bell_due(None, now));
+        assert!(!bell_due(Some(now), now));
+        assert!(!bell_due(
+            Some(now),
+            later - crate::time::Duration::from_millis(1)
+        ));
+        assert!(bell_due(Some(now), later));
+        // A clock that appears to step backwards never unlocks a bell.
+        assert!(!bell_due(Some(later), now));
+    }
+
+    #[test]
     fn test_keyboard_mode_syncs_with_mode() {
         let size = CrosswordsSize::new(10, 10);
         let window_id = WindowId::from(0);
@@ -12817,6 +13452,79 @@ mod tests {
         assert_eq!(
             cw.grid.extras_table.get(extras_id).unwrap().zerowidth,
             ['\u{0301}']
+        );
+    }
+
+    /// A mark on one hyperlinked cell must not spread to the rest of the link:
+    /// every cell written under an OSC 8 hyperlink shares the cursor template's
+    /// extras slot, so the mark has to go into a copy.
+    #[test]
+    fn combining_mark_keeps_the_rest_of_a_hyperlink_unmarked() {
+        use crate::crosswords::square::Hyperlink;
+        use crate::performer::handler::Handler;
+        let mut cw = new_term(10, 3);
+        cw.set_hyperlink(Some(Hyperlink::new(Some("link"), "https://example.test/")));
+        cw.input('a');
+        cw.input('b');
+        cw.input('\u{0301}');
+        // A second mark extends the marked cell's own slot, not the link's.
+        cw.input('\u{0302}');
+        cw.input('c');
+
+        let extras = |col: usize| {
+            cw.grid[Line(0)][Column(col)]
+                .extras_id()
+                .and_then(|id| cw.grid.extras_table.get(id))
+                .cloned()
+                .expect("a hyperlinked cell keeps its extras")
+        };
+        let (a, b, c) = (extras(0), extras(1), extras(2));
+        assert!(a.zerowidth.is_empty());
+        assert_eq!(b.zerowidth, ['\u{0301}', '\u{0302}']);
+        assert!(c.zerowidth.is_empty());
+        for cell in [&a, &b, &c] {
+            assert_eq!(
+                cell.hyperlink.as_ref().map(Hyperlink::uri),
+                Some("https://example.test/")
+            );
+        }
+    }
+
+    /// A flood of marks on one base (`e`, U+0301 and `ESC[65535b`) keeps the
+    /// first marks and drops the rest instead of growing the cell.
+    #[test]
+    fn combining_marks_are_capped_per_cell() {
+        use crate::performer::handler::Handler;
+        let mut cw = new_term(10, 3);
+        cw.input('e');
+        for _ in 0..MAX_ZEROWIDTH_PER_CELL * 4 {
+            cw.input('\u{0301}');
+        }
+
+        let id = cw.grid[Line(0)][Column(0)].extras_id().unwrap();
+        let marks = &cw.grid.extras_table.get(id).unwrap().zerowidth;
+        assert_eq!(marks.len(), MAX_ZEROWIDTH_PER_CELL);
+
+        // The next character still lands in the next cell, without marks.
+        cw.input('x');
+        assert_eq!(cw.grid[Line(0)][Column(1)].c(), 'x');
+        assert!(cw.grid[Line(0)][Column(1)].extras_id().is_none());
+    }
+
+    /// Marks below the cap keep arriving in order.
+    #[test]
+    fn combining_marks_below_the_cap_are_all_kept() {
+        use crate::performer::handler::Handler;
+        let mut cw = new_term(10, 3);
+        cw.input('a');
+        cw.input('\u{0301}');
+        cw.input('\u{0302}');
+        cw.input('\u{0303}');
+
+        let id = cw.grid[Line(0)][Column(0)].extras_id().unwrap();
+        assert_eq!(
+            cw.grid.extras_table.get(id).unwrap().zerowidth,
+            ['\u{0301}', '\u{0302}', '\u{0303}']
         );
     }
 
@@ -13908,3 +14616,10 @@ mod metadata_boolean_history_tests {
         assert!(!terminal.user_var_previous_was_one("fixture_boolean"));
     }
 }
+
+#[cfg(test)]
+mod checksum_tests;
+#[cfg(test)]
+mod emoji_data_tests;
+#[cfg(test)]
+mod origin_mode_tests;

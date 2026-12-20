@@ -25,6 +25,7 @@ CONFIG_STRUCTS = {
     "rio-backend/src/config/layout.rs": {"Panel"},
     "rio-backend/src/config/title.rs": {"Title"},
     "rio-backend/src/config/bell.rs": {"Bell"},
+    "rio-backend/src/config/notifications.rs": {"Notifications"},
     "rio-backend/src/config/effects.rs": {"Effects"},
     "rio-backend/src/config/hints.rs": {
         "Hints",
@@ -109,8 +110,10 @@ def serde_keys(body: str) -> set[str]:
         attributes = " ".join(pending_attributes)
         serde_options = re.findall(r"#\[serde\((.*?)\)\]", attributes)
         # A skipped input field is runtime state, not a config.toml setting.
-        # skip_serializing alone still permits configuration input.
-        if any(re.search(r"(?:^|,)\s*(?:skip|skip_deserializing)\s*(?:,|$)",
+        # skip_serializing alone still permits configuration input. A flattened
+        # field has no key of its own: it collects the entries no other field
+        # claimed, such as the tables that optional extensions own.
+        if any(re.search(r"(?:^|,)\s*(?:skip|skip_deserializing|flatten)\s*(?:,|$)",
                          re.sub(r'"(?:\\.|[^"\\])*"', '""', options))
                for options in serde_options):
             pending_attributes.clear()
@@ -213,6 +216,28 @@ def application_cli_commands(root: Path = ROOT) -> set[str]:
             re.sub(r"(?<!^)(?=[A-Z])", "-", variant.group("variant")).lower()
         )
         commands.update(re.findall(r'\bvisible_alias\s*=\s*"([^"]+)"', attributes))
+    return commands | extension_cli_commands(root)
+
+
+def extension_cli_commands(root: Path = ROOT) -> set[str]:
+    """Top-level commands that first-party extensions serve themselves.
+
+    An extension that serves a command declares its word as `NAME` in
+    `integration/command.rs`; the application lists it in help and routes to it
+    through the extension host instead of its own command enum.
+    """
+    commands = set()
+    for path in sorted((root / "extensions").glob("*/src/integration/command.rs")):
+        match = re.search(
+            r'^[ \t]*pub(?:\([a-z]+\))?[ \t]+const[ \t]+NAME[ \t]*:[ \t]*&str[ \t]*=[ \t]*"([^"]+)"[ \t]*;',
+            path.read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+        if not match:
+            raise DocumentationCoverageError(
+                f"{path.relative_to(root).as_posix()} declares no command NAME"
+            )
+        commands.add(match.group(1))
     return commands
 
 

@@ -1,0 +1,67 @@
+name: Main policy
+# CI shares one concurrency group per branch, so when merges land close
+# together GitHub cancels the older pending run of main. A merge that two pull
+# requests each passed on their own base can then be red with no run of its own
+# to say so; the failure surfaced several merges later, on someone else's pull
+# request. This workflow runs the cheap Python policy suite once for every
+# commit that reaches main, each in its own concurrency group, so a bad merge is
+# reported on the commit that caused it. It compiles nothing. Set the repository
+# variable AUTOMEXIA_MAIN_POLICY to `off` to stop it. See docs/CI-ASSURANCE.md.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # Changing this file runs it once on the pull request so it is exercised
+  # before it reaches the default branch.
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/main-policy.yml
+permissions:
+  contents: read
+concurrency:
+  group: main-policy-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  policy:
+    name: Policy tests on every main commit
+    if: ${{ vars.AUTOMEXIA_MAIN_POLICY != 'off' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned Python assurance tool
+        run: python3 -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+
+      # The same commands, in the same order, as the Repository and workflow
+      # policy job in ci.yml, minus the steps that download tools (actionlint,
+      # zizmor, Semgrep). The full CI run still covers those whenever it is not
+      # cancelled.
+      - name: Enforce immutable external Action pins
+        run: python3 .github/scripts/check_action_pins.py
+
+      - name: Enforce GitHub-Free/private CI contract
+        run: python3 .github/scripts/check_free_plan_contract.py
+
+      - name: Validate repository-owned assurance policies
+        run: |
+          set -euo pipefail
+          python tools/ci/github_free_assurance.py check-policy
+          python tools/ci/check_feature_test_reinforcement.py
+
+      - name: Validate all repository formats and CI contracts
+        run: python3 tools/ci/validate_repository.py
+
+      - name: Execute the complete Python CI contract and mutation suite
+        run: python3 -m unittest discover -s tools/ci -p 'test_*.py'

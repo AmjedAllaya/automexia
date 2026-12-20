@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Run all deep checks or only build and verify Windows packages
+        description: Run all deep checks, only build and verify Windows packages, or only the performance trend and controlled performance evidence
         type: choice
         default: all
-        options: [all, windows-packaging]
+        options: [all, windows-packaging, performance]
 permissions:
   contents: read
 env:
@@ -16,7 +16,7 @@ env:
 jobs:
   native-gui-resize-stress:
     name: Native Windows GUI resize and history latency
-    if: inputs.scope != 'windows-packaging' && (vars.AUTOMEXIA_NATIVE_GUI_RUNNER == '1')
+    if: inputs.scope == 'all' && (vars.AUTOMEXIA_NATIVE_GUI_RUNNER == '1')
     runs-on:
     - self-hosted
     - Windows
@@ -27,7 +27,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -43,7 +43,7 @@ jobs:
     timeout-minutes: 60
   native-windows-deep:
     name: Windows AppVerifier, WPR, and resource lifetime
-    if: inputs.scope != 'windows-packaging' && (vars.AUTOMEXIA_WINDOWS_DEEP_RUNNER == '1')
+    if: inputs.scope == 'all' && (vars.AUTOMEXIA_WINDOWS_DEEP_RUNNER == '1')
     runs-on:
     - self-hosted
     - Windows
@@ -60,7 +60,7 @@ jobs:
     - name: WPR resource trace and bounded manifest
       shell: pwsh
       run: tests/integration/wpr-windows.ps1 -OutputDirectory target/native-deep/wpr -DeleteTraceAfterManifest
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       if: always()
       with:
         name: automexia-windows-deep-evidence
@@ -74,7 +74,7 @@ jobs:
     timeout-minutes: 60
   native-wsl-session-clone:
     name: Native WSL session clone
-    if: inputs.scope != 'windows-packaging' && (vars.AUTOMEXIA_WSL_RUNNER == '1')
+    if: inputs.scope == 'all' && (vars.AUTOMEXIA_WSL_RUNNER == '1')
     runs-on:
     - self-hosted
     - Windows
@@ -88,7 +88,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -114,14 +114,22 @@ jobs:
       run: |
         python tools/ci/native_wsl_git_prompt.py --binary target/debug/amx.exe --distro $env:AUTOMEXIA_TEST_WSL_DISTRO --report target/wsl-git-prompt.json
         if ($LASTEXITCODE -ne 0) { throw 'Native WSL Git prompt failed' }
+    - name: Measure cold and warm WSL starts and the background warm-up
+      shell: pwsh
+      run: |
+        cargo build --release --locked -p automexia-terminal --bin automexia
+        if ($LASTEXITCODE -ne 0) { throw 'application build failed' }
+        python tools/ci/native_wsl_startup_benchmark.py --distro $env:AUTOMEXIA_TEST_WSL_DISTRO --binary target/release/automexia.exe --allow-terminate --report target/wsl-startup-benchmark.json
+        if ($LASTEXITCODE -ne 0) { throw 'WSL startup benchmark or background warm-up check failed' }
     - name: Retain WSL version and shell evidence
       if: always()
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: nightly-wsl-shell-matrix
         path: |
           target/wsl-shell-matrix.json
           target/wsl-git-prompt.json
+          target/wsl-startup-benchmark.json
         if-no-files-found: error
         retention-days: 7
     - name: Verify CP3.1 native shell lifecycle in the configured WSL distro
@@ -129,7 +137,7 @@ jobs:
       run: "if ([string]::IsNullOrWhiteSpace($env:AUTOMEXIA_TEST_WSL_DISTRO)) {\n  throw 'AUTOMEXIA_TEST_WSL_DISTRO is required'\n}\n$workspace = (& wsl.exe -d $env:AUTOMEXIA_TEST_WSL_DISTRO --cd $env:GITHUB_WORKSPACE -- pwd -P).Trim()\nif ($LASTEXITCODE -ne 0 -or -not $workspace.StartsWith('/')) {\n  throw 'could not resolve the checked-out workspace inside WSL'\n}\n& wsl.exe -d $env:AUTOMEXIA_TEST_WSL_DISTRO -- bash -lc 'set -euo pipefail; cd -- \"$1\"; command -v python3 shellcheck zsh fish >/dev/null; bash tools/ci/test_shell_sources.sh' automexia-wsl $workspace\nif ($LASTEXITCODE -ne 0) {\n  throw 'CP3.1 WSL shell lifecycle validation failed'\n}\n"
     timeout-minutes: 60
   fuzz:
-    if: inputs.scope != 'windows-packaging'
+    if: inputs.scope == 'all'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -159,7 +167,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -170,7 +178,7 @@ jobs:
         python tools/ci/rust_toolchain.py verify --kind nightly
     - name: Install the nightly-2026-08-25 compiler required by libFuzzer
       run: rustup toolchain install nightly-2026-08-25 --profile minimal
-    - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+    - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
       with:
         tool: cargo-fuzz@0.13.1
     - name: Fuzz ${{ matrix.target }} with nightly-2026-08-25
@@ -180,7 +188,7 @@ jobs:
       if: matrix.target == 'multicloud_provider_inputs'
       run: cargo +nightly-2026-08-25 fuzz run --no-default-features --features multicloud-provider-inputs multicloud_provider_inputs --target x86_64-unknown-linux-gnu -- -max_total_time=120 -rss_limit_mb=768 -timeout=15 -max_len=1048577
   miri:
-    if: inputs.scope != 'windows-packaging'
+    if: inputs.scope == 'all'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -191,7 +199,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -220,7 +228,7 @@ jobs:
 
         '
   sanitizers:
-    if: inputs.scope != 'windows-packaging'
+    if: inputs.scope == 'all'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -235,7 +243,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -257,7 +265,7 @@ jobs:
         '
     timeout-minutes: 90
   benchmark-build:
-    if: inputs.scope != 'windows-packaging'
+    if: inputs.scope == 'all'
     name: Benchmark targets compile
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -266,7 +274,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -282,9 +290,90 @@ jobs:
       run: cargo bench -p automexia-renderer-benchmarks --no-run --locked
     - name: Compile application observation hooks without GUI polling
       run: cargo check --locked -p automexia-terminal --bin automexia --features application-benchmarks
+  terminal-conformance:
+    if: inputs.scope == 'all'
+    name: Terminal conformance (esctest, report only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # esctest2 is GPL-2.0. It is fetched at this commit for the run, started as
+      # a separate program, and never vendored into or linked with Automexia.
+      ESCTEST2_COMMIT: 2798f12149a19c3295e9b4853ab2da4b2eff1b2b
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Select Python for compiler-policy bootstrap
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: '3.12'
+    - name: Verify effective Rust compiler and Cargo
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        python tools/ci/rust_toolchain.py verify --kind development
+    - name: Build the headless terminal
+      run: cargo build -p rio-vt --example esctest_terminal --release --locked
+    - name: Fetch esctest2 at the pinned commit
+      shell: bash
+      run: |
+        set -euo pipefail
+        git init --quiet "$RUNNER_TEMP/esctest2"
+        git -C "$RUNNER_TEMP/esctest2" fetch --quiet --depth 1 https://github.com/ThomasDickey/esctest2.git "$ESCTEST2_COMMIT"
+        git -C "$RUNNER_TEMP/esctest2" checkout --quiet --detach FETCH_HEAD
+        test "$(git -C "$RUNNER_TEMP/esctest2" rev-parse HEAD)" = "$ESCTEST2_COMMIT"
+    - name: Run esctest and report the tally
+      shell: bash
+      run: |
+        set -euo pipefail
+        python tools/ci/esctest_report.py \
+          --esctest-directory "$RUNNER_TEMP/esctest2/esctest" \
+          --terminal target/release/examples/esctest_terminal \
+          --log "$RUNNER_TEMP/esctest.log" \
+          --summary "$GITHUB_STEP_SUMMARY" \
+          --commit "$ESCTEST2_COMMIT" \
+          --timeout 1200
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always()
+      with:
+        name: esctest-log
+        path: ${{ runner.temp }}/esctest.log
+        if-no-files-found: ignore
+        retention-days: 14
+  performance-trend:
+    if: (inputs.scope == 'all' || inputs.scope == 'performance')
+    name: Performance trend and same-run speedup checks on hosted Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Select Python for compiler-policy bootstrap
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: '3.12'
+    - name: Verify effective Rust compiler and Cargo
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+        python tools/ci/rust_toolchain.py verify --kind development
+    - name: Install benchmark build dependencies
+      run: sudo apt-get update && sudo apt-get install -y glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-xcb-dev
+    - name: Run the performance fixes' benchmarks and check each against the behavior it replaced
+      run: python tools/ci/perf_trend.py run --output target/performance/trend.json --summary "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always()
+      with:
+        name: performance-trend
+        path: target/performance/trend.json
+        if-no-files-found: ignore
+        retention-days: 30
   benchmarks-controlled:
     name: Execute latency benchmarks on named controlled Linux hardware
-    if: inputs.scope != 'windows-packaging' && (vars.AUTOMEXIA_BENCHMARK_RUNNER == '1')
+    if: (inputs.scope == 'all' || inputs.scope == 'performance') && (vars.AUTOMEXIA_BENCHMARK_RUNNER == '1')
     runs-on:
     - self-hosted
     - Linux
@@ -299,7 +388,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Install pinned Python policy dependency
@@ -310,14 +399,14 @@ jobs:
         set -euo pipefail
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         python tools/ci/rust_toolchain.py verify --kind development
-    - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+    - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
       with:
         tool: cargo-nextest@0.9.137,cargo-deny@0.20.2
     - name: Execute and retain Criterion measurements
       run: cargo xtask qa --full --bundle
     - name: Normalize classified latency evidence
       run: "mkdir -p target/performance\nmeasured_at=\"$(date -u +'%Y-%m-%dT%H:%M:%SZ')\"\npython tools/ci/performance_assurance.py collect-criterion \\\n  --criterion-root \"target/qa/${AUTOMEXIA_QA_RUN_LABEL}/benchmark-target/criterion\" \\\n  --output target/performance/candidate-linux.json \\\n  --commit \"$GITHUB_SHA\" \\\n  --measured-at-utc \"$measured_at\" \\\n  --operator \"$GITHUB_ACTOR\" \\\n  --runner-class \"${{ vars.AUTOMEXIA_PERFORMANCE_RUNNER_CLASS }}\" \\\n  --os linux \\\n  --arch x86_64 \\\n  --cpu \"${{ vars.AUTOMEXIA_PERFORMANCE_CPU }}\" \\\n  --gpu \"${{ vars.AUTOMEXIA_PERFORMANCE_GPU }}\" \\\n  --power-mode \"${{ vars.AUTOMEXIA_PERFORMANCE_POWER_MODE }}\" \\\n  --toolchain \"$(rustc --version)\" \\\n  --profile criterion-release-linux \\\n  --require-classified\n"
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: automexia-controlled-linux-benchmark-evidence
         path: 'target/performance/candidate-linux.json
@@ -331,7 +420,7 @@ jobs:
         retention-days: 90
   performance-controlled-windows:
     name: Collect complete S2 latency and memory evidence
-    if: inputs.scope != 'windows-packaging' && (vars.AUTOMEXIA_WINDOWS_PERFORMANCE_RUNNER == '1')
+    if: (inputs.scope == 'all' || inputs.scope == 'performance') && (vars.AUTOMEXIA_WINDOWS_PERFORMANCE_RUNNER == '1')
     runs-on:
     - self-hosted
     - Windows
@@ -348,7 +437,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Install pinned Python policy dependency
@@ -360,7 +449,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'compiler installation failed' }
         python tools/ci/rust_toolchain.py verify --kind development
         if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
-    - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+    - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
       with:
         tool: cargo-nextest@0.9.137,cargo-deny@0.20.2
     - name: Execute native GUI resource stress and controlled benchmarks
@@ -379,7 +468,7 @@ jobs:
     - name: Normalize, compose, and evaluate S2 evidence
       shell: pwsh
       run: "$measuredAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')\n$toolchain = (& rustc --version).Trim()\n$runner = @(\n  '--runner-class', '${{ vars.AUTOMEXIA_WINDOWS_PERFORMANCE_RUNNER_CLASS }}',\n  '--os', 'windows',\n  '--arch', 'x86_64',\n  '--cpu', '${{ vars.AUTOMEXIA_WINDOWS_PERFORMANCE_CPU }}',\n  '--gpu', '${{ vars.AUTOMEXIA_WINDOWS_PERFORMANCE_GPU }}',\n  '--power-mode', '${{ vars.AUTOMEXIA_WINDOWS_PERFORMANCE_POWER_MODE }}',\n  '--toolchain', $toolchain,\n  '--profile', 'criterion-release-native-gui'\n)\n& python tools/ci/performance_assurance.py collect-native-resource `\n  --report target/performance/native-resource.json `\n  --output target/performance/native-memory.json `\n  --commit $env:GITHUB_SHA `\n  --operator $env:GITHUB_ACTOR `\n  --measured-at-utc $measuredAt @runner\nif ($LASTEXITCODE -ne 0) { throw 'native memory normalization failed' }\n& python tools/ci/performance_assurance.py collect-criterion `\n  --criterion-root \"target/qa/$env:AUTOMEXIA_QA_RUN_LABEL/benchmark-target/criterion\" `\n  --supplemental target/performance/native-memory.json `\n  --output target/performance/candidate-windows.json `\n  --commit $env:GITHUB_SHA `\n  --operator $env:GITHUB_ACTOR `\n  --measured-at-utc $measuredAt `\n  --require-classified @runner\nif ($LASTEXITCODE -ne 0) { throw 'performance evidence composition failed' }\n& python tools/ci/performance_assurance.py evaluate `\n  --candidate target/performance/candidate-windows.json `\n  --expected-commit $env:GITHUB_SHA `\n  --output target/performance/comparison-windows.json\nif ($LASTEXITCODE -ne 0) { throw 'performance comparison failed' }\n"
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       if: always()
       with:
         name: automexia-s2-windows-performance-evidence
@@ -394,6 +483,7 @@ jobs:
         retention-days: 90
   unsigned-windows:
     name: Unsigned Windows release-candidate builds
+    if: inputs.scope == 'all' || inputs.scope == 'windows-packaging'
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -406,7 +496,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -417,10 +507,12 @@ jobs:
         python tools/ci/rust_toolchain.py verify --kind development
         if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
     - run: rustup target add ${{ matrix.target }}
-    - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+    - name: Install pinned cargo-packager from its locked source
       if: matrix.target == 'x86_64-pc-windows-msvc'
-      with:
-        tool: cargo-packager@0.11.8
+      shell: pwsh
+      run: |
+        python tools/ci/install_cargo_packager.py
+        if ($LASTEXITCODE -ne 0) { throw 'cargo-packager installation failed' }
     - name: Verify native Windows runtime dependency gate
       run: python -m unittest discover -s tools/ci -p test_windows_runtime_dependencies.py
     - name: SSH actual-generator native PowerShell 5 and 7 regression
@@ -439,7 +531,7 @@ jobs:
         $env:AUTOMEXIA_REQUIRE_WIX3_BRANDING_TEST = if ('${{ matrix.target }}' -eq 'x86_64-pc-windows-msvc') { '1' } else { '0' }
         python tools/ci/test_windows_installer_branding.py
         if ($LASTEXITCODE -ne 0) { throw 'Windows installer branding regression failed' }
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: automexia-nightly-${{ matrix.target }}
         path: 'target/package/${{ matrix.target }}/*.msi
@@ -449,9 +541,40 @@ jobs:
           '
         if-no-files-found: error
         retention-days: 7
+    - name: Check the WSL startup benchmark contract on Windows
+      if: matrix.target == 'x86_64-pc-windows-msvc'
+      run: python -m unittest discover -s tools/ci -p test_native_wsl_startup_benchmark.py
+    - name: Import a pinned, checksummed WSL 1 distribution for this runner only
+      if: matrix.target == 'x86_64-pc-windows-msvc'
+      shell: pwsh
+      env:
+        AUTOMEXIA_WSL_ROOTFS_URL: https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.0-x86_64.tar.gz
+        AUTOMEXIA_WSL_ROOTFS_SHA256: 2ca566adec81d9e0002c2a50366c3a139236bfc9b5763165fd02809613bab568
+      run: |
+        $archive = Join-Path $env:RUNNER_TEMP 'automexia-wsl-rootfs.tar.gz'
+        Invoke-WebRequest -Uri $env:AUTOMEXIA_WSL_ROOTFS_URL -OutFile $archive
+        $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($digest -ne $env:AUTOMEXIA_WSL_ROOTFS_SHA256) { throw 'WSL root file system digest mismatch' }
+        $location = Join-Path $env:RUNNER_TEMP 'automexia-wsl-benchmark'
+        & wsl.exe --import automexia-wsl-benchmark $location $archive --version 1
+        if ($LASTEXITCODE -ne 0) { throw 'this runner image cannot import a WSL 1 distribution' }
+    - name: Measure WSL starts and the packaged background warm-up
+      if: matrix.target == 'x86_64-pc-windows-msvc'
+      shell: pwsh
+      run: |
+        python tools/ci/native_wsl_startup_benchmark.py --distro automexia-wsl-benchmark --binary target/${{ matrix.target }}/release/automexia.exe --allow-terminate --report target/wsl-startup-benchmark.json
+        if ($LASTEXITCODE -ne 0) { throw 'WSL startup benchmark or background warm-up check failed' }
+    - name: Retain the WSL startup measurements
+      if: always() && matrix.target == 'x86_64-pc-windows-msvc'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: wsl-startup-benchmark
+        path: target/wsl-startup-benchmark.json
+        if-no-files-found: error
+        retention-days: 30
     timeout-minutes: 90
   unsigned-linux:
-    if: inputs.scope != 'windows-packaging'
+    if: inputs.scope == 'all'
     name: Unsigned Linux release-candidate builds
     runs-on: ${{ matrix.runner }}
     env:
@@ -473,7 +596,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -520,7 +643,7 @@ jobs:
         cargo xtask package --target "${{ matrix.target }}"
 
         '
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: automexia-nightly-${{ matrix.target }}
         path: 'target/package/${{ matrix.target }}/*.deb
@@ -534,7 +657,7 @@ jobs:
         retention-days: 7
     timeout-minutes: 90
   unsigned-macos:
-    if: inputs.scope != 'windows-packaging'
+    if: inputs.scope == 'all'
     name: Unsigned macOS universal
     runs-on: macos-26
     steps:
@@ -542,7 +665,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Select Python for compiler-policy bootstrap
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify effective Rust compiler and Cargo
@@ -552,7 +675,7 @@ jobs:
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         python tools/ci/rust_toolchain.py verify --kind development
     - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-    - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0
+    - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
       with:
         tool: cargo-packager@0.11.8
     - shell: bash
@@ -570,7 +693,7 @@ jobs:
 
         version="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "automexia-terminal") | .version')"
         python tools/ci/release_identity.py package "$version" --binaries target/release --output target/package --target aarch64-apple-darwin --formats app,dmg
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: automexia-nightly-macos-universal
         path: 'target/package/*.app
@@ -583,7 +706,7 @@ jobs:
     timeout-minutes: 90
   application-windows:
     name: Windows application measurements on pinned hardware
-    if: inputs.scope != 'windows-packaging' && (github.ref == 'refs/heads/main' && vars.AUTOMEXIA_APPLICATION_BENCHMARK_RUNNER == '1')
+    if: (inputs.scope == 'all' || inputs.scope == 'performance') && (github.ref == 'refs/heads/main' && vars.AUTOMEXIA_APPLICATION_BENCHMARK_RUNNER == '1')
     runs-on: [self-hosted, Windows, X64, automexia-gpu, automexia-benchmark]
     timeout-minutes: 90
     concurrency:
@@ -598,7 +721,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         persist-credentials: false
-    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
     - name: Verify compiler and benchmark contracts
@@ -620,7 +743,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'application measurements failed, regressed, or could not establish a stable comparison' }
     - name: Publish raw measurements and comparison
       if: always()
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: application-windows-${{ github.sha }}
         path: |

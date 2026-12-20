@@ -5,25 +5,61 @@ use rio_backend::config::{
     presentation::{TableAppearance, TableBorderStyle},
 };
 
+/// Which edge a rule draws. The three weights give the table its structure:
+/// the header edge reads clearly, the frame is quiet and row/column rules are
+/// hairlines. An explicit border color overrides all of them alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rule {
+    Hairline,
+    Frame,
+    Header,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct TableStyle {
     pub appearance: TableAppearance,
     background: [f32; 4],
     theme: UiTheme,
+    header_rule: [f32; 4],
 }
 
 impl TableStyle {
     // Tables are persistent reading surfaces, unlike transient menu selections.
     // Byte-aligned alpha keeps the editor's inherited swatch and paint identical.
     const HEADER_ALPHA: f32 = 18.0 / 255.0;
-    const STRIPE_ALPHA: f32 = 9.0 / 255.0;
+    // Visible on dark palettes without competing with text on light ones.
+    const STRIPE_ALPHA: f32 = 11.0 / 255.0;
+    // The rule under the header mixes the muted text color into the background
+    // and is then tuned to this contrast band: clearly the strongest line of the
+    // table on every palette, yet decorative, below focus and selection cues.
+    const HEADER_RULE_ALPHA: f32 = 0.30;
+    const HEADER_RULE_CONTRAST: std::ops::RangeInclusive<f32> = 2.0..=2.8;
 
     pub fn new(appearance: TableAppearance, colors: Colors) -> Self {
+        let theme = UiTheme::from_colors(&colors);
+        let background = colors.background.0;
         Self {
             appearance,
-            background: colors.background.0,
-            theme: UiTheme::from_colors(&colors),
+            background,
+            theme,
+            header_rule: Self::tuned_header_rule(&theme, background),
         }
+    }
+    fn tuned_header_rule(theme: &UiTheme, background: [f32; 4]) -> [f32; 4] {
+        let muted = theme.muted_text;
+        let rule = |alpha: f32| {
+            ui_theme::over(background, [muted[0], muted[1], muted[2], alpha])
+        };
+        let contrast =
+            |alpha: f32| automexia_ui_model::contrast_ratio(rule(alpha), background);
+        let mut alpha = Self::HEADER_RULE_ALPHA;
+        while contrast(alpha) < *Self::HEADER_RULE_CONTRAST.start() && alpha < 0.8 {
+            alpha += 0.05;
+        }
+        while contrast(alpha) > *Self::HEADER_RULE_CONTRAST.end() && alpha > 0.1 {
+            alpha -= 0.05;
+        }
+        rule(alpha)
     }
     pub fn color_defaults(colors: Colors) -> [[f32; 4]; 7] {
         let theme = UiTheme::from_colors(&colors);
@@ -49,7 +85,7 @@ impl TableStyle {
     }
     pub fn background(self, header: bool, row: usize, column: usize) -> [f32; 4] {
         let a = self.appearance;
-        let alternate = a.banding.unwrap_or_default().alternate(row, column);
+        let alternate = a.banding_or_default().alternate(row, column);
         let color = if header {
             a.header_background
         } else if alternate {
@@ -89,29 +125,27 @@ impl TableStyle {
         let a = self.appearance;
         if header {
             a.header_foreground
-        } else if a.banding.unwrap_or_default().alternate(row, column) {
+        } else if a.banding_or_default().alternate(row, column) {
             a.alternate_foreground.or(a.body_foreground)
         } else {
             a.body_foreground
         }
         .map(|color| color.to_color_array())
     }
-    pub fn border_color(self, header: bool) -> [f32; 4] {
+    pub fn rule_color(self, rule: Rule) -> [f32; 4] {
         self.appearance.border_color.map_or_else(
-            || {
-                if header {
-                    self.theme.border
-                } else {
-                    ui_theme::over(
-                        self.background,
-                        [
-                            self.theme.border[0],
-                            self.theme.border[1],
-                            self.theme.border[2],
-                            0.65,
-                        ],
-                    )
-                }
+            || match rule {
+                Rule::Header => self.header_rule,
+                Rule::Frame => self.theme.border,
+                Rule::Hairline => ui_theme::over(
+                    self.background,
+                    [
+                        self.theme.border[0],
+                        self.theme.border[1],
+                        self.theme.border[2],
+                        0.65,
+                    ],
+                ),
             },
             |color| color.to_color_array(),
         )
@@ -132,7 +166,7 @@ impl TableStyle {
         bounds: [f32; 4],
         clip: [f32; 4],
         vertical: bool,
-        header: bool,
+        rule: Rule,
         paint: impl FnMut([f32; 4], [f32; 4]),
     ) {
         patterned_rule(
@@ -140,7 +174,7 @@ impl TableStyle {
             clip,
             vertical,
             self.appearance.border_style.unwrap_or_default(),
-            self.border_color(header),
+            self.rule_color(rule),
             paint,
         );
     }
@@ -224,6 +258,7 @@ pub(crate) fn patterned_rule(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rio_backend::config::presentation::TableBanding;
 
     #[test]
     fn automatic_table_shading_is_quieter_than_selected_menu_surfaces() {
@@ -325,7 +360,7 @@ mod tests {
         // Decoration remains quieter than focus while following the palette.
         assert!(
             automexia_ui_model::contrast_ratio(
-                style.border_color(true),
+                style.rule_color(Rule::Header),
                 colors.background.0
             ) < 3.0
         );
@@ -333,17 +368,19 @@ mod tests {
         for entry in crate::automexia::theme_gallery::builtins() {
             let colors = entry.theme.unwrap().colors;
             let styled = TableStyle::new(TableAppearance::default(), colors);
-            borders.push(ui_theme::color_u8(styled.border_color(true)));
+            borders.push(ui_theme::color_u8(styled.rule_color(Rule::Header)));
         }
         assert_ne!(borders[0], borders[1]);
         assert_ne!(borders[1], borders[4]);
-        for header in [true, false] {
-            assert!(style.border_color(header)[1] < 0.3);
+        // The header rule is the one deliberately clearer line; its contrast
+        // band is checked separately for every palette.
+        for rule in [Rule::Frame, Rule::Hairline] {
+            assert!(style.rule_color(rule)[1] < 0.3);
         }
         let defaults = TableStyle::color_defaults(colors);
         assert_eq!(
             ui_theme::over(colors.background.0, defaults[3]),
-            style.border_color(false)
+            style.rule_color(Rule::Hairline)
         );
         let custom = TableStyle::new(
             TableAppearance {
@@ -352,9 +389,9 @@ mod tests {
             },
             colors,
         );
-        for header in [true, false] {
+        for rule in [Rule::Header, Rule::Frame, Rule::Hairline] {
             assert_eq!(
-                custom.border_color(header),
+                custom.rule_color(rule),
                 [198.0 / 255.0, 41.0 / 255.0, 123.0 / 255.0, 77.0 / 255.0]
             );
         }
@@ -376,7 +413,7 @@ mod tests {
         );
         assert_eq!(style.background(true, 0, 0), [128.0 / 255.0, 0.0, 0.0, 1.0]);
         assert_eq!(style.background(false, 0, 0), [0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(style.border_color(false), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(style.rule_color(Rule::Hairline), [0.0, 0.0, 1.0, 1.0]);
         let transparent = TableStyle::new(
             TableAppearance {
                 border_color: Some(Rgba::from_bytes([255, 0, 0, 0])),
@@ -388,8 +425,80 @@ mod tests {
             [0.0, 0.0, 100.0, 1.0],
             [0.0, 0.0, 100.0, 100.0],
             false,
-            false,
+            Rule::Hairline,
             |_, _| panic!("zero-opacity border must not erase stripes"),
         );
+    }
+
+    #[test]
+    fn rules_have_a_clear_order_in_every_theme() {
+        // The header edge reads first, the frame next, row hairlines last; all
+        // stay decorative, quieter than the 3:1 focus and selection cues.
+        for colors in std::iter::once(Colors::default()).chain(
+            crate::automexia::theme_gallery::builtins()
+                .into_iter()
+                .map(|entry| entry.theme.unwrap().colors),
+        ) {
+            let style = TableStyle::new(TableAppearance::default(), colors);
+            let against = |rule| {
+                automexia_ui_model::contrast_ratio(
+                    style.rule_color(rule),
+                    colors.background.0,
+                )
+            };
+            let (header, frame, hairline) = (
+                against(Rule::Header),
+                against(Rule::Frame),
+                against(Rule::Hairline),
+            );
+            assert!(
+                header > frame && frame > hairline,
+                "{header} {frame} {hairline}"
+            );
+            assert!(header >= 1.9, "header rule must be visible: {header}");
+            assert!(header < 3.0, "header rule must stay decorative: {header}");
+        }
+    }
+
+    #[test]
+    fn default_appearance_is_quiet_banded_and_bold() {
+        let appearance = TableAppearance::default();
+        assert_eq!(appearance.banding_or_default(), TableBanding::Rows);
+        assert!(appearance.header_bold_on());
+        assert!(appearance.header_separator_on());
+        assert!(appearance.outer_border_on());
+        assert!(!appearance.column_lines_on());
+        // Stripes already separate rows, so hairlines stay off ...
+        assert!(!appearance.row_lines_on());
+        // ... until stripes are turned off, when rows need them back.
+        let plain = TableAppearance {
+            banding: Some(TableBanding::None),
+            ..Default::default()
+        };
+        assert!(plain.row_lines_on());
+        // An explicit choice always wins over the adaptive default.
+        for (banding, lines) in [(TableBanding::None, false), (TableBanding::Rows, true)]
+        {
+            let chosen = TableAppearance {
+                banding: Some(banding),
+                row_lines: Some(lines),
+                ..Default::default()
+            };
+            assert_eq!(chosen.row_lines_on(), lines);
+        }
+    }
+
+    #[test]
+    fn stripes_stay_visible_without_competing_with_text() {
+        for colors in crate::automexia::theme_gallery::builtins()
+            .into_iter()
+            .map(|entry| entry.theme.unwrap().colors)
+        {
+            let style = TableStyle::new(TableAppearance::default(), colors);
+            let body = style.background(false, 0, 0);
+            let stripe = style.background(false, 1, 0);
+            assert_ne!(ui_theme::color_u8(body), ui_theme::color_u8(stripe));
+            assert!(automexia_ui_model::contrast_ratio(colors.foreground, stripe) >= 4.5);
+        }
     }
 }

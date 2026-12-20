@@ -32,7 +32,7 @@ fn palette_roles_follow_every_builtin_and_remain_readable_in_light_and_dark_menu
     surfaces.dedup();
     assert_eq!(
         surfaces.len(),
-        5,
+        crate::automexia::theme_gallery::builtins().len(),
         "each theme must reach application surfaces"
     );
 }

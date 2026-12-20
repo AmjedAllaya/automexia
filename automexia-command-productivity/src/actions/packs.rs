@@ -1225,6 +1225,7 @@ fn build_pack(specification: PackSpec<'_>) -> PackManifest {
                     },
                     enabled: false,
                     alias_projection: None,
+                    table_row: None,
                 },
                 effect: item.effect,
                 introduced_in: version.to_owned(),

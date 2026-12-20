@@ -15,6 +15,11 @@ The yanked `wide` 1.6.0 dependency was removed from the v0.4 lockfile by
 updating to compatible `wide` 1.6.1. Vulnerability, unsoundness, and yanked
 advisories have no standing exception policy.
 
+A yank or a new advisory can appear without any change here. The daily
+[dependency watch](CI-ASSURANCE.md#dependency-watch) runs the same RustSec audit
+on `main` and opens one tracking issue, so it is fixed before it blocks pull
+requests.
+
 ## Runtime hardening debt
 
 | Risk | Current protection | Required closure |

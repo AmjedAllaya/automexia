@@ -1,7 +1,7 @@
 //! Table-specific descriptors and typed edits; generic settings owns interaction.
 use super::*;
 use rio_backend::config::presentation::{
-    TableAppearance, TableBanding, TableBorderStyle, TableBorderWeight,
+    TableAppearance, TableBanding, TableBorderStyle, TableBorderWeight, TableOverflow,
 };
 
 const COLORS: [(&str, &str, bool); 7] = [
@@ -57,6 +57,13 @@ pub(super) fn descriptors(
         }};
     }
     choice!(
+        overflow,
+        "tables.overflow",
+        "Long values",
+        TableOverflow,
+        "Show in full never hides text; one line clips with an ellipsis. Copied text is always the original."
+    );
+    choice!(
         banding,
         "tables.banding",
         "Alternating backgrounds",
@@ -78,13 +85,13 @@ pub(super) fn descriptors(
         "Thickness of visible borders."
     );
     macro_rules! boolean {
-        ($field:ident, $id:literal, $label:literal, $default:literal, $help:literal) => {{
+        ($field:ident, $resolve:ident, $id:literal, $label:literal, $help:literal) => {{
             let mut row = visual_row(
                 $id,
                 $label.into(),
                 settings::SettingKind::Boolean,
-                SettingValue::Boolean(current.$field.unwrap_or($default)),
-                SettingValue::Boolean(base.$field.unwrap_or($default)),
+                SettingValue::Boolean(current.$resolve()),
+                SettingValue::Boolean(base.$resolve()),
                 visual_origin(
                     user.$field.is_some(),
                     base.$field.is_some(),
@@ -97,38 +104,45 @@ pub(super) fn descriptors(
     }
     boolean!(
         outer_border,
+        outer_border_on,
         "tables.outer-border",
         "Outer border",
-        true,
         "Frame the table edges."
     );
     boolean!(
         row_lines,
+        row_lines_on,
         "tables.row-lines",
         "Row separators",
-        true,
-        "Lines between data rows."
+        "Hairlines between data rows. Follows alternating backgrounds until you choose."
     );
     boolean!(
         column_lines,
+        column_lines_on,
         "tables.column-lines",
         "Column separators",
-        true,
         "Lines between columns."
     );
     boolean!(
         header_separator,
+        header_separator_on,
         "tables.header-separator",
         "Header separator",
-        true,
         "Line below the header."
     );
     boolean!(
         header_bold,
+        header_bold_on,
         "tables.header-bold",
         "Bold headers",
-        false,
         "Emphasize header text."
+    );
+    boolean!(
+        semantic_colors,
+        semantic_colors_on,
+        "tables.semantic-colors",
+        "Value colors",
+        "Tint statuses and color ids, numbers, times, paths and addresses by their shape."
     );
     let defaults = crate::renderer::table_style::TableStyle::color_defaults(*palette);
     for (index, (id, label, alpha)) in COLORS.iter().enumerate() {
@@ -205,11 +219,13 @@ pub(super) fn apply(
         "tables.border-style" => choice!(border_style, TableBorderStyle),
         "tables.border-weight" => choice!(border_weight, TableBorderWeight),
         "tables.banding" => choice!(banding, TableBanding),
+        "tables.overflow" => choice!(overflow, TableOverflow),
         "tables.row-lines" => boolean!(row_lines),
         "tables.column-lines" => boolean!(column_lines),
         "tables.outer-border" => boolean!(outer_border),
         "tables.header-separator" => boolean!(header_separator),
         "tables.header-bold" => boolean!(header_bold),
+        "tables.semantic-colors" => boolean!(semantic_colors),
         _ => {}
     }
     let Some(index) = COLORS.iter().position(|(id, _, _)| *id == edit.id.as_str()) else {
@@ -255,7 +271,7 @@ mod tests {
             .iter()
             .filter(|row| row.id.as_str().starts_with("tables."))
             .collect();
-        assert_eq!(table_rows.len(), 19);
+        assert_eq!(table_rows.len(), 21);
         let page = table_page_catalog(
             &full,
             &slot_page_snapshot_with_config(
@@ -266,7 +282,7 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_eq!(page.entries().len(), 20);
+        assert_eq!(page.entries().len(), 22);
         assert!(!full
             .entries()
             .iter()
@@ -278,6 +294,7 @@ mod tests {
                 "tables.border-style" => SettingValue::Choice("dashed".into()),
                 "tables.border-weight" => SettingValue::Choice("thick".into()),
                 "tables.banding" => SettingValue::Choice("rows".into()),
+                "tables.overflow" => SettingValue::Choice("wrap".into()),
                 id if id.starts_with("tables.opacity.") => SettingValue::Number(25.0),
                 id if id.starts_with("tables.colors.")
                     || id.starts_with("tables.backgrounds.") =>
@@ -306,6 +323,8 @@ mod tests {
             Some(TableBorderStyle::Dashed)
         );
         assert_eq!(prefs.visual.tables.banding, Some(TableBanding::Rows));
+        assert_eq!(prefs.visual.tables.overflow, Some(TableOverflow::Wrap));
+        assert_eq!(prefs.visual.tables.semantic_colors, Some(false));
         assert_eq!(
             prefs.visual.tables.border_color.unwrap().bytes(),
             [9, 19, 29, 64]

@@ -33,6 +33,7 @@ OWNED_PREFIXES = (
     "automexia-image/src/",
     "automexia-keybindings/src/",
     "automexia-ui-model/src/",
+    "extensions/agent-workspace/src/",
     "extensions/devops-aws/src/",
     "extensions/devops-azure/src/",
     "extensions/devops-gcp/src/",
@@ -42,7 +43,9 @@ OWNED_PREFIXES = (
     "extensions/devops-teleport/src/",
     "tools/xtask/src/",
 )
-OWNED_FILES = frozenset({"rio-backend/src/config/product.rs"})
+OWNED_FILES = frozenset(
+    {"rio-backend/src/config/extension_tables.rs", "rio-backend/src/config/product.rs"}
+)
 
 
 class CoveragePolicyError(ValueError):

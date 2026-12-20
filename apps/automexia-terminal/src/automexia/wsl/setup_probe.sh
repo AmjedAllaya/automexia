@@ -26,6 +26,18 @@ regular_file() {
   [ -f "$1" ] && [ ! -L "$1" ] && [ -r "$1" ]
 }
 
+# This probe runs without the person's shell startup files, so its PATH lacks
+# the per-user folders their shell adds. Look where an interactive shell would
+# find a manually installed eza. Nothing here runs the program.
+has_eza() {
+  command -v eza >/dev/null 2>&1 && return 0
+  for dir in "$home/.local/bin" "$home/.cargo/bin" /snap/bin /home/linuxbrew/.linuxbrew/bin; do
+    case $dir in /*) ;; *) continue ;; esac
+    [ -f "$dir/eza" ] && [ -x "$dir/eza" ] && return 0
+  done
+  return 1
+}
+
 has_managed_hook() {
   regular_file "$1" || return 1
   # Read at most the installer profile limit plus one byte. A complete block
@@ -73,7 +85,7 @@ case $shell in
     fi
     if [ "${AUTOMEXIA_SHELL_INTEGRATION:-}" = 0 ] || [ "${AUTOMEXIA_PLAIN_LS:-}" = 1 ]; then
       icons=disabled
-    elif command -v eza >/dev/null 2>&1; then
+    elif has_eza; then
       icons=present
     else
       icons=missing
@@ -106,12 +118,30 @@ has_approved_os_id() {
     ' 2>/dev/null
 }
 
+# `apt-get install eza` can only succeed when the package lists offer a
+# candidate. A new WSL distribution ships with empty lists until `apt update`
+# runs, and older Debian and Ubuntu releases never carried eza. Offering an
+# install that is bound to fail would leave the person with an APT error.
+apt_offers_eza() {
+  [ -f /usr/bin/apt-cache ] && [ -x /usr/bin/apt-cache ] || return 1
+  # The probe script arrives on stdin, so no child may read it.
+  /usr/bin/apt-cache policy eza 2>/dev/null </dev/null |
+    command -p awk '
+      NR > 256 { exit }
+      /^  Candidate: / { if ($2 != "(none)") found = 1 }
+      END { exit (found ? 0 : 1) }
+    ' 2>/dev/null
+}
+
 installer=unavailable
 # OS-owned command paths can be installed through the alternatives system.
 # Follow those links while still requiring executable regular-file targets.
 if [ -n "$distro" ] && [ -f /usr/bin/sudo ] && [ -x /usr/bin/sudo ] &&
    [ -f /usr/bin/apt-get ] && [ -x /usr/bin/apt-get ] && has_approved_os_id; then
   installer=apt
+  if [ "$icons" = missing ] && ! apt_offers_eza; then
+    installer=apt-no-package
+  fi
 fi
 
 bash_uid=-

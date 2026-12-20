@@ -14,6 +14,15 @@ export TERM_PROGRAM=Automexia
 export AUTOMEXIA_SHELL_INTEGRATION=1
 if [[ ${AUTOMEXIA_AMX:-1} != 0 ]] && ! (( ${+aliases[amx]} || ${+functions[amx]} )); then
   function amx {
+    # Only the shell can change its own directory. `amx cd <place>` asks the
+    # helper for the folder, then enters it here; listing, --print and every
+    # other shape go to the helper unchanged.
+    if [[ ${1:-} == cd && $# -eq 2 && $2 != -* ]]; then
+      local destination
+      destination=$(amx cd --print "$2") || return $?
+      builtin cd -- "$destination" || return $?
+      return 0
+    fi
     local binary
     if binary=$(builtin whence -p amx 2>/dev/null); then
       command "$binary" "$@"
@@ -32,49 +41,234 @@ if [[ ${AUTOMEXIA_AMX:-1} != 0 ]] && ! (( ${+aliases[amx]} || ${+functions[amx]}
     fi
   }
 fi
+# Keep `ssh` usable: this pane's TERM is xterm-automexia, which most hosts do not
+# know. The helper makes the system client send a terminal type every host knows
+# and does nothing else; it never changes your ssh configuration. A user alias or
+# function wins, and AUTOMEXIA_SSH=0 before loading disables the helper.
+if [[ ${AUTOMEXIA_SSH:-1} != 0 ]] && ! (( ${+aliases[ssh]} || ${+functions[ssh]} )); then
+  function ssh {
+    # A Windows executable reached from WSL cannot carry input and resizing
+    # across its process bridge, and WSL panes carry no private terminal type.
+    local binary=${AUTOMEXIA_CLI:-}
+    if [[ -n $binary && $binary != *.exe && -x $binary ]]; then
+      command "$binary" +ssh --integration terminal -- "$@"
+    else
+      command ssh "$@"
+    fi
+  }
+fi
 typeset -gi __automexia_prompt_generation=${__automexia_prompt_generation:-0}
 typeset -gi __automexia_prompt_is_active=0
 
 autoload -Uz add-zsh-hook
 
-__automexia_set_user_var() {
-  local name=$1 value=$2 encoded
-  # Empty values are explicit clears, including cached identity fields. They
-  # require no encoder process and must not leave a nested shell's value behind.
-  if [[ -z $value ]]; then
-    printf '\e]1337;SetUserVar=%s=\a' "$name"
-    return 0
-  fi
-  # The commands array can enumerate every PATH directory, including WSL's
-  # mounted Windows directories, on each cold frame-encoding subshell. Resolve
-  # only the required executables; never change the user's hashing options.
-  if builtin whence -p base64 >/dev/null 2>&1 && builtin whence -p tr >/dev/null 2>&1; then
-    # Portable across GNU/BSD base64 (including macOS).
-    encoded=$(printf '%s' "$value" | base64 2>/dev/null | tr -d '\r\n') || return 0
-    [[ -n $encoded ]] && printf '\e]1337;SetUserVar=%s=%s\a' "$name" "$encoded"
+# SetUserVar values are base64-encoded by Zsh itself: a base64|tr pipeline per
+# value cost tens of milliseconds of process startup each under WSL, on every
+# new shell. Store the RFC 4648 base64 of the bytes of $1 in REPLY.
+__automexia_base64() {
+  emulate -L zsh
+  # Count and index bytes, not characters, so UTF-8 encodes like base64(1).
+  setopt no_multibyte
+  local alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  local value=$1 encoded='' byte
+  integer length=${#value} index byte0 byte1 byte2 triple c0 c1 c2 c3
+  for (( index = 1; index <= length; index += 3 )); do
+    # #byte is the code of the first byte of $byte; callers bound their values.
+    byte=${value[index]}
+    byte0=$(( #byte & 255 )) byte1=0 byte2=0
+    if (( index + 1 <= length )); then byte=${value[index+1]}; byte1=$(( #byte & 255 )); fi
+    if (( index + 2 <= length )); then byte=${value[index+2]}; byte2=$(( #byte & 255 )); fi
+    triple=$(( byte0 << 16 | byte1 << 8 | byte2 ))
+    # Subscripts are 1-based. Computing them first keeps a leading parenthesis
+    # from being read as subscript flags.
+    c0=$(( (triple >> 18 & 63) + 1 )) c1=$(( (triple >> 12 & 63) + 1 ))
+    c2=$(( (triple >> 6 & 63) + 1 )) c3=$(( (triple & 63) + 1 ))
+    encoded+=${alphabet[c0]}${alphabet[c1]}
+    if (( index + 1 <= length )); then encoded+=${alphabet[c2]}; else encoded+='='; fi
+    if (( index + 2 <= length )); then encoded+=${alphabet[c3]}; else encoded+='='; fi
+  done
+  REPLY=$encoded
+}
+
+# Store one complete SetUserVar frame for name $1 and value $2 in the caller's
+# __automexia_frame without a subshell. Empty values are explicit clears,
+# including cached identity fields, and must not leave a nested shell's value
+# behind.
+__automexia_user_var_frame() {
+  local REPLY
+  if [[ -z $2 ]]; then
+    __automexia_frame=$'\e]1337;SetUserVar='"$1"$'=\a'
+  else
+    __automexia_base64 "$2"
+    __automexia_frame=$'\e]1337;SetUserVar='"$1=$REPLY"$'\a'
   fi
 }
 
-typeset -g __automexia_identity_dir=${${(%):-%N}:A:h}
-__automexia_publish_static_metadata() {
-  local os_name='' os_version='' identity='' shell_path helper
-  helper="$__automexia_identity_dir/../posix/automexia-os.sh"
-  [[ -r $helper ]] || helper="$__automexia_identity_dir/automexia-os.sh"
-  if [[ -f $helper && -r $helper ]]; then
-    identity=$(command sh "$helper" 2>/dev/null)
-    os_name=${identity%%$'\n'*}
-    [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
-  fi
-  __automexia_set_user_var automexia_os_name "$os_name"
-  __automexia_set_user_var automexia_distro "${WSL_DISTRO_NAME:-}"
-  __automexia_set_user_var automexia_os_version "$os_version"
-  __automexia_set_user_var automexia_shell_user "${USER:-}"
-  shell_path=$(builtin whence -p zsh 2>/dev/null)
-  __automexia_set_user_var automexia_shell_path "${shell_path:-${SHELL:-}}"
-  printf '\e]1337;SetUserVar=automexia_shell=MQ==\a'
-  printf '\e]1337;SetUserVar=automexia_shell_name=enNo\a'
+__automexia_set_user_var() {
+  local __automexia_frame
+  __automexia_user_var_frame "$1" "$2"
+  printf '%s' "$__automexia_frame"
 }
-typeset -g __automexia_identity_frame=$(__automexia_publish_static_metadata)
+
+# Parse one os-release value held in $1 into __automexia_os_value: a bare
+# word, or text in single or double quotes, never evaluated. A value that is
+# too long, holds a control character, or is malformed becomes empty. Same
+# contract as the Bash parser and shell-integration/posix/automexia-os.sh.
+__automexia_os_value_parse() {
+  emulate -L zsh
+  # Count and index bytes, not characters, as the helper does.
+  setopt no_multibyte
+  local LC_ALL=C raw=$1 lead trail quote char next out=''
+  integer length index
+  __automexia_os_value=
+  lead=${raw%%[![:blank:]]*}
+  raw=${raw#"$lead"}
+  trail=${raw##*[![:blank:]]}
+  raw=${raw%"$trail"}
+  length=${#raw}
+  (( length > 1024 )) && return 0
+  [[ $raw == *[[:cntrl:]]* ]] && return 0
+  quote=${raw[1]}
+  if [[ $quote == \' || $quote == \" ]]; then
+    (( length >= 2 )) && [[ ${raw[length]} == "$quote" ]] || return 0
+    for (( index = 2; index < length; index++ )); do
+      char=${raw[index]}
+      [[ $char == "$quote" ]] && return 0
+      if [[ $quote == \" && $char == \\ ]]; then
+        (( ++index > length - 1 )) && return 0
+        next=${raw[index]}
+        # Only these four characters may be escaped; any other keeps its slash.
+        case $next in
+          \\|\"|\$|\`) ;;
+          *) out+=$char ;;
+        esac
+        char=$next
+      fi
+      out+=$char
+    done
+  else
+    case $raw in
+      *' '*|*$'\t'*|*\'*|*\"*|*\\*) return 0 ;;
+    esac
+    out=$raw
+  fi
+  (( ${#out} > 256 )) && return 0
+  __automexia_os_value=$out
+}
+
+# Display name and version of the Linux distribution, read in this shell.
+# This is the same contract as shell-integration/posix/automexia-os.sh, whose
+# `sh`, `dd` and `awk` processes (a subshell and three program starts, each
+# costly under WSL) it replaces on every new shell: at most 64 KiB and 2048
+# lines are considered, only NAME, PRETTY_NAME, ID and VERSION_ID are read, and
+# the file is never sourced. Sets __automexia_os_name and
+# __automexia_os_version. Returns 1 when the file cannot be read this way (a NUL
+# byte), so the caller can use the helper instead. A path in $1 replaces the
+# system files, as the helper's first argument does.
+__automexia_os_identity() {
+  emulate -L zsh
+  setopt no_multibyte
+  local LC_ALL=C file=${1:-} data='' line key name='' pretty='' id='' version=''
+  local -a lines
+  integer bytes=0 records=0
+  __automexia_os_name=Linux __automexia_os_version=
+  if [[ -z $file ]]; then
+    file=/etc/os-release
+    [[ -e $file ]] || file=/usr/lib/os-release
+  fi
+  [[ -f $file && -r $file ]] || return 0
+  # One byte past the limit shows that the file is longer than the limit. -u 0
+  # reads the redirected file; without it read -k wants a terminal. A
+  # file that cannot be read leaves no data, which the helper answers the same.
+  IFS= read -r -k 65537 -u 0 data < "$file" 2>/dev/null
+  [[ $data == *$'\0'* ]] && return 1
+  (( ${#data} > 65536 )) && return 0
+  # Splitting at newlines leaves an empty element after a final newline, which
+  # is not a record.
+  if [[ -n $data ]]; then
+    lines=("${(@f)data}")
+    [[ $data == *$'\n' ]] && lines[-1]=()
+  fi
+  for line in "${lines[@]}"; do
+    records+=1
+    bytes+=$(( ${#line} + 1 ))
+    (( bytes > 65536 || records > 2048 )) && return 0
+    case $line in
+      NAME=*|PRETTY_NAME=*|ID=*|VERSION_ID=*) ;;
+      *) continue ;;
+    esac
+    key=${line%%=*}
+    __automexia_os_value_parse "${line#*=}"
+    case $key in
+      NAME) name=$__automexia_os_value ;;
+      PRETTY_NAME) pretty=$__automexia_os_value ;;
+      ID) id=$__automexia_os_value ;;
+      VERSION_ID) version=$__automexia_os_value ;;
+    esac
+  done
+  if [[ -n $name ]]; then
+    __automexia_os_name=$name
+  elif [[ -n $pretty ]]; then
+    __automexia_os_name=$pretty
+  else
+    case $id in
+      ''|*[!a-z0-9._-]*) ;;
+      *) __automexia_os_name=$id ;;
+    esac
+  fi
+  __automexia_os_version=$version
+}
+
+# Collect the one-time identity frames in __automexia_identity_frame. Nothing
+# here starts a process or a subshell on Linux; other systems ask the helper.
+typeset -g __automexia_identity_dir=${${(%):-%N}:A:h}
+typeset -g __automexia_identity_frame=
+__automexia_publish_static_metadata() {
+  local os_name='' os_version='' identity='' shell_path helper directory
+  local __automexia_frame
+  __automexia_identity_frame=
+  if [[ ${OSTYPE:-} == linux* ]] &&
+    __automexia_os_identity "${AUTOMEXIA_OS_RELEASE_FILE:-}"; then
+    os_name=$__automexia_os_name os_version=$__automexia_os_version
+  else
+    helper="$__automexia_identity_dir/../posix/automexia-os.sh"
+    [[ -r $helper ]] || helper="$__automexia_identity_dir/automexia-os.sh"
+    if [[ -f $helper && -r $helper ]]; then
+      # Naming the kernel Zsh was built for saves the helper a `uname` process.
+      case ${OSTYPE:-} in
+        linux*) identity=$(command sh "$helper" '' Linux 2>/dev/null) ;;
+        *) identity=$(command sh "$helper" 2>/dev/null) ;;
+      esac
+      os_name=${identity%%$'\n'*}
+      [[ $identity != "$os_name" ]] && os_version=${identity#*$'\n'}
+    fi
+  fi
+  __automexia_user_var_frame automexia_os_name "$os_name"
+  __automexia_identity_frame+=$__automexia_frame
+  __automexia_user_var_frame automexia_distro "${WSL_DISTRO_NAME:-}"
+  __automexia_identity_frame+=$__automexia_frame
+  __automexia_user_var_frame automexia_os_version "$os_version"
+  __automexia_identity_frame+=$__automexia_frame
+  # Containers, su and cron often leave USER unset but keep LOGNAME; both are
+  # plain variables, so the fallback starts no process.
+  __automexia_user_var_frame automexia_shell_user "${USER:-${LOGNAME:-}}"
+  __automexia_identity_frame+=$__automexia_frame
+  # The first executable `zsh` on PATH, as `whence -p zsh` found it, without the
+  # subshell it needed to capture the answer. Only the directories up to the
+  # match are looked at: the `commands` table would read every PATH directory.
+  shell_path=
+  for directory in ${(s.:.)PATH}; do
+    [[ $directory == /* && -f $directory/zsh && -x $directory/zsh ]] || continue
+    shell_path=$directory/zsh
+    break
+  done
+  __automexia_user_var_frame automexia_shell_path "${shell_path:-${SHELL:-}}"
+  __automexia_identity_frame+=$__automexia_frame
+  # base64("1") and base64("zsh") are constant.
+  __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell=MQ==\a'
+  __automexia_identity_frame+=$'\e]1337;SetUserVar=automexia_shell_name=enNo\a'
+}
+__automexia_publish_static_metadata
 unfunction __automexia_publish_static_metadata 2>/dev/null || true
 unset __automexia_identity_dir
 
@@ -83,7 +277,7 @@ unset __automexia_identity_dir
 # attribute fallback; both replay cached frames without prompt-time encoders.
 __automexia_publish_location_hints() {
   emulate -L zsh
-  local LC_ALL=C hint_home=${HOME:-} hint_config=''
+  local LC_ALL=C hint_home=${HOME:-} hint_config='' __automexia_frame
   [[ ${(t)KUBECONFIG} == *export* ]] && hint_config=${KUBECONFIG:-}
   if [[ ${AUTOMEXIA_CONTEXT_PATH_HINTS:-1} == 0 ||
         ${#hint_home} -gt 4096 || ${#hint_config} -gt 4096 ||
@@ -95,12 +289,10 @@ __automexia_publish_location_hints() {
         $hint_config != "${__automexia_location_config:-}" ]]; then
     typeset -g __automexia_location_home=$hint_home
     typeset -g __automexia_location_config=$hint_config
-    typeset -g __automexia_home_frame=$(__automexia_set_user_var automexia_env_HOME "$hint_home")
-    typeset -g __automexia_config_frame=$(__automexia_set_user_var automexia_env_KUBECONFIG "$hint_config")
-    if [[ ( -n $hint_home && -z $__automexia_home_frame ) ||
-          ( -n $hint_config && -z $__automexia_config_frame ) ]]; then
-      __automexia_home_frame='' __automexia_config_frame=''
-    fi
+    __automexia_user_var_frame automexia_env_HOME "$hint_home"
+    typeset -g __automexia_home_frame=$__automexia_frame
+    __automexia_user_var_frame automexia_env_KUBECONFIG "$hint_config"
+    typeset -g __automexia_config_frame=$__automexia_frame
     typeset -g __automexia_location_ready=1
   fi
   if [[ -n $__automexia_home_frame ]]; then
@@ -118,7 +310,7 @@ __automexia_publish_location_hints() {
 typeset -ga __automexia_selector_values __automexia_selector_frames
 __automexia_publish_selector_hints() {
   emulate -L zsh
-  local LC_ALL=C name value frame index=1
+  local LC_ALL=C name value index=1 __automexia_frame
   local -a names=(DOCKER_CONTEXT DOCKER_HOST_PRESENT AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION AZURE_CLOUD_NAME CLOUDSDK_ACTIVE_CONFIG_NAME CLOUDSDK_CORE_PROJECT CLOUDSDK_COMPUTE_REGION TF_WORKSPACE AUTOMEXIA_ENV ENVIRONMENT APP_ENV NODE_ENV)
   for name in $names; do
     value=''
@@ -134,9 +326,8 @@ __automexia_publish_selector_hints() {
     if [[ ${__automexia_selector_ready:-0} != 1 ||
           $value != "${__automexia_selector_values[index]-}" ]]; then
       __automexia_selector_values[index]=$value
-      frame=$(__automexia_set_user_var "automexia_env_$name" "$value")
-      [[ -z $frame ]] && frame=$'\e]1337;SetUserVar=automexia_env_'"$name"$'=\a'
-      __automexia_selector_frames[index]=$frame
+      __automexia_user_var_frame "automexia_env_$name" "$value"
+      __automexia_selector_frames[index]=$__automexia_frame
     fi
     printf '%s' "${__automexia_selector_frames[index]}"
     (( index++ ))
@@ -157,7 +348,23 @@ printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
 # not guess which pieces of arbitrary command output happen to be filenames.
 # Long listings gain a labeled, color-separated table only on the interactive
 # path. `command ls` bypasses it, and AUTOMEXIA_PLAIN_LS=1 keeps stock commands.
-if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && builtin whence -p eza >/dev/null 2>&1; then
+__automexia_find_eza() {
+  emulate -L zsh
+  # Windows PATH folders that WSL appends under /mnt don't hold the Linux eza,
+  # and a lookup that misses there crosses into the Windows file system once per
+  # folder. Leave them out of this one search.
+  if [[ -n ${WSL_DISTRO_NAME:-} ]]; then
+    local -a kept
+    local entry
+    for entry in "${path[@]}"; do
+      [[ -z $entry || $entry == /mnt/[A-Za-z] || $entry == /mnt/[A-Za-z]/* ]] ||
+        kept+=("$entry")
+    done
+    local PATH=${(j.:.)kept}
+  fi
+  builtin whence -p eza >/dev/null 2>&1
+}
+if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && __automexia_find_eza; then
   # Each metadata column has a stable visual role: cyan read bits, gold write
   # bits, green execute bits, violet ownership, blue groups, orange sizes and
   # muted teal dates. DrvFs executable filenames remain neutral because WSL
@@ -216,9 +423,62 @@ elif [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 && $- == *i* && -t 2 &&
   # The session-load guard above also makes this notice one-time.
   builtin printf '%s\n' 'Automexia warning: eza is missing. Install it in this WSL distribution for file icons.' >&2 || :
 fi
+unfunction __automexia_find_eza 2>/dev/null || true
+
+# A directory name is attacker-controlled: a cloned repository or an unpacked
+# archive can contain one with an ESC or BEL byte, which would end an OSC
+# sequence early and let the rest run as terminal output. Everything below
+# therefore encodes or removes control bytes before a path, host or user name
+# reaches the terminal. Builtins only, and plain text costs one pattern test.
+
+# Percent-encode every byte of $1 that RFC 3986 does not keep literal and store
+# the result in REPLY. `/` stays literal, so the path keeps its shape, and `;`,
+# `?`, `#` and `%` can no longer truncate or misread it.
+__automexia_osc7_encode() {
+  emulate -L zsh
+  # Count and index bytes, not characters, so UTF-8 encodes like a URL library.
+  setopt no_multibyte
+  local value=$1 encoded='' character
+  integer index length=${#value} code
+  if [[ $value != *[^A-Za-z0-9/._~:-]* ]]; then
+    REPLY=$value
+    return 0
+  fi
+  for (( index = 1; index <= length; index++ )); do
+    character=${value[index]}
+    case $character in
+      [A-Za-z0-9/._~:-]) encoded+=$character ;;
+      *)
+        # #character is the code of its first byte; [##16] prints it as bare
+        # hexadecimal digits, which the left pad widens to two.
+        code=$(( #character & 255 ))
+        character=$(( [##16] code ))
+        encoded+="%${(l:2::0:)character}"
+        ;;
+    esac
+  done
+  REPLY=$encoded
+}
+
+# Store $1 in REPLY with every control character replaced by $2. `print -r`
+# and `printf %s` never expand escapes, but a raw ESC or BEL byte in the value
+# is still a control character.
+__automexia_sanitize_text() {
+  emulate -L zsh
+  local value=$1
+  if [[ $value == *[[:cntrl:]]* ]]; then
+    value=${value//[[:cntrl:]]/$2}
+  fi
+  REPLY=$value
+}
 
 __automexia_print_colored_path() {
-  local remaining=$1 component separators color parent_index=0
+  # The path is printed into the prompt as text, so a control character in a
+  # directory name would otherwise run as a terminal sequence at every prompt.
+  # Show it as `?` instead, the way shells render unprintable prompt bytes.
+  local REPLY
+  __automexia_sanitize_text "$1" '?'
+  local remaining=$REPLY component separators color parent_index=0
   local first_component=1
   local root_color=$'\e[38;2;98;176;255m'
   local parent_cyan=$'\e[38;2;80;213;255m'
@@ -270,8 +530,21 @@ __automexia_precmd() {
   __automexia_publish_selector_hints
   printf '\e]1337;SetUserVar=automexia_env_pending=MA==\a'
   printf '\e[0m\e]133;D;%s\a' "$exit_status"
-  printf '\e]7;file://%s%s\a' "${HOST:-localhost}" "${PWD// /%20}"
-  printf '\e]2;%s@%s: %s\a' "${USER:-user}" "${HOST:-host}" "$PWD"
+  local REPLY osc7_host osc7_path title_user title_host title_directory
+  # A host name never holds a control byte or a slash; dropping them keeps a
+  # damaged value from shifting where the path begins.
+  __automexia_sanitize_text "${HOST:-localhost}" ''
+  osc7_host=${REPLY//\//}
+  __automexia_osc7_encode "$PWD"
+  osc7_path=$REPLY
+  printf '\e]7;file://%s%s\a' "${osc7_host:-localhost}" "$osc7_path"
+  __automexia_sanitize_text "${USER:-user}" ''
+  title_user=$REPLY
+  __automexia_sanitize_text "${HOST:-host}" ''
+  title_host=$REPLY
+  __automexia_sanitize_text "$PWD" ''
+  title_directory=$REPLY
+  printf '\e]2;%s@%s: %s\a' "$title_user" "$title_host" "$title_directory"
   ((__automexia_prompt_generation += 1))
   __automexia_prompt_is_active=1
   # Automexia owns the stable context spacer and complete path rows. ZLE owns

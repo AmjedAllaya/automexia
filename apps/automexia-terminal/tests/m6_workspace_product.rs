@@ -379,7 +379,14 @@ fn workspace_cli_preview_is_non_mutating_and_apply_is_atomic_and_stale_safe() {
     let Some(CliCommand::Workspaces(command)) = stale.command else {
         panic!("workspace command expected")
     };
-    assert!(execute_workspaces_command_at(&command, temporary.path()).is_err());
+    let error = execute_workspaces_command_at(&command, temporary.path())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("revision that no longer matches")
+            && error.contains("ReviewRejected"),
+        "{error}"
+    );
     assert_eq!(store.load().unwrap().document.revision, 2);
 
     let recovery_preview =
@@ -387,7 +394,13 @@ fn workspace_cli_preview_is_non_mutating_and_apply_is_atomic_and_stale_safe() {
     let Some(CliCommand::Workspaces(command)) = recovery_preview.command else {
         panic!("workspace command expected")
     };
-    assert!(execute_workspaces_command_at(&command, temporary.path()).is_err());
+    let error = execute_workspaces_command_at(&command, temporary.path())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("no recovery is needed") && error.contains("RecoveryNotRequired"),
+        "{error}"
+    );
     assert_eq!(store.load().unwrap().document.revision, 2);
 
     let oversized_path = temporary.path().join("oversized-command.txt");
@@ -405,7 +418,15 @@ fn workspace_cli_preview_is_non_mutating_and_apply_is_atomic_and_stale_safe() {
     let Some(CliCommand::Workspaces(command)) = oversized.command else {
         panic!("workspace command expected")
     };
-    assert!(execute_workspaces_command_at(&command, temporary.path()).is_err());
+    let error = execute_workspaces_command_at(&command, temporary.path())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("size limit") && error.contains("InputRejected"),
+        "{error}"
+    );
+    // The message never repeats the path that was refused.
+    assert!(!error.contains("oversized-command"), "{error}");
     assert_eq!(store.load().unwrap().document.revision, 2);
 }
 

@@ -38,6 +38,17 @@ enum Hook {
     Unsupported,
 }
 
+/// What the distribution can do to install eza. The probe reports it from the
+/// guest's own files, so only fixed arguments ever follow from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Installer {
+    Apt,
+    /// APT is present, but its package lists offer no eza: they are empty or
+    /// stale, or this release never carried the package.
+    AptWithoutPackage,
+    Unavailable,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Listing {
     Present,
@@ -53,7 +64,7 @@ pub struct SetupReport {
     shell: &'static str,
     hook: Hook,
     listing: Listing,
-    apt: bool,
+    installer: Installer,
     bash_uid: Option<NonZeroU32>,
 }
 
@@ -89,9 +100,10 @@ impl SetupReport {
             Some("unsupported") => Listing::Unsupported,
             _ => return Err(invalid_report()),
         };
-        let apt = match lines.next() {
-            Some("apt") => true,
-            Some("unavailable") => false,
+        let installer = match lines.next() {
+            Some("apt") => Installer::Apt,
+            Some("apt-no-package") => Installer::AptWithoutPackage,
+            Some("unavailable") => Installer::Unavailable,
             _ => return Err(invalid_report()),
         };
         let bash_uid = match lines.next() {
@@ -125,7 +137,7 @@ impl SetupReport {
             shell,
             hook,
             listing,
-            apt,
+            installer,
             bash_uid,
         })
     }
@@ -142,8 +154,11 @@ impl SetupReport {
     fn listing_description(&self) -> &'static str {
         match self.listing {
             Listing::Present => "eza is available for file icons.",
-            Listing::Missing if self.apt => {
+            Listing::Missing if self.installer == Installer::Apt => {
                 "eza is missing. Install it to enable file icons."
+            }
+            Listing::Missing if self.installer == Installer::AptWithoutPackage => {
+                "eza is missing, and APT has no eza package to install yet. Run `sudo apt update` in this distro and check again. Releases that predate eza need its own install steps."
             }
             Listing::Missing => {
                 "eza is missing. Install it with this distro's package manager."
@@ -166,7 +181,7 @@ impl SetupReport {
     }
 
     fn can_install(&self) -> bool {
-        self.apt && self.listing == Listing::Missing
+        self.installer == Installer::Apt && self.listing == Listing::Missing
     }
 
     fn bash_install_uid(&self) -> Option<NonZeroU32> {
@@ -375,14 +390,7 @@ impl BashInstall {
 }
 
 fn valid_distro(name: &str) -> bool {
-    name.len() <= 96
-        && name
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        && name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
-        })
+    super::valid_distribution_name(name)
 }
 
 fn invalid_report() -> io::Error {
@@ -421,12 +429,13 @@ fn sole_distribution(bytes: &[u8]) -> io::Result<Option<String>> {
     }
 }
 
-fn read_sole_distribution(
+fn list_distributions(
     program: &Path,
+    mode: &str,
     cancelled: impl Fn() -> bool,
-) -> io::Result<Option<String>> {
+) -> io::Result<Vec<u8>> {
     let mut command = Command::new(program);
-    command.args(["--list", "--quiet"]);
+    command.args(["--list", mode]);
     let output = cli_process::capture_background(
         command,
         Limits {
@@ -441,7 +450,37 @@ fn read_sole_distribution(
             "Windows could not list WSL distributions.",
         ));
     }
-    sole_distribution(&output.stdout)
+    Ok(output.stdout)
+}
+
+fn registered_count(bytes: &[u8]) -> io::Result<usize> {
+    let inventory = super::decode_inventory(bytes)
+        .map_err(|reason| io::Error::new(io::ErrorKind::InvalidData, reason))?;
+    Ok(inventory
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .count())
+}
+
+/// The distribution a plain `wsl` opens: the sole one registered with Windows,
+/// or else the one `wsl.exe` marks as its default when several are registered
+/// (Docker Desktop, for one, adds its own). Windows chooses it; the report that
+/// the distribution prints cannot.
+fn read_target_distribution(
+    program: &Path,
+    cancelled: impl Fn() -> bool + Copy,
+) -> io::Result<Option<String>> {
+    let quiet = list_distributions(program, "--quiet", cancelled)?;
+    if let Some(sole) = sole_distribution(&quiet)? {
+        return Ok(Some(sole));
+    }
+    if registered_count(&quiet)? < 2 {
+        return Ok(None);
+    }
+    let verbose = list_distributions(program, "--verbose", cancelled)?;
+    super::default_distribution(&verbose)
+        .map_err(|reason| io::Error::new(io::ErrorKind::InvalidData, reason))
 }
 
 fn probe_bytes(
@@ -502,7 +541,7 @@ pub fn check_setup(
         let target = if let Some(target) = distro {
             Some(target)
         } else {
-            sole = read_sole_distribution(program, cancelled)?;
+            sole = read_target_distribution(program, cancelled)?;
             sole.as_deref()
         };
         if target.is_none() && !manual {
@@ -577,10 +616,11 @@ pub fn run(
         })?;
         let cancellation = Cancellation::install()?;
         let cancelled = || cancellation.cancelled();
-        // Bind installation to the explicit selection or to the sole distro
-        // registered with Windows. The Linux report cannot choose the target.
+        // Bind installation to the explicit selection or to the distro that
+        // Windows reports as the one a plain `wsl` opens. The Linux report
+        // cannot choose the target.
         let sole = if offer_install && distro.is_none() {
-            read_sole_distribution(&program, cancelled)?
+            read_target_distribution(&program, cancelled)?
         } else {
             None
         };
@@ -749,6 +789,28 @@ mod tests {
     }
 
     #[test]
+    fn wsl_setup_explains_instead_of_offering_an_apt_install_that_cannot_succeed() {
+        // A new distribution has empty package lists, and older releases never
+        // carried eza: `apt-get install eza` would only print an APT error.
+        let response =
+            b"amx-wsl-setup-v2\nUbuntu\nbash\nmanaged\nmissing\napt-no-package\n1000\n";
+        let report = SetupReport::from_probe(response).unwrap();
+        assert!(!report.can_install());
+        assert!(report
+            .install_command(Path::new("wsl.exe"), "Ubuntu")
+            .is_none());
+        assert!(report.summary().contains("sudo apt update"));
+        // The warning still appears, so the person learns what is missing.
+        let offer = SetupOffer::from_probe(response, "Ubuntu").unwrap().unwrap();
+        assert!(offer.install_arguments().is_none());
+        assert!(offer.listing_status().1);
+        // Only a listing that is missing needs the explanation.
+        let present =
+            b"amx-wsl-setup-v2\nUbuntu\nbash\nmanaged\npresent\napt-no-package\n1000\n";
+        assert!(SetupOffer::from_probe(present, "Ubuntu").unwrap().is_none());
+    }
+
+    #[test]
     fn wsl_setup_automatic_offer_preserves_the_bound_target_and_fixed_arguments() {
         let offer = SetupOffer::from_probe(MISSING, "ubuntu-24.04")
             .unwrap()
@@ -824,6 +886,20 @@ mod tests {
             io::ErrorKind::InvalidData
         );
         assert!(sole_distribution(&[0xff, 0xfe, 0]).is_err());
+    }
+
+    #[test]
+    fn wsl_setup_several_registered_distros_defer_to_the_one_windows_marks_default() {
+        // Only a list of two or more distributions asks Windows for its default.
+        let several = "\u{feff}Ubuntu-24.04\r\ndocker-desktop\r\n";
+        let utf16: Vec<_> = several.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for bytes in [several.as_bytes(), &utf16] {
+            assert_eq!(registered_count(bytes).unwrap(), 2);
+            assert_eq!(sole_distribution(bytes).unwrap(), None);
+        }
+        assert_eq!(registered_count(b"\r\n\r\n").unwrap(), 0);
+        assert_eq!(registered_count(b"Ubuntu\r\n").unwrap(), 1);
+        assert!(registered_count(&[0xff, 0xfe, 0]).is_err());
     }
 
     #[test]

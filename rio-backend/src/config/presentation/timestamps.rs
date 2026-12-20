@@ -127,6 +127,11 @@ pub struct TimestampAppearance {
     pub show_duration: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_exit_code: Option<bool>,
+    /// Names the exit code of a failed command beside its failure symbol while
+    /// `show_exit_code` is off. Absent means on; it never reveals a result that
+    /// the status and duration switches already hide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_exit_code: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_format: Option<TimestampDurationFormat>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -169,6 +174,7 @@ impl TimestampAppearance {
             show_status,
             show_duration,
             show_exit_code,
+            failure_exit_code,
             duration_format,
             size,
             bold,

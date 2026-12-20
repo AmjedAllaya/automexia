@@ -276,6 +276,7 @@ While search mode is open:
 | Fullscreen | `F11`; Windows also supports `Alt+Enter` | `Ctrl+Cmd+F` |
 | Open config | Windows: `Ctrl+,`; Linux/BSD: `Ctrl+Shift+,` | `Cmd+,` |
 | Command palette | `Ctrl+Shift+P` | `Cmd+Shift+P` |
+| Quick Actions | `Ctrl+Shift+O` | `Cmd+Shift+O` |
 | Preview selected image | `Ctrl+Alt+I` | `Cmd+Alt+I` |
 
 Pane font zoom is runtime/pane-local. Reset returns to the configured font size.

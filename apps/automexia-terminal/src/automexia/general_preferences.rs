@@ -98,6 +98,7 @@ general_preferences! {
         bright_bold => draw_bold_text_with_light_colors;
         scrollbar => enable_scroll_bar;
         audio_bell => bell.audio;
+        output_notifications => notifications.from_output;
         cursor_blink => cursor.blinking;
         alt_escape => keyboard.disable_ctlseqs_alt;
         ime_position => keyboard.ime_cursor_positioning;

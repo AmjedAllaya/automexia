@@ -1,5 +1,7 @@
 //! Local SSH profile editing over the existing validated library. No launch authority.
-use super::direct_openssh::prepare_literal_direct_openssh_typed;
+use super::direct_openssh::{
+    prepare_literal_direct_openssh_typed, split_literal_destination,
+};
 use super::{
     ConnectionLibraryDocument, HubLibrarySnapshot, HubMetadataChangeState, LibraryEdit,
 };
@@ -25,6 +27,21 @@ pub enum ProfileFocus {
     Source,
     Save,
     Cancel,
+}
+
+/// Shown when a field refuses text, so a paste that does not fit is never
+/// dropped without a word.
+const TEXT_TOO_LONG: &str =
+    "That text is longer than this field allows and was not added.";
+const TEXT_NOT_ALLOWED: &str =
+    "That text has characters this field cannot hold and was not added.";
+
+/// Forget a refusal once the next edit is accepted, and only a refusal: other
+/// notices, such as a save result, stay until their own action replaces them.
+fn clear_text_notice(notice: &mut Option<&'static str>) {
+    if matches!(*notice, Some(TEXT_TOO_LONG | TEXT_NOT_ALLOWED)) {
+        *notice = None;
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProfileAction {
@@ -404,9 +421,33 @@ impl ProfileEditor {
                     .chars()
                     .any(super::controller::unsafe_metadata_character)
                 {
+                    self.notice = Some(TEXT_NOT_ALLOWED);
                     return ProfileEffect::None;
                 }
                 let replace = self.replace_text;
+                // A destination pasted over an empty or fully selected host
+                // field fills the host, user and port fields together.
+                if self.focus == ProfileFocus::Host && value.chars().nth(1).is_some() {
+                    if let Some(draft) = &mut self.draft {
+                        if replace || draft.host.is_empty() {
+                            if let Some(parts) = split_literal_destination(&value) {
+                                if parts.host.len() <= 253 {
+                                    draft.host = parts.host;
+                                    if let Some(user) = parts.user {
+                                        draft.user = user;
+                                    }
+                                    if let Some(port) = parts.port {
+                                        draft.port = port;
+                                    }
+                                    self.replace_text = false;
+                                    clear_text_notice(&mut self.notice);
+                                    return ProfileEffect::None;
+                                }
+                            }
+                        }
+                    }
+                }
+                let mut refused = false;
                 if let Some((target, limit)) = self.text_mut() {
                     if (if replace { 0 } else { target.len() })
                         .saturating_add(value.len())
@@ -417,7 +458,14 @@ impl ProfileEditor {
                         }
                         target.push_str(&value);
                         self.replace_text = false;
+                    } else {
+                        refused = true;
                     }
+                }
+                if refused {
+                    self.notice = Some(TEXT_TOO_LONG);
+                } else {
+                    clear_text_notice(&mut self.notice);
                 }
             }
             ProfileAction::Backspace if self.text_focused() => {
@@ -432,6 +480,7 @@ impl ProfileEditor {
                     }
                 }
                 self.replace_text = false;
+                clear_text_notice(&mut self.notice);
             }
             _ => {}
         }

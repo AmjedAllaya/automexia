@@ -21,11 +21,11 @@ MAX_PROBE_BYTES = 4096
 PROBE_TIMEOUT = 20
 VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
 RUST_WORKFLOWS = ("ci.yml", "release.yml", "nightly.yml", "linux-early-access.yml",
-                  "accessibility-native.yml", "windows-editor-native.yml")
+                  "accessibility-native.yml", "windows-editor-native.yml", "performance-trend.yml")
 COMPILER_EXECUTABLE_ENV = ("RUSTC", "RUSTDOC", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTDOC")
 CACHE_DOCS = ("docs/CI-ASSURANCE.md", "docs/CI-BUILD-PERFORMANCE-PLAN.md", ".github/FREE-PRIVATE-PRODUCTION-SETUP.md")
 COMPILER_DOCS = (".github/TOOLCHAIN-POLICY.md",)
-PYTHON_SETUP = "actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97"
+PYTHON_SETUP = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
 
 
 class ToolchainError(ValueError):

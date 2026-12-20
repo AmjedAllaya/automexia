@@ -44,11 +44,11 @@
       "documentation": {
         "guide": ["docs/LIQUID-HACKER-UX.md#keyboard-selection", "docs/user-guide/hyperlinks.md", "docs/user-guide/table-output.md"],
         "reference": ["docs/TESTING.md#terminal-conformance", "docs/CONFIGURATION.md#hints", "docs/INLINE-TABLE-PIPELINE.md"],
-        "explanation": ["docs/adr/0060-focused-core-table-output.md","docs/ARCHITECTURE.md#vt-control-string-trust-boundary","docs/adr/0059-wrapped-command-information.md","docs/adr/0048-native-resize-and-prompt-ownership.md#extreme-mixed-dimension-resize-ordering","docs/adr/0061-keyboard-hyperlink-review.md","docs/adr/0078-inline-header-table-presentation.md"]
+        "explanation": ["docs/adr/0060-focused-core-table-output.md","docs/ARCHITECTURE.md#vt-control-string-trust-boundary","docs/adr/0059-wrapped-command-information.md","docs/adr/0048-native-resize-and-prompt-ownership.md#extreme-mixed-dimension-resize-ordering","docs/adr/0061-keyboard-hyperlink-review.md","docs/adr/0078-inline-header-table-presentation.md", "docs/adr/0104-smart-inline-table-layout.md"]
       },
       "quality": {
         "accessibility": {"level": "pr", "evidence": ["rio-vt/src/codepoint_width.rs", "rio-vt/src/selection.rs"]},
-        "correctness": {"level": "pr", "evidence": ["automexia-terminal-protocol/src/lib.rs", "automexia-ssh-integration/tests/revision_contract.rs", "rio-vt/src/crosswords/integration_scope/tests.rs", "rio-vt/src/selection.rs", "rio-vt/tests/conformance_fixtures.rs", "rio-vt/tests/resize_repaint.rs", "rio-vt/tests/live_resize.rs", "tests/fixtures/osc-metadata.json", "tests/fixtures/unicode-width.json", "apps/automexia-terminal/src/automexia/ui/command_info.rs", "apps/automexia-terminal/src/renderer/command_info.rs", "apps/automexia-terminal/src/automexia/inline_tables.rs", "apps/automexia-terminal/src/automexia/inline_pipeline.rs", "apps/automexia-terminal/src/automexia/inline_pipeline_tests.rs", "apps/automexia-terminal/tests/inline_pipeline_native.rs"], "rationale": "Live damage snapshots cover offscreen wrapped headers, newest sparse blocks, style offsets and tall-view bounds without a resize; native Windows x64/WSL fictional streams compare inbox and pinned ConPTY."},
+        "correctness": {"level": "pr", "evidence": ["automexia-terminal-protocol/src/lib.rs", "automexia-ssh-integration/tests/revision_contract.rs", "rio-vt/src/crosswords/integration_scope/tests.rs", "rio-vt/src/selection.rs", "rio-vt/tests/conformance_fixtures.rs", "rio-vt/tests/resize_repaint.rs", "rio-vt/tests/live_resize.rs", "tests/fixtures/osc-metadata.json", "tests/fixtures/unicode-width.json", "apps/automexia-terminal/src/automexia/ui/command_info.rs", "apps/automexia-terminal/src/renderer/command_info.rs", "apps/automexia-terminal/src/automexia/inline_tables.rs", "apps/automexia-terminal/src/automexia/inline_pipeline.rs", "apps/automexia-terminal/src/automexia/inline_pipeline_tests.rs", "apps/automexia-terminal/tests/inline_pipeline_native.rs", "automexia-ui-model/tests/table_layout.rs", "apps/automexia-terminal/src/renderer/inline_table_smart_tests.rs", "apps/automexia-terminal/src/automexia/table_output.rs"], "rationale": "Live damage snapshots cover offscreen wrapped headers, newest sparse blocks, style offsets and tall-view bounds without a resize; native Windows x64/WSL fictional streams compare inbox and pinned ConPTY."},
         "security": {"level": "nightly", "evidence": ["automexia-terminal-protocol/src/lib.rs", "tools/ci/test_ssh_boundaries.py", "fuzz/fuzz_targets/vt_parser.rs", "fuzz/fuzz_targets/osc_metadata.rs", "fuzz/fuzz_targets/control_string_bounds.rs", ".github/workflows/nightly.yml#fuzz"]},
         "performance": {"level": "nightly", "evidence": ["rio-vt/benches/vt_input.rs", ".github/workflows/nightly.yml#benchmarks-controlled", "apps/automexia-terminal/benches/automexia_services.rs", "apps/automexia-terminal/src/automexia/inline_tables.rs"], "rationale": "Bounded prefix recovery preserves the existing scan/copy budget and never displaces visible rows."},
         "resource_lifetime": {"level": "pr", "evidence": ["rio-vt/src/performer/handler.rs", "rio-vt/src/crosswords/grid/storage.rs"]},
@@ -92,13 +92,13 @@
       "title": "GPU/CPU rendering, fonts, saved runtime preferences, graphemes, responsive panes, branded startup/modal/window chrome, and footer",
       "components": ["apps/automexia-terminal", "automexia-ui-model", "sugarloaf", "rio-graphics", "rio-fonts", "rio-grapheme-width", "tools/renderer-benchmarks", "third-party/accesskit-windows", "third-party/accesskit-unix", "third-party/accesskit-macos"],
       "documentation": {
-        "guide": ["docs/LIQUID-HACKER-UX.md#layout-contract", "docs/user-guide/customization.md#5-configure-fonts-and-saved-runtime-zoom", "docs/ACCESSIBILITY.md", "docs/user-guide/hyperlinks.md", "docs/user-guide/table-output.md", "docs/user-guide/customization.md#theme-gallery", "docs/user-guide/customization.md#shared-and-individual-tag-typography", "docs/user-guide/customization.md#general-settings-and-inheritance"],
-        "reference": ["docs/CONFIGURATION.md#saved-runtime-preferences", "docs/UI-BRANDING-ROADMAP.md#evidence-ledger", "docs/CONFIGURATION.md#hints", "docs/INLINE-TABLE-PIPELINE.md"],
-        "explanation": ["docs/adr/0088-theme-gallery-and-preview-transactions.md", "docs/adr/0087-font-customization-and-resource-preparation.md", "docs/adr/0060-focused-core-table-output.md", "docs/adr/0004-native-persistent-operational-chrome.md", "docs/adr/0013-renderer-independent-accessibility-model.md", "docs/adr/0036-application-owned-runtime-user-preferences.md", "docs/adr/0059-wrapped-command-information.md", "docs/adr/0061-keyboard-hyperlink-review.md", "docs/adr/0078-inline-header-table-presentation.md", "docs/adr/0079-shared-settings-and-presentation-preferences.md", "docs/adr/0096-shared-and-individual-tag-styling.md"]
+        "guide": ["docs/LIQUID-HACKER-UX.md#layout-contract", "docs/user-guide/customization.md#5-configure-fonts-and-saved-runtime-zoom", "docs/ACCESSIBILITY.md", "docs/user-guide/hyperlinks.md", "docs/user-guide/table-output.md", "docs/user-guide/customization.md#theme-gallery", "docs/user-guide/customization.md#shared-and-individual-tag-typography", "docs/user-guide/customization.md#general-settings-and-inheritance", "docs/user-guide/readable-output.md"],
+        "reference": ["docs/CONFIGURATION.md#saved-runtime-preferences", "docs/UI-BRANDING-ROADMAP.md#evidence-ledger", "docs/CONFIGURATION.md#hints", "docs/INLINE-TABLE-PIPELINE.md", "docs/OUTPUT-STRUCTURE.md"],
+        "explanation": ["docs/adr/0088-theme-gallery-and-preview-transactions.md", "docs/adr/0087-font-customization-and-resource-preparation.md", "docs/adr/0060-focused-core-table-output.md", "docs/adr/0004-native-persistent-operational-chrome.md", "docs/adr/0013-renderer-independent-accessibility-model.md", "docs/adr/0036-application-owned-runtime-user-preferences.md", "docs/adr/0059-wrapped-command-information.md", "docs/adr/0061-keyboard-hyperlink-review.md", "docs/adr/0078-inline-header-table-presentation.md", "docs/adr/0079-shared-settings-and-presentation-preferences.md", "docs/adr/0096-shared-and-individual-tag-styling.md", "docs/adr/0106-general-output-structure-engine.md"]
       },
       "quality": {
         "accessibility": {"level": "external", "evidence": ["apps/automexia-terminal/src/renderer/search.rs", "apps/automexia-terminal/src/renderer/devops_status.rs", "apps/automexia-terminal/src/screen/mod.rs", "tests/integration/resize-stress-windows.ps1", "docs/ACCESSIBILITY.md", "apps/automexia-terminal/src/settings_profiles.rs", "automexia-ui-model/src/accessibility.rs", "automexia-ui-model/src/accessibility/wake.rs", "apps/automexia-terminal/src/accessibility.rs", "apps/automexia-terminal/src/screen/accessibility.rs", "tests/integration/accessibility-windows.ps1", "tools/ci/check_accessibility_contract.py", "tools/ci/test_accessibility_contract.py", "third-party/accesskit-windows/UPSTREAM.md", "third-party/accesskit-unix/UPSTREAM.md", "third-party/accesskit-macos/UPSTREAM.md", "tests/integration/accessibility-linux.py", "tools/ci/test_accessibility_linux_probe.py", ".github/workflows/accessibility-native.yml"], "rationale": "Bounded AccessKit active-frame semantics preserve stable control identities, modal isolation, coalesced activation and color-independent command outcomes. Native Windows UIA and Ubuntu 24.04 X11 AT-SPI fixtures exercise Unicode, text queries, bounds, injected IME and modal controls. The Windows focus fixture explicitly owns foreground input during its assertion; incidental desktop focus loss is not a product pass. Source-pinned UIA/AX/AT-SPI adaptations reject malformed ranges/values, stale windows and invalid registry replies, with bounded Unix queues. The manual macOS workflow runs native adapter checks on both architectures; its exact-commit result remains distinct from cross-compilation. Header/tab-rail/footer projection, native editing/activation, real screen-reader usability, OS IME, Wayland and physical DPI coverage remain incomplete or external."},
-        "correctness": {"level": "pr", "evidence": ["apps/automexia-terminal/src/settings_theme_gallery.rs", "apps/automexia-terminal/src/application/themes.rs", "apps/automexia-terminal/src/automexia/preferences_v10_tests.rs", "apps/automexia-terminal/src/settings_font_catalog.rs", "apps/automexia-terminal/src/automexia/font_preferences.rs", "apps/automexia-terminal/src/automexia/preferences_v9_tests.rs", "apps/automexia-terminal/src/application/fonts.rs", "automexia-ui-model/src/information_bar/shapes.rs", "apps/automexia-terminal/src/automexia/preferences_v6_tests.rs", "tests/integration/tag-shapes-windows.ps1", "tests/integration/output-colors-windows.ps1", "apps/automexia-terminal/src/renderer/command_results/row_tests.rs", "apps/automexia-terminal/src/renderer/command_results/rows.rs", "apps/automexia-terminal/src/renderer/text_fit.rs", "apps/automexia-terminal/src/renderer/text_fit_tests.rs", "apps/automexia-terminal/src/renderer/responsive.rs", "sugarloaf/src/text_tests.rs", "sugarloaf/src/text/shape_cache.rs", "sugarloaf/tests/wgsl_validation.rs", "sugarloaf/src/font/cjk_metrics_tests.rs", "apps/automexia-terminal/src/layout/compute_tests.rs", "apps/automexia-terminal/src/automexia/preferences.rs", "apps/automexia-terminal/src/application.rs", "apps/automexia-terminal/tests/user_preferences_restart.rs", "apps/automexia-terminal/src/router/routes/welcome.rs", "apps/automexia-terminal/src/renderer/ui_theme.rs", "apps/automexia-terminal/src/renderer/assistant.rs", "apps/automexia-terminal/src/renderer/compatibility_inspector.rs", "apps/automexia-terminal/src/renderer/confirm_quit.rs", "apps/automexia-terminal/src/renderer/island.rs", "apps/automexia-terminal/src/renderer/search.rs", "apps/automexia-terminal/src/renderer/devops_status.rs", "apps/automexia-terminal/src/renderer/scrollbar.rs", "rio-vt/src/crosswords/grid/row.rs", "rio-vt/src/crosswords/mod.rs", "shell-integration/cmd/automexia.cmd", "shell-integration/fish/automexia.fish", "tools/ci/test_shell_integration.ps1", "tools/ci/test_shell_integration.sh", "tools/ci/test_zsh_integration.zsh", "tools/ci/test_fish_integration.fish", "tests/integration/resize-stress-windows.ps1", "tests/integration/session-clone-wsl-windows.ps1", "apps/automexia-terminal/src/automexia/ui/command_info.rs", "apps/automexia-terminal/src/renderer/command_info.rs", "automexia-ui-model/tests/settings.rs", "apps/automexia-terminal/src/settings_view_tests.rs", "apps/automexia-terminal/src/settings_catalog.rs", "apps/automexia-terminal/src/renderer/timestamps_tests.rs", "apps/automexia-terminal/src/settings_timestamp_catalog.rs", "apps/automexia-terminal/src/automexia/preferences_v8_tests.rs", "apps/automexia-terminal/src/automexia/inline_pipeline_tests.rs", "apps/automexia-terminal/src/renderer/table_appearance_tests.rs", "apps/automexia-terminal/src/renderer/table_style.rs", "rio-backend/src/config/presentation/window_controls.rs", "apps/automexia-terminal/src/settings_window_controls_catalog.rs", "apps/automexia-terminal/src/automexia/preferences_v11_tests.rs", "rio-fonts/src/fallback.rs", "apps/automexia-terminal/src/ime.rs", "apps/automexia-terminal/src/grid_emit_semantics_tests.rs", "apps/automexia-terminal/src/settings_tag_typography.rs", "automexia-ui-model/src/information_bar/typography.rs"], "rationale": "Shared palette projection covers all application chrome, with independent quantized contrast and native dark/light header/footer/title and all-category pixels. Theme gallery reuses the existing palette parser and Settings editor; tests cover preview/cancel/apply/copy isolation, strict v10 migration, file validation and bounded worker cancellation. Native ThemeGalleryOnly exercises the Windows CPU/WGPU workflow; other native desktops and AT remain external. Chrome polish shares responsive reservations and bounded static glass layers; caption-state, tiny-geometry, explicit table-color and native renderer checks preserve interaction ownership. Fonts controls reuse typed editors, with v9 migration, bounded asynchronous preparation and independent terminal palette roles. Completed-command bands preserve ANSI foregrounds, skip blank rows, and tint ordinary table data while enabled logs and Kubernetes keep separate ownership. Non-pod Kubernetes schemas, sparse storage columns, independent gates, source wraps and table pixels have bounded classifier and renderer tests; native output-color checks include deployment, StatefulSet, volume and namespace palette pixels. Direct numeric opacity controls cover zero, solid, intermediate, invalid, reset, palette inheritance and unchanged saved configuration. Native Windows WGPU/CPU checks type opacity values and paint real PowerShell ANSI errors without resize; other operating systems and assistive technology remain external. Tag customization event regressions cover all-role samples, stable keyboard order, scaled pointer redraws and disabled-slot editing. The focused Windows TagCustomizationOnly fixture checks native selection and terminal-input isolation; other native platforms remain external. Pending pane damage survives unfocused/occluded suppression; restored windows retain all affected panes without extra PTY output. Live table capture retains bounded source/style mapping. Settings reset/restore confirmations capture scope and revision before approval; Cancel, text drafts, repeated keys, narrow/resized dialogs and one-shot pointer activation preserve settings and input ownership. Tag shapes share bounded contours, concave strip fills and row/group caps. Model and event checks cover spacing, tint, pointer cutouts and schema-6 migration; the isolated Windows TagShapesOnly workflow cycles ten reference styles and three gaps on WGPU/CPU. Native Linux and macOS shape evidence remains external. Menu shortcut hints use one themed text painter with wrapping and clipped bounds. Compare literal key glyph colours, first-control visibility, page movement and narrow/high-DPI layouts; native Windows CPU/WGPU checks cover the actual menu and customization return path."},
+        "correctness": {"level": "pr", "evidence": ["apps/automexia-terminal/src/settings_theme_gallery.rs", "apps/automexia-terminal/src/application/themes.rs", "apps/automexia-terminal/src/automexia/preferences_v10_tests.rs", "apps/automexia-terminal/src/settings_font_catalog.rs", "apps/automexia-terminal/src/automexia/font_preferences.rs", "apps/automexia-terminal/src/automexia/preferences_v9_tests.rs", "apps/automexia-terminal/src/application/fonts.rs", "automexia-ui-model/src/information_bar/shapes.rs", "apps/automexia-terminal/src/automexia/preferences_v6_tests.rs", "tests/integration/tag-shapes-windows.ps1", "tests/integration/output-colors-windows.ps1", "apps/automexia-terminal/src/renderer/command_results/row_tests.rs", "apps/automexia-terminal/src/renderer/command_results/rows.rs", "apps/automexia-terminal/src/renderer/text_fit.rs", "apps/automexia-terminal/src/renderer/text_fit_tests.rs", "apps/automexia-terminal/src/renderer/responsive.rs", "sugarloaf/src/text_tests.rs", "sugarloaf/src/text/shape_cache.rs", "sugarloaf/tests/wgsl_validation.rs", "sugarloaf/src/font/cjk_metrics_tests.rs", "apps/automexia-terminal/src/layout/compute_tests.rs", "apps/automexia-terminal/src/automexia/preferences.rs", "apps/automexia-terminal/src/application.rs", "apps/automexia-terminal/tests/user_preferences_restart.rs", "apps/automexia-terminal/src/router/routes/welcome.rs", "apps/automexia-terminal/src/renderer/ui_theme.rs", "apps/automexia-terminal/src/renderer/assistant.rs", "apps/automexia-terminal/src/renderer/compatibility_inspector.rs", "apps/automexia-terminal/src/renderer/confirm_quit.rs", "apps/automexia-terminal/src/renderer/island.rs", "apps/automexia-terminal/src/renderer/search.rs", "apps/automexia-terminal/src/renderer/devops_status.rs", "apps/automexia-terminal/src/renderer/scrollbar.rs", "rio-vt/src/crosswords/grid/row.rs", "rio-vt/src/crosswords/mod.rs", "shell-integration/cmd/automexia.cmd", "shell-integration/fish/automexia.fish", "tools/ci/test_shell_integration.ps1", "tools/ci/test_shell_integration.sh", "tools/ci/test_zsh_integration.zsh", "tools/ci/test_fish_integration.fish", "tests/integration/resize-stress-windows.ps1", "tests/integration/session-clone-wsl-windows.ps1", "apps/automexia-terminal/src/automexia/ui/command_info.rs", "apps/automexia-terminal/src/renderer/command_info.rs", "automexia-ui-model/tests/settings.rs", "apps/automexia-terminal/src/settings_view_tests.rs", "apps/automexia-terminal/src/settings_catalog.rs", "apps/automexia-terminal/src/renderer/timestamps_tests.rs", "apps/automexia-terminal/src/settings_timestamp_catalog.rs", "apps/automexia-terminal/src/automexia/preferences_v8_tests.rs", "apps/automexia-terminal/src/automexia/inline_pipeline_tests.rs", "apps/automexia-terminal/src/renderer/table_appearance_tests.rs", "apps/automexia-terminal/src/renderer/table_style.rs", "rio-backend/src/config/presentation/window_controls.rs", "apps/automexia-terminal/src/settings_window_controls_catalog.rs", "apps/automexia-terminal/src/automexia/preferences_v11_tests.rs", "rio-fonts/src/fallback.rs", "apps/automexia-terminal/src/ime.rs", "apps/automexia-terminal/src/grid_emit_semantics_tests.rs", "apps/automexia-terminal/src/settings_tag_typography.rs", "automexia-ui-model/src/information_bar/typography.rs", "automexia-ui-model/tests/output_structure_corpus.rs", "automexia-ui-model/tests/output_structure_rules.rs", "automexia-ui-model/tests/output_structure_properties.rs", "apps/automexia-terminal/src/grid_structure_tests.rs"], "rationale": "Shared palette projection covers all application chrome, with independent quantized contrast and native dark/light header/footer/title and all-category pixels. Theme gallery reuses the existing palette parser and Settings editor; tests cover preview/cancel/apply/copy isolation, strict v10 migration, file validation and bounded worker cancellation. Native ThemeGalleryOnly exercises the Windows CPU/WGPU workflow; other native desktops and AT remain external. Chrome polish shares responsive reservations and bounded static glass layers; caption-state, tiny-geometry, explicit table-color and native renderer checks preserve interaction ownership. Fonts controls reuse typed editors, with v9 migration, bounded asynchronous preparation and independent terminal palette roles. Completed-command bands preserve ANSI foregrounds, skip blank rows, and tint ordinary table data while enabled logs and Kubernetes keep separate ownership. Non-pod Kubernetes schemas, sparse storage columns, independent gates, source wraps and table pixels have bounded classifier and renderer tests; native output-color checks include deployment, StatefulSet, volume and namespace palette pixels. Direct numeric opacity controls cover zero, solid, intermediate, invalid, reset, palette inheritance and unchanged saved configuration. Native Windows WGPU/CPU checks type opacity values and paint real PowerShell ANSI errors without resize; other operating systems and assistive technology remain external. Tag customization event regressions cover all-role samples, stable keyboard order, scaled pointer redraws and disabled-slot editing. The focused Windows TagCustomizationOnly fixture checks native selection and terminal-input isolation; other native platforms remain external. Pending pane damage survives unfocused/occluded suppression; restored windows retain all affected panes without extra PTY output. Live table capture retains bounded source/style mapping. Settings reset/restore confirmations capture scope and revision before approval; Cancel, text drafts, repeated keys, narrow/resized dialogs and one-shot pointer activation preserve settings and input ownership. Tag shapes share bounded contours, concave strip fills and row/group caps. Model and event checks cover spacing, tint, pointer cutouts and schema-6 migration; the isolated Windows TagShapesOnly workflow cycles ten reference styles and three gaps on WGPU/CPU. Native Linux and macOS shape evidence remains external. Menu shortcut hints use one themed text painter with wrapping and clipped bounds. Compare literal key glyph colours, first-control visibility, page movement and narrow/high-DPI layouts; native Windows CPU/WGPU checks cover the actual menu and customization return path."},
         "security": {"level": "nightly", "evidence": ["apps/automexia-terminal/src/automexia/theme_gallery_io_tests.rs", "rio-backend/src/config/theme.rs", "sugarloaf/tests/wgsl_validation.rs", ".github/workflows/nightly.yml#fuzz"]},
         "performance": {"level": "controlled", "evidence": ["apps/automexia-terminal/src/automexia/theme_gallery_io.rs", "tools/renderer-benchmarks/benches/text_fit.rs", "sugarloaf/benches/ui_text.rs", "apps/automexia-terminal/benches/automexia_services.rs", "rio-vt/benches/vt_input.rs", ".github/workflows/nightly.yml#benchmarks-controlled"]},
         "resource_lifetime": {"level": "controlled", "evidence": ["apps/automexia-terminal/src/font_loading.rs", "sugarloaf/src/text/shape_cache.rs", "sugarloaf/src/renderer/image_cache/cache.rs", "tests/integration/resize-stress-windows.ps1", "sugarloaf/src/text_tests.rs"]},
@@ -183,9 +183,11 @@
           "evidence": [
             "apps/automexia-terminal/src/application/recovery.rs",
             "apps/automexia-terminal/src/automexia/session_recovery/store.rs",
+            "rio-vt/benches/vt_input.rs",
+            "apps/automexia-terminal/benches/automexia_services.rs",
             "tests/integration/session-recovery-native-windows.ps1"
           ],
-          "rationale": "Bounded capture, coalescing and paced native restore; broader startup latency remains external."
+          "rationale": "Bounded capture, coalescing and paced native restore; unchanged terminals cost no capture or save, proven by the content-stamp oracle and capture benchmarks. Broader startup latency remains external."
         },
         "resource_lifetime": {
           "level": "controlled",
@@ -725,7 +727,7 @@
         "accessibility": {"level": "controlled", "evidence": ["automexia-ui-model/src/quick_actions.rs", "apps/automexia-terminal/src/renderer/command_palette.rs", "docs/ACCESSIBILITY.md"], "rationale": "Renderer-neutral labels, visible risk/source/conflict/health redundancy, explicit non-actionable loading/empty/error states, keyboard flow, and 400 percent layout are PR-tested; Narrator/NVDA/VoiceOver/Orca remain controlled release evidence."},
         "correctness": {"level": "pr", "evidence": ["automexia-command-productivity/tests/quick_action_activation.rs", "apps/automexia-terminal/tests/quick_action_transfer.rs", "apps/automexia-terminal/src/automexia/quick_actions/worker.rs", "apps/automexia-terminal/src/renderer/command_palette.rs", "apps/automexia-terminal/src/automexia/quick_actions/service.rs"], "rationale": " Quick Action Back aliases and pointer Back use the workflow controller to leave text, step, draft and review pages. Preserve unsaved-work confirmation and return to the invoking command menu without executing or implicitly approving steps."},
         "security": {"level": "pr", "evidence": ["tools/ci/check_command_productivity_cp22.py", "tools/ci/test_command_productivity_cp22.py", "tests/fixtures/command-productivity/cp22-contract-v1.json", "automexia-command-productivity/src/actions/activation.rs", "apps/automexia-terminal/src/automexia/quick_actions/transfer.rs"]},
-        "performance": {"level": "controlled", "evidence": ["automexia-command-productivity/benches/quick_actions.rs", ".github/workflows/nightly.yml#benchmarks-controlled", "tools/ci/qa.py"], "rationale": "Short local Criterion evidence and nightly ownership exist; the named-hardware 30-day baseline remains controlled."},
+        "performance": {"level": "controlled", "evidence": ["automexia-command-productivity/benches/quick_actions.rs", "automexia-ui-model/benches/quick_action_manager.rs", ".github/workflows/nightly.yml#benchmarks-controlled", "tools/ci/qa.py"], "rationale": "Short local Criterion evidence and nightly ownership exist; the named-hardware 30-day baseline remains controlled."},
         "resource_lifetime": {"level": "pr", "evidence": ["apps/automexia-terminal/src/automexia/quick_actions/worker.rs", "apps/automexia-terminal/tests/quick_action_persistence.rs", "automexia-command-productivity/tests/quick_action_activation.rs"], "rationale": "Joined shutdown, per-route coalescing, close cleanup, multi-pane fairness, the 32-route ceiling and maximum-input scoring allocation ceilings are deterministic PR tests."},
         "storage_hygiene": {"level": "pr", "evidence": ["apps/automexia-terminal/src/automexia/quick_actions/secure_fs.rs", "apps/automexia-terminal/src/automexia/quick_actions/transfer.rs", "apps/automexia-terminal/tests/quick_action_transfer.rs"]},
         "resilience": {"level": "pr", "evidence": ["apps/automexia-terminal/src/automexia/quick_actions/worker.rs", "apps/automexia-terminal/src/automexia/quick_actions/service.rs", "apps/automexia-terminal/src/screen/action_surface.rs"]},
@@ -1359,6 +1361,254 @@
         "windows": {"level": "external", "evidence": ["extensions/devops-teleport/src/lib.rs", "extensions/devops-teleport/tests/contracts.rs", "apps/automexia-terminal/tests/m8_m12_provider_product.rs", "apps/automexia-terminal/src/automexia/connections/provider_transients.rs", "apps/automexia-terminal/src/renderer/connection_hub.rs"], "rationale": "Cached product, private lifecycle, warning-denied Clippy, and benchmark evidence ran locally on Windows x86_64 without starting any provider tool or network."},
         "linux": {"level": "pr", "evidence": ["extensions/devops-teleport/src/lib.rs", ".github/workflows/ci.yml#quality"], "rationale": "The pure contract is platform-neutral, but this M12 run did not execute natively on Linux."},
         "macos": {"level": "external", "evidence": ["extensions/devops-teleport/src/lib.rs", ".github/workflows/ci.yml#quality"], "rationale": "The pure contract is platform-neutral, but this M12 run did not execute natively on macOS."}
+      }
+    },
+    {
+      "id": "agent-workspace-approvals",
+      "title": "Agent panes, approvals, rules and audit log for AI coding agents",
+      "components": [
+        "extensions/agent-workspace",
+        "apps/automexia-terminal",
+        "rio-backend"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/user-guide/agent-workspace.md"
+        ],
+        "reference": [
+          "docs/CONFIGURATION.md#agent-workspace",
+          "docs/CLI-REFERENCE.md#agent-workspace"
+        ],
+        "explanation": [
+          "docs/adr/0102-agent-workspace.md"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/board.rs",
+            "docs/user-guide/agent-workspace.md"
+          ],
+          "rationale": "The board is plain text: states are spelled out in words, never by colour alone, and text that came from an agent is stripped of control characters. In-window cards are not part of this change and need native accessibility evidence when added."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/command.rs",
+            "extensions/agent-workspace/src/policy.rs",
+            "extensions/agent-workspace/src/approval.rs",
+            "extensions/agent-workspace/src/registry.rs",
+            "extensions/agent-workspace/src/service.rs",
+            "extensions/agent-workspace/src/hook.rs",
+            "extensions/agent-workspace/src/cadence.rs",
+            "extensions/agent-workspace/src/integration/environment.rs",
+            "extensions/agent-workspace/src/integration/command.rs",
+            "apps/automexia-terminal/tests/amx_agent_hook.rs",
+            "apps/automexia-terminal/tests/agent_command.rs",
+            "extensions/agent-workspace/src/integration/configuration.rs",
+            "rio-backend/src/config/extension_tables.rs"
+          ]
+        },
+        "security": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/command.rs",
+            "extensions/agent-workspace/src/policy.rs",
+            "extensions/agent-workspace/src/spool.rs",
+            "extensions/agent-workspace/src/audit.rs",
+            "extensions/agent-workspace/src/board.rs",
+            "extensions/agent-workspace/src/installer.rs",
+            "extensions/agent-workspace/src/adapter/wire.rs"
+          ],
+          "rationale": "Hook payloads, spool files, rule files and agent-supplied text are hostile input: bounded, validated and sanitized, with property tests on the command reader. Rules are a guardrail, not a sandbox, and the guide says so."
+        },
+        "performance": {
+          "level": "controlled",
+          "evidence": [
+            "extensions/agent-workspace/benches/hook_path.rs"
+          ],
+          "rationale": "The decision work for one tool call is measured in microseconds, and the whole round trip from hook process to a running host and back is measured in milliseconds against the old fixed 100 ms board pace, by criterion benchmarks run on demand. It runs in the hook process and the board, never on the input, PTY, resize or renderer paths, so it is not part of the same-host ratchet."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/approval.rs",
+            "extensions/agent-workspace/src/registry.rs",
+            "extensions/agent-workspace/src/spool.rs",
+            "extensions/agent-workspace/src/host.rs",
+            "extensions/agent-workspace/src/audit.rs"
+          ],
+          "rationale": "The approval queue (32), pane registry (256), spool reads, rule file, audit file size and rotated file count are bounded; a stopping board hands waiting questions back and withdraws its heartbeat."
+        },
+        "storage_hygiene": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/audit.rs",
+            "extensions/agent-workspace/src/spool.rs",
+            "extensions/agent-workspace/src/installer.rs",
+            "extensions/agent-workspace/src/integration/facts.rs"
+          ],
+          "rationale": "Runtime state has its own agents folder (the XDG state directory on Linux); the spool is private, swept and written atomically; the audit log rotates and prunes; hook files are backed up once and edited atomically."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/hook.rs",
+            "extensions/agent-workspace/src/host.rs",
+            "extensions/agent-workspace/src/spool.rs",
+            "extensions/agent-workspace/src/audit.rs"
+          ],
+          "rationale": "An absent, stale, slow or hostile host never blocks an agent unless the user chose on-error = deny; a bad rule edit keeps the previous rules; an audit failure never changes a decision."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "rationale": "This change draws no pixels: the board is text printed by a command in an ordinary pane. In-window approval cards will need visual evidence when they are added."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            "docs/user-guide/agent-workspace.md"
+          ],
+          "rationale": "Windows-specific paths (state directory, console launcher, WSLENV, PowerShell hook commands) are covered by pure functions tested on Linux; a Windows host serving an agent in WSL has not been run natively."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/hook.rs",
+            "extensions/agent-workspace/src/integration/environment.rs",
+            ".github/workflows/ci.yml#quality"
+          ],
+          "rationale": "The library and application unit tests run in the pull request quality job; real agent sessions have not been run natively."
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            "docs/user-guide/agent-workspace.md"
+          ],
+          "rationale": "The behavior is platform-neutral and covered by Linux unit tests; it has not run natively on macOS."
+        }
+      }
+    },
+    {
+      "id": "agent-workspace-operator-tools",
+      "title": "Agent doctor, worktrees, signed managed policy and audit export",
+      "components": [
+        "extensions/agent-workspace",
+        "apps/automexia-terminal"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/user-guide/agent-workspace.md"
+        ],
+        "reference": [
+          "docs/CLI-REFERENCE.md#agent-workspace"
+        ],
+        "explanation": [
+          "docs/adr/0103-agent-workspace-operator-tools.md"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/doctor.rs",
+            "docs/user-guide/agent-workspace.md"
+          ],
+          "rationale": "The doctor and list output are plain text: every state is spelled out in words (ok, note, warning, FAILED; clean, changes, locked, missing), never by colour alone, and text from files or agents is stripped of control characters and direction overrides."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/doctor.rs",
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/export.rs",
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/policy/layering.rs",
+            "extensions/agent-workspace/src/host.rs",
+            "extensions/agent-workspace/src/integration/tools.rs",
+            "extensions/agent-workspace/src/integration/command.rs"
+          ]
+        },
+        "security": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/policy/layering.rs",
+            "extensions/agent-workspace/src/export.rs",
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/host.rs",
+            "extensions/agent-workspace/src/integration/tools.rs"
+          ],
+          "rationale": "The managed policy folder is untrusted until its Ed25519 signature, hash and trusted keys agree; a folder that cannot be verified makes every call ask instead of being ignored; links, oversized files and unknown fields are refused. Exports verify the chain first, are written privately and neutralize spreadsheet formulas. Git is reached with validated names, no prompts, bounded output and a time limit. A signature cannot protect a folder the person controls, and the guide and the board say so."
+        },
+        "performance": {
+          "level": "controlled",
+          "evidence": [
+            "extensions/agent-workspace/benches/agent_tools.rs"
+          ],
+          "rationale": "Layered rule evaluation, signing, verification, folder reload, export, worktree list parsing and the doctor are measured by a criterion benchmark run on demand. Only rule evaluation is on a hook path, in the hook process and the board, never on the input, PTY, resize or renderer paths, so it is not part of the same-host ratchet."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/export.rs",
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/host.rs"
+          ],
+          "rationale": "Git output is capped at 1 MiB and every Git call has a time limit; export reads lines of at most 32 KiB without loading the log; managed-policy files are size-bounded and re-read only when their modification time or size changes."
+        },
+        "storage_hygiene": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/export.rs",
+            "extensions/agent-workspace/src/integration/tools.rs"
+          ],
+          "rationale": "Signed policy files and exports are written to a temporary name and renamed; key and export files are private; nothing is replaced without an explicit flag; worktrees live in a sibling folder, not inside the repository."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/managed.rs",
+            "extensions/agent-workspace/src/doctor.rs",
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/host.rs"
+          ],
+          "rationale": "A managed folder that cannot be trusted tightens the rules instead of loosening them, a bad rule edit keeps the managed layer, a missing or hanging Git is reported and bounded, and a machine without Git, an agent or a managed folder gets notes instead of failures."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "rationale": "These commands draw no pixels; they print text in an ordinary pane."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            "docs/user-guide/agent-workspace.md"
+          ],
+          "rationale": "The Windows managed folder (%ProgramData%) and path handling are covered by pure functions tested on Linux; folder permissions are not inspected on Windows, and Git worktrees and managed policy have not run natively there."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            "extensions/agent-workspace/src/worktree.rs",
+            "extensions/agent-workspace/src/managed.rs",
+            ".github/workflows/ci.yml#quality"
+          ],
+          "rationale": "Library and application tests, including a real Git lifecycle and folder-ownership checks, run in the pull request quality job; real agent sessions with a managed policy have not been run natively."
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            "docs/user-guide/agent-workspace.md"
+          ],
+          "rationale": "The behavior is platform-neutral and covered by Linux unit tests; managed-folder ownership checks and Git worktrees have not run natively on macOS."
+        }
       }
     }
   ]
