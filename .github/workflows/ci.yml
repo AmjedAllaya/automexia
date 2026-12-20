@@ -455,7 +455,10 @@ jobs:
 
       - name: Enforce reviewed Linux visual baseline
         run: |
-          cargo build -p xtask --locked
+          # The comparator decodes and diffs over a thousand image pairs, so it is
+          # built optimized; its decisions are integer pixel comparisons and do
+          # not depend on the optimization level.
+          CARGO_PROFILE_DEV_OPT_LEVEL=2 cargo build -p xtask --locked
           python tools/ci/visual_quality.py --build --xtask target/debug/xtask --output artifacts/visual-quality --baseline-receipts tests/fixtures/visual-baselines/ubuntu-24.04.json --baseline-images tests/fixtures/visual-baselines/images --require-baseline --jobs "$NEXTEST_TEST_THREADS"
 
       - name: Report compiler cache statistics

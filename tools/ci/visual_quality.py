@@ -22,6 +22,11 @@ import tempfile
 import time
 from typing import Callable
 
+try:
+    import resource
+except ImportError:  # Windows has no rusage; CPU seconds are then simply not reported.
+    resource = None
+
 import qa_process
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -134,10 +139,37 @@ def run_owned(argv: list[str], timeout: float, environment: dict[str, str] | Non
     return command(argv, timeout, environment)
 
 
+def children_cpu_seconds() -> float | None:
+    """CPU seconds of every finished child (and its finished descendants) of this process."""
+    if resource is None:
+        return None
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
+def cpu_steal_seconds() -> float | None:
+    """Seconds the hypervisor took from this machine's CPUs, where Linux reports it."""
+    try:
+        with open('/proc/stat', 'rb') as stream:
+            return int(stream.readline().split()[8]) / os.sysconf('SC_CLK_TCK')
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
+
+
+def measured(function: Callable, *arguments) -> tuple[object, float, float | None]:
+    """Pool entry point: run one call and report its wall seconds and its children's CPU seconds."""
+    began = time.perf_counter()
+    before = children_cpu_seconds()
+    result = function(*arguments)
+    after = children_cpu_seconds()
+    return result, time.perf_counter() - began, None if before is None or after is None else after - before
+
+
 def run_bounded(jobs: int, count: int, prepare: Callable[[int], tuple[Callable, tuple]],
                 collect: Callable[[int, object], None],
                 failed: Callable[[int, BaseException], None] | None = None,
-                started: Callable[[int], None] | None = None) -> None:
+                started: Callable[[int], None] | None = None,
+                tally: dict[str, float] | None = None) -> None:
     """Run `count` calls with at most `jobs` alive at once.
 
     `prepare(index)` returns `(function, arguments)` right before that call
@@ -149,8 +181,16 @@ def run_bounded(jobs: int, count: int, prepare: Callable[[int], tuple[Callable, 
     own deadlines, and the failure with the lowest index is raised, so the
     reported failure does not depend on which call finished first.
     `started(index)` names the call about to run, and again the call that failed.
-    The function must be importable by name when `jobs > 1`.
+    `tally` receives the summed wall seconds of the calls (`busy`) and of their
+    children's CPU (`cpu`), so busy / elapsed shows the concurrency reached and
+    cpu / busy the cores each call used. The function must be importable by
+    name when `jobs > 1`.
     """
+    def account(wall: float, cpu: float | None) -> None:
+        if tally is not None:
+            tally['busy'] = tally.get('busy', 0.0) + wall
+            if cpu is not None:
+                tally['cpu'] = tally.get('cpu', 0.0) + cpu
     if not 1 <= jobs <= MAX_JOBS:
         raise ValueError('visual job count is outside its bound')
     if jobs == 1 or count <= 1:
@@ -159,11 +199,12 @@ def run_bounded(jobs: int, count: int, prepare: Callable[[int], tuple[Callable, 
                 started(index)
             function, arguments = prepare(index)
             try:
-                result = function(*arguments)
+                result, wall, cpu = measured(function, *arguments)
             except BaseException as error:
                 if failed:
                     failed(index, error)
                 raise
+            account(wall, cpu)
             collect(index, result)
         return
     failures: dict[int, Exception] = {}
@@ -180,7 +221,7 @@ def run_bounded(jobs: int, count: int, prepare: Callable[[int], tuple[Callable, 
                     started(index)
                 try:
                     function, arguments = prepare(index)
-                    pending[pool.submit(function, *arguments)] = index
+                    pending[pool.submit(measured, function, *arguments)] = index
                 except Exception as error:
                     failures[index] = error
             if not pending:
@@ -189,12 +230,13 @@ def run_bounded(jobs: int, count: int, prepare: Callable[[int], tuple[Callable, 
             for future in done:
                 index = pending.pop(future)
                 try:
-                    result = future.result()
+                    result, wall, cpu = future.result()
                 except Exception as error:
                     if failed:
                         failed(index, error)
                     failures[index] = error
                     continue
+                account(wall, cpu)
                 try:
                     collect(index, result)
                 except Exception as error:
@@ -206,7 +248,8 @@ def run_bounded(jobs: int, count: int, prepare: Callable[[int], tuple[Callable, 
         raise failures[index]
 
 
-def capture_tests(binary: Path, environment: dict[str, str], log_path: Path, jobs: int = 1) -> None:
+def capture_tests(binary: Path, environment: dict[str, str], log_path: Path, jobs: int = 1,
+                  tally: dict[str, float] | None = None) -> None:
     """Bound individual tests, not 448 raster frames as one opaque process.
 
     Slow hosted CPUs get the same assertions. A hung case is retired after
@@ -249,7 +292,7 @@ def capture_tests(binary: Path, environment: dict[str, str], log_path: Path, job
         if code or not re.search(rb'test result: ok\. 1 passed; 0 failed; 0 ignored;', output):
             raise ValueError('controlled renderer test failed, was ignored or did not execute exactly once')
     try:
-        run_bounded(jobs, len(names), prepare, collect, failed)
+        run_bounded(jobs, len(names), prepare, collect, failed, tally=tally)
     finally:
         write_log()
 
@@ -567,11 +610,18 @@ def main(argv: list[str] | None = None) -> int:
     def stage(name: str):
         # perf_counter keeps these wall-clock measurements apart from the
         # monotonic campaign deadline. Timings are diagnostics, never evidence.
-        began = time.perf_counter()
+        began, steal_before = time.perf_counter(), cpu_steal_seconds()
         try:
             yield
         finally:
             timings[name] = round(time.perf_counter() - began, 1)
+            steal_after = cpu_steal_seconds()
+            if steal_before is not None and steal_after is not None:
+                timings[name + '-steal'] = round(steal_after - steal_before, 1)
+    def keep_tally(name: str, tally: dict[str, float]) -> None:
+        for key in ('busy', 'cpu'):
+            if key in tally:
+                timings[f'{name}-{key}'] = round(tally[key], 1)
     try:
         summary['stage'] = 'source-identity'
         code, source = command(['git', 'rev-parse', 'HEAD'], 15)
@@ -591,8 +641,12 @@ def main(argv: list[str] | None = None) -> int:
         summary['test_binary_sha256'] = file_digest(binary, 1024 * 1024 * 1024)
         env = dict(os.environ, AUTOMEXIA_VISUAL_CAPTURE_DIR=str(captures))
         summary['stage'] = 'capture'
-        with stage('capture'):
-            capture_tests(binary, env, output / 'controlled-tests.log', args.jobs)
+        capture_tally: dict[str, float] = {}
+        try:
+            with stage('capture'):
+                capture_tests(binary, env, output / 'controlled-tests.log', args.jobs, capture_tally)
+        finally:
+            keep_tally('capture', capture_tally)
         files = sorted(captures.glob('*.capture.json'))
         if not 1 <= len(files) <= MAX_CASES:
             raise ValueError('visual capture count is outside bounds')
@@ -624,8 +678,12 @@ def main(argv: list[str] | None = None) -> int:
             return check_case, (context, name, variant, actual, receipts.get(name) if variant == 'correct' else None)
         def keep_case(index: int, result: object) -> None:
             results[index] = result
-        with stage('validate-and-compare'):
-            run_bounded(args.jobs, len(cases), prepare_case, keep_case, started=note)
+        compare_tally: dict[str, float] = {}
+        try:
+            with stage('validate-and-compare'):
+                run_bounded(args.jobs, len(cases), prepare_case, keep_case, started=note, tally=compare_tally)
+        finally:
+            keep_tally('validate-and-compare', compare_tally)
         for index in range(len(cases)):
             entry, rejected = results[index]
             if entry is not None:
