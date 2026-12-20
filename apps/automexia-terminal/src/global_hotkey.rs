@@ -205,7 +205,7 @@ fn parse_hotkey(trigger: &str) -> Result<HotKey, String> {
 
     for part in lowered.split('+') {
         match part.trim() {
-            "cmd" | "super" | "command" => modifiers |= Modifiers::SUPER,
+            "cmd" | "super" | "command" => modifiers |= Modifiers::META,
             "ctrl" | "control" => modifiers |= Modifiers::CONTROL,
             "alt" | "option" => modifiers |= Modifiers::ALT,
             "shift" => modifiers |= Modifiers::SHIFT,
@@ -346,7 +346,7 @@ mod tests {
         let hk = parse_hotkey("super+shift+q").unwrap();
         assert_eq!(
             hk,
-            HotKey::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyQ)
+            HotKey::new(Some(Modifiers::META | Modifiers::SHIFT), Code::KeyQ)
         );
         let hk = parse_hotkey("control+`").unwrap();
         assert_eq!(hk, HotKey::new(Some(Modifiers::CONTROL), Code::Backquote));
@@ -361,6 +361,14 @@ mod tests {
         assert_eq!(hk, HotKey::new(Some(Modifiers::CONTROL), Code::Numpad5));
         let hk = parse_hotkey("shift+insert").unwrap();
         assert_eq!(hk, HotKey::new(Some(Modifiers::SHIFT), Code::Insert));
+    }
+
+    #[test]
+    fn command_aliases_resolve_to_one_platform_key() {
+        let expected = HotKey::new(Some(Modifiers::META), Code::KeyQ);
+        for alias in ["cmd+q", "command+q", "super+q", "SUPER+Q"] {
+            assert_eq!(parse_hotkey(alias).unwrap(), expected, "{alias}");
+        }
     }
 
     #[derive(Default)]

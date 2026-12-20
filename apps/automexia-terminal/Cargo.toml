@@ -74,7 +74,7 @@ automexia-ssh-integration = { workspace = true }
 automexia-command-productivity = { workspace = true }
 automexia-image = { workspace = true }
 automexia-ui-model = { workspace = true }
-global-hotkey = "0.8.0"
+global-hotkey = "0.11.0"
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "registry"] }
 wgpu = { workspace = true }
