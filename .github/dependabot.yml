@@ -12,9 +12,40 @@ updates:
     groups:
       cargo:
         patterns: ['*']
+        # Minor and patch releases share one pull request. A major release gets
+        # its own pull request, so one breaking crate cannot hold back the rest
+        # and its CI result names the crate that needs work.
+        update-types: ['minor', 'patch']
       cargo-security:
         applies-to: security-updates
         patterns: ['*']
+    # Exact `=x.y.z` pins are reviewed by hand: other policy checks hold their
+    # exact text, so a Dependabot bump of one can never pass and used to fail
+    # every job of the grouped pull request it joined. Ignore applies to security
+    # updates too; the Dependency security job still fails on an advisory in a
+    # pinned crate. `tools/ci/check_dependabot_pins.py` keeps this list equal to
+    # the set of exact pins. See docs/CI-ASSURANCE.md, "Dependabot and exact pins".
+    ignore:
+      - dependency-name: accesskit
+      - dependency-name: accesskit_atspi_common
+      - dependency-name: accesskit_macos
+      - dependency-name: accesskit_unix
+      - dependency-name: accesskit_windows
+      - dependency-name: dispatch2
+      - dependency-name: flate2
+      - dependency-name: nucleo-matcher
+      - dependency-name: objc2-foundation
+      - dependency-name: phf
+      - dependency-name: rfd
+      - dependency-name: sctk-adwaita
+      - dependency-name: serde-saphyr
+      - dependency-name: skrifa
+      - dependency-name: taffy
+      - dependency-name: time
+      - dependency-name: wat
+      - dependency-name: windows-sys
+      - dependency-name: wit-parser
+      - dependency-name: zip
     open-pull-requests-limit: 10
     # The pull request policy requires Conventional Commits titles.
     commit-message:
