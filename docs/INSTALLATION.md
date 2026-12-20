@@ -7,11 +7,11 @@ Local builds are not signed release packages.
 
 For published installers and portable packages, use
 **[Automexia Releases](https://github.com/AmjedAllaya/automexia/releases)**.
-The `v0.0.5-alpha` pipeline targets Windows MSI/ZIP, Linux DEB/RPM/tar.gz and a
+The `v0.0.6-alpha` pipeline targets Windows MSI/ZIP, Linux DEB/RPM/tar.gz and a
 universal macOS DMG. Check the release's assets and validation notes; source
 availability does not mean a signed package has been published. A package
-carries the release's version, so the Windows installer for `v0.0.5-alpha` shows
-`0.0.5`. When it shows an older number, that release has no Windows installer
+carries the release's version, so the Windows installer for `v0.0.6-alpha` shows
+`0.0.6`. When it shows an older number, that release has no Windows installer
 yet and you downloaded the newest one that exists. Run `automexia --version`
 after installing to confirm what is installed.
 
