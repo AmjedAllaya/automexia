@@ -27,6 +27,12 @@ type. It is off by default, needs `sh` and `tic` on the host, and falls back to
 the portable type when anything fails. `automexia +ssh-cache` lists or forgets
 the hosts it remembers.
 
+Other tools that start a shell elsewhere, such as container shells, can pass the
+pane's terminal type on in the same way. See
+[Troubleshooting](../TROUBLESHOOTING.md#a-container-another-account-or-another-tool-reports-an-unknown-terminal-type)
+for a one-command fix and an optional setting that makes every pane use a
+portable type.
+
 ## Explicit local inventory
 
 Where the public build exposes local OpenSSH inventory, it reads only files the
