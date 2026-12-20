@@ -526,6 +526,10 @@ pub trait Handler {
     /// Set mouse cursor icon.
     fn set_mouse_cursor_icon(&mut self, _: CursorIcon) {}
 
+    /// Give the mouse cursor icon back to the terminal (`OSC 22` with an empty
+    /// shape name), undoing an earlier [`Self::set_mouse_cursor_icon`].
+    fn reset_mouse_cursor_icon(&mut self) {}
+
     /// Set progress bar report (OSC 9;4).
     fn set_progress_report(&mut self, _: crate::event::ProgressReport) {}
 
@@ -1391,6 +1395,9 @@ impl<U: Handler> Perform for Performer<'_, U> {
             },
 
             // Set mouse cursor shape.
+            b"22" if params.len() == 2 && params[1].is_empty() => {
+                self.handler.reset_mouse_cursor_icon()
+            }
             b"22" if params.len() == 2 => match osc::parse_mouse_cursor_icon(params[1]) {
                 Some(icon) => self.handler.set_mouse_cursor_icon(icon),
                 None => debug!("[osc 22] unrecognized cursor icon shape"),
@@ -2675,6 +2682,202 @@ mod tests {
                 assert_eq!(handler.printed, "ok");
             }
         }
+    }
+
+    #[test]
+    fn osc_numeric_fields_accept_only_ascii_digits() {
+        use crate::crosswords::grid::row::SemanticPrompt;
+
+        #[derive(Default)]
+        struct NumericHandler {
+            colors: Vec<usize>,
+            resets: Vec<usize>,
+            progress: Vec<(crate::event::ProgressState, Option<u8>)>,
+            prompts: Vec<(SemanticPrompt, Option<u64>)>,
+            replies: usize,
+        }
+        impl Handler for NumericHandler {
+            fn set_color(&mut self, index: usize, _: ColorRgb) {
+                self.colors.push(index);
+            }
+            fn reset_color(&mut self, index: usize) {
+                self.resets.push(index);
+            }
+            fn dynamic_color_sequence(&mut self, _: String, _: usize, _: &str) {
+                self.replies += 1;
+            }
+            fn set_progress_report(&mut self, report: crate::event::ProgressReport) {
+                self.progress.push((report.state, report.progress));
+            }
+            fn set_semantic_prompt(&mut self, mark: SemanticPrompt, id: Option<u64>) {
+                self.prompts.push((mark, id));
+            }
+        }
+
+        // Digit separators and signs that some integer parsers accept are not
+        // part of any OSC numeric field. Each of these must change nothing.
+        let rejected: &[&[u8]] = &[
+            b"\x1b]4;1_0;#123456\x07",
+            b"\x1b]4;+1;#123456\x07",
+            b"\x1b]4;+1;?\x07",
+            b"\x1b]4;0x1;#123456\x07",
+            b"\x1b]4;1;rgb:f_f/0/0\x07",
+            b"\x1b]10;rgb:f_f/0/0\x07",
+            b"\x1b]104;1_0\x07",
+            b"\x1b]104;+1\x07",
+        ];
+        for input in rejected {
+            let mut handler = NumericHandler::default();
+            Processor::default().advance(&mut handler, input);
+            assert!(
+                handler.colors.is_empty()
+                    && handler.resets.is_empty()
+                    && handler.replies == 0,
+                "{:?} changed state: colors {:?} resets {:?} replies {}",
+                String::from_utf8_lossy(input),
+                handler.colors,
+                handler.resets,
+                handler.replies
+            );
+        }
+
+        // A progress value that is not plain digits is dropped, not guessed.
+        for (input, progress) in [
+            (&b"\x1b]9;4;1;42\x07"[..], Some(42)),
+            (&b"\x1b]9;4;1;4_2\x07"[..], None),
+            (&b"\x1b]9;4;1;+42\x07"[..], None),
+        ] {
+            let mut handler = NumericHandler::default();
+            Processor::default().advance(&mut handler, input);
+            assert_eq!(
+                handler.progress,
+                [(crate::event::ProgressState::Set, progress)],
+                "{:?}",
+                String::from_utf8_lossy(input)
+            );
+        }
+
+        // The accepted forms still work.
+        let mut handler = NumericHandler::default();
+        Processor::default().advance(
+            &mut handler,
+            b"\x1b]4;10;#123456\x07\x1b]4;010;?\x07\x1b]104;10\x07",
+        );
+        assert_eq!(handler.colors, [10]);
+        assert_eq!(handler.replies, 1);
+        assert_eq!(handler.resets, [10]);
+
+        // Semantic prompt ids are unsigned decimal fields too.
+        for (input, id) in [
+            (&b"\x1b]133;A;aid=7\x07"[..], Some(7)),
+            (&b"\x1b]133;A;aid=+7\x07"[..], None),
+            (&b"\x1b]133;A;aid=7_0\x07"[..], None),
+            (&b"\x1b]133;A;aid=\x07"[..], None),
+            (&b"\x1b]133;A;aid=-7\x07"[..], None),
+        ] {
+            let mut handler = NumericHandler::default();
+            Processor::default().advance(&mut handler, input);
+            assert_eq!(
+                handler.prompts,
+                [(SemanticPrompt::Prompt, id)],
+                "{:?}",
+                String::from_utf8_lossy(input)
+            );
+        }
+    }
+
+    #[test]
+    fn osc22_empty_name_resets_the_mouse_cursor_icon() {
+        #[derive(Default)]
+        struct CursorIconHandler {
+            events: Vec<Option<CursorIcon>>,
+        }
+        impl Handler for CursorIconHandler {
+            fn set_mouse_cursor_icon(&mut self, icon: CursorIcon) {
+                self.events.push(Some(icon));
+            }
+            fn reset_mouse_cursor_icon(&mut self) {
+                self.events.push(None);
+            }
+        }
+
+        let input =
+            b"\x1b]22;pointer\x07\x1b]22;\x07\x1b]22;text\x1b\\\x1b]22;nonsense\x07\x1b]22;\x1b\\";
+        for split in 0..=input.len() {
+            let mut handler = CursorIconHandler::default();
+            let mut processor = Processor::default();
+            processor.advance(&mut handler, &input[..split]);
+            processor.advance(&mut handler, &input[split..]);
+            assert_eq!(
+                handler.events,
+                [
+                    Some(CursorIcon::Pointer),
+                    None,
+                    Some(CursorIcon::Text),
+                    None
+                ],
+                "split {split}"
+            );
+        }
+    }
+
+    #[test]
+    fn special_color_sequences_are_consumed_without_changing_colors() {
+        #[derive(Default)]
+        struct SpecialColorHandler {
+            changes: usize,
+            printed: String,
+        }
+        impl Handler for SpecialColorHandler {
+            fn input(&mut self, c: char) {
+                self.printed.push(c);
+            }
+            fn set_color(&mut self, _: usize, _: ColorRgb) {
+                self.changes += 1;
+            }
+            fn reset_color(&mut self, _: usize) {
+                self.changes += 1;
+            }
+            fn dynamic_color_sequence(&mut self, _: String, _: usize, _: &str) {
+                self.changes += 1;
+            }
+        }
+
+        // Automexia keeps no special colors, so OSC 5, 105 and 113-119 do
+        // nothing, and the text around them is untouched.
+        let mut handler = SpecialColorHandler::default();
+        Processor::default().advance(
+            &mut handler,
+            b"a\x1b]5;0;#ffffff\x07b\x1b]5;0;?\x07c\x1b]105;0\x07d\x1b]113\x07e\x1b]119;\x1b\\f",
+        );
+        assert_eq!(handler.changes, 0);
+        assert_eq!(handler.printed, "abcdef");
+    }
+
+    #[test]
+    fn utf8_in_a_dcs_string_is_payload_through_the_processor() {
+        // `Ü` is C3 9C: the 9C must not end the DCS and let the rest print.
+        let mut handler = ProtocolBoundaryHandler::default();
+        let mut processor = Processor::default();
+        processor.advance(&mut handler, b"\x1bPq~\xc3\x9c\xe2\x82\xac~\x1b\\after");
+
+        assert_eq!(handler.sixel_starts, 1);
+        assert_eq!(handler.sixel_finishes, 1);
+        assert_eq!(handler.sixel_bytes, b"~\xc3\x9c\xe2\x82\xac~");
+        assert_eq!(handler.printed, "after");
+    }
+
+    #[test]
+    fn xtgettcap_skips_a_name_with_a_utf8_byte_and_answers_the_rest() {
+        let mut handler = ProtocolBoundaryHandler::default();
+        let mut processor = Processor::default();
+        processor.advance(&mut handler, b"\x1bP+q\xc3\x9c;544E\x1b\\after");
+
+        assert_eq!(
+            handler.xtgettcap_responses,
+            ["\x1bP1+r544E=6175746F6D65786961\x1b\\"]
+        );
+        assert_eq!(handler.printed, "after");
     }
 
     #[test]

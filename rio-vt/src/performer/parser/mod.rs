@@ -434,7 +434,12 @@ impl Parser {
     #[inline(always)]
     fn advance_dcs_passthrough<P: Perform>(&mut self, performer: &mut P, byte: u8) {
         match byte {
-            0x00..=0x17 | 0x19 | 0x1C..=0x7E => performer.put(byte),
+            // Bytes 0x80..=0xFF are payload, like in APC, SOS and PM strings.
+            // DCS payloads carry UTF-8 text, and a raw 0x9C is
+            // indistinguishable from a UTF-8 continuation byte (`Ü` is
+            // `C3 9C`), so it must not act as an 8-bit ST. Strings end with
+            // `ESC \` and abort with CAN or SUB.
+            0x00..=0x17 | 0x19 | 0x1C..=0x7E | 0x80..=0xFF => performer.put(byte),
             0x18 | 0x1A => {
                 performer.dcs_cancel();
                 performer.execute(byte);
@@ -446,11 +451,6 @@ impl Parser {
                 self.state = State::Escape
             }
             0x7F => (),
-            0x9C => {
-                performer.unhook();
-                self.state = State::Ground
-            }
-            _ => (),
         }
     }
 
@@ -1305,10 +1305,9 @@ fn find_string_c0(bytes: &[u8]) -> usize {
     bytes.len()
 }
 
-/// Find a byte that cannot be sent directly to DCS `put`.
+/// Find a byte that cannot be sent directly to DCS `put`: CAN, SUB, ESC and
+/// DEL. Bytes `0x80..=0xFF` are payload and pass through.
 fn find_dcs_boundary(bytes: &[u8]) -> usize {
-    const LO: u64 = 0x0101_0101_0101_0101;
-    const HI: u64 = 0x8080_8080_8080_8080;
     #[inline(always)]
     fn equals(word: u64, byte: u8) -> u64 {
         const LO: u64 = 0x0101_0101_0101_0101;
@@ -1320,9 +1319,10 @@ fn find_dcs_boundary(bytes: &[u8]) -> usize {
     let mut index = 0;
     while index + 8 <= bytes.len() {
         let word = u64::from_le_bytes(bytes[index..index + 8].try_into().unwrap());
-        let value = word ^ (LO * 0x7f);
-        let stop = (word & HI)
-            | (value.wrapping_sub(LO) & !value & HI)
+        // Each `equals` can flag false positives only above a true match, so
+        // the lowest flagged byte of the union is a real boundary. Bytes of
+        // 0x80 or more never match and stay in the run.
+        let stop = equals(word, 0x7f)
             | equals(word, 0x18)
             | equals(word, 0x1a)
             | equals(word, 0x1b);
@@ -1332,8 +1332,7 @@ fn find_dcs_boundary(bytes: &[u8]) -> usize {
         index += 8;
     }
     while index < bytes.len() {
-        let byte = bytes[index];
-        if matches!(byte, 0x18 | 0x1a | 0x1b | 0x7f) || byte >= 0x80 {
+        if matches!(bytes[index], 0x18 | 0x1a | 0x1b | 0x7f) {
             return index;
         }
         index += 1;
@@ -1754,6 +1753,7 @@ mod tests {
             format!("\x1b]52;c;{payload}\x1b\\next").into_bytes(),
             format!("\x1b_Gf=100,a=T;{payload}\x1b\\tail").into_bytes(),
             b"\x1bP0;1q#0;2;0;0;0#1~~@@\x09data\x7fmore\x1b\\after".to_vec(),
+            b"\x1bPq~\xc3\x9c\xc3\x9b31m\xe2\x82\xac\xff\x80~\x1b\\tail".to_vec(),
             b"\x1bXsos payload\x1b\\g\x1b^pm payload\x07g".to_vec(),
             b"plain\x1b[31m\x1b]0;title\x07\x1b[0mtext".to_vec(),
         ];
@@ -2401,13 +2401,13 @@ mod tests {
 
     #[test]
     fn dcs_reset() {
-        const INPUT: &[u8] = b"\x1b[3;1\x1bP1$tx\x9c";
+        const INPUT: &[u8] = b"\x1b[3;1\x1bP1$tx\x1b\\";
         let mut dispatcher = Dispatcher::default();
         let mut parser = Parser::default();
 
         parser.advance(&mut dispatcher, INPUT);
 
-        assert_eq!(dispatcher.dispatched.len(), 3);
+        assert_eq!(dispatcher.dispatched.len(), 4);
         match &dispatcher.dispatched[0] {
             Sequence::DcsHook(params, intermediates, ignore, _) => {
                 assert_eq!(intermediates, b"$");
@@ -2418,17 +2418,18 @@ mod tests {
         }
         assert_eq!(dispatcher.dispatched[1], Sequence::DcsPut(b'x'));
         assert_eq!(dispatcher.dispatched[2], Sequence::DcsUnhook);
+        assert_eq!(dispatcher.dispatched[3], Sequence::Esc(vec![], false, 0x5C));
     }
 
     #[test]
     fn parse_dcs() {
-        const INPUT: &[u8] = b"\x1bP0;1|17/ab\x9c";
+        const INPUT: &[u8] = b"\x1bP0;1|17/ab\x1b\\";
         let mut dispatcher = Dispatcher::default();
         let mut parser = Parser::default();
 
         parser.advance(&mut dispatcher, INPUT);
 
-        assert_eq!(dispatcher.dispatched.len(), 7);
+        assert_eq!(dispatcher.dispatched.len(), 8);
         match &dispatcher.dispatched[0] {
             Sequence::DcsHook(params, _, _, c) => {
                 assert_eq!(params, &[[0], [1]]);
@@ -2440,6 +2441,193 @@ mod tests {
             assert_eq!(dispatcher.dispatched[1 + i], Sequence::DcsPut(*byte));
         }
         assert_eq!(dispatcher.dispatched[6], Sequence::DcsUnhook);
+    }
+
+    /// Strip the DCS header and the `ESC \` that ends the string, so a test can
+    /// compare only the payload events.
+    fn dcs_events_after_hook(dispatcher: &Dispatcher) -> &[Sequence] {
+        let hook = dispatcher
+            .dispatched
+            .iter()
+            .position(|sequence| matches!(sequence, Sequence::DcsHook(..)))
+            .expect("the DCS header must hook");
+        &dispatcher.dispatched[hook + 1..]
+    }
+
+    #[test]
+    fn dcs_passthrough_keeps_every_high_byte_as_payload() {
+        for byte in 0x80..=0xFF_u8 {
+            // One byte, then a run long enough for the word-at-a-time search.
+            for payload in [vec![byte], vec![byte; 24]] {
+                let mut input = b"\x1bPq".to_vec();
+                input.extend_from_slice(&payload);
+                input.extend_from_slice(b"\x1b\\");
+
+                let mut expected: Vec<Sequence> =
+                    payload.iter().map(|byte| Sequence::DcsPut(*byte)).collect();
+                expected.push(Sequence::DcsUnhook);
+                expected.push(Sequence::Esc(vec![], false, 0x5C));
+
+                let mut whole = Dispatcher::default();
+                Parser::default().advance(&mut whole, &input);
+                assert_eq!(
+                    dcs_events_after_hook(&whole),
+                    expected,
+                    "whole {byte:#04x} x{}",
+                    payload.len()
+                );
+
+                let mut bytewise = Dispatcher::default();
+                let mut parser = Parser::default();
+                for byte in &input {
+                    parser.advance(&mut bytewise, std::slice::from_ref(byte));
+                }
+                assert_eq!(
+                    dcs_events_after_hook(&bytewise),
+                    expected,
+                    "bytewise {byte:#04x} x{}",
+                    payload.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn utf8_dcs_payload_is_not_ended_by_a_continuation_byte() {
+        // `Ü` is C3 9C and `Û` is C3 9B: the second bytes are the 8-bit ST and
+        // CSI introducers. Neither may end the string or start a sequence.
+        const INPUT: &[u8] = b"\x1bPq\xc3\x9c\xc3\x9b31m\xe2\x82\xac\x1b\\after";
+        let mut dispatcher = Dispatcher::default();
+        Parser::default().advance(&mut dispatcher, INPUT);
+
+        let puts: Vec<u8> = dispatcher
+            .dispatched
+            .iter()
+            .filter_map(|sequence| match sequence {
+                Sequence::DcsPut(byte) => Some(*byte),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(puts, b"\xc3\x9c\xc3\x9b31m\xe2\x82\xac");
+        assert_eq!(
+            dispatcher
+                .dispatched
+                .iter()
+                .filter(|sequence| matches!(sequence, Sequence::DcsUnhook))
+                .count(),
+            1
+        );
+        assert!(!dispatcher
+            .dispatched
+            .iter()
+            .any(|sequence| matches!(sequence, Sequence::Csi(..))));
+        let printed: String = dispatcher
+            .dispatched
+            .iter()
+            .filter_map(|sequence| match sequence {
+                Sequence::Print(c) => Some(*c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(printed, "after");
+    }
+
+    #[test]
+    fn can_sub_and_esc_still_end_a_dcs_string() {
+        for (end, cancels) in [(0x18_u8, true), (0x1A, true), (0x1B, false)] {
+            let input = [b"\x1bPqab".as_slice(), &[end], b"c"].concat();
+            let mut dispatcher = Dispatcher::default();
+            Parser::default().advance(&mut dispatcher, &input);
+
+            let unhooks = dispatcher
+                .dispatched
+                .iter()
+                .filter(|sequence| matches!(sequence, Sequence::DcsUnhook))
+                .count();
+            // CAN and SUB abort through `dcs_cancel` and are executed; ESC
+            // closes the string normally.
+            assert_eq!(unhooks, usize::from(!cancels), "end {end:#04x}");
+            assert_eq!(
+                dispatcher.dispatched.contains(&Sequence::Execute(end)),
+                cancels,
+                "end {end:#04x}"
+            );
+            if cancels {
+                // Ground again: the trailing byte prints.
+                assert_eq!(
+                    dispatcher.dispatched.last(),
+                    Some(&Sequence::Print('c')),
+                    "end {end:#04x}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn dcs_ignore_discards_high_bytes_without_starting_a_sequence() {
+        // A parameter byte after an intermediate makes the header invalid, so
+        // the string is consumed without being hooked.
+        const INPUT: &[u8] = b"\x1bP$0\xc3\x9b31m\x9c\xff\x1b\\after";
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::default();
+        parser.advance(&mut dispatcher, INPUT);
+
+        assert_eq!(
+            dispatcher.dispatched[0],
+            Sequence::Esc(vec![], false, 0x5C),
+            "nothing but the final ESC \\ dispatches: {:?}",
+            dispatcher.dispatched
+        );
+        let printed: String = dispatcher
+            .dispatched
+            .iter()
+            .filter_map(|sequence| match sequence {
+                Sequence::Print(c) => Some(*c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(printed, "after");
+        assert!(dispatcher.dispatched.iter().all(|sequence| !matches!(
+            sequence,
+            Sequence::DcsHook(..)
+                | Sequence::DcsPut(_)
+                | Sequence::DcsUnhook
+                | Sequence::Csi(..)
+        )));
+    }
+
+    #[test]
+    fn sub_cancels_an_osc_like_can() {
+        for cancel in [0x18_u8, 0x1A] {
+            let input = [
+                b"\x1b]2;cancelled".as_slice(),
+                &[cancel],
+                b"\x1b]2;recovered\x07",
+            ]
+            .concat();
+            let mut dispatcher = Dispatcher::default();
+            let mut parser = Parser::default();
+            parser.advance(&mut dispatcher, &input);
+
+            let osc: Vec<_> = dispatcher
+                .dispatched
+                .iter()
+                .filter(|sequence| matches!(sequence, Sequence::Osc(..)))
+                .collect();
+            assert_eq!(
+                osc,
+                [&Sequence::Osc(
+                    vec![b"2".to_vec(), b"recovered".to_vec()],
+                    true
+                )],
+                "cancel {cancel:#04x}"
+            );
+            assert!(
+                dispatcher.dispatched.contains(&Sequence::Execute(cancel)),
+                "cancel {cancel:#04x}"
+            );
+            assert_eq!(parser.osc_raw.len(), 0);
+        }
     }
 
     #[test]

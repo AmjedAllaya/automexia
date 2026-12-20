@@ -259,6 +259,95 @@ fn fragmented_utf8(c: &mut Criterion) {
     group.finish();
 }
 
+/// Counts what a DCS handler is given: the bytes of every string and how many
+/// strings were opened and closed.
+#[derive(Default)]
+struct DcsCounter {
+    hooks: u64,
+    bytes: u64,
+    unhooks: u64,
+}
+
+impl rio_vt::performer::parser::Perform for DcsCounter {
+    fn hook(
+        &mut self,
+        _params: &rio_vt::performer::parser::Params,
+        _intermediates: &[u8],
+        _ignore: bool,
+        _action: char,
+    ) {
+        self.hooks += 1;
+    }
+
+    fn put(&mut self, _byte: u8) {
+        self.bytes += 1;
+    }
+
+    fn put_slice(&mut self, bytes: &[u8]) {
+        self.bytes += bytes.len() as u64;
+    }
+
+    fn unhook(&mut self) {
+        self.unhooks += 1;
+    }
+}
+
+/// DCS strings in the two shapes programs send: sixel-like ASCII data, and the
+/// same size of text with UTF-8 in it, as a tmux control-mode `%output` line
+/// carries. The parser must hand every payload byte to the handler.
+fn dcs_passthrough(c: &mut Criterion) {
+    const STRINGS: usize = 1024;
+    const PAYLOAD: usize = 4096;
+    let build = |unit: &str| {
+        let payload = unit.repeat(PAYLOAD / unit.len() + 1).into_bytes();
+        let payload = &payload[..PAYLOAD];
+        let mut bytes = Vec::with_capacity(STRINGS * (PAYLOAD + 16));
+        for _ in 0..STRINGS {
+            bytes.extend_from_slice(b"\x1bP0;1q");
+            bytes.extend_from_slice(payload);
+            bytes.extend_from_slice(b"\x1b\\");
+        }
+        bytes
+    };
+    let cases = [
+        ("ascii", build("#0;2;0;0;0#1~~@@vv@@~~$#2??}}GG}}??-")),
+        (
+            "utf8",
+            build("%output %1 caf\u{e9} \u{65e5}\u{672c}\u{8a9e} \u{2713}\\012\r\n"),
+        ),
+    ];
+
+    let mut group = c.benchmark_group("dcs_passthrough");
+    group.sample_size(30);
+    for (name, bytes) in &cases {
+        // The oracle is the fixture: every string opens once, closes once, and
+        // delivers exactly its payload.
+        let mut counter = DcsCounter::default();
+        rio_vt::performer::parser::Parser::new().advance(&mut counter, bytes);
+        assert_eq!(counter.hooks, STRINGS as u64, "{name}");
+        assert_eq!(counter.unhooks, STRINGS as u64, "{name}");
+        assert_eq!(counter.bytes, (STRINGS * PAYLOAD) as u64, "{name}");
+
+        group.throughput(Throughput::Bytes(bytes.len() as u64));
+        group.bench_function(*name, |b| {
+            b.iter_batched(
+                || {
+                    (
+                        rio_vt::performer::parser::Parser::new(),
+                        DcsCounter::default(),
+                    )
+                },
+                |(mut parser, mut sink)| {
+                    parser.advance(&mut sink, bytes);
+                    sink
+                },
+                criterion::BatchSize::LargeInput,
+            );
+        });
+    }
+    group.finish();
+}
+
 fn bench(c: &mut Criterion) {
     c.bench_function("processor_default_lazy_control_buffers", |b| {
         b.iter(Processor::default);
@@ -1113,6 +1202,7 @@ criterion_group!(
     color_setup,
     clipboard_paste_preparation,
     fragmented_utf8,
+    dcs_passthrough,
     bench,
     grid_resize,
     unix_prompt_startup_resize,
