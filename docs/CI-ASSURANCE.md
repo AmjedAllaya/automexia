@@ -46,7 +46,7 @@ repository has since become public, which removes that plan limit; see
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
-| `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI run whose only failures are hosted jobs that never received a runner, at most twice; see [Runner capacity retry](#runner-capacity-retry) |
+| `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI or first-alpha build run whose only failures are hosted jobs that never received a runner (and the first-alpha gate that follows them), within a per-workflow attempt budget; see [Runner capacity retry](#runner-capacity-retry) |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
 | `.github/workflows/performance-trend.yml` | Weekly hosted Linux run of the same-run speedup rules, with the trend history and drift check (also manual) |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
@@ -226,14 +226,19 @@ Nothing was compiled, so the red check says nothing about the change, yet it
 stayed red until someone re-ran it by hand.
 
 A running workflow cannot re-run itself, so `runner-capacity-retry.yml` reacts to
-the finished `CI` run and `tools/ci/retry_unacquired_jobs.py` makes the decision.
-It re-runs the failed jobs of that run only when all of these hold:
+the finished `CI` run and to the finished `First alpha release` build, and
+`tools/ci/retry_unacquired_jobs.py` makes the decision. It re-runs the failed
+jobs of that run only when all of these hold:
 
-- the workflow is on the reviewed allow-list (`.github/workflows/ci.yml` only;
-  release and publication workflows are never re-run automatically) and the run
+- the workflow is on the reviewed allow-list (`.github/workflows/ci.yml` and
+  `.github/workflows/first-alpha.yml`; the owner's publication step, the stable
+  release and every other workflow are never re-run automatically) and the run
   came from this repository, so a fork's run is left for a maintainer;
-- the run finished as `failure` or `cancelled` and has fewer than three attempts,
-  which allows the original attempt plus at most two automatic re-runs;
+- the run finished as `failure` or `cancelled` and has fewer attempts than its
+  workflow's budget: three for `CI` (the original attempt plus at most two
+  automatic re-runs) and five for the first-alpha build, whose six macOS jobs
+  run for hours and lost a runner in three of the four attempts of the first
+  proof run on 2026-12-21;
 - every job that did not succeed or skip is `cancelled` or `failed`, ran no step,
   never held a runner, and has a failure-level annotation containing the
   signature above. The GitHub notice "jobs targeting macOS arm64 runners may
@@ -242,7 +247,19 @@ It re-runs the failed jobs of that run only when all of these hold:
 One job that did run and did not pass therefore prevents the re-run, and so does
 a job cancelled by a newer push or by a person, because neither carries the
 annotation. A real test, policy or compile failure is never retried or hidden;
-the job list is also refused when it is truncated. Each decision is printed as one
+the job list is also refused when it is truncated.
+
+The first-alpha build has one more kind of job: `Require every first-alpha
+platform and quality gate` and, in a rehearsal, `Record rehearsal evidence` run
+even when a job they wait for did not run, and then fail only because of it. When
+at least one job never received a runner, these two named jobs may be among the
+failures; they are re-run with it and are never the reason for the retry. On
+their own, with any other job that did run and fail, or in any other workflow,
+they are an ordinary failure and prevent the re-run. If a gate fails again for a
+real reason, the next attempt stops the retry, and the attempt budget bounds the
+cost either way. The re-run builds and signs the same commit with the same
+secret as the first attempt and never publishes: publication stays the owner's
+separate step. Each decision is printed as one
 JSON line and added to the job summary, including why a run was not re-run.
 
 - The workflow checks out only the default branch and calls the Actions API. It
@@ -253,27 +270,32 @@ JSON line and added to the job summary, including why a run was not re-run.
   `zizmor: ignore[dangerous-triggers]` comment, on that trigger, and rejects
   `ref`, `repository`, artifact, cache and secret use.
 - The cost is bounded: each automatic attempt waits at most the same 15 minutes for
-  a runner, so a run that never gets a macOS runner stops after three attempts
-  with the failure still visible, and a run that does get one finishes in about
-  four minutes. A macOS job that eventually runs bills the same as a first try.
+  a runner, so a `CI` run that never gets a macOS runner stops after three
+  attempts and a first-alpha run after five, with the failure still visible. A
+  `CI` run that does get one finishes in about four minutes. A macOS job that
+  eventually runs bills the same as a first try, and a first-alpha re-run repeats
+  only the failed jobs and the jobs that wait for them.
 - Setting the repository variable `AUTOMEXIA_CI_CAPACITY_RETRY` to `off` skips the
   workflow; removing the variable turns it back on.
-- Manual dispatch with a CI `run_id` reports the decision for any run without
+- Manual dispatch with a `CI` or first-alpha `run_id` reports the decision for any run without
   changing anything. Tick `apply` to let it re-run. This is also the way to check
   the behavior after a change, because a `workflow_run` workflow cannot run from
   a pull request: GitHub uses the copy on the default branch.
 - `test_retry_unacquired_jobs.py` pins the decision with the real API shapes of a
   capacity failure: re-run, mixed failure, newer-push cancellation, notice-only
-  annotation, attempt budget, fork, other workflow, truncated list, malformed
-  input and API failure. `check_free_plan_contract.py` freezes the trigger,
-  permissions, off switch, `APPLY` rule, timeout, single job, and the absence of
-  pull request code, secrets, and compilation.
+  annotation, attempt budget per workflow, fork, other workflow, truncated list,
+  malformed input and API failure, and for the first-alpha build the aggregate
+  gate that follows a lost runner, the same gate on its own, beside a real
+  failure, or in `CI`. `check_free_plan_contract.py` freezes the two-workflow
+  trigger, both workflow names, permissions, off switch, `APPLY` rule, timeout,
+  single job, and the absence of pull request code, secrets, and compilation.
 
 The 15-minute wait and the notice are GitHub's, so this does not make a missing
 runner available; it removes the manual step and the unread red check. A pull
-request whose macOS job still fails after three attempts, or from a fork, needs
-**Re-run failed jobs** from the Checks tab after capacity returns. Do not merge
-it with that job red and never treat the cancellation as a pass.
+request whose macOS job still fails after three attempts, a release build that
+still fails after five, or a run from a fork, needs **Re-run failed jobs** from
+the Checks tab after capacity returns. Do not merge it with that job red and
+never treat the cancellation as a pass.
 
 ## Build performance and artifact isolation
 
