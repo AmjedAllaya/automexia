@@ -1,0 +1,87 @@
+# In-app updates guide
+
+This guide is the one place for how Automexia finds, verifies and installs a
+newer version, and for what exists today.
+[ADR 0114](adr/0114-in-app-updates.md) records why the design is shaped this way,
+and the [threat model](UPDATES-THREAT-MODEL.md) records what it defends against.
+This guide holds the procedures and limits that change more often.
+
+The feature is built in stages, so this guide is a skeleton. Every section carries
+a status line that uses the repository's [status language](DOCUMENTATION.md#status-language):
+
+- `Status: Available` means the behavior exists and the section describes it.
+- `Status: Not implemented (planned, step N)` means nothing described in the
+  section runs yet. The number names the delivery step that completes the
+  section. A section stays not implemented until everything it describes exists,
+  and the pull request that completes it changes its status in the same change.
+
+Until a section is available, do not rely on it. To get a newer version today,
+follow [Installation](INSTALLATION.md).
+
+## What exists today
+
+Status: Available
+
+A person downloads a package from the
+[releases page](https://github.com/AmjedAllaya/automexia/releases), checks it
+against the signed checksums as [Release trust](RELEASE-TRUST.md) describes, and
+installs it with the platform's own installer. The product does not check for
+new versions, does not contact any server for updates, and does not change its
+own files.
+
+## Delivery steps
+
+| Step | Delivers | Status |
+|---|---|---|
+| 1 | The decision record, this guide and the threat model | Available |
+| 2 | Release metadata: signed `update-info.json` and a per-package `install-receipt.json` | Not implemented (planned, step 2) |
+| 3 | The pure update library: ordering, signed-checksum verification and the state machine | Not implemented (planned, step 3) |
+| 4 | The update helper and `amx update check`, without applying anything | Not implemented (planned, step 4) |
+| 5 | Applying and rollback for Windows packages | Not implemented (planned, step 5) |
+| 6 | Applying and rollback for macOS | Not implemented (planned, step 6) |
+| 7 | Applying and rollback for Linux packages and portable archives | Not implemented (planned, step 7) |
+| 8 | The Updates page, indicator and "What's new" | Not implemented (planned, step 8) |
+| 9 | The scheduler topic, the first-run question, settings and opt-outs | Not implemented (planned, step 9) |
+| 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Not implemented (planned, step 10) |
+| 11 | The first release that contains the updater | Not implemented (planned, step 11) |
+
+## Checking for updates
+
+Status: Not implemented (planned, step 4)
+
+Planned behavior: the helper lists releases of this repository, ignores any that
+are not strictly newer by the shared version ordering, and verifies the signed
+checksums before reporting anything. Nothing is installed by a check.
+
+## Installing an update
+
+Status: Not implemented (planned, step 5)
+
+Planned behavior: one click stages the update, verifies it again, asks for the
+platform's single confirmation where one is unavoidable, applies it, starts the
+new build as a smoke test, and keeps the previous build for rollback.
+
+## Turning updates off
+
+Status: Not implemented (planned, step 9)
+
+Planned behavior: a first-run choice and a setting turn automatic checks off.
+With checks off, the product makes no update requests. A policy file for managed
+machines arrives in step 10.
+
+## Rolling back
+
+Status: Not implemented (planned, step 5)
+
+Planned behavior: `amx update rollback` restores the previous build, and a failed
+smoke test rolls back on its own.
+
+## Known limits
+
+Status: Not implemented (planned, step 11)
+
+- The first release that contains the updater must be installed by hand.
+- Windows asks for administrator approval once per update because the installer
+  is per-machine.
+- Restarting after an update ends running shell sessions. The workspace layout is
+  restored, as [ADR 0090](adr/0090-topology-only-workspace-recovery.md) describes.
