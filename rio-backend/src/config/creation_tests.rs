@@ -27,6 +27,40 @@ fn starter_publication_preserves_existing_bytes_and_reports_the_outcome() {
 }
 
 #[test]
+fn former_starter_is_kept_and_new_starters_link_the_current_repository() {
+    // Starters written before the source repository was renamed link the
+    // former name. Creation never rewrites an existing file, so they keep
+    // their bytes; only new files get the current documentation link.
+    let former = concat!(
+        "# See the configuration reference: https://github.com/AmjedAllaya/",
+        "automexia-terminal",
+        "/tree/main/docs\n\n"
+    )
+    .as_bytes();
+    let existing = tempfile::tempdir().unwrap();
+    let path = existing.path().join("config.toml");
+    fs::write(&path, former).unwrap();
+    assert_eq!(
+        create_config_file(Some(path.clone())).unwrap(),
+        CreateConfigOutcome::AlreadyExists
+    );
+    assert_eq!(fs::read(&path).unwrap(), former);
+
+    let fresh = tempfile::tempdir().unwrap();
+    let path = fresh.path().join("config.toml");
+    assert_eq!(
+        create_config_file(Some(path.clone())).unwrap(),
+        CreateConfigOutcome::Created
+    );
+    let created = fs::read(&path).unwrap();
+    assert_eq!(created, STARTER);
+    assert_ne!(created, former);
+    assert!(std::str::from_utf8(&created)
+        .unwrap()
+        .contains("https://github.com/AmjedAllaya/automexia/tree/main/docs\n"));
+}
+
+#[test]
 fn concurrent_starter_creators_publish_one_complete_file_without_staging_leaks() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("config.toml");
