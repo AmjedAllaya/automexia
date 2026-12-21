@@ -2960,6 +2960,7 @@ fn verify_architecture() -> TaskResult {
             "automexia-connectivity",
             &[
                 "automexia-extension-api",
+                "automexia-strict-json",
                 "base64",
                 "blake3",
                 "criterion",
@@ -3090,6 +3091,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ecosystem",
             &[
+                "automexia-strict-json",
                 "criterion",
                 "proptest",
                 "serde",
