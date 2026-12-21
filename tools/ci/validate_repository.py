@@ -19,6 +19,7 @@ import yaml
 
 from markdown_anchors import markdown_anchors
 from version_bump import check as check_version_sources
+from changelog_assemble import ChangelogError, load_fragments, scan as scan_changelog_fragments
 
 from check_command_productivity import (
     validate_repository as validate_command_productivity,
@@ -93,6 +94,20 @@ EXCLUDED_PARTS = {
 }
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 ACTION_USE = re.compile(r"^\s*-\s+uses:\s*([^\s#]+)", re.MULTILINE)
+
+
+def validate_changelog_fragments() -> int:
+    """Fail a pull request whose own fragment is malformed, not the release that assembles it.
+
+    Only problems fail; warnings (a fragment in a subfolder, a heading inside a body)
+    are shown by `changelog_assemble.py --dry-run`, which keeps this check green while the
+    one-time backlog assembly is pending.
+    """
+    fragments, problems, warnings = load_fragments(ROOT)
+    result = scan_changelog_fragments(fragments, problems, warnings)
+    if result.problems:
+        raise ChangelogError(result.problems[:20])
+    return result.fragments
 
 
 def files_with_suffixes(*suffixes: str) -> list[Path]:
@@ -346,6 +361,8 @@ def validate() -> None:
     counts["release trust policy"] = 1
 
     counts["version-bearing files"] = check_version_sources(ROOT)
+
+    counts["changelog fragments"] = validate_changelog_fragments()
 
     stable_release_policy = load_stable_release_policy()
     validate_stable_release_policy(stable_release_policy)
