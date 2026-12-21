@@ -2995,6 +2995,13 @@ alpha of the approved image and nothing else: a missing or foreign channel, a
 revoked approval, a different source image, a version-only record and a stable
 workspace version are each refused.
 
+`test_first_alpha.py` also covers the build authorization that `first_alpha.py
+resolve` computes from a run's event, actor, ref, commit and inputs: only the
+schedule and the repository owner's manual run may build, every other event name
+fails closed, release mode needs the exact current `main` commit and the
+acknowledgement, a requested version or commit must equal the checkout's, and no
+refusal echoes a request value into the log.
+
 These tests are local preparation evidence. Native Windows installer lifecycle,
 macOS Gatekeeper/notarization and the required controlled hardware jobs must
 still pass for the exact release source before publication.
