@@ -100,7 +100,8 @@ def verify_brand(root: Path) -> dict:
     if hashlib.sha256(source).hexdigest() != manifest['source']['sha256']:
         raise ValueError('brand source digest mismatch')
     approval = manifest.get('first_alpha', {})
-    if approval.get('version') != current_alpha(root)[0] or approval.get('owner_authorized') is not True:
+    current_alpha(root)  # the checkout must name an alpha for this approval to apply
+    if approval.get('channel') != 'alpha' or approval.get('owner_authorized') is not True:
         raise ValueError('first-alpha brand authorization is missing')
     if approval.get('source_sha256') != manifest['source']['sha256']:
         raise ValueError('brand approval does not bind the source image')

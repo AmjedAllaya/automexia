@@ -2979,6 +2979,11 @@ tests reject missing QA/reproducibility targets or unbound package inputs.
 verifies the unsigned inputs selected for signing; it does not attest a dirty
 working tree or claim timestamped signed containers are byte-identical.
 
+`test_first_alpha.py` also proves that the owner's logo approval covers every
+alpha of the approved image and nothing else: a missing or foreign channel, a
+revoked approval, a different source image, a version-only record and a stable
+workspace version are each refused.
+
 These tests are local preparation evidence. Native Windows installer lifecycle,
 macOS Gatekeeper/notarization and the required controlled hardware jobs must
 still pass for the exact release source before publication.

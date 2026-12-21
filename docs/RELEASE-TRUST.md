@@ -309,6 +309,13 @@ or commit, and the public SBOM step accepts any well-formed alpha. A malformed
 suffix such as `-beta` or `-ALPHA`, a leading zero, or a number above the
 installer limits is rejected for every field.
 
+The owner's logo approval covers the alpha channel, not one version:
+`assets/brand/ASSET-MANIFEST.toml` records `channel = "alpha"` with the SHA-256 of
+the exact source image, and `first_alpha.py brand` still verifies that digest, the
+PNG sizes and the icon containers. A different image, a stable version, a revoked
+approval (`owner_authorized = false`) or a missing channel stops the release
+preflight.
+
 The workflow accepts only the exact first-alpha version and current main,
 requires owner acknowledgement, and produces a signed bundle with read-only
 repository permissions. Build and native-test jobs have no signing credentials.

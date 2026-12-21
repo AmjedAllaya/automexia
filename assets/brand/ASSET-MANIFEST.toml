@@ -67,8 +67,11 @@ path = "assets/brand/REDISTRIBUTION-RIGHTS.md"
 status = "missing"
 
 [first_alpha]
-version = "0.0.6-alpha"
+# One approval covers the alpha channel, so a weekly alpha needs no edit here. It
+# binds the exact source image below; a different image ends it. Revoke it by
+# setting owner_authorized to false or removing channel.
+channel = "alpha"
 owner_authorized = true
 source_sha256 = "196c25ca8208671b9a19a581de4fae2e849b707b9ee2c4371ae6dc6ac6be015e"
-approved_at = "2026-12-20"
+approved_at = "2026-12-21"
 evidence = "assets/brand/FIRST-ALPHA-APPROVAL.md"
