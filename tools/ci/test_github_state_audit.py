@@ -15,6 +15,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -330,6 +331,52 @@ class HttpTransportTests(unittest.TestCase):
         transport = AUDIT.HttpTransport("https://api.github.com", TOKEN, opener=HugeOpener())
         with self.assertRaisesRegex(AUDIT.AuditError, "exceeded"):
             transport.get(f"/repos/{REPOSITORY}")
+
+
+class CertificateFailureTests(unittest.TestCase):
+    """A Python without root certificates must say how to fix it, with checking left on."""
+
+    @staticmethod
+    def _transport_failing_with(error: BaseException):
+        class FailingOpener:
+            def open(self, request, timeout=None):  # noqa: ANN001 - urllib interface
+                raise error
+
+        return AUDIT.HttpTransport("https://api.github.com", TOKEN, opener=FailingOpener())
+
+    def test_a_certificate_failure_explains_the_fix_and_keeps_checking_on(self):
+        failure = ssl.SSLCertVerificationError(
+            1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate"
+        )
+        # A real handshake failure carries a short reason string, as the interpreter sets it.
+        failure.reason = "CERTIFICATE_VERIFY_FAILED"
+        for label, error in (("wrapped by urllib", urllib.error.URLError(failure)), ("raised directly", failure)):
+            with self.subTest(error=label):
+                with self.assertRaises(AUDIT.AuditError) as caught:
+                    self._transport_failing_with(error).get("/repos/example/example")
+                message = str(caught.exception)
+                self.assertIn("SSL_CERT_FILE", message)
+                self.assertIn("Certificate checking stays on", message)
+                self.assertIn("Never turn certificate checking off", message)
+                self.assertNotIn(TOKEN, message)
+                self.assertNotIn("local issuer", message)
+
+    def test_other_connection_failures_keep_their_own_message_without_the_hint(self):
+        for error in (
+            urllib.error.URLError(ConnectionRefusedError("connection refused")),
+            urllib.error.URLError(ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number")),
+            TimeoutError("timed out"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(AUDIT.AuditError) as caught:
+                    self._transport_failing_with(error).get("/repos/example/example")
+                self.assertIn("could not reach the GitHub API", str(caught.exception))
+                self.assertNotIn("SSL_CERT_FILE", str(caught.exception))
+
+    def test_the_audit_never_offers_to_skip_verification(self):
+        source = Path(AUDIT.__file__).read_text(encoding="utf-8")
+        for forbidden in ("_create_unverified_context", "CERT_NONE", "check_hostname = False", "verify=False"):
+            self.assertNotIn(forbidden, source)
 
 
 class GetOnlySourceTests(unittest.TestCase):
