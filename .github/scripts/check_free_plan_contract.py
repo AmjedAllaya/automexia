@@ -98,6 +98,7 @@ EXPECTED_WORKFLOWS = {
     'linux-early-access.yml',
     'main-policy.yml',
     'nightly.yml',
+    'release-train.yml',
     'release.yml',
     'runner-capacity-retry.yml',
     'first-alpha.yml',
@@ -125,7 +126,16 @@ for needle, reason in [
 ]:
     if needle in all_text:
         errors.append(f'{reason}: found {needle!r}')
-if re.search(r'^\s*environment\s*:', all_text, re.MULTILINE):
+# The one reviewed exception is the release train's smoke test of its GitHub App, whose
+# private key may live only in the release-prepare environment; its own block below
+# holds that use to a single job, a single environment name and a single secret.
+REVIEWED_ENVIRONMENT_WORKFLOW = 'release-train.yml'
+environment_text = '\n'.join(
+    p.read_text(encoding='utf-8')
+    for p in sorted([*wf.glob('*.yml'), *wf.glob('*.yaml')])
+    if p.name != REVIEWED_ENVIRONMENT_WORKFLOW
+)
+if re.search(r'^\s*environment\s*:', environment_text, re.MULTILINE):
     errors.append('private GitHub environments are unavailable on the Free/private edition')
 
 release = (wf/'release.yml').read_text(encoding='utf-8')
@@ -483,12 +493,13 @@ nightly = (wf/'nightly.yml').read_text(encoding='utf-8')
 if re.search(r'^\s*schedule:\s*$', nightly, re.MULTILINE):
     errors.append('deep/nightly assurance must be manual-only on the Free/private edition')
 
-# The Free/private edition allows exactly two scheduled workflows, each reviewed
+# The Free/private edition allows exactly three scheduled workflows, each reviewed
 # and bounded below: a weekly, read-only performance trend that stops after an
-# hour, and a daily compile-free dependency audit that keeps one tracking issue.
+# hour, a daily compile-free dependency audit that keeps one tracking issue, and the
+# weekly release train, which for now only decides and reports.
 # Every other workflow stays manual, event-driven or release-driven.
 SCHEDULED_WORKFLOW = 'performance-trend.yml'
-SCHEDULED_WORKFLOWS = ('dependency-watch.yml', SCHEDULED_WORKFLOW)
+SCHEDULED_WORKFLOWS = ('dependency-watch.yml', SCHEDULED_WORKFLOW, 'release-train.yml')
 for scheduled_path in sorted(wf.iterdir()):
     if (scheduled_path.suffix in {'.yml', '.yaml'} and scheduled_path.name not in SCHEDULED_WORKFLOWS
             and re.search(r'(?m)^\s*schedule:\s*$', scheduled_path.read_text(encoding='utf-8'))):
@@ -564,6 +575,65 @@ if watch_live.count('issues: write') != 1 or re.search(
     errors.append('dependency watch may only write its tracking issue and must not ignore failures or use secrets')
 if re.search(r'\bcargo\s+(?:build|check|test|clippy|run|install|doc|bench)\b|\brustup\b|\bRUSTUP_TOOLCHAIN\b', watch_live):
     errors.append('dependency watch must stay compile-free')
+
+# The release train: a Friday plan that decides and reports and writes nothing, and a
+# manual smoke test of its GitHub App. Later steps add cron lines and jobs, each in the
+# same change as the reviewed values below, so the contract always describes the file.
+RELEASE_TRAIN_CRONS = ('41 14 * * 5',)
+train = (wf/'release-train.yml').read_text(encoding='utf-8')
+train_live = '\n'.join(line for line in train.splitlines() if not line.lstrip().startswith('#'))
+train_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', train_live)
+if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', train_triggers.group('body')) if train_triggers else ())
+        != {'schedule', 'workflow_dispatch', 'pull_request'}):
+    errors.append('the release train must run only on its schedule, on manual dispatch and for changes to its own files')
+train_crons = tuple(re.findall(r"(?m)^\s*-\s*cron:\s*'([^']*)'\s*$", train_live))
+if train_live.count('cron:') != len(RELEASE_TRAIN_CRONS) or train_crons != RELEASE_TRAIN_CRONS:
+    errors.append('the release train must run on exactly its reviewed cron lines: ' + ', '.join(RELEASE_TRAIN_CRONS))
+train_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', train_live)
+if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', train_jobs.group('body') if train_jobs else '')
+        != ['plan', 'smoke']):
+    errors.append('the release train must contain exactly the plan and smoke jobs')
+train_off_switch = (
+    "    if: ${{ (github.event_name != 'schedule' || vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only'"
+    " || vars.AUTOMEXIA_RELEASE_TRAIN == 'on') && (github.event_name != 'pull_request'"
+    " || github.event.pull_request.head.repo.full_name == github.repository)"
+    " && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan') }}\n"
+)
+for required, boundary in (
+    ('  pull_request:\n    branches: [main]\n    paths:\n      - .github/workflows/release-train.yml\n'
+     '      - tools/ci/release_train.py\npermissions:\n', 'a pull-request trigger limited to its own files'),
+    ('concurrency:\n  group: release-train\n  cancel-in-progress: false\n', 'a single in-flight run that never cancels'),
+    (train_off_switch, 'its fail-safe repository-variable off switch that also skips fork pull requests'),
+    ('permissions:\n  contents: read\nconcurrency:', 'read-only workflow permissions'),
+    ('    permissions:\n      contents: read\n      actions: read\n      checks: read\n      issues: read\n'
+     '      pull-requests: read\n    steps:\n', 'the plan job\'s five read-only permissions'),
+    ('    permissions:\n      contents: read\n    steps:\n', 'the smoke job\'s single read-only permission'),
+    ('python3 "$tool" collect ', 'the collection of the repository facts'),
+    ('python3 "$tool" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"', 'the decision written to the job summary'),
+    ('          permission-administration: read\n', 'the smoke token limited to the Administration read permission'),
+    ('          owner: ${{ github.repository_owner }}\n          repositories: ${{ github.event.repository.name }}\n',
+     'a token limited to this repository'),
+):
+    if required not in train_live:
+        errors.append(f'the release train is missing {boundary}')
+if train_live.count('    runs-on: ubuntu-24.04\n') != 2 or train_live.count('    timeout-minutes: 10\n') != 2:
+    errors.append('the release train jobs must run on the GitHub-Free Ubuntu runner with a 10-minute timeout')
+if train_live.count('persist-credentials: false') != train_live.count('uses: actions/checkout@'):
+    errors.append('the release train must disable credential persistence on every checkout')
+if re.search(r'(?m)^\s*(?:continue-on-error|workflow_run|pull_request_target)\b|\bself-hosted\b|secrets:\s*inherit',
+             train_live):
+    errors.append('the release train must stay hosted, unable to ignore failures and free of privileged triggers')
+if re.search(r'\b[a-z-]+:\s*write\b', train_live) or re.search(r'(?m)^\s*permission-(?!administration: read)', train_live):
+    errors.append('the release train may not hold any write permission until a later reviewed step adds one')
+if '\n  smoke:\n' in train_live:
+    train_plan_job, train_smoke_job = train_live.split('\n  smoke:\n', 1)
+    if (re.search(r'(?m)^\s*environment\s*:|\bsecrets\.', train_plan_job)
+            or len(re.findall(r'(?m)^    environment: release-prepare$', train_smoke_job)) != 1
+            or len(re.findall(r'(?m)^\s*environment\s*:', train_smoke_job)) != 1
+            or re.findall(r'\bsecrets\.([A-Za-z0-9_]+)', train_smoke_job) != ['AUTOMEXIA_RELEASE_APP_PRIVATE_KEY']):
+        errors.append(
+            'only the release train smoke job may use the release-prepare environment and its one App private key secret'
+        )
 
 # Main policy: ci.yml shares one concurrency group per branch, so a run of main
 # that a newer merge replaces is cancelled and its failure is never reported on

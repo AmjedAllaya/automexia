@@ -238,7 +238,7 @@ class FreePlanContractTests(unittest.TestCase):
             self.deep_job_runs_in_scope({"if": "inputs.scope == 'all' && (vars.X == '1')"}, "performance")
         )
 
-    def test_only_the_watch_and_the_trend_run_on_a_schedule_and_the_trend_is_weekly_and_read_only(self):
+    def test_only_the_watch_the_trend_and_the_train_run_on_a_schedule_and_the_trend_is_weekly_and_read_only(self):
         import re
         import yaml
 
@@ -248,7 +248,7 @@ class FreePlanContractTests(unittest.TestCase):
             trigger = workflow.get("on", workflow.get(True))
             if "schedule" in trigger:
                 scheduled.append(path.name)
-        self.assertEqual(scheduled, ["dependency-watch.yml", "performance-trend.yml"])
+        self.assertEqual(scheduled, ["dependency-watch.yml", "performance-trend.yml", "release-train.yml"])
 
         workflow = yaml.safe_load((ROOT / ".github/workflows/performance-trend.yml").read_text(encoding="utf-8"))
         trigger = workflow.get("on", workflow.get(True))
@@ -936,13 +936,13 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertRegex(completed.stderr, r"automatic free hosted|scheduled")
 
-    def test_the_reviewed_scheduled_workflows_are_exactly_the_watch_and_the_trend(self) -> None:
+    def test_the_reviewed_scheduled_workflows_are_exactly_the_watch_the_trend_and_the_train(self) -> None:
         completed = self.run_checker(
             ("workflows/s1-assurance.yml", "\nschedule:\n  - cron: '0 0 * * *'\n")
         )
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("s1-assurance.yml must not run on a schedule", completed.stderr)
-        self.assertIn("dependency-watch.yml and performance-trend.yml", completed.stderr)
+        self.assertIn("dependency-watch.yml and performance-trend.yml and release-train.yml", completed.stderr)
 
     def test_dependency_watch_stays_daily_compile_free_and_switchable(self) -> None:
         cases = (
@@ -982,6 +982,67 @@ class FreePlanContractTests(unittest.TestCase):
                 )
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
+
+    def test_release_train_decides_and_reports_only_behind_a_fail_safe_switch(self) -> None:
+        schedule = "    - cron: '41 14 * * 5'\n"
+        cases = (
+            ("'41 14 * * 5'", "'41 14 * * *'", "exactly its reviewed cron lines"),
+            (schedule, schedule + "    - cron: '43 5 * * 6'\n", "exactly its reviewed cron lines"),
+            ("  workflow_dispatch:\n    inputs:\n", "  push:\n  workflow_dispatch:\n    inputs:\n", "only on its schedule"),
+            ("  pull_request:\n    branches: [main]\n", "  pull_request_target:\n    branches: [main]\n", "only on its schedule"),
+            ("      - tools/ci/release_train.py\n", "      - tools/ci/release_train.py\n      - tools/**\n", "limited to its own files"),
+            ("group: release-train\n  cancel-in-progress: false", "group: release-train\n  cancel-in-progress: true", "never cancels"),
+            ("vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || ", "", "fail-safe repository-variable off switch"),
+            ("github.event_name != 'schedule' || ", "", "fail-safe repository-variable off switch"),
+            (" && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)",
+             "", "skips fork pull requests"),
+            ("permissions:\n  contents: read\nconcurrency:", "permissions:\n  contents: write\nconcurrency:", "read-only workflow permissions"),
+            ("      issues: read\n", "      issues: write\n", "five read-only permissions"),
+            ("      pull-requests: read\n    steps:", "      pull-requests: read\n      contents: write\n    steps:", "may not hold any write permission"),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            ("    timeout-minutes: 10\n", "    timeout-minutes: 30\n", "10-minute timeout"),
+            ("    runs-on: ubuntu-24.04\n", "    runs-on: self-hosted\n", "GitHub-Free Ubuntu runner"),
+            ("      - name: Keep the plan and the facts it came from\n",
+             "      - name: Ignore failures\n        continue-on-error: true\n        run: echo x\n      - name: Keep the plan and the facts it came from\n",
+             "unable to ignore failures"),
+            ("          permission-administration: read\n", "          permission-administration: read\n          permission-contents: write\n",
+             "may not hold any write permission"),
+            ("          permission-administration: read\n", "          permission-administration: write\n", "may not hold any write permission"),
+            ("          permission-administration: read\n", "          permission-administration: read\n          permission-issues: read\n",
+             "may not hold any write permission"),
+            ("          owner: ${{ github.repository_owner }}\n          repositories: ${{ github.event.repository.name }}\n",
+             "          owner: ${{ github.repository_owner }}\n", "limited to this repository"),
+            ('python3 "$tool" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"', 'python3 "$tool" "${args[@]}"', "job summary"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, mutation=old[:40]):
+                completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_only_the_release_train_smoke_job_may_use_an_environment_and_one_secret(self) -> None:
+        cases = (
+            ("    environment: release-prepare\n", "    environment: stable-release\n", "only the release train smoke job"),
+            ("    environment: release-prepare\n", "", "only the release train smoke job"),
+            ("    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    permissions:\n      # Read access",
+             "    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    environment: release-prepare\n    permissions:\n      # Read access",
+             "only the release train smoke job"),
+            ("private-key: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}", "private-key: ${{ secrets.OTHER_KEY }}",
+             "only the release train smoke job"),
+            ("          GH_TOKEN: ${{ github.token }}\n",
+             "          GH_TOKEN: ${{ github.token }}\n          KEY: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}\n",
+             "only the release train smoke job"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(mutation=old[:40], expected=expected):
+                completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_no_other_workflow_may_use_the_release_train_exception_for_environments(self) -> None:
+        completed = self.run_checker(("workflows/dependency-watch.yml", "\n    environment: release-prepare\n"))
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("private GitHub environments", completed.stderr)
 
     def test_main_policy_runs_for_every_main_commit_and_stays_cheap_and_read_only(self) -> None:
         group = "main-policy-${{ github.event.pull_request.number || github.sha }}"

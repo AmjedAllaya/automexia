@@ -8,7 +8,9 @@ workflow only calls this tool and no rule hides in YAML.
                 and write them to a state file;
   plan          decide from a state file: prepare a release or skip the week, with
                 every reason that applies, not only the first;
-  next-version  the version the train would release, from the state alone.
+  next-version  the version the train would release, from the state alone;
+  app-smoke     check from a settings audit that the release bot's token can read
+                the repository's administration settings.
 
 The tool never reads the clock: the caller passes the time, so a test or a
 simulation can pass any other. A failed collection is an error (exit status 2), not
@@ -61,6 +63,10 @@ SKIP_VARIABLE = "AUTOMEXIA_TRAIN_SKIP"
 # because the Actions `vars` context is not readable through the REST API with the
 # permissions a job has.
 TRAIN_VARIABLES = ("AUTOMEXIA_RELEASE_TRAIN", SKIP_VARIABLE)
+# Rows of the repository settings audit that GitHub answers only to a token that holds
+# the Administration read permission, which is what the release bot App is granted.
+ADMINISTRATION_ROWS = ("Default GITHUB_TOKEN permissions", "Classic branch protection on main")
+MAX_AUDIT_BYTES = 1024 * 1024
 WORKFLOW_RUNS = {"performance_trend": "performance-trend.yml", "deep_assurance": "nightly.yml"}
 
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -645,6 +651,38 @@ def next_version(state: Mapping[str, Any], channel: str = DEFAULT_CHANNEL) -> di
     return result
 
 
+def app_smoke(report: Any) -> dict[str, Any]:
+    """Whether a settings audit shows that its token could read the administration settings.
+
+    The audit's own exit status says only whether every setting was readable, which the
+    release bot's deliberately small permission set will not satisfy; this asks the one
+    question the smoke test exists for.
+    """
+    sections = report.get("sections") if isinstance(report, dict) else None
+    if not isinstance(sections, list) or len(sections) > MAX_LIST:
+        raise TrainError("the audit report has no sections")
+    rows: dict[str, str] = {}
+    for section in sections:
+        entries = section.get("rows") if isinstance(section, dict) else None
+        if not isinstance(entries, list) or len(entries) > MAX_LIST:
+            raise TrainError("the audit report has a section without rows")
+        for row in entries:
+            if isinstance(row, dict) and isinstance(row.get("setting"), str) and isinstance(row.get("status"), str):
+                rows.setdefault(row["setting"], row["status"])
+    checked = [{"setting": name, "status": rows.get(name, "missing")} for name in ADMINISTRATION_ROWS]
+    readable = [item for item in checked if item["status"] == "read"]
+    ok = len(readable) == len(checked)
+    if ok:
+        summary = (f"The release bot token can read the administration settings ({len(readable)} of "
+                   f"{len(checked)} administration-only settings were readable).\n")
+    else:
+        failed = ", ".join(f"{item['setting']} ({item['status']})" for item in checked if item not in readable)
+        summary = ("The release bot token cannot read the administration settings. Not readable: "
+                   f"{failed}. Check that the App has the Administration read permission and is installed on "
+                   "this repository.\n")
+    return {"schema": SCHEMA, "kind": "app-smoke", "ok": ok, "checked": checked, "summary": summary}
+
+
 # ---------------------------------------------------------------------------------------
 # Collection: read-only GitHub REST calls and the checkout
 # ---------------------------------------------------------------------------------------
@@ -895,19 +933,22 @@ def write_atomic(path: Path, text: str) -> None:
         raise
 
 
-def read_state(path: Path) -> dict:
+def _read_json(path: Path, limit: int, label: str) -> Any:
     try:
         with path.open("rb") as stream:
-            data = stream.read(MAX_STATE_BYTES + 1)
+            data = stream.read(limit + 1)
     except OSError as error:
-        raise TrainError(f"could not read the state {path.name}: {error.strerror or error}") from None
-    if len(data) > MAX_STATE_BYTES:
-        raise TrainError(f"the state is larger than {MAX_STATE_BYTES // 1024} KiB")
+        raise TrainError(f"could not read {label} {path.name}: {error.strerror or error}") from None
+    if len(data) > limit:
+        raise TrainError(f"{label} is larger than {limit // 1024} KiB")
     try:
-        state = json.loads(data.decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
+        return json.loads(data.decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
     except (UnicodeDecodeError, ValueError):
-        raise TrainError("the state is not valid UTF-8 JSON without duplicate keys") from None
-    return validate_state(state)
+        raise TrainError(f"{label} is not valid UTF-8 JSON without duplicate keys") from None
+
+
+def read_state(path: Path) -> dict:
+    return validate_state(_read_json(path, MAX_STATE_BYTES, "the state"))
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -938,6 +979,12 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--out", type=Path, help="also write the JSON here")
         command.add_argument("--text", action="store_true", help="print the Markdown summary, not JSON")
     decide.add_argument("--now", help="decide as if it were this UTC time (a simulation)")
+    decide.add_argument("--expect-version", help="exit with status 1 unless the plan prepares exactly this version")
+
+    smoke = commands.add_parser("app-smoke", help="check that the release bot token read the administration settings")
+    smoke.add_argument("--audit", type=Path, required=True, help="the JSON report of github_state_audit.py --json")
+    smoke.add_argument("--out", type=Path, help="also write the JSON here")
+    smoke.add_argument("--text", action="store_true", help="print the Markdown summary, not JSON")
     return parser
 
 
@@ -965,10 +1012,25 @@ def run(argv: list[str] | None, environ: Mapping[str, str], transport_factory: C
         sys.stdout.write(f"Collected the state of {clean(repository, 100)} at {state['main']['sha'][:12]} "
                          f"into {args.state_out.name}.\n")
         return 0
+    if args.command == "app-smoke":
+        result = app_smoke(_read_json(args.audit, MAX_AUDIT_BYTES, "the audit report"))
+        _emit(result, args.out, args.text)
+        return 0 if result["ok"] else 1
     state = read_state(args.state)
     if args.command == "plan":
         moment = parse_time(args.now, "--now") if args.now else None
-        _emit(plan(state, moment, args.channel), args.out, args.text)
+        expected = args.expect_version
+        if expected is not None:
+            try:
+                split_version(expected)
+            except ValueError:
+                raise TrainError("--expect-version must be a release version such as 1.4.9-alpha") from None
+        result = plan(state, moment, args.channel)
+        _emit(result, args.out, args.text)
+        if expected is not None and result["version"] != expected:
+            print(f"release_train: the plan does not prepare {expected} (decision: {result['decision']}, "
+                  f"version: {result['version'] or 'none'})", file=sys.stderr)
+            return 1
         return 0
     result = next_version(state, args.channel)
     _emit(result, args.out, args.text)
