@@ -24,16 +24,31 @@ import release_identity as identity
 import version_bump as bump
 
 ROOT = Path(__file__).resolve().parents[2]
-NEW = "0.0.7-alpha"
-DATE = "2026-12-27"
 NOTE = "Keep the weekly cadence."
+
+
+def _release_plan() -> tuple[str, str, str, str]:
+    """The next alpha and a following one, and dates after the newest recorded release.
+
+    Derived from the checkout so these tests stay valid after every real bump.
+    """
+    tree = bump.Tree(ROOT)
+    major, minor, patch = (int(part) for part in identity.native_version(bump.Workspace(tree).version).split("."))
+    _, releases = bump.metainfo_releases(tree)
+    newest = datetime.date.fromisoformat(releases[0].get("date"))
+    week = datetime.timedelta(days=7)
+    return (f"{major}.{minor}.{patch + 1}-alpha", (newest + week).isoformat(),
+            f"{major}.{minor}.{patch + 2}-alpha", (newest + 2 * week).isoformat())
+
+
+NEW, DATE, SECOND, SECOND_DATE = _release_plan()
 
 
 def copy_version_files(destination: Path) -> None:
     tree = bump.Tree(ROOT)
     packaging = [path.relative_to(ROOT).as_posix() for path in (ROOT / bump.METAINFO_DIRECTORY).iterdir()
                  if path.name.endswith(bump.METAINFO_SUFFIX) or path.name == "changelog.Debian"]
-    for relative in [*tree.manifests, *tree.locks, *packaging]:
+    for relative in [*tree.manifests, *tree.locks, *packaging, *bump.VERSION_FREE_DOCUMENTS]:
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / relative, target)
@@ -142,6 +157,33 @@ class CheckTests(Fixture):
                 self.assertEqual(code, 1, error)
                 self.assertIn("disagree", error)
 
+    def test_user_facing_release_pages_must_not_name_the_workspace_version(self) -> None:
+        for relative in bump.VERSION_FREE_DOCUMENTS:
+            for mention in (f"`v{self.old}`", f"`{self.old}`", f"version {self.old}.", f"({self.old})"):
+                with self.subTest(document=relative, mention=mention):
+                    scratch = self.root.parent / (relative.replace("/", "-") + str(abs(hash(mention))))
+                    shutil.copytree(self.root, scratch)
+                    with (scratch / relative).open("a", encoding="utf-8") as handle:
+                        handle.write(f"\nThe release is {mention} today.\n")
+                    code, _, error = run(scratch, "check")
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"{relative}: names the workspace version", error)
+
+    def test_pages_may_name_other_versions_and_look_alikes(self) -> None:
+        major, minor, patch = (int(part) for part in identity.native_version(self.old).split("."))
+        others = ("0.0.1_alpha", "v0.0.1-alpha", "0.0.5-alpha", f"{major}.{minor}.{patch + 1}-alpha",
+                  f"{major}.{minor}.{patch}-alpha-2", f"{major}.{minor}.{patch}-alphabet",
+                  f"{major}0.{minor}.{patch}-alpha", f"{major}.{minor}.{patch}0-alpha", "X.Y.Z-alpha")
+        with (self.root / "README.md").open("a", encoding="utf-8") as handle:
+            handle.write("\n" + " ".join(others) + "\n")
+        self.assertGreater(bump.check(self.root), 0)
+
+    def test_a_missing_page_is_an_error_not_a_pass(self) -> None:
+        (self.root / "docs/INSTALLATION.md").unlink()
+        code, _, error = run(self.root, "check")
+        self.assertEqual(code, 1)
+        self.assertIn("docs/INSTALLATION.md", error)
+
     def test_unreadable_sources_are_reported_not_trusted(self) -> None:
         cases = {
             "invalid TOML": ("Cargo.toml", lambda path: path.write_text("[workspace.package\n")),
@@ -210,18 +252,25 @@ class SetTests(Fixture):
         self.assertEqual((code, error), (0, ""))
         original = self.template_path(bump.CHANGELOG).read_text(encoding="utf-8")
         maintainer = re.search(r" -- (.+?)  \w{3}, ", original)[1]
-        entry = (f"automexia-terminal (0.0.7~alpha-1) unstable; urgency=medium\n\n  * {NOTE}\n  * Second change.\n\n"
-                 f" -- {maintainer}  Sun, 27 Dec 2026 00:00:00 +0000\n\n")
+        entry = (f"automexia-terminal ({NEW.replace('-', '~')}-1) unstable; urgency=medium\n\n  * {NOTE}\n"
+                 f"  * Second change.\n\n -- {maintainer}  "
+                 f"{bump.rfc2822_date(datetime.date.fromisoformat(DATE))} 00:00:00 +0000\n\n")
         self.assertEqual((self.root / bump.CHANGELOG).read_text(encoding="utf-8"), entry + original)
         release = f'<release version="{NEW}" date="{DATE}" type="development" />'
         original_metainfo = self.template_path(self.metainfo()).read_text(encoding="utf-8")
         updated = (self.root / self.metainfo()).read_text(encoding="utf-8")
         self.assertEqual(updated, original_metainfo.replace("<releases>", "<releases>" + release, 1))
 
+    def test_set_leaves_the_release_pages_version_free(self) -> None:
+        pages = {relative: (self.root / relative).read_bytes() for relative in bump.VERSION_FREE_DOCUMENTS}
+        self.assertEqual(run(self.root, *bump_arguments())[0], 0)
+        self.assertEqual({relative: (self.root / relative).read_bytes() for relative in pages}, pages)
+        self.assertEqual(run(self.root, "check")[0], 0)
+
     def test_a_new_alpha_needs_no_change_under_tools_ci(self) -> None:
         self.assertEqual(run(self.root, *bump_arguments())[0], 0)
         self.assertEqual(first_alpha.current_alpha(self.root), (NEW, "v" + NEW))
-        for field, expected in (("tag", "v" + NEW), ("native", "0.0.7"), ("prerelease", "true")):
+        for field, expected in (("tag", "v" + NEW), ("native", NEW.removesuffix("-alpha")), ("prerelease", "true")):
             with self.subTest(field=field):
                 result = subprocess.run([sys.executable, str(ROOT / "tools/ci/release_identity.py"), field, NEW],
                                         capture_output=True, text=True, timeout=10)
@@ -229,8 +278,12 @@ class SetTests(Fixture):
         identity.assert_newer(NEW, [f"v{self.old}", "0.0.1_alpha"])
 
     def test_set_also_handles_the_next_alpha_a_stable_release_and_a_minor(self) -> None:
-        for version, header, kind in (("0.1.0-alpha", "0.1.0~alpha-1", "development"),
-                                      ("0.0.6", "0.0.6-1", "stable"), ("1.0.0", "1.0.0-1", "stable")):
+        major, minor, patch = (int(part) for part in identity.native_version(self.old).split("."))
+        cases = [(f"{major}.{minor + 1}.0-alpha", f"{major}.{minor + 1}.0~alpha-1", "development"),
+                 (f"{major + 1}.0.0", f"{major + 1}.0.0-1", "stable")]
+        if identity.is_alpha(self.old):
+            cases.append((f"{major}.{minor}.{patch}", f"{major}.{minor}.{patch}-1", "stable"))
+        for version, header, kind in cases:
             with self.subTest(version=version):
                 scratch = self.root.parent / version
                 shutil.copytree(self.root, scratch)
@@ -247,8 +300,8 @@ class SetTests(Fixture):
         code, _, error = run(self.root, *bump_arguments())
         self.assertEqual(code, 1)
         self.assertIn("not newer", error)
-        self.assertEqual(run(self.root, *bump_arguments("0.0.8-alpha", "2026-12-28"))[0], 0)
-        self.assertEqual(identity.cargo_version(self.root), "0.0.8-alpha")
+        self.assertEqual(run(self.root, *bump_arguments(SECOND, SECOND_DATE))[0], 0)
+        self.assertEqual(identity.cargo_version(self.root), SECOND)
         self.assertGreater(bump.check(self.root), 0)
 
     def test_invalid_requests_are_refused_and_write_nothing(self) -> None:
@@ -263,15 +316,16 @@ class SetTests(Fixture):
             "build metadata": bump_arguments("0.0.7+build"),
             "same version": bump_arguments(self.old),
             "older alpha": bump_arguments("0.0.5-alpha"),
-            "older than the alpha it replaces": bump_arguments("0.0.5"),
-            "not above the latest tag": bump_arguments(NEW, DATE, (NOTE,), "--published-tag", "v0.0.9-alpha"),
+            "older stable": bump_arguments("0.0.5"),
+            "not above the latest tag": bump_arguments(NEW, DATE, (NOTE,), "--published-tag", f"v{SECOND}"),
             "equal to a published tag": bump_arguments(NEW, DATE, (NOTE,), "--published-tag", f"v{NEW}"),
             "not above the first alpha tag": bump_arguments("0.0.1-alpha", DATE, (NOTE,),
                                                             "--published-tag", "0.0.1_alpha"),
             "date not a date": bump_arguments(NEW, "2026-02-30"),
             "date in another format": bump_arguments(NEW, "20261227"),
             "date with time": bump_arguments(NEW, "2026-12-27T10:00"),
-            "date before the newest release": bump_arguments(NEW, "2026-12-19"),
+            "date before the newest release": bump_arguments(
+                NEW, (datetime.date.fromisoformat(DATE) - datetime.timedelta(days=8)).isoformat()),
             "no notes": bump_arguments(NEW, DATE, ()),
             "empty note": bump_arguments(NEW, DATE, ("",)),
             "multi-line note": bump_arguments(NEW, DATE, ("one\ntwo",)),
@@ -327,14 +381,14 @@ class SetTests(Fixture):
         environment = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
         for arguments in (["init", "-q", "."], ["add", "-A"], ["commit", "-q", "-m", "fixture"],
-                          ["tag", "-a", "v0.0.9-alpha", "-m", "fixture"], ["tag", "nightly"]):
+                          ["tag", "-a", f"v{SECOND}", "-m", "fixture"], ["tag", "nightly"]):
             subprocess.run([git, *arguments], cwd=self.root, env=environment, check=True,
                            capture_output=True, timeout=60)
         arguments = ["set", NEW, "--date", DATE, "--note", NOTE]
         before = snapshot(self.root)
         code, _, error = run(self.root, *arguments)
         self.assertEqual(code, 1)
-        self.assertIn("0.0.9-alpha", error)
+        self.assertIn(SECOND, error)
         self.assertEqual(snapshot(self.root), before)
         with mock.patch.object(bump.subprocess, "run", side_effect=FileNotFoundError("git")):
             code, _, error = run(self.root, *arguments)
