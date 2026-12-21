@@ -20,6 +20,7 @@ import yaml
 from markdown_anchors import markdown_anchors
 from version_bump import check as check_version_sources
 
+from check_architecture import validate as validate_architecture_rules
 from check_command_productivity import (
     validate_repository as validate_command_productivity,
 )
@@ -410,6 +411,8 @@ def validate() -> None:
     counts["planned CP2/CP3 alias assurance"] = alias_spec_counts[
         "verification_domains"
     ]
+
+    counts["workspace dependency edges"] = validate_architecture_rules()
 
     validate_brand_assets()
     counts["brand assets"] = 1

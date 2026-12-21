@@ -689,6 +689,33 @@ A source test, cross-compile, or mocked platform result cannot replace native
 runtime evidence. Documentation must distinguish implemented source, shipped
 behavior, and external release prerequisites.
 
+## Workspace dependency rules
+
+`architecture/rules.toml` assigns every Cargo workspace member to one area:
+foundation, engine, vendored, domain, adapters, embedding, app, test support or
+tooling. Each area lists the areas its members may depend on, and a crate may
+always depend on its own area. The engine and foundation areas depend on
+nothing outside themselves, domain crates use only foundation crates, adapters
+use domain and foundation crates, and nothing depends on the application.
+
+`tools/ci/check_architecture.py` reads the Cargo manifests, without running
+cargo, and fails the repository policy check when
+
+- a workspace crate has no area, or an area lists a crate that does not exist;
+- a normal, build or dev dependency, on any target, crosses areas the rules do
+  not allow;
+- the workspace dependency graph has a cycle;
+- an engine crate names the product more often than the count recorded in the
+  rules file.
+
+Dependencies that break the rules today are listed as exceptions with the
+cleanup step that removes each one. The list can only shrink, because an
+exception that no longer matches a denied dependency also fails the check.
+A new crate must be added to an area in the same pull request, and a new
+cross-area dependency needs either a different design or an explicit,
+reviewed exception. `python3 tools/ci/check_architecture.py --report` prints
+the current graph by area.
+
 ## Current maintenance ownership
 
 The existing Rust terminal/session, VT, renderer, platform and capability
