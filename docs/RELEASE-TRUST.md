@@ -308,6 +308,15 @@ an extra trigger, a job-level actor condition, inherited secrets or a wider
 permission appears. The workflow keeps read-only repository permissions and
 still never publishes.
 
+A rehearsal of the same workflow signs with a key generated inside its signing
+job, verified in the same job and deleted with it, so the release signing key is
+never exposed to a build that only practises. Its artifacts carry a different name,
+a marker file and the manifest channel `rehearsal`, and the owner's publisher
+refuses a run whose rehearsal evidence job ran, a bundle with the marker or the
+throwaway key, and any manifest that does not name the release channel. The
+rehearsal's evidence record lists every job's result and the package and SBOM
+inventory, and is the input the release decision reads.
+
 Release identity has one hand-typed source: the workspace version in the root
 `Cargo.toml`. `tools/ci/release_identity.py` accepts `X.Y.Z` and `X.Y.Z-alpha`
 (no leading zeros, native installer limits) and derives the tag, the numeric

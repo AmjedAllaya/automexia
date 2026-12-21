@@ -32,6 +32,11 @@ A release is started and published by the repository owner:
   holds no version of its own, builds whatever version the commit's `Cargo.toml`
   names, and the tested `tools/ci/first_alpha.py resolve` action decides from the
   run's event whether that run may start.
+- The same workflow also runs as a rehearsal (`mode=rehearsal`): every job and gate of
+  a release, a signing key generated for that run, no publication, and a structured
+  evidence record that the go/no-go report reads. A rehearsal may run from `main` or
+  from the `train/<version>` branch, and the owner's publisher refuses everything
+  it produces. See [Releasing](../RELEASING.md#rehearsing-a-release).
 - The owner verifies and publishes the signed bundle from their own machine with
   `tools/ci/first_alpha_publish.py`, which creates one immutable GitHub prerelease.
 - The workspace version in the root `Cargo.toml` is the only hand-typed version.

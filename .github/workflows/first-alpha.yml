@@ -1,5 +1,5 @@
 name: First alpha release
-run-name: First alpha native bundle · ${{ github.ref_name }}
+run-name: ${{ inputs.mode == 'rehearsal' && 'First alpha REHEARSAL, not a release' || 'First alpha native bundle' }} · ${{ github.ref_name }}
 'on':
   workflow_dispatch:
     inputs:
@@ -13,7 +13,7 @@ run-name: First alpha native bundle · ${{ github.ref_name }}
         required: false
         default: ''
       mode:
-        description: release builds the bundle that may be published
+        description: release builds the bundle that may be published; rehearsal builds everything with a throwaway key and can never be published
         type: string
         required: false
         default: release
@@ -33,7 +33,7 @@ run-name: First alpha native bundle · ${{ github.ref_name }}
         required: false
         default: alpha
       mode:
-        description: release builds the bundle that may be published
+        description: release builds the bundle that may be published; rehearsal builds everything with a throwaway key and can never be published
         type: string
         required: false
         default: release
@@ -56,8 +56,8 @@ run-name: First alpha native bundle · ${{ github.ref_name }}
         description: Tree hash of that commit
         value: ${{ jobs.preflight.outputs.tree }}
       bundle:
-        description: Name of the artifact that holds the signed bundle
-        value: ${{ jobs.sign-release-bundle.outputs.bundle }}
+        description: Name of the artifact that holds the signed bundle; a rehearsal's name differs from a release's
+        value: ${{ jobs.preflight.outputs.bundle }}
 permissions:
   contents: read
 concurrency:
@@ -80,6 +80,7 @@ jobs:
       tree: ${{ steps.identity.outputs.tree }}
       channel: ${{ steps.identity.outputs.channel }}
       mode: ${{ steps.identity.outputs.mode }}
+      bundle: ${{ steps.identity.outputs.bundle }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -95,9 +96,14 @@ jobs:
         [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
         [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
         main_commit="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+        train_commit=''
+        if [[ "$REQUESTED_MODE" == rehearsal ]]; then
+          train_ref="$(python tools/ci/first_alpha.py train-ref)"
+          train_commit="$(git ls-remote --heads origin "$train_ref" | awk -v ref="$train_ref" '$2 == ref { print $1 }')"
+        fi
         python tools/ci/first_alpha.py resolve \
           --event "$EVENT_NAME" --actor "$ACTOR" --owner "$REPOSITORY_OWNER" \
-          --ref "$GITHUB_REF" --sha "$GITHUB_SHA" --main "$main_commit" \
+          --ref "$GITHUB_REF" --sha "$GITHUB_SHA" --main "$main_commit" --train "$train_commit" \
           --version "$REQUESTED_VERSION" --commit "$REQUESTED_COMMIT" \
           --channel "$REQUESTED_CHANNEL" --mode "$REQUESTED_MODE" \
           --acknowledgement "$ACKNOWLEDGEMENT" > "$RUNNER_TEMP/first-alpha-identity.txt"
@@ -1068,6 +1074,10 @@ jobs:
           --commit "${{ needs.preflight.outputs.commit }}" --prepare-sbom
     - name: Finalize release manifest and SHA-256 checksums
       shell: bash
+      env:
+        BUILD_MODE: ${{ needs.preflight.outputs.mode }}
+        AUTOMEXIA_VERSION: ${{ needs.preflight.outputs.version }}
+        AUTOMEXIA_COMMIT: ${{ needs.preflight.outputs.commit }}
       run: |
         set -euo pipefail
         python3 .github/scripts/build_release_manifest.py \
@@ -1076,7 +1086,13 @@ jobs:
           --version "${{ needs.preflight.outputs.version }}" \
           --commit "${{ needs.preflight.outputs.commit }}" \
           --include-sbom
-        python tools/ci/first_alpha.py manifest --file release-assets/release-manifest.json
+        python tools/ci/first_alpha.py manifest --mode "$BUILD_MODE" --file release-assets/release-manifest.json
+        if [[ "$BUILD_MODE" == rehearsal ]]; then
+          printf '%s\n' 'REHEARSAL-NOT-A-PUBLIC-RELEASE' \
+            "Rehearsal bundle for version $AUTOMEXIA_VERSION built from commit $AUTOMEXIA_COMMIT." \
+            'It is signed with a throwaway key that no longer exists. Do not distribute, install or publish it.' \
+            > release-assets/REHEARSAL-NOT-A-PUBLIC-RELEASE.txt
+        fi
         checksum_manifest="$(mktemp "$RUNNER_TEMP/automexia-sha256.XXXXXX")"
         trap 'rm -f -- "$checksum_manifest"' EXIT
         (
@@ -1102,6 +1118,7 @@ jobs:
           release-assets/*.cdx.json
           release-assets/SHA256SUMS
           release-assets/release-manifest.json
+          release-assets/REHEARSAL-NOT-A-PUBLIC-RELEASE.txt
         if-no-files-found: error
         retention-days: 7
         compression-level: 0
@@ -1116,8 +1133,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    outputs:
-      bundle: release-signed-bundle
     steps:
     - name: Download verified publication bundle
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -1135,6 +1150,7 @@ jobs:
         sudo apt-get install -y --no-install-recommends minisign
         minisign -v
     - name: Sign SHA256SUMS with isolated release key
+      if: ${{ needs.preflight.outputs.mode == 'release' }}
       shell: bash
       env:
         RELEASE_MINISIGN_SECRET_KEY: ${{ secrets.AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY }}
@@ -1156,10 +1172,32 @@ jobs:
         minisign -V -P "$RELEASE_MINISIGN_PUBLIC_KEY" \
           -m bundle/SHA256SUMS \
           -x bundle/SHA256SUMS.minisig
+    - name: Sign SHA256SUMS with a throwaway rehearsal key
+      if: ${{ needs.preflight.outputs.mode == 'rehearsal' }}
+      shell: bash
+      env:
+        VERSION: ${{ needs.preflight.outputs.version }}
+        RELEASE_COMMIT: ${{ needs.preflight.outputs.commit }}
+      run: |
+        set -euo pipefail
+        key="$RUNNER_TEMP/rehearsal.minisign.key"
+        public="$RUNNER_TEMP/rehearsal.minisign.pub"
+        cleanup() { rm -f "$key"; }
+        trap cleanup EXIT
+        umask 077
+        minisign -G -W -f -p "$public" -s "$key"
+        minisign -S -W -s "$key" \
+          -m bundle/SHA256SUMS \
+          -x bundle/SHA256SUMS.minisig \
+          -t "Automexia Terminal REHEARSAL v$VERSION source $RELEASE_COMMIT"
+        minisign -V -p "$public" \
+          -m bundle/SHA256SUMS \
+          -x bundle/SHA256SUMS.minisig
+        cp "$public" bundle/rehearsal.minisign.pub
     - name: Upload signed immutable publication bundle
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: release-signed-bundle
+        name: ${{ needs.preflight.outputs.bundle }}
         path: |
           bundle/*.msi
           bundle/*.zip
@@ -1173,6 +1211,81 @@ jobs:
           bundle/SHA256SUMS
           bundle/SHA256SUMS.minisig
           bundle/release-manifest.json
+          bundle/REHEARSAL-NOT-A-PUBLIC-RELEASE.txt
+          bundle/rehearsal.minisign.pub
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+  rehearsal-evidence:
+    name: Record rehearsal evidence
+    if: ${{ always() && needs.preflight.outputs.mode == 'rehearsal' }}
+    needs:
+    - preflight
+    - release-quality
+    - native-platform-qa
+    - build
+    - reproducibility-desktop
+    - reproducibility-linux
+    - package-linux
+    - assemble-macos
+    - verify-linux-final
+    - package-windows
+    - package-macos
+    - verify-windows-final
+    - verify-macos-final
+    - final-gate
+    - publish
+    - sign-release-bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ needs.preflight.outputs.commit }}
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: '3.12'
+    - name: Download the rehearsal bundle
+      if: ${{ needs.sign-release-bundle.result == 'success' }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: ${{ needs.preflight.outputs.bundle }}
+        path: bundle
+    - name: Write the rehearsal evidence record
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NEEDS_JSON: ${{ toJSON(needs) }}
+        AUTOMEXIA_VERSION: ${{ needs.preflight.outputs.version }}
+        AUTOMEXIA_COMMIT: ${{ needs.preflight.outputs.commit }}
+        AUTOMEXIA_TREE: ${{ needs.preflight.outputs.tree }}
+      run: |
+        set -euo pipefail
+        printf '%s' "$NEEDS_JSON" > "$RUNNER_TEMP/needs.json"
+        unavailable=''
+        if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100&filter=latest" > "$RUNNER_TEMP/jobs.json" 2> "$RUNNER_TEMP/jobs.err"; then
+          rm -f "$RUNNER_TEMP/jobs.json"
+          unavailable='the run job list could not be read'
+        fi
+        bundle_args=()
+        if [[ -d bundle ]]; then
+          bundle_args=(--bundle bundle)
+        fi
+        python tools/ci/rehearsal_evidence.py \
+          --version "$AUTOMEXIA_VERSION" --commit "$AUTOMEXIA_COMMIT" --tree "$AUTOMEXIA_TREE" \
+          --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+          --needs "$RUNNER_TEMP/needs.json" --jobs "$RUNNER_TEMP/jobs.json" \
+          --jobs-unavailable "$unavailable" "${bundle_args[@]}" \
+          --output rehearsal-evidence.json
+    - name: Retain the rehearsal evidence
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: rehearsal-evidence-${{ needs.preflight.outputs.version }}
+        path: rehearsal-evidence.json
         if-no-files-found: error
         retention-days: 7
         compression-level: 0

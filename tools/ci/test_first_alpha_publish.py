@@ -89,6 +89,20 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 owner.validate_run(run, jobs + [{**skipped, **change}], SHA, RUN_ID)
 
+    def test_a_rehearsal_run_can_never_be_published(self):
+        run, jobs = native_evidence()
+        record = {"id": 998, "name": owner.alpha.REHEARSAL_EVIDENCE_JOB, "status": "completed", "conclusion": "skipped"}
+        owner.validate_run(run, jobs + [record], SHA, RUN_ID)  # a release run skips the rehearsal record
+        for conclusion in ("success", "failure", "cancelled", "", None):
+            with self.subTest(conclusion=conclusion):
+                with self.assertRaisesRegex(ValueError, "rehearsal"):
+                    owner.validate_run(run, jobs + [{**record, "conclusion": conclusion}], SHA, RUN_ID)
+        with self.assertRaises(ValueError):
+            owner.validate_run(run, jobs + [{**record, "status": "in_progress", "conclusion": None}], SHA, RUN_ID)
+        rehearsal_run = {**run, "head_branch": "train/" + owner.alpha.ALPHA_VERSION}
+        with self.assertRaises(ValueError):
+            owner.validate_run(rehearsal_run, jobs + [record], SHA, RUN_ID)
+
     def test_duplicate_jobs_and_wrong_native_targets_rejected(self):
         run, jobs = native_evidence()
         with self.assertRaises(ValueError):
@@ -152,6 +166,26 @@ class BundleTests(unittest.TestCase):
             path.write_text(bad)
             with self.assertRaises(ValueError):
                 owner.validate_bundle(self.bundle)
+
+    def test_a_rehearsal_bundle_can_never_be_published(self):
+        data, _ = owner.validate_bundle(self.bundle)
+        self.assertEqual(data["channel"], "first-alpha")
+        for name in (owner.alpha.REHEARSAL_MARKER, "rehearsal.minisign.pub"):
+            with self.subTest(file=name):
+                path = self.bundle / name
+                path.write_text("rehearsal", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "rehearsal"):
+                    owner.validate_bundle(self.bundle)
+                path.unlink()
+        path = self.bundle / "release-manifest.json"
+        original = path.read_text()
+        for channel in ("rehearsal", "stable", ""):
+            with self.subTest(channel=channel):
+                path.write_text(json.dumps({**json.loads(original), "channel": channel}))
+                with self.assertRaises(ValueError):
+                    owner.validate_bundle(self.bundle)
+        path.write_text(original)
+        owner.validate_bundle(self.bundle)
 
     def test_misleading_disclosure_or_duplicate_manifest_field_rejected(self):
         path = self.bundle / "release-manifest.json"
