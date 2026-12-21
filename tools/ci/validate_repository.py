@@ -73,6 +73,7 @@ from check_production_operations_po0 import (
 )
 from check_repository_aligned_docs import validate as validate_repository_aligned_docs
 from check_platform_coverage import validate_repository_workflows
+from quality_metrics import validate as validate_quality_ratchets
 from rust_toolchain import validate_policy as validate_rust_toolchain_policy
 from repository_protection import validate_repository as validate_repository_protection
 from release_trust import load_policy as validate_release_trust_policy
@@ -413,6 +414,8 @@ def validate() -> None:
 
     validate_brand_assets()
     counts["brand assets"] = 1
+
+    counts["ratcheted code-health measures"] = validate_quality_ratchets()
 
     rendered = ", ".join(f"{kind}={count}" for kind, count in counts.items())
     print(f"PASS: repository structured formats are valid ({rendered})")

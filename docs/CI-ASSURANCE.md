@@ -682,6 +682,44 @@ still change the checker in the same pull request, which is why the checker and
 the workflow are themselves protected paths. See
 [Repository governance](../.github/BRANCH-PROTECTION.md).
 
+## Code-health ratchets
+
+`tools/ci/quality_metrics.py` measures code-health debt from the Rust source
+itself and runs inside `tools/ci/validate_repository.py`, so the repository and
+workflow policy job fails a pull request that makes any ratcheted measure
+worse. Comments, doc comments and string literals are removed and
+`#[cfg(test)]` modules are dropped before anything is counted, so prose never
+changes a result. Test files, examples, benchmarks, the fuzz harness and the
+vendored `third-party/` crates are not production code and are not measured.
+
+Each measure is recorded per workspace crate in `quality/baseline.json`:
+
+| Measure | What it counts |
+| --- | --- |
+| `long_functions` | Functions whose body spans more than 100 lines |
+| `long_files` | Files with more than 1,500 production code lines |
+| `unwrap`, `expect`, `panic` | `.unwrap()`, `.expect(` and `panic!` in production code |
+| `unsafe_keywords` | Uses of the `unsafe` keyword |
+| `allow_dead_code` | `allow(..dead_code..)` attributes |
+| `os_cfg` | `cfg` attributes and `cfg!` macros whose predicate names an operating system, family or architecture |
+| `print_calls` | `print!`, `println!`, `eprint!` and `eprintln!` |
+
+A pull request may keep a measure or lower it. Raising one fails the check and
+names the crate and the measure; the remedy is to remove the cause, or, when
+the new code legitimately needs it (for example a platform adapter), to raise
+the number in `quality/baseline.json` in the same pull request so a reviewer
+sees the decision. A crate that is not yet in the baseline starts from zero.
+When a pull request lowers a measure the check prints a notice; lower the
+baseline in the same change so the gain cannot be lost.
+
+Tracked files larger than 1 MiB are listed in the same baseline. A new large
+file fails the check until it is listed deliberately, which keeps archives and
+generated bundles out of the tree by accident.
+
+Run `python3 tools/ci/quality_metrics.py --report` to print the current
+measures, and `python3 tools/ci/quality_metrics.py --write` to record them
+after an intended change. The tool reads files only and needs no build.
+
 ## Coverage contract
 
 The baseline in `.github/coverage-baseline.json` is platform-specific. Only a
