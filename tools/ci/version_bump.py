@@ -5,7 +5,8 @@ The workspace version in the root Cargo.toml is the only hand-typed version.
 `check` verifies that every file that must repeat it agrees with it. `set` writes
 the new version, the dependency pins, the lockfile entries, the Debian changelog
 entry and the AppStream release list in one step, and writes nothing unless the
-result passes `check`. There is no network access, no Cargo invocation and no
+result passes `check`. `check` also keeps the user-facing release pages free of the
+workspace version, so they cannot go stale. There is no network access, no Cargo invocation and no
 publication here.
 """
 from __future__ import annotations
@@ -35,6 +36,10 @@ MAX_NOTE_CHARACTERS = 300
 MAX_TAGS = 20000
 PRUNED_DIRECTORIES = frozenset({".git", "target", "node_modules"})
 DEPENDENCY_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
+# User-facing pages that describe releases without naming one, so a bump never
+# leaves them stale. Per-release notes and decision records are history, not here.
+VERSION_FREE_DOCUMENTS = ("README.md", "RELEASING.md", ".github/RELEASE-PLATFORMS.md", "docs/INSTALLATION.md",
+                          "docs/PLATFORMS.md", "docs/RELEASE-TRAIN.md", "docs/RELEASE-TRUST.md")
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -204,6 +209,11 @@ def verify(tree: Tree) -> tuple[int, list[str]]:
         for item in local:
             if item.get("version") != expected:
                 findings.append(f"{relative}: {item['name']} is {item.get('version')!r}, expected {expected!r}")
+    named = re.compile(r"(?<![0-9A-Za-z.])v?" + re.escape(expected) + r"(?![0-9A-Za-z_-])(?!\.[0-9])")
+    for relative in VERSION_FREE_DOCUMENTS:
+        files.add(relative)
+        if named.search(tree.read(relative)):
+            findings.append(f"{relative}: names the workspace version {expected}; describe releases without a number")
     findings.extend(verify_release_records(tree, expected))
     return len(files), findings
 

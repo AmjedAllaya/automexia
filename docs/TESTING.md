@@ -2976,7 +2976,8 @@ Windows-only fixture skips are reported explicitly on Linux.
 packaging records and proves that `tools/ci/version_bump.py` keeps them in step
 with the workspace version: a change to only `Cargo.toml` fails `check` and names
 each stale file; a single drifted pin, lock entry, changelog line or release
-record is detected; `set` moves exactly the version-bearing files, writes the
+record is detected; a user-facing release page that names the workspace version
+fails while other versions and look-alikes pass; `set` moves exactly the version-bearing files, writes the
 changelog entry and release record, and leaves a new alpha usable by the release
 identity tools without any edit under `tools/ci/`. It also refuses malformed,
 equal, older and not-newer-than-a-tag versions, bad dates and notes, an

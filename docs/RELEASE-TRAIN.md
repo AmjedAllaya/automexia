@@ -32,13 +32,18 @@ A release is started and published by the repository owner:
 - The workspace version in the root `Cargo.toml` is the only hand-typed version.
   `python3 tools/ci/version_bump.py check` verifies that the workspace dependency
   pins, both lockfiles, the Debian changelog and the AppStream release list agree
-  with it, and the repository validation runs that check. `version_bump.py set
+  with it and that the user-facing release pages name no version, and the
+  repository validation runs that check. `version_bump.py set
   <version> --date <YYYY-MM-DD> --note <text>` moves all of them to a newer
   version in one step and writes nothing unless the result passes the check. It
   refuses a malformed version, one that is not newer than the workspace version or
   than any published tag git lists, and a date earlier than the newest release.
   The `--note` bullets for the Debian changelog are typed on the command line.
-  Prose that names a release is still edited by hand.
+  The release notes in `docs/public-release/FIRST-ALPHA-NOTES.md` are still
+  rewritten by hand for each release. The user-facing pages that describe
+  releases (the README, installation, platforms, releasing and release trust
+  pages) say `vX.Y.Z-alpha` or point at the Releases page, so a bump never leaves
+  them stale.
 - Nothing runs on a schedule for releases, and nothing in the repository decides
   that a week should be skipped.
 - [Release trust](RELEASE-TRUST.md) and

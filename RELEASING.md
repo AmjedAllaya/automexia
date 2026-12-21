@@ -19,21 +19,23 @@ The first public multi-platform tag is **`0.0.1_alpha`**, a GitHub prerelease
 that does not replace the stable “Latest” release. Its Cargo/application version
 is `0.0.1-alpha`; Windows MSI and Apple's numeric bundle fields use `0.0.1`.
 Apple's additional `AutomexiaReleaseVersion` field preserves the full version.
-The next authorized alpha is `v0.0.6-alpha`, with application version
-`0.0.6-alpha` and numeric package version `0.0.6`. Earlier published alphas
-remain immutable. Stable versions use `vX.Y.Z`.
+Every later alpha is `vX.Y.Z-alpha`, with application version `X.Y.Z-alpha` and
+numeric package version `X.Y.Z`. The version is the workspace version in the root
+`Cargo.toml`, the only hand-typed version; `tools/ci/version_bump.py` keeps every
+other version-bearing file in step with it. Earlier published alphas remain
+immutable. Stable versions use `vX.Y.Z`.
 
 `.github/workflows/release.yml` starts when an approved internal
-`release/<version>` PR merges into protected `main`. The version must be an
-explicitly supported alpha or a stable `X.Y.Z` version.
+`release/<version>` PR merges into protected `main`. The version must be
+`X.Y.Z-alpha` or a stable `X.Y.Z`, and equal to the workspace version.
 Pushing a tag alone does not publish. Merge release infrastructure changes
 separately first: the release PR gate rejects changes to workflows, packaging,
 release helpers and shell integration. That production channel retains its
 independent review, provenance and signing requirements. Owner-authorized alphas use the explicitly
 unsigned [first-alpha channel](docs/public-release/FIRST-ALPHA-NOTES.md) in
 `.github/workflows/first-alpha.yml`. It requires native quality, packaging and
-reproducibility gates, currently publishes only `v0.0.6-alpha`, and cannot publish a stable
-version. Windows is unsigned; macOS uses ad-hoc code signatures for execution
+reproducibility gates, publishes only the alpha that the workspace version names, and cannot publish a
+stable version. Windows is unsigned; macOS uses ad-hoc code signatures for execution
 but is not notarized. Signed checksums bind the final packages and disclosures.
 No OS trust or stable/long-duration certification is implied.
 
@@ -87,10 +89,11 @@ clarifications can make those downloads clearer without replacing them.
 
 ## Release preparation
 
-For local release preparation, run the helper with the workspace version:
+For local release preparation, run the helper with the workspace version, which
+`python3 tools/ci/version_bump.py show` prints:
 
 ```text
-cargo xtask release --version 0.0.6-alpha
+cargo xtask release --version <workspace version>
 ```
 
 On its first invocation for a version, this command assembles reviewed
