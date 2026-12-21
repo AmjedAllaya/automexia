@@ -36,3 +36,6 @@ proptest = { workspace = true }
 [[bench]]
 name = "openssh_inventory"
 harness = false
+
+[lints]
+workspace = true

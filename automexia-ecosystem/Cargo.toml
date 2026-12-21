@@ -22,3 +22,6 @@ criterion = { workspace = true }
 [[bench]]
 name = "policy"
 harness = false
+
+[lints]
+workspace = true

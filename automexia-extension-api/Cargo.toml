@@ -28,3 +28,6 @@ harness = false
 [[bench]]
 name = "context_contributions"
 harness = false
+
+[lints]
+workspace = true

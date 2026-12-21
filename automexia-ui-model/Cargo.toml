@@ -30,3 +30,6 @@ harness = false
 [[bench]]
 name = "quick_action_manager"
 harness = false
+
+[lints]
+workspace = true

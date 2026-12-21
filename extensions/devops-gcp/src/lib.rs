@@ -6,6 +6,8 @@
 //! files, mutates global CLI state, launches processes, opens sockets, or owns a
 //! kubeconfig.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 

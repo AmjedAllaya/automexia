@@ -28,3 +28,6 @@ tempfile = { workspace = true }
 [[bench]]
 name = "kubeconfig"
 harness = false
+
+[lints]
+workspace = true

@@ -18,3 +18,6 @@ ucd-trie = { version = "0.1.7", default-features = false }
 [features]
 default = ["std"]
 std = ["ucd-trie/std", "phf/std"]
+
+[lints]
+workspace = true

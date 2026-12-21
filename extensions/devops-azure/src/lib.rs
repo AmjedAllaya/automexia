@@ -5,6 +5,8 @@
 //! files, environment variables, processes, sockets, or terminal contents and
 //! cannot execute the requests it constructs.
 
+#![forbid(unsafe_code)]
+
 use std::collections::HashSet;
 use std::fmt;
 

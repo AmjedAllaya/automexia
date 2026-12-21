@@ -5,6 +5,8 @@
 //! reads files, credential caches, environment values, processes, sockets, or
 //! terminal contents and cannot execute the requests it constructs.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 

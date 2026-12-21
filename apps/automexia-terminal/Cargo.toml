@@ -250,3 +250,6 @@ features = ["alloc", "zeroize"]
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
 secret-service = { version = "5.2.0", default-features = false, features = ["rt-async-io-crypto-rust"] }
+
+[lints]
+workspace = true

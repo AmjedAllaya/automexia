@@ -54,3 +54,6 @@ pty = ["rio-vt/pty", "dep:teletypewriter", "dep:corcovado"]
 # without them; only pixel decode is stubbed out.
 graphics = ["rio-vt/graphics"]
 vscode-host = ["pty", "dep:automexia-extension-api", "dep:automexia-ui-model", "dep:serde", "dep:serde_json"]
+
+[lints]
+workspace = true

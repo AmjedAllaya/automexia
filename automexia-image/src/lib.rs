@@ -4,6 +4,8 @@
 //! accepted. Final-path links are not followed, dimensions are checked before
 //! full decode, and cached thumbnails are invalidated by file version.
 
+#![forbid(unsafe_code)]
+
 use image_rs::{ImageFormat, ImageReader};
 use std::collections::VecDeque;
 use std::io::{Cursor, Read};

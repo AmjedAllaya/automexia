@@ -64,6 +64,10 @@ homepage = "https://github.com/AmjedAllaya/automexia-terminal"
 documentation = "https://github.com/AmjedAllaya/automexia-terminal/tree/main/docs"
 readme = "README.md"
 
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
 [workspace.metadata.automexia]
 product-name = "Automexia Terminal"
 package-name = "automexia-terminal"

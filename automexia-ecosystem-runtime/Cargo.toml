@@ -44,3 +44,6 @@ wat = { workspace = true }
 [[bench]]
 name = "verification"
 harness = false
+
+[lints]
+workspace = true

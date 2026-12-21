@@ -24,6 +24,7 @@
 // hash layouts.
 
 #![cfg_attr(not(feature = "std"), no_std)]
+#![forbid(unsafe_code)]
 
 pub mod emoji;
 pub mod emoji_presentation;

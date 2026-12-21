@@ -5,6 +5,8 @@
 //! review-only exact argument vectors. It never reads `~/.tsh`, identity files,
 //! or an SSH agent and owns no process, socket, browser, PTY, or credential.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
