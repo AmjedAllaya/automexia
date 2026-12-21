@@ -1186,7 +1186,10 @@ read as a pass.
   and keeps a history. `perf_trend.py assess --trend T --history H
   --output-history O` compares a trend file with the median of the newest eight
   recorded runs and exits 1 when a speedup is under 60% of its baseline (drift)
-  or a rule failed. A median time more than 25% above its baseline is only
+  or a rule failed. A baseline counts for at most 50 times its rule's floor, so a
+  ratio dominated by a nanosecond-sized fast side (the idle recovery checkpoint
+  measured 95,600x to 187,000x on one commit) is judged against a line that
+  noise cannot cross. A median time more than 25% above its baseline is only
   reported. The run is appended to the history only when every rule passed and
   nothing drifted, so a regression cannot become the baseline by repeating;
   `--fresh` starts a new baseline after an intended change. The history is
