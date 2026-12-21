@@ -290,6 +290,25 @@ After the workflow implementation has passed CI and merged to main, run
 The workflow builds, tests and signs the complete bundle with read-only
 repository permissions. It never publishes a release or holds an owner token.
 
+The workflow names no version. It builds the version in the root `Cargo.toml`;
+the optional `version` input may only repeat that version, so a typo cannot build
+something other than what the checkout says. The optional `mode` input defaults
+to `release`, the only mode that exists today. Only the repository owner may
+dispatch it by hand, and only from `main`; a build for any commit other than the
+current tip of `main` is refused.
+
+The same file is also a callable workflow, so a release scheduler can start the
+identical jobs instead of a copy of them. A caller passes `version`, `commit`
+and `acknowledgement` (`channel` defaults to `alpha` and `mode` to `release`),
+may pass the `AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY` secret by name and never
+inherits secrets, and receives `version`, `commit`, `tree` and `bundle` (the name
+of the signed artifact) as outputs. The first job decides who may start a run
+from the run's own event, and refuses every event except the owner's dispatch and
+a scheduled run, so adding a trigger or a job condition cannot widen who may build.
+Builds queue per mode and version in a concurrency group that starts with
+`first-alpha-build-`; a caller must use a different group name so that the two
+never wait on each other.
+
 GitHub's immutable-release settings API requires administration-read access,
 which `GITHUB_TOKEN` cannot provide. Publication therefore uses the already
 authenticated repository owner through `gh`, without exporting that credential

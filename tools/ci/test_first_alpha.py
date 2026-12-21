@@ -251,7 +251,7 @@ class FirstAlphaTests(unittest.TestCase):
         self.assertNotIn('publish-release', workflow['jobs'])
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
         preflight = next(step['run'] for step in workflow['jobs']['preflight']['steps'] if 'run' in step)
-        self.assertIn('first_alpha.py authorize', preflight)
+        self.assertIn('first_alpha.py resolve', preflight)
         self.assertNotIn('/immutable-releases', preflight)
 
     def test_release_quality_installs_required_unicode_fonts(self):
@@ -312,6 +312,158 @@ class FirstAlphaTests(unittest.TestCase):
                         step['continue-on-error'] = True
                     with self.assertRaises(ValueError):
                         alpha.validate_workflow(invalid)
+
+
+    def _workflow(self):
+        import yaml
+        text = (ROOT / '.github/workflows/first-alpha.yml').read_text(encoding='utf-8')
+        return yaml.safe_load(text), text
+
+    def test_the_workflow_is_callable_and_still_dispatchable_by_the_owner(self):
+        workflow, text = self._workflow()
+        alpha.validate_workflow(workflow)
+        alpha.validate_workflow_text(text)
+        triggers = workflow['on']
+        self.assertEqual(set(triggers), {'workflow_dispatch', 'workflow_call'})
+        self.assertEqual(set(triggers['workflow_call']['inputs']), set(alpha.CALL_INPUTS))
+        self.assertEqual(set(triggers['workflow_call']['outputs']), set(alpha.CALL_OUTPUTS))
+        self.assertEqual(set(triggers['workflow_call']['secrets']), {alpha.SIGNING_SECRET})
+        self.assertEqual(set(triggers['workflow_dispatch']['inputs']), set(alpha.DISPATCH_INPUTS))
+        self.assertEqual(workflow['name'], 'First alpha release')
+
+    def test_the_interface_rejects_every_drift_a_caller_could_trip_over(self):
+        workflow, _ = self._workflow()
+
+        def drop(path):
+            def mutate(copy_):
+                node = copy_
+                for key in path[:-1]:
+                    node = node[key]
+                del node[path[-1]]
+            return mutate
+
+        def setter(path, value):
+            def mutate(copy_):
+                node = copy_
+                for key in path[:-1]:
+                    node = node[key]
+                node[path[-1]] = value
+            return mutate
+
+        call = ('on', 'workflow_call')
+        mutations = {
+            'no callable trigger': drop(('on', 'workflow_call')),
+            'no owner dispatch': drop(('on', 'workflow_dispatch')),
+            'a schedule on the build itself': setter(('on', 'schedule'), [{'cron': '0 3 * * 0'}]),
+            'a push trigger': setter(('on', 'push'), {'branches': ['main']}),
+            'a pull request trigger': setter(('on', 'pull_request'), {}),
+            'no commit input': drop(call + ('inputs', 'commit')),
+            'optional commit': setter(call + ('inputs', 'commit', 'required'), False),
+            'optional version': setter(call + ('inputs', 'version', 'required'), False),
+            'optional acknowledgement': setter(call + ('inputs', 'acknowledgement', 'required'), False),
+            'required mode': setter(call + ('inputs', 'mode', 'required'), True),
+            'a boolean input': setter(call + ('inputs', 'mode', 'type'), 'boolean'),
+            'an extra input': setter(call + ('inputs', 'publish'), {'type': 'string'}),
+            'a required signing secret': setter(call + ('secrets', alpha.SIGNING_SECRET, 'required'), True),
+            'an extra secret': setter(call + ('secrets', 'AUTOMEXIA_TOKEN'), {'required': False}),
+            'no secrets': drop(call + ('secrets',)),
+            'no tree output': drop(call + ('outputs', 'tree')),
+            'no bundle output': drop(call + ('outputs', 'bundle')),
+            'an extra output': setter(call + ('outputs', 'release_url'), {'value': 'x'}),
+            'a commit output from the wrong job': setter(
+                call + ('outputs', 'commit', 'value'), '${{ jobs.build.outputs.commit }}'),
+            'a version output that is a literal': setter(call + ('outputs', 'version', 'value'), 'fixed'),
+            'a bundle output from the wrong job': setter(
+                call + ('outputs', 'bundle', 'value'), '${{ jobs.publish.outputs.bundle }}'),
+            'preflight not publishing the tree': drop(('jobs', 'preflight', 'outputs', 'tree')),
+            'a bundle name that differs from the upload': setter(
+                ('jobs', 'sign-release-bundle', 'outputs', 'bundle'), 'another-bundle'),
+            'the old shared concurrency group': setter(('concurrency', 'group'), 'first-alpha-${{ github.repository }}'),
+            'a group that ignores the mode': setter(
+                ('concurrency', 'group'), 'first-alpha-build-${{ github.repository }}-${{ inputs.version }}'),
+            'a group that ignores the version': setter(
+                ('concurrency', 'group'), 'first-alpha-build-${{ github.repository }}-${{ inputs.mode }}'),
+            'cancelling a running build': setter(('concurrency', 'cancel-in-progress'), True),
+            'an actor guard on preflight': setter(
+                ('jobs', 'preflight', 'if'), "github.actor == github.repository_owner"),
+            'an actor guard on a build job': setter(
+                ('jobs', 'build', 'if'), "github.actor == 'someone'"),
+            'inherited secrets': setter(('jobs', 'native-platform-qa', 'secrets'), 'inherit'),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(drift=label):
+                invalid = copy.deepcopy(workflow)
+                mutate(invalid)
+                with self.assertRaises(ValueError):
+                    alpha.validate_workflow(invalid)
+
+    def test_no_release_version_literal_may_return_to_the_workflow(self):
+        _, text = self._workflow()
+        alpha.validate_workflow_text(text)
+        current = alpha.current_alpha()[0]
+        for label, literal in (('the current version', current), ('an older alpha', '0.0.1-alpha'),
+                               ('a future alpha', '12.34.56-alpha')):
+            with self.subTest(literal=label):
+                with self.assertRaises(ValueError):
+                    alpha.validate_workflow_text(text + '\n# ' + literal + '\n')
+                with self.assertRaises(ValueError):
+                    alpha.validate_workflow_text(text.replace(
+                        'hdiutil create', 'x=' + literal + ' hdiutil create', 1))
+        # Prose that merely mentions the word, and tool versions, are not release versions.
+        alpha.validate_workflow_text(text + '\n# an alpha release uses 1.96.1 and 2.35\n')
+
+    def test_only_the_signing_key_may_be_read_from_secrets(self):
+        _, text = self._workflow()
+        with self.assertRaises(ValueError):
+            alpha.validate_workflow_text(text + '\n# ${{ secrets.GITHUB_TOKEN }}\n')
+        with self.assertRaises(ValueError):
+            alpha.validate_workflow_text(text + '\n# ${{ secrets.AUTOMEXIA_OTHER }}\n')
+
+    def test_request_values_reach_the_script_through_the_environment_only(self):
+        workflow, _ = self._workflow()
+        for name, expression in (('inputs', '${{ inputs.version }}'), ('event', '${{ github.event.inputs.mode }}'),
+                                 ('actor', '${{ github.actor }}'), ('ref', '${{ github.head_ref }}')):
+            for job in ('preflight', 'build'):
+                with self.subTest(value=name, job=job):
+                    invalid = copy.deepcopy(workflow)
+                    step = next(s for s in invalid['jobs'][job]['steps'] if 'run' in s)
+                    step['run'] += '\necho ' + expression
+                    with self.assertRaises(ValueError):
+                        alpha.validate_workflow(invalid)
+
+    def test_preflight_wires_each_authorization_fact_from_the_right_context(self):
+        import re
+        workflow, _ = self._workflow()
+        step = next(s for s in workflow['jobs']['preflight']['steps'] if 'first_alpha.py resolve' in s.get('run', ''))
+        command = step['run'].split('first_alpha.py resolve', 1)[1].split('>', 1)[0].replace('\\\n', ' ')
+        flags = dict(re.findall(r'--(\w+) "\$(\w+)"', command))
+        # The event, actor and owner come from the run's own context; every request value from an input.
+        expected_env = {
+            'event': 'github.event_name', 'actor': 'github.actor', 'owner': 'github.repository_owner',
+            'version': 'inputs.version', 'commit': 'inputs.commit', 'channel': 'inputs.channel',
+            'mode': 'inputs.mode', 'acknowledgement': 'inputs.acknowledgement',
+        }
+        for flag, context in expected_env.items():
+            with self.subTest(flag=flag):
+                self.assertIn(flag, flags)
+                self.assertEqual(step['env'][flags[flag]].replace(' ', ''), '${{%s}}' % context)
+        # The commit and ref the run starts from are the runner's own variables, and main is read live.
+        self.assertEqual(flags['sha'], 'GITHUB_SHA')
+        self.assertEqual(flags['ref'], 'GITHUB_REF')
+        self.assertEqual(flags['main'], 'main_commit')
+        self.assertEqual(set(flags), set(expected_env) | {'sha', 'ref', 'main'})
+        self.assertIn('git/ref/heads/main', step['run'])
+        outputs = workflow['jobs']['preflight']['outputs']
+        self.assertEqual({k: v.replace(' ', '') for k, v in outputs.items()},
+                         {k: '${{steps.identity.outputs.%s}}' % k
+                          for k in ('commit', 'version', 'tree', 'channel', 'mode')})
+
+    def test_the_macos_image_is_named_from_the_resolved_version(self):
+        workflow, _ = self._workflow()
+        job = workflow['jobs']['package-macos']
+        self.assertEqual(job['env']['AUTOMEXIA_VERSION'].replace(' ', ''), '${{needs.preflight.outputs.version}}')
+        step = next(s for s in job['steps'] if 'hdiutil create' in s.get('run', ''))
+        self.assertIn('automexia-terminal-$AUTOMEXIA_VERSION-universal.dmg', step['run'])
 
 
 if __name__ == '__main__':

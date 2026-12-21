@@ -7,26 +7,79 @@ run-name: First alpha native bundle · ${{ github.ref_name }}
         description: Enter unsigned-first-alpha to accept unsigned Windows and non-notarized macOS packages
         type: string
         required: true
+      version:
+        description: Alpha version to build; leave empty for the version in Cargo.toml
+        type: string
+        required: false
+        default: ''
+      mode:
+        description: release builds the bundle that may be published
+        type: string
+        required: false
+        default: release
+  workflow_call:
+    inputs:
+      version:
+        description: Alpha version to build; it must be the version in Cargo.toml at the commit
+        type: string
+        required: true
+      commit:
+        description: Full commit hash to build; it must be the commit this run starts from
+        type: string
+        required: true
+      channel:
+        description: Release channel; only alpha exists
+        type: string
+        required: false
+        default: alpha
+      mode:
+        description: release builds the bundle that may be published
+        type: string
+        required: false
+        default: release
+      acknowledgement:
+        description: unsigned-first-alpha accepts unsigned Windows and non-notarized macOS packages
+        type: string
+        required: true
+    secrets:
+      AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY:
+        description: Base64 minisign secret key that signs the checksum manifest
+        required: false
+    outputs:
+      version:
+        description: Version the bundle was built for
+        value: ${{ jobs.preflight.outputs.version }}
+      commit:
+        description: Commit the bundle was built from
+        value: ${{ jobs.preflight.outputs.commit }}
+      tree:
+        description: Tree hash of that commit
+        value: ${{ jobs.preflight.outputs.tree }}
+      bundle:
+        description: Name of the artifact that holds the signed bundle
+        value: ${{ jobs.sign-release-bundle.outputs.bundle }}
 permissions:
   contents: read
 concurrency:
-  group: first-alpha-${{ github.repository }}
+  group: first-alpha-build-${{ github.repository }}-${{ inputs.mode || 'release' }}-${{ inputs.version || 'workspace' }}
   cancel-in-progress: false
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
   RUSTUP_TOOLCHAIN: '1.96.1'
   AUTOMEXIA_LINUX_GLIBC_MAX: '2.35'
-  AUTOMEXIA_RELEASE_COMMIT: ${{ github.sha }}
 jobs:
   preflight:
     name: Authorize exact first-alpha source and branding
-    if: github.repository == 'AmjedAllaya/automexia' && github.actor == github.repository_owner
+    if: github.repository == 'AmjedAllaya/automexia'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       commit: ${{ steps.identity.outputs.commit }}
       version: ${{ steps.identity.outputs.version }}
+      tree: ${{ steps.identity.outputs.tree }}
+      channel: ${{ steps.identity.outputs.channel }}
+      mode: ${{ steps.identity.outputs.mode }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -35,30 +88,35 @@ jobs:
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: '3.12'
-    - name: Validate fixed version, source and owner acknowledgement
+    - name: Validate the run's event, source, version and owner acknowledgement
       shell: bash
       run: |
         set -euo pipefail
-        [[ "$ACKNOWLEDGEMENT" == unsigned-first-alpha ]]
         [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
         [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-        python3 - <<'PY'
-        import tomllib
-        from pathlib import Path
-        version = tomllib.loads(Path('Cargo.toml').read_text())['workspace']['package']['version']
-        if version != '0.0.6-alpha':
-            raise SystemExit('first-alpha workflow cannot publish another version')
-        PY
         main_commit="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-        python tools/ci/first_alpha.py authorize --commit "$GITHUB_SHA" --main "$main_commit" --ref "$GITHUB_REF" --acknowledgement "$ACKNOWLEDGEMENT"
+        python tools/ci/first_alpha.py resolve \
+          --event "$EVENT_NAME" --actor "$ACTOR" --owner "$REPOSITORY_OWNER" \
+          --ref "$GITHUB_REF" --sha "$GITHUB_SHA" --main "$main_commit" \
+          --version "$REQUESTED_VERSION" --commit "$REQUESTED_COMMIT" \
+          --channel "$REQUESTED_CHANNEL" --mode "$REQUESTED_MODE" \
+          --acknowledgement "$ACKNOWLEDGEMENT" > "$RUNNER_TEMP/first-alpha-identity.txt"
         python tools/ci/first_alpha.py brand > "$RUNNER_TEMP/first-alpha-brand.json"
         python tools/ci/test_release_identity.py -k debian_changelog
-        printf 'commit=%s
-        version=0.0.6-alpha
-        ' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+        {
+          cat "$RUNNER_TEMP/first-alpha-identity.txt"
+          printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
+        } >> "$GITHUB_OUTPUT"
       id: identity
       env:
         GH_TOKEN: ${{ github.token }}
+        EVENT_NAME: ${{ github.event_name }}
+        ACTOR: ${{ github.actor }}
+        REPOSITORY_OWNER: ${{ github.repository_owner }}
+        REQUESTED_VERSION: ${{ inputs.version }}
+        REQUESTED_COMMIT: ${{ inputs.commit }}
+        REQUESTED_CHANNEL: ${{ inputs.channel }}
+        REQUESTED_MODE: ${{ inputs.mode }}
         ACKNOWLEDGEMENT: ${{ inputs.acknowledgement }}
   release-quality:
     name: Release quality and dependency gate
@@ -724,6 +782,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      AUTOMEXIA_VERSION: ${{ needs.preflight.outputs.version }}
     steps:
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
@@ -742,7 +802,7 @@ jobs:
         codesign --force --sign - "$app"
         codesign --verify --deep --strict "$app"
         codesign -dv "$app" 2>&1 | grep -F 'Signature=adhoc'
-        hdiutil create -volname 'Automexia Terminal Alpha' -srcfolder dist -ov -format UDZO packages/automexia-terminal-0.0.6-alpha-universal.dmg
+        hdiutil create -volname 'Automexia Terminal Alpha' -srcfolder dist -ov -format UDZO "packages/automexia-terminal-$AUTOMEXIA_VERSION-universal.dmg"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: packages-macos-universal
@@ -1056,6 +1116,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      bundle: release-signed-bundle
     steps:
     - name: Download verified publication bundle
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

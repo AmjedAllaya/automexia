@@ -27,6 +27,11 @@ A release is started and published by the repository owner:
 - The owner starts the first-alpha workflow by hand from `main`, and it builds the
   exact `main` commit through the native quality, packaging and reproducibility
   gates described in [Releasing](../RELEASING.md#dispatching-the-first-alpha).
+- The first-alpha workflow is also callable, so a scheduler can start the same
+  build with a version, commit and channel instead of a person dispatching it. It
+  holds no version of its own, builds whatever version the commit's `Cargo.toml`
+  names, and the tested `tools/ci/first_alpha.py resolve` action decides from the
+  run's event whether that run may start.
 - The owner verifies and publishes the signed bundle from their own machine with
   `tools/ci/first_alpha_publish.py`, which creates one immutable GitHub prerelease.
 - The workspace version in the root `Cargo.toml` is the only hand-typed version.

@@ -298,6 +298,16 @@ ad-hoc execution signatures and no Apple notarization. Neither is represented
 as OS-trusted. A minisign signature authenticates SHA256SUMS, including the
 manifest with its source identity, asset hashes and signing disclosures.
 
+The build authorizes itself rather than trusting how it was started. Its first
+job runs `tools/ci/first_alpha.py resolve`, which accepts a build only from the
+owner's manual dispatch or a scheduled run, refuses every other event, requires
+the exact current commit of `main` and the explicit acknowledgement, and prints
+only values it has validated. The workflow names no release version, so the same
+file builds each week's alpha, and its structure test fails if a version literal,
+an extra trigger, a job-level actor condition, inherited secrets or a wider
+permission appears. The workflow keeps read-only repository permissions and
+still never publishes.
+
 Release identity has one hand-typed source: the workspace version in the root
 `Cargo.toml`. `tools/ci/release_identity.py` accepts `X.Y.Z` and `X.Y.Z-alpha`
 (no leading zeros, native installer limits) and derives the tag, the numeric

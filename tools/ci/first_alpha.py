@@ -21,6 +21,13 @@ REQUIRED_GATES = frozenset({
     'verify-macos-final', 'verify-linux-final', 'reproducibility-linux',
     'reproducibility-desktop',
 })
+DISPATCH_INPUTS = frozenset({'acknowledgement', 'version', 'mode'})
+CALL_INPUTS = frozenset({'version', 'commit', 'channel', 'mode', 'acknowledgement'})
+CALL_REQUIRED_INPUTS = frozenset({'version', 'commit', 'acknowledgement'})
+CALL_OUTPUTS = frozenset({'version', 'commit', 'tree', 'bundle'})
+SIGNING_SECRET = 'AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY'
+BUILD_CONCURRENCY_PREFIX = 'first-alpha-build-'
+UNTRUSTED_EXPRESSION = re.compile(r'\$\{\{\s*(inputs\b|github\.event\b|github\.head_ref\b|github\.actor\b)')
 TARGETS = frozenset({
     'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc',
     'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu',
@@ -225,6 +232,79 @@ def validate_workflow(workflow: dict) -> None:
     for job in jobs.values():
         if job.get('permissions', {'contents': 'read'}) != {'contents': 'read'}:
             raise ValueError('alpha CI must never hold repository write or administration permissions')
+    validate_callable_interface(workflow)
+
+
+def _expression(value: object) -> str:
+    return str(value).replace(' ', '')
+
+
+def validate_callable_interface(workflow: dict) -> None:
+    """The workflow is the one build pipeline for an owner dispatch and for the weekly caller.
+
+    Both entry points start the same jobs. The run's event decides who may start it, inside
+    the tested resolve action, so no trigger, job condition or literal can bypass that check.
+    """
+    triggers = workflow.get('on', workflow.get(True))
+    if not isinstance(triggers, dict) or set(triggers) != {'workflow_dispatch', 'workflow_call'}:
+        raise ValueError('the build is started by an owner dispatch or by a caller, never by another event')
+    dispatch, call = triggers['workflow_dispatch'] or {}, triggers['workflow_call'] or {}
+    dispatch_inputs, call_inputs = dispatch.get('inputs') or {}, call.get('inputs') or {}
+    if set(dispatch_inputs) != DISPATCH_INPUTS or not dispatch_inputs['acknowledgement'].get('required'):
+        raise ValueError('an owner dispatch takes the acknowledgement, a version and a mode')
+    if any(dispatch_inputs[name].get('required') for name in DISPATCH_INPUTS - {'acknowledgement'}):
+        raise ValueError('an owner dispatch defaults to the workspace version in release mode')
+    if set(call_inputs) != CALL_INPUTS or any(
+            bool(call_inputs[name].get('required')) != (name in CALL_REQUIRED_INPUTS) for name in CALL_INPUTS):
+        raise ValueError('a caller states the version, commit and acknowledgement; channel and mode default')
+    if any(spec.get('type') != 'string' for spec in (*dispatch_inputs.values(), *call_inputs.values())):
+        raise ValueError('every build input is a string that the resolve action validates')
+    secrets = call.get('secrets') or {}
+    if set(secrets) != {SIGNING_SECRET} or secrets[SIGNING_SECRET].get('required'):
+        raise ValueError('a caller passes only the optional signing key, by name')
+    jobs = workflow['jobs']
+    outputs = call.get('outputs') or {}
+    if set(outputs) != CALL_OUTPUTS:
+        raise ValueError('a caller receives the version, commit, tree and signed bundle name')
+    for name in CALL_OUTPUTS - {'bundle'}:
+        if _expression(outputs[name].get('value')) != '${{jobs.preflight.outputs.%s}}' % name:
+            raise ValueError('a caller output must come from the authorized preflight identity')
+        if name not in jobs['preflight'].get('outputs', {}):
+            raise ValueError('preflight must publish the identity a caller receives')
+    signing = jobs['sign-release-bundle']
+    uploaded = [step['with']['name'] for step in signing['steps']
+                if str(step.get('uses', '')).startswith('actions/upload-artifact@')]
+    if (_expression(outputs['bundle'].get('value')) != '${{jobs.sign-release-bundle.outputs.bundle}}'
+            or uploaded != [signing.get('outputs', {}).get('bundle')]):
+        raise ValueError('the bundle output must name the artifact that the signing job uploads')
+    group = _expression((workflow.get('concurrency') or {}).get('group'))
+    if (not group.startswith(BUILD_CONCURRENCY_PREFIX) or 'inputs.mode' not in group
+            or 'inputs.version' not in group or (workflow.get('concurrency') or {}).get('cancel-in-progress')):
+        raise ValueError('builds queue per mode and version under their own group and are never cancelled')
+    for name, job in jobs.items():
+        if 'github.actor' in str(job.get('if', '')):
+            raise ValueError('who may start a build is decided by the resolve action, not a job condition')
+        if str(job.get('secrets', '')).strip() == 'inherit':
+            raise ValueError('a build never inherits the caller secrets')
+    preflight = jobs['preflight']
+    resolving = [step for step in preflight['steps'] if 'first_alpha.py resolve' in step.get('run', '')]
+    if len(resolving) != 1:
+        raise ValueError('preflight must authorize the run through the resolve action')
+    if any('${{' in step.get('run', '') for step in preflight['steps']):
+        raise ValueError('preflight passes every input through the environment, never into the shell text')
+    for job in jobs.values():
+        for step in job.get('steps', []):
+            if UNTRUSTED_EXPRESSION.search(step.get('run', '')):
+                raise ValueError('a request value or the actor must reach a script through the environment')
+
+
+def validate_workflow_text(text: str) -> None:
+    """Rules that need the file as written, because a parsed workflow cannot show a literal."""
+    if re.search(r'\b\d+\.\d+\.\d+-alpha\b', text):
+        raise ValueError('the workflow must not name a release version; it receives the version')
+    names = set(re.findall(r'\bsecrets\.([A-Za-z0-9_]+)', text))
+    if names - {SIGNING_SECRET}:
+        raise ValueError('the workflow may read only the signing key from secrets')
 
 
 def main() -> None:
@@ -259,7 +339,9 @@ def main() -> None:
         validate_results(json.loads(_bytes(args.file, 256 * 1024)))
     elif args.action == 'check-workflow':
         import yaml
-        validate_workflow(yaml.safe_load(_bytes(ROOT / '.github/workflows/first-alpha.yml').decode('utf-8')))
+        text = _bytes(ROOT / '.github/workflows/first-alpha.yml').decode('utf-8')
+        validate_workflow(yaml.safe_load(text))
+        validate_workflow_text(text)
     else:
         if args.file is None:
             parser.error('--file required')

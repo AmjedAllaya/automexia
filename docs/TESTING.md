@@ -3002,6 +3002,24 @@ fails closed, release mode needs the exact current `main` commit and the
 acknowledgement, a requested version or commit must equal the checkout's, and no
 refusal echoes a request value into the log.
 
+The same suite pins the callable interface of `first-alpha.yml`. One test reads
+the real workflow and mutates it, one drift at a time, in thirty ways that a
+caller would trip over: a missing or extra trigger (including a schedule or push
+on the build itself), an optional commit, version or acknowledgement, a required
+mode, a non-string input, a wrong or extra secret, a missing or mis-sourced
+output, a bundle output that does not name the artifact the signing job uploads,
+a concurrency group that ignores the mode or version or cancels a running build,
+a job-level actor condition, and inherited secrets. Each must be rejected with
+the validator's own error. Further tests assert that no release version literal
+(the current one, an older one or a future one) may return to the file while tool
+versions and prose are not mistaken for one, that only the signing key may be read
+from secrets, that no request value or the actor is written into a script's text,
+that each fact passed to `resolve` comes from the right context (event, actor and
+owner from the run, every request value from an input, main read live), and that
+the macOS image is named from the resolved version. The behavioral proof is a
+regression dispatch of the workflow from `main`, which builds and signs a bundle
+and never publishes.
+
 These tests are local preparation evidence. Native Windows installer lifecycle,
 macOS Gatekeeper/notarization and the required controlled hardware jobs must
 still pass for the exact release source before publication.
