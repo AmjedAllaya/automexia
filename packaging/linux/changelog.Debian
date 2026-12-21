@@ -1,3 +1,9 @@
+automexia-terminal (0.0.70~alpha-1) unstable; urgency=medium
+
+  * Rehearsal proof of the release pipeline; this branch is never merged.
+
+ -- Automexia Contributors <AmjedAllaya@users.noreply.github.com>  Mon, 21 Dec 2026 00:00:00 +0000
+
 automexia-terminal (0.0.6~alpha-1) unstable; urgency=medium
 
   * Add the Obsidian Mist and Catppuccin Mocha and Latte themes; config.toml loads built-in themes by name.
