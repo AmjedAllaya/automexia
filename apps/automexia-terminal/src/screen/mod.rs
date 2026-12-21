@@ -1900,10 +1900,13 @@ impl Screen<'_> {
                 current_context
                     .renderable_content
                     .update_cursor_config(&config.cursor);
-                let shape = config.cursor.shape;
-                terminal.cursor_shape = shape;
-                terminal.default_cursor_shape = shape;
-                terminal.blinking_cursor = config.cursor.blinking;
+                // The cursor on screen takes the new default only while no
+                // program chose a style: a reload must not undo the
+                // insert-mode beam of an editor that is running.
+                terminal.set_default_cursor_style(
+                    config.cursor.shape,
+                    config.cursor.blinking,
+                );
                 drop(terminal);
             }
         }
@@ -2708,7 +2711,6 @@ impl Screen<'_> {
                         let context = self.context_manager.current_mut();
                         let mut terminal = context.terminal.lock();
                         terminal.toggle_vi_mode();
-                        let has_vi_mode_enabled = terminal.mode().contains(Mode::VI);
                         drop(terminal);
                         context
                             .renderable_content
@@ -2716,7 +2718,6 @@ impl Screen<'_> {
                             .set_terminal_damage(
                                 rio_backend::event::TerminalDamage::Full,
                             );
-                        self.renderer.set_vi_mode(has_vi_mode_enabled);
                         self.mark_dirty();
                     }
                     Act::ViMotion(motion) => {
@@ -7291,7 +7292,10 @@ impl Screen<'_> {
                 );
                 self.renderer.trail_cursor.animate(cell_width, cell_height);
 
-                let cursor_color = self.renderer.named_colors.cursor;
+                let cursor_color = self.renderer.cursor_color(
+                    &current.renderable_content.term_colors,
+                    current.renderable_content.is_vi_mode,
+                );
                 self.renderer.trail_cursor.draw(
                     &mut self.sugarloaf,
                     scale_factor,
@@ -7525,14 +7529,11 @@ impl Screen<'_> {
                 let cursor_blink_visible =
                     !cursor_blinking || ctx.renderable_content.is_blinking_cursor_visible;
                 let cursor_preedit = ctx.ime.preedit().is_some();
-                // OSC 12 wins; otherwise fall back to the named-color
-                // theme value. `Renderer::color`'s fallback (the
-                // indexed-color List) is not populated for the Cursor
-                // slot — `List::fill_named` skips it — so we read
-                // `named_colors.cursor` directly.
-                let cursor_color = term_colors
-                    [rio_backend::config::colors::NamedColor::Cursor as usize]
-                    .unwrap_or(self.renderer.named_colors.cursor);
+                // Vi mode uses `vi-cursor`; otherwise OSC 12 wins over the
+                // theme value (see `Renderer::cursor_color`).
+                let cursor_color = self
+                    .renderer
+                    .cursor_color(&term_colors, ctx.renderable_content.is_vi_mode);
                 let projected_cursor = ctx
                     .renderable_content
                     .command_rows

@@ -4821,14 +4821,10 @@ fn package_native_desktop(
 }
 
 fn windows_installer_version(version: &str) -> Result<&str, String> {
-    let numeric = match version {
-        "0.0.1-alpha" => "0.0.1",
-        "0.0.2-alpha" => "0.0.2",
-        "0.0.3-alpha" => "0.0.3",
-        "0.0.4-alpha" => "0.0.4",
-        "0.0.5-alpha" => "0.0.5",
-        _ => version,
-    };
+    // The release grammar is `X.Y.Z` or `X.Y.Z-alpha`; the installer carries the
+    // numeric part, so no release has to be listed here. The field checks below
+    // reject anything else, including `X.Y.Z-beta` and a doubled suffix.
+    let numeric = version.strip_suffix("-alpha").unwrap_or(version);
     let fields = numeric.split('.').collect::<Vec<_>>();
     if fields.len() != 3
         || fields.iter().any(|field| {
@@ -5912,24 +5908,45 @@ mod tests {
     }
 
     #[test]
-    fn first_alpha_uses_numeric_windows_installer_metadata() {
-        assert_eq!(windows_installer_version("0.0.1-alpha").unwrap(), "0.0.1");
-        assert_eq!(windows_installer_version("0.0.2-alpha").unwrap(), "0.0.2");
-        assert_eq!(windows_installer_version("0.0.3-alpha").unwrap(), "0.0.3");
-        assert_eq!(windows_installer_version("0.0.4-alpha").unwrap(), "0.0.4");
-        assert_eq!(windows_installer_version("0.0.5-alpha").unwrap(), "0.0.5");
-        assert_eq!(
-            windows_installer_version("255.255.65535").unwrap(),
-            "255.255.65535"
-        );
+    fn alpha_releases_use_numeric_windows_installer_metadata() {
+        // Published alphas keep the numbers they shipped with; later alphas follow
+        // the same grammar without a list of releases.
+        for (version, numeric) in [
+            ("0.0.1-alpha", "0.0.1"),
+            ("0.0.2-alpha", "0.0.2"),
+            ("0.0.3-alpha", "0.0.3"),
+            ("0.0.4-alpha", "0.0.4"),
+            ("0.0.5-alpha", "0.0.5"),
+            ("0.0.6-alpha", "0.0.6"),
+            ("0.0.7-alpha", "0.0.7"),
+            ("0.0.100-alpha", "0.0.100"),
+            ("0.1.0-alpha", "0.1.0"),
+            ("255.255.65535-alpha", "255.255.65535"),
+            ("1.2.3", "1.2.3"),
+            ("255.255.65535", "255.255.65535"),
+        ] {
+            assert_eq!(
+                windows_installer_version(version).unwrap(),
+                numeric,
+                "{version}"
+            );
+        }
         for invalid in [
             "0.0.1_alpha",
-            "0.0.6-alpha",
+            "0.0.7-beta",
+            "00.0.7-alpha",
+            "0.0.7-alpha-alpha",
+            "0.0.7-ALPHA",
+            "0.0.7-alpha\n",
+            "-alpha",
+            "",
             "01.2.3",
             "1.2.3\n",
             "1.2.3-beta",
             "256.0.1",
+            "256.0.1-alpha",
             "1.1.65536",
+            "0.0.65536-alpha",
         ] {
             assert!(windows_installer_version(invalid).is_err(), "{invalid:?}");
         }

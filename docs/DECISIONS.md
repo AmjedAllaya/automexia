@@ -66,6 +66,7 @@ listed or summarized here.
 | [0081](adr/0081-kubernetes-status-capability-boundary.md) | Kubernetes status capability boundary |
 | [0094](adr/0094-shell-word-deletion.md) | Shell-owned word deletion |
 | [0095](adr/0095-application-performance-observation.md) | Separate application performance observation |
+| [0113](adr/0113-weekly-release-train.md) | Weekly release train: trunk-based, approved by a person, unsigned alpha first |
 
 ## When an ADR is required
 
@@ -103,6 +104,9 @@ The application's agent code (paths, pane variables and the `automexia agent`
 command line) now lives in the extension's `integration` module and reaches the
 application only through `HostFacts`, a settings handle and the two hosting
 points.
+Like the other optional extensions it is listed in the extension list, starts
+off and is turned on or off there; an explicit choice wins and `[agents] enabled`
+decides until it is used, so existing configurations keep working.
 
 ## Table row actions
 
@@ -146,7 +150,9 @@ never rewrites, reflows or changes copied text, and it can be turned off.
 
 ## Named places for directory changes
 
-[ADR 0108](adr/0108-named-places-for-directory-changes.md) adds `amx cd <place>`:
+[ADR 0112](adr/0112-named-places-for-directory-changes.md) adds `amx cd <place>`:
 the helper resolves a named folder from the platform's own answers and each
 integrated shell enters it. It stores nothing and adds no startup or prompt work;
-a learned, history-based jump is a separate opt-in decision.
+a learned, history-based jump is a separate opt-in decision. A `[places]` table in
+the user `amx.toml` adds names of your own, read only when the command runs; an
+unusable file leaves the built-in places working and says so.

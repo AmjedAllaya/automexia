@@ -54,10 +54,9 @@ pub(super) fn parse_semantic_prompt(
     use crate::crosswords::grid::row::SemanticPrompt;
 
     let subcommand = *params.get(1)?.first()?;
-    let prompt_id = params[2..].iter().find_map(|option| {
-        let value = option.strip_prefix(b"aid=")?;
-        std::str::from_utf8(value).ok()?.parse().ok()
-    });
+    let prompt_id = params[2..]
+        .iter()
+        .find_map(|option| parse_unsigned(option.strip_prefix(b"aid=")?));
     match subcommand {
         b'A' => Some((SemanticPrompt::Prompt, prompt_id)),
         b'P' => {
@@ -72,6 +71,17 @@ pub(super) fn parse_semantic_prompt(
         }
         _ => None,
     }
+}
+
+/// Parse an unsigned decimal field made of ASCII digits only. Rust's integer
+/// parsers also take a leading `+`, which no OSC numeric field allows, and a
+/// terminal that reads `aid=+5` as `5` interprets a sequence other terminals
+/// ignore.
+fn parse_unsigned<T: std::str::FromStr>(value: &[u8]) -> Option<T> {
+    if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    std::str::from_utf8(value).ok()?.parse().ok()
 }
 
 /// Non-row-marking parts of the OSC 133 command lifecycle.

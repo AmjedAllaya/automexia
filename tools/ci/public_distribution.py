@@ -18,7 +18,7 @@ from typing import NoReturn
 from urllib.parse import quote, unquote, urlsplit
 
 import release_trust
-from release_identity import ALPHA_VERSIONS
+from release_identity import is_alpha
 
 
 PUBLIC_REPOSITORY = "AmjedAllaya/automexia-releases"
@@ -857,8 +857,8 @@ def validate_public_sboms(spdx: dict, cdx: dict, version: str, *,
 def prepare_public_sboms(source: Path, output: Path, scan_root: Path, version: str, *,
                          allowed_inputs: frozenset[str] | None = None) -> None:
     """Project only known location fields; keep the scanner's evidence intact."""
-    if VERSION_RE.fullmatch(version) is None and version not in ALPHA_VERSIONS:
-        fail("public SBOM version must be numeric or an authorized alpha")
+    if VERSION_RE.fullmatch(version) is None and not is_alpha(version):
+        fail("public SBOM version must be numeric or an alpha of the form X.Y.Z-alpha")
     if (source.is_symlink() or not source.is_dir()
             or output.is_symlink() or not output.is_dir() or scan_root.is_symlink()
             or not scan_root.is_dir() or source.resolve() == output.resolve()):
@@ -884,8 +884,11 @@ def prepare_public_sboms(source: Path, output: Path, scan_root: Path, version: s
         elif normalized.startswith("./"):
             normalized = normalized[2:]
         elif virtual and normalized.startswith("/") and normalized[1:] in allowed:
-            # Syft package locations are rooted in the virtual scan filesystem,
-            # unlike its file components, which carry the host's absolute path.
+            # Syft roots some locations in the virtual scan filesystem instead
+            # of the host path. Package locations always are; file entries are
+            # too since Syft 1.57, while older releases wrote the host's
+            # absolute path. Both spellings reduce to the same approved name,
+            # and any other rooted path is still rejected below.
             normalized = normalized[1:]
         if normalized not in allowed:
             fail("public SBOM location is outside the approved scan inputs")
@@ -893,7 +896,7 @@ def prepare_public_sboms(source: Path, output: Path, scan_root: Path, version: s
 
     try:
         for file in spdx.get("files", []):
-            file["fileName"] = relative_location(file.get("fileName"))
+            file["fileName"] = relative_location(file.get("fileName"), virtual=True)
         for package in spdx.get("packages", []):
             source_info = package.get("sourceInfo")
             if isinstance(source_info, str):
@@ -905,7 +908,7 @@ def prepare_public_sboms(source: Path, output: Path, scan_root: Path, version: s
                     package["sourceInfo"] = match[1] + relative_location(match[2], virtual=True)
         for component in cdx.get("components", []):
             if component.get("type") == "file":
-                component["name"] = relative_location(component.get("name"))
+                component["name"] = relative_location(component.get("name"), virtual=True)
             for prop in component.get("properties", []):
                 if re.fullmatch(r"syft:location:[0-9]+:path", prop.get("name", "")):
                     prop["value"] = relative_location(prop.get("value"), virtual=True)

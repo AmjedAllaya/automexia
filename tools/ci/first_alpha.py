@@ -13,7 +13,7 @@ import re
 import struct
 import tomllib
 
-from release_identity import CURRENT_ALPHA_TAG as ALPHA_TAG, CURRENT_ALPHA_VERSION as ALPHA_VERSION
+from release_identity import cargo_version, is_alpha, release_tag
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_GATES = frozenset({
@@ -21,6 +21,13 @@ REQUIRED_GATES = frozenset({
     'verify-macos-final', 'verify-linux-final', 'reproducibility-linux',
     'reproducibility-desktop',
 })
+DISPATCH_INPUTS = frozenset({'acknowledgement', 'version', 'mode'})
+CALL_INPUTS = frozenset({'version', 'commit', 'channel', 'mode', 'acknowledgement'})
+CALL_REQUIRED_INPUTS = frozenset({'version', 'commit', 'acknowledgement'})
+CALL_OUTPUTS = frozenset({'version', 'commit', 'tree', 'bundle'})
+SIGNING_SECRET = 'AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY'
+BUILD_CONCURRENCY_PREFIX = 'first-alpha-build-'
+UNTRUSTED_EXPRESSION = re.compile(r'\$\{\{\s*(inputs\b|github\.event\b|github\.head_ref\b|github\.actor\b)')
 TARGETS = frozenset({
     'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc',
     'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu',
@@ -28,19 +35,90 @@ TARGETS = frozenset({
 })
 
 
-def validate_identity(version: str, tag: str, commit: str) -> None:
-    if version != ALPHA_VERSION or tag != ALPHA_TAG:
+def current_alpha(root: Path = ROOT) -> tuple[str, str]:
+    """The alpha this checkout authorizes: the workspace version and its tag.
+
+    The workspace version is the only hand-typed version, so a new weekly alpha
+    needs no change here.
+    """
+    version = cargo_version(root)
+    if not is_alpha(version):
+        raise ValueError('the workspace version is not an alpha')
+    return version, release_tag(version)
+
+
+def __getattr__(name: str) -> str:
+    # ALPHA_VERSION and ALPHA_TAG are derived on use, so importing this module
+    # never reads the workspace manifest and a checkout without one still imports.
+    if name == 'ALPHA_VERSION':
+        return current_alpha()[0]
+    if name == 'ALPHA_TAG':
+        return current_alpha()[1]
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
+
+def validate_identity(version: str, tag: str, commit: str, root: Path = ROOT) -> None:
+    if (version, tag) != current_alpha(root):
         raise ValueError('this workflow is restricted to the currently authorized alpha')
     if re.fullmatch(r'[0-9a-f]{40}', commit) is None:
         raise ValueError('a full immutable source commit is required')
 
 
-def authorize(expected: str, actual: str, ref: str, acknowledgement: str) -> None:
-    validate_identity(ALPHA_VERSION, ALPHA_TAG, expected)
+def authorize(expected: str, actual: str, ref: str, acknowledgement: str, root: Path = ROOT) -> None:
+    validate_identity(*current_alpha(root), expected, root)
     if actual != expected or ref != 'refs/heads/main':
         raise ValueError('publication must use the exact current main revision')
     if acknowledgement != 'unsigned-first-alpha':
         raise ValueError('explicit unsigned-first-alpha acknowledgement required')
+
+
+# Events that may start a build. `schedule` is the unattended train; a manual run
+# is the owner's. A reusable-workflow call reports its caller's event, so a build
+# called from either of those is accepted and one called from anything else is not.
+SCHEDULED_EVENTS = frozenset({'schedule'})
+MANUAL_EVENTS = frozenset({'workflow_dispatch'})
+CHANNELS = frozenset({'alpha'})
+MODES = frozenset({'release'})
+
+
+def authorize_event(event: str, actor: str, owner: str) -> None:
+    """Fail closed: only the schedule and the repository owner's manual run may build.
+
+    Messages are fixed text. A value from the event is never echoed, so it cannot
+    smuggle a workflow command into the log.
+    """
+    if event in SCHEDULED_EVENTS:
+        return
+    if event in MANUAL_EVENTS:
+        if not owner or not actor or actor.casefold() != owner.casefold():
+            raise ValueError('a manual first-alpha run must be started by the repository owner')
+        return
+    raise ValueError('this event may not start a first-alpha build')
+
+
+def resolve_run(*, event: str, actor: str, owner: str, ref: str, sha: str, main: str,
+                version: str = '', commit: str = '', channel: str = '', mode: str = '',
+                acknowledgement: str, root: Path = ROOT) -> dict[str, str]:
+    """Authorize one build request and return the identity every later job builds.
+
+    Empty `version`, `commit`, `channel` and `mode` mean the defaults: the workspace
+    version, the triggering commit, the alpha channel and release mode. A given value
+    must match; it is never trusted to select something else.
+    """
+    authorize_event(event, actor, owner)
+    if (mode or 'release') not in MODES:
+        raise ValueError('this workflow builds in release mode only')
+    if (channel or 'alpha') not in CHANNELS:
+        raise ValueError('this workflow builds the alpha channel only')
+    if re.fullmatch(r'[0-9a-f]{40}', sha) is None:
+        raise ValueError('the triggering commit is not a full commit hash')
+    if commit not in ('', sha):
+        raise ValueError('release mode builds exactly the triggering commit')
+    current, tag = current_alpha(root)
+    if version not in ('', current):
+        raise ValueError('the requested version is not the workspace version of this commit')
+    authorize(sha, main, ref, acknowledgement, root)
+    return {'commit': sha, 'version': current, 'tag': tag, 'channel': 'alpha', 'mode': 'release'}
 
 
 def validate_results(results: dict) -> None:
@@ -78,7 +156,8 @@ def verify_brand(root: Path) -> dict:
     if hashlib.sha256(source).hexdigest() != manifest['source']['sha256']:
         raise ValueError('brand source digest mismatch')
     approval = manifest.get('first_alpha', {})
-    if approval.get('version') != ALPHA_VERSION or approval.get('owner_authorized') is not True:
+    current_alpha(root)  # the checkout must name an alpha for this approval to apply
+    if approval.get('channel') != 'alpha' or approval.get('owner_authorized') is not True:
         raise ValueError('first-alpha brand authorization is missing')
     if approval.get('source_sha256') != manifest['source']['sha256']:
         raise ValueError('brand approval does not bind the source image')
@@ -153,28 +232,116 @@ def validate_workflow(workflow: dict) -> None:
     for job in jobs.values():
         if job.get('permissions', {'contents': 'read'}) != {'contents': 'read'}:
             raise ValueError('alpha CI must never hold repository write or administration permissions')
+    validate_callable_interface(workflow)
+
+
+def _expression(value: object) -> str:
+    return str(value).replace(' ', '')
+
+
+def validate_callable_interface(workflow: dict) -> None:
+    """The workflow is the one build pipeline for an owner dispatch and for the weekly caller.
+
+    Both entry points start the same jobs. The run's event decides who may start it, inside
+    the tested resolve action, so no trigger, job condition or literal can bypass that check.
+    """
+    triggers = workflow.get('on', workflow.get(True))
+    if not isinstance(triggers, dict) or set(triggers) != {'workflow_dispatch', 'workflow_call'}:
+        raise ValueError('the build is started by an owner dispatch or by a caller, never by another event')
+    dispatch, call = triggers['workflow_dispatch'] or {}, triggers['workflow_call'] or {}
+    dispatch_inputs, call_inputs = dispatch.get('inputs') or {}, call.get('inputs') or {}
+    if set(dispatch_inputs) != DISPATCH_INPUTS or not dispatch_inputs['acknowledgement'].get('required'):
+        raise ValueError('an owner dispatch takes the acknowledgement, a version and a mode')
+    if any(dispatch_inputs[name].get('required') for name in DISPATCH_INPUTS - {'acknowledgement'}):
+        raise ValueError('an owner dispatch defaults to the workspace version in release mode')
+    if set(call_inputs) != CALL_INPUTS or any(
+            bool(call_inputs[name].get('required')) != (name in CALL_REQUIRED_INPUTS) for name in CALL_INPUTS):
+        raise ValueError('a caller states the version, commit and acknowledgement; channel and mode default')
+    if any(spec.get('type') != 'string' for spec in (*dispatch_inputs.values(), *call_inputs.values())):
+        raise ValueError('every build input is a string that the resolve action validates')
+    secrets = call.get('secrets') or {}
+    if set(secrets) != {SIGNING_SECRET} or secrets[SIGNING_SECRET].get('required'):
+        raise ValueError('a caller passes only the optional signing key, by name')
+    jobs = workflow['jobs']
+    outputs = call.get('outputs') or {}
+    if set(outputs) != CALL_OUTPUTS:
+        raise ValueError('a caller receives the version, commit, tree and signed bundle name')
+    for name in CALL_OUTPUTS - {'bundle'}:
+        if _expression(outputs[name].get('value')) != '${{jobs.preflight.outputs.%s}}' % name:
+            raise ValueError('a caller output must come from the authorized preflight identity')
+        if name not in jobs['preflight'].get('outputs', {}):
+            raise ValueError('preflight must publish the identity a caller receives')
+    signing = jobs['sign-release-bundle']
+    uploaded = [step['with']['name'] for step in signing['steps']
+                if str(step.get('uses', '')).startswith('actions/upload-artifact@')]
+    if (_expression(outputs['bundle'].get('value')) != '${{jobs.sign-release-bundle.outputs.bundle}}'
+            or uploaded != [signing.get('outputs', {}).get('bundle')]):
+        raise ValueError('the bundle output must name the artifact that the signing job uploads')
+    group = _expression((workflow.get('concurrency') or {}).get('group'))
+    if (not group.startswith(BUILD_CONCURRENCY_PREFIX) or 'inputs.mode' not in group
+            or 'inputs.version' not in group or (workflow.get('concurrency') or {}).get('cancel-in-progress')):
+        raise ValueError('builds queue per mode and version under their own group and are never cancelled')
+    for name, job in jobs.items():
+        if 'github.actor' in str(job.get('if', '')):
+            raise ValueError('who may start a build is decided by the resolve action, not a job condition')
+        if str(job.get('secrets', '')).strip() == 'inherit':
+            raise ValueError('a build never inherits the caller secrets')
+    preflight = jobs['preflight']
+    resolving = [step for step in preflight['steps'] if 'first_alpha.py resolve' in step.get('run', '')]
+    if len(resolving) != 1:
+        raise ValueError('preflight must authorize the run through the resolve action')
+    if any('${{' in step.get('run', '') for step in preflight['steps']):
+        raise ValueError('preflight passes every input through the environment, never into the shell text')
+    for job in jobs.values():
+        for step in job.get('steps', []):
+            if UNTRUSTED_EXPRESSION.search(step.get('run', '')):
+                raise ValueError('a request value or the actor must reach a script through the environment')
+
+
+def validate_workflow_text(text: str) -> None:
+    """Rules that need the file as written, because a parsed workflow cannot show a literal."""
+    if re.search(r'\b\d+\.\d+\.\d+-alpha\b', text):
+        raise ValueError('the workflow must not name a release version; it receives the version')
+    names = set(re.findall(r'\bsecrets\.([A-Za-z0-9_]+)', text))
+    if names - {SIGNING_SECRET}:
+        raise ValueError('the workflow may read only the signing key from secrets')
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['brand', 'authorize', 'gate', 'manifest', 'verify-manifest', 'check-workflow'])
+    parser.add_argument('action', choices=['brand', 'authorize', 'resolve', 'gate', 'manifest', 'verify-manifest',
+                                           'check-workflow'])
     parser.add_argument('--commit')
     parser.add_argument('--main')
     parser.add_argument('--ref')
     parser.add_argument('--acknowledgement')
+    for name in ('event', 'actor', 'owner', 'sha', 'version', 'channel', 'mode'):
+        parser.add_argument('--' + name, default='')
     parser.add_argument('--file', type=Path)
     args = parser.parse_args()
     if args.action == 'brand':
         print(json.dumps(verify_brand(ROOT), sort_keys=True))
     elif args.action == 'authorize':
         authorize(args.commit, args.main, args.ref, args.acknowledgement)
+    elif args.action == 'resolve':
+        try:
+            resolved = resolve_run(event=args.event, actor=args.actor, owner=args.owner, ref=args.ref or '',
+                                   sha=args.sha, main=args.main or '', version=args.version,
+                                   commit=args.commit or '', channel=args.channel, mode=args.mode,
+                                   acknowledgement=args.acknowledgement or '')
+        except ValueError as error:
+            parser.exit(1, f'first_alpha: {error}\n')
+        for key, value in resolved.items():
+            print(f'{key}={value}')
     elif args.action == 'gate':
         if args.file is None:
             parser.error('--file required')
         validate_results(json.loads(_bytes(args.file, 256 * 1024)))
     elif args.action == 'check-workflow':
         import yaml
-        validate_workflow(yaml.safe_load(_bytes(ROOT / '.github/workflows/first-alpha.yml').decode('utf-8')))
+        text = _bytes(ROOT / '.github/workflows/first-alpha.yml').decode('utf-8')
+        validate_workflow(yaml.safe_load(text))
+        validate_workflow_text(text)
     else:
         if args.file is None:
             parser.error('--file required')

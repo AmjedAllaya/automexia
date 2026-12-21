@@ -247,7 +247,21 @@ wrong folder. In Command Prompt `amxcd desktop` changes the directory and a
 missing place leaves it unchanged; `amx google` queries behave as before; with
 `AUTOMEXIA_AMX=0` neither macro exists.
 
-## Images
+Then create a user `amx.toml` beside `config.toml` with `version = 1` and a
+`[places]` table that names an existing folder (`work = "~/<existing folder>"`) and
+one that does not exist. In each shell run `amx cd`, `amx cd work`, `amx cd
+work/<existing subfolder>` and `amx cd work/..`. On Windows also add `drive =
+"D:\\<existing folder>"` (any existing drive); in a WSL distribution also add `data
+= "/<existing guest folder>"` and that Windows `drive` entry.
+
+Expected result: the listing has a "Your places" section; `work` enters the folder,
+the missing one is refused with one bounded message and the directory unchanged,
+and `work/..` is refused. In WSL `~` is the distribution's home, `data` opens in the
+distribution and `drive` opens through the drive mount. A place that replaces a
+built-in name, such as `desktop`, wins, and its short forms follow it. Now add a
+second name that differs only in case, or a relative folder: `amx cd` says your
+places are not loaded, `amx cd desktop` still works and prints one line on the
+error stream, and `amx edit --preview <file>` also reports the file as invalid.
 
 ### IMAGE-01 — local raster preview
 

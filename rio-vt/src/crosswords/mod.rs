@@ -746,6 +746,15 @@ pub struct SessionActivity {
 /// without limit. No script stacks anywhere near this many marks on one base.
 const MAX_ZEROWIDTH_PER_CELL: usize = 64;
 
+/// Which way a scroll command moved the rows it shifted.
+#[derive(Clone, Copy)]
+enum ShiftedRows {
+    /// Toward the top of the screen (DL, SU): blank rows enter at the bottom.
+    Up,
+    /// Toward the bottom of the screen (IL, SD, RI): blank rows enter at the top.
+    Down,
+}
+
 #[derive(Debug)]
 pub struct Crosswords<U>
 where
@@ -789,6 +798,14 @@ where
     pub cursor_shape: CursorShape,
     pub default_cursor_shape: CursorShape,
     pub blinking_cursor: bool,
+    /// Whether the cursor blinks by default: what `CSI 0 SP q` and a reset go
+    /// back to, together with `default_cursor_shape`.
+    pub default_blinking_cursor: bool,
+    /// No program chose a style since the last `CSI 0 SP q` or reset, so the
+    /// cursor on screen still follows the defaults. Only then does a new
+    /// default (a configuration reload) change it, which keeps a reload from
+    /// undoing the insert-mode beam of an editor that is running.
+    cursor_is_default: bool,
     pub window_id: WindowId,
     pub route_id: usize,
     title_stack: Vec<String>,
@@ -933,6 +950,8 @@ impl<U: EventListener> Crosswords<U> {
             default_cursor_shape: cursor_shape,
             cursor_shape,
             blinking_cursor: false,
+            default_blinking_cursor: false,
+            cursor_is_default: true,
             window_id,
             route_id,
             title_stack: Default::default(),
@@ -2182,6 +2201,102 @@ impl<U: EventListener> Crosswords<U> {
         (row, pos.col.0 + 1)
     }
 
+    /// The row `goto` counts from: the top margin while origin mode is set,
+    /// the top of the screen otherwise.
+    #[inline]
+    fn origin_row_offset(&self) -> Line {
+        if self.mode.contains(Mode::ORIGIN) {
+            self.scroll_region.start
+        } else {
+            Line(0)
+        }
+    }
+
+    /// `goto` for a row that is already absolute, such as the cursor's own.
+    #[inline]
+    fn goto_absolute_row(&mut self, row: Line, col: Column) {
+        let relative = row - self.origin_row_offset();
+        self.goto(relative, col);
+    }
+
+    /// The row CUU moves to. The cursor stops at the top margin when it is in
+    /// or below the scrolling region, and at the top of the screen when it is
+    /// above the region.
+    #[inline]
+    fn cursor_row_after_up(&self, rows: usize) -> Line {
+        let row = self.grid.cursor.pos.row;
+        let top = if row >= self.scroll_region.start {
+            self.scroll_region.start
+        } else {
+            Line(0)
+        };
+        std::cmp::max(row - rows, top)
+    }
+
+    /// The row CUD moves to. The cursor stops at the bottom margin when it is
+    /// in or above the scrolling region, and at the bottom of the screen when
+    /// it is below the region.
+    #[inline]
+    fn cursor_row_after_down(&self, rows: usize) -> Line {
+        let row = self.grid.cursor.pos.row;
+        let bottom = if row < self.scroll_region.end {
+            self.scroll_region.end - 1
+        } else {
+            self.grid.bottommost_line()
+        };
+        std::cmp::min(row + rows, bottom)
+    }
+
+    /// End the soft wrap of `line`: its last cell no longer says the text
+    /// continues on the next row.
+    fn end_soft_wrap(&mut self, line: Line) {
+        let last_column = self.grid.last_column();
+        // Read first: a mutable index would grow the row's occupied length for
+        // every row this looks at, wrapped or not.
+        if !self.grid[line][last_column].wrapline() {
+            return;
+        }
+        let cell = &mut self.grid[line][last_column];
+        cell.set_wrapline(false);
+        // A wide character that did not fit leaves a spacer here, and only
+        // while it continues on the next row.
+        if matches!(cell.wide(), Wide::LeadingSpacer) {
+            cell.set_wide(Wide::Narrow);
+        }
+    }
+
+    /// Keep soft wraps honest after IL, DL, SU, SD or RI moved the rows of
+    /// `origin..scroll_region.end` by `lines`.
+    ///
+    /// Rows that moved together stay joined, so their wraps are kept. A wrap
+    /// only breaks where the row below changed: above the shifted rows, whose
+    /// next row now is a different one, and on the last row that kept its text
+    /// when the rows below it were shifted out. Left alone, a later resize
+    /// would reflow those rows into one line that never was one.
+    fn end_soft_wraps_around_scroll(
+        &mut self,
+        origin: Line,
+        lines: usize,
+        direction: ShiftedRows,
+    ) {
+        let end = self.scroll_region.end;
+        let height = (end.0 - origin.0).max(0) as usize;
+        let moved = std::cmp::min(lines, height);
+        if moved == 0 {
+            return;
+        }
+        if origin.0 > 0 {
+            self.end_soft_wrap(Line(origin.0 - 1));
+        }
+        if moved < height {
+            let last_kept = match direction {
+                ShiftedRows::Up => Line(end.0 - moved as i32 - 1),
+                ShiftedRows::Down => Line(end.0 - 1),
+            };
+            self.end_soft_wrap(last_kept);
+        }
+    }
+
     /// Damage the entire line at the cursor position
     #[inline]
     pub fn damage_cursor_line(&mut self) {
@@ -2193,6 +2308,41 @@ impl<U: EventListener> Crosswords<U> {
     #[inline]
     pub fn damage_line(&mut self, line: usize) {
         self.damage.damage_line(line);
+    }
+
+    /// The cursor changed how it looks without moving: DECTCEM showed or hid
+    /// it, or DECSCUSR, OSC 50 or the blinking mode changed its shape or
+    /// blinking. A burst that does nothing else still has to wake the renderer
+    /// of the terminal that sent it. `CursorBlinkingChange` only redraws the
+    /// focused route and marks nothing to draw, and OSC 50 and DECTCEM sent no
+    /// event at all, so an editor switching to a beam in a split pane, or a
+    /// program hiding the cursor, left the old cursor on screen until output
+    /// arrived. The cursor row is the one damaged: no cell on it changed.
+    #[inline]
+    fn damage_cursor_appearance(&mut self) {
+        self.damage_cursor_line();
+    }
+
+    /// Show the cursor as `shape`, blinking or not, and damage it only when
+    /// that is a change: repeating the current style is not news.
+    fn show_cursor_style(&mut self, shape: CursorShape, blinking: bool) {
+        if shape != self.cursor_shape || blinking != self.blinking_cursor {
+            self.cursor_shape = shape;
+            self.blinking_cursor = blinking;
+            self.damage_cursor_appearance();
+        }
+    }
+
+    /// Set the default cursor style from the configuration. The cursor on
+    /// screen takes it only while it still follows the defaults: a style a
+    /// program chose stays until the program selects the default again
+    /// (`CSI 0 SP q`), which is then the new one.
+    pub fn set_default_cursor_style(&mut self, shape: CursorShape, blinking: bool) {
+        self.default_cursor_shape = shape;
+        self.default_blinking_cursor = blinking;
+        if self.cursor_is_default {
+            self.show_cursor_style(shape, blinking);
+        }
     }
 
     #[inline]
@@ -2273,7 +2423,16 @@ impl<U: EventListener> Crosswords<U> {
         // Scroll between origin and bottom
         self.grid.sync_template_style();
         self.grid.scroll_down(&region, lines);
-        self.mark_fully_damaged();
+        // A reverse index inside a scroll region moves only the region's rows,
+        // so only they are damaged; the full screen coalesces into full
+        // damage, like `scroll_up_relative`. The grid marked the rows itself.
+        if region.start.0 == 0 && region.end.0 as usize == self.grid.screen_lines() {
+            self.mark_fully_damaged();
+        } else {
+            for line in region.start.0..region.end.0 {
+                self.damage.damage_line(line as usize);
+            }
+        }
         // Partial-region scrolls move grid-plane images with their
         // content (kitty placements float and are not adjusted).
         self.shift_atlas_placements_in_region(&region, lines as i64);
@@ -2305,10 +2464,16 @@ impl<U: EventListener> Crosswords<U> {
 
         // At the history cap a pinned viewport cannot absorb a new row;
         // the entire historical view slides and therefore needs a full
-        // repaint, not only active scroll-region damage.
+        // repaint, not only active scroll-region damage. The same holds when
+        // the region ends above the bottom and a fixed row below it is on
+        // screen: the offset grew, but the fixed rows kept their grid index,
+        // so they moved down the viewport without changing, which the
+        // region's damage does not cover.
+        let offset = self.grid.display_offset();
         if region.start == 0
             && pinned_offset != 0
-            && self.grid.display_offset() != pinned_offset.saturating_add(lines)
+            && (offset != pinned_offset.saturating_add(lines)
+                || region.end.0 as usize + offset < self.grid.screen_lines())
         {
             self.mark_fully_damaged();
         }
@@ -3258,7 +3423,11 @@ impl<U: EventListener> Crosswords<U> {
         // own image cache, placements, number map, and virtual placements.
         // (Marks the overlay layer dirty as a side effect so the renderer
         // rebuilds against the new active screen.)
-        self.graphics.swap_kitty_screen_state();
+        if self.graphics.swap_kitty_screen_state() {
+            // The other screen overwrote or freed the textures this screen's
+            // placements draw from; the pixels are queued again.
+            self.send_graphics_updates();
+        }
         self.mark_fully_damaged();
     }
 
@@ -4544,7 +4713,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             NamedPrivateMode::SetRestoreCursor => self.save_cursor_position(),
             NamedPrivateMode::ShowCursor => {
                 self.native_repaint = NativeRepaint::Idle;
-                self.mode.insert(Mode::SHOW_CURSOR);
+                if !self.mode.contains(Mode::SHOW_CURSOR) {
+                    self.mode.insert(Mode::SHOW_CURSOR);
+                    self.damage_cursor_appearance();
+                }
             }
             NamedPrivateMode::CursorKeys => self.mode.insert(Mode::APP_CURSOR),
             // Mouse protocols are mutually exclusive.
@@ -4593,7 +4765,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
-                self.blinking_cursor = true;
+                if !self.blinking_cursor {
+                    self.blinking_cursor = true;
+                    self.damage_cursor_appearance();
+                }
                 self.event_proxy
                     .send_event(RioEvent::CursorBlinkingChange, self.window_id);
             }
@@ -4675,7 +4850,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 if self.native_repaint == NativeRepaint::AwaitingHide {
                     self.native_repaint = NativeRepaint::AwaitingHome;
                 }
-                self.mode.remove(Mode::SHOW_CURSOR);
+                if self.mode.contains(Mode::SHOW_CURSOR) {
+                    self.mode.remove(Mode::SHOW_CURSOR);
+                    self.damage_cursor_appearance();
+                }
             }
             NamedPrivateMode::CursorKeys => self.mode.remove(Mode::APP_CURSOR),
             // The mouse protocols are one setting, so resetting any of them
@@ -4701,7 +4879,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             }
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
-                self.blinking_cursor = false;
+                if self.blinking_cursor {
+                    self.blinking_cursor = false;
+                    self.damage_cursor_appearance();
+                }
                 self.event_proxy
                     .send_event(RioEvent::CursorBlinkingChange, self.window_id);
             }
@@ -4902,7 +5083,18 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn goto_col(&mut self, col: Column) {
-        self.goto(self.grid.cursor.pos.row, col)
+        // `goto` takes a row relative to the top margin while origin mode is
+        // set, and the cursor row is already absolute.
+        self.goto_absolute_row(self.grid.cursor.pos.row, col)
+    }
+
+    #[inline]
+    fn goto_row_relative(&mut self, rows: usize) {
+        // VPR moves by whole rows in the frame CUP uses: the screen, or the
+        // scrolling region in origin mode. It stops at the edge of that frame,
+        // not at a margin the cursor sits inside of like CUD does.
+        let relative = self.grid.cursor.pos.row - self.origin_row_offset();
+        self.goto(relative + rows, self.grid.cursor.pos.col)
     }
 
     #[inline]
@@ -4920,28 +5112,33 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn move_up(&mut self, rows: usize) {
-        self.goto(self.grid.cursor.pos.row - rows, self.grid.cursor.pos.col)
+        let row = self.cursor_row_after_up(rows);
+        self.goto_absolute_row(row, self.grid.cursor.pos.col)
     }
 
     #[inline]
     fn move_down(&mut self, rows: usize) {
-        self.goto(self.grid.cursor.pos.row + rows, self.grid.cursor.pos.col)
+        let row = self.cursor_row_after_down(rows);
+        self.goto_absolute_row(row, self.grid.cursor.pos.col)
     }
 
     #[inline]
     fn move_down_and_cr(&mut self, rows: usize) {
-        self.goto(self.grid.cursor.pos.row + rows, Column(0))
+        let row = self.cursor_row_after_down(rows);
+        self.goto_absolute_row(row, Column(0))
     }
 
     #[inline]
     fn move_up_and_cr(&mut self, lines: usize) {
-        self.goto(self.grid.cursor.pos.row - lines, Column(0))
+        let row = self.cursor_row_after_up(lines);
+        self.goto_absolute_row(row, Column(0))
     }
 
     #[inline]
     fn scroll_up(&mut self, lines: usize) {
         let origin = self.scroll_region.start;
         self.scroll_up_relative(origin, lines);
+        self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Up);
     }
 
     #[inline]
@@ -4951,6 +5148,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
         if lines > 0 && self.scroll_region.contains(&origin) {
             self.scroll_up_relative(origin, lines);
+            self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Up);
         }
     }
 
@@ -5038,6 +5236,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     fn scroll_down(&mut self, lines: usize) {
         let origin = self.scroll_region.start;
         self.scroll_down_relative(origin, lines);
+        self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Down);
     }
 
     #[inline]
@@ -5045,6 +5244,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         let origin = self.grid.cursor.pos.row;
         if self.scroll_region.contains(&origin) {
             self.scroll_down_relative(origin, lines);
+            self.end_soft_wraps_around_scroll(origin, lines, ShiftedRows::Down);
         }
     }
 
@@ -5103,7 +5303,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
             std::mem::swap(&mut self.grid, &mut self.inactive_grid);
         }
         self.active_charset = Default::default();
+        self.cursor_is_default = true;
         self.cursor_shape = self.default_cursor_shape;
+        self.blinking_cursor = self.default_blinking_cursor;
         self.grid.reset();
         self.inactive_grid.reset();
         self.scroll_region = Line(0)..Line(self.grid.screen_lines() as i32);
@@ -5177,10 +5379,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // A saved cursor now restores to the home position with the defaults.
         self.grid.saved_cursor = Cursor::default();
 
-        // xterm also clears modifyOtherKeys and the cursor style. Only the
-        // shape has a stored default here; DECSCUSR 0 keeps the blink state.
+        // xterm also clears modifyOtherKeys and the cursor style, which goes
+        // back to the default shape and blink, as `CSI 0 SP q` does.
         self.modify_other_keys = 0;
+        self.cursor_is_default = true;
         self.cursor_shape = self.default_cursor_shape;
+        self.blinking_cursor = self.default_blinking_cursor;
         self.event_proxy
             .send_event(RioEvent::CursorBlinkingChange, self.window_id);
         self.damage_cursor();
@@ -5719,20 +5923,31 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn set_cursor_style(&mut self, style: Option<CursorShape>, blinking: bool) {
-        if let Some(cursor_shape) = style {
-            self.cursor_shape = cursor_shape;
-        } else {
-            self.cursor_shape = self.default_cursor_shape;
+        // `CSI 0 SP q` is the default style, blinking included. The blink the
+        // parser derives from the parameter's parity says nothing for it, so a
+        // configured blinking cursor used to come back steady.
+        match style {
+            None => {
+                self.cursor_is_default = true;
+                self.show_cursor_style(
+                    self.default_cursor_shape,
+                    self.default_blinking_cursor,
+                );
+            }
+            Some(shape) => {
+                self.cursor_is_default = false;
+                self.show_cursor_style(shape, blinking);
+            }
         }
-
-        self.blinking_cursor = blinking;
         self.event_proxy
             .send_event(RioEvent::CursorBlinkingChange, self.window_id);
     }
 
     #[inline]
     fn set_cursor_shape(&mut self, shape: CursorShape) {
-        self.cursor_shape = shape;
+        // OSC 50 `CursorShape=` is a program's choice, like DECSCUSR.
+        self.cursor_is_default = false;
+        self.show_cursor_style(shape, self.blinking_cursor);
     }
 
     #[inline]
@@ -5834,6 +6049,13 @@ impl<U: EventListener> Handler for Crosswords<U> {
                     if let Some(extras) = self.grid.extras_table.get_mut(id) {
                         extras.zerowidth.push(c);
                     }
+                    // The slot changed, not the cell, so no cell write marks
+                    // the row. The snapshot refreshes the extras of dirty rows
+                    // only: without this a mark that arrives after the last
+                    // frame (the second one of a stack, a `REP` of one) stayed
+                    // missing from the renderer's copy until the row was
+                    // written again.
+                    self.grid[row].dirty = true;
                 }
                 _ => {
                     let mut extras = existing.cloned().unwrap_or_default();
@@ -6647,6 +6869,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
             let cell = self.grid.cursor_square();
             if cell.c() == '\0' {
                 cell.set_c(c);
+                // The cell changed even if the cursor stays put, as it does
+                // on the last column, so the cursor move does not mark it.
+                let row = self.grid.cursor.pos.row.0 as usize;
+                self.damage.damage_line(row);
             }
 
             loop {
@@ -7303,24 +7529,23 @@ impl<U: EventListener> Handler for Crosswords<U> {
             "Storing kitty graphic: id={}, {}x{}",
             image_id, graphic.width, graphic.height
         );
-        // Retransmission of an id with live placements: refresh their
-        // grid footprint against the new dimensions and push the new
-        // pixels so the display updates without a re-place.
+        // Retransmission of an id with live placements, direct or virtual
+        // (placeholder cells): refresh their grid footprint against the new
+        // dimensions and push the new pixels so the display updates without
+        // a re-place.
         let has_placements = self
             .graphics
             .kitty_placements
             .keys()
+            .chain(self.graphics.kitty_virtual_placements.keys())
             .any(|(id, _)| *id == image_id);
         let image_width = graphic.width;
         let image_height = graphic.height;
-        let pixel_data = has_placements.then(|| graphic.clone());
         self.graphics.store_kitty_image(image_id, None, graphic);
 
-        if let Some(pixel_data) = pixel_data {
+        if has_placements {
             self.refresh_placements_for_image(image_id, image_width, image_height);
-            self.graphics.pending_images.push((image_id, pixel_data));
-            self.graphics.kitty_graphics_dirty = true;
-            self.send_graphics_updates();
+            self.ensure_kitty_upload(image_id);
         }
     }
 
@@ -7350,13 +7575,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
         let image_height = graphic_data.height;
 
         if placement.virtual_placement {
-            let pixel_data = graphic_data.clone();
             self.graphics
                 .store_kitty_image(image_id, None, graphic_data);
             self.refresh_placements_for_image(image_id, image_width, image_height);
-            self.graphics.pending_images.push((image_id, pixel_data));
-            self.graphics.kitty_graphics_dirty = true;
-            self.send_graphics_updates();
+            self.ensure_kitty_upload(image_id);
             self.place_virtual_graphic(placement);
             return;
         }
@@ -7399,6 +7621,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // visible cells and composites the image at those positions.
         if placement.virtual_placement {
             self.place_virtual_graphic(placement);
+            // `a=t` stored the pixels without sending them to the GPU, which
+            // is deferred to the first placement (the `a=p,U=1` sequence image
+            // plugins emit). Without this the placeholder cells stay blank.
+            self.ensure_kitty_upload(image_id);
             return true;
         }
 
@@ -7428,7 +7654,9 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 overlay_changed = true;
 
                 if delete.delete_data {
-                    self.graphics.kitty_images.clear();
+                    // Through the shared helper so the memory budget and the
+                    // textures follow the images.
+                    self.graphics.delete_kitty_images(|_, _| true);
                     self.graphics.kitty_image_numbers.clear();
                 }
             }
@@ -8099,16 +8327,10 @@ impl<U: EventListener> Crosswords<U> {
             transmit_time,
         };
 
-        // Check if this placement already exists with the same transmit_time
-        // (avoids re-uploading identical pixel data to GPU every frame)
-        let needs_upload = match self
-            .graphics
-            .kitty_placements
-            .get(&(image_id, placement_id))
-        {
-            Some(existing) => existing.transmit_time != transmit_time,
-            None => true,
-        };
+        // Upload only when the texture does not already hold these pixels:
+        // another placement or a virtual placement of the same image may have
+        // sent them, and re-placing an image must not resend them.
+        let needs_upload = !self.graphics.is_kitty_uploaded(image_id);
 
         self.graphics
             .kitty_placements
@@ -8117,6 +8339,9 @@ impl<U: EventListener> Crosswords<U> {
 
         // Only push pixel data when image data actually changed
         if needs_upload {
+            self.graphics
+                .kitty_texture_contents
+                .insert(image_id, transmit_time);
             self.graphics.pending_images.push((image_id, graphic_data));
             self.send_graphics_updates();
         }
@@ -8182,6 +8407,18 @@ impl<U: EventListener> Crosswords<U> {
         self.grid.cursor.should_wrap = false;
     }
 
+    /// Queue the stored pixels of `image_id` for the GPU unless the texture
+    /// already holds them. Returns whether an upload was queued.
+    fn ensure_kitty_upload(&mut self, image_id: u32) -> bool {
+        if self.graphics.queue_kitty_upload(image_id) {
+            self.graphics.kitty_graphics_dirty = true;
+            self.send_graphics_updates();
+            true
+        } else {
+            false
+        }
+    }
+
     /// Register a virtual placement (kitty graphics `a=p,U=1`).
     ///
     /// Per the spec, this command only declares metadata — it does NOT
@@ -8213,9 +8450,15 @@ impl<U: EventListener> Crosswords<U> {
             width: placement.width,
             height: placement.height,
         };
-        self.graphics
-            .kitty_virtual_placements
-            .insert((placement.image_id, placement.placement_id), vp);
+        let key = (placement.image_id, placement.placement_id);
+        if self.graphics.kitty_virtual_placements.len()
+            >= crate::ansi::graphics::MAX_VIRTUAL_PLACEMENTS
+            && !self.graphics.kitty_virtual_placements.contains_key(&key)
+        {
+            debug!("Virtual placement table is full; ignoring {key:?}");
+            return;
+        }
+        self.graphics.kitty_virtual_placements.insert(key, vp);
         self.graphics.kitty_graphics_dirty = true;
     }
 }
@@ -8238,6 +8481,21 @@ mod command_actions_tests;
 mod in_band_size_reports_tests;
 #[cfg(test)]
 mod soft_reset_tests;
+
+#[cfg(test)]
+mod cursor_style_tests;
+#[cfg(test)]
+mod damage_burst_tests;
+#[cfg(test)]
+mod kitty_upload_tests;
+#[cfg(test)]
+mod pending_wrap_mark_tests;
+#[cfg(test)]
+mod reflow_cursor_tests;
+#[cfg(test)]
+mod relative_cursor_tests;
+#[cfg(test)]
+mod soft_wrap_tests;
 
 #[cfg(test)]
 mod tests {

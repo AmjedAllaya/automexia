@@ -455,9 +455,10 @@ def validate_sboms(
         package_id = package.get("SPDXID")
         if (package.get("primaryPackagePurpose") == "FILE"
                 and isinstance(package_id, str) and package_id.startswith("SPDXRef-DocumentRoot-")
-                and isinstance(name, str) and name and package.get("filesAnalyzed") is False):
+                and isinstance(name, str) and name and isinstance(package.get("filesAnalyzed"), bool)):
             # The directory being scanned is not a versioned dependency and
-            # cannot contribute to the minimum shared package inventory.
+            # cannot contribute to the minimum shared package inventory. Syft
+            # marks it analyzed once it lists file entries (1.57 and later).
             continue
         if (
             not isinstance(name, str)

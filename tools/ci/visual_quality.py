@@ -7,8 +7,12 @@ It never creates/updates a reviewed baseline. Missing baselines remain missing.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from contextlib import contextmanager
+from dataclasses import dataclass
 import hashlib
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import platform
@@ -16,6 +20,12 @@ import re
 import sys
 import tempfile
 import time
+from typing import Callable
+
+try:
+    import resource
+except ImportError:  # Windows has no rusage; CPU seconds are then simply not reported.
+    resource = None
 
 import qa_process
 
@@ -31,6 +41,9 @@ MAX_CASES = 1200
 # 47 s a test with eight themes, roughly 20 minutes in all. Thirty minutes keeps
 # headroom for further themes inside the 90-minute job limit.
 CAMPAIGN_SECONDS = 1800
+# Upper bound for --jobs. Each concurrent worker owns one capture or comparison
+# process at a time, so this also bounds the raster processes alive at once.
+MAX_JOBS = 8
 MAX_JSON = 65536
 MAX_IMAGE = 64 * 1024 * 1024
 MAX_OUTPUT = 1024 * 1024
@@ -48,6 +61,17 @@ class CommandFailure(RuntimeError):
                              and argv[1] in ('diff', 'ls-files', 'rev-parse', 'status') else 'visual-tool')
         self.reason = 'deadline' if timed_out else ('process-owner' if process_error else 'missing-exit-status')
         self.output = output[:MAX_OUTPUT]
+
+    def __reduce__(self):
+        # Pool workers report this failure across a process boundary. Rebuild it
+        # from the allowlisted facts only; the argv never leaves the worker.
+        return (_command_failure, (self.command_kind, self.reason, self.output))
+
+
+def _command_failure(kind: str, reason: str, output: bytes) -> CommandFailure:
+    error = CommandFailure([], reason == 'deadline', reason == 'process-owner', output)
+    error.command_kind, error.reason = kind, reason
+    return error
 
 
 def read(path: Path, limit: int) -> bytes:
@@ -106,12 +130,133 @@ def command(argv: list[str], timeout: float, environment: dict[str, str] | None 
     return result.return_code, bytes(output)
 
 
-def capture_tests(binary: Path, environment: dict[str, str], log_path: Path) -> None:
+def run_owned(argv: list[str], timeout: float, environment: dict[str, str] | None) -> tuple[int, bytes]:
+    """Pool entry point: one owned command, run by the worker process itself.
+
+    The process owner in `qa_process` serves one command at a time per Python
+    process, so concurrency comes from workers that each own their own commands.
+    """
+    return command(argv, timeout, environment)
+
+
+def children_cpu_seconds() -> float | None:
+    """CPU seconds of every finished child (and its finished descendants) of this process."""
+    if resource is None:
+        return None
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
+def cpu_steal_seconds() -> float | None:
+    """Seconds the hypervisor took from this machine's CPUs, where Linux reports it."""
+    try:
+        with open('/proc/stat', 'rb') as stream:
+            return int(stream.readline().split()[8]) / os.sysconf('SC_CLK_TCK')
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
+
+
+def measured(function: Callable, *arguments) -> tuple[object, float, float | None]:
+    """Pool entry point: run one call and report its wall seconds and its children's CPU seconds."""
+    began = time.perf_counter()
+    before = children_cpu_seconds()
+    result = function(*arguments)
+    after = children_cpu_seconds()
+    return result, time.perf_counter() - began, None if before is None or after is None else after - before
+
+
+def run_bounded(jobs: int, count: int, prepare: Callable[[int], tuple[Callable, tuple]],
+                collect: Callable[[int, object], None],
+                failed: Callable[[int, BaseException], None] | None = None,
+                started: Callable[[int], None] | None = None,
+                tally: dict[str, float] | None = None) -> None:
+    """Run `count` calls with at most `jobs` alive at once.
+
+    `prepare(index)` returns `(function, arguments)` right before that call
+    starts, so deadlines are measured when work begins. `collect(index, result)`
+    runs in the parent for each success and may reject it by raising.
+    `failed(index, error)` sees a failure of the call itself. With one job the
+    calls run in this process and the first failure stops everything. With more,
+    no call starts after a failure, the calls already running finish under their
+    own deadlines, and the failure with the lowest index is raised, so the
+    reported failure does not depend on which call finished first.
+    `started(index)` names the call about to run, and again the call that failed.
+    `tally` receives the summed wall seconds of the calls (`busy`) and of their
+    children's CPU (`cpu`), so busy / elapsed shows the concurrency reached and
+    cpu / busy the cores each call used. The function must be importable by
+    name when `jobs > 1`.
+    """
+    def account(wall: float, cpu: float | None) -> None:
+        if tally is not None:
+            tally['busy'] = tally.get('busy', 0.0) + wall
+            if cpu is not None:
+                tally['cpu'] = tally.get('cpu', 0.0) + cpu
+    if not 1 <= jobs <= MAX_JOBS:
+        raise ValueError('visual job count is outside its bound')
+    if jobs == 1 or count <= 1:
+        for index in range(count):
+            if started:
+                started(index)
+            function, arguments = prepare(index)
+            try:
+                result, wall, cpu = measured(function, *arguments)
+            except BaseException as error:
+                if failed:
+                    failed(index, error)
+                raise
+            account(wall, cpu)
+            collect(index, result)
+        return
+    failures: dict[int, Exception] = {}
+    pending: dict = {}
+    next_index = 0
+    # Spawn gives every platform the same clean workers, with no inherited state
+    # from this process's threads or open evidence files.
+    with ProcessPoolExecutor(max_workers=min(jobs, count), mp_context=multiprocessing.get_context('spawn')) as pool:
+        while True:
+            while next_index < count and not failures and len(pending) < jobs:
+                index = next_index
+                next_index += 1
+                if started:
+                    started(index)
+                try:
+                    function, arguments = prepare(index)
+                    pending[pool.submit(measured, function, *arguments)] = index
+                except Exception as error:
+                    failures[index] = error
+            if not pending:
+                break
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                index = pending.pop(future)
+                try:
+                    result, wall, cpu = future.result()
+                except Exception as error:
+                    if failed:
+                        failed(index, error)
+                    failures[index] = error
+                    continue
+                account(wall, cpu)
+                try:
+                    collect(index, result)
+                except Exception as error:
+                    failures[index] = error
+    if failures:
+        index = min(failures)
+        if started:
+            started(index)
+        raise failures[index]
+
+
+def capture_tests(binary: Path, environment: dict[str, str], log_path: Path, jobs: int = 1,
+                  tally: dict[str, float] | None = None) -> None:
     """Bound individual tests, not 448 raster frames as one opaque process.
 
     Slow hosted CPUs get the same assertions. A hung case is retired after
     at most two minutes, with a thirty-minute ceiling for the whole campaign.
     Partial output survives failure; it is never treated as passing evidence.
+    Tests are independent processes writing distinct scenario files, so
+    `jobs` of them may run at once. The log lists them in discovery order.
     """
     code, listing = command([str(binary), 'visual_quality', '--list', '--format=terse'], 30, environment)
     names = listing.decode('ascii').splitlines()
@@ -119,27 +264,37 @@ def capture_tests(binary: Path, environment: dict[str, str], log_path: Path) -> 
     if code or not 1 <= len(names) <= 64 or len(set(names)) != len(names) or any(not pattern.fullmatch(n) for n in names):
         raise ValueError('visual test inventory is empty, duplicated or malformed')
     deadline = time.monotonic() + CAMPAIGN_SECONDS
-    log = bytearray()
-    for entry in names:
-        name = entry.removesuffix(': test')
-        argv = [str(binary), name, '--exact', '--test-threads=1']
+    sections: dict[int, bytes] = {}
+    outputs: dict[int, bytes] = {}
+    def test_name(index: int) -> str:
+        return names[index].removesuffix(': test')
+    def write_log() -> bool:
+        log = bytearray()
+        for index in sorted(sections):
+            log.extend(sections[index] + outputs.get(index, b''))
+        log_path.write_bytes(log[:MAX_OUTPUT])
+        return len(log) > MAX_OUTPUT
+    def prepare(index: int):
+        argv = [str(binary), test_name(index), '--exact', '--test-threads=1']
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise CommandFailure(argv, True, False)
-        log.extend(f'\n== {name} ==\n'.encode('ascii'))
-        try:
-            code, output = command(argv, min(120, remaining), environment)
-        except CommandFailure as error:
-            log.extend(error.output[:max(0, MAX_OUTPUT - len(log))])
-            log_path.write_bytes(log[:MAX_OUTPUT])
-            raise
-        if len(log) + len(output) > MAX_OUTPUT:
-            log_path.write_bytes(log[:MAX_OUTPUT])
+        sections[index] = f'\n== {test_name(index)} ==\n'.encode('ascii')
+        return run_owned, (argv, min(120, remaining), environment)
+    def failed(index: int, error: BaseException) -> None:
+        if isinstance(error, CommandFailure):
+            outputs[index] = error.output
+    def collect(index: int, result: object) -> None:
+        code, output = result
+        outputs[index] = output
+        if write_log():
             raise ValueError('visual campaign exceeded its output bound')
-        log.extend(output)
-        log_path.write_bytes(log)
         if code or not re.search(rb'test result: ok\. 1 passed; 0 failed; 0 ignored;', output):
             raise ValueError('controlled renderer test failed, was ignored or did not execute exactly once')
+    try:
+        run_bounded(jobs, len(names), prepare, collect, failed, tally=tally)
+    finally:
+        write_log()
 
 
 def hash_source_diff(digest) -> None:
@@ -298,6 +453,57 @@ def compare(xtask: Path, expected: Path, actual: Path, destination: Path, *, rec
     return report
 
 
+@dataclass(frozen=True)
+class CaseContext:
+    """What every per-capture check shares; small and picklable for pool workers."""
+    xtask: Path
+    captures: Path
+    diffs: Path
+    receipt_dir: Path
+    expected_images: Path
+    baseline: Path | None
+    baseline_receipts: bool
+    baseline_images: Path | None
+
+    @property
+    def has_baseline(self) -> bool:
+        return bool(self.baseline or self.baseline_receipts)
+
+
+def check_case(context: CaseContext, name: str, variant: str, actual: Path, receipt: dict | None) -> tuple[dict | None, bool]:
+    """Validate one sealed capture; return its summary entry and whether the baseline rejected it."""
+    if variant != 'correct':
+        expected = context.captures / f'{name}.json'
+        report = compare(context.xtask, expected, actual, context.diffs / f'{name}--{variant}')
+        wanted = 'passed' if variant == 'restored' else 'failed'
+        if report['status'] != wanted:
+            raise ValueError('mutation was not detected or restoration changed pixels')
+        return {'scenario': name, 'variant': variant, 'status': 'verified',
+                'changed_pixels': report['changed_pixels']}, False
+    expected = context.baseline / actual.name if context.baseline else context.receipt_dir / actual.name
+    if receipt is not None:
+        atomic_json(expected, receipt)
+    if context.has_baseline and expected.is_file():
+        image = None
+        if context.baseline_images:
+            # Keep expected pixels even if incompatible metadata
+            # prevents a meaningful pixel-difference statistic.
+            image = context.expected_images / (name + '.png')
+            image.write_bytes(read_baseline_image(context.baseline_images, receipt))
+        report = compare(context.xtask, expected, actual, context.diffs / name,
+                         receipt=bool(context.baseline_receipts and not context.baseline_images), expected_image=image)
+        return {'scenario': name, 'status': report['status']}, report['status'] != 'passed'
+    # Comparison already validates its inputs. Decode separately
+    # only when no reviewed baseline is available for this case.
+    code, _ = command([str(context.xtask), 'visual-diff', '--validate-metadata', str(actual),
+                       '--image', str(actual.with_suffix('.png'))], 60)
+    if code:
+        raise ValueError('capture rejected by the canonical metadata/image validator')
+    if context.has_baseline:
+        return {'scenario': name, 'status': 'baseline-missing'}, True
+    return None, False
+
+
 def load_receipts(path: Path, scenarios: set[str]) -> dict:
     """Inventory wrapper only; Rust remains the sole metadata/schema validator."""
     if not path.exists():
@@ -361,6 +567,17 @@ def validate_inventory(cases: list[tuple[str, str, Path]]) -> None:
         raise ValueError('missing or unexpected visual scenarios; zero-test/partial capture is not success')
 
 
+def jobs_argument(value: str) -> int:
+    if not re.fullmatch(r'[1-9][0-9]?', value) or int(value) > MAX_JOBS:
+        raise argparse.ArgumentTypeError(f'must be a whole number from 1 to {MAX_JOBS}')
+    return int(value)
+
+
+def timing_line(timings: dict[str, float]) -> str:
+    """Stage names are fixed words and values are numbers, so this line is safe to log."""
+    return 'Visual stage seconds: ' + ', '.join(f'{name}={seconds}' for name, seconds in timings.items())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     binary_source = parser.add_mutually_exclusive_group(required=True)
@@ -373,6 +590,8 @@ def main(argv: list[str] | None = None) -> int:
     baseline_source.add_argument('--baseline-receipts', type=Path)
     parser.add_argument('--baseline-images', type=Path, help='reviewed PNGs named by digest; requires --baseline-receipts')
     parser.add_argument('--require-baseline', action='store_true')
+    parser.add_argument('--jobs', type=jobs_argument, default=1,
+                        help=f'capture tests and comparisons to run at once, 1 to {MAX_JOBS} (default 1)')
     args = parser.parse_args(argv)
     if args.baseline_images and not args.baseline_receipts:
         parser.error('--baseline-images requires --baseline-receipts')
@@ -384,6 +603,25 @@ def main(argv: list[str] | None = None) -> int:
     diffs = output / 'diffs'
     diffs.mkdir()
     summary: dict = {'schema': 1, 'scope': 'controlled-raster', 'status': 'failed', 'native_certification': 'not-run', 'cases': []}
+    summary['jobs'] = args.jobs
+    timings: dict[str, float] = {}
+    summary['timings'] = timings
+    @contextmanager
+    def stage(name: str):
+        # perf_counter keeps these wall-clock measurements apart from the
+        # monotonic campaign deadline. Timings are diagnostics, never evidence.
+        began, steal_before = time.perf_counter(), cpu_steal_seconds()
+        try:
+            yield
+        finally:
+            timings[name] = round(time.perf_counter() - began, 1)
+            steal_after = cpu_steal_seconds()
+            if steal_before is not None and steal_after is not None:
+                timings[name + '-steal'] = round(steal_after - steal_before, 1)
+    def keep_tally(name: str, tally: dict[str, float]) -> None:
+        for key in ('busy', 'cpu'):
+            if key in tally:
+                timings[f'{name}-{key}'] = round(tally[key], 1)
     try:
         summary['stage'] = 'source-identity'
         code, source = command(['git', 'rev-parse', 'HEAD'], 15)
@@ -397,18 +635,25 @@ def main(argv: list[str] | None = None) -> int:
         fingerprint = source_fingerprint(commit)
         summary['source_fingerprint'] = fingerprint
         summary['stage'] = 'build-harness'
-        binary = build_test_binary() if args.build else args.test_binary.resolve()
+        with stage('build-harness'):
+            binary = build_test_binary() if args.build else args.test_binary.resolve()
         summary['build_source'] = 'cargo-current-source' if args.build else 'caller-supplied-binary'
         summary['test_binary_sha256'] = file_digest(binary, 1024 * 1024 * 1024)
         env = dict(os.environ, AUTOMEXIA_VISUAL_CAPTURE_DIR=str(captures))
         summary['stage'] = 'capture'
-        capture_tests(binary, env, output / 'controlled-tests.log')
+        capture_tally: dict[str, float] = {}
+        try:
+            with stage('capture'):
+                capture_tests(binary, env, output / 'controlled-tests.log', args.jobs, capture_tally)
+        finally:
+            keep_tally('capture', capture_tally)
         files = sorted(captures.glob('*.capture.json'))
         if not 1 <= len(files) <= MAX_CASES:
             raise ValueError('visual capture count is outside bounds')
         identity = environment_identity()
         summary['stage'] = 'seal-captures'
-        cases = [seal(path, commit, bool(dirty.strip()), identity) for path in files]
+        with stage('seal-captures'):
+            cases = [seal(path, commit, bool(dirty.strip()), identity) for path in files]
         validate_inventory(cases)
         summary['environment'] = identity
         summary['stage'] = 'load-baseline'
@@ -422,42 +667,28 @@ def main(argv: list[str] | None = None) -> int:
             expected_images.mkdir()
         baseline_failed = False
         summary['stage'] = 'validate-and-compare'
-        for name, variant, actual in cases:
-            summary['active_scenario'] = name
-            summary['active_variant'] = variant
-            if variant != 'correct':
-                expected = captures / f'{name}.json'
-                report = compare(args.xtask.resolve(), expected, actual, diffs / f'{name}--{variant}')
-                wanted = 'passed' if variant == 'restored' else 'failed'
-                if report['status'] != wanted:
-                    raise ValueError('mutation was not detected or restoration changed pixels')
-                summary['cases'].append({'scenario': name, 'variant': variant, 'status': 'verified',
-                                         'changed_pixels': report['changed_pixels']})
-            else:
-                expected = args.baseline.resolve() / actual.name if args.baseline else receipt_dir / actual.name
-                if name in receipts:
-                    atomic_json(expected, receipts[name])
-                if (args.baseline or args.baseline_receipts) and expected.is_file():
-                    image = None
-                    if args.baseline_images:
-                        # Keep expected pixels even if incompatible metadata
-                        # prevents a meaningful pixel-difference statistic.
-                        image = expected_images / (name + '.png')
-                        image.write_bytes(read_baseline_image(args.baseline_images, receipts[name]))
-                    report = compare(args.xtask.resolve(), expected, actual, diffs / name,
-                                     receipt=bool(args.baseline_receipts and not args.baseline_images), expected_image=image)
-                    summary['cases'].append({'scenario': name, 'status': report['status']})
-                    baseline_failed |= report['status'] != 'passed'
-                else:
-                    # Comparison already validates its inputs. Decode separately
-                    # only when no reviewed baseline is available for this case.
-                    code, _ = command([str(args.xtask.resolve()), 'visual-diff', '--validate-metadata', str(actual),
-                                       '--image', str(actual.with_suffix('.png'))], 60)
-                    if code:
-                        raise ValueError('capture rejected by the canonical metadata/image validator')
-                    if args.baseline or args.baseline_receipts:
-                        summary['cases'].append({'scenario': name, 'status': 'baseline-missing'})
-                        baseline_failed = True
+        context = CaseContext(args.xtask.resolve(), captures, diffs, receipt_dir, expected_images,
+                              args.baseline.resolve() if args.baseline else None, bool(args.baseline_receipts),
+                              args.baseline_images)
+        results: dict[int, tuple[dict | None, bool]] = {}
+        def note(index: int) -> None:
+            summary['active_scenario'], summary['active_variant'] = cases[index][0], cases[index][1]
+        def prepare_case(index: int):
+            name, variant, actual = cases[index]
+            return check_case, (context, name, variant, actual, receipts.get(name) if variant == 'correct' else None)
+        def keep_case(index: int, result: object) -> None:
+            results[index] = result
+        compare_tally: dict[str, float] = {}
+        try:
+            with stage('validate-and-compare'):
+                run_bounded(args.jobs, len(cases), prepare_case, keep_case, started=note, tally=compare_tally)
+        finally:
+            keep_tally('validate-and-compare', compare_tally)
+        for index in range(len(cases)):
+            entry, rejected = results[index]
+            if entry is not None:
+                summary['cases'].append(entry)
+            baseline_failed |= rejected
         summary['captures'] = len(cases)
         summary.pop('active_scenario', None)
         summary.pop('active_variant', None)
@@ -483,9 +714,11 @@ def main(argv: list[str] | None = None) -> int:
             summary['command_kind'], summary['failure_reason'] = error.command_kind, error.reason
         atomic_json(output / 'summary.json', summary)
         print('FAIL: visual quality run; inspect bounded local evidence.', file=sys.stderr)
+        print(timing_line(timings), file=sys.stderr)
         return 1
     atomic_json(output / 'summary.json', summary)
     print(f"Visual captures: {summary['captures']}; baseline: {summary['baseline']}; native certification: not run")
+    print(timing_line(timings))
     return 0
 
 

@@ -73,7 +73,7 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color -shellcheck "$RUNNER_TEMP/shellcheck"
 
       - name: Install pinned zizmor 1.21.0
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
         with:
           tool: zizmor@1.21.0
           fallback: none
@@ -224,7 +224,7 @@ jobs:
           version: v0.16.0
 
       - name: Install pinned test runner
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
         with:
           tool: cargo-nextest@0.9.137
 
@@ -272,6 +272,22 @@ jobs:
 
       - name: Shell integration syntax and contract smoke
         run: bash tools/ci/test_shell_sources.sh
+
+      - name: Shell integration load-time ceilings and cold recovery capture smoke
+        # Loading the integration costs a few milliseconds in Bash and Zsh and
+        # about ten in Fish on a hosted runner. The ceilings are a tenth of a
+        # second or less, so only a new process, a blocking read or a loop that
+        # grows with its input trips them; the table is the evidence, not the
+        # ceiling. The cold capture runs one sample to keep its parent/child
+        # protocol and the production capture path compiling and working.
+        run: |
+          set -euo pipefail
+          python3 tools/ci/measure_shell_startup.py \
+            --shell bash --shell zsh --shell fish \
+            --require bash --require zsh --require fish \
+            --samples 25 --ceiling bash=40 --ceiling zsh=40 --ceiling fish=100 \
+            --summary "$GITHUB_STEP_SUMMARY"
+          cargo test -p rio-vt --bench capture_cold --all-features --locked
 
       - name: SSH actual-generator Bash, Zsh and Fish controlling-PTY regression
         run: python3 tools/ci/check_ssh_library.py --shell-only --require-posix-shells
@@ -389,7 +405,9 @@ jobs:
     # themes the step took about 20 minutes inside a job that took 66 to 68
     # minutes, and an earlier 90-minute limit cancelled that job in its final
     # cleanup although every step had passed. The limit stays generous because
-    # every new theme adds scenes here.
+    # every new theme adds scenes here. The capture tests and the image
+    # comparisons are independent, so the tool runs as many of them at once as
+    # the sizing step measured test threads (one on a two-CPU runner).
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -453,8 +471,11 @@ jobs:
 
       - name: Enforce reviewed Linux visual baseline
         run: |
-          cargo build -p xtask --locked
-          python tools/ci/visual_quality.py --build --xtask target/debug/xtask --output artifacts/visual-quality --baseline-receipts tests/fixtures/visual-baselines/ubuntu-24.04.json --baseline-images tests/fixtures/visual-baselines/images --require-baseline
+          # The comparator decodes and diffs over a thousand image pairs, so it is
+          # built optimized; its decisions are integer pixel comparisons and do
+          # not depend on the optimization level.
+          CARGO_PROFILE_DEV_OPT_LEVEL=2 cargo build -p xtask --locked
+          python tools/ci/visual_quality.py --build --xtask target/debug/xtask --output artifacts/visual-quality --baseline-receipts tests/fixtures/visual-baselines/ubuntu-24.04.json --baseline-images tests/fixtures/visual-baselines/images --require-baseline --jobs "$NEXTEST_TEST_THREADS"
 
       - name: Report compiler cache statistics
         if: ${{ always() && steps.sccache.outcome == 'success' }}
@@ -509,7 +530,7 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           python tools/ci/rust_toolchain.py verify --kind development
       - name: Install pinned Rust security tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
         with:
           tool: cargo-audit@0.22.0,cargo-deny@0.20.2,cargo-vet@0.10.2
 
@@ -741,7 +762,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
 
       - name: Install pinned coverage tool
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
         with:
           tool: cargo-llvm-cov@0.6.18
 

@@ -342,14 +342,15 @@ impl Clone for PlatformRange {
 #[allow(non_snake_case)]
 impl ITextRangeProvider_Impl for PlatformRange_Impl {
     fn Clone(&self) -> Result<ITextRangeProvider> {
-        Ok(self.this.clone().into())
+        let this: &PlatformRange = self;
+        Ok(this.clone().into())
     }
 
     fn Compare(&self, other: Ref<ITextRangeProvider>) -> Result<BOOL> {
         let other = required_param(&other)?
             .cast_object_ref::<PlatformRange>()
             .map_err(|_| invalid_arg())?;
-        let other = &other.this;
+        let other: &PlatformRange = other;
         Ok((self.context.ptr_eq(&other.context)
             && *self.state.read().unwrap() == *other.state.read().unwrap())
         .into())
@@ -364,8 +365,9 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
         let other = required_param(&other)?
             .cast_object_ref::<PlatformRange>()
             .map_err(|_| invalid_arg())?;
-        let other = &other.this;
-        if std::ptr::eq(other as *const _, &self.this as *const _) {
+        let other: &PlatformRange = other;
+        let this: &PlatformRange = self;
+        if std::ptr::eq(other, this) {
             // Comparing endpoints within the same range can be done
             // safely without upgrading the range. This allows ATs
             // to determine whether an old range is degenerate even if
@@ -624,7 +626,7 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
         let other = required_param(&other)?
             .cast_object_ref::<PlatformRange>()
             .map_err(|_| invalid_arg())?;
-        let other = &other.this;
+        let other: &PlatformRange = other;
         self.require_same_context(other)?;
         // We have to obtain the tree state and ranges manually to avoid
         // lifetime issues, and work with the two locks in a specific order
@@ -768,6 +770,7 @@ mod automexia_tests {
         assert_eq!(
             ITextRangeProvider_Impl::GetText(&*range, -1)
                 .unwrap()
+                .display()
                 .to_string(),
             ""
         );
@@ -787,6 +790,7 @@ mod automexia_tests {
             assert_eq!(
                 ITextRangeProvider_Impl::GetText(&*range, limit)
                     .unwrap()
+                    .display()
                     .to_string(),
                 expected
             );
@@ -955,6 +959,6 @@ mod automexia_tests {
             )
             .is_err()
         );
-        assert!(ITextRangeProvider_Impl::Compare(&*range, Ref::default()).is_err());
+        assert!(ITextRangeProvider_Impl::Compare(&*range, InRef::default()).is_err());
     }
 }

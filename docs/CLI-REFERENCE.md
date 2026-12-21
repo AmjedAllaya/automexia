@@ -44,7 +44,8 @@ documents, downloads, pictures, music, videos, and `winhome` in Windows-backed
 WSL) or resolves one. `--print` prints the folder without changing anything; a
 bare `cd <place>` only works in an integrated shell, whose `amx` function enters
 the printed folder (in Command Prompt, the `amxcd <place>` macro does). Names are
-not case sensitive and a unique prefix works. See
+not case sensitive and a unique prefix works. A `[places]` table in the user
+`amx.toml` adds names of your own, which win over a built-in name. See
 [places and their limits](user-guide/places.md).
 
 ## Open a directory
@@ -58,7 +59,8 @@ it. Files are rejected. See [directory opening and platform limits](user-guide/o
 `automexia edit <file> [--line N] [--column N]` requests an existing file in
 Visual Studio Code by default. `--preview` prints the encoded destination without
 opening an editor. `--editor vscode-insiders` selects Insiders for one invocation;
-strict user-root `amx.toml` preferences can select or disable editing. See
+strict user-root `amx.toml` preferences can select or disable editing (the same
+file may name places for `amx cd`). See
 [editor behavior and limits](user-guide/edit-file.md). The same command is
 available as `amx edit` in integrated shells.
 
@@ -114,8 +116,8 @@ path or library content that was refused, and nothing is changed when it fails.
 These commands are served by the optional agent workspace extension, which
 parses its own arguments and prints its own help. They follow AI coding agents
 (Claude Code and Codex) that run in your panes and let you answer their
-approvals in one place. They do nothing until `[agents] enabled = true` is set;
-see the [agent workspace guide](user-guide/agent-workspace.md) for the whole
+approvals in one place. They do nothing until you turn the extension on (in
+Extensions in the command palette, or with `[agents] enabled = true`); see the [agent workspace guide](user-guide/agent-workspace.md) for the whole
 flow. Write `agent` as the first argument, as the installed hooks do.
 
 | Command | Behavior |

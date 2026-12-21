@@ -14,6 +14,18 @@ value actions. Native text values are bounded to 8192 UTF-16 units before
 allocation and reject malformed surrogates; numeric values must be finite.
 Selection changes require their own declared capability.
 
+The adapter is ported from objc2 0.5, objc2-app-kit 0.2 and objc2-foundation
+0.2 to objc2 0.6, objc2-app-kit 0.3 and objc2-foundation 0.3, the generation the
+window layer (`rio-window`) already uses, so a view and the adapter that
+subclasses it now share one set of Objective-C bindings. The port renames the
+ownership types (`Id` to `Retained`, `WeakId` to `Weak`), moves class
+declarations to `define_class!`, uses the typed `NSArray` and dictionary
+constructors, and adapts the runtime calls that add methods to an existing
+class. Class names, selectors, method encodings and ownership are unchanged.
+objc2 0.6 declares class methods `extern "C-unwind"`, which would let a panic
+unwind into AppKit, so every node method resolves its node through a guard
+that aborts on panic, as the earlier `extern "C"` declarations did.
+
 Portable boundary tests run on all platforms. A native NSRange regression and
 the `native-accessibility-smoke` example exercise the actual macOS adapter;
 the example uses AppKit objects on the main thread and checks stale teardown,

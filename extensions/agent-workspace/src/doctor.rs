@@ -225,7 +225,8 @@ pub struct ManagedFact {
 /// What was found on this machine.
 #[derive(Debug)]
 pub struct Facts {
-    /// `[agents] enabled`, or `None` when the configuration could not be read.
+    /// Whether the workspace is on (the extension switch, else `[agents]
+    /// enabled`), or `None` when the configuration could not be read.
     pub config_enabled: Option<bool>,
     /// Whether this terminal is a pane Automexia started for agents.
     pub in_agent_pane: bool,
@@ -405,7 +406,7 @@ pub fn diagnose(facts: &Facts) -> Report {
             Severity::Info,
             "The agent workspace is turned off.",
             "Panes get no agent identity and hooks stay silent, so agents behave as they always did. This is the default.",
-            Some("set `[agents] enabled = true` in your Automexia configuration, then open a new pane"),
+            Some("turn it on from Extensions in the command palette, or set `[agents] enabled = true` in your Automexia configuration, then open a new pane"),
         ),
         None => check(
             "config",

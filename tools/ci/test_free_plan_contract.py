@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +19,131 @@ ROOT = Path(__file__).resolve().parents[2]
 CHECKER = ROOT / ".github" / "scripts" / "check_free_plan_contract.py"
 TEST_TEMP_PARENT = Path(ROOT.anchor) if os.name == "nt" else None
 CACHE_INITIALIZER = r'''printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v2\n' "$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"'''
+
+
+class ExpressionError(AssertionError):
+    """A workflow condition uses something this evaluator does not model."""
+
+
+class WorkflowCondition:
+    """GitHub's expression semantics for the subset the pause conditions use.
+
+    GitHub compares two values of the same type directly (strings without regard
+    to case) and any two values of different types as numbers. Null and false are
+    0, an empty string is 0, a string that is not a JSON number is NaN, and NaN
+    equals nothing. The point of modelling this is the repository variable that
+    was never set: it is null, not a string, so `vars.X != '0'` compares 0 with 0
+    and is false, which kept the scheduled performance trend from ever running.
+    """
+
+    TOKEN = re.compile(r"\s*(?:(?P<string>'(?:[^']|'')*')|(?P<op>==|!=|&&|\|\||[(),])|(?P<name>[A-Za-z_][A-Za-z0-9_.]*))")
+    NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+
+    def __init__(self, text: str, context: dict[str, str]):
+        self.context = context
+        self.tokens = []
+        position = 0
+        text = text.strip()
+        while position < len(text):
+            match = self.TOKEN.match(text, position)
+            if match is None or match.end() == position:
+                raise ExpressionError(f"unsupported expression syntax at {text[position:]!r}")
+            position = match.end()
+            self.tokens.append((match.lastgroup, match.group(match.lastgroup)))
+        self.index = 0
+
+    @classmethod
+    def evaluate(cls, text: str, **context: str) -> bool:
+        parser = cls(text, context)
+        value = parser.parse_or()
+        if parser.index != len(parser.tokens):
+            raise ExpressionError(f"unexpected trailing tokens in {text!r}")
+        return cls.truthy(value)
+
+    @staticmethod
+    def truthy(value) -> bool:
+        return value not in (None, False, 0, "")
+
+    @classmethod
+    def number(cls, value) -> float:
+        if value is None or value == "" or value is False:
+            return 0.0
+        if value is True:
+            return 1.0
+        if isinstance(value, str):
+            return float(value) if cls.NUMBER.fullmatch(value.strip()) else math.nan
+        return float(value)
+
+    @classmethod
+    def equal(cls, left, right) -> bool:
+        if isinstance(left, str) and isinstance(right, str):
+            return left.casefold() == right.casefold()
+        if type(left) is type(right):
+            return left == right
+        return cls.number(left) == cls.number(right)
+
+    def peek(self):
+        return self.tokens[self.index] if self.index < len(self.tokens) else (None, None)
+
+    def take(self, expected: str | None = None):
+        token = self.peek()
+        if token[0] is None or (expected is not None and token[1] != expected):
+            raise ExpressionError(f"expected {expected!r}")
+        self.index += 1
+        return token
+
+    def parse_or(self):
+        value = self.parse_and()
+        while self.peek() == ("op", "||"):
+            self.take()
+            right = self.parse_and()
+            value = value if self.truthy(value) else right
+        return value
+
+    def parse_and(self):
+        value = self.parse_comparison()
+        while self.peek() == ("op", "&&"):
+            self.take()
+            right = self.parse_comparison()
+            value = right if self.truthy(value) else value
+        return value
+
+    def parse_comparison(self):
+        left = self.parse_primary()
+        kind, text = self.peek()
+        if kind == "op" and text in ("==", "!="):
+            self.take()
+            equal = self.equal(left, self.parse_primary())
+            return equal if text == "==" else not equal
+        return left
+
+    def parse_primary(self):
+        kind, text = self.take()
+        if kind == "string":
+            return text[1:-1].replace("''", "'")
+        if kind == "op" and text == "(":
+            value = self.parse_or()
+            self.take(")")
+            return value
+        if kind != "name":
+            raise ExpressionError(f"unexpected token {text!r}")
+        if self.peek() == ("op", "("):
+            self.take("(")
+            arguments = []
+            if self.peek() != ("op", ")"):
+                arguments.append(self.parse_or())
+                while self.peek() == ("op", ","):
+                    self.take()
+                    arguments.append(self.parse_or())
+            self.take(")")
+            if text != "format":
+                raise ExpressionError(f"unsupported function {text!r}")
+            return re.sub(r"\{([0-9]+)\}", lambda m: str(arguments[1 + int(m.group(1))] or ""), arguments[0])
+        if text.startswith("vars."):
+            return self.context.get(text)  # a variable that was never set is null
+        if text in self.context:
+            return self.context[text]
+        raise ExpressionError(f"unsupported context {text!r}")
 
 
 class FreePlanContractTests(unittest.TestCase):
@@ -137,7 +264,7 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertFalse(job.get("continue-on-error", False))
         # A manual dispatch always runs; the schedule can be paused by a variable.
         self.assertIn("github.event_name == 'workflow_dispatch'", job["if"])
-        self.assertIn("vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'", job["if"])
+        self.assertIn("vars.AUTOMEXIA_SCHEDULED_PERFORMANCE", job["if"])
         # An unreadable history must fail the run and must never replace the kept one.
         uploads = [step for step in job["steps"] if step.get("with", {}).get("name") == "performance-trend-history"]
         self.assertEqual(len(uploads), 1)
@@ -154,6 +281,57 @@ class FreePlanContractTests(unittest.TestCase):
         source = (ROOT / ".github/workflows/performance-trend.yml").read_text(encoding="utf-8")
         live = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
         self.assertNotRegex(live, re.compile(r"secrets\.|self-hosted", re.MULTILINE))
+
+    def test_the_scheduled_trend_runs_when_the_pause_variable_is_unset_and_stops_when_it_is_set(self):
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/performance-trend.yml").read_text(encoding="utf-8"))
+        condition = workflow["jobs"]["performance-trend"]["if"]
+        variable = "vars.AUTOMEXIA_SCHEDULED_PERFORMANCE"
+
+        def runs(event, **value):
+            return WorkflowCondition.evaluate(condition, **{"github.event_name": event, **value})
+
+        # The schedule runs unless the owner paused it; a missing variable is not a pause.
+        self.assertTrue(runs("schedule"), "an unset variable must leave the schedule enabled")
+        for enabled in ("", "1", "on", "true", "yes", "weekly"):
+            with self.subTest(value=enabled):
+                self.assertTrue(runs("schedule", **{variable: enabled}))
+        for paused in ("off", "OFF", "Off", "0"):
+            with self.subTest(value=paused):
+                self.assertFalse(runs("schedule", **{variable: paused}))
+        # A manual dispatch always runs, paused or not.
+        for value in ("", "off", "0", "1"):
+            with self.subTest(dispatch=value):
+                self.assertTrue(runs("workflow_dispatch", **{variable: value}))
+
+    def test_the_workflow_expression_model_reproduces_the_unset_variable_pitfall(self):
+        # These are the facts the model encodes, so a change to it must be deliberate.
+        self.assertFalse(WorkflowCondition.evaluate("vars.X != '0'"), "unset is 0, so it equals '0'")
+        self.assertTrue(WorkflowCondition.evaluate("vars.X == '0'"))
+        self.assertFalse(WorkflowCondition.evaluate("vars.X == '1'"))
+        self.assertTrue(WorkflowCondition.evaluate("vars.X != 'off'"), "text that is not a number is NaN")
+        self.assertFalse(WorkflowCondition.evaluate("vars.X == 'off'"))
+        self.assertTrue(WorkflowCondition.evaluate("format('{0}x', vars.X) != '0x'"))
+        self.assertFalse(WorkflowCondition.evaluate("format('{0}x', vars.X) != '0x'", **{"vars.X": "0"}))
+        self.assertTrue(WorkflowCondition.evaluate("vars.X == 'off'", **{"vars.X": "OFF"}), "strings ignore case")
+        self.assertTrue(WorkflowCondition.evaluate("vars.X != '0'", **{"vars.X": ""}), "a set, empty string is text")
+        for unsupported in ("contains(vars.X, 'a')", "vars.X ?? 'a'", "github.actor == 'someone'", "(vars.X == 'a'"):
+            with self.subTest(unsupported=unsupported), self.assertRaises(ExpressionError):
+                WorkflowCondition.evaluate(unsupported)
+
+    def test_no_workflow_condition_compares_a_variable_with_a_zero_literal(self):
+        # `vars.X == '0'` is true and `vars.X != '0'` is false for an unset variable, which is
+        # almost never what the author meant. Compare with a non-numeric word such as 'off'.
+        hazard = re.compile(r"vars\.[A-Za-z0-9_]+\s*(?:==|!=)\s*'\s*-?0+(?:\.0+)?\s*'")
+        for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+            live = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines()
+                             if not line.lstrip().startswith("#"))
+            with self.subTest(workflow=path.name):
+                self.assertIsNone(hazard.search(live), f"{path.name} compares a variable with a zero literal")
+        self.assertIsNotNone(hazard.search("if: vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'"))
+        self.assertIsNone(hazard.search("if: vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != 'off'"))
+        self.assertIsNone(hazard.search("if: vars.AUTOMEXIA_BENCHMARK_RUNNER == '1'"))
 
     def test_the_scheduled_trend_runs_the_same_rules_as_the_manual_performance_scope(self):
         import yaml
@@ -179,7 +357,12 @@ class FreePlanContractTests(unittest.TestCase):
             ("  contents: read\n", "  contents: write\n", "read-only contents and actions permissions"),
             ("    runs-on: ubuntu-24.04\n", "    runs-on: [self-hosted, Linux]\n", "GitHub-Free Ubuntu runner"),
             ("    timeout-minutes: 60\n", "    timeout-minutes: 360\n", "60-minute hard timeout"),
-            ("    if: github.event_name == 'workflow_dispatch' || vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'\n", "",
+            ("    if: github.event_name == 'workflow_dispatch' || (vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != 'off'"
+             " && format('{0}x', vars.AUTOMEXIA_SCHEDULED_PERFORMANCE) != '0x')\n", "", "pause switch"),
+            # The numeric comparison that never ran on a repository without the variable.
+            ("    if: github.event_name == 'workflow_dispatch' || (vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != 'off'"
+             " && format('{0}x', vars.AUTOMEXIA_SCHEDULED_PERFORMANCE) != '0x')\n",
+             "    if: github.event_name == 'workflow_dispatch' || vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'\n",
              "pause switch"),
             ("  group: performance-trend\n", "  group: other\n", "single in-flight run"),
             ("        persist-credentials: false\n", "        persist-credentials: true\n", "credential persistence"),
@@ -398,6 +581,8 @@ class FreePlanContractTests(unittest.TestCase):
             prefix + "rio-vt --bench vt_input --locked -- 'prompt_(startup_resize|passthrough|native_markers)_snapshot'" + sampling,
             prefix + "rio-vt --bench vt_input --locked -- native_untrusted_output" + sampling,
             prefix + "teletypewriter --bench pty_io --locked -- --measurement-time 1 --warm-up-time 1",
+            # The cold first capture runs each measurement in a fresh child process and does not use Criterion.
+            prefix + "rio-vt --bench capture_cold --locked",
         )])
         uploads = [step for step in job["steps"]
                    if step.get("uses", "").startswith("actions/upload-artifact@")]

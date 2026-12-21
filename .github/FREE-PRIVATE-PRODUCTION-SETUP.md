@@ -1,29 +1,24 @@
-# GitHub Free private — production setup
+# GitHub Free production setup
 
-## 1. Clean installation
+This guide was first written while the source repository was private. The
+repository is now public, which changes three things: standard GitHub-hosted
+runners cost no Actions minutes; rulesets, environments with required
+reviewers, artifact attestations, dependency review, code scanning and secret
+scanning are available at no cost; and anyone can open a pull request. Being
+available is not being configured: the
+[GitHub settings audit](../docs/CI-ASSURANCE.md#github-settings-audit) records
+what GitHub actually applies, and `.github/repository-protection.json` lists
+the free controls that are not adopted yet. The file keeps its old name
+because tools and documents link to it.
 
-Delete the existing `.github` directory before extracting this archive. Do **not** overlay it over an older Enterprise or CodeQL configuration. Old workflows are not deleted by ZIP extraction and would continue to run.
+## 1. Workflow inventory
 
-PowerShell from the repository root:
-
-```powershell
-if (Test-Path .github) { Remove-Item .github -Recurse -Force }
-Expand-Archive .\automexia-github-free-private-production.zip -DestinationPath . -Force
-Get-ChildItem .github\workflows
-```
-
-The workflow list should contain only:
-
-```text
-ci.yml
-f5-openssh-assurance.yml
-linux-early-access.yml
-nightly.yml
-performance-trend.yml
-release.yml
-s1-assurance.yml
-s2-assurance.yml
-```
+The workflows live in `.github/workflows/` in this repository; there is no
+separate archive to extract over a checkout. The policy job freezes the
+inventory: `.github/scripts/check_free_plan_contract.py` and
+`EXPECTED_WORKFLOWS` in `tools/ci/repository_protection.py` both name every
+workflow file, so an added, renamed or leftover file fails the check until the
+contract changes with it in the same pull request.
 
 There must be no `codeql.yml`, `workflow-security.yml`, or `release-drafter.yml`.
 
@@ -46,17 +41,22 @@ taiki-e/install-action@*
 * remove obsolete patterns such as `codecov/codecov-action@*`, `release-drafter/release-drafter@*`, and `zizmorcore/zizmor-action@*` if they remain from an older configuration;
 * enable **Require actions to be pinned to a full-length commit SHA** when the setting is available;
 * use **Read repository contents permission** as the default workflow permission;
-* keep **Allow GitHub Actions to create and approve pull requests** disabled unless you explicitly need it elsewhere.
+* keep **Allow GitHub Actions to create and approve pull requests** disabled unless you explicitly need it elsewhere;
+* choose who needs approval before a fork pull request's workflows run. The repository is public, so outside contributors can open pull requests; the audit reports the current choice, and release-train step 34 sets it.
 
 The workflow does **not** invoke `zizmorcore/zizmor-action`. It installs pinned `zizmor@1.21.0` through the already-allowlisted, full-SHA-pinned `taiki-e/install-action`, then executes the CLI offline. `taiki-e/install-action` manages `zizmor` as a supported GitHub-Release tool and verifies release checksums by default.
 
-Repository-level GitHub Free cannot make branch review/ruleset policy administrator-proof. Keep write access limited to trusted maintainers and require PRs by team convention.
+GitHub Free offers rulesets on this public repository, but none are configured
+yet; server-side rules are planned (release-train step 34). Until then keep
+write access limited to trusted maintainers and require PRs by team convention.
 
-The release-only authenticated repository audit remains deliberately
-fail-closed and reports an external manual-governance prerequisite on this
-plan. Do not replace it with an environment, ruleset, or paid security product:
-record the independent review and verify the repository settings before a
-release owner proceeds.
+The release-only authenticated repository audit (`repository_protection.py
+audit`) remains deliberately fail-closed and reports an external
+manual-governance prerequisite. Environments and rulesets cost nothing here,
+but add them only through the change that also updates the protection contract
+(release-train steps 23 and 34), so the contract and the settings agree. Until
+then, record the independent review and read the real settings with
+`tools/ci/github_state_audit.py` before a release owner proceeds.
 
 ## 3. Free-plan release governance variables
 
@@ -198,8 +198,8 @@ sha256sum -c SHA256SUMS
 ## 6.1 Public Linux Early Access repository and GitHub App
 
 Linux Early Access publishes to the passive public repository
-`AmjedAllaya/automexia-releases`; it does not publish public assets from the
-private source repository. That repository must remain public, keep Actions
+`AmjedAllaya/automexia-releases`; it does not publish Linux Early Access
+assets from the source repository. That repository must remain public, keep Actions
 disabled, protect `main` with required cryptographic commit signatures, protect
 `v*` release tags, enable private vulnerability reporting, and return a
 successful authenticated response from:
@@ -209,8 +209,8 @@ GET /repos/AmjedAllaya/automexia-releases/immutable-releases
 ```
 
 Register a GitHub App and grant only repository **Contents: read/write** and
-**Administration: read-only**. Install it only on `automexia-releases`. In this
-private source repository set:
+**Administration: read-only**. Install it only on `automexia-releases`. In the
+source repository set:
 
 ```text
 AUTOMEXIA_DISTRIBUTION_APP_CLIENT_ID          # Actions variable
@@ -225,7 +225,7 @@ Upload the App PEM without an extra Base64 layer, for example on Linux:
 
 ```bash
 chmod 600 automexia-release.key release-publisher.private-key.pem
-gh secret set AUTOMEXIA_DISTRIBUTION_APP_PRIVATE_KEY --repo AmjedAllaya/automexia-terminal < release-publisher.private-key.pem
+gh secret set AUTOMEXIA_DISTRIBUTION_APP_PRIVATE_KEY --repo AmjedAllaya/automexia < release-publisher.private-key.pem
 ```
 
 Keep an offline encrypted backup; the presence of a GitHub secret is not backup
@@ -267,12 +267,19 @@ tag or draft is created.
 
 ## 7. Ordinary PR CI
 
-Every PR to `main` runs only three Linux-hosted gates:
+Every PR to `main` runs the eight required checks named in
+`.github/repository-protection.json`: six on hosted Linux, plus one native
+Windows and one native macOS compile check.
 
 ```text
 Repository and workflow policy
+Pull request policy
 Rust quality and tests
+Native Linux UI and image rendering
+Linux visual baseline
 Dependency security
+Windows compile check
+macOS compile check
 ```
 
 An **internal** branch whose name is exactly `release/X.Y.Z` additionally runs:
@@ -293,10 +300,13 @@ Linux Early Access uses the independent, credential-free rehearsal and guarded
 post-merge publication lane described below, so its pull requests cannot be
 captured by the incompatible `release/X.Y.Z` validator.
 
-Standard Windows-hosted time consumes the private repository's included GitHub
-Free minutes at the Windows multiplier. Keep paid overage disabled if the goal
-is a hard zero-cost ceiling; a release PR then waits when included quota is
-exhausted rather than creating a charge.
+Standard GitHub-hosted runners, Windows and macOS included, are free for public
+repositories, so these jobs spend no Actions minutes. If the repository ever
+becomes private again, Windows and macOS time counts against the included
+minutes at higher rates; keep paid overage disabled for a hard zero-cost
+ceiling, so a release PR waits when quota is exhausted rather than creating a
+charge. Larger runners are billed even for public repositories, and the
+workflows do not use them.
 
 ## 7.1 Release workflow behavior on ordinary PR merges
 
@@ -355,8 +365,10 @@ Before provisioning signing keys or a GitHub App, dispatch `Linux Early Access
 release` manually from the exact candidate ref and provide the Cargo workspace
 version as `X.Y.Z`. This credential-free rehearsal runs the native package jobs,
 assembles only the six unsigned packages plus the manifest, and retains a
-seven-day private artifact containing
-`REHEARSAL-NOT-A-PUBLIC-RELEASE.txt`. It cannot read release secrets, mint an App
+seven-day workflow artifact containing
+`REHEARSAL-NOT-A-PUBLIC-RELEASE.txt`. On this public repository any signed-in
+GitHub user can download workflow artifacts, so a rehearsal artifact must never
+hold anything that is not fit to publish. It cannot read release secrets, mint an App
 token, sign, publish, create a tag, or emit a website activation handoff.
 
 The quality job stays inside the standard free Linux runner envelope by using
@@ -403,9 +415,9 @@ available. See `docs/PUBLIC-RELEASE-DISTRIBUTION.md`.
 
 ## 9. Deep assurance
 
-`nightly.yml` is manual-only in this edition. Daily scheduled fuzz/Miri/sanitizer runs can consume a private Free repository's allowance rapidly. Run **Deep assurance (manual)** before major releases when desired. Its `scope` input also offers `windows-packaging` (only the Windows package candidates) and `performance` (only the performance trend job, plus the self-hosted performance jobs whose runner variables are set), so a performance check never has to start fuzzing, Miri or packaging. The specialized S1/S2/F5 workflows are also manual/self-hosted controls.
+`nightly.yml` is manual-only. Actions minutes are not the constraint on a public repository; the free-plan contract allows only the scheduled workflows below, and scheduling deep assurance is planned (release-train step 19). Run **Deep assurance (manual)** before major releases when desired. Its `scope` input also offers `windows-packaging` (only the Windows package candidates) and `performance` (only the performance trend job, plus the self-hosted performance jobs whose runner variables are set), so a performance check never has to start fuzzing, Miri or packaging. The specialized S1/S2/F5 workflows are also manual/self-hosted controls.
 
-Two workflows run on a schedule, both on hosted Linux and bounded. `performance-trend.yml` is the first: one hosted Linux job of about 16 minutes (hard stop at 60) every Monday, read-only, with no secrets. It records the performance-fix speedups and fails when one drifts well below its recent baseline. Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `0` to pause it; a manual dispatch still runs. See [Scheduled performance trend](../docs/CI-ASSURANCE.md#scheduled-performance-trend).
+Two workflows run on a schedule, both on hosted Linux and bounded. `performance-trend.yml` is the first: one hosted Linux job of about 16 minutes (hard stop at 60) every Monday, read-only, with no secrets. It records the performance-fix speedups and fails when one drifts well below its recent baseline. Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `off` (or `0`) to pause it; unset means enabled, and a manual dispatch still runs. See [Scheduled performance trend](../docs/CI-ASSURANCE.md#scheduled-performance-trend).
 
 `dependency-watch.yml` is the second. It runs the RustSec audit
 once a day, compiles nothing, and keeps a single tracking issue so a yanked crate
@@ -479,7 +491,7 @@ documented in `docs/DEVELOPMENT-CACHE.md`.
 
 ## 10. Trust boundary
 
-GitHub Free private repositories cannot technically prevent a repository administrator from changing workflows or bypassing team conventions. Repository secrets are therefore appropriate only when every person with write access is trusted with release authority. For stronger separation of duties, move signing to an external controlled signer or use a plan/platform with server-enforced protected environments/rulesets.
+Until rulesets and protected environments are configured, nothing on GitHub stops a repository administrator from changing workflows or bypassing team conventions, and every workflow that names a repository secret can read it. Repository secrets are therefore appropriate only when every person with write access is trusted with release authority. On this public repository, environments with required reviewers and rulesets are available at no cost: moving release credentials into protected environments (release-train step 23) and turning on rulesets (step 34) are the planned separation of duties. An external controlled signer remains an alternative.
 
 ## 11. If many jobs fail immediately
 

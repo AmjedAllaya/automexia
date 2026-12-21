@@ -237,6 +237,41 @@ fn idle_terminal_checkpoints_are_equal_until_the_terminal_changes() {
     assert_eq!(changed, live_checkpoint(&terminal));
 }
 #[test]
+fn a_history_source_captures_what_the_terminal_archives() {
+    use rio_backend::crosswords::archive::MAX_CELLS;
+    let terminal = live_terminal();
+    let mut parser = rio_backend::performer::handler::Processor::default();
+    for line in 0..300 {
+        let text = format!("\x1b[3{}mline-{line:04}\x1b[0m output\r\n", line % 8);
+        parser.advance(&mut *terminal.lock(), text.as_bytes());
+    }
+    let stamp = terminal.lock().content_stamp();
+    let source = HistorySource::new(terminal.clone(), stamp);
+    for budget in [MAX_CELLS, 80 * 17, 80, 1] {
+        let captured = source
+            .capture(budget)
+            .expect("an idle terminal can always be captured");
+        let direct = terminal.lock().archive_display(budget);
+        assert_eq!(captured, direct, "budget {budget}");
+    }
+}
+#[test]
+fn a_history_source_gives_up_on_a_terminal_that_stays_locked() {
+    use rio_backend::crosswords::archive::MAX_CELLS;
+    let terminal = live_terminal();
+    let stamp = terminal.lock().content_stamp();
+    let source = HistorySource::new(terminal.clone(), stamp);
+    let held = terminal.lock();
+    let started = std::time::Instant::now();
+    assert!(source.capture(MAX_CELLS).is_none());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "the wait for the lock is bounded"
+    );
+    drop(held);
+    assert!(source.capture(MAX_CELLS).is_some());
+}
+#[test]
 fn terminal_resize_and_clear_make_checkpoints_differ() {
     let terminal = live_terminal();
     let before = live_checkpoint(&terminal);

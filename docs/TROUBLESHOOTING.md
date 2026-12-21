@@ -130,8 +130,10 @@ terminal type your pane advertises. OpenSSH forwards the local `TERM` by default
    or use `automexia +ssh -- host` directly.
 2. Check that `AUTOMEXIA_SSH` is not set to `0` and that a custom `ssh` alias or
    function is not taking precedence.
-3. For other shells, run `TERM=xterm-256color ssh host` or
-   `automexia +ssh --integration terminal -- host`.
+3. For other shells, such as PowerShell on Linux or macOS or Nushell, run
+   `automexia +ssh --integration terminal -- host`, which behaves the same in
+   every shell, or `env TERM=xterm-256color ssh host`. Bash, Zsh and Fish also
+   accept `TERM=xterm-256color ssh host`.
 4. As a last resort on the remote side, set `TERM=xterm-256color` in that
    session.
 
@@ -144,6 +146,47 @@ remembers that it installed the definition there. Run
 and connect again, or `automexia +ssh-cache --prune` to drop expired records.
 A host that cannot take the definition (no `sh` or `tic`) keeps using
 `xterm-256color`.
+
+## A container, another account or another tool reports an unknown terminal type
+
+The `ssh` function and `automexia +ssh` cover OpenSSH only. A program that
+starts a shell somewhere else for you, such as a container shell
+(`docker exec`, `podman exec`, `distrobox enter`), `mosh`, `telnet`, or `su` and
+`sudo` into another account, can hand your pane's `TERM` to that shell as well.
+When that environment has no entry for `xterm-automexia`, `clear`, `less` and
+`vim` fail with the same unknown terminal message. Whether a tool passes `TERM`
+on is that tool's choice; Automexia does not wrap them.
+
+- **One command.** Start the tool with a portable type:
+  `env TERM=xterm-256color <command>`. The system `env` program works from every
+  shell on Linux and macOS; Bash, Zsh and Fish also accept
+  `TERM=xterm-256color <command>`. A tool that builds its own environment may
+  take the variable as an option instead, for example `-e TERM=xterm-256color`;
+  check that tool's help.
+- **Inside the shell that failed.** Run `export TERM=xterm-256color` there
+  (`set -gx TERM xterm-256color` in Fish).
+- **Another account on this computer.** Automexia advertises `xterm-automexia`
+  when it finds the entry in a per-user terminfo folder (`~/.terminfo`, the
+  folder named by `TERMINFO`, or a `TERMINFO_DIRS` folder). Another account does
+  not search your folders, so install the entry in a system-wide terminfo folder
+  or use a portable `TERM` for that command.
+- **Every pane, on purpose.** If you would rather not advertise Automexia's own
+  type anywhere, add this to the [configuration](CONFIGURATION.md) and restart
+  Automexia:
+
+  ```toml
+  env-vars = ["TERM=xterm-256color"]
+  ```
+
+  Every new pane then starts with `xterm-256color`, and the `ssh` function
+  sends that terminal type unchanged. `COLORTERM=truecolor` is still set, so programs
+  that read that variable keep 24-bit colour. The cost is that programs which
+  read only the terminfo entry lose what `xterm-automexia` adds over
+  `xterm-256color`: the synchronized-output capability (`Sync`) and the 24-bit
+  colour entries (`Tc`, `setrgbf`, `setrgbb`). Remove the line to go back.
+
+Automexia does not change a `TERM` that you or a multiplexer such as tmux set
+inside a pane.
 
 ## `wsl` takes a long time to open
 

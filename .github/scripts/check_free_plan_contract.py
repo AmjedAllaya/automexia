@@ -516,7 +516,8 @@ if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', scheduled_jobs.group('body') if 
     errors.append('the scheduled performance trend must contain exactly one job')
 for required, boundary in (
     ('concurrency:\n  group: performance-trend\n  cancel-in-progress: false\n', 'a single in-flight run'),
-    ("    if: github.event_name == 'workflow_dispatch' || vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != '0'\n",
+    ("    if: github.event_name == 'workflow_dispatch' || (vars.AUTOMEXIA_SCHEDULED_PERFORMANCE != 'off'"
+     " && format('{0}x', vars.AUTOMEXIA_SCHEDULED_PERFORMANCE) != '0x')\n",
      'its manual-dispatch exception and repository-variable pause switch'),
     ('    runs-on: ubuntu-24.04\n', 'the GitHub-Free Ubuntu runner'),
     ('    timeout-minutes: 60\n', 'its 60-minute hard timeout'),

@@ -14,9 +14,10 @@
 
 use super::{HeaderConfidence, Table, TableRowKind};
 
-/// Ceiling for one export. A detected table is bounded to 256 KiB of source and
-/// 4,096 cells per row, so the worst honest expansion (repeated JSON keys) stays
-/// far below this; the check is the guarantee, not an expectation.
+/// Ceiling for one export. The viewer holds at most 1 MiB of source, so an
+/// ordinary table expands well inside this; a table of many sparse rows can
+/// repeat every JSON key past it, and then that format is simply not offered.
+/// The check is the guarantee, not an expectation.
 pub const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
 
 /// How a table's text is placed on the clipboard.

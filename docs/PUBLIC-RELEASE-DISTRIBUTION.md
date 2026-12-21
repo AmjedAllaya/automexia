@@ -141,12 +141,16 @@ Preparation preserves package versions, purls, licenses, file checksums,
 identifiers and graph relationships. Only known Syft file/location fields and
 its recognized source-info templates are normalized to `Cargo.lock` or one of
 the six exact `packages/<filename>` inputs. An absolute file location must
-belong to the explicitly supplied scan root; virtual Syft locations are accepted
-only in their documented fields. Unknown locations are rejected, not guessed.
+belong to the explicitly supplied scan root. A location rooted in Syft's virtual
+scan filesystem is accepted only when it is `/` followed by an approved input
+name, in package locations and, since Syft 1.57, in file entries, so both Syft
+spellings reduce to the same relative name. Every other location is rejected,
+not guessed.
 
 Both formats must identify the product/version and required dependency graph,
 agree on hashed scan-input files, and contain no duplicate identities or dangling
-relationships. Versionless file/root entries cannot inflate the package minimum.
+relationships. Versionless file/root entries cannot inflate the package minimum, and the
+scanned directory entry is accepted whether Syft marks it analyzed or not.
 Privacy checks cover all keys and string values, including encoded file URLs,
 credential-bearing URLs, local paths and unsafe control/bidi text. They are
 bounded by 16 MiB per document, 250,000 structural nodes, depth 48 and 256 KiB per

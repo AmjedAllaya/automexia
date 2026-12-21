@@ -10,6 +10,13 @@
 //! applied. A table that does not fit leaves the workspace off and is reported
 //! once, without failing the rest of the configuration. Panes read the
 //! resulting settings from memory.
+//!
+//! Like every first-party extension, the workspace is listed in the extension
+//! catalog and has an on/off switch there (the install markers in
+//! `automexia/state.rs`). The person's explicit choice wins; with none,
+//! `[agents] enabled` decides, so a configuration written before the switch
+//! existed keeps working. The switch is read when a configuration is applied
+//! and when the switch changes, never when a pane is created.
 
 pub use automexia_agent_workspace::{ID, MANIFEST};
 
@@ -23,6 +30,7 @@ use rio_backend::config::product;
 use rio_backend::config::{Config, ConfigError};
 
 use crate::automexia::extension_host::Registration;
+use crate::automexia::state;
 
 /// The table of the configuration file called `name`, loaded fresh. Loading the
 /// configuration assumes a configuration directory exists.
@@ -30,11 +38,16 @@ fn configuration_table(name: &str) -> Result<Option<toml::Table>, String> {
     if product::try_config_dir_path().is_none() {
         return Err("this machine has no configuration directory".to_owned());
     }
-    let config = Config::try_load().map_err(|error| match error {
-        ConfigError::ErrLoadingConfig(message)
-        | ConfigError::ErrLoadingTheme(message) => message,
-        ConfigError::PathNotFound => "the configuration file was not found".to_owned(),
-    })?;
+    let config = match Config::try_load() {
+        Ok(config) => config,
+        // No configuration file means no table: the defaults apply, as they do
+        // when the application itself starts without one.
+        Err(ConfigError::PathNotFound) => return Ok(None),
+        Err(
+            ConfigError::ErrLoadingConfig(message)
+            | ConfigError::ErrLoadingTheme(message),
+        ) => return Err(message),
+    };
     Ok(config.extension_tables.get(name).cloned())
 }
 
@@ -46,8 +59,14 @@ fn facts() -> HostFacts {
         config_dir: product::try_config_dir_path,
         terminal_width: crate::cli::terminal_width,
         configuration_table,
+        extension_switch,
         present_help: crate::cli::present_help,
     }
+}
+
+/// The person's explicit choice in the extension list, if they made one.
+fn extension_switch() -> Option<bool> {
+    state::explicit_choice(&MANIFEST)
 }
 
 fn shared_settings() -> &'static SettingsHandle {
@@ -65,14 +84,33 @@ fn settings_of(config: &Config) -> (Settings, Option<String>) {
     }
 }
 
-/// Give the extension the configuration that was just applied. Cheap, so it
-/// may run whenever a window or a reload applies a configuration. A problem
-/// with the extension's table is logged when it first appears or changes, not
-/// on every call.
-pub fn publish_settings(config: &Config) {
+/// What the configuration said when it was last applied, and whether the
+/// extension's table was readable. Kept so a change of the switch can be
+/// applied without reading the configuration again.
+static APPLIED: Mutex<Option<(Settings, bool)>> = Mutex::new(None);
+
+/// The settings panes should see. A table that could not be read leaves the
+/// workspace off whatever the switch says; otherwise the person's explicit
+/// choice wins over the configuration.
+fn effective(configured: Settings, readable: bool, switch: Option<bool>) -> Settings {
+    if readable {
+        configured.with_switch(switch)
+    } else {
+        configured
+    }
+}
+
+/// Apply `config` and `switch` to `handle`. Returns what the configuration said
+/// and whether the extension's table was readable.
+fn publish_into(
+    handle: &SettingsHandle,
+    config: &Config,
+    switch: Option<bool>,
+) -> (Settings, bool) {
     static REPORTED: Mutex<Option<String>> = Mutex::new(None);
     let (settings, problem) = settings_of(config);
-    shared_settings().publish(settings);
+    let readable = problem.is_none();
+    handle.publish(effective(settings, readable, switch));
     if let Ok(mut reported) = REPORTED.lock() {
         if *reported != problem {
             if let Some(problem) = &problem {
@@ -81,6 +119,40 @@ pub fn publish_settings(config: &Config) {
             *reported = problem;
         }
     }
+    (settings, readable)
+}
+
+/// Give the extension the configuration that was just applied. Cheap, so it
+/// may run whenever a window or a reload applies a configuration. It reads the
+/// person's choice from the extension list once, here, so panes never touch a
+/// file. A problem with the extension's table is logged when it first appears
+/// or changes, not on every call.
+pub fn publish_settings(config: &Config) {
+    let applied = publish_into(shared_settings(), config, extension_switch());
+    if let Ok(mut last) = APPLIED.lock() {
+        *last = Some(applied);
+    }
+}
+
+/// The person turned the extension on or off in the extension list: panes
+/// created from now on follow the new choice. Does nothing before the first
+/// configuration has been applied, because that application reads the choice
+/// too.
+pub fn refresh() {
+    let applied = APPLIED.lock().ok().and_then(|applied| *applied);
+    if let Some((configured, readable)) = applied {
+        shared_settings().publish(effective(configured, readable, extension_switch()));
+    }
+}
+
+/// Whether the configuration turns the workspace on for someone who never used
+/// the switch, so the extension list can show it as on. Reads the
+/// configuration, so it belongs on a worker thread.
+pub fn enabled_by_configuration() -> bool {
+    extension_switch().is_none()
+        && facts()
+            .configured_settings()
+            .is_ok_and(|settings| settings.enabled)
 }
 
 /// The extension's table as the settings screen shows it: what the
@@ -179,12 +251,62 @@ mod tests {
 
     #[test]
     fn publishing_replaces_what_panes_see_and_a_bad_table_turns_it_off() {
-        publish_settings(&config("[agents]\nenabled = true\n"));
-        assert!(shared_settings().get().enabled);
-        publish_settings(&config("[agents]\nenabled = 'maybe'\n"));
-        assert!(!shared_settings().get().enabled, "invalid means off");
-        publish_settings(&config(""));
-        assert!(!shared_settings().get().enabled);
+        let handle = SettingsHandle::default();
+        publish_into(&handle, &config("[agents]\nenabled = true\n"), None);
+        assert!(handle.get().enabled);
+        publish_into(&handle, &config("[agents]\nenabled = 'maybe'\n"), None);
+        assert!(!handle.get().enabled, "invalid means off");
+        publish_into(&handle, &config(""), None);
+        assert!(!handle.get().enabled);
+    }
+
+    #[test]
+    fn the_extension_list_switch_wins_and_the_configuration_decides_without_one() {
+        let handle = SettingsHandle::default();
+        let enabled = config("[agents]\nenabled = true\non-error = \"deny\"\n");
+        let absent = config("");
+
+        publish_into(&handle, &enabled, None);
+        assert!(handle.get().enabled, "an older configuration keeps working");
+        publish_into(&handle, &enabled, Some(false));
+        assert!(
+            !handle.get().enabled,
+            "turned off in the list beats the file"
+        );
+        assert_eq!(handle.get().on_error, ErrorMode::Deny, "on-error is kept");
+
+        publish_into(&handle, &absent, None);
+        assert!(!handle.get().enabled, "a default installation is off");
+        publish_into(&handle, &absent, Some(true));
+        assert!(
+            handle.get().enabled,
+            "turned on in the list needs no file edit"
+        );
+    }
+
+    #[test]
+    fn a_table_that_cannot_be_read_stays_off_even_when_the_list_says_on() {
+        let handle = SettingsHandle::default();
+        let (configured, readable) =
+            publish_into(&handle, &config("[agents]\nsurprise = 1\n"), Some(true));
+        assert!(!readable);
+        assert_eq!(configured, Settings::default());
+        assert!(!handle.get().enabled);
+        assert_eq!(
+            effective(configured, readable, Some(true)),
+            Settings::default()
+        );
+    }
+
+    #[test]
+    fn following_the_list_again_needs_only_what_the_last_configuration_said() {
+        let on = Settings {
+            enabled: true,
+            on_error: ErrorMode::Defer,
+        };
+        assert_eq!(effective(on, true, None), on);
+        assert!(!effective(on, true, Some(false)).enabled);
+        assert!(effective(Settings::default(), true, Some(true)).enabled);
     }
 
     #[test]

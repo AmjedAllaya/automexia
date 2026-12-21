@@ -105,6 +105,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/ci/check_windows_shell_startup.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Measure native PowerShell load time
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Both editions load the integration in a fresh session, as a pane does.
+          # The ceilings only catch a hang or a blocking call; the table is the evidence.
+          python tools/ci/measure_shell_startup.py --shell pwsh --shell powershell --require pwsh --require powershell --samples 25 --ceiling pwsh=3000 --ceiling powershell=3000 --summary $env:GITHUB_STEP_SUMMARY
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoLogo -NoProfile -File tools/ci/profile_powershell_load.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/ci/profile_powershell_load.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify packaged Windows editor and native resize contracts
         if: runner.os == 'Windows'
         shell: pwsh
@@ -159,6 +171,14 @@ jobs:
           cargo build -p automexia-terminal --bin automexia --features visual-test-hooks --locked
           if ($LASTEXITCODE -ne 0) { throw 'Native UIA fixture build failed' }
           & tests/integration/resize-stress-windows.ps1 -Binary target/debug/automexia.exe -UseCpuRenderer -AccessibilityOnly
+      - name: Native Windows UIA adapter regression tests
+        if: always() && !cancelled() && runner.os == 'Windows' && steps.visual.outcome != 'skipped'
+        shell: pwsh
+        run: |
+          python tools/ci/check_accessibility_contract.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p accesskit_windows --lib --locked -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Native Windows shared color picker keyboard and pointer focus
         if: always() && !cancelled() && runner.os == 'Windows' && steps.visual.outcome != 'skipped'
         shell: powershell
@@ -325,6 +345,7 @@ jobs:
           cargo bench -p rio-vt --bench vt_input --locked -- 'prompt_(startup_resize|passthrough|native_markers)_snapshot' --sample-size 10 --measurement-time 1 --warm-up-time 1
           cargo bench -p rio-vt --bench vt_input --locked -- native_untrusted_output --sample-size 10 --measurement-time 1 --warm-up-time 1
           cargo bench -p teletypewriter --bench pty_io --locked -- --measurement-time 1 --warm-up-time 1
+          cargo bench -p rio-vt --bench capture_cold --locked
       - name: Retain macOS benchmark raw data
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -56,7 +56,9 @@ skip = [
   { crate = "core-graphics@0.23.2", reason = "macOS renderer and window dependencies require incompatible generations" },
   { crate = "core-graphics-types@0.1.3", reason = "macOS renderer and window dependencies require incompatible generations" },
   { crate = "core-text@20.1.0", reason = "macOS font dependencies require incompatible generations" },
+  { crate = "dirs@6.0.0", reason = "font-kit 0.14.3, the latest release, requires dirs 6 while the application crates use dirs 7" },
   { crate = "malloc_buf@0.0.6", reason = "legacy macOS compatibility dependency" },
+  { crate = "nix@0.31.3", reason = "zip 9 requires nix 0.31 while process-wrap 11 requires nix 0.32" },
   { crate = "objc2@0.5.2", reason = "macOS transitive backends require incompatible Objective-C generations" },
   { crate = "objc2-app-kit@0.2.2", reason = "macOS transitive backends require incompatible Objective-C generations" },
   { crate = "objc2-foundation@0.2.2", reason = "macOS transitive backends require incompatible Objective-C generations" },
@@ -88,13 +90,27 @@ skip = [
   { crate = "nom@7.1.3", reason = "parser dependencies require incompatible major versions" },
   { crate = "r-efi@5.3.0", reason = "getrandom compatibility generations require different EFI bindings" },
   { crate = "rand_core@0.9.5", reason = "renderer hashing and cache dependencies require incompatible random APIs" },
-  { crate = "shlex@1.3.0", reason = "native build dependencies require incompatible parser generations" },
   { crate = "syn@2.0.119", reason = "procedural macro dependencies require incompatible major versions" },
   { crate = "thiserror@1.0.69", reason = "transitive dependencies require incompatible error APIs" },
   { crate = "thiserror-impl@1.0.69", reason = "transitive dependencies require incompatible error APIs" },
   { crate = "toml@0.5.11", reason = "shader preset parsing and application config require incompatible TOML APIs" },
 
   # windows-rs releases intentionally version their complete target-binding family together.
+  # Automexia crates and process-wrap 11 use the 0.101 family while wgpu-hal 30,
+  # gpu-allocator 0.28 and cpal 0.18 still use the 0.62 family, so the 0.62
+  # versions stay until those crates move. windows-link 0.2 stays with
+  # windows-sys 0.61, so its 0.101 release is the one that is listed.
+  { crate = "windows@0.62.2", reason = "wgpu-hal, gpu-allocator and cpal require the windows 0.62 binding family while Automexia crates use 0.101" },
+  { crate = "windows-collections@0.3.2", reason = "windows 0.62 binding family" },
+  { crate = "windows-core@0.62.2", reason = "windows 0.62 binding family" },
+  { crate = "windows-future@0.3.2", reason = "windows 0.62 binding family" },
+  { crate = "windows-implement@0.60.2", reason = "windows 0.62 binding family" },
+  { crate = "windows-interface@0.59.3", reason = "windows 0.62 binding family" },
+  { crate = "windows-link@0.101.0", reason = "windows 0.101 binding family, while windows-sys 0.61 requires windows-link 0.2" },
+  { crate = "windows-numerics@0.3.1", reason = "windows 0.62 binding family" },
+  { crate = "windows-result@0.4.1", reason = "windows 0.62 binding family" },
+  { crate = "windows-strings@0.5.1", reason = "windows 0.62 binding family" },
+  { crate = "windows-threading@0.2.1", reason = "windows 0.62 binding family" },
   { crate = "windows-sys@0.59.0", reason = "Windows transitive dependencies require incompatible windows-sys generations" },
   { crate = "windows-sys@0.60.2", reason = "Windows transitive dependencies require incompatible windows-sys generations" },
   { crate = "windows-targets@0.52.6", reason = "windows-sys compatibility family" },

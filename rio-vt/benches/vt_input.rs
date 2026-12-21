@@ -125,6 +125,38 @@ fn ansi_bare_csi(total: usize) -> Vec<u8> {
     line.repeat(total / line.len() + 1).into_bytes()
 }
 
+/// A scrolling region edited the way full-screen programs edit one: lines
+/// inserted, deleted and scrolled inside it, with the cursor moved by relative
+/// and column-absolute moves between them. Measures the commands that end soft
+/// wraps and stop at margins.
+fn region_edit(total: usize) -> Vec<u8> {
+    let unit = "\x1b[5;30r\x1b[10;1H\x1b[L\x1b[2M\x1b[3A\x1b[2B\x1b[5G\x1b[S\x1b[T\x1b[E\x1b[F\x1b[3e text\r\n";
+    unit.repeat(total / unit.len() + 1).into_bytes()
+}
+
+/// A full-screen program's redraw: the cursor hidden while the rows are
+/// painted, then shown again with the style the program wants. Measures the
+/// cursor visibility and style changes, which damage the cursor row.
+fn cursor_appearance(total: usize) -> Vec<u8> {
+    let unit = "\x1b[?25l\x1b[3;1Hstatus line text\x1b[6 q\x1b[4;1Hmore text\x1b[?12l\x1b[?25h\x1b[2 q\x1b[?12h\r\n";
+    unit.repeat(total / unit.len() + 1).into_bytes()
+}
+
+/// A scroll region moved down with reverse index, as pagers and editors do,
+/// with text written into it.
+fn region_reverse_index(total: usize) -> Vec<u8> {
+    let unit = "\x1b[5;30r\x1b[5;1H\x1bM\x1bM\x1bM text in the region\x1b[20;1H\x1bM\r\n";
+    unit.repeat(total / unit.len() + 1).into_bytes()
+}
+
+/// Stacked combining marks and tabs: the paths that write a cell's extras or a
+/// tab character, with the cursor moving or standing still.
+fn marks_and_tabs(total: usize) -> Vec<u8> {
+    let unit =
+        "e\u{301}\u{323}\u{302} a\u{301}\u{323} \tword\tmore\t\t\t\t\t\t\t\t\t\r\n";
+    unit.repeat(total / unit.len() + 1).into_bytes()
+}
+
 /// Sink that counts instead of mutating a grid: parser cost in isolation.
 #[derive(Default)]
 struct NoopPerform {
@@ -250,17 +282,110 @@ fn fragmented_utf8(c: &mut Criterion) {
     group.finish();
 }
 
+/// Counts what a DCS handler is given: the bytes of every string and how many
+/// strings were opened and closed.
+#[derive(Default)]
+struct DcsCounter {
+    hooks: u64,
+    bytes: u64,
+    unhooks: u64,
+}
+
+impl rio_vt::performer::parser::Perform for DcsCounter {
+    fn hook(
+        &mut self,
+        _params: &rio_vt::performer::parser::Params,
+        _intermediates: &[u8],
+        _ignore: bool,
+        _action: char,
+    ) {
+        self.hooks += 1;
+    }
+
+    fn put(&mut self, _byte: u8) {
+        self.bytes += 1;
+    }
+
+    fn put_slice(&mut self, bytes: &[u8]) {
+        self.bytes += bytes.len() as u64;
+    }
+
+    fn unhook(&mut self) {
+        self.unhooks += 1;
+    }
+}
+
+/// DCS strings in the two shapes programs send: sixel-like ASCII data, and the
+/// same size of text with UTF-8 in it, as a tmux control-mode `%output` line
+/// carries. The parser must hand every payload byte to the handler.
+fn dcs_passthrough(c: &mut Criterion) {
+    const STRINGS: usize = 1024;
+    const PAYLOAD: usize = 4096;
+    let build = |unit: &str| {
+        let payload = unit.repeat(PAYLOAD / unit.len() + 1).into_bytes();
+        let payload = &payload[..PAYLOAD];
+        let mut bytes = Vec::with_capacity(STRINGS * (PAYLOAD + 16));
+        for _ in 0..STRINGS {
+            bytes.extend_from_slice(b"\x1bP0;1q");
+            bytes.extend_from_slice(payload);
+            bytes.extend_from_slice(b"\x1b\\");
+        }
+        bytes
+    };
+    let cases = [
+        ("ascii", build("#0;2;0;0;0#1~~@@vv@@~~$#2??}}GG}}??-")),
+        (
+            "utf8",
+            build("%output %1 caf\u{e9} \u{65e5}\u{672c}\u{8a9e} \u{2713}\\012\r\n"),
+        ),
+    ];
+
+    let mut group = c.benchmark_group("dcs_passthrough");
+    group.sample_size(30);
+    for (name, bytes) in &cases {
+        // The oracle is the fixture: every string opens once, closes once, and
+        // delivers exactly its payload.
+        let mut counter = DcsCounter::default();
+        rio_vt::performer::parser::Parser::new().advance(&mut counter, bytes);
+        assert_eq!(counter.hooks, STRINGS as u64, "{name}");
+        assert_eq!(counter.unhooks, STRINGS as u64, "{name}");
+        assert_eq!(counter.bytes, (STRINGS * PAYLOAD) as u64, "{name}");
+
+        group.throughput(Throughput::Bytes(bytes.len() as u64));
+        group.bench_function(*name, |b| {
+            b.iter_batched(
+                || {
+                    (
+                        rio_vt::performer::parser::Parser::new(),
+                        DcsCounter::default(),
+                    )
+                },
+                |(mut parser, mut sink)| {
+                    parser.advance(&mut sink, bytes);
+                    sink
+                },
+                criterion::BatchSize::LargeInput,
+            );
+        });
+    }
+    group.finish();
+}
+
 fn bench(c: &mut Criterion) {
     c.bench_function("processor_default_lazy_control_buffers", |b| {
         b.iter(Processor::default);
     });
 
     const BYTES: usize = 4 * 1024 * 1024;
-    let cases: [(&str, Vec<u8>); 4] = [
+    let cases: [(&str, Vec<u8>); 8] = [
         ("plain", plain(BYTES)),
         ("ansi_mixed", ansi_mixed(BYTES)),
         ("ansi_two_styles", ansi_two_styles(BYTES)),
         ("ansi_bare_csi", ansi_bare_csi(BYTES)),
+        ("region_edit", region_edit(BYTES)),
+        ("cursor_appearance", cursor_appearance(BYTES)),
+        ("region_reverse_index", region_reverse_index(BYTES)),
+        ("marks_and_tabs", marks_and_tabs(BYTES)),
     ];
 
     let mut group = c.benchmark_group("vt_input");
@@ -419,6 +544,32 @@ fn bench(c: &mut Criterion) {
             narrow = !narrow;
             prompt_terminal.resize(CrosswordsSize::new(columns, 40));
             std::hint::black_box(&prompt_terminal);
+        })
+    });
+
+    // Reflow of a deep scrollback of wrapped lines, with the cursor on a short
+    // prompt row and blank rows under it: the shrink wraps every long line, the
+    // grow joins them back, and the rows under the cursor take part of the wrap.
+    let mut wrapped_terminal = Crosswords::new(
+        CrosswordsSize::new(120, 30),
+        CursorShape::Block,
+        VoidListener {},
+        WindowId::from(0),
+        0,
+        20_000,
+    );
+    let mut wrapped_processor = Processor::default();
+    let wrapped_line = format!("{}\r\n", "wrapped output ".repeat(10));
+    wrapped_processor
+        .advance(&mut wrapped_terminal, wrapped_line.repeat(5_000).as_bytes());
+    wrapped_processor.advance(&mut wrapped_terminal, b"$ \x1b[3A");
+    let mut wrapped_narrow = true;
+    c.bench_function("reflow_wrapped_scrollback_5000_lines", |b| {
+        b.iter(|| {
+            let columns = if wrapped_narrow { 80 } else { 120 };
+            wrapped_narrow = !wrapped_narrow;
+            wrapped_terminal.resize(CrosswordsSize::new(columns, 30));
+            std::hint::black_box(&wrapped_terminal);
         })
     });
 
@@ -1096,13 +1247,103 @@ fn native_untrusted_output(c: &mut Criterion) {
     group.finish();
 }
 
+/// Kitty Unicode placeholder images: the costs a program pays on the input
+/// path (an image plugin transmitting a frame and placing it with `U=1`, then
+/// re-placing it on a relayout) and the per-run lookup the renderer pays for a
+/// placeholder cell that names no placement id.
+fn kitty_unicode_placeholders(c: &mut Criterion) {
+    let mut group = c.benchmark_group("kitty_unicode_placeholders");
+
+    // A 24 x 24 RGBA image: 2,304 bytes, 3,072 base64 characters.
+    let payload = "A".repeat(3072);
+    let transmit = |id: u32| {
+        format!("\x1b_Ga=t,q=2,f=32,s=24,v=24,i={id};{payload}\x1b\\").into_bytes()
+    };
+    let place =
+        |id: u32| format!("\x1b_Ga=p,q=2,U=1,i={id},p=11,c=4,r=2\x1b\\").into_bytes();
+
+    // One frame: retransmit an image that is already placed, then place it.
+    let mut terminal = term();
+    let mut parser = Processor::default();
+    let frames: Vec<(Vec<u8>, Vec<u8>)> =
+        (1..=4).map(|id| (transmit(id), place(id))).collect();
+    for (transmit, place) in &frames {
+        parser.advance(&mut terminal, transmit);
+        parser.advance(&mut terminal, place);
+    }
+    let mut next = 0usize;
+    group.bench_function("transmit_and_place_24px", |b| {
+        b.iter(|| {
+            let (transmit, place) = &frames[next % frames.len()];
+            next += 1;
+            parser.advance(&mut terminal, std::hint::black_box(transmit));
+            parser.advance(&mut terminal, std::hint::black_box(place));
+        })
+    });
+
+    // A relayout re-places the image it already sent.
+    group.bench_function("replace_uploaded_image", |b| {
+        let (_, place) = &frames[0];
+        b.iter(|| parser.advance(&mut terminal, std::hint::black_box(place)))
+    });
+    group.finish();
+}
+
+/// The renderer resolves one placement per placeholder run. With a fully
+/// populated table and a run that names no placement id, the lookup scans every
+/// placement of the image; this is the worst case the table bound allows.
+fn kitty_placeholder_resolve(c: &mut Criterion) {
+    use rio_vt::ansi::graphics::{VirtualPlacement, MAX_VIRTUAL_PLACEMENTS};
+    use rio_vt::ansi::kitty_virtual::resolve_virtual_placement;
+
+    let mut group = c.benchmark_group("kitty_placeholder_resolve");
+    let mut placements = rustc_hash::FxHashMap::default();
+    for id in 1..=MAX_VIRTUAL_PLACEMENTS as u32 {
+        placements.insert(
+            (7, id),
+            VirtualPlacement {
+                image_id: 7,
+                placement_id: id,
+                columns: 4,
+                rows: 2,
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+            },
+        );
+    }
+    group.bench_function("exact_placement_id", |b| {
+        b.iter(|| {
+            std::hint::black_box(resolve_virtual_placement(
+                &placements,
+                std::hint::black_box(7),
+                std::hint::black_box(512),
+            ))
+        })
+    });
+    group.bench_function("any_placement_full_table", |b| {
+        b.iter(|| {
+            std::hint::black_box(resolve_virtual_placement(
+                &placements,
+                std::hint::black_box(7),
+                std::hint::black_box(0),
+            ))
+        })
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    kitty_unicode_placeholders,
+    kitty_placeholder_resolve,
     native_untrusted_output,
     wsl_setup_input_hint,
     color_setup,
     clipboard_paste_preparation,
     fragmented_utf8,
+    dcs_passthrough,
     bench,
     grid_resize,
     unix_prompt_startup_resize,

@@ -4,6 +4,8 @@ Status: Steps 1 to 3 implemented in source (copy formats, the explorer in the
 focused viewer, and row actions on Quick Actions, which
 [ADR 0110](0110-table-row-quick-actions.md) records). Native compositor and
 assistive-technology evidence is platform-specific and reported separately.
+The viewer's own row and byte limit (4,096 rows, 1 MiB) was added afterwards and
+replaces the 256-row limit recorded under Decision 3.
 
 ## Context
 
@@ -75,11 +77,21 @@ recognized, while headerless listings (`ls -l`, `git log`, `git branch`, `du`,
    - The accessibility summary names the cursor position, the cell, the sort,
      the filter and the marks. A native accessibility grid is not built and no
      screen-reader behavior is claimed.
-   - The capture limit stays 256 rows. The explorer works inside it. A larger
-     explorer-only cap needs detection and the inline scan to take their limits
-     as parameters, which touches shared constants and the budgets that depend
-     on them, so it is a separate change. Over the limit the viewer already says
-     so instead of cutting silently.
+   - The viewer holds a longer table than inline presentation. Inline
+     recognition keeps 256 rows and 256 KiB, because it runs continuously near
+     the viewport. The viewer and Copy Table Output run once per explicit action,
+     so they use 4,096 rows and 1 MiB (`TableLimits::VIEWER`), which is what lets
+     `ps`, `lsof` or `kubectl get pods -A` be explored on a real machine. The
+     limits are a parameter (`Table::detect_within`, `TableDetectionBudget::with_limits`);
+     `Table::detect` and the default budget are unchanged, so the inline
+     pipeline cannot be widened by accident. Every other bound (4,096 cells per
+     row, 64 columns, 32 detection attempts) is shared. A table over the limit,
+     or one whose first rows lie above the scan window, is refused with the
+     limits named, never cut: sorting or copying a partial table that looks
+     complete is the failure the cap exists to prevent, so a truncating banner
+     ("first 4,096 rows captured") was rejected. The unselected scan covers the
+     4,096 rows plus 256 native rows for the prompt and trailing output, and at
+     most 1 Mi native cells.
    - No Explore chip on inline tables: the inline table stays exactly as it is,
      and the explorer opens from the existing View Table Output action.
 4. **Step 3: row actions as user-authored templates** on the existing Quick

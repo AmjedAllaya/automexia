@@ -1,3 +1,11 @@
+automexia-terminal (0.0.6~alpha-1) unstable; urgency=medium
+
+  * Add the Obsidian Mist and Catppuccin Mocha and Latte themes; config.toml loads built-in themes by name.
+  * Add the Quick Actions manager, Connection Hub scan notes and SSH compatibility fixes.
+  * Recognise Unicode 18 emoji and add terminal mode and query support.
+
+ -- Automexia Contributors <AmjedAllaya@users.noreply.github.com>  Sun, 20 Dec 2026 00:00:00 +0000
+
 automexia-terminal (0.0.5~alpha-1) unstable; urgency=medium
 
   * Keep WSL warm in the background and show Git, Docker and cloud tags in WSL panes.

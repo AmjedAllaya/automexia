@@ -26,6 +26,14 @@ pretend to be Kitty, Rio, iTerm2, or WezTerm. A client can query the advertised
 `sixel`, `iterm2`, or `kitty` terminal capabilities or explicitly emit one of
 the supported protocols.
 
+Unicode placeholders work with both ways of sending an image: `a=T,U=1` in one
+sequence, and `a=t` followed by `a=p,U=1` as image plugins for Neovim and file
+managers do. A placeholder cell that does not name a placement id (Neovim only
+writes the underline colour for cells that are underlined) shows the image's
+placement with the lowest id; a cell that names one needs that exact placement.
+A screen keeps at most 1,024 virtual placements; a placement beyond that is
+ignored until one is deleted, and re-placing an existing one is always accepted.
+
 Protocol support does not mean that every third-party application recognizes a
 new terminal brand automatically. If an application's detection table has not
 yet learned Automexia, use its explicit Kitty/iTerm2/Sixel adapter setting

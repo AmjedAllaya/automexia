@@ -135,8 +135,12 @@ runs the macOS adapter's tests and AppKit example on the existing Intel and
 Apple Silicon macOS runner types. It requires no signing credentials and does
 not publish a release. The example checks real AX text/value/geometry queries,
 malformed ranges, read-only and oversized editing requests, and detached-view
-lifetime handling. Its result must be checked on the exact requested commit;
-a cross-compile or a workflow definition is not native runtime evidence.
+lifetime handling. Its Windows controlled-raster runner also runs the Windows
+adapter's own UI Automation tests on a hosted desktop session, beside the
+packaged-application fixtures, so a change to the adapter or to its `windows`
+bindings is checked against real UIA clients. Its result must be checked on the
+exact requested commit; a cross-compile or a workflow definition is not native
+runtime evidence.
 
 All three local adapter adaptations have checked source inventories and retain
 upstream licenses. Dependency audits remain separate from that inventory.

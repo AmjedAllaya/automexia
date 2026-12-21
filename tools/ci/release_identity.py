@@ -9,30 +9,102 @@ import subprocess
 import tomllib
 import plistlib
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
+ALPHA_SUFFIX = "-alpha"
+# The first alpha predates the "v" tag convention; its immutable tag is the only
+# release tag that is not "v" plus the version.
 FIRST_ALPHA_VERSION = "0.0.1-alpha"
 FIRST_ALPHA_TAG = "0.0.1_alpha"
-CURRENT_ALPHA_VERSION = "0.0.5-alpha"
-CURRENT_ALPHA_TAG = "v0.0.5-alpha"
-ALPHA_VERSIONS = frozenset((FIRST_ALPHA_VERSION, "0.0.2-alpha", "0.0.3-alpha", "0.0.4-alpha",
-                              CURRENT_ALPHA_VERSION))
-STABLE = re.compile(r"(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})")
+NUMERIC = re.compile(r"(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})")
+MAX_MANIFEST_BYTES = 256 * 1024
 
 
-def native_version(version: str) -> str:
-    numeric = version.removesuffix("-alpha") if version in ALPHA_VERSIONS else version
-    if not STABLE.fullmatch(numeric):
-        raise ValueError("unsupported release version (expected X.Y.Z or an authorized alpha)")
+def split_version(version: str) -> tuple[str, bool]:
+    """Return the numeric X.Y.Z part and whether the version is an alpha.
+
+    The grammar is `X.Y.Z` or `X.Y.Z-alpha` with no leading zeros and the native
+    installer limits (255, 255, 65535). No version is listed by hand: whether a
+    release exists, and whether it is the current one, is decided by Git tags and
+    by the workspace manifest, never by this module.
+    """
+    alpha = version.endswith(ALPHA_SUFFIX)
+    numeric = version.removesuffix(ALPHA_SUFFIX) if alpha else version
+    if not NUMERIC.fullmatch(numeric):
+        raise ValueError("unsupported release version (expected X.Y.Z or X.Y.Z-alpha)")
     major, minor, patch = map(int, numeric.split("."))
     if major > 255 or minor > 255 or patch > 65535:
         raise ValueError("release version exceeds native installer limits")
-    return numeric
+    return numeric, alpha
+
+
+def native_version(version: str) -> str:
+    return split_version(version)[0]
+
+
+def is_alpha(version: str) -> bool:
+    """True for a well-formed X.Y.Z-alpha version; False for anything else."""
+    try:
+        return split_version(version)[1]
+    except ValueError:
+        return False
 
 
 def release_tag(version: str) -> str:
-    native_version(version)
+    split_version(version)
     return FIRST_ALPHA_TAG if version == FIRST_ALPHA_VERSION else "v" + version
+
+
+def version_key(version: str) -> tuple[int, int, int, int]:
+    """Order releases as SemVer does: an alpha sorts below its own stable release."""
+    numeric, alpha = split_version(version)
+    major, minor, patch = map(int, numeric.split("."))
+    return major, minor, patch, 0 if alpha else 1
+
+
+def version_from_tag(tag: str) -> str | None:
+    """The release version a published tag names, or None for any other tag."""
+    candidates = (FIRST_ALPHA_VERSION,) if tag == FIRST_ALPHA_TAG else (tag[1:],) if tag.startswith("v") else ()
+    for version in candidates:
+        try:
+            if release_tag(version) == tag:
+                return version
+        except ValueError:
+            pass
+    return None
+
+
+def assert_newer(version: str, published_tags: Iterable[str]) -> None:
+    """Reject a release that is not strictly newer than every published release."""
+    key = version_key(version)
+    released = [item for item in map(version_from_tag, published_tags) if item is not None]
+    if released:
+        newest = max(released, key=version_key)
+        if key <= version_key(newest):
+            raise ValueError(f"release version {version} is not newer than the published {newest}")
+
+
+def cargo_version(root: Path) -> str:
+    """The workspace version in the root Cargo.toml, the only hand-typed version."""
+    manifest = root / "Cargo.toml"
+    if manifest.is_symlink() or not manifest.is_file():
+        raise ValueError("workspace manifest must be a regular file")
+    with manifest.open("rb") as handle:
+        data = handle.read(MAX_MANIFEST_BYTES + 1)
+    if len(data) > MAX_MANIFEST_BYTES:
+        raise ValueError("workspace manifest exceeds its size limit")
+    try:
+        document = tomllib.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        raise ValueError("workspace manifest is not valid TOML") from None
+    workspace = document.get("workspace")
+    package = workspace.get("package") if isinstance(workspace, dict) else None
+    version = package.get("version") if isinstance(package, dict) else None
+    if not isinstance(version, str):
+        raise ValueError("workspace manifest has no [workspace.package] version")
+    split_version(version)
+    return version
 
 
 def render_macos_plist(template: Path, output: Path, version: str) -> None:
@@ -107,7 +179,7 @@ def main() -> None:
             render_macos_plist(args.template, args.output, args.version)
         else:
             print({"tag": release_tag(args.version), "native": numeric,
-                   "prerelease": str(args.version in ALPHA_VERSIONS).lower()}[args.field])
+                   "prerelease": str(is_alpha(args.version)).lower()}[args.field])
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, plistlib.InvalidFileException) as error:
         parser.error(str(error))
 

@@ -19,7 +19,7 @@
       "Dependency security"
     ],
     "release_branch_extra_check": "Release candidate gate",
-    "reason": "Routine pull requests run on Linux, plus one native Windows and one native macOS compile check so platform-only build breaks cannot merge; Windows coverage and other native platform minutes are reserved for internal release work."
+    "reason": "Routine pull requests run on Linux, plus one native Windows and one native macOS compile check so platform-only build breaks cannot merge; Windows coverage and the other native platform runs are reserved for internal release work."
   },
   "release": {
     "trigger": "merged internal release/X.Y.Z pull request into main",
@@ -40,11 +40,14 @@
     "default_require_distinct_merger": true
   },
   "paid_github_features_not_used": [
-    "private artifact attestations",
-    "private protected-environment reviewers",
-    "GitHub Code Security dependency review",
-    "private CodeQL result upload",
-    "private ruleset enforcement"
+    "larger hosted runners"
+  ],
+  "public_repository_features_not_adopted": [
+    "artifact attestations",
+    "protected-environment reviewers",
+    "dependency review",
+    "code scanning result upload",
+    "ruleset enforcement"
   ],
   "release_platforms": [
     "windows-2025 x86_64",

@@ -6,6 +6,7 @@ use rio_backend::config::CursorConfig;
 use rio_backend::crosswords::grid::row::Row;
 use rio_backend::crosswords::pos::CursorState;
 use rio_backend::crosswords::square::Square;
+use rio_backend::crosswords::Mode;
 use rio_backend::event::TerminalDamage;
 use rio_backend::selection::SelectionRange;
 use rustc_hash::FxHashMap;
@@ -165,6 +166,10 @@ pub struct RenderableContent {
     pub atlas_placements: Vec<AtlasPlacement>,
     /// `true` when the terminal has cursor blink enabled this frame.
     pub blinking_cursor: bool,
+    /// `true` when this terminal was in Vi mode when the snapshot was taken,
+    /// so its cursor is drawn with the `vi-cursor` colour. Vi mode belongs to
+    /// the terminal, not the window: another tab or split is not affected.
+    pub is_vi_mode: bool,
     /// Kitty graphics state captured under the snapshot lock. Owned
     /// here so the kitty overlay path doesn't need to lock again.
     pub kitty_virtual_placements: FxHashMap<(u32, u32), VirtualPlacement>,
@@ -263,11 +268,18 @@ impl RenderableContent {
             lines_evicted: 0,
             atlas_placements: Vec::new(),
             blinking_cursor: false,
+            is_vi_mode: false,
             kitty_virtual_placements: FxHashMap::default(),
             kitty_images: FxHashMap::default(),
             kitty_placements: Vec::new(),
             kitty_graphics_dirty: false,
         }
+    }
+
+    /// Record whether the terminal is in Vi mode from the mode flags taken
+    /// under the snapshot lock.
+    pub fn snapshot_vi_mode(&mut self, mode: Mode) {
+        self.is_vi_mode = mode.contains(Mode::VI);
     }
 
     /// Apply cursor configuration without discarding the per-panel runtime
@@ -327,6 +339,42 @@ mod live_config_tests {
     use super::*;
     use rio_backend::ansi::CursorShape;
     use rio_backend::crosswords::pos::{Column, Line, Pos};
+
+    /// Vi mode is a property of one terminal: the snapshot records it per pane
+    /// so the cursor colour follows the pane, not the last toggle in the window.
+    #[test]
+    fn snapshot_tracks_vi_mode_per_terminal() {
+        use rio_backend::crosswords::{Crosswords, CrosswordsSize};
+        use rio_backend::event::{VoidListener, WindowId};
+
+        let new_term = || {
+            Crosswords::new(
+                CrosswordsSize::new(20, 4),
+                CursorShape::Block,
+                VoidListener,
+                WindowId::from(0),
+                0,
+                100,
+            )
+        };
+        let mut vi_term = new_term();
+        let plain_term = new_term();
+        let mut vi_pane = RenderableContent::new(Cursor::default());
+        let mut plain_pane = RenderableContent::new(Cursor::default());
+
+        vi_pane.snapshot_vi_mode(vi_term.mode());
+        assert!(!vi_pane.is_vi_mode);
+
+        vi_term.toggle_vi_mode();
+        vi_pane.snapshot_vi_mode(vi_term.mode());
+        plain_pane.snapshot_vi_mode(plain_term.mode());
+        assert!(vi_pane.is_vi_mode);
+        assert!(!plain_pane.is_vi_mode, "another pane is not in Vi mode");
+
+        vi_term.toggle_vi_mode();
+        vi_pane.snapshot_vi_mode(vi_term.mode());
+        assert!(!vi_pane.is_vi_mode);
+    }
 
     #[test]
     fn cursor_config_update_preserves_panel_runtime_state() {

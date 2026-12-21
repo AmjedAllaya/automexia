@@ -15,7 +15,7 @@ MAX_FILE_BYTES = 128 * 1024
 MAX_TOTAL_BYTES = 512 * 1024
 # Canonical UTF-8/LF text digests; updating these requires source review.
 VENDOR_HASHES = {
-    'Cargo.toml': '3b3af85187449beba705b21dcd5882ac56813a86542717b030e63a8786094507',
+    'Cargo.toml': '918ef7374d9cc967e65c033678a6b313fd59356afbfdc47eb0e66afe2f645adf',
     'LICENSE-APACHE': '62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a',
     'LICENSE-MIT': '23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3',
     'LICENSE.chromium': '845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308',
@@ -29,10 +29,10 @@ VENDOR_HASHES = {
     'src/tests/mod.rs': '051e571de660dcd5abe6f43c9cbbf8f835c76528ab47e1620837fec3d74cb480',
     'src/tests/simple.rs': 'a044abb981df3005c82ad898d96b4b19ecf948714844ae52cf1570306c0f2384',
     'src/tests/subclassed.rs': 'c1694fd0bcf65a4789741ca9fda27c2a193a28dc18b2b852df59500d6f396188',
-    'src/text.rs': 'e5daefece532bdb6b330b03338cd1a3531541efa905912d701eaea4d8a3f13bc',
-    'src/util.rs': '0c62979e8189dcb2a75935f998d59ad32ba6f33cd2277266b595725d5c0866ae',
+    'src/text.rs': '87cb58b4fc17ee62e9dfc64d2fb8895bb4bc21fc56eb0f871303ec1e8ecdfcad',
+    'src/util.rs': 'b8d5af69bbf708e5f5f1b5a1ac52db617acd6bf149e32e97eaec5243515d60ea',
     'src/window_handle.rs': 'dec1d78c81784a18c50f066e89d57d0fe02a7c9199a11e47a0833f8b9113d8c2',
-    'UPSTREAM.md': 'd0ce62855b26e01537a1ce35dc71284cd1734328ada708a756bc05deaffa8d9a',
+    'UPSTREAM.md': '4d619f412cc6f060a9212f390486809851a6896cfc6be62472145945d056e2d3',
 }
 
 
@@ -68,23 +68,23 @@ ADDITIONAL_ADAPTERS = {
         'UPSTREAM.md': '418bdb3afc687382713741b9506bc8004f182f2e1e54c692f598a90b7dde9017',
     }),
     'third-party/accesskit-macos': ('accesskit_macos', '0.27.1', {
-        'Cargo.toml': '2e860984649abc7ba7c054f492811f0c7e3f6dfda0dc83557e9c1f550d970acc',
-        'examples/native_accessibility_smoke.rs': '02601744aedd899114876b3e5644add4d510c862dfda966c09c8c65da96160f8',
+        'Cargo.toml': '6cfed4874dee0e6fb860a456421e2821f95960b5203416f0a14f054e5562d278',
+        'examples/native_accessibility_smoke.rs': '16968a680cde3b0fb233e086cafba822037f85fe0071cde5c8bf0569f5ebd1cf',
         'LICENSE-APACHE': '62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a',
         'LICENSE-MIT': '23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3',
         'LICENSE.chromium': '845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308',
         'README.md': 'ac9a875391361e0cc0a0cae754cf5cc451d24f1c7f7b70c8f16c7601ec53bfd4',
-        'src/adapter.rs': 'a53b178b302c9630f74f5eed908afced165269dfe9108bed03520a00140ab32f',
+        'src/adapter.rs': 'eeea3f89c0222ca621e7aabd2c6a37584c4fcff55190dab15ff30c49d9d5324a',
         'src/boundary.rs': 'bec9d54998c56c38801eed78fc72a665cbf24f93b184827b22844307c333619d',
-        'src/context.rs': '23287f58bbd05b6e6ade7b333c384aa2ecfe19c8c7ea2b8a3ddb778c927fcedf',
-        'src/event.rs': 'df621fd1c5b1404812d84e1eb1dc93ba055f9fc386e051c627438f0357d26536',
+        'src/context.rs': '5459c1e50bcdc75ab3a1ce217ccfb4a4ef175a61ee24c80603dd4edb8651aec0',
+        'src/event.rs': 'c3bd148c2feb5ecf68abbeefa9a588a9cf05c39992753280a12391f8b2e25b4c',
         'src/filters.rs': 'cfe74d16da43ccfda209f11107faf78442c6830fa126cf2d48ffdcdf14c65288',
         'src/lib.rs': 'faaf2aa2ce137385b7999945bc725fa8287eee7c31ee0501a01f20df7770a18a',
-        'src/node.rs': '292732c9b4d79ecee2821358bc76c9bdf3aac1b2d3a34bff23a03514879c5fb2',
-        'src/patch.rs': '66cd13504699cb38789cdb07f7cb2c7878c0ef0f867a4f6040b3d014ef63d7d6',
-        'src/subclass.rs': '1ad7a5028b553e894017954a83c0f5217f5c1ed7152a9274dde76f994cc4d12a',
-        'src/util.rs': 'd44bf7569b47e7da37495ec134a2955abff80a7011e7811cd872db9b42e87e8f',
-        'UPSTREAM.md': '9868a21cfa336d7c9bdd91f70fc5e31b939228ecccb73f748e6f7f78a53bf87f',
+        'src/node.rs': 'e45fe7d4dcb8b8ffccc93055b6323117bb0f9c8c5c8dcb8028ff44c445b4af21',
+        'src/patch.rs': '6c3d3168e1aeaec24105cf180dc600c89167363819fe7a04e024ac67f800c393',
+        'src/subclass.rs': '28efc222f3c9a91b41f360296ea96ee685d633f4d629a6e749535fe278f5ccd6',
+        'src/util.rs': 'ae2ffa3512f06f5b896803868a8b4b7fcea342c6e48a5e19505f78e55c0580ef',
+        'UPSTREAM.md': 'b85e406cc7ba6e90d0f1137dc7f26b5125a1d6ec7753207803171fdfb81e2c20',
     }),
 }
 

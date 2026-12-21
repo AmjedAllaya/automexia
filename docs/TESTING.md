@@ -600,6 +600,62 @@ system and packaged ConPTY runtime when validating Windows delivery. These
 process tests do not establish GUI pixels; the shared glyph and native rendering
 gates remain separate.
 
+## Shell integration load time
+
+A new pane pays for the integration script before the first prompt, so the cost
+is measured per shell instead of guessed from the file size.
+`python3 tools/ci/measure_shell_startup.py` runs paired, interleaved samples in a
+throwaway home with the user's startup files out of the way and reports, for
+Bash, Zsh, Fish, PowerShell 7 and Windows PowerShell 5.1 (whichever are
+installed), the median, p10 and p90 of three deltas against an idle shell of the
+same kind: parse only (`-n`, or the PowerShell parser), the startup work the
+script does, and the total load. A witness variable proves the script ran, so a
+shell that silently skipped it cannot report a fast load. `--require SHELL` fails
+when a shell is missing, `--ceiling SHELL=MS` fails when its p90 load exceeds
+that bound, `--json` writes the numbers and `--summary` appends the table to a
+job summary. A shell that is not installed is reported as such and skipped.
+`python3 -m unittest tools/ci/test_measure_shell_startup.py` covers the
+statistics, the isolation, the witness check, the ceilings and the report with a
+fake runner and a real Bash. `pwsh -NoProfile -File tools/ci/profile_powershell_load.ps1`
+(also Windows PowerShell) times every top-level statement of the PowerShell script
+and prints the slowest, separating the first command lookup and the PSReadLine
+import that the console host pays anyway. The profiler works out the script it
+measures inside the script body and not in the `param()` default, because
+Windows PowerShell 5.1 leaves `$PSScriptRoot` empty in a parameter default when
+the script runs with `-File`, which turned the default into a relative path that
+did not resolve. Pass `-ScriptPath` to profile another file.
+
+The `quality` job gates Bash, Zsh and Fish with ceilings an order of magnitude
+above their hosted p90, which catches a new process, a blocking read or an input
+dependent loop, not a 20% drift. The native Windows job in the manual
+accessibility workflow reports both PowerShell editions and the per-statement
+profile, and the scheduled performance trend reports every shell next to the
+cold capture below. Read the tables as relative evidence on one runner kind.
+One set of hosted medians for the total load before any reduction was about 4 ms
+for Bash, 4 ms for Zsh and 15 ms for Fish on Linux, 50 ms (Bash 3.2), 17 ms and
+30 ms on macOS, and 260 to 300 ms for PowerShell on Windows. Parsing is a few
+milliseconds for Bash, Zsh and Fish and about 20 ms for PowerShell 7, so the
+startup work, not parsing, decides the total and lazy loading of function bodies
+would save little; the reductions target the work.
+
+PowerShell differs from the other shells in one respect: it compiles a script block the first
+time it runs, so a long function costs its compile time even when it returns at its first check.
+The profiler lists the statements that run inside the functions the load calls, which is how
+the load was traced to three costs that a session without generated completion or aliases did
+not need: reading the attributes of the generated completion directories, which raises an
+exception for each missing one (the first exception of a PowerShell session costs several
+milliseconds), probing every completion file when the directory is missing, and compiling the
+manifest checks of the alias reader, which now sit in a second function that runs only when a
+generation exists. PowerShell 7 also reads its own executable path with one system call
+instead of `Get-Process`. On hosted Windows runners the total load of PowerShell 7 fell from
+about 300 ms to about 275 ms (two paired runs: 307.6 to 274.4 ms and 297.2 to 277.5 ms), and
+Windows PowerShell 5.1 stayed within the noise of its 330 ms (332.7 to 325.3 ms and 330.7 to
+330.0 ms). What remains is dominated by calls into PSReadLine and the format data
+(`Set-PSReadLineOption -Colors` about 25 to 38 ms and `Update-FormatData` about 24 to 36 ms),
+which the integration applies synchronously on purpose, because deferring either one raced an
+accepted command and could hang ConPTY. `tools/ci/test_shell_integration.ps1` passes under
+both editions after the change, including the completion adapter and persistent alias cases.
+
 ## WSL startup benchmark and background warm-up
 
 `native_wsl_startup_benchmark.py` measures where the time goes when `wsl` starts,
@@ -698,6 +754,17 @@ them. If WSL 2 cannot start in a nested VM, record it as unavailable rather than
 substituting WSL 1 or changing the host's virtualization settings.
 
 ## Live resize preservation
+
+Column reflow keeps the cursor with its text. `rio-vt` tests (`reflow_cursor_tests`
+and the reflow cases in `grid/tests.rs`, taken from Rio's reflow tests) cover a
+shrink that wraps the cursor's line, a grow that rejoins it (also when its head is
+in history and the cursor is on the top row), a wide character displaced by the
+shrink, a pending wrap, the saved cursor, the blank rows under the cursor
+take instead of history, a scrolled viewport, and the image row map. Cleared
+output must stay cleared across a shrink and grow back, a grow never drops rows
+that hold output, and a shorter window keeps the rest of the cursor's wrapped
+line. A native (ConPTY) viewport is not covered by the room accounting: it keeps
+its own repaint rules, so these cases run on the unix reflow only.
 
 `cargo xtask test resize-stress` runs the library stress tests **and** the
 `resize_repaint`, `live_resize` and `pane_editor_resize` integration binaries.
@@ -1355,6 +1422,41 @@ Terminal tests cover:
 Independent oracles compare exact bytes, cells, cursor state, modes, visible
 rows, semantic events, and final images where appropriate.
 
+Cursor addressing and soft wraps have their own tests in `rio-vt`, taken from the
+behaviour Ghostty's terminal tests pin down and checked against the DEC and xterm
+descriptions: relative cursor moves (CUU, CUD, CNL, CPL, VPR) stop at the margin
+of the scrolling region the cursor is in; CHA, HPA, VPA and VPR address the
+scrolling region, not the screen, while origin mode is set; erase and the line
+scrolling commands (IL, DL, SU, SD, RI) end a soft wrap whose next row changed
+and keep the wraps of rows that moved together; and a combining mark written
+while a wrap is pending attaches to the character in the last column.
+
+Redraw completeness has its own tests in `rio-vt`, taken from the behaviour Rio's
+terminal tests pin down. The renderer keeps a copy of the visible rows and
+refreshes only the rows the terminal marked, and it is woken only when the
+terminal reports damage, so every operation that changes what is on screen must
+mark it. A seeded random-input test (`damage_burst_tests`) drives bursts of text,
+control sequences, scrolling and resizes through the parser and compares, after
+each burst, the incrementally refreshed copy with a fresh one; it also requires
+that every changed row carries its own mark and that the burst was announced. It
+runs 200 seeds by default and names the seed and the last bursts when it fails,
+so a failure reproduces. Changing the cursor's visibility, shape or blinking is
+damage of the cursor row (`cursor_style_tests`), and repeating the current style
+is not.
+
+Kitty Unicode placeholders have their own tests in `rio-vt`
+(`kitty_upload_tests`, `ansi::kitty_virtual`, `ansi::graphics::kitty_texture_tests`),
+taken from the behaviour Rio's tests pin down. They feed real APC sequences through
+the parser and record what reaches the renderer: `a=t` followed by `a=p,U=1` must
+queue the pixels exactly once, a re-place must not resend them, a retransmit of a
+placed image must, and an image the alternate screen overwrote must come back when
+its screen does; deleting image data must return its bytes to the memory budget and
+free its texture; and a placeholder cell with no underline colour must resolve to
+the image's placement (the lowest id when several exist, never a different image's).
+The virtual placement table is bounded, and the `kitty_unicode_placeholders` and
+`kitty_placeholder_resolve` cases of the `vt_input` benchmark measure the input path
+and the worst-case lookup with a full table.
+
 ### esctest conformance report
 
 The `Terminal conformance (esctest, report only)` job of the manual `Deep
@@ -1630,13 +1732,27 @@ no process and no subshell beyond the shell itself (Fish's own thread is not a p
 Run `bash tools/ci/test_shell_integration.sh` to repeat both. Sourcing the integration in a
 fresh shell took a median of about 10.2 ms before and 6.6 ms after in `bash --noprofile
 --norc`, about 14.3 ms before and 10.4 ms after in `zsh -f`, and about 35 ms before and 30
-ms after in `fish --no-config` (most of Fish's remainder is parsing its scripts), on a
-four-core Linux container, with `sh`, `dd`, `awk` and `uname` and their forks removed; WSL
-pays more for each start. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
+ms after in `fish --no-config`, on a four-core Linux container, with `sh`, `dd`, `awk` and
+`uname` and their forks removed; WSL pays more for each start. Parsing is not what remains in
+Fish: `python3 tools/ci/measure_shell_startup.py --shell fish` (see [Shell integration load
+time](#shell-integration-load-time)) shows about 1.5 ms of parsing and, before the encoder
+below, about 20 ms of work, about half of it in `__automexia_base64`, whose per-byte `math` and
+`string sub` command substitutions cost about 70 to 80 microseconds each in Fish against about
+8 for the builtin inside. The encoder now takes every byte in one `printf`, computes the four
+alphabet positions of a group with `math` inside one command substitution and looks them up by
+index in an alphabet cached for the session; the OS parser answers the common double-quoted
+shape and the `NAME`, `PRETTY_NAME`, `ID` and `VERSION_ID` lines with a single `string match`
+each; and the prompt hook skips empty selector hints. `test_shell_integration.sh` still holds
+the encoder to RFC 4648 on the same inputs, and the identity parity files above are unchanged.
+A hosted Linux run measured the total load at 14.8 ms before and 6.6 ms after, and a hosted
+macOS run 29.8 ms before and 16.0 ms after. The test seam `AUTOMEXIA_OS_RELEASE_FILE` replaces the system
 file the way the helper's first argument does and is not a user setting.
 
 `amx cd <place>` is covered in three layers. The Rust unit tests of `places.rs` cover name
-resolution, bounds and the drive mapping. `python3 -m unittest tools.ci.test_amx_cd_wrappers`
+resolution, bounds and the drive mapping, and the places of `amx.toml` (validation,
+precedence, native and guest expansion, an unusable file) beside the shared reader
+in `command_preferences.rs`; the `amx_cd_benchmark_*` tests are ignored microbenchmarks
+(`cargo test -p automexia-terminal --lib --release -- --ignored amx_cd_benchmark --nocapture`). `python3 -m unittest tools.ci.test_amx_cd_wrappers`
 runs the real Bash, Zsh, Fish and PowerShell `amx` functions against a stand-in helper (a shell
 that is not installed is skipped) and pins the exact Command Prompt `amxcd` macro and its
 opt-outs. `tools/ci/test_amx_cd_windows.ps1` runs natively on Windows: the real `amx` function
@@ -1802,6 +1918,13 @@ Each discovered visual test runs exactly once in an owned process, with a
 two-minute deadline per test and thirty minutes for the entire capture campaign.
 Partial logs survive timeouts; ignored, empty or partial runs cannot pass. This
 separates a slow platform's total raster workload from a stuck individual test.
+`--jobs N` (1 to 8, default 1) runs that many capture tests, and later that many
+image comparisons, at once in separate worker processes; the log keeps discovery
+order, a failure stops new work and reports the lowest-index failure, and the run
+prints `Visual stage seconds` (also stored in `summary.json`, with the summed command
+time, CPU time and hypervisor steal of the capture and compare stages where the
+platform reports them). The hosted Linux job passes its measured test-thread
+count; on a small machine leave it at 1.
 Use a new output directory for every run. `--build` resolves Cargo's reported test
 artifact; `--test-binary` requires the caller to establish source/build identity.
 The report binds the binary digest, commit and local source fingerprint and
@@ -1885,6 +2008,11 @@ control and two identical frames. They establish virtual X11 window evidence,
 not Wayland, hardware GPU, physical mixed-DPI, Orca or real OS IME coverage.
 Those and Narrator/NVDA/VoiceOver remain separate native certification gates.
 
+The Windows controlled raster job runs the `tools/ci` unit tests before any
+native check. A test must therefore stay portable: patch a POSIX-only attribute
+such as `os.sysconf` with `create=True`, or the test fails on Windows and the
+native checks after it never run.
+
 #### Refreshing reviewed references after a deliberate pixel change
 
 Linux fails regular CI as soon as pixels change. Windows and both macOS
@@ -1903,12 +2031,17 @@ using the candidates the failed jobs retain.
    when that step cannot finish. `tools/ci/install_macos_qa_tools.py` keeps
    Homebrew on Apple Silicon. Homebrew publishes no bottles for Intel Macs and
    would compile about thirty formulae there, so on Intel the script creates a
-   private environment of pinned prebuilt conda-forge packages with a micromamba
-   binary whose SHA-256 is pinned in the script, and exposes only `fish`, `bash`
-   and `magick` to later steps. Nothing is installed system-wide, the tools only
-   run the QA checks and are never shipped, and a digest mismatch, a missing
-   executable or an unexpected tool version fails the step. When Homebrew or
-   conda-forge publishes newer builds, update the pins in the script together.
+   private environment of pinned prebuilt conda-forge packages. The micromamba
+   binary that creates it comes from the immutable conda-forge package of that
+   release, not from a re-uploadable release asset: the script pins the SHA-256
+   of the package and of the `bin/micromamba` member inside it, extracts only
+   that one regular file, and writes the executable only after both digests
+   match. It exposes only `fish`, `bash` and `magick` to later steps. Nothing is
+   installed system-wide, the tools only run the QA checks and are never
+   shipped, and a digest mismatch, a missing or unexpected archive member, a
+   missing executable or an unexpected tool version fails the step. When
+   Homebrew or conda-forge publishes newer builds, update the pins in the script
+   together.
 2. Download each artifact to be replaced into its own new, empty directory, for
    example `gh run download RUN_ID --name visual-candidates-windows-2022 --dir DIRECTORY`,
    and review it as described above. Explain every intended difference and never
@@ -2573,7 +2706,10 @@ This isolated CPU surface does not certify native modal compositor ordering.
 
 Run `cargo bench -p automexia-terminal --bench automexia_services -- core_table_view`
 for correctness-checked 256-row capture, export, explorer open, sort and filter,
-and resize/scroll timing. Measurements
+and resize/scroll timing, and the same at the viewer's 4,096-row limit
+(`viewer_detect_4096_checked`, `viewer_capture_4096_checked`,
+`explore_open_4096_checked`, `explore_sort_*_4096_checked`,
+`explore_filter_4096_checked`). Measurements
 cover the bounded model, not PTY, clipboard, native input or compositor latency.
 Also run the full application, VT, shortcut/checker mutation and contributor
 readiness suites. Native validation must exercise opening from selection and
@@ -2591,6 +2727,18 @@ cases use owned temporary roots and independent expected bytes; race two creator
 preserve sentinels, reject missing parents and linked/directory destinations, and
 verify staging cleanup. Run actual `--write-config` exit-code checks against the
 fresh binary with isolated absolute and relative targets. Never use a real profile.
+
+The `cursor_color_tests` and `snapshot_tracks_vi_mode_per_terminal` cases (run
+`cargo test -p automexia-terminal --bin automexia -- cursor_color_tests snapshot_tracks_vi_mode`)
+cover the cursor colour choice (`vi-cursor` in Vi mode, OSC 12 over `cursor`
+outside it) and that Vi mode is recorded per terminal; the drawn pixels need a
+native GPU run, which these do not claim.
+
+The `test_scroll_*` cases load real TOML through the configuration loader: valid
+and whole-number values are kept; zero, negative, extreme (`1e300`, `1e-320`) and
+infinite values clamp to `0.01..=10000`; `nan` falls back to the default; and a
+`[scroll]` table with only one key keeps the other key's default. They fail on a
+loader that accepts the raw number.
 
 The Windows run could not create its symlink fixture without additional privilege;
 that branch is external evidence despite the enclosing test's success. Run it on
@@ -2692,7 +2840,14 @@ breaks equality, a failed capture re-arms the next cycle, and an unchanged save 
 reloads or rewrites the previous file unless that file was replaced.
 The capture copies every row into one cell buffer while the terminal lock is held, so the
 lock is held for a block copy per line and a fixed number of allocations rather than one
-allocation per line; `rio-vt/tests/display_capture_allocations.rs` counts the allocations of
+allocation per line. The recovery worker sizes that buffer under a brief lock
+(`Crosswords::capture_plan`), allocates it and touches its pages with the lock released
+(`CaptureBuffers::prefaulted`), and takes the lock again only for `capture_display_into`, so
+the operating system's page-fault work on a fresh buffer is not done under the lock; a pane
+that grew in between grows the buffers like any vector and the archive is identical whichever
+buffers were used (`rio-vt/tests/display_capture_allocations.rs`, and the `HistorySource`
+tests in `session_recovery/tests.rs`, which also check that the wait for the lock stays
+bounded); `rio-vt/tests/display_capture_allocations.rs` counts the allocations of
 a full 10,000-line capture, fails if they grow with the line count, and checks that each
 line keeps its own text and prompt mark when rows are cut to the column limit.
 `cargo bench -p rio-vt --bench vt_input display_capture --locked -- --noplot` reports the
@@ -2701,8 +2856,21 @@ measured in the same run), the off-lock archive conversion and the idle stamp re
 10,000-line pane, and `cargo bench -p automexia-terminal --bench automexia_services
 session_recovery_checkpoint --locked -- --noplot` reports a four-pane idle-cycle check and
 the encode step. Criterion reuses freed buffers, so the capture timing is warm; the first
-capture after a quiet period pays extra page faults. Treat both as ratio and regression
-evidence on one runner, not as a user-facing latency claim. Protection tests reject tampered history;
+capture after a quiet period pays extra page faults. `cargo bench -p rio-vt --bench capture_cold
+--locked` measures that cold case: each sample is a fresh child process that builds a
+10,000-line pane, evicts the caches, and times eight consecutive captures, reporting the first,
+the second and the steady value for the single-buffer capture and the per-line-clone method it
+replaced, and the single buffer with its pages mapped beforehand (`prefaulted_buffer`, the
+recovery worker's way; its preparation is outside the timed step), interleaved. Hosted runs show
+the first single-buffer capture at about 3 to 4 ms on Linux and 1.4 to 1.7 ms on macOS against
+0.6 to 0.8 ms steady, and 2.5 to 3.3 ms on every capture on Windows, so the first capture after
+a quiet period is the one that holds the terminal lock longest. With the pages mapped
+beforehand the first capture took 1.2 ms on Linux, 1.4 ms on Windows and 0.8 ms on macOS (two
+hosted runs agreed within 0.1 ms). `cargo test -p
+rio-vt --test capture_cold_model` checks that both strategies capture a full pane and that
+a cut-off or malformed child report stops the benchmark, and `cargo test -p rio-vt --bench
+capture_cold` runs one sample as a smoke check in the `quality` job. Treat both as
+ratio and regression evidence on one runner, not as a user-facing latency claim. Protection tests reject tampered history;
 Unix unit tests use the real cipher with an in-memory key store. Binary `recovery` tests
 exercise actual layout conversion, nested ratios, pane-local tabs, opt-outs and
 fresh route identities. `tools/ci/check_session_recovery.py` and its mutation
@@ -2791,7 +2959,12 @@ python3 -m unittest discover -s tools/ci -p 'test_platform_coverage.py'
 cargo test -p xtask --locked
 ```
 
-`test_release_identity.py` covers Cargo/public/native version mappings, real
+`test_release_identity.py` covers Cargo/public/native version mappings, a
+history table that pins the tag, native number and prerelease flag of every
+published alpha through the same command line the workflows call, rejection of
+malformed prerelease names for each field, the alpha grammar and SemVer
+ordering, `Cargo.toml` version discovery with its size, symlink and type
+bounds, "newer than every published tag" checks, real
 plist serialization, desktop metadata adaptation, deterministic ZIP/tar data,
 all-runtime comparison, cached-comparison rejection and native-host enforcement.
 `test_release_runtime.py` executes the package-step bodies in isolated fixtures;
@@ -2799,12 +2972,53 @@ with nFPM, dpkg-deb and RPM available it also checks both native package formats
 alpha metadata, deterministic bytes and the complete shell-resource tree.
 Windows-only fixture skips are reported explicitly on Linux.
 
+`test_version_bump.py` copies the repository's real manifests, lockfiles and
+packaging records and proves that `tools/ci/version_bump.py` keeps them in step
+with the workspace version: a change to only `Cargo.toml` fails `check` and names
+each stale file; a single drifted pin, lock entry, changelog line or release
+record is detected; a user-facing release page that names the workspace version
+fails while other versions and look-alikes pass; `set` moves exactly the version-bearing files, writes the
+changelog entry and release record, and leaves a new alpha usable by the release
+identity tools without any edit under `tools/ci/`. It also refuses malformed,
+equal, older and not-newer-than-a-tag versions, bad dates and notes, an
+unsupported dependency layout and a failed write, each without changing a file.
+
 `test_release_manifest.py` rejects missing/duplicate/wrong-platform assets,
 vendor-only SBOMs, version drift and private scanner paths. Platform mutation
 tests reject missing QA/reproducibility targets or unbound package inputs.
 `reproducible_build.py` compares two clean copies of the committed source and
 verifies the unsigned inputs selected for signing; it does not attest a dirty
 working tree or claim timestamped signed containers are byte-identical.
+
+`test_first_alpha.py` also proves that the owner's logo approval covers every
+alpha of the approved image and nothing else: a missing or foreign channel, a
+revoked approval, a different source image, a version-only record and a stable
+workspace version are each refused.
+
+`test_first_alpha.py` also covers the build authorization that `first_alpha.py
+resolve` computes from a run's event, actor, ref, commit and inputs: only the
+schedule and the repository owner's manual run may build, every other event name
+fails closed, release mode needs the exact current `main` commit and the
+acknowledgement, a requested version or commit must equal the checkout's, and no
+refusal echoes a request value into the log.
+
+The same suite pins the callable interface of `first-alpha.yml`. One test reads
+the real workflow and mutates it, one drift at a time, in thirty ways that a
+caller would trip over: a missing or extra trigger (including a schedule or push
+on the build itself), an optional commit, version or acknowledgement, a required
+mode, a non-string input, a wrong or extra secret, a missing or mis-sourced
+output, a bundle output that does not name the artifact the signing job uploads,
+a concurrency group that ignores the mode or version or cancels a running build,
+a job-level actor condition, and inherited secrets. Each must be rejected with
+the validator's own error. Further tests assert that no release version literal
+(the current one, an older one or a future one) may return to the file while tool
+versions and prose are not mistaken for one, that only the signing key may be read
+from secrets, that no request value or the actor is written into a script's text,
+that each fact passed to `resolve` comes from the right context (event, actor and
+owner from the run, every request value from an input, main read live), and that
+the macOS image is named from the resolved version. The behavioral proof is a
+regression dispatch of the workflow from `main`, which builds and signs a bundle
+and never publishes.
 
 These tests are local preparation evidence. Native Windows installer lifecycle,
 macOS Gatekeeper/notarization and the required controlled hardware jobs must

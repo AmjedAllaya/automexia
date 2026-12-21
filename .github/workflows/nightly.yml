@@ -178,7 +178,7 @@ jobs:
         python tools/ci/rust_toolchain.py verify --kind nightly
     - name: Install the nightly-2026-08-25 compiler required by libFuzzer
       run: rustup toolchain install nightly-2026-08-25 --profile minimal
-    - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
+    - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
       with:
         tool: cargo-fuzz@0.13.1
     - name: Fuzz ${{ matrix.target }} with nightly-2026-08-25
@@ -364,6 +364,14 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y glslang-tools libasound2-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-xcb-dev
     - name: Run the performance fixes' benchmarks and check each against the behavior it replaced
       run: python tools/ci/perf_trend.py run --output target/performance/trend.json --summary "$GITHUB_STEP_SUMMARY"
+    - name: Install the shells whose load time is reported
+      run: sudo apt-get install -y --no-install-recommends zsh fish
+    - name: Report shell integration load time and the cold first recovery capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        python tools/ci/measure_shell_startup.py --samples 25 --summary "$GITHUB_STEP_SUMMARY"
+        cargo bench -p rio-vt --bench capture_cold --locked | tee -a "$GITHUB_STEP_SUMMARY"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       if: always()
       with:
@@ -399,7 +407,7 @@ jobs:
         set -euo pipefail
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         python tools/ci/rust_toolchain.py verify --kind development
-    - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
+    - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
       with:
         tool: cargo-nextest@0.9.137,cargo-deny@0.20.2
     - name: Execute and retain Criterion measurements
@@ -449,7 +457,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'compiler installation failed' }
         python tools/ci/rust_toolchain.py verify --kind development
         if ($LASTEXITCODE -ne 0) { throw 'compiler identity verification failed' }
-    - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
+    - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
       with:
         tool: cargo-nextest@0.9.137,cargo-deny@0.20.2
     - name: Execute native GUI resource stress and controlled benchmarks
@@ -675,7 +683,7 @@ jobs:
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         python tools/ci/rust_toolchain.py verify --kind development
     - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-    - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
+    - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
       with:
         tool: cargo-packager@0.11.8
     - shell: bash

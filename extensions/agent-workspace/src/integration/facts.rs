@@ -30,9 +30,14 @@ pub struct HostFacts {
     /// The width of the destination terminal in columns, for readable output.
     pub terminal_width: fn() -> usize,
     /// The table of the configuration file called `name`: `Ok(None)` when the
-    /// file has no such table, and an explanation when the configuration cannot
-    /// be read at all. The extension validates the table itself.
+    /// file has no such table or there is no file, and an explanation when the
+    /// configuration exists but cannot be read. The extension validates the table itself.
     pub configuration_table: fn(&str) -> Result<Option<toml::Table>, String>,
+    /// The person's explicit choice to turn the extension on (`Some(true)`) or
+    /// off (`Some(false)`) from the host's extension list, or `None` when they
+    /// never made one. It is read from the host's own extension state and
+    /// never changes how a pane is created.
+    pub extension_switch: fn() -> Option<bool>,
     /// Wrap the help text clap produced for the destination terminal.
     pub present_help: fn(&str) -> String,
 }
@@ -64,6 +69,14 @@ impl HostFacts {
     pub fn configured_settings(&self) -> Result<Settings, String> {
         let table = (self.configuration_table)(TABLE)?;
         settings_from_table(table.as_ref()).map_err(|error| error.to_string())
+    }
+
+    /// The settings the workspace runs with: what the configuration says, with
+    /// the person's explicit extension switch applied. A table that cannot be
+    /// read is reported and leaves the workspace off, whatever the switch says.
+    pub fn effective_settings(&self) -> Result<Settings, String> {
+        self.configured_settings()
+            .map(|settings| settings.with_switch((self.extension_switch)()))
     }
 
     /// The directory hook processes and the board exchange files through.
@@ -167,6 +180,7 @@ pub(super) mod test_support {
             config_dir: || None,
             terminal_width: || 80,
             configuration_table: |_| Ok(None),
+            extension_switch: || None,
             present_help: |text| text.to_owned(),
         }
     }
@@ -227,6 +241,29 @@ mod tests {
         } else {
             assert_eq!(folder, PathBuf::from("testterm"));
         }
+    }
+
+    #[test]
+    fn an_explicit_switch_beats_the_configuration_but_not_an_unreadable_table() {
+        let mut facts = test_support::facts();
+        facts.configuration_table =
+            |_| Ok(Some(toml::from_str("enabled = true").unwrap()));
+        assert!(
+            facts.effective_settings().unwrap().enabled,
+            "with no switch the configuration decides"
+        );
+        facts.extension_switch = || Some(false);
+        assert!(!facts.effective_settings().unwrap().enabled);
+        assert!(
+            facts.configured_settings().unwrap().enabled,
+            "the table itself is unchanged by the switch"
+        );
+        facts.configuration_table = |_| Ok(Some(toml::from_str("surprise = 1").unwrap()));
+        facts.extension_switch = || Some(true);
+        assert!(
+            facts.effective_settings().is_err(),
+            "a table that does not fit is reported, not overridden"
+        );
     }
 
     #[test]

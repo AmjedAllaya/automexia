@@ -18,6 +18,7 @@ import xml.etree.ElementTree as element_tree
 import yaml
 
 from markdown_anchors import markdown_anchors
+from version_bump import check as check_version_sources
 
 from check_command_productivity import (
     validate_repository as validate_command_productivity,
@@ -57,6 +58,7 @@ from check_provider_auth_m7 import validate_repository as validate_provider_auth
 from check_provider_quick_actions_cp4 import (
     validate_repository as validate_provider_quick_actions_cp4,
 )
+from check_dependabot_pins import validate as validate_dependabot_pins
 from check_documentation_coverage import validate as validate_documentation_coverage
 from check_documentation_hygiene import validate as validate_documentation_hygiene
 from check_devops_alias_spec import validate_repository as validate_devops_alias_spec
@@ -330,6 +332,7 @@ def validate() -> None:
     counts["Markdown hygiene"] = validate_documentation_hygiene()
     counts["public/private documentation boundary"] = validate_repository_aligned_docs()
     counts["pinned Actions"] = validate_action_pins()
+    counts["Dependabot-ignored exact pins"] = validate_dependabot_pins()["pinned"]
 
     validate_repository_workflows()
     counts["platform workflow matrix"] = 1
@@ -341,6 +344,8 @@ def validate() -> None:
 
     validate_release_trust_policy()
     counts["release trust policy"] = 1
+
+    counts["version-bearing files"] = check_version_sources(ROOT)
 
     stable_release_policy = load_stable_release_policy()
     validate_stable_release_policy(stable_release_policy)

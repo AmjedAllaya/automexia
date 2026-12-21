@@ -94,11 +94,13 @@ credentials in configuration; use the existing connection credential source.
 ## Explicit command preferences
 
 Optional `amx.toml` beside `config.toml` configures only the explicit `amx edit`
-desktop handoff. It is not loaded at terminal startup and does not replace the
-terminal settings editor. Use `version = 1` and `editor = "vscode"`,
-`"vscode-insiders"` or `"disabled"`. The strict regular-file limit is 16 KiB;
+desktop handoff and the places of `amx cd`. It is not loaded at terminal startup
+and does not replace the terminal settings editor. Use `version = 1`, an optional
+`editor = "vscode"`, `"vscode-insiders"` or `"disabled"`, and an optional
+`[places]` table of names and folders. The strict regular-file limit is 16 KiB;
 unknown/invalid fields fail closed. Automexia never writes this file. See
-[editor configuration, overrides and rollback](user-guide/edit-file.md).
+[editor configuration, overrides and rollback](user-guide/edit-file.md) and
+[your own places](user-guide/places.md#your-own-places).
 
 ## Minimal example
 
@@ -138,8 +140,8 @@ blinking = false
 |---|---|---|
 | `working-dir` | path / unset | Initial directory. Invalid CLI overrides warn and use the safe default. |
 | `line-height` | float / `1.22` | Shared cell-line metric across every shell and OS; it does not insert blank PTY rows. |
-| `theme` | string / empty | Loads `themes/<name>.toml`. |
-| `adaptive-theme` | `{ dark, light }` / unset | Names two theme files selected by appearance. Both must load successfully. |
+| `theme` | string / empty | Loads `themes/<name>.toml`, or the built-in theme of that name (such as `obsidian-mist` or `catppuccin-mocha`) when no such file exists. |
+| `adaptive-theme` | `{ dark, light }` / unset | Names two themes selected by appearance, each a theme file or a built-in theme name. Both must load successfully. |
 | `force-theme` | `dark` or `light` / unset | Force appearance instead of following the host. |
 | `margin` | 1, 2, or 4 floats / `[2]` | CSS-like terminal content margin. Two values mean vertical/horizontal. |
 | `env-vars` | string array / `[]` | Extra `NAME=VALUE` entries for child sessions. Names are trimmed; values may be empty or contain additional equals signs. Platform entries append. Missing separators, empty names or NUL reject the whole candidate before application. Do not store secrets in committed config. |
@@ -177,14 +179,22 @@ Unix and is used by the open-config action.
 | `cursor.shape` | cursor shape / `Block` | Terminal cursor shape. |
 | `cursor.blinking` | bool / `false` | Enable cursor blink. |
 | `cursor.blinking-interval` | milliseconds / `800` | Blink interval. |
-| `scroll.multiplier` | float / `3.0` | Wheel/trackpad scale numerator. |
-| `scroll.divider` | float / `1.0` | Wheel/trackpad scale divisor. |
+| `scroll.multiplier` | float / `3.0` | Wheel/trackpad scale numerator. Values outside `0.01` to `10000` are clamped to that range (a warning is logged); `nan` falls back to the default. |
+| `scroll.divider` | float / `1.0` | Wheel/trackpad scale divisor. Same range and clamping as `scroll.multiplier`, so a hand-edited `0`, negative or non-finite value cannot divide by zero, reverse the scroll direction or freeze scrolling. A key left out of `[scroll]` keeps its own default. |
 | `bell.audio` | bool / Windows/macOS true, Linux false | Use the native/system audio bell. Bursts of BEL output ring at most once per 200 ms per pane. |
 | `notifications.from-output` | bool / `true` | Let programs show desktop notifications (OSC 9 and OSC 777) while their window is unfocused. See [Terminal output permissions](#terminal-output-permissions). |
 | `agents.enabled` | bool / `false` | Let AI coding agents started in new panes report to the agent workspace. See [Agent workspace](#agent-workspace). |
 | `agents.on-error` | `"defer"` or `"deny"` / `"defer"` | What an agent's hook does when Automexia cannot be asked: `defer` lets the agent show its own prompt, `deny` blocks the call. See [Agent workspace](#agent-workspace). |
 | `effects.custom-mouse-cursor` | bool / `false` | Enable renderer custom pointer effect. |
 | `effects.trail-cursor` | bool / `false` | Enable cursor trail animation. Resize/layout changes snap rather than animate from stale geometry. |
+
+`cursor.shape` and `cursor.blinking` are the default cursor style. A program can
+change the style while it runs (`DECSCUSR`, `CSI ? 12 h/l`, `OSC 50`), and
+`CSI 0 SP q` or a reset returns to the default, blinking included. Reloading the
+configuration changes the cursor right away in terminals where no program chose a
+style, and leaves a style a program chose alone until the program selects the
+default again, so saving the configuration does not undo an editor's insert-mode
+beam.
 
 ## Window
 
@@ -833,7 +843,11 @@ digest; this does not renew publisher signature trust after local profile tamper
 
 ## Themes and colors
 
-A named theme lives at `themes/<name>.toml`:
+A named theme lives at `themes/<name>.toml`. The built-in themes need no file:
+`aurora-night`, `solar-dusk`, `forest-operator`, `arctic-glass`, `arctic-day`,
+`obsidian-mist`, `catppuccin-mocha` and `catppuccin-latte` load by name. A file
+with one of those names in `themes/` takes their place, and a broken one is
+reported instead of falling back to the bundled palette.
 
 ```toml
 [colors]
@@ -856,6 +870,11 @@ split, split-active, search-match-background, search-match-foreground,
 search-focused-match-background, search-focused-match-foreground,
 hint-foreground, hint-background
 ```
+
+`cursor` colors the terminal cursor, unless a program sets its own with OSC 12.
+`vi-cursor` colors it while that pane is in Vi mode (a program's OSC 12 colour
+does not apply there), and it follows the pane: another tab or split that is not
+in Vi mode keeps `cursor`. The trail cursor effect uses the same colour.
 
 Colors accept six ASCII hexadecimal digits (`RRGGBB`) or eight (`RRGGBBAA`),
 with an optional leading `#` and either letter case. Alpha defaults to opaque.
@@ -1114,21 +1133,27 @@ window are dropped.
 On Windows, notifications appear for installed copies. The installer's Start
 menu shortcut registers the application ID that notifications use; a copy run
 without installing has no registered ID, so Windows does not show them.
-See [ADR 0101](adr/0101-output-desktop-notifications.md) for the policy and
+See [ADR 0111](adr/0111-output-desktop-notifications.md) for the policy and
 its ownership.
 
 ## Agent workspace
 
 Automexia can follow the AI coding agents that run in your panes (Claude Code
 and Codex), show whether each one is working, waiting for you, finished or
-failed, and let you approve or deny a risky command in one place. It is off
-until you turn it on:
+failed, and let you approve or deny a risky command in one place. It is an
+optional extension and is off until you turn it on, either in Extensions in the
+command palette or here:
 
 ```toml
 [agents]
 enabled = true
 on-error = "defer"
 ```
+
+Your choice in Extensions wins. Until you use that switch, `enabled` decides, so
+an existing configuration keeps working. If you turned it off in Extensions and
+later want the file to decide again, remove the extension's `disabled` marker
+from `extensions/automexia.agent-workspace/` in your configuration directory.
 
 Turning it on adds four environment variables to panes that start afterwards.
 It installs nothing into an agent's own settings: run

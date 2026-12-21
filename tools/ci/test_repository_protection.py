@@ -192,6 +192,49 @@ class RepositoryProtectionTests(unittest.TestCase):
         ):
             PROTECTION.validate_policy(altered)
 
+    def test_public_repository_features_are_not_called_paid(self) -> None:
+        # The source repository is public: these controls are free on GitHub Free,
+        # so the contract lists them as not adopted rather than as paid.
+        self.assertEqual(self.policy["paid_github_features_not_used"], ["larger hosted runners"])
+        not_adopted = self.policy["public_repository_features_not_adopted"]
+        self.assertIn("ruleset enforcement", not_adopted)
+        self.assertIn("protected-environment reviewers", not_adopted)
+        self.assertFalse(
+            any("private" in item for item in [*not_adopted, *self.policy["paid_github_features_not_used"]])
+        )
+
+        moved = copy.deepcopy(self.policy)
+        moved["paid_github_features_not_used"].append(
+            moved["public_repository_features_not_adopted"].pop()
+        )
+        with self.assertRaisesRegex(
+            PROTECTION.ProtectionPolicyError, "excluded feature inventory"
+        ):
+            PROTECTION.validate_policy(moved)
+
+        for mutate in (
+            lambda policy: policy["public_repository_features_not_adopted"].pop(),
+            lambda policy: policy["public_repository_features_not_adopted"].append("secret scanning"),
+            lambda policy: policy.__setitem__(
+                "public_repository_features_not_adopted",
+                ["private " + item for item in policy["public_repository_features_not_adopted"]],
+            ),
+        ):
+            altered = copy.deepcopy(self.policy)
+            mutate(altered)
+            with self.assertRaisesRegex(
+                PROTECTION.ProtectionPolicyError, "feature adoption inventory"
+            ):
+                PROTECTION.validate_policy(altered)
+
+        missing = copy.deepcopy(self.policy)
+        del missing["public_repository_features_not_adopted"]
+        with self.assertRaisesRegex(PROTECTION.ProtectionPolicyError, "top-level keys"):
+            PROTECTION.validate_policy(missing)
+
+    def test_paid_plan_contract_names_the_current_repository(self) -> None:
+        self.assertEqual(PROTECTION.EXPECTED_REPOSITORY, "AmjedAllaya/automexia")
+
     def test_private_free_plan_error_is_external_not_compliant(self) -> None:
         result = PROTECTION.classify_api_error(
             403,

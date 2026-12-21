@@ -519,7 +519,7 @@ fn run_status(host: &HostFacts, args: &StatusArgs) -> Result<(), Box<dyn Error>>
     let spool = Spool::new(spool_dir);
     let running = spool.host(HOST_STALE_AFTER);
     let state = running.as_ref().and_then(|_| spool.read_state().ok());
-    let configured = host.configured_settings();
+    let configured = host.effective_settings();
     let report = StatusReport {
         enabled: configured.as_ref().ok().map(|settings| settings.enabled),
         configuration_error: configured.err(),
@@ -534,9 +534,9 @@ fn run_status(host: &HostFacts, args: &StatusArgs) -> Result<(), Box<dyn Error>>
     println!(
         "{}",
         match report.enabled {
-            Some(true) => "Agent workspace: enabled in the configuration.".to_owned(),
+            Some(true) => "Agent workspace: on.".to_owned(),
             Some(false) =>
-                "Agent workspace: off. Set `enabled = true` under `[agents]` in the configuration to let new panes report to it."
+                "Agent workspace: off. Turn it on from Extensions in the command palette, or set `enabled = true` under `[agents]` in the configuration, to let new panes report to it."
                     .to_owned(),
             None => format!(
                 "Agent workspace: the configuration could not be read: {}",
@@ -713,7 +713,7 @@ fn run_hooks(command: &HooksCommand) -> Result<(), Box<dyn Error>> {
 /// Say what is still needed before the agent uses the hooks.
 fn after_install_note(agent: AgentKind) -> String {
     format!(
-        "{} They report to Automexia only in panes that Automexia started with [agents] enabled = true.",
+        "{} They report to Automexia only in panes that Automexia started with the agent workspace turned on (Extensions in the command palette, or [agents] enabled = true).",
         adapter_for(agent).activation_note()
     )
 }

@@ -289,7 +289,7 @@ either external trust decision.
 
 ## Owner-authorized first alpha
 
-The current `v0.0.5-alpha` candidate uses the explicit unsigned distribution mode
+The owner-authorized alpha channel uses the explicit unsigned distribution mode
 under `.github/workflows/first-alpha.yml`. This exception does not apply to
 production/stable release gates above. It retains native build, final package,
 reproducibility, dependency, accessibility and visual CI gates. Windows
@@ -297,6 +297,34 @@ packages have no publisher signature. The universal macOS application has
 ad-hoc execution signatures and no Apple notarization. Neither is represented
 as OS-trusted. A minisign signature authenticates SHA256SUMS, including the
 manifest with its source identity, asset hashes and signing disclosures.
+
+The build authorizes itself rather than trusting how it was started. Its first
+job runs `tools/ci/first_alpha.py resolve`, which accepts a build only from the
+owner's manual dispatch or a scheduled run, refuses every other event, requires
+the exact current commit of `main` and the explicit acknowledgement, and prints
+only values it has validated. The workflow names no release version, so the same
+file builds each week's alpha, and its structure test fails if a version literal,
+an extra trigger, a job-level actor condition, inherited secrets or a wider
+permission appears. The workflow keeps read-only repository permissions and
+still never publishes.
+
+Release identity has one hand-typed source: the workspace version in the root
+`Cargo.toml`. `tools/ci/release_identity.py` accepts `X.Y.Z` and `X.Y.Z-alpha`
+(no leading zeros, native installer limits) and derives the tag, the numeric
+native version and the prerelease flag from that grammar, so no release is
+listed by hand; the first alpha keeps its one historical tag. The authorized
+alpha is the one the checked-out workspace names, so
+`tools/ci/first_alpha.py` and the owner publisher refuse any other version, tag
+or commit, and the public SBOM step accepts any well-formed alpha. A malformed
+suffix such as `-beta` or `-ALPHA`, a leading zero, or a number above the
+installer limits is rejected for every field.
+
+The owner's logo approval covers the alpha channel, not one version:
+`assets/brand/ASSET-MANIFEST.toml` records `channel = "alpha"` with the SHA-256 of
+the exact source image, and `first_alpha.py brand` still verifies that digest, the
+PNG sizes and the icon containers. A different image, a stable version, a revoked
+approval (`owner_authorized = false`) or a missing channel stops the release
+preflight.
 
 The workflow accepts only the exact first-alpha version and current main,
 requires owner acknowledgement, and produces a signed bundle with read-only

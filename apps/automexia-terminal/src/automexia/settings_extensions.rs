@@ -52,6 +52,9 @@ pub fn extension_settings(
         if membership.get(manifest.id) != Some(&true) {
             continue;
         }
+        if has_own_settings_page(manifest.id) {
+            continue;
+        }
         if manifest.id == super::builtins::devops::ID {
             let selected = feature_enabled(DEVOPS_CONTEXT_STATUS_ID);
             let mut descriptor = SettingDescriptor::boolean(
@@ -118,6 +121,20 @@ pub fn extension_settings(
         }
     }
     Ok(entries)
+}
+
+/// The agent workspace is an extension with its own settings page (`[agents]`,
+/// owned by the extension). It is neither a provider adapter nor a DevOps
+/// feature, so it adds no row to this projection, and in particular not the
+/// provider-activation notice that belongs to provider adapters.
+#[cfg(not(target_arch = "wasm32"))]
+fn has_own_settings_page(id: &str) -> bool {
+    id == super::builtins::agent_workspace::ID
+}
+
+#[cfg(target_arch = "wasm32")]
+fn has_own_settings_page(_id: &str) -> bool {
+    false
 }
 
 /// Persistence validates declared presentation features without runtime/I/O access.

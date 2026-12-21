@@ -5,7 +5,7 @@
 use rio_vt::{
     ansi::CursorShape,
     crosswords::{
-        archive::{DisplayArchive, MAX_CELLS, MAX_LINES},
+        archive::{CaptureBuffers, DisplayArchive, MAX_CELLS, MAX_LINES},
         grid::row::SemanticPrompt,
         Crosswords, CrosswordsSize,
     },
@@ -225,4 +225,92 @@ fn rows_cut_to_the_column_limit_keep_their_alignment() {
         }
     }
     assert_eq!(checked, 300);
+}
+
+fn prepared_capture(
+    sized_for: &Crosswords<VoidListener>,
+    captured_from: &Crosswords<VoidListener>,
+    budget: usize,
+) -> DisplayArchive {
+    let buffers = CaptureBuffers::prefaulted(sized_for.capture_plan(budget));
+    captured_from
+        .capture_display_into(budget, buffers)
+        .into_archive()
+}
+
+#[test]
+fn prepared_buffers_archive_exactly_what_a_plain_capture_does() {
+    for lines in [0, 1, 40, 700, MAX_LINES + 500] {
+        let term = pane(lines);
+        for budget in [MAX_CELLS, COLUMNS * 17, COLUMNS, 1] {
+            assert_eq!(
+                prepared_capture(&term, &term, budget),
+                term.archive_display(budget),
+                "{lines} lines, budget {budget}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_plan_names_the_rows_and_cells_the_capture_takes() {
+    let term = pane(MAX_LINES + 500);
+    let plan = term.capture_plan(MAX_CELLS);
+    let archive = term.archive_display(MAX_CELLS);
+    assert_eq!(plan.rows(), MAX_LINES, "the line limit applies");
+    assert_eq!(plan.rows(), archive.rows.len());
+    assert_eq!(plan.cells(), plan.rows() * archive.columns);
+    assert!(plan.cells() <= MAX_CELLS);
+    // The cell budget caps the rows the same way for the plan and the capture.
+    let small = term.capture_plan(COLUMNS * 17);
+    assert_eq!(small.rows(), 17);
+    assert_eq!(small.rows(), term.archive_display(COLUMNS * 17).rows.len());
+    // A budget smaller than one row takes no rows and plans no cells.
+    let none = term.capture_plan(COLUMNS - 1);
+    assert_eq!((none.rows(), none.cells()), (0, 0));
+}
+
+#[test]
+fn buffers_sized_for_another_pane_still_give_the_right_archive() {
+    let small = pane(10);
+    let large = pane(900);
+    // Too small: the capture grows them like any vector.
+    assert_eq!(
+        prepared_capture(&small, &large, MAX_CELLS),
+        large.archive_display(MAX_CELLS)
+    );
+    // Too large: the capture uses what it needs and ignores the rest.
+    assert_eq!(
+        prepared_capture(&large, &small, MAX_CELLS),
+        small.archive_display(MAX_CELLS)
+    );
+}
+
+#[test]
+fn prefaulted_buffers_hold_the_planned_cells_and_start_empty() {
+    let term = pane(MAX_LINES + 500);
+    let plan = term.capture_plan(MAX_CELLS);
+    let buffers = CaptureBuffers::prefaulted(plan);
+    assert!(buffers.cell_capacity() >= plan.cells());
+    assert_eq!(CaptureBuffers::default().cell_capacity(), 0);
+    // The empty plan of a zero-line budget allocates nothing to map.
+    let none = CaptureBuffers::prefaulted(term.capture_plan(1));
+    assert_eq!(none.cell_capacity(), 0);
+}
+
+#[test]
+fn a_capture_into_prepared_buffers_allocates_less_than_a_plain_one() {
+    let term = pane(MAX_LINES + 500);
+    let (plain, _) = allocations_of_capture(&term);
+    let buffers = CaptureBuffers::prefaulted(term.capture_plan(MAX_CELLS));
+    ALLOCATIONS.set(0);
+    TRACK.set(true);
+    let capture = black_box(term.capture_display_into(black_box(MAX_CELLS), buffers));
+    TRACK.set(false);
+    let prepared = ALLOCATIONS.get();
+    assert!(
+        prepared + 2 <= plain,
+        "the cell and row buffers are made before the lock: {prepared} against {plain}"
+    );
+    assert_eq!(capture.into_archive().rows.len(), MAX_LINES);
 }

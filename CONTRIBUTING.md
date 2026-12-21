@@ -38,7 +38,10 @@ add a label or receive an approval, re-run just that check. See
   [product vision](docs/PRODUCT-VISION.md) and [brand guide](docs/BRANDING.md).
   Explain value before mechanism, and never present research as shipped work.
 - Add an ADR for dependency boundaries, persistence, threading,
-  security/capabilities, or public-behavior decisions.
+  security/capabilities, or public-behavior decisions. Give it the next unused
+  number in `docs/adr/`; the documentation check rejects two ADRs with the same
+  number, so if another pull request takes yours first, renumber yours when you
+  update the branch.
 - Include screenshots or renderer-neutral goldens for visible UI changes.
 - For brand assets, never overwrite the canonical source or approve
   redistribution rights without reviewable evidence.
@@ -178,10 +181,10 @@ python tools/ci/test_feature_test_reinforcement.py
 The versioned project policy requires passing checks, resolved conversations,
 one approval, and the applicable CODEOWNERS approval. Protected release,
 signing, security, capability, provenance, policy, and audited-engine-base paths
-require two approvals. On a private repository using GitHub Free these review
-and ruleset requirements are a maintainer convention because GitHub does not
-server-enforce them; the authenticated release audit therefore fails closed
-until the required external governance is available. Maintainers squash-merge and delete
+require two approvals. Until rulesets are configured on GitHub, these review
+and ruleset requirements are a maintainer convention that GitHub does not
+server-enforce; the authenticated release audit therefore fails closed until
+the required external governance is in place. Maintainers squash-merge and delete
 the source branch; force pushes to `main` are prohibited.
 
 Security reports must follow `SECURITY.md`, not public issues.

@@ -1,77 +1,78 @@
-# Automexia Terminal 0.0.5-alpha
+# Automexia Terminal 0.0.6-alpha
 
 An updated alpha of Automexia Terminal for Windows, Linux and macOS.
 This is prerelease software; keep your current terminal available and back up
 configuration before trying it. Updates are explicit downloads.
 
-**Easier-to-read output.** Command output is now structured for reading:
-tables are compact and color-coded, can be copied as plain text, TSV, CSV,
-Markdown or JSON, and open in a focused viewer with row actions. Git status,
-compiler and linter locations, test and build results, infrastructure plans,
-HTTP and network output, stack traces, JSON, YAML and TOML keys, progress bars
-and prompts are colored by what they mean. Failed commands name their exit code
-by default. Table options are in Settings.
+**New themes.** Obsidian Mist is a soft true-black theme for OLED displays,
+and Catppuccin Mocha and Latte add the dark and light Catppuccin palettes. All
+eight built-in themes appear in the Theme Gallery, and `config.toml` can now name
+any of them, for example `theme = "obsidian-mist"` or
+`adaptive-theme = { dark = "catppuccin-mocha", light = "catppuccin-latte" }`,
+without saving a copy first. A file of the same name in `themes/` still wins.
 
-**Faster WSL on Windows.** WSL is warmed in the background from the first launch
-and stays warm after Automexia closes, so new WSL panes start sooner; a typed
-`wsl --shutdown` is respected. Set `keep-warm = false` under `[wsl]` to turn this
-off (see the troubleshooting guide). Pane tags now read Git, Docker, AWS, Azure, GCP
-and Terraform information from WSL distributions. Shell integration starts no
-extra process when Bash, Zsh or Fish source it on Linux.
+**Quick Actions.** A new manager filters, inspects, changes in bulk and undoes
+Quick Actions. Starters, table-row values, pasted text and errors work more
+reliably in the app.
 
-**Quick Actions and the Connection Hub.** Quick Actions can be previewed, browsed
-from starter actions, created with blanks, imported and exported inside the app.
-The Connection Hub remembers grouping and filters, accepts IPv6 and pasted
-`user@host:port` destinations, and can insert the reviewed SSH command at the
-prompt. Typed `ssh` keeps the private terminal type off remote hosts, and
-Automexia can install its terminal definition on a remote host when you ask.
+**Connection Hub and SSH.** The hub can scan the reviewed SSH files again without
+choosing them again and says what the scan skipped on purpose. It reads OpenSSH
+configuration the way OpenSSH does, and copied connection commands run on older
+OpenSSH clients. The preview command can select the `pwsh` shell, and shortcuts
+work on non-Latin keyboard layouts.
 
-**Agent panes.** Agent panes with approvals, rules, an audit log, a doctor check,
-worktrees and signed managed policy live in their own extension.
+**Terminal compatibility.** Text is measured with Unicode 18 data, and Unicode 18
+emoji are recognised. Added private mode 2048 size reports, the backarrow key
+mode (DECBKM), CSI 19 t and the modifyOtherKeys query. Origin mode sends the
+cursor home when it is turned on or off. Relative cursor moves now stop at the
+margins of a scrolling region, and a DCS string keeps UTF-8 text in its payload
+and still ends with `ESC \`. F21 to F25 now send their sequences, and the
+embeddable key encoder follows xterm and Ghostty on more key combinations.
 
-**Information tags.** Tags show cloud provider logos, the cloud account with its
-region, the Kubernetes context, and an optional Git changes marker.
+**Cursor, resizing and images.** A change to the cursor's shape, blinking or
+visibility is drawn at once instead of at the next output. The `vi-cursor` colour
+now colours the cursor while a pane is in Vi mode. Making the window narrower and
+then wide again keeps the cursor with its text, and output you cleared stays
+cleared. Images shown with Kitty Unicode placeholders now draw when a program
+transmits them and then places them, as Neovim image plugins do, and deleted
+image data gives its memory back.
 
-**Terminal compatibility and safety.** Added DECSTR, DECXCPR, the legacy
-alternate-screen modes, and color-scheme queries and change reports. Combining
-marks and Glyph Protocol outlines are bounded, and OSC 7, 8, 9 and 777 payloads
-are kept whole. Hint matching
-follows Ghostty for trailing text. Directory names can no longer inject terminal
-sequences through shell integration. macOS no longer throttles output through a
-zero baud rate, and keypad Enter types a carriage return instead of Ctrl+C. Bash
-before 4.4, including the macOS system Bash, now reports one command boundary
-per command. The terminfo entries advertise truecolor.
+**Command line, tables and settings.** `amx cd` takes places you name in a
+`[places]` table in `amx.toml`. The focused table viewer and Copy Table Output
+now hold up to 4,096 rows and 1 MiB, up from 256 rows and 256 KiB. A hand-edited
+`scroll.multiplier` or `scroll.divider` outside a safe range is clamped when the
+configuration is read. In a Flatpak sandbox, the host login shell starts with
+`TERM=xterm-256color` when the host has no Automexia terminfo entry.
 
-The release keeps the Windows DLL fixes and branded MSI setup from `0.0.3-alpha`.
-Automexia and its helpers include their C++ runtime; a separate Visual C++
-Redistributable is not needed. CMD integration loads from packaged resource paths.
+**Startup and responsiveness.** A new Fish or PowerShell 7 session loads the
+shell integration sooner, and a workspace checkpoint holds the terminal lock for
+less time.
 
-Download names still identify the platform, processor and package type. On
-Windows, startup explains when PowerShell policy blocks command tags and timing.
-See [PowerShell setup](https://github.com/AmjedAllaya/automexia/blob/main/docs/SHELL-INTEGRATION.md#windows-powershell-setup)
-for recovery steps or use `automexia -e cmd.exe` for an integrated Command Prompt.
-The existing `0.0.1_alpha`, `v0.0.2-alpha`, `v0.0.3-alpha` and `v0.0.4-alpha`
-releases are unchanged.
+**Security and extensions.** Wasmtime is updated for three RustSec advisories,
+and other dependencies are refreshed. The agent workspace can be turned on and
+off in Extensions.
 
-This release retains Fish 3.3 integration and openSUSE RPM dependency fixes.
-Package checks cover clean Ubuntu, Debian, Fedora and
-openSUSE environments, alongside the native Windows and macOS checks.
+The existing `0.0.1_alpha`, `v0.0.2-alpha`, `v0.0.3-alpha`, `v0.0.4-alpha` and
+`v0.0.5-alpha` releases are unchanged. This release keeps the Windows runtime
+bundling, branded MSI setup, clear download names and unsigned-alpha disclosures.
+Package checks cover clean Ubuntu, Debian, Fedora and openSUSE environments,
+alongside the native Windows and macOS checks.
 
 ## Choose your download
 
 | Download | Use this when |
 |---|---|
-| [Windows - Intel/AMD 64-bit (x64) - Installer (.msi)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-windows-x64-installer.msi) | Install on an Intel or AMD 64-bit Windows PC (most PCs). |
-| [Windows - Intel/AMD 64-bit (x64) - Portable (.zip)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-windows-x64-portable.zip) | Extract and run on an Intel or AMD 64-bit Windows PC, without installing. |
-| [Windows - ARM64 - Installer (.msi)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-windows-arm64-installer.msi) | Install on an ARM-based Windows PC, such as a Snapdragon PC. |
-| [Windows - ARM64 - Portable (.zip)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-windows-arm64-portable.zip) | Extract and run on an ARM-based Windows PC, without installing. |
-| [macOS - Apple Silicon and Intel - Installer (.dmg)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-macos-apple-silicon-and-intel.dmg) | Works on both Apple Silicon (M-series) and Intel Macs. Drag the app to Applications. |
-| [Linux - Debian/Ubuntu family - Intel/AMD 64-bit (.deb)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-linux-debian-ubuntu-x64.deb) | Use a DEB package manager on an Intel or AMD 64-bit PC. |
-| [Linux - Fedora/openSUSE family - Intel/AMD 64-bit (.rpm)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-linux-fedora-opensuse-x64.rpm) | Use an RPM package manager on an Intel or AMD 64-bit PC. |
-| [Linux - Intel/AMD 64-bit (x64) - Portable (.tar.gz)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-linux-x64-portable.tar.gz) | Extract manually on a compatible Intel or AMD 64-bit GNU/Linux system. |
-| [Linux - Debian/Ubuntu family - ARM64 (.deb)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-linux-debian-ubuntu-arm64.deb) | Use a DEB package manager on a 64-bit ARM device. |
-| [Linux - Fedora/openSUSE family - ARM64 (.rpm)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-linux-fedora-opensuse-arm64.rpm) | Use an RPM package manager on a 64-bit ARM device. |
-| [Linux - ARM64 - Portable (.tar.gz)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.5-alpha/automexia-0.0.5-alpha-linux-arm64-portable.tar.gz) | Extract manually on a compatible 64-bit ARM GNU/Linux system. |
+| [Windows - Intel/AMD 64-bit (x64) - Installer (.msi)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-windows-x64-installer.msi) | Install on an Intel or AMD 64-bit Windows PC (most PCs). |
+| [Windows - Intel/AMD 64-bit (x64) - Portable (.zip)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-windows-x64-portable.zip) | Extract and run on an Intel or AMD 64-bit Windows PC, without installing. |
+| [Windows - ARM64 - Installer (.msi)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-windows-arm64-installer.msi) | Install on an ARM-based Windows PC, such as a Snapdragon PC. |
+| [Windows - ARM64 - Portable (.zip)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-windows-arm64-portable.zip) | Extract and run on an ARM-based Windows PC, without installing. |
+| [macOS - Apple Silicon and Intel - Installer (.dmg)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-macos-apple-silicon-and-intel.dmg) | Works on both Apple Silicon (M-series) and Intel Macs. Drag the app to Applications. |
+| [Linux - Debian/Ubuntu family - Intel/AMD 64-bit (.deb)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-linux-debian-ubuntu-x64.deb) | Use a DEB package manager on an Intel or AMD 64-bit PC. |
+| [Linux - Fedora/openSUSE family - Intel/AMD 64-bit (.rpm)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-linux-fedora-opensuse-x64.rpm) | Use an RPM package manager on an Intel or AMD 64-bit PC. |
+| [Linux - Intel/AMD 64-bit (x64) - Portable (.tar.gz)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-linux-x64-portable.tar.gz) | Extract manually on a compatible Intel or AMD 64-bit GNU/Linux system. |
+| [Linux - Debian/Ubuntu family - ARM64 (.deb)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-linux-debian-ubuntu-arm64.deb) | Use a DEB package manager on a 64-bit ARM device. |
+| [Linux - Fedora/openSUSE family - ARM64 (.rpm)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-linux-fedora-opensuse-arm64.rpm) | Use an RPM package manager on a 64-bit ARM device. |
+| [Linux - ARM64 - Portable (.tar.gz)](https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/automexia-0.0.6-alpha-linux-arm64-portable.tar.gz) | Extract manually on a compatible 64-bit ARM GNU/Linux system. |
 
 **Check your processor:** Windows: Settings > System > About > System type. Linux: run `uname -m`; `x86_64` means x64, and `aarch64` or `arm64` means ARM64. macOS: the same DMG works on either chip type.
 

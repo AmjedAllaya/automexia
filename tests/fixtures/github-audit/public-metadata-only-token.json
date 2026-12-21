@@ -1,0 +1,188 @@
+{
+  "description": "Recorded shapes of the same public repository read with a fine-grained token that has Metadata read only. Names are fictional.",
+  "repository": "example-owner/example-terminal",
+  "responses": {
+    "/repos/example-owner/example-terminal": {
+      "status": 200,
+      "body": {
+        "id": 1000001,
+        "name": "example-terminal",
+        "full_name": "example-owner/example-terminal",
+        "private": false,
+        "visibility": "public",
+        "default_branch": "main",
+        "owner": {
+          "login": "example-owner",
+          "type": "User"
+        },
+        "permissions": {
+          "admin": false,
+          "maintain": false,
+          "push": false,
+          "triage": false,
+          "pull": true
+        }
+      }
+    },
+    "/repos/example-owner/example-terminal/rulesets?includes_parents=true&per_page=100&page=1": {
+      "status": 200,
+      "body": []
+    },
+    "/repos/example-owner/example-terminal/rules/branches/main?per_page=100&page=1": {
+      "status": 200,
+      "body": []
+    },
+    "/repos/example-owner/example-terminal/branches/main/protection": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/permissions": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/permissions/workflow": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/permissions/fork-pr-contributor-approval": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/secrets?per_page=100&page=1": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/variables?per_page=30&page=1": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/environments?per_page=100&page=1": {
+      "status": 200,
+      "body": {
+        "total_count": 0,
+        "environments": []
+      }
+    },
+    "/repos/example-owner/example-terminal/private-vulnerability-reporting": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/vulnerability-alerts": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/dependabot/alerts?per_page=1": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/automated-security-fixes": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/code-scanning/default-setup": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/code-scanning/analyses?per_page=1": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/immutable-releases": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/collaborators?affiliation=all&per_page=100&page=1": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/invitations?per_page=100&page=1": {
+      "status": 403,
+      "body": {
+        "message": "Resource not accessible by personal access token",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "403"
+      }
+    },
+    "/repos/example-owner/example-terminal/contents/.github/CODEOWNERS": {
+      "status": 404,
+      "body": {
+        "message": "Not Found",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "404"
+      }
+    },
+    "/repos/example-owner/example-terminal/contents/CODEOWNERS": {
+      "status": 200,
+      "body": {
+        "type": "file",
+        "encoding": "base64",
+        "size": 123,
+        "name": "CODEOWNERS",
+        "path": "CODEOWNERS",
+        "content": "IyBSZXBvc2l0b3J5LXdpZGUgZmFsbGJhY2suCiogQGV4YW1wbGUtb3duZXIKCi9kb2NzLyBAZXhh\nbXBsZS1vd25lciBAZXhhbXBsZS1vcmcvZG9jcy10ZWFtCi9wYWNrYWdpbmcvIEBleGFtcGxlLW1h\naW50YWluZXIK\n"
+      }
+    },
+    "/repos/example-owner/example-terminal/codeowners/errors": {
+      "status": 200,
+      "body": {
+        "errors": []
+      }
+    }
+  }
+}

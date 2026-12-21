@@ -27,8 +27,9 @@ pull request. It reports by default and blocks only when the repository sets
 collaborator cannot satisfy the rule; see
 [CI assurance](docs/CI-ASSURANCE.md#pull-request-policy).
 
-The current private GitHub Free repository cannot enforce those rulesets and
-has only one human collaborator. That remote state is an explicit release and
-capability-activation blocker, not active protection. Maintainers must use the
-authenticated audit in `.github/BRANCH-PROTECTION.md` after plan, visibility,
-or reviewer changes and must not claim enforcement from the local contract alone.
+The repository is public, so GitHub Free can enforce those rulesets, but none
+is configured yet and the repository has one human collaborator. That remote
+state is an explicit release and capability-activation blocker, not active
+protection. Maintainers must run the read-only audit in
+`.github/BRANCH-PROTECTION.md` after plan, visibility, or reviewer changes and
+must not claim enforcement from the local contract alone.

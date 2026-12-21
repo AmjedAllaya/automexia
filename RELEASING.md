@@ -19,21 +19,23 @@ The first public multi-platform tag is **`0.0.1_alpha`**, a GitHub prerelease
 that does not replace the stable “Latest” release. Its Cargo/application version
 is `0.0.1-alpha`; Windows MSI and Apple's numeric bundle fields use `0.0.1`.
 Apple's additional `AutomexiaReleaseVersion` field preserves the full version.
-The next authorized alpha is `v0.0.5-alpha`, with application version
-`0.0.5-alpha` and numeric package version `0.0.5`. Earlier published alphas
-remain immutable. Stable versions use `vX.Y.Z`.
+Every later alpha is `vX.Y.Z-alpha`, with application version `X.Y.Z-alpha` and
+numeric package version `X.Y.Z`. The version is the workspace version in the root
+`Cargo.toml`, the only hand-typed version; `tools/ci/version_bump.py` keeps every
+other version-bearing file in step with it. Earlier published alphas remain
+immutable. Stable versions use `vX.Y.Z`.
 
 `.github/workflows/release.yml` starts when an approved internal
-`release/<version>` PR merges into protected `main`. The version must be an
-explicitly supported alpha or a stable `X.Y.Z` version.
+`release/<version>` PR merges into protected `main`. The version must be
+`X.Y.Z-alpha` or a stable `X.Y.Z`, and equal to the workspace version.
 Pushing a tag alone does not publish. Merge release infrastructure changes
 separately first: the release PR gate rejects changes to workflows, packaging,
 release helpers and shell integration. That production channel retains its
 independent review, provenance and signing requirements. Owner-authorized alphas use the explicitly
 unsigned [first-alpha channel](docs/public-release/FIRST-ALPHA-NOTES.md) in
 `.github/workflows/first-alpha.yml`. It requires native quality, packaging and
-reproducibility gates, currently publishes only `v0.0.5-alpha`, and cannot publish a stable
-version. Windows is unsigned; macOS uses ad-hoc code signatures for execution
+reproducibility gates, publishes only the alpha that the workspace version names, and cannot publish a
+stable version. Windows is unsigned; macOS uses ad-hoc code signatures for execution
 but is not notarized. Signed checksums bind the final packages and disclosures.
 No OS trust or stable/long-duration certification is implied.
 
@@ -87,10 +89,11 @@ clarifications can make those downloads clearer without replacing them.
 
 ## Release preparation
 
-For local release preparation, run the helper with the workspace version:
+For local release preparation, run the helper with the workspace version, which
+`python3 tools/ci/version_bump.py show` prints:
 
 ```text
-cargo xtask release --version 0.0.5-alpha
+cargo xtask release --version <workspace version>
 ```
 
 On its first invocation for a version, this command assembles reviewed
@@ -286,6 +289,25 @@ After the workflow implementation has passed CI and merged to main, run
 `first-alpha.yml` from main with `acknowledgement=unsigned-first-alpha`.
 The workflow builds, tests and signs the complete bundle with read-only
 repository permissions. It never publishes a release or holds an owner token.
+
+The workflow names no version. It builds the version in the root `Cargo.toml`;
+the optional `version` input may only repeat that version, so a typo cannot build
+something other than what the checkout says. The optional `mode` input defaults
+to `release`, the only mode that exists today. Only the repository owner may
+dispatch it by hand, and only from `main`; a build for any commit other than the
+current tip of `main` is refused.
+
+The same file is also a callable workflow, so a release scheduler can start the
+identical jobs instead of a copy of them. A caller passes `version`, `commit`
+and `acknowledgement` (`channel` defaults to `alpha` and `mode` to `release`),
+may pass the `AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY` secret by name and never
+inherits secrets, and receives `version`, `commit`, `tree` and `bundle` (the name
+of the signed artifact) as outputs. The first job decides who may start a run
+from the run's own event, and refuses every event except the owner's dispatch and
+a scheduled run, so adding a trigger or a job condition cannot widen who may build.
+Builds queue per mode and version in a concurrency group that starts with
+`first-alpha-build-`; a caller must use a different group name so that the two
+never wait on each other.
 
 GitHub's immutable-release settings API requires administration-read access,
 which `GITHUB_TOKEN` cannot provide. Publication therefore uses the already

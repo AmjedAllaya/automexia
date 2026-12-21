@@ -590,7 +590,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             reservation.route_id,
             config.scrollback_history_limit,
         );
-        terminal.blinking_cursor = cursor_state.1;
+        terminal.set_default_cursor_style(cursor_state.0.state.content, cursor_state.1);
         let terminal: Arc<FairMutex<Crosswords<T>>> = Arc::new(FairMutex::new(terminal));
 
         #[cfg(not(target_os = "windows"))]
@@ -934,7 +934,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             route_id,
             config.scrollback_history_limit,
         );
-        terminal.blinking_cursor = cursor_state.1;
+        terminal.set_default_cursor_style(cursor_state.0.state.content, cursor_state.1);
         if history.is_some_and(|history| !terminal.restore_display(history)) {
             return Err("Invalid recovered display history".into());
         }
@@ -2261,9 +2261,12 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                         .renderable_content
                         .update_cursor_config(&config.cursor);
                     let mut terminal = context.terminal.lock();
-                    terminal.cursor_shape = config.cursor.shape;
-                    terminal.default_cursor_shape = config.cursor.shape;
-                    terminal.blinking_cursor = config.cursor.blinking;
+                    // A program's own cursor style survives the reload; the
+                    // new default shows once the program selects it again.
+                    terminal.set_default_cursor_style(
+                        config.cursor.shape,
+                        config.cursor.blinking,
+                    );
                 }
             }
         }
@@ -4010,6 +4013,50 @@ pub mod test {
         manager.add_context(true, 2);
         assert_eq!(manager.len(), 3);
         assert_eq!(manager.config.scrollback_history_limit, 4321);
+    }
+
+    #[test]
+    fn a_cursor_reload_leaves_the_style_a_program_chose_alone() {
+        use rio_backend::ansi::CursorShape;
+        let mut manager =
+            ContextManager::start_with_capacity(1, VoidListener {}, WindowId::from(0))
+                .unwrap();
+        let mut config = rio_backend::config::Config::default();
+        config.cursor.shape = CursorShape::Underline;
+        config.cursor.blinking = true;
+        manager.update_core_preferences(&config, true);
+
+        // An editor switches to a steady beam for insert mode.
+        let mut parser = rio_backend::performer::handler::Processor::default();
+        {
+            let mut terminal = manager.current().terminal.lock();
+            parser.advance(&mut *terminal, b"\x1b[6 q");
+            assert_eq!(terminal.cursor_shape, CursorShape::Beam);
+            assert!(!terminal.blinking_cursor);
+        }
+
+        // Saving the configuration with another cursor must not undo it.
+        config.cursor.shape = CursorShape::Block;
+        config.cursor.blinking = false;
+        manager.update_core_preferences(&config, true);
+        {
+            let mut terminal = manager.current().terminal.lock();
+            assert_eq!(terminal.cursor_shape, CursorShape::Beam);
+            assert!(!terminal.blinking_cursor);
+
+            // Selecting the default gives the new one.
+            parser.advance(&mut *terminal, b"\x1b[0 q");
+            assert_eq!(terminal.cursor_shape, CursorShape::Block);
+            assert!(!terminal.blinking_cursor);
+        }
+
+        // With no program in charge, the next reload shows at once.
+        config.cursor.shape = CursorShape::Underline;
+        config.cursor.blinking = true;
+        manager.update_core_preferences(&config, true);
+        let terminal = manager.current().terminal.lock();
+        assert_eq!(terminal.cursor_shape, CursorShape::Underline);
+        assert!(terminal.blinking_cursor);
     }
 
     #[test]

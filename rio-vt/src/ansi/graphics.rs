@@ -546,6 +546,13 @@ pub struct VirtualPlacement {
     pub height: u32,
 }
 
+/// Most virtual (`U=1`) placements one screen keeps. A placeholder cell that
+/// names no placement id is matched against every placement of its image on
+/// every frame, so the table is bounded; real clients register a handful per
+/// image, and re-placing an existing `(image, placement)` pair never counts
+/// against the limit.
+pub const MAX_VIRTUAL_PLACEMENTS: usize = 1024;
+
 /// Per-screen Kitty graphics state.
 ///
 /// Each terminal has two screens (main and alt). Per the kitty graphics
@@ -651,6 +658,17 @@ pub struct Graphics {
     /// keeps its own image set.
     pub kitty_inactive_screen: KittyScreenState,
 
+    /// Which pixels the frontend texture for each kitty image id holds, by
+    /// the `transmission_time` of the store they were queued from.
+    ///
+    /// Textures belong to the terminal, not to a screen: the main and the
+    /// alternate screen keep their own image stores, but both draw from the
+    /// one texture per id, so a same-id image on the other screen overwrites
+    /// it, and an eviction on either screen can free it. This map is
+    /// deliberately not swapped with the screens. An entry exists only while
+    /// a texture does, so it is bounded by the images still stored.
+    pub kitty_texture_contents: FxHashMap<u32, crate::time::Instant>,
+
     /// Counter for auto-assigning internal placement IDs.
     ///
     /// Per kitty spec, when a client asks to place an image without an
@@ -689,6 +707,7 @@ impl Default for Graphics {
             atlas_placements: Vec::new(),
             atlas_key_refs: FxHashMap::default(),
             kitty_inactive_screen: KittyScreenState::default(),
+            kitty_texture_contents: FxHashMap::default(),
             next_internal_placement_id: 0,
             kitty_graphics_dirty: false,
         }
@@ -836,7 +855,10 @@ impl Graphics {
         }
     }
 
-    pub fn swap_kitty_screen_state(&mut self) {
+    /// Returns whether pixel uploads were queued: an image placed on the
+    /// incoming screen whose texture the outgoing screen overwrote or freed
+    /// is sent again.
+    pub fn swap_kitty_screen_state(&mut self) -> bool {
         std::mem::swap(
             &mut self.kitty_images,
             &mut self.kitty_inactive_screen.kitty_images,
@@ -862,6 +884,75 @@ impl Graphics {
             &mut self.kitty_inactive_screen.atlas_key_refs,
         );
         self.kitty_graphics_dirty = true;
+        self.requeue_placed_kitty_images()
+    }
+
+    /// Whether the frontend texture for `image_id` holds the pixels of the
+    /// active screen's stored image.
+    pub fn is_kitty_uploaded(&self, image_id: u32) -> bool {
+        match self.kitty_images.get(&image_id) {
+            Some(stored) => {
+                self.kitty_texture_contents.get(&image_id)
+                    == Some(&stored.transmission_time)
+            }
+            None => false,
+        }
+    }
+
+    /// Queue the stored pixels of `image_id` for the GPU unless the texture
+    /// already holds them. Returns whether an upload was queued.
+    pub fn queue_kitty_upload(&mut self, image_id: u32) -> bool {
+        if self.is_kitty_uploaded(image_id) {
+            return false;
+        }
+        let Some(stored) = self.kitty_images.get(&image_id) else {
+            return false;
+        };
+        self.kitty_texture_contents
+            .insert(image_id, stored.transmission_time);
+        self.pending_images.push((image_id, stored.data.clone()));
+        true
+    }
+
+    /// Resend every placed image on the active screen whose texture no
+    /// longer holds its pixels. Returns whether anything was queued.
+    fn requeue_placed_kitty_images(&mut self) -> bool {
+        let mut stale: Vec<u32> = self
+            .kitty_placements
+            .keys()
+            .chain(self.kitty_virtual_placements.keys())
+            .map(|(img, _)| *img)
+            .filter(|img| !self.is_kitty_uploaded(*img))
+            .collect();
+        stale.sort_unstable();
+        stale.dedup();
+        let mut queued = false;
+        for img in stale {
+            queued |= self.queue_kitty_upload(img);
+        }
+        queued
+    }
+
+    /// Free the frontend texture for `image_id` if it holds the pixels of
+    /// the store stamped `transmission_time`; a texture holding the other
+    /// screen's image of the same id stays. Returns whether a removal was
+    /// queued.
+    fn release_kitty_texture(
+        &mut self,
+        image_id: u32,
+        transmission_time: crate::time::Instant,
+    ) -> bool {
+        if self.kitty_texture_contents.get(&image_id) != Some(&transmission_time) {
+            return false;
+        }
+        self.kitty_texture_contents.remove(&image_id);
+        // An upload of these pixels still waiting in the queue would land
+        // after the removal.
+        self.pending_images.retain(|(img, _)| *img != image_id);
+        self.texture_operations
+            .lock()
+            .push(rio_graphics::kitty_image_key(image_id));
+        true
     }
 
     /// Clear all kitty graphics state on both screens. Used by full reset.
@@ -881,6 +972,17 @@ impl Graphics {
         self.kitty_image_numbers.clear();
         self.kitty_placements.clear();
         self.kitty_virtual_placements.clear();
+
+        // The textures go with the images: queue their removal and drop the
+        // uploads that have not reached the frontend yet.
+        {
+            let mut removals = self.texture_operations.lock();
+            for id in self.kitty_texture_contents.keys() {
+                removals.push(rio_graphics::kitty_image_key(*id));
+            }
+        }
+        self.kitty_texture_contents.clear();
+        self.pending_images.clear();
 
         // Sixel/iTerm2 placements die with the reset too; queue every
         // referenced key (both screens) so the frontend frees the
@@ -927,7 +1029,28 @@ impl Graphics {
         image_number: Option<u32>,
         mut data: GraphicData,
     ) {
-        let now = crate::time::Instant::now();
+        // `transmission_time` doubles as the texture generation, so two
+        // stores of one id must never share it (a coarse clock can return
+        // the same instant twice).
+        let mut now = crate::time::Instant::now();
+        let previous = [
+            self.kitty_images
+                .get(&image_id)
+                .map(|s| s.transmission_time),
+            self.kitty_inactive_screen
+                .kitty_images
+                .get(&image_id)
+                .map(|s| s.transmission_time),
+            self.kitty_texture_contents.get(&image_id).copied(),
+        ]
+        .into_iter()
+        .flatten()
+        .max();
+        if let Some(previous) = previous {
+            if now <= previous {
+                now = previous + crate::time::Duration::from_nanos(1);
+            }
+        }
         data.transmit_time = now;
 
         // Evict before storing to protect images with active placements
@@ -937,6 +1060,9 @@ impl Graphics {
             let mut active = std::collections::HashSet::new();
             for placement in self.kitty_placements.values() {
                 active.insert(placement.image_id as u64);
+            }
+            for (img, _) in self.kitty_virtual_placements.keys() {
+                active.insert(*img as u64);
             }
             // Also protect the image we're about to store
             active.insert(image_id as u64);
@@ -982,14 +1108,33 @@ impl Graphics {
         &mut self,
         predicate: impl Fn(&u32, &StoredImage) -> bool,
     ) {
-        let before = self.kitty_images.len();
-        self.kitty_images.retain(|id, img| !predicate(id, img));
-        if self.kitty_images.len() != before {
+        let mut released = Vec::new();
+        let mut freed_bytes = 0usize;
+        self.kitty_images.retain(|id, img| {
+            let delete = predicate(id, img);
+            if delete {
+                released.push((*id, img.transmission_time));
+                freed_bytes += img.data.pixels.len();
+            }
+            !delete
+        });
+        if !released.is_empty() {
             self.kitty_graphics_dirty = true;
         }
-        // Clean up stale number mappings
+        // Deleted images no longer count toward the memory budget, and their
+        // textures go with them.
+        self.total_bytes = self.total_bytes.saturating_sub(freed_bytes);
+        for (id, transmission_time) in released {
+            self.release_kitty_texture(id, transmission_time);
+        }
+        // Clean up stale number mappings and the placements of images that
+        // are gone, so no placeholder or overlay points at missing pixels.
         self.kitty_image_numbers
             .retain(|_, id| self.kitty_images.contains_key(id));
+        self.kitty_placements
+            .retain(|_, p| self.kitty_images.contains_key(&p.image_id));
+        self.kitty_virtual_placements
+            .retain(|(img, _), _| self.kitty_images.contains_key(img));
     }
 
     /// Calculate the memory size of a graphic in bytes
@@ -1141,37 +1286,44 @@ impl Graphics {
         // Actually remove the evicted graphics from the right home.
         for (id, source) in evicted {
             let evicted_u32 = id.get() as u32;
-            match source {
+            let removed_kitty = match source {
                 CandidateSource::Pending => {
                     self.pending.retain(|g| g.id != id);
                     self.graphic_sizes.remove(&id);
+                    None
                 }
                 CandidateSource::ActiveKitty => {
-                    self.kitty_images.remove(&evicted_u32);
                     self.kitty_image_numbers.retain(|_, v| *v != evicted_u32);
                     self.kitty_graphics_dirty = true;
+                    self.kitty_images.remove(&evicted_u32)
                 }
                 CandidateSource::InactiveKitty => {
-                    self.kitty_inactive_screen.kitty_images.remove(&evicted_u32);
                     self.kitty_inactive_screen
                         .kitty_image_numbers
                         .retain(|_, v| *v != evicted_u32);
+                    self.kitty_inactive_screen.kitty_images.remove(&evicted_u32)
                 }
-            }
+            };
 
             // Remove timestamp (only used for pending atlas graphics)
             self.image_timestamps.remove(&id);
 
-            // Add to removal queue so GPU textures get cleaned up.
-            // The key namespace depends on where the image lived:
-            // kitty ids map verbatim, atlas graphics live above 2^32.
-            let key = match source {
-                CandidateSource::Pending => rio_graphics::atlas_image_key(id.get()),
-                CandidateSource::ActiveKitty | CandidateSource::InactiveKitty => {
-                    rio_graphics::kitty_image_key(id.get() as u32)
+            // Add to removal queue so GPU textures get cleaned up. Atlas
+            // graphics live above 2^32. A kitty texture is only freed when
+            // it holds the evicted pixels; otherwise it belongs to the other
+            // screen's image of the same id and stays.
+            match source {
+                CandidateSource::Pending => {
+                    self.texture_operations
+                        .lock()
+                        .push(rio_graphics::atlas_image_key(id.get()));
                 }
-            };
-            self.texture_operations.lock().push(key);
+                CandidateSource::ActiveKitty | CandidateSource::InactiveKitty => {
+                    if let Some(image) = removed_kitty {
+                        self.release_kitty_texture(evicted_u32, image.transmission_time);
+                    }
+                }
+            }
         }
 
         // Sweep dangling placements on both screens. A placement is
@@ -1186,6 +1338,8 @@ impl Graphics {
             self.kitty_images.keys().copied().collect();
         self.kitty_placements
             .retain(|_, p| active_ids.contains(&p.image_id));
+        self.kitty_virtual_placements
+            .retain(|(img, _), _| active_ids.contains(img));
         let inactive_ids: std::collections::HashSet<u32> = self
             .kitty_inactive_screen
             .kitty_images
@@ -1195,9 +1349,17 @@ impl Graphics {
         self.kitty_inactive_screen
             .kitty_placements
             .retain(|_, p| inactive_ids.contains(&p.image_id));
+        self.kitty_inactive_screen
+            .kitty_virtual_placements
+            .retain(|(img, _), _| inactive_ids.contains(img));
 
         // Update total_bytes
         self.total_bytes = self.total_bytes.saturating_sub(freed_bytes);
+
+        // Evicting an image whose texture the active screen still draws from
+        // (the other screen's copy of the same id, freed above) needs the
+        // pixels back.
+        self.requeue_placed_kitty_images();
 
         debug!(
             "Evicted {} bytes, new total: {}",
@@ -1218,6 +1380,10 @@ impl Graphics {
         // Overlay-based (kitty) liveness — use image_id directly
         for placement in self.kitty_placements.values() {
             active.insert(placement.image_id as u64);
+        }
+        // Placeholder cells keep a virtually placed image alive too.
+        for (img, _) in self.kitty_virtual_placements.keys() {
+            active.insert(*img as u64);
         }
         active
     }
@@ -1552,4 +1718,199 @@ fn test_graphics_no_eviction_when_under_limit() {
     // No eviction should occur
     assert_eq!(graphics.pending.len(), 1);
     assert_eq!(graphics.total_bytes, 50_000);
+}
+
+#[cfg(test)]
+mod kitty_texture_tests {
+    use super::*;
+    use rio_graphics::ColorType;
+
+    /// A square RGBA image of `side` pixels (`side * side * 4` bytes).
+    fn image(id: u32, side: usize) -> GraphicData {
+        GraphicData {
+            id: GraphicId::new(id as u64),
+            width: side,
+            height: side,
+            color_type: ColorType::Rgba,
+            pixels: vec![0u8; side * side * 4],
+            is_opaque: true,
+            resize: None,
+            display_width: None,
+            display_height: None,
+            transmit_time: crate::time::Instant::now(),
+        }
+    }
+
+    fn virtual_placement(image_id: u32) -> VirtualPlacement {
+        VirtualPlacement {
+            image_id,
+            placement_id: 1,
+            columns: 2,
+            rows: 2,
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        }
+    }
+
+    #[test]
+    fn eviction_protects_virtually_placed_images_and_sweeps_dangling_placements() {
+        let mut graphics = Graphics {
+            total_limit: 100_000,
+            ..Graphics::default()
+        };
+        // 100 x 100 RGBA is 40,000 bytes: two fit, three do not.
+        graphics.store_kitty_image(1, None, image(1, 100));
+        graphics
+            .kitty_virtual_placements
+            .insert((1, 1), virtual_placement(1));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        graphics.store_kitty_image(2, None, image(2, 100));
+        graphics
+            .kitty_virtual_placements
+            .insert((2, 1), virtual_placement(2));
+        graphics
+            .kitty_inactive_screen
+            .kitty_virtual_placements
+            .insert((7, 1), virtual_placement(7));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+
+        // Image 1 is older but its placeholders are still on screen; image 2
+        // lost its placement and goes first. The inactive screen's placement
+        // of an image that is not stored there is swept as dangling.
+        graphics.kitty_virtual_placements.remove(&(2, 1));
+        graphics.store_kitty_image(3, None, image(3, 100));
+        assert!(graphics.kitty_images.contains_key(&1));
+        assert!(!graphics.kitty_images.contains_key(&2));
+        assert!(graphics.kitty_images.contains_key(&3));
+        assert!(graphics.kitty_virtual_placements.contains_key(&(1, 1)));
+        assert!(!graphics
+            .kitty_inactive_screen
+            .kitty_virtual_placements
+            .contains_key(&(7, 1)));
+    }
+
+    #[test]
+    fn active_ids_include_images_kept_alive_by_placeholders() {
+        let mut graphics = Graphics::default();
+        graphics
+            .kitty_virtual_placements
+            .insert((9, 1), virtual_placement(9));
+        assert!(graphics.collect_active_graphic_ids().contains(&9));
+    }
+
+    #[test]
+    fn texture_record_follows_the_texture_across_screens() {
+        let mut graphics = Graphics {
+            total_limit: 100_000,
+            ..Graphics::default()
+        };
+
+        // Unknown image: nothing to upload, nothing recorded.
+        assert!(!graphics.queue_kitty_upload(1));
+        assert!(!graphics.is_kitty_uploaded(1));
+
+        graphics.store_kitty_image(1, None, image(1, 10));
+        assert!(!graphics.is_kitty_uploaded(1));
+        assert!(graphics.queue_kitty_upload(1));
+        assert!(graphics.is_kitty_uploaded(1));
+        assert!(!graphics.queue_kitty_upload(1));
+        assert_eq!(graphics.pending_images.len(), 1);
+        graphics
+            .kitty_virtual_placements
+            .insert((1, 1), virtual_placement(1));
+
+        // A retransmit is a new generation: the texture is stale.
+        graphics.store_kitty_image(1, None, image(1, 20));
+        assert!(!graphics.is_kitty_uploaded(1));
+        assert!(graphics.queue_kitty_upload(1));
+
+        // The other screen uploads its own image 1: the record follows the
+        // texture, not the screen. Nothing is placed over there yet.
+        assert!(!graphics.swap_kitty_screen_state());
+        graphics.store_kitty_image(1, None, image(1, 30));
+        assert!(graphics.queue_kitty_upload(1));
+        graphics.pending_images.clear();
+
+        // Coming back, the placed image's pixels are sent again, once.
+        assert!(graphics.swap_kitty_screen_state());
+        assert_eq!(graphics.pending_images.len(), 1);
+        assert_eq!(graphics.pending_images[0].1.width, 20);
+        assert!(graphics.is_kitty_uploaded(1));
+    }
+
+    #[test]
+    fn evicting_the_other_screens_copy_keeps_the_texture_of_the_active_one() {
+        let mut graphics = Graphics {
+            total_limit: 10_000,
+            ..Graphics::default()
+        };
+        // Main screen image 1 (1,600 bytes), then the alternate screen's own
+        // image 1 (3,600 bytes), which the texture now holds.
+        graphics.store_kitty_image(1, None, image(1, 20));
+        assert!(graphics.queue_kitty_upload(1));
+        graphics.swap_kitty_screen_state();
+        graphics.store_kitty_image(1, None, image(1, 30));
+        assert!(graphics.queue_kitty_upload(1));
+        graphics.pending_images.clear();
+
+        // A 6,400 byte image does not fit: the main screen's copy goes first,
+        // and its removal must not free the texture the active copy uses.
+        graphics.store_kitty_image(2, None, image(2, 40));
+        assert!(!graphics.kitty_inactive_screen.kitty_images.contains_key(&1));
+        assert!(graphics.kitty_images.contains_key(&1));
+        assert!(graphics.is_kitty_uploaded(1));
+        assert!(graphics.texture_operations.lock().is_empty());
+    }
+
+    #[test]
+    fn evicting_the_image_a_texture_holds_frees_the_texture() {
+        let mut graphics = Graphics {
+            total_limit: 10_000,
+            ..Graphics::default()
+        };
+        graphics.store_kitty_image(1, None, image(1, 20));
+        assert!(graphics.queue_kitty_upload(1));
+        graphics.swap_kitty_screen_state();
+
+        // The first screen's image 1 is now inactive and goes first. The
+        // upload that was still queued for it must not land after the removal.
+        graphics.store_kitty_image(2, None, image(2, 50));
+        assert!(!graphics.kitty_inactive_screen.kitty_images.contains_key(&1));
+        assert!(!graphics.kitty_texture_contents.contains_key(&1));
+        assert!(graphics.pending_images.is_empty());
+        assert_eq!(
+            graphics.texture_operations.lock().as_slice(),
+            &[rio_graphics::kitty_image_key(1)]
+        );
+    }
+
+    #[test]
+    fn deleting_images_returns_their_bytes_and_textures() {
+        let mut graphics = Graphics::default();
+        graphics.store_kitty_image(1, None, image(1, 10));
+        graphics.store_kitty_image(2, None, image(2, 10));
+        graphics.queue_kitty_upload(1);
+        graphics.queue_kitty_upload(2);
+        graphics.pending_images.clear();
+        graphics
+            .kitty_virtual_placements
+            .insert((1, 1), virtual_placement(1));
+        graphics
+            .kitty_virtual_placements
+            .insert((2, 1), virtual_placement(2));
+        assert_eq!(graphics.total_bytes, 800);
+
+        graphics.delete_kitty_images(|id, _| *id == 1);
+        assert_eq!(graphics.total_bytes, 400);
+        assert!(!graphics.kitty_virtual_placements.contains_key(&(1, 1)));
+        assert!(graphics.kitty_virtual_placements.contains_key(&(2, 1)));
+        assert!(!graphics.kitty_texture_contents.contains_key(&1));
+        assert!(graphics.kitty_texture_contents.contains_key(&2));
+        assert_eq!(
+            graphics.texture_operations.lock().as_slice(),
+            &[rio_graphics::kitty_image_key(1)]
+        );
+    }
 }

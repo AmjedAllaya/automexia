@@ -5,7 +5,8 @@
 use automexia_command_productivity::actions::{ColumnBinding, TableRowBinding};
 use automexia_ui_model::tables::{
     ColumnKind, CopyScope, Explorer, ExportError, ExportFormat, RowContext,
-    SortDirection, Table, MAX_FILTER_BYTES,
+    SortDirection, Table, TableLimits, MAX_FILTER_BYTES, MAX_TABLE_ROWS,
+    MAX_VIEWER_TABLE_ROWS,
 };
 use proptest::prelude::*;
 
@@ -872,4 +873,80 @@ fn what_counts_as_unset_is_the_same_for_sorting_and_for_actions() {
             "{text:?}"
         );
     }
+}
+
+/// The longest table the viewer holds: one header and 4,095 `ps`-shaped rows.
+/// PIDs are distinct and deliberately out of order.
+fn longest_viewer_rows() -> Vec<String> {
+    std::iter::once(format!("{:<8}{:<8}{}", "USER", "PID", "MEM"))
+        .chain((1..MAX_VIEWER_TABLE_ROWS).map(|n| {
+            let pid = (n * 7919) % 100_003;
+            format!(
+                "{:<8}{:<8}{}.{}%",
+                format!("u{}", n % 5),
+                pid,
+                n % 100,
+                n % 10
+            )
+        }))
+        .collect()
+}
+
+#[test]
+fn the_longest_viewer_table_sorts_filters_marks_and_copies_like_a_short_one() {
+    let source = longest_viewer_rows();
+    assert_eq!(source.len(), MAX_VIEWER_TABLE_ROWS);
+    let table = Table::detect_within(source.clone(), cells, TableLimits::VIEWER).unwrap();
+    let mut explorer = Explorer::new(&table).unwrap();
+    assert_eq!(explorer.total(), MAX_VIEWER_TABLE_ROWS - 1);
+    assert_eq!(explorer.column_kind(&table, 1), ColumnKind::Number);
+
+    // The cursor reaches the very last row, and that row is the last printed.
+    explorer.move_to(usize::MAX);
+    assert_eq!(explorer.cursor(), MAX_VIEWER_TABLE_ROWS - 2);
+    assert_eq!(explorer.cursor_row(), Some(MAX_VIEWER_TABLE_ROWS - 1));
+    explorer.move_to(0);
+
+    // Sorting by PID agrees with an independent sort of the printed numbers.
+    let pid = |row: usize| source[row][8..16].trim().parse::<u64>().unwrap();
+    explorer.set_column(1);
+    explorer.toggle_sort_at_cursor(&table);
+    let mut expected: Vec<u64> = (1..MAX_VIEWER_TABLE_ROWS).map(pid).collect();
+    expected.sort_unstable();
+    let ascending: Vec<u64> = explorer.shown().iter().map(|row| pid(*row)).collect();
+    assert_eq!(ascending, expected);
+    explorer.toggle_sort_at_cursor(&table);
+    expected.reverse();
+    let descending: Vec<u64> = explorer.shown().iter().map(|row| pid(*row)).collect();
+    assert_eq!(descending, expected);
+    explorer.toggle_sort_at_cursor(&table);
+    assert!(explorer.is_original_view());
+
+    // A filter agrees with an independent substring search.
+    explorer.set_filter(&table, "U3");
+    let matching: Vec<usize> = (1..MAX_VIEWER_TABLE_ROWS)
+        .filter(|row| source[*row].to_lowercase().contains("u3"))
+        .collect();
+    assert_eq!(explorer.shown(), matching);
+    // More rows than inline recognition could ever have held in one table.
+    assert!(explorer.shown().len() > MAX_TABLE_ROWS);
+
+    // Marking the shown rows copies exactly them, as printed, in order.
+    explorer.toggle_all();
+    assert_eq!(explorer.marked_count(), matching.len());
+    assert_eq!(explorer.scope(), CopyScope::Marked);
+    let copied = explorer.rows_text(&table).unwrap();
+    let expected_text: Vec<&str> =
+        matching.iter().map(|row| source[*row].as_str()).collect();
+    assert_eq!(copied, expected_text.join("\n"));
+    let csv = explorer.export(&table, ExportFormat::Csv).unwrap();
+    assert_eq!(csv.lines().count(), matching.len() + 1);
+    assert!(csv.starts_with("USER,PID,MEM\n"));
+
+    // A filter that hides every marked row leaves nothing marked behind.
+    explorer.set_filter(&table, "u4");
+    assert_eq!(explorer.marked_count(), 0);
+    explorer.reset(&table);
+    assert!(explorer.is_original_view());
+    assert_eq!(explorer.shown().len(), MAX_VIEWER_TABLE_ROWS - 1);
 }

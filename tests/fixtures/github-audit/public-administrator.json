@@ -1,0 +1,448 @@
+{
+  "description": "Recorded shapes of a public repository read with a repository administrator's token. Names are fictional.",
+  "repository": "example-owner/example-terminal",
+  "responses": {
+    "/repos/example-owner/example-terminal": {
+      "status": 200,
+      "body": {
+        "id": 1000001,
+        "name": "example-terminal",
+        "full_name": "example-owner/example-terminal",
+        "private": false,
+        "visibility": "public",
+        "default_branch": "main",
+        "owner": {
+          "login": "example-owner",
+          "type": "User"
+        },
+        "allow_merge_commit": false,
+        "allow_squash_merge": true,
+        "allow_rebase_merge": false,
+        "allow_auto_merge": false,
+        "delete_branch_on_merge": true,
+        "web_commit_signoff_required": true,
+        "permissions": {
+          "admin": true,
+          "maintain": true,
+          "push": true,
+          "triage": true,
+          "pull": true
+        },
+        "security_and_analysis": {
+          "dependabot_security_updates": {
+            "status": "enabled"
+          },
+          "secret_scanning": {
+            "status": "enabled"
+          },
+          "secret_scanning_non_provider_patterns": {
+            "status": "disabled"
+          },
+          "secret_scanning_push_protection": {
+            "status": "enabled"
+          },
+          "secret_scanning_validity_checks": {
+            "status": "disabled"
+          }
+        }
+      }
+    },
+    "/repos/example-owner/example-terminal/rulesets?includes_parents=true&per_page=100&page=1": {
+      "status": 200,
+      "body": [
+        {
+          "id": 101,
+          "name": "Protect main",
+          "target": "branch",
+          "source_type": "Repository",
+          "source": "example-owner/example-terminal",
+          "enforcement": "active"
+        },
+        {
+          "id": 102,
+          "name": "Protect release tags",
+          "target": "tag",
+          "source_type": "Repository",
+          "source": "example-owner/example-terminal",
+          "enforcement": "active"
+        }
+      ]
+    },
+    "/repos/example-owner/example-terminal/rulesets/101": {
+      "status": 200,
+      "body": {
+        "id": 101,
+        "name": "Protect main",
+        "target": "branch",
+        "source_type": "Repository",
+        "source": "example-owner/example-terminal",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "~DEFAULT_BRANCH"
+            ],
+            "exclude": []
+          }
+        },
+        "rules": [
+          {
+            "type": "deletion"
+          },
+          {
+            "type": "non_fast_forward"
+          },
+          {
+            "type": "required_linear_history"
+          },
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 1,
+              "dismiss_stale_reviews_on_push": true,
+              "require_code_owner_review": true,
+              "require_last_push_approval": true,
+              "required_review_thread_resolution": true,
+              "allowed_merge_methods": [
+                "squash"
+              ]
+            }
+          },
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": false,
+              "required_status_checks": [
+                {
+                  "context": "Rust quality and tests"
+                }
+              ]
+            }
+          }
+        ],
+        "current_user_can_bypass": "never"
+      }
+    },
+    "/repos/example-owner/example-terminal/rulesets/102": {
+      "status": 200,
+      "body": {
+        "id": 102,
+        "name": "Protect release tags",
+        "target": "tag",
+        "source_type": "Repository",
+        "source": "example-owner/example-terminal",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/tags/v*"
+            ],
+            "exclude": []
+          }
+        },
+        "rules": [
+          {
+            "type": "deletion"
+          },
+          {
+            "type": "update"
+          },
+          {
+            "type": "non_fast_forward"
+          }
+        ],
+        "current_user_can_bypass": "never"
+      }
+    },
+    "/repos/example-owner/example-terminal/rules/branches/main?per_page=100&page=1": {
+      "status": 200,
+      "body": [
+        {
+          "type": "deletion",
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "example-owner/example-terminal",
+          "ruleset_id": 101
+        },
+        {
+          "type": "non_fast_forward",
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "example-owner/example-terminal",
+          "ruleset_id": 101
+        },
+        {
+          "type": "pull_request",
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "example-owner/example-terminal",
+          "ruleset_id": 101
+        },
+        {
+          "type": "required_linear_history",
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "example-owner/example-terminal",
+          "ruleset_id": 101
+        },
+        {
+          "type": "required_status_checks",
+          "ruleset_source_type": "Repository",
+          "ruleset_source": "example-owner/example-terminal",
+          "ruleset_id": 101
+        }
+      ]
+    },
+    "/repos/example-owner/example-terminal/branches/main/protection": {
+      "status": 404,
+      "body": {
+        "message": "Branch not protected",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "404"
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/permissions": {
+      "status": 200,
+      "body": {
+        "enabled": true,
+        "allowed_actions": "selected",
+        "selected_actions_url": "https://api.github.com/repositories/1000001/actions/permissions/selected-actions",
+        "sha_pinning_required": true
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/permissions/selected-actions": {
+      "status": 200,
+      "body": {
+        "github_owned_allowed": true,
+        "verified_allowed": false,
+        "patterns_allowed": [
+          "taiki-e/install-action@*",
+          "anchore/sbom-action@*"
+        ]
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/permissions/workflow": {
+      "status": 200,
+      "body": {
+        "default_workflow_permissions": "read",
+        "can_approve_pull_request_reviews": false
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/permissions/fork-pr-contributor-approval": {
+      "status": 200,
+      "body": {
+        "approval_policy": "all_external_contributors"
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/secrets?per_page=100&page=1": {
+      "status": 200,
+      "body": {
+        "total_count": 2,
+        "secrets": [
+          {
+            "name": "EXAMPLE_SIGNING_KEY",
+            "created_at": "2026-01-02T03:04:05Z",
+            "updated_at": "2026-01-02T03:04:05Z"
+          },
+          {
+            "name": "EXAMPLE_APP_PRIVATE_KEY",
+            "created_at": "2026-01-02T03:04:05Z",
+            "updated_at": "2026-01-02T03:04:05Z"
+          }
+        ]
+      }
+    },
+    "/repos/example-owner/example-terminal/actions/variables?per_page=30&page=1": {
+      "status": 200,
+      "body": {
+        "total_count": 1,
+        "variables": [
+          {
+            "name": "EXAMPLE_RELEASE_MIN_APPROVALS",
+            "value": "fixture-variable-value-never-printed",
+            "created_at": "2026-01-02T03:04:05Z",
+            "updated_at": "2026-01-02T03:04:05Z"
+          }
+        ]
+      }
+    },
+    "/repos/example-owner/example-terminal/environments?per_page=100&page=1": {
+      "status": 200,
+      "body": {
+        "total_count": 1,
+        "environments": [
+          {
+            "id": 501,
+            "name": "release-publish",
+            "url": "https://api.github.com/repos/example-owner/example-terminal/environments/release-publish",
+            "can_admins_bypass": false,
+            "protection_rules": [
+              {
+                "id": 1,
+                "type": "required_reviewers",
+                "prevent_self_review": true,
+                "reviewers": [
+                  {
+                    "type": "User",
+                    "reviewer": {
+                      "login": "example-maintainer",
+                      "type": "User"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 2,
+                "type": "wait_timer",
+                "wait_timer": 15
+              },
+              {
+                "id": 3,
+                "type": "branch_policy"
+              }
+            ],
+            "deployment_branch_policy": {
+              "protected_branches": true,
+              "custom_branch_policies": false
+            }
+          }
+        ]
+      }
+    },
+    "/repos/example-owner/example-terminal/environments/release-publish/secrets?per_page=100&page=1": {
+      "status": 200,
+      "body": {
+        "total_count": 1,
+        "secrets": [
+          {
+            "name": "EXAMPLE_SIGNING_KEY",
+            "created_at": "2026-01-02T03:04:05Z",
+            "updated_at": "2026-01-02T03:04:05Z"
+          }
+        ]
+      }
+    },
+    "/repos/example-owner/example-terminal/environments/release-publish/variables?per_page=30&page=1": {
+      "status": 200,
+      "body": {
+        "total_count": 0,
+        "variables": []
+      }
+    },
+    "/repos/example-owner/example-terminal/private-vulnerability-reporting": {
+      "status": 200,
+      "body": {
+        "enabled": true
+      }
+    },
+    "/repos/example-owner/example-terminal/vulnerability-alerts": {
+      "status": 204,
+      "body": null
+    },
+    "/repos/example-owner/example-terminal/automated-security-fixes": {
+      "status": 200,
+      "body": {
+        "enabled": true,
+        "paused": false
+      }
+    },
+    "/repos/example-owner/example-terminal/code-scanning/default-setup": {
+      "status": 200,
+      "body": {
+        "state": "not-configured",
+        "languages": [
+          "actions",
+          "python",
+          "rust"
+        ],
+        "query_suite": "default",
+        "updated_at": null,
+        "schedule": null
+      }
+    },
+    "/repos/example-owner/example-terminal/code-scanning/analyses?per_page=1": {
+      "status": 200,
+      "body": [
+        {
+          "ref": "refs/heads/main",
+          "commit_sha": "0000000000000000000000000000000000000000",
+          "analysis_key": ".github/workflows/codeql.yml:analyze",
+          "environment": "{}",
+          "category": "/language:rust",
+          "created_at": "2026-12-01T10:00:00Z",
+          "results_count": 0,
+          "rules_count": 120,
+          "id": 9001,
+          "deletable": true,
+          "tool": {
+            "name": "CodeQL",
+            "version": "2.23.0"
+          }
+        }
+      ]
+    },
+    "/repos/example-owner/example-terminal/immutable-releases": {
+      "status": 200,
+      "body": {
+        "enabled": true,
+        "enforced_by_owner": false
+      }
+    },
+    "/repos/example-owner/example-terminal/collaborators?affiliation=all&per_page=100&page=1": {
+      "status": 200,
+      "body": [
+        {
+          "login": "example-owner",
+          "type": "User",
+          "role_name": "admin",
+          "permissions": {
+            "admin": true,
+            "maintain": true,
+            "push": true,
+            "triage": true,
+            "pull": true
+          }
+        },
+        {
+          "login": "example-maintainer",
+          "type": "User",
+          "role_name": "write",
+          "permissions": {
+            "admin": false,
+            "maintain": false,
+            "push": true,
+            "triage": true,
+            "pull": true
+          }
+        }
+      ]
+    },
+    "/repos/example-owner/example-terminal/invitations?per_page=100&page=1": {
+      "status": 200,
+      "body": []
+    },
+    "/repos/example-owner/example-terminal/contents/.github/CODEOWNERS": {
+      "status": 404,
+      "body": {
+        "message": "Not Found",
+        "documentation_url": "https://docs.github.com/rest",
+        "status": "404"
+      }
+    },
+    "/repos/example-owner/example-terminal/contents/CODEOWNERS": {
+      "status": 200,
+      "body": {
+        "type": "file",
+        "encoding": "base64",
+        "size": 123,
+        "name": "CODEOWNERS",
+        "path": "CODEOWNERS",
+        "content": "IyBSZXBvc2l0b3J5LXdpZGUgZmFsbGJhY2suCiogQGV4YW1wbGUtb3duZXIKCi9kb2NzLyBAZXhh\nbXBsZS1vd25lciBAZXhhbXBsZS1vcmcvZG9jcy10ZWFtCi9wYWNrYWdpbmcvIEBleGFtcGxlLW1h\naW50YWluZXIK\n"
+      }
+    },
+    "/repos/example-owner/example-terminal/codeowners/errors": {
+      "status": 200,
+      "body": {
+        "errors": []
+      }
+    }
+  }
+}

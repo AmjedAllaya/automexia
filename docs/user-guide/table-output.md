@@ -261,8 +261,9 @@ Quick Actions.
 Without a recognized header the columns are not reliable, so the explorer offers
 rows only: moving, filtering, marking and **Shift+Y**. Sorting, cell and column
 copy, insert, row actions and the copy formats need a header, and the viewer says
-so when you ask. A table is limited to the 256 rows described under Recognition and limits;
-a larger one is not captured and the viewer says why.
+so when you ask. The viewer holds a table of up to 4,096 rows and 1 MiB, described
+under Recognition and limits; a longer one is not captured and the viewer says
+why, rather than showing part of it.
 
 Columns never wrap in the focused view. Subtle separators mark rows and shared
 column gutters. Text is neutral: the viewer does not infer resource health,
@@ -289,8 +290,12 @@ ordinary terminal. Alternate-screen and mouse-reporting applications are not
 captured. Inline presentation is also disabled while terminal vi mode is active.
 Output with images or unsupported text decorations retains its ordinary rendering.
 
-Each recognized table is bounded to 256 KiB, 256 logical rows, 4,096 cells per row
-and 64 columns. Inline discovery examines at most 1,024 native rows and copies
+Each table recognized inline is bounded to 256 KiB, 256 logical rows, 4,096 cells per row
+and 64 columns. The focused viewer and **Copy Table Output** run only when you ask,
+so they hold a longer table: up to 4,096 rows and 1 MiB, with the same cell and
+column bounds. That is what lets you sort, filter, mark and copy a long `ps`,
+`kubectl get pods -A` or `lsof` listing; the same table still appears inline only
+while it fits the inline limits. Inline discovery examines at most 1,024 native rows and copies
 at most 64 Ki native cells near the viewport, retaining at most four table
 surfaces and trying at most eight header starts per contiguous block. Candidate
 schema probes and final detection share a ceiling of 32 model attempts,
@@ -312,8 +317,12 @@ is exceeded, the original terminal output remains available.
 Enlarging the pane allows a supported inline layout to return.
 
 Opening the focused viewer without a selection discovers candidates within at
-most 4,096 native rows and 256 Ki native cells. Select a smaller complete table
-if a capture limit is exceeded. A selection beginning halfway through a
+most 4,352 native rows and 1 Mi native cells ending at the current scroll
+position: room for the longest table the viewer holds plus the prompt and the
+output after it. A table over 4,096 rows or 1 MiB is not shown cut short. Neither
+is one whose first rows lie above that range, because its header would be
+missing; the viewer says the table exceeds its limits instead. Select the
+table's rows to open it, or select a smaller part. A selection beginning halfway through a
 row or a command that already truncated or hard-wrapped its output may not form
 a recognizable table; the view cannot reconstruct missing application data.
 
