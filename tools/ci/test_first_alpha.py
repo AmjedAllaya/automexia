@@ -81,6 +81,48 @@ class FirstAlphaTests(unittest.TestCase):
             with self.assertRaises((ValueError, OSError)):
                 alpha.verify_brand(root)
 
+    def brand_fixture(self, directory, version='0.0.9-alpha'):
+        import shutil
+        root = Path(directory)
+        shutil.copytree(ROOT / 'assets/brand', root / 'assets/brand')
+        (root / 'Cargo.toml').write_text(f'[workspace.package]\nversion = "{version}"\n')
+        return root
+
+    def test_one_owner_approval_covers_every_alpha_of_the_approved_artwork(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for version in ('0.0.9-alpha', '0.1.0-alpha', '1.0.0-alpha'):
+                root = self.brand_fixture(directory, version) if version == '0.0.9-alpha' else Path(directory)
+                (root / 'Cargo.toml').write_text(f'[workspace.package]\nversion = "{version}"\n')
+                with self.subTest(version=version):
+                    report = alpha.verify_brand(root)
+                    self.assertTrue(report['owner_authorized_alpha'])
+                    self.assertFalse(report['stable_approval'])
+
+    def test_brand_approval_needs_the_channel_the_owner_and_the_exact_image(self):
+        manifest = (ROOT / 'assets/brand/ASSET-MANIFEST.toml').read_text(encoding='utf-8')
+        self.assertIn('channel = "alpha"', manifest)
+        digest = manifest.split('[first_alpha]')[1].split('source_sha256 = "')[1].split('"')[0]
+        cases = {
+            'no channel': manifest.replace('channel = "alpha"\n', ''),
+            'another channel': manifest.replace('channel = "alpha"', 'channel = "stable"'),
+            'revoked': manifest.replace('owner_authorized = true', 'owner_authorized = false'),
+            'owner flag missing': manifest.replace('owner_authorized = true\n', ''),
+            'a different image': manifest.replace(f'source_sha256 = "{digest}"', 'source_sha256 = "' + '0' * 64 + '"'),
+            'one version only': manifest.replace('channel = "alpha"', 'version = "0.0.9-alpha"'),
+        }
+        for name, text in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                root = self.brand_fixture(directory)
+                (root / 'assets/brand/ASSET-MANIFEST.toml').write_text(text, encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    alpha.verify_brand(root)
+
+    def test_brand_approval_never_applies_to_a_stable_release(self):
+        for version in ('0.0.9', '1.0.0'):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaises(ValueError):
+                    alpha.verify_brand(self.brand_fixture(directory, version))
+
     def test_brand_source_mismatch_rejected(self):
         import shutil
         with tempfile.TemporaryDirectory() as directory:
