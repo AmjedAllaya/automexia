@@ -9,7 +9,8 @@ and never finishes inside the job's deadline. Every first-alpha run failed at
 that step on `macos-26-intel`, which keeps the release gate from ever passing.
 
 On Intel this installer therefore creates a private environment from exact,
-prebuilt conda-forge packages with a micromamba binary whose SHA-256 is pinned
+prebuilt conda-forge packages. The micromamba binary comes from the pinned
+conda-forge package, whose SHA-256 and whose binary's SHA-256 are both pinned
 here. Nothing is installed system-wide and only the three needed executables are
 exposed to later workflow steps, so other tools in the environment cannot shadow
 the runner's own. These tools only run the unsigned QA checks; they are never
@@ -25,16 +26,23 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-# Pinned micromamba release; update the version and digest together.
+# Pinned micromamba release; update the version and both digests together.
+# The binary comes from the conda-forge package, not from the GitHub release
+# asset of the same version: a channel package cannot be replaced in place,
+# while that asset was uploaded again after this pin was first written, so its
+# bytes no longer matched and the Intel job failed on every run.
 MICROMAMBA_VERSION = "2.10.0-0"
 MICROMAMBA_URL = (
-    "https://github.com/mamba-org/micromamba-releases/releases/download/"
-    f"{MICROMAMBA_VERSION}/micromamba-osx-64"
+    "https://conda.anaconda.org/conda-forge/osx-64/"
+    f"micromamba-{MICROMAMBA_VERSION}.tar.bz2"
 )
+MICROMAMBA_PACKAGE_SHA256 = "17b20c4271d65c030a5c86788f5ca86eb575187209f626edabdb8c6a875c6838"
+MICROMAMBA_MEMBER = "bin/micromamba"
 MICROMAMBA_SHA256 = "8421462a1ef1df9f7acd114f9e2a24c1332ce4f4e29f44465b4acb44e2755172"
 MICROMAMBA_MAX_BYTES = 128 * 1024 * 1024
 CONDA_CHANNEL = "conda-forge"
@@ -97,16 +105,45 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def read_member(package: Path, member_name: str) -> bytes:
+    """Read one regular file from a package that already matched its pinned digest."""
+    try:
+        with tarfile.open(package, "r:bz2") as archive:
+            member = archive.getmember(member_name)
+            if not member.isreg():
+                raise RuntimeError(f"{member_name} in the micromamba package is not a regular file")
+            if member.size > MICROMAMBA_MAX_BYTES:
+                raise RuntimeError(f"{member_name} in the micromamba package is too large")
+            handle = archive.extractfile(member)
+            if handle is None:
+                raise RuntimeError(f"{member_name} in the micromamba package cannot be read")
+            return handle.read(MICROMAMBA_MAX_BYTES + 1)
+    except KeyError as error:
+        raise RuntimeError(f"the micromamba package does not contain {member_name}") from error
+    except (tarfile.TarError, EOFError) as error:
+        raise RuntimeError("the micromamba package cannot be read") from error
+
+
 def fetch_micromamba(destination: Path) -> Path:
-    """Download the pinned micromamba and refuse anything but the pinned bytes."""
-    subprocess.run(download_command(MICROMAMBA_URL, destination), check=True,
-                   timeout=DOWNLOAD_TIMEOUT_SECONDS)
-    actual = sha256_of(destination)
+    """Download the pinned package and keep only its pinned micromamba binary."""
+    package = destination.with_name(destination.name + ".package")
+    try:
+        subprocess.run(download_command(MICROMAMBA_URL, package), check=True,
+                       timeout=DOWNLOAD_TIMEOUT_SECONDS)
+        actual = sha256_of(package)
+        if actual != MICROMAMBA_PACKAGE_SHA256:
+            raise RuntimeError(
+                f"micromamba package {MICROMAMBA_VERSION} does not match its pinned digest "
+                f"(expected {MICROMAMBA_PACKAGE_SHA256}, got {actual})")
+        payload = read_member(package, MICROMAMBA_MEMBER)
+    finally:
+        package.unlink(missing_ok=True)
+    actual = hashlib.sha256(payload).hexdigest()
     if actual != MICROMAMBA_SHA256:
-        destination.unlink(missing_ok=True)
         raise RuntimeError(
             f"micromamba {MICROMAMBA_VERSION} does not match its pinned digest "
             f"(expected {MICROMAMBA_SHA256}, got {actual})")
+    destination.write_bytes(payload)
     destination.chmod(0o755)
     return destination
 

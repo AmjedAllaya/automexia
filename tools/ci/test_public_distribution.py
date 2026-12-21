@@ -373,12 +373,46 @@ class PublicSbomPreparationTests(unittest.TestCase):
         self.prepare()
         self.assertEqual(first, {p.name: p.read_bytes() for p in self.output.iterdir()})
 
+    def test_file_entries_rooted_in_the_virtual_scan_filesystem_reduce_to_approved_names(self) -> None:
+        # Syft 1.57 writes file entries as "/Cargo.lock" and "/packages/NAME"
+        # instead of the host path that earlier releases wrote.
+        package = "packages/automexia-terminal-fixture.deb"
+        allowed = frozenset({"Cargo.lock", package})
+        digest = [{"algorithm": "SHA256", "checksumValue": "b" * 64}]
+        spdx, cdx = sbom_documents()
+        spdx["files"][0]["fileName"] = "/Cargo.lock"
+        spdx["files"].append({"SPDXID": "SPDXRef-File-package", "fileName": "/" + package, "checksums": digest})
+        cdx["components"][-1]["name"] = "/Cargo.lock"
+        cdx["components"].append({"type": "file", "bom-ref": "file-package", "name": "/" + package,
+                                  "hashes": [{"alg": "SHA-256", "content": "b" * 64}]})
+        self.write(spdx, cdx)
+        DISTRIBUTION.prepare_public_sboms(self.source, self.output, self.scan, VERSION, allowed_inputs=allowed)
+        written_spdx = json.loads((self.output / "automexia-terminal.spdx.json").read_text(encoding="utf-8"))
+        written_cdx = json.loads((self.output / "automexia-terminal.cdx.json").read_text(encoding="utf-8"))
+        self.assertEqual({file["fileName"] for file in written_spdx["files"]}, allowed)
+        self.assertEqual({c["name"] for c in written_cdx["components"] if c["type"] == "file"}, allowed)
+        # Without an approval for the package, the same rooted name stays rejected.
+        before = {p.name: p.read_bytes() for p in self.output.iterdir()}
+        with self.assertRaises(DISTRIBUTION.DistributionError):
+            DISTRIBUTION.prepare_public_sboms(self.source, self.output, self.scan, VERSION,
+                                              allowed_inputs=frozenset({"Cargo.lock"}))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.output.iterdir()})
+        for value in ("/packages/unapproved.deb", "/etc/passwd"):
+            spdx_bad = copy.deepcopy(spdx)
+            spdx_bad["files"][0]["fileName"] = value
+            self.write(spdx_bad, cdx)
+            with self.assertRaises(DISTRIBUTION.DistributionError):
+                DISTRIBUTION.prepare_public_sboms(self.source, self.output, self.scan, VERSION,
+                                                  allowed_inputs=allowed)
+            self.assertEqual(before, {p.name: p.read_bytes() for p in self.output.iterdir()})
+
     def test_rejected_paths_or_unknown_metadata_leave_both_outputs_untouched(self) -> None:
         self.write(*sbom_documents())
         self.prepare()
         before = {p.name: p.read_bytes() for p in self.output.iterdir()}
         for value in (str(self.root / "other" / "Cargo.lock"), str(self.scan / ".." / "Cargo.lock"),
-                      "../Cargo.lock", "packages/unapproved.deb", "file:///Cargo.lock", "%2FCargo.lock"):
+                      "../Cargo.lock", "packages/unapproved.deb", "file:///Cargo.lock", "%2FCargo.lock",
+                      "/packages/unapproved.deb", "/etc/passwd", "//Cargo.lock", "/./Cargo.lock"):
             with self.subTest(case="rejected location"):
                 spdx, cdx = sbom_documents()
                 cdx["components"][-1]["name"] = value

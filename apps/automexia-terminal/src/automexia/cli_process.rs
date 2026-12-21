@@ -365,12 +365,12 @@ fn spawn_owned(
         // the suspended child. Flags on the raw Command would be replaced.
         let mut flags = process_wrap::std::CreationFlags(Default::default());
         if isolated_group {
-            flags.0 .0 |= CREATE_NEW_PROCESS_GROUP;
+            flags.0 |= CREATE_NEW_PROCESS_GROUP;
         }
         if console_window == ConsoleWindow::Hidden {
-            flags.0 .0 |= CREATE_NO_WINDOW;
+            flags.0 |= CREATE_NO_WINDOW;
         }
-        if flags.0 .0 != 0 {
+        if flags.0 != 0 {
             command.wrap(flags);
         }
         if let Some(completion) = &completion {
