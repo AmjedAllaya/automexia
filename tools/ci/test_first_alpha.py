@@ -6,24 +6,47 @@ import tempfile
 import unittest
 
 import first_alpha as alpha
+import release_identity as identity
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class FirstAlphaTests(unittest.TestCase):
     def test_exact_owner_authorized_identity_only(self):
-        alpha.validate_identity('0.0.6-alpha', 'v0.0.6-alpha', 'a' * 40)
-        for version, tag, commit in [('1.0.0', 'v1.0.0', 'a'*40),
-                                     ('0.0.1-alpha', '0.0.1_alpha', 'a'*40),
-                                     ('0.0.2-alpha', 'v0.0.2-alpha', 'a'*40),
-                                     ('0.0.3-alpha', 'v0.0.3-alpha', 'a'*40),
-                                     ('0.0.4-alpha', 'v0.0.4-alpha', 'a'*40),
-                                     ('0.0.5-alpha', 'v0.0.5-alpha', 'a'*40),
-                                     ('0.0.7-alpha', 'v0.0.7-alpha', 'a'*40),
-                                     ('0.0.6-alpha', 'v0.0.6-alpha', 'main')]:
-            with self.subTest(version=version, tag=tag, commit=commit):
+        version, tag = alpha.current_alpha()
+        self.assertEqual(version, identity.cargo_version(ROOT))
+        self.assertEqual(tag, identity.release_tag(version))
+        alpha.validate_identity(version, tag, 'a' * 40)
+        numeric = identity.native_version(version)
+        major, minor, patch = (int(part) for part in numeric.split('.'))
+        # Every other release, past or future, is refused until Cargo.toml names it.
+        others = [f'{major}.{minor}.{patch + 1}-alpha', f'{major}.{minor + 1}.0-alpha',
+                  numeric, '1.0.0', '0.0.1-alpha', '0.0.2-alpha']
+        if patch:
+            others.append(f'{major}.{minor}.{patch - 1}-alpha')
+        for other in others:
+            with self.subTest(version=other):
                 with self.assertRaises(ValueError):
-                    alpha.validate_identity(version, tag, commit)
+                    alpha.validate_identity(other, identity.release_tag(other), 'a' * 40)
+        for version_, tag_, commit in [(version, 'v9.9.9-alpha', 'a' * 40), ('0.0.1-alpha', tag, 'a' * 40),
+                                       (version, tag, 'main'), (version, tag, 'A' * 40), (version, tag, 'a' * 39)]:
+            with self.subTest(version=version_, tag=tag_, commit=commit):
+                with self.assertRaises(ValueError):
+                    alpha.validate_identity(version_, tag_, commit)
+
+    def test_constants_follow_the_workspace_manifest_and_a_new_alpha_needs_no_edit(self):
+        self.assertEqual((alpha.ALPHA_VERSION, alpha.ALPHA_TAG), alpha.current_alpha())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for version, tag in (('0.0.7-alpha', 'v0.0.7-alpha'), ('0.0.1-alpha', '0.0.1_alpha'),
+                                 ('0.1.0-alpha', 'v0.1.0-alpha')):
+                (root / 'Cargo.toml').write_text(f'[workspace.package]\nversion = "{version}"\n')
+                with self.subTest(version=version):
+                    self.assertEqual(alpha.current_alpha(root), (version, tag))
+            for version in ('0.0.7', '0.0.7-beta', '00.0.7-alpha'):
+                (root / 'Cargo.toml').write_text(f'[workspace.package]\nversion = "{version}"\n')
+                with self.subTest(version=version), self.assertRaises(ValueError):
+                    alpha.current_alpha(root)
 
     def test_publication_requires_exact_main_and_explicit_acknowledgement(self):
         alpha.authorize('a'*40, 'a'*40, 'refs/heads/main', 'unsigned-first-alpha')
@@ -74,7 +97,7 @@ class FirstAlphaTests(unittest.TestCase):
         self.assertEqual(report['checksum_manifest'], 'minisign')
 
     def test_publisher_rejects_missing_or_forged_signing_disclosure(self):
-        manifest = {'version': '0.0.6-alpha', 'tag': 'v0.0.6-alpha',
+        manifest = {'version': alpha.ALPHA_VERSION, 'tag': alpha.ALPHA_TAG,
                     'source_commit': 'a'*40, 'channel': 'first-alpha',
                     'os_signing': alpha.signing_disclosure(),
                     'branding': {'stable_approval': False}}
