@@ -48,6 +48,98 @@ class FirstAlphaTests(unittest.TestCase):
                 with self.subTest(version=version), self.assertRaises(ValueError):
                     alpha.current_alpha(root)
 
+    def request(self, **overrides):
+        sha = 'a' * 40
+        values = dict(event='workflow_dispatch', actor='AmjedAllaya', owner='amjedallaya', ref='refs/heads/main',
+                      sha=sha, main=sha, acknowledgement='unsigned-first-alpha')
+        values.update(overrides)
+        return values
+
+    def test_only_the_schedule_and_the_owner_may_start_a_build(self):
+        version, tag = alpha.current_alpha()
+        expected = {'commit': 'a' * 40, 'version': version, 'tag': tag, 'channel': 'alpha', 'mode': 'release'}
+        accepted = [dict(), dict(actor='amjedallaya'), dict(actor='AMJEDALLAYA'),
+                    dict(event='schedule', actor='github-actions[bot]'), dict(event='schedule', actor=''),
+                    dict(event='schedule', actor='someone-else')]
+        for overrides in accepted:
+            with self.subTest(accepted=overrides):
+                self.assertEqual(alpha.resolve_run(**self.request(**overrides)), expected)
+        refused = [dict(actor='someone-else'), dict(actor=''), dict(owner=''), dict(actor='amjedallaya-2'),
+                   dict(actor='', owner=''), dict(event='push'), dict(event='pull_request'),
+                   dict(event='pull_request_target'), dict(event='workflow_run'), dict(event='repository_dispatch'),
+                   dict(event='issue_comment'), dict(event='release'), dict(event='workflow_call'),
+                   dict(event=''), dict(event='SCHEDULE'), dict(event='schedule\n'), dict(event='workflow_dispatch '),
+                   dict(event='schedule;workflow_dispatch')]
+        for overrides in refused:
+            with self.subTest(refused=overrides), self.assertRaises(ValueError):
+                alpha.resolve_run(**self.request(**overrides))
+
+    def test_a_build_is_authorized_only_for_the_exact_current_main_commit(self):
+        sha = 'a' * 40
+        for overrides in (dict(main='b' * 40), dict(main=''), dict(ref='refs/heads/feature'),
+                          dict(ref='refs/tags/v1'), dict(ref=''), dict(acknowledgement=''),
+                          dict(acknowledgement='unsigned-first-alpha '), dict(sha='A' * 40), dict(sha='a' * 39),
+                          dict(sha='', main=''), dict(commit='b' * 40), dict(commit='main'),
+                          dict(commit=sha + '\n'), dict(channel='stable'), dict(channel='ALPHA'),
+                          dict(mode='rehearsal'), dict(mode='publish'), dict(mode='RELEASE')):
+            with self.subTest(refused=overrides), self.assertRaises(ValueError):
+                alpha.resolve_run(**self.request(**overrides))
+        for overrides in (dict(commit=sha), dict(commit=''), dict(channel='alpha'), dict(channel=''),
+                          dict(mode='release'), dict(mode=''), dict(version=alpha.current_alpha()[0]),
+                          dict(version='')):
+            with self.subTest(accepted=overrides):
+                self.assertEqual(alpha.resolve_run(**self.request(**overrides))['commit'], sha)
+
+    def test_the_requested_version_must_be_the_workspace_version_of_the_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'Cargo.toml').write_text('[workspace.package]\nversion = "0.0.9-alpha"\n')
+            self.assertEqual(alpha.resolve_run(**self.request(root=root))['version'], '0.0.9-alpha')
+            self.assertEqual(alpha.resolve_run(**self.request(root=root, version='0.0.9-alpha'))['tag'],
+                             'v0.0.9-alpha')
+            for version in ('0.0.8-alpha', '0.0.10-alpha', '0.0.9', '0.0.9-beta', ' 0.0.9-alpha', '1.0.0'):
+                with self.subTest(version=version), self.assertRaises(ValueError):
+                    alpha.resolve_run(**self.request(root=root, version=version))
+            for text in ('[workspace.package]\nversion = "0.0.9"\n', '[workspace.package]\nversion = "x"\n', ''):
+                (root / 'Cargo.toml').write_text(text)
+                with self.subTest(workspace=text), self.assertRaises(ValueError):
+                    alpha.resolve_run(**self.request(root=root))
+
+    def test_errors_never_echo_a_request_value_into_the_log(self):
+        hostile = '::add-mask::secret\n::error::forged'
+        for field in ('event', 'actor', 'ref', 'version', 'commit', 'channel', 'mode', 'acknowledgement', 'main'):
+            with self.subTest(field=field):
+                try:
+                    alpha.resolve_run(**self.request(**{field: hostile}))
+                except ValueError as error:
+                    self.assertNotIn('::', str(error))
+                    self.assertNotIn('secret', str(error))
+                else:
+                    self.fail(f'{field} accepted a hostile value')
+
+    def test_the_command_line_prints_only_validated_values_and_fails_closed(self):
+        import subprocess
+        import sys
+        sha = 'a' * 40
+        base = [sys.executable, str(ROOT / 'tools/ci/first_alpha.py'), 'resolve', '--event', 'workflow_dispatch',
+                '--actor', 'Owner', '--owner', 'owner', '--ref', 'refs/heads/main', '--sha', sha, '--main', sha,
+                '--acknowledgement', 'unsigned-first-alpha', '--version', '', '--commit', '', '--channel', '',
+                '--mode', '']
+        result = subprocess.run(base, capture_output=True, text=True, timeout=30)
+        version, tag = alpha.current_alpha()
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertEqual(result.stdout.splitlines(), [f'commit={sha}', f'version={version}', f'tag={tag}',
+                                                      'channel=alpha', 'mode=release'])
+        for name, value in (('--actor', 'intruder'), ('--event', 'push'), ('--main', 'b' * 40),
+                            ('--mode', 'rehearsal'), ('--version', '9.9.9-alpha'), ('--acknowledgement', 'yes')):
+            arguments = list(base)
+            arguments[arguments.index(name) + 1] = value
+            with self.subTest(argument=name):
+                result = subprocess.run(arguments, capture_output=True, text=True, timeout=30)
+                self.assertEqual((result.returncode, result.stdout), (1, ''))
+                self.assertTrue(result.stderr.startswith('first_alpha: '))
+                self.assertNotIn(value, result.stderr)
+
     def test_publication_requires_exact_main_and_explicit_acknowledgement(self):
         alpha.authorize('a'*40, 'a'*40, 'refs/heads/main', 'unsigned-first-alpha')
         for expected, actual, ref, approval in [

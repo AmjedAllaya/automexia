@@ -50,19 +50,68 @@ def __getattr__(name: str) -> str:
     raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 
-def validate_identity(version: str, tag: str, commit: str) -> None:
-    if (version, tag) != current_alpha():
+def validate_identity(version: str, tag: str, commit: str, root: Path = ROOT) -> None:
+    if (version, tag) != current_alpha(root):
         raise ValueError('this workflow is restricted to the currently authorized alpha')
     if re.fullmatch(r'[0-9a-f]{40}', commit) is None:
         raise ValueError('a full immutable source commit is required')
 
 
-def authorize(expected: str, actual: str, ref: str, acknowledgement: str) -> None:
-    validate_identity(*current_alpha(), expected)
+def authorize(expected: str, actual: str, ref: str, acknowledgement: str, root: Path = ROOT) -> None:
+    validate_identity(*current_alpha(root), expected, root)
     if actual != expected or ref != 'refs/heads/main':
         raise ValueError('publication must use the exact current main revision')
     if acknowledgement != 'unsigned-first-alpha':
         raise ValueError('explicit unsigned-first-alpha acknowledgement required')
+
+
+# Events that may start a build. `schedule` is the unattended train; a manual run
+# is the owner's. A reusable-workflow call reports its caller's event, so a build
+# called from either of those is accepted and one called from anything else is not.
+SCHEDULED_EVENTS = frozenset({'schedule'})
+MANUAL_EVENTS = frozenset({'workflow_dispatch'})
+CHANNELS = frozenset({'alpha'})
+MODES = frozenset({'release'})
+
+
+def authorize_event(event: str, actor: str, owner: str) -> None:
+    """Fail closed: only the schedule and the repository owner's manual run may build.
+
+    Messages are fixed text. A value from the event is never echoed, so it cannot
+    smuggle a workflow command into the log.
+    """
+    if event in SCHEDULED_EVENTS:
+        return
+    if event in MANUAL_EVENTS:
+        if not owner or not actor or actor.casefold() != owner.casefold():
+            raise ValueError('a manual first-alpha run must be started by the repository owner')
+        return
+    raise ValueError('this event may not start a first-alpha build')
+
+
+def resolve_run(*, event: str, actor: str, owner: str, ref: str, sha: str, main: str,
+                version: str = '', commit: str = '', channel: str = '', mode: str = '',
+                acknowledgement: str, root: Path = ROOT) -> dict[str, str]:
+    """Authorize one build request and return the identity every later job builds.
+
+    Empty `version`, `commit`, `channel` and `mode` mean the defaults: the workspace
+    version, the triggering commit, the alpha channel and release mode. A given value
+    must match; it is never trusted to select something else.
+    """
+    authorize_event(event, actor, owner)
+    if (mode or 'release') not in MODES:
+        raise ValueError('this workflow builds in release mode only')
+    if (channel or 'alpha') not in CHANNELS:
+        raise ValueError('this workflow builds the alpha channel only')
+    if re.fullmatch(r'[0-9a-f]{40}', sha) is None:
+        raise ValueError('the triggering commit is not a full commit hash')
+    if commit not in ('', sha):
+        raise ValueError('release mode builds exactly the triggering commit')
+    current, tag = current_alpha(root)
+    if version not in ('', current):
+        raise ValueError('the requested version is not the workspace version of this commit')
+    authorize(sha, main, ref, acknowledgement, root)
+    return {'commit': sha, 'version': current, 'tag': tag, 'channel': 'alpha', 'mode': 'release'}
 
 
 def validate_results(results: dict) -> None:
@@ -180,17 +229,30 @@ def validate_workflow(workflow: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['brand', 'authorize', 'gate', 'manifest', 'verify-manifest', 'check-workflow'])
+    parser.add_argument('action', choices=['brand', 'authorize', 'resolve', 'gate', 'manifest', 'verify-manifest',
+                                           'check-workflow'])
     parser.add_argument('--commit')
     parser.add_argument('--main')
     parser.add_argument('--ref')
     parser.add_argument('--acknowledgement')
+    for name in ('event', 'actor', 'owner', 'sha', 'version', 'channel', 'mode'):
+        parser.add_argument('--' + name, default='')
     parser.add_argument('--file', type=Path)
     args = parser.parse_args()
     if args.action == 'brand':
         print(json.dumps(verify_brand(ROOT), sort_keys=True))
     elif args.action == 'authorize':
         authorize(args.commit, args.main, args.ref, args.acknowledgement)
+    elif args.action == 'resolve':
+        try:
+            resolved = resolve_run(event=args.event, actor=args.actor, owner=args.owner, ref=args.ref or '',
+                                   sha=args.sha, main=args.main or '', version=args.version,
+                                   commit=args.commit or '', channel=args.channel, mode=args.mode,
+                                   acknowledgement=args.acknowledgement or '')
+        except ValueError as error:
+            parser.exit(1, f'first_alpha: {error}\n')
+        for key, value in resolved.items():
+            print(f'{key}={value}')
     elif args.action == 'gate':
         if args.file is None:
             parser.error('--file required')
