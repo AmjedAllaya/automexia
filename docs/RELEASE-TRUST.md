@@ -298,6 +298,17 @@ ad-hoc execution signatures and no Apple notarization. Neither is represented
 as OS-trusted. A minisign signature authenticates SHA256SUMS, including the
 manifest with its source identity, asset hashes and signing disclosures.
 
+Release identity has one hand-typed source: the workspace version in the root
+`Cargo.toml`. `tools/ci/release_identity.py` accepts `X.Y.Z` and `X.Y.Z-alpha`
+(no leading zeros, native installer limits) and derives the tag, the numeric
+native version and the prerelease flag from that grammar, so no release is
+listed by hand; the first alpha keeps its one historical tag. The authorized
+alpha is the one the checked-out workspace names, so
+`tools/ci/first_alpha.py` and the owner publisher refuse any other version, tag
+or commit, and the public SBOM step accepts any well-formed alpha. A malformed
+suffix such as `-beta` or `-ALPHA`, a leading zero, or a number above the
+installer limits is rejected for every field.
+
 The workflow accepts only the exact first-alpha version and current main,
 requires owner acknowledgement, and produces a signed bundle with read-only
 repository permissions. Build and native-test jobs have no signing credentials.

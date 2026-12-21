@@ -57,6 +57,96 @@ class ReleaseIdentityTests(unittest.TestCase):
                 with self.subTest(version=version, field=field):
                     self.assertNotEqual(self.run_identity(field, version)[0], 0)
 
+    def test_alpha_grammar_replaces_the_list_of_released_versions(self):
+        for version in ("0.0.7-alpha", "0.0.100-alpha", "0.1.0-alpha", "1.0.0-alpha", "255.255.65535-alpha"):
+            with self.subTest(version=version):
+                self.assertTrue(identity.is_alpha(version))
+                self.assertEqual(identity.release_tag(version), "v" + version)
+                self.assertEqual(identity.native_version(version), version.removesuffix("-alpha"))
+        for version in ("0.0.7", "1.2.3", "0.0.7-beta", "00.0.7-alpha", "0.0.7-ALPHA", "0.0.7-alpha-alpha",
+                        "0.0.7_alpha", "v0.0.7-alpha", "-alpha", "", "0.0.7-alpha\n", "256.0.0-alpha"):
+            with self.subTest(version=version):
+                self.assertFalse(identity.is_alpha(version))
+        for version in ("0.0.7-beta", "00.0.7-alpha", "0.0.65536-alpha", "0.0.7-alpha\n", "-alpha", ""):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                identity.release_tag(version)
+        # The first alpha keeps its one historical tag; no other version does.
+        self.assertEqual(identity.release_tag("0.0.1-alpha"), "0.0.1_alpha")
+        self.assertEqual(identity.release_tag("0.0.1"), "v0.0.1")
+
+    def test_versions_order_as_semver_and_an_alpha_sorts_below_its_release(self):
+        ordered = ["0.0.1-alpha", "0.0.2-alpha", "0.0.6-alpha", "0.0.7-alpha", "0.0.10-alpha", "0.0.10",
+                   "0.1.0-alpha", "0.1.0", "1.0.0-alpha", "1.0.0", "1.0.1"]
+        keys = [identity.version_key(version) for version in ordered]
+        self.assertEqual(keys, sorted(keys))
+        self.assertEqual(len(set(keys)), len(keys))
+        with self.assertRaises(ValueError):
+            identity.version_key("0.0.7-beta")
+
+    def test_published_tags_map_back_to_versions_and_other_tags_are_ignored(self):
+        for tag, version in (("0.0.1_alpha", "0.0.1-alpha"), ("v0.0.2-alpha", "0.0.2-alpha"),
+                             ("v0.0.7-alpha", "0.0.7-alpha"), ("v1.2.3", "1.2.3")):
+            with self.subTest(tag=tag):
+                self.assertEqual(identity.version_from_tag(tag), version)
+                self.assertEqual(identity.release_tag(version), tag)
+        for tag in ("v0.0.1-alpha", "0.0.2_alpha", "0.0.2-alpha", "nightly", "v", "vv0.0.7-alpha",
+                    "v0.0.7-beta", "v01.0.0", "0.0.1_alpha\n", "refs/tags/v0.0.7-alpha", ""):
+            with self.subTest(tag=tag):
+                self.assertIsNone(identity.version_from_tag(tag))
+
+    def test_a_release_must_be_newer_than_every_published_tag(self):
+        published = ["0.0.1_alpha", "v0.0.5-alpha", "v0.0.6-alpha", "nightly", "v0.0.4-alpha"]
+        identity.assert_newer("0.0.7-alpha", published)
+        identity.assert_newer("0.0.6", published)
+        identity.assert_newer("0.0.1-alpha", [])
+        identity.assert_newer("0.0.1-alpha", ["nightly", "not-a-release"])
+        for version in ("0.0.6-alpha", "0.0.5-alpha", "0.0.1-alpha"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "not newer"):
+                identity.assert_newer(version, published)
+        with self.assertRaisesRegex(ValueError, "not newer"):
+            identity.assert_newer("0.0.7-alpha", published + ["v0.0.7-alpha"])
+        with self.assertRaisesRegex(ValueError, "not newer"):
+            identity.assert_newer("1.0.0-alpha", ["v1.0.0"])
+        with self.assertRaises(ValueError):
+            identity.assert_newer("0.0.7-beta", published)
+
+    def test_cargo_version_reads_the_workspace_manifest_with_bounds(self):
+        import tomllib
+        expected = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+        self.assertEqual(identity.cargo_version(ROOT), expected)
+        self.assertTrue(identity.is_alpha(expected) or identity.native_version(expected) == expected)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "Cargo.toml"
+            for text, version in (('[workspace.package]\nversion = "0.0.7-alpha"\n', "0.0.7-alpha"),
+                                  ('[package]\nversion = "9.9.9"\n[workspace.package]\nversion = "1.2.3"\n', "1.2.3")):
+                manifest.write_text(text)
+                self.assertEqual(identity.cargo_version(root), version)
+            for text in ('[workspace.package]\nversion = "0.0.7-beta"\n', '[workspace.package]\nversion = 7\n',
+                         '[workspace.package]\nname = "x"\n', '[workspace]\npackage = 1\n', 'workspace = 1\n',
+                         '[workspace.package\nversion = "0.0.7-alpha"\n', '', '[workspace.package]\nversion = "0.0.7-alpha"\n' + "#" * (300 * 1024)):
+                manifest.write_text(text)
+                with self.subTest(text=text[:60]), self.assertRaises(ValueError):
+                    identity.cargo_version(root)
+            manifest.write_bytes(b'[workspace.package]\nversion = "\xff"\n')
+            with self.assertRaises(ValueError):
+                identity.cargo_version(root)
+            manifest.unlink()
+            with self.assertRaises(ValueError):
+                identity.cargo_version(root)
+            manifest.mkdir()
+            with self.assertRaises(ValueError):
+                identity.cargo_version(root)
+            manifest.rmdir()
+            target = root / "real.toml"
+            target.write_text('[workspace.package]\nversion = "0.0.7-alpha"\n')
+            try:
+                manifest.symlink_to(target)
+            except OSError:
+                self.skipTest("symbolic links are unavailable")
+            with self.assertRaises(ValueError):
+                identity.cargo_version(root)
+
     @staticmethod
     def run_identity(field, version):
         result = subprocess.run([sys.executable, str(ROOT / "tools/ci/release_identity.py"), field, version],
@@ -150,7 +240,7 @@ class ReleaseIdentityTests(unittest.TestCase):
         self.assertNotIn('automexia-releases', publication)
         self.assertIn('gh release verify-asset', publication)
 
-    def test_release_candidate_gate_accepts_only_the_canonical_alpha_and_stable_versions(self):
+    def test_release_candidate_gate_accepts_every_well_formed_alpha_and_stable_version(self):
         import os
         import yaml
         if sys.platform == "win32":
@@ -163,7 +253,9 @@ class ReleaseIdentityTests(unittest.TestCase):
                                 ("release/0.0.2-alpha", True), ("release/0.0.3-alpha", True),
                                 ("release/0.0.4-alpha", True), ("release/0.0.5-alpha", True),
                                 ("release/0.0.6-alpha", True),
-                                ("release/0.0.7-alpha", False),
+                                ("release/0.0.7-alpha", True), ("release/0.0.100-alpha", True),
+                                ("release/0.0.7-beta", False), ("release/00.0.7-alpha", False),
+                                ("release/0.0.65536-alpha", False), ("release/0.0.7-ALPHA", False),
                                 ("release/0.0.1_alpha", False),
                                 ("release/01.2.3", False), ("release/1.2.3+test", False)):
             with self.subTest(branch=branch):

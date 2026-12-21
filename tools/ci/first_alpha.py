@@ -13,7 +13,7 @@ import re
 import struct
 import tomllib
 
-from release_identity import CURRENT_ALPHA_TAG as ALPHA_TAG, CURRENT_ALPHA_VERSION as ALPHA_VERSION
+from release_identity import cargo_version, is_alpha, release_tag
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_GATES = frozenset({
@@ -28,15 +28,37 @@ TARGETS = frozenset({
 })
 
 
+def current_alpha(root: Path = ROOT) -> tuple[str, str]:
+    """The alpha this checkout authorizes: the workspace version and its tag.
+
+    The workspace version is the only hand-typed version, so a new weekly alpha
+    needs no change here.
+    """
+    version = cargo_version(root)
+    if not is_alpha(version):
+        raise ValueError('the workspace version is not an alpha')
+    return version, release_tag(version)
+
+
+def __getattr__(name: str) -> str:
+    # ALPHA_VERSION and ALPHA_TAG are derived on use, so importing this module
+    # never reads the workspace manifest and a checkout without one still imports.
+    if name == 'ALPHA_VERSION':
+        return current_alpha()[0]
+    if name == 'ALPHA_TAG':
+        return current_alpha()[1]
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
+
 def validate_identity(version: str, tag: str, commit: str) -> None:
-    if version != ALPHA_VERSION or tag != ALPHA_TAG:
+    if (version, tag) != current_alpha():
         raise ValueError('this workflow is restricted to the currently authorized alpha')
     if re.fullmatch(r'[0-9a-f]{40}', commit) is None:
         raise ValueError('a full immutable source commit is required')
 
 
 def authorize(expected: str, actual: str, ref: str, acknowledgement: str) -> None:
-    validate_identity(ALPHA_VERSION, ALPHA_TAG, expected)
+    validate_identity(*current_alpha(), expected)
     if actual != expected or ref != 'refs/heads/main':
         raise ValueError('publication must use the exact current main revision')
     if acknowledgement != 'unsigned-first-alpha':
@@ -78,7 +100,7 @@ def verify_brand(root: Path) -> dict:
     if hashlib.sha256(source).hexdigest() != manifest['source']['sha256']:
         raise ValueError('brand source digest mismatch')
     approval = manifest.get('first_alpha', {})
-    if approval.get('version') != ALPHA_VERSION or approval.get('owner_authorized') is not True:
+    if approval.get('version') != current_alpha(root)[0] or approval.get('owner_authorized') is not True:
         raise ValueError('first-alpha brand authorization is missing')
     if approval.get('source_sha256') != manifest['source']['sha256']:
         raise ValueError('brand approval does not bind the source image')
