@@ -2992,8 +2992,9 @@ category, a missing or non-list body, text that falls out of the bullet list, a
 byte-order mark, Windows line endings, control and bidirectional characters, a
 malformed or missing date, a label that could change the heading, text under
 `## [Unreleased]`, a repeated or missing Unreleased heading, and a version that is
-already assembled while fragments remain. It reports `BREAKING CHANGE:` markers and
-fragments hidden in a subfolder, bounds file sizes, counts and messages, and proves
+already assembled while fragments remain. It rewrites links written relative to `changes/` for the page that shows them
+(the changelog at the root, or release notes with `--link-prefix`), reports
+`BREAKING CHANGE:` markers and fragments hidden in a subfolder, bounds file sizes, counts and messages, and proves
 that a failed changelog write, a failed temporary write, a fragment that cannot be
 removed (with and without a failing restore) and a fragment edited after it was
 read all leave the changelog and every fragment as they were. A real-data test

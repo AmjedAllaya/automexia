@@ -30,6 +30,11 @@ already deleted are restored, so a failure never leaves a half-assembled release
 A line starting with `BREAKING CHANGE:` in a fragment marks a breaking change, like
 the Conventional Commits footer, and is reported in the JSON. A fragment under a
 subfolder is reported as a warning, never silently ignored.
+
+Fragments live one folder below the repository root, so their relative links start
+with `../`. The assembled text is shown from other places (the changelog at the root,
+release notes several folders down), so the tool rewrites every `](../` link to the
+location of the page it writes: no prefix for the changelog, `--link-prefix` for notes.
 """
 from __future__ import annotations
 
@@ -68,6 +73,8 @@ HEADING = re.compile(r"#{1,6}(?: |$)")
 UNRELEASED = re.compile(r"^## \[Unreleased\][ \t]*(?:\n|\Z)", re.MULTILINE)
 NEXT_SECTION = re.compile(r"^## ", re.MULTILINE)
 BREAKING_MARKER = "BREAKING CHANGE:"
+FRAGMENT_LINK = re.compile(r"(\]\()\.\./")
+LINK_PREFIX = re.compile(r"(?:\.\./){0,8}")
 
 
 class ChangelogError(ValueError):
@@ -209,6 +216,11 @@ def validate_label(version: str) -> None:
         raise ChangelogError([f"the version label {excerpt(version)} may only use letters, digits and . _ + - and spaces"])
 
 
+def validate_prefix(prefix: str) -> None:
+    if not LINK_PREFIX.fullmatch(prefix):
+        raise ChangelogError([f"the link prefix {excerpt(prefix)} may only repeat '../' up to 8 times"])
+
+
 def validate_date(date: str) -> None:
     if not ISO_DATE.fullmatch(date):
         raise ChangelogError([f"the date {excerpt(date)} must use YYYY-MM-DD"])
@@ -222,11 +234,20 @@ def category_counts(entries: list[Entry]) -> dict[str, int]:
     return {category: sum(e.bullets for e in entries if e.category == category) for category in CATEGORIES}
 
 
-def groups_markdown(entries: list[Entry]) -> str:
+def relink(text: str, prefix: str = "") -> str:
+    """Point `](../x)` links, written relative to changes/, at the page that will show the text.
+
+    `prefix` is the path from that page back to the repository root (empty for the
+    changelog at the root, `../../../` for a page three folders down).
+    """
+    return FRAGMENT_LINK.sub(lambda match: match.group(1) + prefix, text)
+
+
+def groups_markdown(entries: list[Entry], prefix: str = "") -> str:
     """The category groups, in the fixed category order, each entry in fragment-name order."""
     blocks = []
     for category in CATEGORIES:
-        texts = [entry.text for entry in entries if entry.category == category]
+        texts = [relink(entry.text, prefix) for entry in entries if entry.category == category]
         if texts:
             blocks.append(f"### {category}\n\n" + "\n".join(texts) + "\n")
     return "\n".join(blocks)
@@ -236,10 +257,11 @@ def has_version_heading(changelog: str, version: str) -> bool:
     return re.search(rf"^## \[{re.escape(version)}\]", changelog, re.MULTILINE) is not None
 
 
-def assemble(changelog: str, result: Scan, version: str, date: str) -> Plan:
+def assemble(changelog: str, result: Scan, version: str, date: str, prefix: str = "") -> Plan:
     """Pure core: the new changelog text and the consumed fragments, or every reason it cannot be done."""
     validate_label(version)
     validate_date(date)
+    validate_prefix(prefix)
     problems = list(result.problems)
     if problems:
         raise ChangelogError(problems)
@@ -271,7 +293,7 @@ def assemble(changelog: str, result: Scan, version: str, date: str) -> Plan:
     boundary = following.start() if following else len(changelog)
     if changelog[after:boundary].strip():
         raise ChangelogError(["move Unreleased changelog text into reviewed fragments before assembly"])
-    notes = groups_markdown(result.entries)
+    notes = groups_markdown(result.entries, prefix)
     section = f"## [{version}] - {date}\n\n{notes}"
     head = changelog[:after] if changelog[:after].endswith("\n") else changelog[:after] + "\n"
     rest = changelog[boundary:]
@@ -438,6 +460,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", help="print a machine-readable report, write nothing")
     parser.add_argument("--notes-section", action="store_true", help="print the category groups for the release notes")
     parser.add_argument("--strict", action="store_true", help="treat warnings as problems")
+    parser.add_argument("--link-prefix", default="", help="path from the page that shows the text back to the "
+                        "repository root, for example ../../../ for release notes (default: none, for CHANGELOG.md)")
     return parser
 
 
@@ -462,6 +486,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("assembling and --dry-run need both --version and --date")
     if args.date and not args.version:
         parser.error("--date needs --version")
+    if not LINK_PREFIX.fullmatch(args.link_prefix):
+        parser.error("--link-prefix may only repeat '../' up to 8 times")
     root = args.root.resolve()
     fragments, problems, warnings = load_fragments(root)
     result = scan(fragments, problems, warnings)
@@ -485,7 +511,7 @@ def main(argv: list[str] | None = None) -> int:
                         else f"[{args.version}] is assembled but {result.fragments} fragment(s) remain in {FRAGMENTS}/"
                     ]
             elif args.date:
-                plan = assemble(changelog, result, args.version, args.date)
+                plan = assemble(changelog, result, args.version, args.date, args.link_prefix)
         except ChangelogError as error:
             failure = list(dict.fromkeys([*failure, *error.problems]))
     assembled = has_version_heading(changelog, args.version) if changelog is not None and args.version else None
@@ -505,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"PASS: [{args.version}] is assembled and no fragment remains")
         return 0
     if args.notes_section:
-        sys.stdout.write(groups_markdown(result.entries))
+        sys.stdout.write(groups_markdown(result.entries, args.link_prefix))
         return 0
     if plan is None or changelog is None:
         return 0

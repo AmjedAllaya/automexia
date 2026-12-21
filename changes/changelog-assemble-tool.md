@@ -1,7 +1,7 @@
 Added
 
 - `tools/ci/changelog_assemble.py` assembles the fragments in `changes/` into one `## [version] - date` section of `CHANGELOG.md` and removes the consumed fragments. It needs no signing credentials, compiler, network or clock, so the weekly release train and the stable release share one implementation. `--dry-run` previews the section, `--check` verifies a version is assembled, `--json` reports the counts per category, whether anything is user-visible and every `BREAKING CHANGE:` marker, and `--notes-section` prints the category groups for release notes.
-- The changelog is replaced atomically and fragments are removed only after it is written. A failed write, a fragment that cannot be removed or a fragment edited while assembling leaves the changelog and every fragment as they were.
+- Links that fragments write relative to `changes/` (`../docs/...`) are rewritten for the changelog at the root, so the assembled file passes the repository's link check. The changelog is replaced atomically and fragments are removed only after it is written. A failed write, a fragment that cannot be removed or a fragment edited while assembling leaves the changelog and every fragment as they were.
 
 Changed
 

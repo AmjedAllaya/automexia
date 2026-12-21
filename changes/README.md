@@ -16,8 +16,9 @@ Fixed
 - A fixed thing.
 ```
 
-A line that starts with `BREAKING CHANGE:` inside a bullet marks a breaking
-change. Use LF line endings, no byte-order mark and no control characters. Put the
+Write links relative to this folder, such as `../docs/guide.md`: the assembler
+rewrites them for the changelog at the repository root. A line that starts with
+`BREAKING CHANGE:` inside a bullet marks a breaking change. Use LF line endings, no byte-order mark and no control characters. Put the
 file directly in this folder: a fragment in a subfolder is not assembled, and the
 tool warns about it. The repository validation fails a pull request whose
 fragment does not follow this format.

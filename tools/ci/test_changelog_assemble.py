@@ -196,6 +196,49 @@ class GoldenTests(unittest.TestCase):
         self.assertEqual(first, assemble(changelog, items))
 
 
+class LinkTests(unittest.TestCase):
+    """Fragments sit one folder below the root, so their `../` links must follow the text."""
+
+    def test_links_written_relative_to_changes_are_rewritten_for_the_changelog_at_the_root(self) -> None:
+        text = "See [guide](../docs/user-guide/readable-output.md#top) and ![shot](../assets/a.png)."
+        self.assertEqual(tool.relink(text), "See [guide](docs/user-guide/readable-output.md#top) and ![shot](assets/a.png).")
+
+    def test_a_prefix_points_the_links_at_the_page_that_shows_them(self) -> None:
+        self.assertEqual(tool.relink("[a](../docs/a.md)", "../../../"), "[a](../../../docs/a.md)")
+
+    def test_other_links_are_left_alone(self) -> None:
+        for text in ("[a](docs/a.md)", "[a](https://example.test/x/../y)", "[a](#anchor)", "[a](./a.md)",
+                     "[a](/abs/a.md)", "plain ../docs/a.md text", "[a](..docs/a.md)"):
+            with self.subTest(text=text):
+                self.assertEqual(tool.relink(text), text)
+        self.assertEqual(tool.relink("[a](../../outside.md)"), "[a](../outside.md)")
+
+    def test_the_assembled_changelog_and_notes_use_the_rewritten_links(self) -> None:
+        items = [tool.Fragment("l.md", "Fixed\n\n- Read [the guide](../docs/guide.md).\n")]
+        plan = tool.assemble(CHANGELOG, tool.scan(items), "0.0.7-alpha", "2026-12-27")
+        self.assertIn("[the guide](docs/guide.md)", plan.text)
+        self.assertNotIn("](../", plan.text)
+        plan = tool.assemble(CHANGELOG, tool.scan(items), "0.0.7-alpha", "2026-12-27", "../../../")
+        self.assertIn("[the guide](../../../docs/guide.md)", plan.notes)
+
+    def test_the_cli_applies_the_prefix_to_the_notes_and_refuses_a_malformed_one(self) -> None:
+        workspace = Workspace(self, files={"l.md": "Fixed\n\n- Read [the guide](../docs/guide.md).\n"})
+        code, out, _ = workspace.run("--notes-section", "--link-prefix", "../../../")
+        self.assertEqual((code, out), (0, "### Fixed\n\n- Read [the guide](../../../docs/guide.md).\n"))
+        code, out, _ = workspace.run("--notes-section")
+        self.assertEqual(out, "### Fixed\n\n- Read [the guide](docs/guide.md).\n")
+        for prefix in ("../x/", "..", "/", "../../../../../../../../../", "docs/"):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(workspace.run("--notes-section", "--link-prefix", prefix)[0], 2)
+        with self.assertRaises(tool.ChangelogError):
+            tool.assemble(CHANGELOG, tool.scan(fragments()), "0.0.7-alpha", "2026-12-27", "../x/")
+
+    def test_writing_rewrites_the_links_in_the_file_that_is_committed(self) -> None:
+        workspace = Workspace(self, files={"l.md": "Fixed\n\n- Read [the guide](../docs/guide.md).\n"})
+        self.assertEqual(workspace.run("--version", "0.0.7-alpha", "--date", "2026-12-27")[0], 0)
+        self.assertIn("- Read [the guide](docs/guide.md).", workspace.changelog())
+
+
 class ChangelogRuleTests(unittest.TestCase):
     def refused(self, changelog: str, *, items: list[tool.Fragment] | None = None, version: str = "0.0.7-alpha") -> str:
         with self.assertRaises(tool.ChangelogError) as caught:
@@ -712,7 +755,7 @@ class RealRepositoryTests(unittest.TestCase):
         self.assertEqual(set(plan.consumed), {f"changes/{f.name}" for f in fragments})
         # Every entry is copied verbatim, and removing the new section gives back the old changelog.
         for entry in result.entries:
-            self.assertIn(entry.text, plan.text)
+            self.assertIn(tool.relink(entry.text), plan.text)
         self.assertEqual(plan.text.replace(plan.section + "\n", "", 1), text)
 
 
