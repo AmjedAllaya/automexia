@@ -22,7 +22,7 @@ import sys
 import tomllib
 import xml.etree.ElementTree as element_tree
 
-from release_identity import is_alpha, split_version, version_from_tag, version_key
+from release_identity import assert_newer, is_alpha, split_version, version_key
 
 ROOT = Path(__file__).resolve().parents[2]
 CHANGELOG = "packaging/linux/changelog.Debian"
@@ -130,6 +130,8 @@ class Workspace:
                 name = package.get("name")
                 if isinstance(name, str):
                     self.inheriting[name] = relative
+        if not self.inheriting:
+            raise VersionError("no workspace member inherits the workspace version")
 
 
 def dependency_tables(document: dict):
@@ -344,7 +346,8 @@ def metainfo_with_release(text: str, version: str, date: datetime.date) -> str:
     return text.replace("<releases>", "<releases>" + release, 1)
 
 
-def published_versions(root: Path, explicit: list[str], use_git: bool) -> list[str]:
+def published_tags(root: Path, explicit: list[str], use_git: bool) -> list[str]:
+    """Tags that already exist: the ones given plus, when git is available, the checkout's own."""
     tags = list(explicit)
     if use_git:
         try:
@@ -357,7 +360,7 @@ def published_versions(root: Path, explicit: list[str], use_git: bool) -> list[s
                       file=sys.stderr)
         except (OSError, subprocess.SubprocessError):
             print("version_bump: warning: published tags were not checked (git is unavailable)", file=sys.stderr)
-    return [version for version in map(version_from_tag, tags) if version is not None]
+    return tags
 
 
 def validate_notes(notes: list[str]) -> None:
@@ -370,7 +373,7 @@ def validate_notes(notes: list[str]) -> None:
                                f"{MAX_NOTE_CHARACTERS} characters")
 
 
-def plan(tree: Tree, version: str, date: datetime.date, notes: list[str], published: list[str]) -> dict[str, str]:
+def plan(tree: Tree, version: str, date: datetime.date, notes: list[str], tags: list[str]) -> dict[str, str]:
     """Compute every changed file without writing; raise unless the result passes `check`."""
     try:
         split_version(version)
@@ -381,9 +384,10 @@ def plan(tree: Tree, version: str, date: datetime.date, notes: list[str], publis
     old = workspace.version
     if version_key(version) <= version_key(old):
         raise VersionError(f"{version} is not newer than the workspace version {old}")
-    newest = max(published, key=version_key, default=None)
-    if newest is not None and version_key(version) <= version_key(newest):
-        raise VersionError(f"{version} is not newer than the published release {newest}")
+    try:
+        assert_newer(version, tags)
+    except ValueError as error:
+        raise VersionError(str(error)) from None
     metainfo, releases = metainfo_releases(tree)
     if date < parse_date(releases[0].get("date", ""), f"{metainfo} newest release date"):
         raise VersionError("--date is earlier than the newest release already recorded")
@@ -441,7 +445,8 @@ def main(argv: list[str] | None = None) -> int:
     change.add_argument("--date", required=True, help="release date, YYYY-MM-DD")
     change.add_argument("--note", action="append", default=[], help="a Debian changelog bullet; repeat for more")
     change.add_argument("--published-tag", action="append", default=[],
-                        help="a tag that already exists; repeat for more (git tags are also read)")
+                        help="a tag that already exists; repeat for more. Local git tags are read too, "
+                             "so fetch tags first, or list them here, for the check to see every release")
     change.add_argument("--no-git-tags", action="store_true", help="do not read published tags from git")
     args = parser.parse_args(argv)
     root = args.root.resolve()
@@ -453,7 +458,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             tree = Tree(root)
             changes = plan(tree, args.version, parse_date(args.date, "--date"), args.note,
-                           published_versions(root, args.published_tag, not args.no_git_tags))
+                           published_tags(root, args.published_tag, not args.no_git_tags))
             write_all(root, changes)
             print(f"Set the workspace version to {args.version}; updated {len(changes)} files:")
             for relative in sorted(changes):
