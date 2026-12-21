@@ -1,0 +1,157 @@
+{
+  "cargo_version": "0.0.6-alpha",
+  "checks": {
+    "required": [
+      {
+        "conclusion": "success",
+        "name": "Repository and workflow policy",
+        "status": "completed",
+        "url": "https://github.com/example/terminal/runs/101"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Pull request policy",
+        "status": "completed",
+        "url": "https://github.com/example/terminal/runs/102"
+      },
+      {
+        "conclusion": "success",
+        "name": "Rust quality and tests",
+        "status": "completed",
+        "url": "https://github.com/example/terminal/runs/103"
+      },
+      {
+        "conclusion": "success",
+        "name": "Native Linux UI and image rendering",
+        "status": "completed",
+        "url": "https://github.com/example/terminal/runs/104"
+      },
+      {
+        "conclusion": "success",
+        "name": "Linux visual baseline",
+        "status": "completed",
+        "url": "https://github.com/example/terminal/runs/105"
+      },
+      {
+        "conclusion": "success",
+        "name": "Windows compile check",
+        "status": "completed",
+        "url": "https://github.com/example/terminal/runs/106"
+      },
+      {
+        "conclusion": "success",
+        "name": "macOS compile check",
+        "status": "completed",
+        "url": "https://github.com/example/terminal/runs/107"
+      },
+      {
+        "conclusion": "success",
+        "name": "Dependency security",
+        "status": "completed",
+        "url": "https://github.com/example/terminal/runs/108"
+      },
+      {
+        "conclusion": "success",
+        "name": "Policy tests on every main commit",
+        "status": "completed",
+        "url": "https://github.com/example/terminal/runs/109"
+      }
+    ],
+    "sha": "9f3c2a1b7d5e4f60a8b9c0d1e2f3a4b5c6d7e8f9",
+    "truncated": false
+  },
+  "collected_at": "2026-12-25T14:41:00Z",
+  "default_branch": "main",
+  "fragments": {
+    "breaking": 0,
+    "categories": {
+      "Added": 1,
+      "Changed": 0,
+      "Deprecated": 0,
+      "Fixed": 1,
+      "Removed": 0,
+      "Security": 0
+    },
+    "entries": 2,
+    "fragments": 2,
+    "problems": [],
+    "user_visible": true
+  },
+  "issues": {
+    "dependency_watch": [],
+    "release_blockers": [],
+    "train_issues": [],
+    "truncated": false
+  },
+  "main": {
+    "committed_at": "2026-12-25T10:12:00Z",
+    "sha": "9f3c2a1b7d5e4f60a8b9c0d1e2f3a4b5c6d7e8f9"
+  },
+  "pull_requests": {
+    "train": [],
+    "truncated": false
+  },
+  "repository": "example/terminal",
+  "runs": {
+    "deep_assurance": {
+      "latest": null,
+      "latest_success": null,
+      "workflow": "nightly.yml"
+    },
+    "performance_trend": {
+      "latest": {
+        "conclusion": "success",
+        "created_at": "2026-12-22T04:23:00Z",
+        "head_sha": "000000000000000000000000000000000000004d",
+        "id": 700,
+        "url": "https://github.com/example/terminal/actions/runs/700"
+      },
+      "latest_success": {
+        "conclusion": "success",
+        "created_at": "2026-12-22T04:23:00Z",
+        "head_sha": "000000000000000000000000000000000000004d",
+        "id": 700,
+        "url": "https://github.com/example/terminal/actions/runs/700"
+      },
+      "workflow": "performance-trend.yml"
+    }
+  },
+  "schema": 1,
+  "tags": {
+    "items": [
+      {
+        "name": "0.0.1_alpha",
+        "published_at": "2026-12-14T09:00:00Z"
+      },
+      {
+        "name": "nightly-preview",
+        "published_at": null
+      },
+      {
+        "name": "v0.0.2-alpha",
+        "published_at": "2026-12-15T09:00:00Z"
+      },
+      {
+        "name": "v0.0.3-alpha",
+        "published_at": "2026-12-16T09:00:00Z"
+      },
+      {
+        "name": "v0.0.4-alpha",
+        "published_at": "2026-12-18T09:00:00Z"
+      },
+      {
+        "name": "v0.0.5-alpha",
+        "published_at": "2026-12-20T09:00:00Z"
+      },
+      {
+        "name": "v0.0.6-alpha",
+        "published_at": "2026-12-21T10:37:00Z"
+      }
+    ],
+    "truncated": false
+  },
+  "variables": {
+    "AUTOMEXIA_RELEASE_TRAIN": null,
+    "AUTOMEXIA_TRAIN_SKIP": "2027-W01"
+  }
+}

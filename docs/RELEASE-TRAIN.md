@@ -92,8 +92,26 @@ A release is started and published by the repository owner:
   spans the alpha releases published so far, so `changes/` holds only what merged
   after the latest of them. The
   weekly use of the tool is not done yet.
-- Nothing runs on a schedule for releases, and nothing in the repository decides
-  that a week should be skipped.
+- Every decision of the train lives in one tested, dependency-free module,
+  `tools/ci/release_train.py`, so a workflow only calls it and no rule hides in
+  YAML. `collect` reads the repository's facts through the GitHub REST API with
+  read-only requests and writes a `state.json`: the workspace version, the tags
+  with the dates of their releases, the head commit of the default branch and the
+  latest run of every required check on it, the open release-blocker,
+  dependency-watch and train issues, the open `train/` pull requests, the train
+  repository variables, a summary of the fragments in `changes/` read by the
+  changelog tool, and the latest runs of the performance trend and the deep
+  assurance workflow. `plan` decides from that file alone and prints JSON with a
+  schema number, the ISO week, the Sunday it would release, `prepare` or `skip`,
+  every reason, the exact state's digest and a Markdown `summary`; `next-version`
+  prints only the version rule. The tool never reads the clock: the caller passes
+  `--now` as a UTC time, so a simulation can pass any other. A failed collection
+  exits with status 2, so a broken token is loud and is never mistaken for a skip.
+  Issue titles, branch names and check names are untrusted: they are cleaned and
+  bounded, and the summary shows them only inside code spans. The rules are
+  described under [Skip rules](#skip-rules). No workflow calls the tool yet.
+- Nothing runs on a schedule for releases yet; the first scheduled use is the
+  Friday plan of the orchestrator.
 - [Release trust](RELEASE-TRUST.md) and
   [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
   trust and distribution contracts that every release keeps.
@@ -132,12 +150,42 @@ credential or environment each role uses:
 
 ## Skip rules
 
-Status: Not implemented (planned, step 13)
+Status: Available
 
 [ADR 0113](adr/0113-weekly-release-train.md#decision) fixes the conditions under
-which a week is skipped. This section will hold the exact checks, where each one
-reads its evidence, the wording of the skip report, and how the owner marks a
-week as no-train.
+which a week is skipped. `python3 tools/ci/release_train.py plan` implements them
+and collects every reason that applies, not only the first, in this fixed order.
+No workflow runs it yet; the Friday plan of the orchestrator is step 13, so until
+then it is run by hand against a collected state.
+
+| Rule | Reads | The week is skipped when |
+|---|---|---|
+| `fragments` | the fragments in `changes/`, through the changelog tool | the folder holds no fragment, no fragment describes a user-visible change, or one fragment is malformed |
+| `main-checks` | the latest run of each required check in `.github/repository-protection.json`, plus the post-merge main policy check, on the head commit of the default branch | a check failed, was cancelled or has not finished, has no run, or is skipped when it is not a pull-request-only check |
+| `release-blockers` | open issues labeled `release-blocker` | one is open |
+| `dependency-watch` | the open issue the daily dependency watch keeps | it is open |
+| `owner-skip` | the repository variable `AUTOMEXIA_TRAIN_SKIP` | it names this ISO week such as `2026-W52`, a list of weeks, or is `off`, which pauses every train until it is cleared |
+| `previous-train` | open issues labeled `release-train` and open `train/` pull requests of this repository | one from another ISO week is still open |
+| `version` | the workspace version and the published tags | the workspace version disagrees with the releases, is not newer than every published release, or exceeds the native installer limits |
+
+Data that cannot be read is never a pass. A field the collector could not read, a
+list GitHub cut short, or a value of `AUTOMEXIA_TRAIN_SKIP` that is neither empty,
+`off` nor a week label makes its rule an `unknown` reason, and an unknown reason
+skips the week. The train issue and pull request of the current ISO week are the
+current train, not the previous one.
+
+The version rule picks the version of the Sunday release. A workspace version that
+is already ahead of every published release is the prepared version and wins.
+Otherwise the alpha channel adds one to the patch number, flagging removals and
+`BREAKING CHANGE:` markers in the plan, and the stable channel, selected with
+`--channel stable`, follows the semantic-version table: a removal or a breaking
+change raises the major number, an addition or a deprecation the minor number, and
+anything else the patch number. A legacy first-alpha tag counts as its release, and
+tags that name no release are ignored. The ISO week and the Sunday are computed from
+the time the caller passes, so week 53 and the first week of January follow the ISO
+calendar. `AUTOMEXIA_TRAIN_SKIP` is read from the environment by `collect`, because
+the Actions variables context is not readable through the REST API with the
+permissions a job has.
 
 ## Checklists
 
