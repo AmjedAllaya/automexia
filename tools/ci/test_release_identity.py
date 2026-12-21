@@ -34,6 +34,35 @@ class ReleaseIdentityTests(unittest.TestCase):
         self.assertEqual(identity.release_tag("1.2.3"), "v1.2.3")
         self.assertEqual(identity.native_version("255.255.65535"), "255.255.65535")
 
+    def test_published_alpha_identities_are_pinned_through_the_command_line(self):
+        # Workflows read these fields through the command line, so the published
+        # releases are pinned there as well as through the functions. The table is
+        # history: a later change to how the identity is derived must not move it.
+        published = (("0.0.1-alpha", "0.0.1_alpha", "0.0.1"), ("0.0.2-alpha", "v0.0.2-alpha", "0.0.2"),
+                     ("0.0.3-alpha", "v0.0.3-alpha", "0.0.3"), ("0.0.4-alpha", "v0.0.4-alpha", "0.0.4"),
+                     ("0.0.5-alpha", "v0.0.5-alpha", "0.0.5"), ("0.0.6-alpha", "v0.0.6-alpha", "0.0.6"))
+        for version, tag, native in published:
+            for field, expected in (("tag", tag), ("native", native), ("prerelease", "true")):
+                with self.subTest(version=version, field=field):
+                    self.assertEqual(self.run_identity(field, version), (0, expected))
+        for version, tag in (("0.4.0", "v0.4.0"), ("1.2.3", "v1.2.3"), ("255.255.65535", "v255.255.65535")):
+            for field, expected in (("tag", tag), ("native", version), ("prerelease", "false")):
+                with self.subTest(version=version, field=field):
+                    self.assertEqual(self.run_identity(field, version), (0, expected))
+
+    def test_command_line_rejects_prerelease_grammar_violations_for_every_field(self):
+        for version in ("0.0.7-beta", "00.0.7-alpha", "0.0.7-alpha-1", "0.0.7-ALPHA", "0.0.7-alpha\n",
+                        "0.0.65536-alpha", "256.0.1-alpha", "0.0.7_alpha", "v0.0.7-alpha", "-alpha"):
+            for field in ("tag", "native", "prerelease"):
+                with self.subTest(version=version, field=field):
+                    self.assertNotEqual(self.run_identity(field, version)[0], 0)
+
+    @staticmethod
+    def run_identity(field, version):
+        result = subprocess.run([sys.executable, str(ROOT / "tools/ci/release_identity.py"), field, version],
+                                capture_output=True, text=True, timeout=10)
+        return result.returncode, result.stdout.strip()
+
     def test_application_release_preserves_the_maintained_library_identities(self):
         import tomllib
         workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]

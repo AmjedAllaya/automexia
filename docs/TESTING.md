@@ -2959,7 +2959,10 @@ python3 -m unittest discover -s tools/ci -p 'test_platform_coverage.py'
 cargo test -p xtask --locked
 ```
 
-`test_release_identity.py` covers Cargo/public/native version mappings, real
+`test_release_identity.py` covers Cargo/public/native version mappings, a
+history table that pins the tag, native number and prerelease flag of every
+published alpha through the same command line the workflows call, rejection of
+malformed prerelease names for each field, real
 plist serialization, desktop metadata adaptation, deterministic ZIP/tar data,
 all-runtime comparison, cached-comparison rejection and native-host enforcement.
 `test_release_runtime.py` executes the package-step bodies in isolated fixtures;
