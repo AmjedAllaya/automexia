@@ -1,0 +1,2 @@
+Added
+- `tools/ci/version_bump.py` makes the workspace version in `Cargo.toml` the only hand-typed version. `check` (run by the repository validation) verifies that the workspace dependency pins, both lockfiles, the Debian changelog and the AppStream release list agree with it, and `set` moves them all to a newer version in one verified step. It refuses malformed versions (`0.0.7-beta`, `00.0.7-alpha`, a patch above 65535), a version that is not newer than the workspace or any published tag, a bad date or note, and writes nothing unless the result is consistent.
