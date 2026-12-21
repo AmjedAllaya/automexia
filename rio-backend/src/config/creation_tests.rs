@@ -3,7 +3,7 @@ use std::fs;
 use std::sync::{Arc, Barrier};
 
 // Independent expected starter bytes, including the existing final blank line.
-const STARTER: &[u8] = b"# See the configuration reference: https://github.com/AmjedAllaya/automexia-terminal/tree/main/docs\n\n";
+const STARTER: &[u8] = b"# See the configuration reference: https://github.com/AmjedAllaya/automexia/tree/main/docs\n\n";
 
 #[test]
 fn starter_publication_preserves_existing_bytes_and_reports_the_outcome() {
