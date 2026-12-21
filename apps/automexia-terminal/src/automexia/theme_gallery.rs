@@ -513,6 +513,154 @@ mod tests {
             assert!(ratio >= 5.5, "{} text reads at {ratio:.2}:1", binding.label);
         }
     }
+    fn is_light(colors: &rio_backend::config::colors::Colors) -> bool {
+        let [red, green, blue, _] = colors.background.0;
+        0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.5
+    }
+    #[test]
+    fn builtin_themes_keep_selection_search_and_focused_match_apart() {
+        let ratio = automexia_ui_model::contrast_ratio;
+        for entry in builtins() {
+            let name = entry.name.clone();
+            let c = entry.theme.unwrap().colors;
+            // A search match never reads as a selection, and the focused match
+            // stands out from both (they used to share one color).
+            assert!(
+                distance(c.selection_background, c.search_match_background) >= 0.07,
+                "{name}: selection and search matches look alike"
+            );
+            assert!(
+                distance(c.search_match_background, c.search_focused_match_background)
+                    >= 0.25,
+                "{name}: the focused match does not stand out from search matches"
+            );
+            // Each surface is visible on the canvas and carries readable text.
+            for (label, surface) in [
+                ("selection", c.selection_background),
+                ("search match", c.search_match_background),
+            ] {
+                let seen = ratio(surface, c.background.0);
+                assert!(seen >= 1.2, "{name}: {label} is {seen:.2}:1 on the canvas");
+            }
+            for (label, text, surface) in [
+                ("selection", c.selection_foreground, c.selection_background),
+                (
+                    "search match",
+                    c.search_match_foreground,
+                    c.search_match_background,
+                ),
+            ] {
+                let read = ratio(text, surface);
+                assert!(read >= 5.0, "{name}: {label} text is {read:.2}:1");
+            }
+            // Pane separators can be seen against the canvas.
+            let split = ratio(c.split, c.background.0);
+            assert!(split >= 1.2, "{name}: split lines are {split:.2}:1");
+        }
+    }
+    #[test]
+    fn builtin_themes_keep_the_ansi_tone_that_matches_their_canvas_visible() {
+        // ANSI black on a dark canvas (or white on a light one) paints status
+        // lines and selection rows; it must not vanish into the canvas.
+        for entry in builtins() {
+            let name = entry.name.clone();
+            let c = entry.theme.unwrap().colors;
+            let (label, tone, floor) = if is_light(&c) {
+                ("white", c.white, 1.35)
+            } else {
+                ("black", c.black, 1.4)
+            };
+            let seen = automexia_ui_model::contrast_ratio(tone, c.background.0);
+            assert!(seen >= floor, "{name}: ANSI {label} is {seen:.2}:1");
+        }
+    }
+    #[test]
+    fn builtin_inks_read_on_every_canvas_and_stay_apart_for_every_reader() {
+        for entry in builtins() {
+            let name = entry.name.clone();
+            let official = entry.id.starts_with("builtin:catppuccin");
+            let c = entry.theme.unwrap().colors;
+            let normal = [c.red, c.yellow, c.green, c.cyan, c.blue, c.magenta];
+            let bright = [
+                c.light_red,
+                c.light_yellow,
+                c.light_green,
+                c.light_cyan,
+                c.light_blue,
+                c.light_magenta,
+            ];
+            for ink in normal.iter().chain(&bright).chain([&c.light_black]) {
+                let read = automexia_ui_model::contrast_ratio(*ink, c.background.0);
+                assert!(read >= 4.5, "{name}: an ink reads at {read:.2}:1");
+            }
+            // The Catppuccin accents are the project's published colors, so
+            // they are kept as published rather than re-spaced.
+            if official {
+                continue;
+            }
+            for (set, inks) in [("normal", normal), ("bright", bright)] {
+                for (view, matrix, floor) in [
+                    ("normal vision", None, 0.065),
+                    ("deuteranopia", Some(DEUTERANOPIA), 0.03),
+                    ("protanopia", Some(PROTANOPIA), 0.035),
+                ] {
+                    for (index, a) in inks.iter().enumerate() {
+                        for b in &inks[index + 1..] {
+                            let (a, b) = match matrix {
+                                Some(matrix) => {
+                                    (dichromat(*a, matrix), dichromat(*b, matrix))
+                                }
+                                None => (*a, *b),
+                            };
+                            let gap = distance(a, b);
+                            assert!(
+                                gap >= floor,
+                                "{name} {set} accents, {view}: {gap:.3}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn builtin_status_text_reads_on_its_default_highlight_in_every_theme() {
+        use crate::automexia::presentation::{
+            ink_on_tint, output_background, output_foreground, OUTPUT_COLOR_BINDINGS,
+        };
+        use rio_backend::config::presentation::{HighlightAppearance, HighlightStyle};
+        let channel = |value: u8| f32::from(value) / 255.0;
+        for entry in builtins() {
+            let name = entry.name.clone();
+            let c = entry.theme.unwrap().colors;
+            let canvas = c.background.0;
+            let appearance = HighlightAppearance {
+                style: HighlightStyle::Background,
+                ..HighlightAppearance::default()
+            };
+            for binding in &OUTPUT_COLOR_BINDINGS {
+                let ink = output_foreground(&appearance, &c, binding.severity);
+                let tint = output_background(&appearance, canvas, binding.severity)
+                    .unwrap_or_else(|| panic!("{} has no background", binding.label));
+                let alpha = channel(tint[3]);
+                let surface = [0, 1, 2]
+                    .map(|i| channel(tint[i]) * alpha + canvas[i] * (1.0 - alpha));
+                let surface = [surface[0], surface[1], surface[2], 1.0];
+                let readable = ink_on_tint(ink, Some(tint), canvas);
+                let ratio =
+                    automexia_ui_model::contrast_ratio(readable.map(channel), surface);
+                assert!(
+                    ratio >= 4.55,
+                    "{name}: {} text reads at {ratio:.2}:1 on its tint",
+                    binding.label
+                );
+                if !is_light(&c) {
+                    // Dark themes already read, so their palette inks are used as is.
+                    assert_eq!(readable, ink, "{name}: {} ink changed", binding.label);
+                }
+            }
+        }
+    }
     #[test]
     fn builtin_cursor_and_pane_focus_lines_stay_visible_on_their_background() {
         // Indicators carry no text, so the 3:1 non-text floor applies to them.
