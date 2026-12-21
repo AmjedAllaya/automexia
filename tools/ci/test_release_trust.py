@@ -449,6 +449,16 @@ class ReleaseTrustTests(unittest.TestCase):
         cdx_path.write_text(json.dumps(cdx), encoding="utf-8")
         self.write_checksums(final)
         TRUST.verify_final(final, "0.4.0", self.policy, PUBLISHER)
+        # Syft 1.57 marks the scanned directory analyzed once it lists file entries.
+        spdx["packages"][-1]["filesAnalyzed"] = True
+        spdx_path.write_text(json.dumps(spdx), encoding="utf-8")
+        self.write_checksums(final)
+        TRUST.verify_final(final, "0.4.0", self.policy, PUBLISHER)
+        for unknown in ("yes", None):
+            spdx["packages"][-1]["filesAnalyzed"] = unknown
+            with self.assertRaisesRegex(TRUST.ReleaseTrustError, "package identity"):
+                TRUST.validate_sboms(spdx, cdx, "0.4.0", self.policy)
+        spdx["packages"][-1]["filesAnalyzed"] = False
         for bad_file in (dict(file, hashes=[]), dict(file, hashes=file["hashes"][:1]),
                          dict(file, hashes=[{"alg": "SHA-256", "content": "invalid"}]),
                          dict(file, **{"bom-ref": ""})):
