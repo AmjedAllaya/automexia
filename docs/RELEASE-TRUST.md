@@ -289,7 +289,7 @@ either external trust decision.
 
 ## Owner-authorized first alpha
 
-The current `v0.0.6-alpha` candidate uses the explicit unsigned distribution mode
+The owner-authorized alpha channel uses the explicit unsigned distribution mode
 under `.github/workflows/first-alpha.yml`. This exception does not apply to
 production/stable release gates above. It retains native build, final package,
 reproducibility, dependency, accessibility and visual CI gates. Windows
