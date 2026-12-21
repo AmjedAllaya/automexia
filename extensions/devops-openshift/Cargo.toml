@@ -15,4 +15,3 @@ automexia-command-productivity = { workspace = true }
 automexia-devops-kubernetes = { workspace = true }
 automexia-extension-api = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }

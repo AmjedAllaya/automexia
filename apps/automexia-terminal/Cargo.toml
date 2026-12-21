@@ -83,7 +83,6 @@ time = { workspace = true }
 
 [dev-dependencies]
 automexia-process-test-fixture = { workspace = true }
-pretty_assertions = "1.4.1"
 criterion = { workspace = true }
 image_rs = { workspace = true }
 insta = { workspace = true }
@@ -94,7 +93,6 @@ automexia-agent-workspace = { workspace = true }
 automexia-ecosystem = { workspace = true }
 automexia-ecosystem-runtime = { workspace = true }
 bitflags = { workspace = true }
-futures = { workspace = true }
 corcovado = { workspace = true }
 regex = { workspace = true }
 onig = { workspace = true }
