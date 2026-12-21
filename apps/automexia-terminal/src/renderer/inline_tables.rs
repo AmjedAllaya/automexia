@@ -260,24 +260,27 @@ pub(super) fn draw(
                     OutputDomain::Uncertain => None,
                 }?;
                 let severity = classification.severity?;
-                let foreground =
-                    (appearance.style != HighlightStyle::Background).then(|| {
-                        crate::automexia::presentation::output_foreground(
-                            &appearance,
-                            &colors,
-                            severity,
-                        )
-                        .map(|channel| f32::from(channel) / 255.0)
-                    });
-                let background = (appearance.style != HighlightStyle::Foreground)
+                let tint = (appearance.style != HighlightStyle::Foreground)
                     .then(|| {
                         crate::automexia::presentation::output_background(
                             &appearance,
+                            colors.background.0,
                             severity,
                         )
                     })
-                    .flatten()
-                    .map(|color| color.map(|channel| f32::from(channel) / 255.0));
+                    .flatten();
+                let foreground =
+                    (appearance.style != HighlightStyle::Background).then(|| {
+                        crate::automexia::presentation::output_ink(
+                            &appearance,
+                            &colors,
+                            severity,
+                            tint,
+                        )
+                        .map(|channel| f32::from(channel) / 255.0)
+                    });
+                let background =
+                    tint.map(|color| color.map(|channel| f32::from(channel) / 255.0));
                 Some((foreground, background, severity))
             });
             let row_severity = row_colors.map(|(_, _, severity)| severity);

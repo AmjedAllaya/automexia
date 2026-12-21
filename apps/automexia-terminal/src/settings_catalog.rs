@@ -2649,8 +2649,15 @@ fn visual_descriptors(
             binding.id,
             binding.label.into(),
             settings::SettingKind::Color { alpha: true },
-            SettingValue::Color(binding.editor_color(&effective.presentation.highlight)),
-            SettingValue::Color(binding.editor_color(&base.presentation.highlight)),
+            SettingValue::Color(
+                binding.editor_color(
+                    &effective.presentation.highlight,
+                    palette.background.0,
+                ),
+            ),
+            SettingValue::Color(
+                binding.editor_color(&base.presentation.highlight, palette.background.0),
+            ),
             visual_origin(
                 match binding.severity {
                     automexia_extension_api::SemanticSeverity::Error => {
@@ -2806,8 +2813,15 @@ fn visual_descriptors(
             binding.id,
             format!("{} Kubernetes background", binding.label),
             settings::SettingKind::Color { alpha: true },
-            SettingValue::Color(binding.editor_color(&effective.presentation.kubernetes)),
-            SettingValue::Color(binding.editor_color(&base.presentation.kubernetes)),
+            SettingValue::Color(
+                binding.editor_color(
+                    &effective.presentation.kubernetes,
+                    palette.background.0,
+                ),
+            ),
+            SettingValue::Color(
+                binding.editor_color(&base.presentation.kubernetes, palette.background.0),
+            ),
             visual_origin(
                 selected,
                 (binding.read)(&base.presentation.kubernetes).is_some(),

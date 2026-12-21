@@ -751,10 +751,23 @@ pub(crate) fn semantic_classification_fg(
     if appearance.style == HighlightStyle::Background {
         return None;
     }
-    Some(crate::automexia::presentation::output_foreground(
+    let severity = classification.severity?;
+    // Palette text over its own tint stays readable on light canvases and
+    // custom tints; a color the user chose is used as chosen.
+    let tint = (appearance.style != HighlightStyle::Foreground)
+        .then(|| {
+            crate::automexia::presentation::output_background(
+                appearance,
+                renderer.named_colors.background.0,
+                severity,
+            )
+        })
+        .flatten();
+    Some(crate::automexia::presentation::output_ink(
         appearance,
         &renderer.named_colors,
-        classification.severity?,
+        severity,
+        tint,
     ))
 }
 
@@ -773,6 +786,7 @@ fn semantic_classification_bg(
     }
     crate::automexia::presentation::output_background(
         appearance,
+        renderer.named_colors.background.0,
         classification.severity?,
     )
 }

@@ -126,13 +126,81 @@ pub struct OutputBackgroundBinding {
     pub default_in_both: bool,
 }
 
+/// How strongly the built-in status tints are painted on a light canvas,
+/// relative to their dark-canvas strength. The tints were tuned over dark
+/// backgrounds; painted at full strength over a light one they become a heavy
+/// pink or brown smudge that status text can no longer read on (2.4:1 to 3.6:1).
+const LIGHT_CANVAS_TINT_STRENGTH: f32 = 0.35;
+
+/// Relative luminance above which a canvas counts as light, the same split the
+/// application chrome uses to choose between darkening and lightening surfaces.
+const LIGHT_CANVAS_LUMINANCE: f32 = 0.5;
+
+fn is_light_canvas(canvas: [f32; 4]) -> bool {
+    0.2126 * canvas[0] + 0.7152 * canvas[1] + 0.0722 * canvas[2] > LIGHT_CANVAS_LUMINANCE
+}
+
+/// The built-in tint for a canvas: unchanged over dark canvases, gentler over
+/// light ones. A tint the user chose is never passed through here.
+pub fn tint_for_canvas(default: [u8; 4], canvas: [f32; 4]) -> [u8; 4] {
+    if !is_light_canvas(canvas) {
+        return default;
+    }
+    let alpha = (f32::from(default[3]) * LIGHT_CANVAS_TINT_STRENGTH).round();
+    [
+        default[0],
+        default[1],
+        default[2],
+        alpha.clamp(0.0, 255.0) as u8,
+    ]
+}
+
+/// A palette status ink painted over its own tint, darkened or lightened only as
+/// far as needed to stay legible on the tinted surface. Inks that already read,
+/// which is every ink of every dark built-in theme, are returned unchanged. The
+/// ink's alpha is preserved.
+pub fn ink_on_tint(ink: [u8; 4], tint: Option<[u8; 4]>, canvas: [f32; 4]) -> [u8; 4] {
+    let Some(tint) = tint.filter(|tint| tint[3] > 0) else {
+        return ink;
+    };
+    let alpha = f32::from(tint[3]) / 255.0;
+    let surface = [0, 1, 2].map(|channel| {
+        f32::from(tint[channel]) / 255.0 * alpha + canvas[channel] * (1.0 - alpha)
+    });
+    let surface = [surface[0], surface[1], surface[2], 1.0];
+    let ink_color = [
+        f32::from(ink[0]) / 255.0,
+        f32::from(ink[1]) / 255.0,
+        f32::from(ink[2]) / 255.0,
+        1.0,
+    ];
+    let readable = automexia_ui_model::ensure_contrast(
+        ink_color,
+        surface,
+        automexia_ui_model::MIN_TEXT_CONTRAST + 0.05,
+    );
+    [
+        (readable[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (readable[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (readable[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        ink[3],
+    ]
+}
+
 impl OutputBackgroundBinding {
-    pub fn resolve(&self, appearance: &HighlightAppearance) -> [u8; 4] {
-        (self.read)(appearance).map_or(self.default, Rgba::bytes)
+    /// The tint painted for this severity over `canvas`: the user's choice when
+    /// there is one, otherwise the built-in tint fitted to the canvas.
+    pub fn resolve(&self, appearance: &HighlightAppearance, canvas: [f32; 4]) -> [u8; 4] {
+        (self.read)(appearance)
+            .map_or_else(|| tint_for_canvas(self.default, canvas), Rgba::bytes)
     }
 
-    pub fn editor_color(&self, appearance: &HighlightAppearance) -> [u8; 4] {
-        let mut color = self.resolve(appearance);
+    pub fn editor_color(
+        &self,
+        appearance: &HighlightAppearance,
+        canvas: [f32; 4],
+    ) -> [u8; 4] {
+        let mut color = self.resolve(appearance, canvas);
         // Both historically enables only error/warning backgrounds by default.
         // Show that as zero opacity rather than claiming an invisible tint.
         if appearance.style == rio_backend::config::presentation::HighlightStyle::Both
@@ -366,8 +434,32 @@ pub fn output_foreground(
         .unwrap_or_else(|| normalized_to_u8(palette.foreground))
 }
 
+/// The status text color painted over `tint` (the severity's own background, if
+/// one is painted). A color the user chose is used exactly as chosen. On a light
+/// canvas a palette ink is darkened only as far as needed to read on the tint,
+/// which keeps error and warning text legible on light themes; dark canvases keep
+/// the palette ink untouched.
+pub fn output_ink(
+    appearance: &HighlightAppearance,
+    palette: &Colors,
+    severity: SemanticSeverity,
+    tint: Option<[u8; 4]>,
+) -> [u8; 4] {
+    let ink = output_foreground(appearance, palette, severity);
+    let user_chose = OUTPUT_COLOR_BINDINGS
+        .iter()
+        .find(|binding| binding.severity == severity)
+        .is_some_and(|binding| (binding.read)(&appearance.colors).is_some());
+    if user_chose || !is_light_canvas(palette.background.0) {
+        ink
+    } else {
+        ink_on_tint(ink, tint, palette.background.0)
+    }
+}
+
 pub fn output_background(
     appearance: &HighlightAppearance,
+    canvas: [f32; 4],
     severity: SemanticSeverity,
 ) -> Option<[u8; 4]> {
     OUTPUT_BACKGROUND_BINDINGS
@@ -378,7 +470,7 @@ pub fn output_background(
                 || appearance.style
                     == rio_backend::config::presentation::HighlightStyle::Background
                 || binding.default_in_both)
-                .then(|| binding.resolve(appearance))
+                .then(|| binding.resolve(appearance, canvas))
         })
 }
 
@@ -523,9 +615,108 @@ mod output_domain_tests {
         {
             assert_eq!(log.severity, kubernetes.severity);
             assert_eq!(
-                log.resolve(&HighlightAppearance::default()),
-                kubernetes.resolve(&HighlightAppearance::default())
+                log.resolve(&HighlightAppearance::default(), [0.0, 0.0, 0.0, 1.0]),
+                kubernetes.resolve(&HighlightAppearance::default(), [0.0, 0.0, 0.0, 1.0])
             );
         }
+    }
+
+    #[test]
+    fn built_in_tints_soften_only_on_light_canvases() {
+        let black = [0.0, 0.0, 0.0, 1.0];
+        let paper = [0.95, 0.96, 0.98, 1.0];
+        let slate = [0.40, 0.45, 0.50, 1.0];
+        for binding in OUTPUT_BACKGROUND_BINDINGS {
+            let appearance = HighlightAppearance::default();
+            // Dark and mid-tone canvases keep the tint the dark themes were tuned with.
+            assert_eq!(binding.resolve(&appearance, black), binding.default);
+            assert_eq!(binding.resolve(&appearance, slate), binding.default);
+            // A light canvas keeps the hue but paints it far more gently.
+            let soft = binding.resolve(&appearance, paper);
+            assert_eq!(soft[..3], binding.default[..3]);
+            assert!(soft[3] > 0 && soft[3] < binding.default[3] / 2, "{soft:?}");
+        }
+    }
+
+    #[test]
+    fn a_tint_the_user_chose_is_never_softened() {
+        let paper = [0.95, 0.96, 0.98, 1.0];
+        let appearance = HighlightAppearance {
+            error_background: Some(Rgba::from_bytes([200, 30, 40, 200])),
+            ..HighlightAppearance::default()
+        };
+        assert_eq!(
+            OUTPUT_BACKGROUND_BINDINGS[0].resolve(&appearance, paper),
+            [200, 30, 40, 200]
+        );
+    }
+
+    #[test]
+    fn ink_on_tint_repairs_only_what_the_tint_makes_unreadable() {
+        let paper = [0.95, 0.96, 0.98, 1.0];
+        let floor = automexia_ui_model::MIN_TEXT_CONTRAST;
+        let channel = |value: u8| f32::from(value) / 255.0;
+        // No tint, or a fully transparent one, leaves any ink alone.
+        assert_eq!(
+            ink_on_tint([200, 40, 60, 255], None, paper),
+            [200, 40, 60, 255]
+        );
+        assert_eq!(
+            ink_on_tint([200, 40, 60, 255], Some([10, 20, 30, 0]), paper),
+            [200, 40, 60, 255]
+        );
+        // An ink that already reads on the tinted surface is returned unchanged.
+        let dark = [90, 10, 30, 255];
+        assert_eq!(ink_on_tint(dark, Some([105, 12, 25, 30]), paper), dark);
+        // A pale ink on a heavy tint is darkened until it reads, keeping its alpha.
+        let tint = [105, 12, 25, 86];
+        let alpha = channel(tint[3]);
+        let surface =
+            [0, 1, 2].map(|i| channel(tint[i]) * alpha + paper[i] * (1.0 - alpha));
+        let surface = [surface[0], surface[1], surface[2], 1.0];
+        let repaired = ink_on_tint([173, 51, 75, 128], Some(tint), paper);
+        assert_eq!(repaired[3], 128);
+        assert!(
+            automexia_ui_model::contrast_ratio(repaired.map(channel), surface) >= floor,
+            "{repaired:?}"
+        );
+        assert_ne!(repaired[..3], [173, 51, 75]);
+    }
+
+    #[test]
+    fn output_ink_repairs_palette_text_only_on_light_canvases() {
+        let tint = Some([105, 12, 25, 30]);
+        let mut dark = Colors::default();
+        dark.background.0 = [0.02, 0.03, 0.05, 1.0];
+        let mut light = Colors::default();
+        light.background.0 = [0.95, 0.96, 0.98, 1.0];
+        // A pale red that reads on the dark canvas but not on a tinted light one.
+        dark.red = [1.0, 0.0, 0.0, 1.0];
+        light.red = [0.95, 0.55, 0.55, 1.0];
+        let appearance = HighlightAppearance::default();
+        let error = SemanticSeverity::Error;
+        // Dark canvases keep the palette ink exactly, even when it is a pure primary.
+        assert_eq!(
+            output_ink(&appearance, &dark, error, tint),
+            output_foreground(&appearance, &dark, error)
+        );
+        // A light canvas darkens the palette ink until it reads on its own tint.
+        let repaired = output_ink(&appearance, &light, error, tint);
+        assert_ne!(repaired, output_foreground(&appearance, &light, error));
+        // A color the user chose is painted as chosen, on any canvas.
+        let mut chosen = HighlightAppearance::default();
+        (OUTPUT_COLOR_BINDINGS[0].write)(
+            &mut chosen.colors,
+            Some(Rgb::from_bytes([250, 140, 140])),
+        );
+        assert_eq!(
+            output_ink(&chosen, &light, error, tint),
+            [250, 140, 140, 255]
+        );
+        // No tint, nothing to repair.
+        assert_eq!(
+            output_ink(&appearance, &light, error, None),
+            output_foreground(&appearance, &light, error)
+        );
     }
 }
