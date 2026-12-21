@@ -838,6 +838,13 @@ immutable releases, collaborators and CODEOWNERS coverage.
 - Output is Markdown by default and versioned JSON with `--json`; `--output`
   writes UTF-8 on every platform. `--replay` renders a recorded set of
   responses without any network access.
+- A Python that has no root certificates, or that sits behind a proxy which
+  re-signs HTTPS traffic, cannot verify GitHub's certificate. The audit then
+  stops with an error that names the fix instead of a raw TLS message: point
+  `SSL_CERT_FILE` at a CA bundle file (for example one that ships with Git, with
+  the `certifi` package or with the proxy) or install the interpreter's root
+  certificates, and run it again. Certificate checking is never turned off, and
+  no option exists to do so.
 - `tools/ci/test_github_state_audit.py` replays the recordings in
   `tests/fixtures/github-audit/` (fictional names), drives the HTTP client
   against an in-memory opener to prove that every request is an authenticated
@@ -877,6 +884,26 @@ until the owner runs the audit with an administrator's token.
 | Collaborators and pending invitations | not readable | Pending the owner's run; a second reviewer is release-train step 35 |
 | CODEOWNERS | `CODEOWNERS` with a repository-wide rule, one owner, no errors reported by GitHub | Already fine; the owner's push access is confirmed by the owner's run |
 | Repository name | `AmjedAllaya/automexia` | Correction needed: see the stale claims below |
+
+### Results on 2026-12-21
+
+The owner ran the audit with an administrator's token, so the rows that were not
+readable on 2026-12-20 are now read, and the two settings that were disabled
+were switched on the same day. The audit itself only reads; the owner turned on
+the three security settings with the repository's own settings API calls.
+
+| Setting | State | Outcome |
+|---|---|---|
+| Secret scanning, push protection | enabled on 2026-12-21 | Done. No alert existed when it was read back; GitHub may still be scanning the existing history, so check the Security tab later |
+| Private vulnerability reporting | enabled on 2026-12-21 | Done; this is the private route that `SECURITY.md` points reporters to |
+| Actions policy | selected actions only, full commit SHA required, GitHub's own actions allowed, verified creators not allowed, five allowed patterns | Already fine; matches the contract that `check_free_plan_contract.py` and the action pin check enforce |
+| Default workflow token | read-only, cannot create or approve pull requests | Already fine |
+| Approval of outside contributors' workflows | required for all first-time contributors | Already fine |
+| Repository secrets and variables (names) | two secrets (`AUTOMEXIA_DISTRIBUTION_APP_PRIVATE_KEY`, `AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY`) and two variables (`AUTOMEXIA_DISTRIBUTION_APP_CLIENT_ID`, `AUTOMEXIA_RELEASE_MINISIGN_PUBLIC_KEY`) | Matches the workflows that read them; they move into environments in release-train step 23 |
+| Environments | none | Planned: `release-prepare` (step 12), `release-publish` and `release-signing` (step 23) |
+| Code scanning results uploaded | none | Not adopted, as above |
+| Collaborators and pending invitations | one collaborator (the owner, administrator), no pending invitations; the `CODEOWNERS` user has push access | A second reviewer is release-train step 35 |
+| Rulesets and tag rules | none on `main` or `v*` | Planned: release-train step 34 |
 
 Stale claims corrected in the same change: this document, both guides in
 `.github/` that described a private repository, `.github/SECURITY-BOUNDARIES.md`,

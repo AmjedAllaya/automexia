@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 from typing import Any, Callable, Mapping, NamedTuple, Protocol
@@ -38,6 +39,13 @@ REPORT_SCHEMA = 1
 API_VERSION = "2026-03-10"
 DEFAULT_API_URL = "https://api.github.com"
 USER_AGENT = "automexia-github-state-audit"
+CERTIFICATE_HINT = (
+    "this Python cannot verify GitHub's TLS certificate, usually because it has no root "
+    "certificates installed or a proxy re-signs HTTPS traffic. Certificate checking stays on. "
+    "Point SSL_CERT_FILE at a CA bundle file (one that ships with Git, with the certifi "
+    "package, or with your proxy) or install this Python's root certificates, then run the "
+    "audit again. Never turn certificate checking off to get past this"
+)
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_RECORDING_BYTES = 4 * 1024 * 1024
 MAX_CODEOWNERS_BYTES = 128 * 1024
@@ -221,6 +229,10 @@ class HttpTransport:
                 return Response(error.code, body, response_message(body))
             except (urllib.error.URLError, TimeoutError, OSError) as error:
                 reason = getattr(error, "reason", error)
+                if isinstance(error, ssl.SSLCertVerificationError) or isinstance(
+                    reason, ssl.SSLCertVerificationError
+                ):
+                    raise AuditError(f"could not reach the GitHub API: {CERTIFICATE_HINT}") from None
                 raise AuditError(f"could not reach the GitHub API: {clean(reason, 200)}") from None
         raise AuditError(f"GitHub redirected more than {MAX_REDIRECTS} times")
 
