@@ -277,10 +277,10 @@ def release_payload(
     }
 
 
-def sbom_documents() -> tuple[dict, dict]:
+def sbom_documents(version: str = VERSION) -> tuple[dict, dict]:
     # A real package graph plus a versionless, hashed file reproduces Syft output;
     # header-only JSON cannot prove that release dependencies were inventoried.
-    packages = [("automexia-terminal", VERSION), *[(f"dependency-{i}", "1.0.0") for i in range(9)]]
+    packages = [("automexia-terminal", version), *[(f"dependency-{i}", "1.0.0") for i in range(9)]]
     spdx = {
         "spdxVersion": "SPDX-2.3", "SPDXID": "SPDXRef-DOCUMENT",
         "dataLicense": "CC0-1.0", "name": "sbom-input",
@@ -336,11 +336,22 @@ class PublicSbomPreparationTests(unittest.TestCase):
     def prepare(self) -> None:
         DISTRIBUTION.prepare_public_sboms(self.source, self.output, self.scan, VERSION)
 
-    def test_unapproved_prerelease_is_rejected_before_outputs_are_written(self) -> None:
-        self.write(*sbom_documents())
-        for version in ("0.0.7-alpha", "0.0.2-beta", "v0.0.2-alpha"):
+    def test_any_well_formed_alpha_is_prepared_without_a_list_of_releases(self) -> None:
+        for version in ("0.0.7-alpha", "0.0.100-alpha", "1.0.0-alpha"):
             with self.subTest(version=version):
-                with self.assertRaisesRegex(DISTRIBUTION.DistributionError, "authorized alpha"):
+                self.write(*sbom_documents(version))
+                DISTRIBUTION.prepare_public_sboms(self.source, self.output, self.scan, version)
+                self.assertEqual(sorted(path.name for path in self.output.iterdir()),
+                                 ["automexia-terminal.cdx.json", "automexia-terminal.spdx.json"])
+                for path in self.output.iterdir():
+                    path.unlink()
+
+    def test_malformed_prerelease_is_rejected_before_outputs_are_written(self) -> None:
+        self.write(*sbom_documents())
+        for version in ("0.0.2-beta", "v0.0.2-alpha", "00.0.7-alpha", "0.0.7-ALPHA", "0.0.7-alpha-1",
+                        "0.0.65536-alpha", "0.0.7-alpha\n"):
+            with self.subTest(version=version):
+                with self.assertRaisesRegex(DISTRIBUTION.DistributionError, "numeric or an alpha"):
                     DISTRIBUTION.prepare_public_sboms(self.source, self.output, self.scan, version)
                 self.assertEqual(list(self.output.iterdir()), [])
 
