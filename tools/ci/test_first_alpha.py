@@ -57,7 +57,8 @@ class FirstAlphaTests(unittest.TestCase):
 
     def test_only_the_schedule_and_the_owner_may_start_a_build(self):
         version, tag = alpha.current_alpha()
-        expected = {'commit': 'a' * 40, 'version': version, 'tag': tag, 'channel': 'alpha', 'mode': 'release'}
+        expected = {'commit': 'a' * 40, 'version': version, 'tag': tag, 'channel': 'alpha', 'mode': 'release',
+                    'bundle': 'release-signed-bundle'}
         accepted = [dict(), dict(actor='amjedallaya'), dict(actor='AMJEDALLAYA'),
                     dict(event='schedule', actor='github-actions[bot]'), dict(event='schedule', actor=''),
                     dict(event='schedule', actor='someone-else')]
@@ -81,7 +82,8 @@ class FirstAlphaTests(unittest.TestCase):
                           dict(acknowledgement='unsigned-first-alpha '), dict(sha='A' * 40), dict(sha='a' * 39),
                           dict(sha='', main=''), dict(commit='b' * 40), dict(commit='main'),
                           dict(commit=sha + '\n'), dict(channel='stable'), dict(channel='ALPHA'),
-                          dict(mode='rehearsal'), dict(mode='publish'), dict(mode='RELEASE')):
+                          dict(mode='publish'), dict(mode='RELEASE'), dict(mode='Rehearsal'),
+                          dict(mode='rehearsal ')):
             with self.subTest(refused=overrides), self.assertRaises(ValueError):
                 alpha.resolve_run(**self.request(**overrides))
         for overrides in (dict(commit=sha), dict(commit=''), dict(channel='alpha'), dict(channel=''),
@@ -89,6 +91,82 @@ class FirstAlphaTests(unittest.TestCase):
                           dict(version='')):
             with self.subTest(accepted=overrides):
                 self.assertEqual(alpha.resolve_run(**self.request(**overrides))['commit'], sha)
+
+    def test_a_rehearsal_builds_only_the_tip_of_main_or_of_the_version_train_branch(self):
+        version, tag = alpha.current_alpha()
+        train_ref = f'refs/heads/train/{version}'
+        sha, other = 'a' * 40, 'b' * 40
+        expected = {'commit': sha, 'version': version, 'tag': tag, 'channel': 'alpha', 'mode': 'rehearsal',
+                    'bundle': f'rehearsal-bundle-{version}'}
+        accepted = [dict(), dict(ref=train_ref, main=other, train=sha), dict(ref=train_ref, train=sha),
+                    dict(train=other), dict(event='schedule', actor='anyone'), dict(commit=sha),
+                    dict(version=version), dict(channel='alpha')]
+        for overrides in accepted:
+            with self.subTest(accepted=overrides):
+                self.assertEqual(alpha.resolve_run(**self.request(mode='rehearsal', **overrides)), expected)
+        refused = [dict(main=other), dict(main=''), dict(ref='refs/heads/feature'), dict(ref='refs/tags/v1'),
+                   dict(ref=''), dict(ref='refs/heads/train/0.0.1-alpha', train=sha),
+                   dict(ref='refs/heads/train/', train=sha), dict(ref=train_ref + '/x', train=sha),
+                   dict(ref=train_ref + '\n', train=sha), dict(ref='refs/heads/train', train=sha),
+                   dict(ref=train_ref, train=other), dict(ref=train_ref, train=''),
+                   dict(ref=train_ref, main=sha, train=other), dict(ref='refs/heads/main', main=other, train=sha),
+                   dict(main='A' * 40), dict(ref=train_ref, train='a' * 39), dict(acknowledgement=''),
+                   dict(actor='someone-else'), dict(event='push'), dict(sha='a' * 39, main='a' * 39),
+                   dict(commit=other), dict(channel='stable'), dict(version='0.0.1-alpha')]
+        for overrides in refused:
+            with self.subTest(refused=overrides), self.assertRaises(ValueError):
+                alpha.resolve_run(**self.request(mode='rehearsal', **overrides))
+
+    def test_only_a_rehearsal_may_leave_main_and_a_release_never_does(self):
+        version = alpha.current_alpha()[0]
+        sha = 'a' * 40
+        request = self.request(ref=f'refs/heads/train/{version}', main='b' * 40, train=sha)
+        with self.assertRaises(ValueError):
+            alpha.resolve_run(**request)
+        with self.assertRaises(ValueError):
+            alpha.resolve_run(**{**request, 'mode': 'release'})
+        self.assertEqual(alpha.resolve_run(**{**request, 'mode': 'rehearsal'})['mode'], 'rehearsal')
+
+    def test_the_train_branch_belongs_to_the_checkouts_own_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'Cargo.toml').write_text('[workspace.package]\nversion = "0.0.9-alpha"\n')
+            sha = 'a' * 40
+            self.assertEqual(alpha.train_ref(root), 'refs/heads/train/0.0.9-alpha')
+            ok = self.request(mode='rehearsal', root=root, ref='refs/heads/train/0.0.9-alpha', main='b' * 40,
+                              train=sha)
+            self.assertEqual(alpha.resolve_run(**ok)['bundle'], 'rehearsal-bundle-0.0.9-alpha')
+            for ref in ('refs/heads/train/0.0.8-alpha', 'refs/heads/train/0.0.10-alpha', 'refs/heads/train/0.0.9'):
+                with self.subTest(ref=ref), self.assertRaises(ValueError):
+                    alpha.resolve_run(**{**ok, 'ref': ref})
+
+    def test_a_rehearsal_cannot_be_mistaken_for_a_release(self):
+        version = alpha.current_alpha()[0]
+        self.assertEqual(alpha.bundle_name('release', version), 'release-signed-bundle')
+        self.assertEqual(alpha.bundle_name('rehearsal', version), f'rehearsal-bundle-{version}')
+        self.assertNotEqual(alpha.bundle_name('release', version), alpha.bundle_name('rehearsal', version))
+        self.assertNotEqual(alpha.CHANNEL_BY_MODE['release'], alpha.CHANNEL_BY_MODE['rehearsal'])
+        for mode in ('', 'publish', 'RELEASE', 'rehearsal '):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                alpha.bundle_name(mode, version)
+
+    def test_a_manifest_is_accepted_only_in_the_mode_its_channel_names(self):
+        version, tag = alpha.current_alpha()
+        manifest = {'version': version, 'tag': tag, 'source_commit': 'a' * 40, 'channel': 'first-alpha',
+                    'os_signing': alpha.signing_disclosure(), 'branding': {'stable_approval': False}}
+        alpha.verify_disclosure(manifest)  # the default is release, as the owner's publisher calls it
+        alpha.verify_disclosure(manifest, 'release')
+        rehearsal = {**manifest, 'channel': 'rehearsal'}
+        alpha.verify_disclosure(rehearsal, 'rehearsal')
+        for case, candidate, mode in (('a rehearsal manifest by default', rehearsal, 'release'),
+                                      ('a release manifest as a rehearsal', manifest, 'rehearsal'),
+                                      ('an unknown channel', {**manifest, 'channel': 'stable'}, 'release'),
+                                      ('no channel', {k: v for k, v in manifest.items() if k != 'channel'}, 'rehearsal'),
+                                      ('an unknown mode', manifest, 'publish')):
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                alpha.verify_disclosure(candidate, mode)
+        with self.assertRaises(ValueError):
+            alpha.verify_disclosure(rehearsal)
 
     def test_the_requested_version_must_be_the_workspace_version_of_the_checkout(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -129,9 +207,10 @@ class FirstAlphaTests(unittest.TestCase):
         version, tag = alpha.current_alpha()
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(result.stdout.splitlines(), [f'commit={sha}', f'version={version}', f'tag={tag}',
-                                                      'channel=alpha', 'mode=release'])
+                                                      'channel=alpha', 'mode=release',
+                                                      'bundle=release-signed-bundle'])
         for name, value in (('--actor', 'intruder'), ('--event', 'push'), ('--main', 'b' * 40),
-                            ('--mode', 'rehearsal'), ('--version', '9.9.9-alpha'), ('--acknowledgement', 'yes')):
+                            ('--mode', 'publish'), ('--version', '9.9.9-alpha'), ('--acknowledgement', 'yes')):
             arguments = list(base)
             arguments[arguments.index(name) + 1] = value
             with self.subTest(argument=name):
@@ -374,10 +453,12 @@ class FirstAlphaTests(unittest.TestCase):
                 call + ('outputs', 'commit', 'value'), '${{ jobs.build.outputs.commit }}'),
             'a version output that is a literal': setter(call + ('outputs', 'version', 'value'), 'fixed'),
             'a bundle output from the wrong job': setter(
-                call + ('outputs', 'bundle', 'value'), '${{ jobs.publish.outputs.bundle }}'),
+                call + ('outputs', 'bundle', 'value'), '${{ jobs.sign-release-bundle.outputs.bundle }}'),
             'preflight not publishing the tree': drop(('jobs', 'preflight', 'outputs', 'tree')),
-            'a bundle name that differs from the upload': setter(
-                ('jobs', 'sign-release-bundle', 'outputs', 'bundle'), 'another-bundle'),
+            'a bundle name that preflight did not choose': setter(
+                ('jobs', 'sign-release-bundle', 'outputs'), {'bundle': 'release-signed-bundle'}),
+            'a bundle output that is a literal': setter(call + ('outputs', 'bundle', 'value'), 'release-signed-bundle'),
+            'preflight not publishing the bundle name': drop(('jobs', 'preflight', 'outputs', 'bundle')),
             'the old shared concurrency group': setter(('concurrency', 'group'), 'first-alpha-${{ github.repository }}'),
             'a group that ignores the mode': setter(
                 ('concurrency', 'group'), 'first-alpha-build-${{ github.repository }}-${{ inputs.version }}'),
@@ -451,12 +532,106 @@ class FirstAlphaTests(unittest.TestCase):
         self.assertEqual(flags['sha'], 'GITHUB_SHA')
         self.assertEqual(flags['ref'], 'GITHUB_REF')
         self.assertEqual(flags['main'], 'main_commit')
-        self.assertEqual(set(flags), set(expected_env) | {'sha', 'ref', 'main'})
+        self.assertEqual(flags['train'], 'train_commit')
+        self.assertEqual(set(flags), set(expected_env) | {'sha', 'ref', 'main', 'train'})
         self.assertIn('git/ref/heads/main', step['run'])
         outputs = workflow['jobs']['preflight']['outputs']
         self.assertEqual({k: v.replace(' ', '') for k, v in outputs.items()},
                          {k: '${{steps.identity.outputs.%s}}' % k
-                          for k in ('commit', 'version', 'tree', 'channel', 'mode')})
+                          for k in ('commit', 'version', 'tree', 'channel', 'mode', 'bundle')})
+
+    def test_a_rehearsal_differs_from_a_release_only_in_key_destination_and_record(self):
+        workflow, text = self._workflow()
+        alpha.validate_workflow(workflow)
+        jobs = workflow['jobs']
+        signing = jobs['sign-release-bundle']
+        release_step = next(s for s in signing['steps'] if 'secrets.' in json.dumps(s))
+        rehearsal_step = next(s for s in signing['steps'] if 'minisign -G' in s.get('run', ''))
+        upload = next(s for s in signing['steps'] if str(s.get('uses', '')).startswith('actions/upload-artifact@'))
+        self.assertEqual(release_step['if'].replace(' ', ''), "${{needs.preflight.outputs.mode=='release'}}")
+        self.assertEqual(rehearsal_step['if'].replace(' ', ''), "${{needs.preflight.outputs.mode=='rehearsal'}}")
+        self.assertEqual(upload['with']['name'].replace(' ', ''), '${{needs.preflight.outputs.bundle}}')
+        self.assertNotIn('secrets.', json.dumps(rehearsal_step))
+        evidence = jobs['rehearsal-evidence']
+        self.assertEqual(evidence['name'], 'Record rehearsal evidence')
+        self.assertEqual(set(evidence['needs']), set(jobs) - {'rehearsal-evidence'})
+        self.assertEqual(evidence['permissions'], {'contents': 'read', 'actions': 'read'})
+        for name, job in jobs.items():
+            if name != 'rehearsal-evidence':
+                self.assertEqual(job.get('permissions', {'contents': 'read'}), {'contents': 'read'}, name)
+        self.assertEqual(alpha.REHEARSAL_EVIDENCE_JOB, evidence['name'])
+
+    def test_every_rehearsal_drift_is_rejected(self):
+        workflow, _ = self._workflow()
+
+        def step(job, marker):
+            return next(s for s in workflow_copy['jobs'][job]['steps'] if marker in json.dumps(s))
+
+        mutations = {
+            'a release key step that also runs in a rehearsal': lambda: step('sign-release-bundle', 'secrets.').pop('if'),
+            'a release key step for rehearsal mode': lambda: step('sign-release-bundle', 'secrets.').update(
+                {'if': "${{ needs.preflight.outputs.mode == 'rehearsal' }}"}),
+            'a throwaway key step that also runs in a release': lambda: step('sign-release-bundle', 'minisign -G').pop('if'),
+            'a throwaway key step for release mode': lambda: step('sign-release-bundle', 'minisign -G').update(
+                {'if': "${{ needs.preflight.outputs.mode == 'release' }}"}),
+            'a throwaway step that reads a secret': lambda: step('sign-release-bundle', 'minisign -G')['env'].update(
+                {'KEY': '${{ secrets.AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY }}'}),
+            'a throwaway step that reads the release key variable': lambda: step(
+                'sign-release-bundle', 'minisign -G')['env'].update({'KEY': '${{ vars.X }}'}),
+            'a throwaway key that is never removed': lambda: step('sign-release-bundle', 'minisign -G').update(
+                {'run': step('sign-release-bundle', 'minisign -G')['run'].replace('rm -f "$key"', 'true')}),
+            'a throwaway key written into the bundle': lambda: step('sign-release-bundle', 'minisign -G').update(
+                {'run': step('sign-release-bundle', 'minisign -G')['run'] + '\ncp x bundle/rehearsal.minisign.key'}),
+            'no throwaway key step': lambda: workflow_copy['jobs']['sign-release-bundle']['steps'].remove(
+                step('sign-release-bundle', 'minisign -G')),
+            'a bundle uploaded under the release name': lambda: step(
+                'sign-release-bundle', 'upload-artifact')['with'].update({'name': 'release-signed-bundle'}),
+            'a bundle upload without the rehearsal marker': lambda: step(
+                'sign-release-bundle', 'upload-artifact')['with'].update(
+                {'path': step('sign-release-bundle', 'upload-artifact')['with']['path'].replace(
+                    'bundle/REHEARSAL-NOT-A-PUBLIC-RELEASE.txt', '')}),
+            'a manifest that ignores the mode': lambda: step('publish', 'first_alpha.py manifest').update(
+                {'run': step('publish', 'first_alpha.py manifest')['run'].replace(' --mode "$BUILD_MODE"', '')}),
+            'a mode taken from the wrong place': lambda: step('publish', 'first_alpha.py manifest')['env'].update(
+                {'BUILD_MODE': 'release'}),
+            'no marker written for a rehearsal': lambda: step('publish', 'first_alpha.py manifest').update(
+                {'run': step('publish', 'first_alpha.py manifest')['run'].replace(
+                    'REHEARSAL-NOT-A-PUBLIC-RELEASE.txt', 'x.txt')}),
+            'no evidence job': lambda: workflow_copy['jobs'].pop('rehearsal-evidence'),
+            'a renamed evidence job': lambda: workflow_copy['jobs']['rehearsal-evidence'].update({'name': 'Evidence'}),
+            'an evidence job that skips after a failure': lambda: workflow_copy['jobs']['rehearsal-evidence'].update(
+                {'if': "${{ needs.preflight.outputs.mode == 'rehearsal' }}"}),
+            'an evidence job that also runs for a release': lambda: workflow_copy['jobs']['rehearsal-evidence'].update(
+                {'if': '${{ always() }}'}),
+            'an evidence job that skips a gate': lambda: workflow_copy['jobs']['rehearsal-evidence']['needs'].remove(
+                'final-gate'),
+            'an evidence job that forgets the build': lambda: workflow_copy['jobs']['rehearsal-evidence']['needs'].remove(
+                'build'),
+            'an evidence job with write access': lambda: workflow_copy['jobs']['rehearsal-evidence'].update(
+                {'permissions': {'contents': 'read', 'actions': 'write'}}),
+            'an evidence job without its read access': lambda: workflow_copy['jobs']['rehearsal-evidence'].pop(
+                'permissions'),
+            'an evidence job with contents write': lambda: workflow_copy['jobs']['rehearsal-evidence'].update(
+                {'permissions': {'contents': 'write', 'actions': 'read'}}),
+            'a build job that borrows the evidence permission': lambda: workflow_copy['jobs']['build'].update(
+                {'permissions': {'contents': 'read', 'actions': 'read'}}),
+            'evidence kept thirty days': lambda: step('rehearsal-evidence', 'upload-artifact')['with'].update(
+                {'retention-days': 30}),
+            'evidence under the release bundle name': lambda: step('rehearsal-evidence', 'upload-artifact')['with'].update(
+                {'name': 'release-signed-bundle'}),
+            'an evidence job that reads a secret': lambda: step('rehearsal-evidence', 'Write the rehearsal').update(
+                {'env': {'X': '${{ secrets.AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY }}'}}),
+            'a preflight that never reads the train branch': lambda: step('preflight', 'first_alpha.py resolve').update(
+                {'run': step('preflight', 'first_alpha.py resolve')['run'].replace('git ls-remote', 'git rev-parse')}),
+            'a preflight that drops the train tip': lambda: step('preflight', 'first_alpha.py resolve').update(
+                {'run': step('preflight', 'first_alpha.py resolve')['run'].replace(' --train "$train_commit"', '')}),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(drift=label):
+                workflow_copy = copy.deepcopy(workflow)
+                mutate()
+                with self.assertRaises(ValueError):
+                    alpha.validate_workflow(workflow_copy)
 
     def test_the_macos_image_is_named_from_the_resolved_version(self):
         workflow, _ = self._workflow()

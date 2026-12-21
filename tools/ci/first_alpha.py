@@ -27,6 +27,7 @@ CALL_REQUIRED_INPUTS = frozenset({'version', 'commit', 'acknowledgement'})
 CALL_OUTPUTS = frozenset({'version', 'commit', 'tree', 'bundle'})
 SIGNING_SECRET = 'AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY'
 BUILD_CONCURRENCY_PREFIX = 'first-alpha-build-'
+EVIDENCE_JOB_ID = 'rehearsal-evidence'
 UNTRUSTED_EXPRESSION = re.compile(r'\$\{\{\s*(inputs\b|github\.event\b|github\.head_ref\b|github\.actor\b)')
 TARGETS = frozenset({
     'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc',
@@ -78,7 +79,15 @@ def authorize(expected: str, actual: str, ref: str, acknowledgement: str, root: 
 SCHEDULED_EVENTS = frozenset({'schedule'})
 MANUAL_EVENTS = frozenset({'workflow_dispatch'})
 CHANNELS = frozenset({'alpha'})
-MODES = frozenset({'release'})
+MODES = frozenset({'release', 'rehearsal'})
+# A rehearsal is the same pipeline with a different sink. Everything that tells it
+# apart from a release is named here once: the manifest channel, the bundle artifact
+# and the marker file inside it.
+CHANNEL_BY_MODE = {'release': 'first-alpha', 'rehearsal': 'rehearsal'}
+RELEASE_BUNDLE = 'release-signed-bundle'
+REHEARSAL_BUNDLE_PREFIX = 'rehearsal-bundle-'
+REHEARSAL_MARKER = 'REHEARSAL-NOT-A-PUBLIC-RELEASE.txt'
+REHEARSAL_EVIDENCE_JOB = 'Record rehearsal evidence'
 
 
 def authorize_event(event: str, actor: str, owner: str) -> None:
@@ -96,9 +105,47 @@ def authorize_event(event: str, actor: str, owner: str) -> None:
     raise ValueError('this event may not start a first-alpha build')
 
 
+def bundle_name(mode: str, version: str) -> str:
+    """The artifact that holds the signed bundle. A rehearsal never shares a release's name."""
+    if mode == 'release':
+        return RELEASE_BUNDLE
+    if mode == 'rehearsal':
+        return REHEARSAL_BUNDLE_PREFIX + version
+    raise ValueError('unknown build mode')
+
+
+def train_ref(root: Path = ROOT) -> str:
+    """The one branch a rehearsal of this checkout's version may run from besides main."""
+    return f'refs/heads/train/{current_alpha(root)[0]}'
+
+
+def authorize_rehearsal(sha: str, ref: str, main: str, train: str, acknowledgement: str,
+                        root: Path = ROOT) -> None:
+    """A rehearsal builds the tip of main or of this version's train branch, nothing else.
+
+    `main` and `train` are the tips the caller read from the remote; an empty `train`
+    means the branch does not exist. Unlike a release, a rehearsal does not need to be
+    main, so the next version can be proven on its branch before anything merges.
+    """
+    validate_identity(*current_alpha(root), sha, root)
+    for tip in (main, train):
+        if tip and re.fullmatch(r'[0-9a-f]{40}', tip) is None:
+            raise ValueError('a remote branch tip is not a full commit hash')
+    if ref == 'refs/heads/main':
+        tip = main
+    elif ref == train_ref(root):
+        tip = train
+    else:
+        raise ValueError('a rehearsal runs from main or from the train branch of this version')
+    if not tip or sha != tip:
+        raise ValueError('a rehearsal must build the current tip of its branch')
+    if acknowledgement != 'unsigned-first-alpha':
+        raise ValueError('explicit unsigned-first-alpha acknowledgement required')
+
+
 def resolve_run(*, event: str, actor: str, owner: str, ref: str, sha: str, main: str,
                 version: str = '', commit: str = '', channel: str = '', mode: str = '',
-                acknowledgement: str, root: Path = ROOT) -> dict[str, str]:
+                acknowledgement: str, train: str = '', root: Path = ROOT) -> dict[str, str]:
     """Authorize one build request and return the identity every later job builds.
 
     Empty `version`, `commit`, `channel` and `mode` mean the defaults: the workspace
@@ -106,19 +153,24 @@ def resolve_run(*, event: str, actor: str, owner: str, ref: str, sha: str, main:
     must match; it is never trusted to select something else.
     """
     authorize_event(event, actor, owner)
-    if (mode or 'release') not in MODES:
-        raise ValueError('this workflow builds in release mode only')
+    mode = mode or 'release'
+    if mode not in MODES:
+        raise ValueError('this workflow builds in release or rehearsal mode only')
     if (channel or 'alpha') not in CHANNELS:
         raise ValueError('this workflow builds the alpha channel only')
     if re.fullmatch(r'[0-9a-f]{40}', sha) is None:
         raise ValueError('the triggering commit is not a full commit hash')
     if commit not in ('', sha):
-        raise ValueError('release mode builds exactly the triggering commit')
+        raise ValueError('a build covers exactly the triggering commit')
     current, tag = current_alpha(root)
     if version not in ('', current):
         raise ValueError('the requested version is not the workspace version of this commit')
-    authorize(sha, main, ref, acknowledgement, root)
-    return {'commit': sha, 'version': current, 'tag': tag, 'channel': 'alpha', 'mode': 'release'}
+    if mode == 'release':
+        authorize(sha, main, ref, acknowledgement, root)
+    else:
+        authorize_rehearsal(sha, ref, main, train, acknowledgement, root)
+    return {'commit': sha, 'version': current, 'tag': tag, 'channel': 'alpha', 'mode': mode,
+            'bundle': bundle_name(mode, current)}
 
 
 def validate_results(results: dict) -> None:
@@ -132,9 +184,16 @@ def signing_disclosure() -> dict:
             'linux': 'unsigned packages', 'checksum_manifest': 'minisign'}
 
 
-def verify_disclosure(manifest: dict) -> None:
-    validate_identity(manifest['version'], manifest['tag'], manifest['source_commit'])
-    if manifest.get('channel') != 'first-alpha' or manifest.get('os_signing') != signing_disclosure():
+def verify_disclosure(manifest: dict, mode: str = 'release') -> None:
+    """Check a manifest's identity and disclosures for the mode it claims to be built in.
+
+    The default is release mode, so the owner's publisher refuses a rehearsal manifest
+    without being told to; only the rehearsal's own checks ask for the other channel.
+    """
+    validate_identity(manifest.get('version'), manifest.get('tag'), str(manifest.get('source_commit') or ''))
+    if mode not in CHANNEL_BY_MODE:
+        raise ValueError('unknown build mode')
+    if manifest.get('channel') != CHANNEL_BY_MODE[mode] or manifest.get('os_signing') != signing_disclosure():
         raise ValueError('alpha signing disclosure is missing or misleading')
     if not isinstance(manifest.get('branding'), dict) or manifest['branding'].get('stable_approval') is not False:
         raise ValueError('alpha must not claim stable branding approval')
@@ -229,10 +288,12 @@ def validate_workflow(workflow: dict) -> None:
     }.items():
         if set(jobs[name].get('needs', [])) != dependencies:
             raise ValueError('publication/signing dependency chain drifted')
-    for job in jobs.values():
-        if job.get('permissions', {'contents': 'read'}) != {'contents': 'read'}:
+    for name, job in jobs.items():
+        allowed = {'contents': 'read', 'actions': 'read'} if name == EVIDENCE_JOB_ID else {'contents': 'read'}
+        if job.get('permissions', {'contents': 'read'}) != allowed:
             raise ValueError('alpha CI must never hold repository write or administration permissions')
     validate_callable_interface(workflow)
+    validate_rehearsal_mode(workflow)
 
 
 def _expression(value: object) -> str:
@@ -266,17 +327,11 @@ def validate_callable_interface(workflow: dict) -> None:
     outputs = call.get('outputs') or {}
     if set(outputs) != CALL_OUTPUTS:
         raise ValueError('a caller receives the version, commit, tree and signed bundle name')
-    for name in CALL_OUTPUTS - {'bundle'}:
+    for name in CALL_OUTPUTS:
         if _expression(outputs[name].get('value')) != '${{jobs.preflight.outputs.%s}}' % name:
             raise ValueError('a caller output must come from the authorized preflight identity')
         if name not in jobs['preflight'].get('outputs', {}):
             raise ValueError('preflight must publish the identity a caller receives')
-    signing = jobs['sign-release-bundle']
-    uploaded = [step['with']['name'] for step in signing['steps']
-                if str(step.get('uses', '')).startswith('actions/upload-artifact@')]
-    if (_expression(outputs['bundle'].get('value')) != '${{jobs.sign-release-bundle.outputs.bundle}}'
-            or uploaded != [signing.get('outputs', {}).get('bundle')]):
-        raise ValueError('the bundle output must name the artifact that the signing job uploads')
     group = _expression((workflow.get('concurrency') or {}).get('group'))
     if (not group.startswith(BUILD_CONCURRENCY_PREFIX) or 'inputs.mode' not in group
             or 'inputs.version' not in group or (workflow.get('concurrency') or {}).get('cancel-in-progress')):
@@ -298,6 +353,64 @@ def validate_callable_interface(workflow: dict) -> None:
                 raise ValueError('a request value or the actor must reach a script through the environment')
 
 
+def _is_mode_condition(condition: object, mode: str) -> bool:
+    return _expression(condition) == "${{needs.preflight.outputs.mode=='%s'}}" % mode
+
+
+def validate_rehearsal_mode(workflow: dict) -> None:
+    """A rehearsal shares every job with a release and differs only in key and destination."""
+    jobs = workflow['jobs']
+    signing = jobs['sign-release-bundle']
+    if 'outputs' in signing:
+        raise ValueError('the bundle name comes from preflight, so release and rehearsal cannot disagree')
+    release_steps, rehearsal_steps = [], []
+    for step in signing['steps']:
+        text = json.dumps(step)
+        reads_secret = 'secrets.' in text or 'vars.' in text or 'RELEASE_MINISIGN' in text
+        if reads_secret:
+            release_steps.append(step)
+        if 'minisign -G' in step.get('run', ''):
+            rehearsal_steps.append(step)
+    if len(release_steps) != 1 or not _is_mode_condition(release_steps[0].get('if'), 'release'):
+        raise ValueError('the release signing key may be read only by a step that runs in release mode')
+    if len(rehearsal_steps) != 1 or not _is_mode_condition(rehearsal_steps[0].get('if'), 'rehearsal'):
+        raise ValueError('a rehearsal signs with a key it generates, in a step that runs in rehearsal mode only')
+    throwaway = rehearsal_steps[0]
+    run = throwaway.get('run', '')
+    if (json.dumps(throwaway).count('secrets.') or 'vars.' in json.dumps(throwaway) or 'RELEASE_MINISIGN' in run
+            or 'rm -f "$key"' not in run or 'trap cleanup EXIT' not in run or 'bundle/rehearsal.minisign.key' in run):
+        raise ValueError('the throwaway key must be generated outside the bundle and removed, with no release secret')
+    uploads = [step for step in signing['steps'] if str(step.get('uses', '')).startswith('actions/upload-artifact@')]
+    if len(uploads) != 1 or _expression(uploads[0]['with'].get('name')) != '${{needs.preflight.outputs.bundle}}':
+        raise ValueError('the signed bundle is uploaded under the name preflight chose for this mode')
+    paths = str(uploads[0]['with'].get('path', ''))
+    if REHEARSAL_MARKER not in paths or 'bundle/rehearsal.minisign.pub' not in paths:
+        raise ValueError('the rehearsal marker and public key must travel with the bundle')
+    publish = jobs['publish']
+    manifest_steps = [step for step in publish['steps'] if 'first_alpha.py manifest' in step.get('run', '')]
+    if (len(manifest_steps) != 1 or '--mode "$BUILD_MODE"' not in manifest_steps[0]['run']
+            or _expression(manifest_steps[0].get('env', {}).get('BUILD_MODE')) != '${{needs.preflight.outputs.mode}}'
+            or REHEARSAL_MARKER not in manifest_steps[0]['run']):
+        raise ValueError('the manifest channel and rehearsal marker follow the build mode')
+    evidence = jobs.get(EVIDENCE_JOB_ID)
+    if not isinstance(evidence, dict) or evidence.get('name') != REHEARSAL_EVIDENCE_JOB:
+        raise ValueError('a rehearsal must record its evidence in a job of the expected name')
+    condition = _expression(evidence.get('if'))
+    if 'always()' not in condition or "needs.preflight.outputs.mode=='rehearsal'" not in condition:
+        raise ValueError('the evidence job runs for every rehearsal, whatever failed, and never for a release')
+    if set(evidence.get('needs', [])) != set(jobs) - {EVIDENCE_JOB_ID}:
+        raise ValueError('the evidence job must wait for every other job')
+    uploads = [step for step in evidence['steps'] if str(step.get('uses', '')).startswith('actions/upload-artifact@')]
+    if (len(uploads) != 1 or uploads[0]['with'].get('retention-days') != 7
+            or _expression(uploads[0]['with'].get('name')) != 'rehearsal-evidence-${{needs.preflight.outputs.version}}'):
+        raise ValueError('rehearsal evidence is retained for seven days under a rehearsal name')
+    if 'secrets.' in json.dumps(evidence):
+        raise ValueError('the evidence job must not read secrets')
+    resolving = [step for step in jobs['preflight']['steps'] if 'first_alpha.py resolve' in step.get('run', '')]
+    if '--train "$train_commit"' not in resolving[0]['run'] or 'git ls-remote' not in resolving[0]['run']:
+        raise ValueError('a rehearsal reads the train branch tip from the remote in preflight')
+
+
 def validate_workflow_text(text: str) -> None:
     """Rules that need the file as written, because a parsed workflow cannot show a literal."""
     if re.search(r'\b\d+\.\d+\.\d+-alpha\b', text):
@@ -309,13 +422,13 @@ def validate_workflow_text(text: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['brand', 'authorize', 'resolve', 'gate', 'manifest', 'verify-manifest',
-                                           'check-workflow'])
+    parser.add_argument('action', choices=['brand', 'authorize', 'resolve', 'train-ref', 'gate', 'manifest',
+                                           'verify-manifest', 'check-workflow'])
     parser.add_argument('--commit')
     parser.add_argument('--main')
     parser.add_argument('--ref')
     parser.add_argument('--acknowledgement')
-    for name in ('event', 'actor', 'owner', 'sha', 'version', 'channel', 'mode'):
+    for name in ('event', 'actor', 'owner', 'sha', 'version', 'channel', 'mode', 'train'):
         parser.add_argument('--' + name, default='')
     parser.add_argument('--file', type=Path)
     args = parser.parse_args()
@@ -328,11 +441,13 @@ def main() -> None:
             resolved = resolve_run(event=args.event, actor=args.actor, owner=args.owner, ref=args.ref or '',
                                    sha=args.sha, main=args.main or '', version=args.version,
                                    commit=args.commit or '', channel=args.channel, mode=args.mode,
-                                   acknowledgement=args.acknowledgement or '')
+                                   acknowledgement=args.acknowledgement or '', train=args.train)
         except ValueError as error:
             parser.exit(1, f'first_alpha: {error}\n')
         for key, value in resolved.items():
             print(f'{key}={value}')
+    elif args.action == 'train-ref':
+        print(train_ref())
     elif args.action == 'gate':
         if args.file is None:
             parser.error('--file required')
@@ -347,10 +462,13 @@ def main() -> None:
             parser.error('--file required')
         manifest = json.loads(_bytes(args.file, 4 * 1024 * 1024))
         validate_identity(manifest['version'], manifest['tag'], manifest['source_commit'])
+        mode = args.mode or 'release'
+        if mode not in CHANNEL_BY_MODE:
+            parser.error('unknown build mode')
         if args.action == 'verify-manifest':
-            verify_disclosure(manifest)
+            verify_disclosure(manifest, mode)
             return
-        manifest['channel'] = 'first-alpha'
+        manifest['channel'] = CHANNEL_BY_MODE[mode]
         manifest['os_signing'] = signing_disclosure()
         manifest['branding'] = verify_brand(ROOT)
         manifest['certification'] = 'Native CI and package tests; not stable or long-duration certification'
