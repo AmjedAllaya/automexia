@@ -49,11 +49,32 @@ A release is started and published by the repository owner:
   refuses a malformed version, one that is not newer than the workspace version or
   than any published tag git lists, and a date earlier than the newest release.
   The `--note` bullets for the Debian changelog are typed on the command line.
-  The release notes in `docs/public-release/FIRST-ALPHA-NOTES.md` are still
-  rewritten by hand for each release. The user-facing pages that describe
-  releases (the README, installation, platforms, releasing and release trust
-  pages) say `vX.Y.Z-alpha` or point at the Releases page, so a bump never leaves
-  them stale.
+  The user-facing pages that describe releases (the README, installation,
+  platforms, releasing and release trust pages) say `vX.Y.Z-alpha` or point at the
+  Releases page, so a bump never leaves them stale.
+- Each release has its own notes file, `docs/public-release/notes/<version>.md`,
+  which the publisher reads at the exact release commit. `python3
+  tools/ci/release_notes.py generate --version <version>` drafts it from
+  `notes/TEMPLATE.md`: the title, the download guide, the signing and verification
+  text, the upgrade text, the changes by category (read from the fragments, with
+  absolute links at the release tag), the compare link to the previous published
+  tag and the known issues carried forward from the previous notes. It also drafts
+  up to five highlights, each marked `DRAFT:`, ordered security, breaking changes,
+  added, fixed, changed, removed, deprecated, with the first entries of each fragment
+  competing first so one large change cannot fill the list. A person reviews and
+  rewrites the highlights and removes every `DRAFT` marker; `release_notes.py check`
+  fails while one remains, when a section is missing or out of order, when the
+  download section differs from the generated guide, when the signing or key text
+  was edited, when a link is not an absolute https link, when a local path or
+  placeholder is left, or when the file is not UTF-8 with LF endings and under the
+  publisher's size limit. `generate` never overwrites an existing file, and
+  `check --all` (run by the repository validation) accepts drafts and the
+  notes of earlier releases, so a draft can be committed for review. `version_bump.py
+  set --from-release-notes` takes the Debian changelog bullets from the reviewed
+  highlights instead of the command line. The old single notes page at
+  `docs/public-release/FIRST-ALPHA-NOTES.md` is now a short pointer that the
+  publisher refuses, and a commit from before the folder existed still publishes
+  from it.
 - The changelog is assembled by `python3 tools/ci/changelog_assemble.py`, which
   `cargo xtask changelog assemble` delegates to and the stable `cargo xtask release`
   checks. It turns the fragments in `changes/` into one `## [version] - date`

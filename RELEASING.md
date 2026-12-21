@@ -32,7 +32,7 @@ Pushing a tag alone does not publish. Merge release infrastructure changes
 separately first: the release PR gate rejects changes to workflows, packaging,
 release helpers and shell integration. That production channel retains its
 independent review, provenance and signing requirements. Owner-authorized alphas use the explicitly
-unsigned [first-alpha channel](docs/public-release/FIRST-ALPHA-NOTES.md) in
+unsigned [first-alpha channel](docs/public-release/notes/) in
 `.github/workflows/first-alpha.yml`. It requires native quality, packaging and
 reproducibility gates, publishes only the alpha that the workspace version names, and cannot publish a
 stable version. Windows is unsigned; macOS uses ad-hoc code signatures for execution
