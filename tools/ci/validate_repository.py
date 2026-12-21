@@ -18,6 +18,7 @@ import xml.etree.ElementTree as element_tree
 import yaml
 
 from markdown_anchors import markdown_anchors
+from version_bump import check as check_version_sources
 
 from check_command_productivity import (
     validate_repository as validate_command_productivity,
@@ -343,6 +344,8 @@ def validate() -> None:
 
     validate_release_trust_policy()
     counts["release trust policy"] = 1
+
+    counts["version-bearing files"] = check_version_sources(ROOT)
 
     stable_release_policy = load_stable_release_policy()
     validate_stable_release_policy(stable_release_policy)

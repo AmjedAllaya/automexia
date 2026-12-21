@@ -29,8 +29,18 @@ A release is started and published by the repository owner:
   gates described in [Releasing](../RELEASING.md#dispatching-the-first-alpha).
 - The owner verifies and publishes the signed bundle from their own machine with
   `tools/ci/first_alpha_publish.py`, which creates one immutable GitHub prerelease.
-- The version is written in several files by hand. Nothing runs on a schedule for
-  releases, and nothing in the repository decides that a week should be skipped.
+- The workspace version in the root `Cargo.toml` is the only hand-typed version.
+  `python3 tools/ci/version_bump.py check` verifies that the workspace dependency
+  pins, both lockfiles, the Debian changelog and the AppStream release list agree
+  with it, and the repository validation runs that check. `version_bump.py set
+  <version> --date <YYYY-MM-DD> --note <text>` moves all of them to a newer
+  version in one step and writes nothing unless the result passes the check. It
+  refuses a malformed version, one that is not newer than the workspace version or
+  than any published tag git lists, and a date earlier than the newest release.
+  The `--note` bullets for the Debian changelog are typed on the command line.
+  Prose that names a release is still edited by hand.
+- Nothing runs on a schedule for releases, and nothing in the repository decides
+  that a week should be skipped.
 - [Release trust](RELEASE-TRUST.md) and
   [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
   trust and distribution contracts that every release keeps.

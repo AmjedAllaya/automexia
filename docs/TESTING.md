@@ -2972,6 +2972,16 @@ with nFPM, dpkg-deb and RPM available it also checks both native package formats
 alpha metadata, deterministic bytes and the complete shell-resource tree.
 Windows-only fixture skips are reported explicitly on Linux.
 
+`test_version_bump.py` copies the repository's real manifests, lockfiles and
+packaging records and proves that `tools/ci/version_bump.py` keeps them in step
+with the workspace version: a change to only `Cargo.toml` fails `check` and names
+each stale file; a single drifted pin, lock entry, changelog line or release
+record is detected; `set` moves exactly the version-bearing files, writes the
+changelog entry and release record, and leaves a new alpha usable by the release
+identity tools without any edit under `tools/ci/`. It also refuses malformed,
+equal, older and not-newer-than-a-tag versions, bad dates and notes, an
+unsupported dependency layout and a failed write, each without changing a file.
+
 `test_release_manifest.py` rejects missing/duplicate/wrong-platform assets,
 vendor-only SBOMs, version drift and private scanner paths. Platform mutation
 tests reject missing QA/reproducibility targets or unbound package inputs.
