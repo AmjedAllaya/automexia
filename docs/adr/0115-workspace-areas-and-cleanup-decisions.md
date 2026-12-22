@@ -1,4 +1,4 @@
-# ADR 0114: Workspace areas, ratchets and cleanup decisions
+# ADR 0115: Workspace areas, ratchets and cleanup decisions
 
 Status: Accepted (2026-12-21) for decisions 1 to 8 below. Decisions 9 to 11
 are open and need the owner; until they are answered, nothing in the

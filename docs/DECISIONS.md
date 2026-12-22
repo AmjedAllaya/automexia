@@ -67,7 +67,7 @@ listed or summarized here.
 | [0094](adr/0094-shell-word-deletion.md) | Shell-owned word deletion |
 | [0095](adr/0095-application-performance-observation.md) | Separate application performance observation |
 | [0113](adr/0113-weekly-release-train.md) | Weekly release train: trunk-based, approved by a person, unsigned alpha first |
-| [0114](adr/0114-workspace-areas-and-cleanup-decisions.md) | Workspace areas, ratchets and cleanup decisions |
+| [0115](adr/0115-workspace-areas-and-cleanup-decisions.md) | Workspace areas, ratchets and cleanup decisions |
 
 ## When an ADR is required
 
