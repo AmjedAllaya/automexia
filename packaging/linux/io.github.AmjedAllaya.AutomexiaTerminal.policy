@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Automexia</vendor>
+  <vendor_url>https://github.com/AmjedAllaya/automexia</vendor_url>
+
+  <!-- What the person reads when an update asks for administrator rights. It
+       asks every time and grants nothing that lasts. -->
+  <action id="io.github.AmjedAllaya.AutomexiaTerminal.update">
+    <description>Install an Automexia update</description>
+    <message>Authentication is required to install the Automexia update</message>
+    <icon_name>automexia-terminal</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/automexia-update-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install-system</annotate>
+  </action>
+</policyconfig>

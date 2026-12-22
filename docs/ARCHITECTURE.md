@@ -856,6 +856,58 @@ D0 follows ADR 0012: the terminal owns the local session and PTY while system
 OpenSSH owns networking, authentication, credentials, host trust, and proxy
 behavior. Optional discovery or review cannot become a second launch owner.
 
+## Update verification boundary
+
+`automexia-update` owns the rules for in-app updates and performs no network, file,
+process, clock or terminal I/O. A release exists to the product only after the
+signature over `SHA256SUMS` verifies against a pinned key, the signed comment
+names the version and source commit, the key may sign that version, and the
+manifest agrees with both. Only strictly newer releases are updates.
+
+`automexia-update-helper` is a separate process and the only owner of update
+network access. It talks HTTPS to GitHub, checks certificates through the
+operating system, checks every redirect before following it, bounds each answer
+and the time it takes, and prints one versioned JSON report with no
+server-supplied text. The terminal does not link the HTTP or TLS libraries. Every
+package ships the helper beside the application, and only
+`automexia update check` starts it. It gets 60 seconds and 4 KiB of output; a
+report from another version is refused.
+
+A check writes nothing. `automexia update install` runs the helper twice:
+`stage` downloads one package and keeps it only if it has the signed size and
+checksum, and `apply` verifies it again. For a portable installation it tries the
+new program and replaces the installation's own files, behind a journal that
+`rollback` and recovery read. For a Windows installer installation it starts a
+copy of itself from a private folder, which holds the verified package open and
+runs Windows Installer. For a DEB or RPM installation it has `pkexec` run the
+packaged helper with administrator rights, which verifies a copy only an
+administrator can change before the system's package tool installs it. The helper does not open the staging folder itself: the executable lends it
+storage built on the terminal's private file adapter (`update_staging.rs`), so
+links and permissions there are handled in one place. For a macOS application it
+copies the bundle out of the mounted image into a hidden folder beside the
+installed one and swaps the two, keeping the old one for `rollback`. See [ADR 0114](adr/0114-in-app-updates.md) and the
+[updates guide](UPDATES.md).
+
+## Untrusted text ownership
+
+`automexia-text` holds the one rule for characters that text from outside
+Automexia may not contain: controls, line and paragraph separators,
+bidirectional marks, embeddings, overrides and isolates, zero-width and
+invisible format characters, and the byte-order mark. A caller rejects, drops
+or replaces such a character and does not define its own set.
+
+There are two named relaxations:
+
+- tabs and line feeds are kept for text that is laid out in lines;
+- the zero-width joiner and non-joiner are kept for file paths and for text that
+  is only shown to a person, because emoji and Persian and Indic words need
+  them. Names, identities and commands do not keep them.
+
+A caller that must also keep carriage returns says so where it calls the rule.
+
+The vendored engine crates (`rio-vt`, `rio-backend`) keep their own filters,
+because the engine does not depend on Automexia crates.
+
 ## SSH integration ownership
 
 `automexia-ssh-integration` owns pure invocation, effective-config, bundled shell
@@ -879,3 +931,15 @@ revocation boundary across nested sessions and coalesced renders; the renderer
 consumes that admission result. Terminal engines acquire no connectivity,
 provider or process dependency. Shell hooks submit context through bounded local IPC;
 they do not perform discovery or introduce a second PTY or SSH transport.
+
+## Strict JSON ownership
+
+`automexia-strict-json` is the one decoder for JSON that crosses a trust or
+persistence boundary. It reads the whole document first and rejects duplicate
+object member names at every depth, trailing data and non-finite numbers, then
+applies optional bounds on source size, nesting depth and string length, and
+only then converts to the caller's type. It owns no file, process, network or
+environment access. The ecosystem crate fixes the manifest depth and string
+bounds on top of it, and the connectivity crate re-exports the unbounded form
+for connection records and provider adapters. A new strict decoder is not
+written beside it.

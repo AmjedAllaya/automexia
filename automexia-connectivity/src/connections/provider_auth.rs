@@ -57,18 +57,6 @@ fn validate_schema(version: u16) -> Result<(), ConnectionModelError> {
     Ok(())
 }
 
-fn hostile_format(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}'
-                | '\u{feff}'
-        )
-}
-
 fn validate_public_text(
     value: &str,
     field: &'static str,
@@ -76,7 +64,7 @@ fn validate_public_text(
 ) -> Result<(), ConnectionModelError> {
     if (!allow_empty && value.is_empty())
         || value.len() > MAX_STRING_BYTES
-        || value.chars().any(hostile_format)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return Err(error(
             ConnectionModelErrorCode::UnsafeText,

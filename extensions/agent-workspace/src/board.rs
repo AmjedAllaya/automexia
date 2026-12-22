@@ -53,12 +53,9 @@ pub fn sanitize(text: &str, max: usize) -> String {
     for c in text.chars() {
         let mapped = match c {
             '\n' | '\r' | '\t' => ' ',
-            // Direction overrides and isolates can reorder text on screen.
-            '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{200e}'
-            | '\u{200f}' => continue,
+            // Hidden and reordering characters are dropped; other controls show.
             c if c.is_control() => '·',
+            c if automexia_text::is_forbidden_in_shown_text(c) => continue,
             c => c,
         };
         if count == max {
@@ -108,7 +105,7 @@ pub fn render(snapshot: &StateSnapshot, now_ms: u64, width: usize) -> String {
     out.push_str(&"─".repeat(width.min(72)));
     out.push('\n');
     if snapshot.panes.is_empty() {
-        out.push_str("No agent has reported yet. Start Claude Code or Codex in an Automexia pane\nafter running `automexia agent hooks install`.\n");
+        out.push_str("No agent has reported yet. Start Claude Code or Codex in an Automexia pane\nafter running `automexia agent setup`.\n");
     }
     for pane in &snapshot.panes {
         let marker = if pane.state.needs_attention() {

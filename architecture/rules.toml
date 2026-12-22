@@ -16,7 +16,10 @@ members = [
     "automexia-extension-api",
     "automexia-image",
     "automexia-keybindings",
+    "automexia-strict-json",
     "automexia-terminal-protocol",
+    "automexia-text",
+    "automexia-update",
 ]
 
 [areas.engine]
@@ -57,6 +60,7 @@ members = [
     "automexia-extension-runtime",
     "automexia-ssh-integration",
     "automexia-ui-model",
+    "automexia-update-helper",
 ]
 
 [areas.adapters]

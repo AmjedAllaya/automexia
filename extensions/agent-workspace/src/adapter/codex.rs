@@ -13,31 +13,19 @@ use crate::event::{HookEvent, Outcome, ToolCall};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CodexAdapter;
 
-const REGISTRATIONS: [HookRegistration; 6] = [
-    HookRegistration {
-        event: "SessionStart",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "UserPromptSubmit",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "PreToolUse",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "PermissionRequest",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "Stop",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "SessionEnd",
-        matcher: None,
-    },
+/// Codex gives `SessionEnd` and `Interrupt` one second unless told otherwise,
+/// and allows at most three. A hook that starts PowerShell first needs them.
+const SHORT_EVENT_SECONDS: u32 = 3;
+
+const REGISTRATIONS: [HookRegistration; 7] = [
+    HookRegistration::new("SessionStart"),
+    HookRegistration::new("UserPromptSubmit"),
+    HookRegistration::new("PreToolUse"),
+    HookRegistration::new("PermissionRequest"),
+    HookRegistration::new("Stop"),
+    // A turn the user interrupts ends with this event, not with `Stop`.
+    HookRegistration::new("Interrupt").within(SHORT_EVENT_SECONDS),
+    HookRegistration::new("SessionEnd").within(SHORT_EVENT_SECONDS),
 ];
 
 const MAX_PATCH_PATHS: usize = 32;
@@ -150,6 +138,29 @@ mod tests {
             "Blocked by repository policy."
         );
         assert!(CodexAdapter.encode(&event, &Outcome::Defer).is_empty());
+    }
+
+    #[test]
+    fn an_interrupt_ends_the_turn() {
+        let event = CodexAdapter
+            .parse(br#"{"session_id":"c1","turn_id":"t1","cwd":"/w","hook_event_name":"Interrupt"}"#)
+            .unwrap();
+        assert_eq!(event.kind, EventKind::Interrupt);
+        assert_eq!(event.session_id.as_deref(), Some("c1"));
+    }
+
+    #[test]
+    fn short_events_ask_for_the_longest_timeout_codex_allows() {
+        // Codex gives these two one second by default and three at most.
+        for registration in CodexAdapter.registrations() {
+            let short = matches!(registration.event, "Interrupt" | "SessionEnd");
+            assert_eq!(
+                registration.timeout_seconds,
+                short.then_some(3),
+                "{}",
+                registration.event
+            );
+        }
     }
 
     #[test]

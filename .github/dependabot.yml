@@ -41,6 +41,7 @@ updates:
       - dependency-name: serde-saphyr
       - dependency-name: skrifa
       - dependency-name: taffy
+      - dependency-name: tar
       - dependency-name: time
       - dependency-name: wat
       - dependency-name: windows-sys

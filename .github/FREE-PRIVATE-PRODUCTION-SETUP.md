@@ -417,7 +417,7 @@ available. See `docs/PUBLIC-RELEASE-DISTRIBUTION.md`.
 
 `nightly.yml` is manual-only. Actions minutes are not the constraint on a public repository; the free-plan contract allows only the scheduled workflows below, and scheduling deep assurance is planned (release-train step 19). Run **Deep assurance (manual)** before major releases when desired. Its `scope` input also offers `windows-packaging` (only the Windows package candidates) and `performance` (only the performance trend job, plus the self-hosted performance jobs whose runner variables are set), so a performance check never has to start fuzzing, Miri or packaging. The specialized S1/S2/F5 workflows are also manual/self-hosted controls.
 
-Two workflows run on a schedule, both on hosted Linux and bounded. `performance-trend.yml` is the first: one hosted Linux job of about 16 minutes (hard stop at 60) every Monday, read-only, with no secrets. It records the performance-fix speedups and fails when one drifts well below its recent baseline. Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `off` (or `0`) to pause it; unset means enabled, and a manual dispatch still runs. See [Scheduled performance trend](../docs/CI-ASSURANCE.md#scheduled-performance-trend).
+Three workflows run on a schedule, all on hosted Linux and bounded; the third, `release-train.yml`, is described after the dependency watch. `performance-trend.yml` is the first: one hosted Linux job of about 16 minutes (hard stop at 60) every Monday, read-only, with no secrets. It records the performance-fix speedups and fails when one drifts well below its recent baseline. Set the repository variable `AUTOMEXIA_SCHEDULED_PERFORMANCE` to `off` (or `0`) to pause it; unset means enabled, and a manual dispatch still runs. See [Scheduled performance trend](../docs/CI-ASSURANCE.md#scheduled-performance-trend).
 
 `dependency-watch.yml` is the second. It runs the RustSec audit
 once a day, compiles nothing, and keeps a single tracking issue so a yanked crate
@@ -425,6 +425,17 @@ or new advisory is reported before it fails every pull request. It needs no
 secret or repository setting. To stop it, set the repository variable
 `AUTOMEXIA_DEPENDENCY_WATCH` to `off`; see
 [Dependency watch](../docs/CI-ASSURANCE.md#dependency-watch).
+
+`release-train.yml` is the third. Every Friday it decides and reports the weekly
+release train's plan. A scheduled run acts only when the repository variable
+`AUTOMEXIA_RELEASE_TRAIN` is `plan-only` or `on`, so it stays silent until the owner
+sets it; with `plan-only` it creates nothing. With `on`, its `prepare` job opens or
+refreshes one release pull request from the bot-owned `train/<version>` branch, using
+a one-hour GitHub App token and the `release-prepare` environment (the owner creates
+both, see the release bot section of [the runbook](../docs/RELEASE-TRAIN.md#the-release-bot)).
+`train-pr-gate.yml` judges those pull requests and is skipped for every other one. See
+[Release train plan](../docs/CI-ASSURANCE.md#release-train-plan) and
+[Release train preparation](../docs/CI-ASSURANCE.md#release-train-preparation).
 
 `main-policy.yml` also runs on every push to `main`. It executes only the Python
 policy suite, once per commit and never cancelled, so a merge of two passing pull

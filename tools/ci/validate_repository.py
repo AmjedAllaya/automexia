@@ -20,6 +20,7 @@ import yaml
 from markdown_anchors import markdown_anchors
 from version_bump import check as check_version_sources
 from changelog_assemble import ChangelogError, load_fragments, scan as scan_changelog_fragments
+from release_notes import check_all as check_release_notes
 
 from check_architecture import validate as validate_architecture_rules
 from check_command_productivity import (
@@ -61,6 +62,7 @@ from check_provider_quick_actions_cp4 import (
     validate_repository as validate_provider_quick_actions_cp4,
 )
 from check_dependabot_pins import validate as validate_dependabot_pins
+from check_workspace_lints import validate as validate_workspace_lints
 from check_documentation_coverage import validate as validate_documentation_coverage
 from check_documentation_hygiene import validate as validate_documentation_hygiene
 from check_devops_alias_spec import validate_repository as validate_devops_alias_spec
@@ -363,6 +365,7 @@ def validate() -> None:
     counts["version-bearing files"] = check_version_sources(ROOT)
 
     counts["changelog fragments"] = validate_changelog_fragments()
+    counts["release notes"] = check_release_notes(ROOT)
 
     stable_release_policy = load_stable_release_policy()
     validate_stable_release_policy(stable_release_policy)
@@ -422,6 +425,8 @@ def validate() -> None:
     counts["provider auth M7/D6.0"] = provider_auth_m7_counts["tests"]
     provider_cp4_counts = validate_provider_quick_actions_cp4()
     counts["provider Quick Actions M13/CP4"] = provider_cp4_counts["tests"]
+
+    counts["workspace lint opt-ins"] = validate_workspace_lints()
 
     alias_spec_counts = validate_devops_alias_spec()
     counts["planned CP2/CP3 alias assurance"] = alias_spec_counts[

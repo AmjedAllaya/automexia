@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "project": "automexia-terminal",
+  "version": "1.2.3-alpha",
+  "tag": "v1.2.3-alpha",
+  "source_commit": "0123456789abcdef0123456789abcdef01234567",
+  "source_repository": "https://github.com/AmjedAllaya/automexia",
+  "artifacts": [
+    {
+      "file": "automexia-1.2.3-alpha-linux-x64-portable.tar.gz",
+      "sha256": "e702001dd3e18a803fcabe3325300ed5615f407ea24efc49d04997bcfc2c9417",
+      "size": 257
+    },
+    {
+      "file": "automexia-1.2.3-alpha-windows-x64-portable.zip",
+      "sha256": "02d798dff0c552a533f845365f85514d1d9be10a3d6aad922be8ebb75913b3b6",
+      "size": 666
+    },
+    {
+      "file": "automexia-1.2.3-alpha-windows-x64-installer.msi",
+      "sha256": "52667726450e8c0767ceb13d261d9b64987f2fcb89785162d2c5c32b256df192",
+      "size": 21
+    },
+    {
+      "file": "automexia-1.2.3-alpha-linux-debian-ubuntu-x64.deb",
+      "sha256": "249283c64dbfe676c8c4dbb646c820e29a8ee552a174a08c50e773dcd48d9eef",
+      "size": 19
+    },
+    {
+      "file": "automexia-1.2.3-alpha-macos-apple-silicon-and-intel.dmg",
+      "sha256": "4637d2567e14a49fb615f48f41567cb3cc2e8eac5ba8ede377276a715c3a5e60",
+      "size": 17
+    }
+  ]
+}
