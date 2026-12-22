@@ -10,9 +10,10 @@ import sys
 from typing import Any
 
 import yaml
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 FIXTURE_ROOT = Path("tests/fixtures/keybindings/ghostty/1.3.1")
 MAX_FILE_BYTES = 4 * 1024 * 1024
 EXPECTED_VERSION = "1.3.1"

@@ -863,11 +863,28 @@ digest; this does not renew publisher signature trust after local profile tamper
 | `renderer.strategy` | `Events` or `Game` / `Events` | Event-driven rendering avoids continuous idle work. |
 | `renderer.disable-unfocused-render` | bool / `false` | Stop repainting unfocused windows; may delay purely visual idle updates. |
 | `renderer.disable-occluded-render` | bool / `false` | Stop repainting fully occluded windows. |
-| `renderer.use-cpu` | bool / `false` | Experimental solid-quad/glyph fallback; image overlays, filters, advanced underlines, and rounded corners are not fully equivalent. |
+| `renderer.use-cpu` | bool / `false` | Experimental solid-quad/glyph fallback; image overlays, filters, advanced underlines, and rounded corners are not fully equivalent. Linux also switches to it on its own when Vulkan cannot start; see below. |
 | `renderer.filters` | filter array / `[]` | WGPU-only shader filters. Treat third-party shader code as untrusted review input. |
 | `keyboard.disable-ctlseqs-alt` | bool / macOS true, others false | Use conventional Alt/Option word sequences instead of modified control sequences. |
 | `keyboard.ime-cursor-positioning` | bool / `true` | Place the Input Method Editor popup at the live cursor. |
 | `keyboard.forward-to-ime-modifier-mask` | modifier array / all four | Modifier set eligible for macOS IME forwarding. |
+
+### Linux without Vulkan 1.3
+
+The native Linux renderer needs the Vulkan loader (`libvulkan.so.1`) and a driver
+that offers Vulkan 1.3 for the window. Many virtual machines, containers, remote
+desktop sessions and older GPUs have neither. Automexia then starts with the CPU
+renderer, keeps the window opaque, and prints one line to standard error that
+names the reason. Nothing in your configuration or system is changed.
+
+To get GPU rendering back, install or update the Vulkan driver your distribution
+ships for your GPU. To stay on the CPU renderer and skip the GPU check at
+startup, set:
+
+```toml
+[renderer]
+use-cpu = true
+```
 
 ## Titles and developer logging
 

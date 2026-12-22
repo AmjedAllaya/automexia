@@ -8,9 +8,10 @@ import json
 from pathlib import Path
 import sys
 from typing import Any
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT_PATH = Path("tests/fixtures/ecosystem/d7-cp6-ecosystem-contract-v1.json")
 ACCEPTANCE_PATH = Path("tests/fixtures/ecosystem/d7-cp6-acceptance-v1.json")
 ADR_PATH = Path("docs/adr/0029-sandboxed-signed-ecosystem-boundary.md")
