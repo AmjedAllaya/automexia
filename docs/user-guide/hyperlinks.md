@@ -10,7 +10,7 @@ including scrolled history. This uses the existing configured hint rule.
 |---|---|
 | Tab / Shift+Tab or Down / Up | Select the next / previous link, wrapping at the ends |
 | Displayed letter or number label | Select that link without opening it |
-| Enter | Perform the selected rule's action; the default opens the link, or the editor for a file position |
+| Enter | Perform the selected rule's action; the default opens the link, in the editor for code and scripts |
 | Left / Right | Inspect successive portions of a long destination |
 | Ctrl+Shift+C; Command+C on macOS | Copy the exact destination without closing the review |
 | Backspace | Remove a partial label |
@@ -85,6 +85,21 @@ a missing editor only when the desktop returns an error. Formats that do not put
 the line beside the path, such as Python's `File "name.py", line 3`, are not
 recognised.
 
+## What opening a path does
+
+Activating a link never runs a program or a script that the output names.
+
+| The link names | What opens |
+|---|---|
+| A folder | Your file manager (Finder reveals it) |
+| A document: text, log, Markdown, JSON, YAML, TOML, XML, a web page, picture, PDF, audio, video, or a `.docx`, `.xlsx`, `.pptx` or OpenDocument file | The system's default application |
+| Any other file, such as source code, `.bat`, `.exe`, `.ps1`, `.py`, `.sh`, a file without an extension | Your [editor](../CONFIGURATION.md#editor-for-file-positions); with file opening disabled, its folder |
+| A name that does not exist here | Nothing; a warning says so |
+
+This applies to plain paths and to `file://` links, including OSC 8 links. A
+symbolic link counts as a document only when its target is one too. To run a
+program, type its command.
+
 ## Safety and limits
 
 Explicit OSC 8 destinations retain their punctuation exactly, including any `;`
@@ -98,8 +113,8 @@ using untrusted output. No key in review adds Enter to the shell.
 
 Opening uses the existing host OS handler: Windows ShellExecuteW, macOS `open`,
 or Linux/BSD `xdg-open`. WSL runs inside the Windows host and uses its handler;
-there is no automatic guest-file download, and only file positions translate
-Linux paths. Launch failures
+there is no automatic guest-file download. Paths printed in a WSL pane are
+translated to their Windows spelling. Launch failures
 remain content-free diagnostics, not a guaranteed success notification. Copy
 does not invent a success badge when the platform clipboard returns no status.
 

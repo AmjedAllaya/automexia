@@ -8682,17 +8682,7 @@ impl Screen<'_> {
                     if !crate::hints::safe_open_target(&hint_match.text) {
                         return;
                     }
-                    // A position never reaches the platform's default handler.
-                    if let Some(location) =
-                        crate::automexia::file_link::parse(&hint_match.text)
-                    {
-                        self.open_file_link(&location);
-                        return;
-                    }
-                    let Some(target) = self.hint_open_target(hint_match) else {
-                        return;
-                    };
-                    self.open_with_default_handler(&target);
+                    self.open_link(&hint_match.text);
                 }
             },
             HintAction::Command { command } => {

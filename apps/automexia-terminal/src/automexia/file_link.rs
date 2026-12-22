@@ -1,14 +1,12 @@
-//! `file:line` links in terminal output. Compilers, test runners and `grep -n`
-//! name a position in a file, so it opens in an editor. It never reaches the
-//! platform handler, which would run a script or follow whatever protocol the
-//! output named.
+//! Links in terminal output that name something on this computer.
 //!
 //! The text comes from terminal output and is treated as hostile: it selects an
-//! existing regular file on this machine and two numbers, nothing else.
+//! existing file or folder here, and at most two numbers. It never makes the
+//! platform handler run a program or a script. Only folders and documents that
+//! are shown without running anything go there; every other file, and every
+//! `file:line` position, opens in an editor.
 
-#[cfg(not(unix))]
-use super::desktop_open;
-use super::{desktop_path, editor};
+use super::{desktop_open, desktop_path, editor};
 use rio_backend::config::hints::FileEditor;
 use std::{
     io,
@@ -18,6 +16,15 @@ use std::{
 const MAX_POSITION: u32 = i32::MAX as u32;
 const MAX_ARGUMENTS: usize = 16;
 const MAX_ARGUMENT_BYTES: usize = 1024;
+
+/// Documents that the platform handler shows without running anything. This
+/// lists what is safe: a list of what is not would always miss one.
+const DOCUMENTS: &[&str] = &[
+    "bmp", "diff", "docx", "flac", "gif", "htm", "html", "ico", "ini", "jpeg", "jpg",
+    "json", "log", "m4a", "markdown", "md", "mkv", "mov", "mp3", "mp4", "odp", "ods",
+    "odt", "ogg", "patch", "pdf", "png", "pptx", "svg", "text", "tif", "tiff", "toml",
+    "txt", "wav", "webm", "webp", "xlsx", "xml", "yaml", "yml",
+];
 
 /// Names that start a URI, never a file.
 const SCHEMES: &[&str] = &[
@@ -40,7 +47,9 @@ const SCHEMES: &[&str] = &[
 ];
 
 // Shown to the user. Fixed text, so no path or output reaches a diagnostic.
-pub const NOT_FOUND: &str = "Could not open that position: there is no such file from this terminal's current folder.";
+pub const NOT_FOUND: &str = "Could not open that link: there is no such file from this terminal's current folder.";
+pub const FOLDER_FAILED: &str =
+    "Could not show the folder. Check your desktop's file manager.";
 pub const INVALID_PREFERENCES: &str =
     "Could not open the file. Check amx.toml in the Automexia configuration folder.";
 pub const UNSUPPORTED_NAME: &str =
@@ -172,7 +181,7 @@ fn network(path: &str) -> bool {
 
 /// Reading a file on another computer can send it this user's Windows
 /// credentials. The `\\wsl.localhost` share stays on this machine.
-fn other_machine(path: &str) -> bool {
+pub fn other_machine(path: &str) -> bool {
     // `\??\` hands the rest to the NT object manager, `UNC` included.
     if matches!(path.as_bytes(), [b'/' | b'\\', b'?', b'?', ..]) {
         return true;
@@ -246,23 +255,38 @@ pub fn resolve(
     cwd: Option<&Path>,
     distribution: Option<&str>,
 ) -> Option<Target> {
-    let windows_path = windows_drive(location.path) || location.path.starts_with('\\');
-    let (path, guest) = match distribution {
+    let (path, guest) = on_this_computer(location.path, cwd, distribution)?;
+    Path::new(&path).is_file().then_some(Target {
+        path,
+        guest,
+        line: location.line,
+        column: location.column,
+    })
+}
+
+/// The absolute path that a pane means by `text`. Reads nothing.
+fn on_this_computer(
+    text: &str,
+    cwd: Option<&Path>,
+    distribution: Option<&str>,
+) -> Option<(String, Option<Guest>)> {
+    let windows_path = windows_drive(text) || text.starts_with('\\');
+    match distribution {
         Some(distribution) if cfg!(windows) && !windows_path => {
             let directory = cwd
                 .and_then(Path::to_str)
                 .filter(|cwd| cwd.starts_with('/'));
-            let path = guest_path(location.path, directory)?;
+            let path = guest_path(text, directory)?;
             let host = host_path(&path, distribution)?;
             let guest = Guest {
                 distribution: distribution.to_owned(),
                 path,
                 directory: directory.map(str::to_owned),
             };
-            (host, Some(guest))
+            Some((host, Some(guest)))
         }
         _ => {
-            let path = expand_path(location.path, cwd)?;
+            let path = expand_path(text, cwd)?;
             // Without an absolute folder it would be read from Automexia's own.
             if !path.is_absolute() {
                 return None;
@@ -271,15 +295,96 @@ pub fn resolve(
             if cfg!(windows) && other_machine(&path) {
                 return None;
             }
-            (path, None)
+            Some((path, None))
         }
+    }
+}
+
+/// What a link without a position opens.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Local {
+    /// A folder, shown in the file manager.
+    Folder(String),
+    /// A document for the platform handler.
+    Document(String),
+    /// Any other file, for the editor: the platform handler would run a script
+    /// or a program.
+    File(Target),
+}
+
+/// Whether `link` is a URL for the platform handler rather than the name of
+/// something on this computer.
+pub fn is_web_link(link: &str) -> bool {
+    !windows_drive(link) && url::Url::parse(link).is_ok_and(|url| url.scheme() != "file")
+}
+
+/// Find what a path or `file://` link names. A name that does not exist here
+/// gives nothing, so it is never passed on to be looked up on `PATH`.
+pub fn locate(
+    link: &str,
+    cwd: Option<&Path>,
+    distribution: Option<&str>,
+) -> Option<Local> {
+    let url = url::Url::parse(link)
+        .ok()
+        .filter(|url| url.scheme() == "file");
+    let named = match url {
+        Some(url) => url_path(&url, distribution)?,
+        None => link.to_owned(),
     };
-    Path::new(&path).is_file().then_some(Target {
-        path,
-        guest,
-        line: location.line,
-        column: location.column,
+    let (path, guest) = on_this_computer(&named, cwd, distribution)?;
+    let metadata = std::fs::metadata(&path).ok()?;
+    if metadata.is_dir() {
+        return Some(Local::Folder(path));
+    }
+    if !metadata.is_file() {
+        return None;
+    }
+    // A symbolic link named like a document may lead to a program.
+    let document = is_document(Path::new(&path))
+        && std::fs::canonicalize(&path).is_ok_and(|real| is_document(&real));
+    Some(if document {
+        Local::Document(path)
+    } else {
+        Local::File(Target {
+            path,
+            guest,
+            line: 1,
+            column: 1,
+        })
     })
+}
+
+fn is_document(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            DOCUMENTS
+                .iter()
+                .any(|document| extension.eq_ignore_ascii_case(document))
+        })
+}
+
+/// The path a `file://` URL names. In a WSL pane it is the Linux path.
+fn url_path(url: &url::Url, distribution: Option<&str>) -> Option<String> {
+    if url.host_str().is_some_and(|host| host != "localhost") {
+        return None;
+    }
+    #[cfg(windows)]
+    if distribution.is_some() && !windows_drive(url.path().trim_start_matches('/')) {
+        // Borrow a drive letter so that the URL library decodes a Linux path.
+        let rooted = url::Url::parse(&format!("file:///C:{}", url.path())).ok()?;
+        let path = rooted.to_file_path().ok()?;
+        return Some(path.to_str()?.get(2..)?.replace('\\', "/"));
+    }
+    #[cfg(not(windows))]
+    let _ = distribution;
+    url.to_file_path().ok()?.to_str().map(str::to_owned)
+}
+
+/// Show a folder in the file manager, without launching anything in it.
+pub fn show_folder(path: &str) -> io::Result<()> {
+    desktop_open::open_directory(path)
 }
 
 /// The absolute Linux path that a WSL pane means, without `.` and `..`.
@@ -796,6 +901,94 @@ mod tests {
                 "{}",
                 custom.program
             );
+        }
+    }
+
+    #[test]
+    fn only_folders_and_documents_go_to_the_platform_handler() {
+        let root = tempfile::tempdir().unwrap();
+        let file = |name: &str| {
+            std::fs::write(root.path().join(name), "fixture").unwrap();
+            root.path().join(name).to_str().unwrap().to_owned()
+        };
+        let locate = |link: &str| locate(link, Some(root.path()), None);
+
+        for name in ["notes.txt", "shot.PNG", "report.pdf", "index.html"] {
+            let path = file(name);
+            assert_eq!(locate(&path), Some(Local::Document(path.clone())), "{name}");
+        }
+        for name in [
+            "setup.bat",
+            "setup.cmd",
+            "tool.exe",
+            "script.ps1",
+            "script.py",
+            "script.js",
+            "run.sh",
+            "run.command",
+            "app.desktop",
+            "program",
+            "notes.txt.exe",
+            "data.csv",
+        ] {
+            let path = file(name);
+            let expected = Target {
+                path: path.clone(),
+                guest: None,
+                line: 1,
+                column: 1,
+            };
+            assert_eq!(locate(&path), Some(Local::File(expected)), "{name}");
+        }
+
+        // A relative name, and a `file://` URL, follow the same rule.
+        assert!(matches!(locate("setup.bat"), Some(Local::File(_))));
+        let url = url::Url::from_file_path(root.path().join("setup.bat")).unwrap();
+        assert!(matches!(locate(url.as_str()), Some(Local::File(_))));
+
+        // Folders are shown, even one named like a program.
+        std::fs::create_dir(root.path().join("Tool.app")).unwrap();
+        assert!(matches!(locate("Tool.app"), Some(Local::Folder(_))));
+
+        // A missing name is never handed on to be searched for on `PATH`.
+        for link in ["calc.exe", "powershell", "file:///no/such/file.bat"] {
+            assert_eq!(locate(link), None, "{link}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_named_like_a_document_does_not_reach_the_handler() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("run.sh"), "fixture").unwrap();
+        std::os::unix::fs::symlink(
+            root.path().join("run.sh"),
+            root.path().join("notes.txt"),
+        )
+        .unwrap();
+        assert!(matches!(
+            locate("notes.txt", Some(root.path()), None),
+            Some(Local::File(_))
+        ));
+    }
+
+    #[test]
+    fn web_links_are_told_apart_from_names_on_this_computer() {
+        for link in [
+            "https://example.invalid/a",
+            "mailto:a@example.invalid",
+            "magnet:?x=1",
+        ] {
+            assert!(is_web_link(link), "{link}");
+        }
+        for link in [
+            "file:///tmp/a.sh",
+            r"C:\work\a.bat",
+            "C:/work/a.bat",
+            "src/a.rs",
+            "setup.bat",
+        ] {
+            assert!(!is_web_link(link), "{link}");
         }
     }
 

@@ -74,8 +74,23 @@ before any scheme handling and can only reach an editor:
 Mouse hit testing now reads the whole soft-wrapped line by cells. It counted
 bytes of one row before, which missed clicks after multi-byte glyphs.
 
-Plain paths without a position still go to the platform handler; changing that is
-a separate decision.
+## Amendment: opening never runs a program (2026-12)
+
+A plain path or `file://` link went to the platform handler, which runs a `.bat`,
+`.exe`, `.command` or associated script, searches `PATH` for a bare name such as
+`calc.exe` when the file is missing, and reads network shares.
+
+- Only folders and a fixed list of document types reach the platform handler.
+  A list of allowed types was chosen over a list of dangerous ones, which differs
+  per system and grows with every installed interpreter.
+- Every other existing file opens in the editor, at its first line. With file
+  opening disabled, its folder is shown.
+- A missing name is reported and never passed on.
+- A symbolic link must be a document by its own name and by its target's.
+
+The tradeoff: a type that is safe but unlisted, such as a `.csv` file or an
+archive, now opens in the editor instead of its usual application. Custom hint
+`command` rules are the user's own programs and are unchanged.
 
 ## Primary references
 

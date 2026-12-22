@@ -972,7 +972,8 @@ modifier resources are not modelled and their queries are ignored.
 Hints discover URLs/paths without executing terminal text as a shell command.
 The default rule recognizes hyperlinks, local-looking paths and file positions
 such as `src/main.rs:42:7`, and opens them with `Ctrl+Alt+O`. URLs and plain
-paths go to the platform handler; positions go to an editor.
+documents and folders go to the platform handler; code, scripts, programs and
+positions go to an editor, so a clicked link never runs anything.
 Keyboard labels now select for review; Enter performs the configured action.
 Tab/Shift+Tab navigate, Ctrl+Shift+C copies, Left/Right inspect long destinations,
 and Escape returns without shell input. See [keyboard hyperlinks](user-guide/hyperlinks.md)
