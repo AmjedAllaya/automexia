@@ -5,9 +5,10 @@ use automexia_command_productivity::actions::{
     ProviderActionSpec, RiskClass,
 };
 use automexia_connectivity::connections::{
-    AuthState, OpaqueReference, ProviderCapsule, ProviderKind, TransportDescriptor,
-    CONNECTION_SCHEMA_VERSION, MAX_IDENTIFIER_BYTES,
+    AuthState, OpaqueReference, ProviderCapsule, ProviderKind, CONNECTION_SCHEMA_VERSION,
 };
+#[cfg(feature = "planned-operations")]
+use automexia_connectivity::connections::{TransportDescriptor, MAX_IDENTIFIER_BYTES};
 use automexia_devops_kubernetes::{context_for_provider, scope_value, KubeAdapterError};
 use automexia_extension_api::{Capability, ExtensionManifest};
 use serde::{Deserialize, Serialize};
@@ -141,6 +142,7 @@ impl fmt::Debug for OpenShiftCliPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_web_login(
     capsule: &ProviderCapsule,
     private_login_output_reference: OpaqueReference,
@@ -216,6 +218,7 @@ pub fn build_provider_quick_action(
         )
     })
 }
+#[cfg(feature = "planned-operations")]
 pub fn build_rsh(
     capsule: &ProviderCapsule,
     workload: &str,
@@ -287,6 +290,7 @@ fn plan(
     }
 }
 
+#[cfg(feature = "planned-operations")]
 fn validate_target(value: &str) -> Result<(), OpenShiftAdapterError> {
     if value.is_empty()
         || value.len() > MAX_IDENTIFIER_BYTES
@@ -301,6 +305,7 @@ fn validate_target(value: &str) -> Result<(), OpenShiftAdapterError> {
     Ok(())
 }
 
+#[cfg(feature = "planned-operations")]
 fn unsafe_character(character: char) -> bool {
     character.is_control()
         || matches!(
@@ -313,12 +318,14 @@ fn unsafe_character(character: char) -> bool {
         )
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn openshift_versions_match(client_output: &str, server_output: &str) -> bool {
     parse_version(client_output)
         .zip(parse_version(server_output))
         .is_some_and(|(client, server)| client[0..2] == server[0..2])
 }
 
+#[cfg(feature = "planned-operations")]
 fn parse_version(output: &str) -> Option<[u32; 4]> {
     if output.len() > 4_096 || output.chars().any(unsafe_character) {
         return None;

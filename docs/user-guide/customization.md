@@ -55,8 +55,8 @@ panes suppress the footer to preserve usable terminal space. It remains read-onl
 tab colors, title colors and size, tab corner radius, spacing and maximum width.
 **Panes & Borders** controls pane padding/margins, row/column gaps, divider color
 and width, and inactive-pane intensity. **Background & Spacing** controls window
-opacity, transparent application cell backgrounds, system blur and four outer
-padding edges. Window opacity is **100% by default**: 100% is opaque, while lower
+opacity, transparent application cell backgrounds, system blur, four outer
+padding edges and the space between commands. Window opacity is **100% by default**: 100% is opaque, while lower
 values reveal the desktop without fading terminal text. Header/footer opacity
 controls affect only their own surfaces; resetting opacity retains their chosen
 RGB color. Native transparency and blur depend on the system compositor. The CPU
@@ -288,13 +288,19 @@ Click either palette button, or focus it and press Enter, to browse its colors.
 Tab, Shift+Tab and arrows wrap inside the swatches, including at either end;
 Home/End select the first/last swatch. **Escape** returns to the palette button
 without discarding the draft, even when Favorites is empty. Enter, Space or a
-click chooses a swatch and focuses **Apply** for review without saving it.
+click chooses a swatch and focuses **Apply** for review without saving it. An
+opaque swatch keeps the draft's current opacity; a saved translucent color brings
+its own.
 Press **A** or **Enter** to apply, **Escape** to cancel, or **R** to request Reset.
+Applying a color you did not change writes nothing, so an inherited color stays
+inherited. Switching to another window keeps the editor and its draft.
 Typing, paste and IME input cannot overwrite the chosen color until you explicitly
 focus the hex field with Tab or a click. Down from the hex field enters the visible
 palette; Enter while editing the hex field applies that custom value.
-Typing and applying a valid custom hex color automatically
-adds it to Favorites. **Save favorite** (☆ Save in a narrow window) saves the draft
+Paste also accepts `#RGB`, hex without `#`, `rgb()`,
+`rgba()`, `hsl()` and `hsla()`, with surrounding spaces; a paste it cannot read
+leaves the draft unchanged and says so. Applying a typed or pasted color adds it
+to Favorites only while a slot is free. **Save favorite** (☆ Save in a narrow window) saves the draft
 without applying it; **Remove favorite** or Delete on a focused favorite removes
 it without changing the active color. The list keeps the latest 16 distinct
 colors. RGB-only controls omit translucent favorites; opacity-capable controls
@@ -302,8 +308,9 @@ preserve all RGBA bytes. Extremely short windows retain hex editing and ask you
 to enlarge the window for swatches.
 
 Right-click a tab and choose **Choose color…**, or press **F2** in its appearance
-menu, to use this same editor. Reset inherits the theme again. Tab accents retain
-their existing session ownership; favorites are shared preferences.
+menu, to use this same editor. A tab that follows the theme opens with no color
+selected. Reset inherits the theme again. Tab accents retain their existing
+session ownership; favorites are shared preferences.
 
 Shift+Arrow/Home/End selects field text; Ctrl+C/X/V (Cmd+C/X/V on macOS) copies,
 cuts, or pastes it. A clipboard failure keeps the draft and selection available
@@ -619,6 +626,21 @@ Other supported controls include blur, background image, colorspace, initial tit
 
 Use `window.opacity` to change the whole background transparency. Use `window.background-image` when you want a local image behind terminal content. These are separate from terminal **image previews**, which display paths/protocol graphics as terminal content/overlays.
 
+### Space between commands
+
+Open **Customizations → Terminal Appearance → Background & Spacing** and scroll
+to **Command spacing**. Each control takes 0 to 4 blank lines and applies at
+once:
+
+- **Space between commands** separates each prompt from the output above it.
+- **Space below the information bar** separates the tags from the command line.
+- **Space above the completion time** separates the time and result from what is
+  above them. While the time shares the tags' line, the larger of this and the
+  space between commands applies.
+
+The same choices can be set for every window in `config.toml`; see
+[command spacing](../CONFIGURATION.md#command-spacing).
+
 ## 7. Configure navigation and pane appearance
 
 Example:
@@ -724,8 +746,8 @@ press Escape instead of Apply.
 For manual recovery when the UI is unavailable, first close every Automexia instance. Back up
 and move only these snapshots out of the configuration root's `state/` directory:
 
-- `user-preferences-v17.toml` and `user-preferences-v17.previous.toml`;
-- any retained `user-preferences-v16.toml`, `user-preferences-v15.toml`, `user-preferences-v14.toml`, `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
+- `user-preferences-v18.toml` and `user-preferences-v18.previous.toml`;
+- any retained `user-preferences-v17.toml`, `user-preferences-v16.toml`, `user-preferences-v15.toml`, `user-preferences-v14.toml`, `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
   `user-preferences-v1.toml`, and their matching `.previous.toml` files.
 
 Moving both current and older snapshots prevents recovery or migration from
