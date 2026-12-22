@@ -3396,6 +3396,9 @@ impl<U: EventListener> Crosswords<U> {
             if kind == ScreenSwitch::Fresh {
                 // Drop information about the primary screens saved cursor.
                 self.grid.saved_cursor = self.grid.cursor.clone();
+                // Origin mode is saved with it, so leaving puts it back: an
+                // alternate-screen program's DECOM does not outlive the program.
+                self.grid.saved_origin = self.mode.contains(Mode::ORIGIN);
 
                 self.discard_alternate_screen_contents();
             }
@@ -3414,9 +3417,21 @@ impl<U: EventListener> Crosswords<U> {
             &mut self.keyboard_mode_idx,
             &mut self.inactive_keyboard_mode_idx,
         );
+        // Each screen has its own kitty keyboard stack, and `mode` mirrors the
+        // active screen's top entry, which key encoding reads. Follow the swap,
+        // or keys keep the other screen's encoding until the next push or pop.
+        // Adapted from raphamorim/rio 1653514 (MIT).
+        let active_flags = self.keyboard_mode_stack[self.keyboard_mode_idx];
+        self.mode &= !Mode::KITTY_KEYBOARD_PROTOCOL;
+        self.mode |= Mode::from(KeyboardModes::from_bits_truncate(active_flags));
 
         mem::swap(&mut self.grid, &mut self.inactive_grid);
         self.mode ^= Mode::ALT_SCREEN;
+        if kind == ScreenSwitch::Fresh && !self.mode.contains(Mode::ALT_SCREEN) {
+            // Mode 1049 returns to the cursor the primary screen held on entry;
+            // its origin mode comes back with it.
+            self.mode.set(Mode::ORIGIN, self.grid.saved_origin);
+        }
         self.selection = None;
 
         // Swap kitty graphics state per screen so each screen owns its
@@ -3531,12 +3546,15 @@ impl<U: EventListener> Crosswords<U> {
                 }
             }
 
+            // The wide character a leading spacer stands in for sits at the start
+            // of the next row.
             if line_length == self.grid.columns()
                 && line_length.0 >= 2
                 && matches!(grid_line[line_length - 1].wide(), Wide::LeadingSpacer)
+                && line < self.grid.bottommost_line()
             {
                 for character in self.grid.cell_text(Pos {
-                    row: line - 1i32,
+                    row: line + 1i32,
                     col: Column(0),
                 }) {
                     bytes = bytes.saturating_add(character.len_utf8());
@@ -3852,16 +3870,20 @@ impl<U: EventListener> Crosswords<U> {
         }
 
         // If wide char is not part of the selection, but leading spacer is, include it.
+        // The spacer fills the end of this row because the wide character did not
+        // fit and went on to the start of the next one. Adapted from
+        // raphamorim/rio 1653514 (MIT).
         if line_length == self.grid.columns()
             && line_length.0 >= 2
             && matches!(grid_line[line_length - 1].wide(), Wide::LeadingSpacer)
             && include_wrapped_wide
+            && line < self.grid.bottommost_line()
         {
             for _ in 0..*blank_cells {
                 text.push(' ');
             }
             *blank_cells = 0;
-            text.push(self.grid[line - 1i32][Column(0)].c());
+            text.push(self.grid[line + 1i32][Column(0)].c());
             had_content = true;
         }
 
@@ -5056,20 +5078,21 @@ impl<U: EventListener> Handler for Crosswords<U> {
     fn move_backward_tabs(&mut self, count: u16) {
         trace!("Moving backward {} tabs", count);
 
+        // Any cursor move drops a pending wrap. Like xterm, the cursor goes to
+        // the first column when no tab stop comes before it, instead of staying
+        // where it was. Adapted from raphamorim/rio 1653514 (MIT).
+        if count > 0 {
+            self.grid.cursor.should_wrap = false;
+        }
         for _ in 0..count {
-            let mut col = self.grid.cursor.pos.col;
+            let col = self.grid.cursor.pos.col.0;
 
             if col == 0 {
                 break;
             }
 
-            for i in (0..(col.0)).rev() {
-                if self.tabs[Column(i)] {
-                    col = Column(i);
-                    break;
-                }
-            }
-            self.grid.cursor.pos.col = col;
+            let stop = (0..col).rev().find(|&i| self.tabs[Column(i)]).unwrap_or(0);
+            self.grid.cursor.pos.col = Column(stop);
         }
 
         let line = self.grid.cursor.pos.row.0 as usize;
@@ -5376,8 +5399,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.active_charset = Default::default();
         self.grid.cursor.charsets = Default::default();
 
-        // A saved cursor now restores to the home position with the defaults.
+        // A saved cursor now restores to the home position with the defaults,
+        // in absolute addressing.
         self.grid.saved_cursor = Cursor::default();
+        self.grid.saved_origin = false;
 
         // xterm also clears modifyOtherKeys and the cursor style, which goes
         // back to the default shape and blink, as `CSI 0 SP q` does.
@@ -6926,6 +6951,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     #[inline]
     fn save_cursor_position(&mut self) {
         self.grid.saved_cursor = self.grid.cursor.clone();
+        self.grid.saved_origin = self.mode.contains(Mode::ORIGIN);
     }
 
     #[inline]
@@ -6934,6 +6960,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
         self.damage_cursor();
         self.grid.cursor = self.grid.saved_cursor.clone();
+        // DECRC restores origin mode with the cursor (off when nothing was
+        // saved), so the restored row is read in the frame it was saved in.
+        // Adapted from raphamorim/rio 1653514 (MIT).
+        self.mode.set(Mode::ORIGIN, self.grid.saved_origin);
         self.damage_cursor();
     }
 
