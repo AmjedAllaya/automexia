@@ -8,6 +8,18 @@ pub mod webgpu;
 
 use crate::sugarloaf::{SugarloafBackend, SugarloafWindow};
 use crate::{SugarloafRenderer, SugarloafWindowSize};
+use std::sync::OnceLock;
+
+/// Outcome of this process's first native GPU start: `Some(reason)` when it
+/// failed and the CPU renderer took over.
+static GPU_FALLBACK: OnceLock<Option<String>> = OnceLock::new();
+
+/// Why the configured GPU renderer is not in use, when startup fell back to
+/// the CPU renderer. `None` before the first window, with a working GPU, and
+/// when the CPU renderer was chosen in the configuration.
+pub fn gpu_fallback_reason() -> Option<&'static str> {
+    GPU_FALLBACK.get().and_then(Option::as_deref)
+}
 
 pub struct Context<'a> {
     pub inner: ContextType<'a>,
@@ -46,9 +58,7 @@ impl Context<'_> {
                 ContextType::Metal(metal::MetalContext::new(sugarloaf_window))
             }
             #[cfg(target_os = "linux")]
-            SugarloafBackend::Vulkan => {
-                ContextType::Vulkan(vulkan::VulkanContext::new(sugarloaf_window))
-            }
+            SugarloafBackend::Vulkan => vulkan_or_cpu(sugarloaf_window),
             SugarloafBackend::Cpu => {
                 ContextType::Cpu(cpu::CpuContext::new(sugarloaf_window))
             }
@@ -142,4 +152,37 @@ impl Context<'_> {
             ContextType::_Phantom(_) => unreachable!(),
         }
     }
+}
+
+/// Starts the native Vulkan backend, or the CPU renderer on a machine that
+/// cannot run it. Once one window has had to fall back, later windows go
+/// straight to the CPU renderer.
+#[cfg(target_os = "linux")]
+fn vulkan_or_cpu<'a>(sugarloaf_window: SugarloafWindow) -> ContextType<'a> {
+    use std::io::Write as _;
+
+    if gpu_fallback_reason().is_none() {
+        match vulkan::VulkanContext::new(&sugarloaf_window) {
+            Ok(context) => {
+                GPU_FALLBACK.get_or_init(|| None);
+                return ContextType::Vulkan(context);
+            }
+            Err(error) => {
+                tracing::warn!("GPU rendering is unavailable: {error}");
+                GPU_FALLBACK.get_or_init(|| {
+                    // Logging is off by default, so this is the only place a
+                    // user can learn why rendering moved to the CPU. Unlike
+                    // `eprintln!`, a closed pipe cannot panic here.
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "automexia: GPU rendering is unavailable ({error}); using \
+                         the CPU renderer. Set `use-cpu = true` under `[renderer]` \
+                         to skip the GPU check."
+                    );
+                    Some(error.to_string())
+                });
+            }
+        }
+    }
+    ContextType::Cpu(cpu::CpuContext::new_fallback(sugarloaf_window))
 }

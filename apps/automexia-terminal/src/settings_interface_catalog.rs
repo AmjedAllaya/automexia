@@ -680,6 +680,11 @@ pub(super) fn descriptors(
         }
     }
     if !current.renderer.supports_window_transparency() {
+        let reason = if current.renderer.use_cpu {
+            "The CPU renderer uses an opaque window. Saved transparency is retained for GPU rendering."
+        } else {
+            "GPU rendering is unavailable on this system, so the window is opaque. Saved transparency is retained."
+        };
         for row in &mut rows {
             if matches!(
                 row.id.as_str(),
@@ -688,7 +693,7 @@ pub(super) fn descriptors(
                     | "interface.background.blur"
             ) {
                 row.availability = settings::Availability::Unavailable {
-                    reason: "The CPU renderer uses an opaque window. Saved transparency is retained for GPU rendering.".into(),
+                    reason: reason.into(),
                 };
             }
         }

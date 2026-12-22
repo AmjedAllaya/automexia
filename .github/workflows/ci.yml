@@ -384,6 +384,10 @@ jobs:
           # Includes persisted color-picker keyboard/pointer scenarios in all 16 cases.
           # This is a bounded functional driver, not a performance threshold.
           timeout --signal=TERM --kill-after=20s 600s python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --display-server wayland --captures artifacts/native-wayland-sessions --timeout 580
+      - name: Native Linux start without a Vulkan driver
+        run: |
+          timeout --signal=TERM --kill-after=20s 240s xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --hide-gpu --shell bash --scale 1 --captures artifacts/native-x11-no-gpu --timeout 220
+          timeout --signal=TERM --kill-after=20s 240s python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --hide-gpu --shell bash --scale 1 --display-server wayland --captures artifacts/native-wayland-no-gpu --timeout 220
       - name: Native Linux defaults, saved opacity, reset and restart
         run: |
           timeout --signal=TERM --kill-after=20s 360s xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --appearance-only --shell bash --scale 1 --captures artifacts/native-x11-appearance --timeout 340
@@ -401,6 +405,8 @@ jobs:
           path: |
             artifacts/native-linux-sessions
             artifacts/native-wayland-sessions
+            artifacts/native-x11-no-gpu
+            artifacts/native-wayland-no-gpu
             artifacts/native-x11-appearance
             artifacts/native-wayland-appearance
           if-no-files-found: warn

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Native Linux/macOS launch, PTY, features and UI regression scenarios.
 
-Linux runs under isolated Xvfb or isolated Sway (CI pins lavapipe). macOS reuses the owned AX/Quartz
+Linux runs under isolated Xvfb or isolated Sway (CI pins lavapipe). `--hide-gpu` hides every Vulkan
+driver to prove the CPU fallback. macOS reuses the owned AX/Quartz
 driver and requires preauthorized Accessibility access. macOS pixels are checked
 by the separate controlled-raster suite; real display scaling is recorded, not forced.
 Only synthetic commands run in temporary homes. Reports exclude terminal text.
@@ -434,12 +435,14 @@ def fixture_environment(home, config, program, control, snapshot, scale):
 
 
 def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: float | None, launch_mode: str,
-             display_server: str = "x11", appearance_theme: str | None = None) -> dict:
+             display_server: str = "x11", appearance_theme: str | None = None, hide_gpu: bool = False) -> dict:
     label = f"{backend}-{shell}-{scale if scale is not None else 'native'}-{launch_mode}"
     if display_server == "wayland":
         label = "wayland-" + label
     if appearance_theme is not None:
         label = f"appearance-{appearance_theme}-" + label
+    if hide_gpu:
+        label = "no-gpu-" + label
     output = captures / label
     output.mkdir(parents=True, exist_ok=True)
     with fixture_workspace() as (temporary, cleanup_diagnostics), ExitStack() as stack:
@@ -491,6 +494,12 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
             env["ZDOTDIR"] = str(home)
         else:
             env["USER"] = "fixture"
+        if hide_gpu:
+            # Vulkan stays configured, but its loader finds no driver, as on a
+            # machine without one. Everything below expects the CPU renderer.
+            no_driver = str(home / "no-vulkan-driver.json")
+            env.update(VK_DRIVER_FILES=no_driver, VK_ICD_FILENAMES=no_driver)
+            backend = "cpu"
         wayland = None
         if display_server == "wayland":
             wayland = stack.enter_context(WaylandDisplay(scale or 1.0))
@@ -627,6 +636,9 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 ready_ms = round((time.monotonic() - started) * 1000, 3)
                 expected = "wgpu" if backend == "webgpu" else backend
                 check(initial.get("renderer_backend") == expected, "unexpected renderer fallback")
+                if hide_gpu:
+                    check(b"GPU rendering is unavailable" in (home / "stderr.log").read_bytes(),
+                          "CPU renderer was not reached through the GPU fallback")
                 if scale is not None:
                     check(abs(initial.get("scale_factor", 0) - scale) < .01, "scale not applied")
                 check(initial.get("scale_factor", 0) > 0, "invalid native scale")
@@ -1330,6 +1342,8 @@ def main() -> int:
     parser.add_argument("--launch-mode", choices=("default", "fork"), action="append")
     parser.add_argument("--display-server", choices=("x11", "wayland"), default="x11")
     parser.add_argument("--appearance-only", action="store_true")
+    parser.add_argument("--hide-gpu", action="store_true",
+                        help="Linux: configure Vulkan with no driver, so the CPU fallback must take over")
     parser.add_argument("--timeout", type=int, default=480)
     args = parser.parse_args()
     if not 1 <= args.timeout <= 1800:
@@ -1345,16 +1359,20 @@ def main() -> int:
         parser.error("Wayland scenarios require Linux")
     if not MACOS and "metal" in (args.backend or []):
         parser.error("Metal requires macOS")
+    if args.hide_gpu and (MACOS or args.backend not in (None, ["vulkan"])):
+        parser.error("--hide-gpu exercises the Linux Vulkan renderer only")
     if MACOS and args.scale:
         parser.error("macOS records its real display scale; controlled raster tests cover synthetic scales")
-    for backend in args.backend or (["cpu", "webgpu"] if MACOS else ["cpu", "vulkan"]):
+    default_backends = ["cpu", "webgpu"] if MACOS else ["vulkan"] if args.hide_gpu else ["cpu", "vulkan"]
+    for backend in args.backend or default_backends:
         for shell in args.shell or ["default", "bash", "zsh", "fish"]:
             for scale in args.scale or ([None] if MACOS else [1.0, 1.5]):
                 for launch_mode in args.launch_mode or (["default", "fork"] if MACOS else ["default"]):
                     try:
                         themes = ["default", "aurora-night", "solar-dusk", "forest-operator", "arctic-glass", "arctic-day", "obsidian-mist", "catppuccin-mocha", "catppuccin-latte"] if args.appearance_only else [None]
                         for theme in themes:
-                            result = run_case(args.binary.resolve(), captures, backend, shell, scale, launch_mode, args.display_server, theme)
+                            result = run_case(args.binary.resolve(), captures, backend, shell, scale, launch_mode,
+                                              args.display_server, theme, args.hide_gpu)
                             if theme != themes[-1]:
                                 results.append(result)
                                 print(json.dumps(result), flush=True)
