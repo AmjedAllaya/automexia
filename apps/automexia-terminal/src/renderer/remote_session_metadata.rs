@@ -231,8 +231,10 @@ fn remote_user(key: GenerationKey, value: &str) -> Option<String> {
     }
     let prefix = format!("AMXSSHUSER1|{}|{}|", key.pane(), key.generation());
     let user = value.strip_prefix(&prefix)?;
-    if user.trim().is_empty() || user.len() > 256 || user.chars().any(|ch| ch.is_control()
-        || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+    if user.trim().is_empty()
+        || user.len() > 256
+        || user.chars().any(automexia_text::is_forbidden)
+    {
         return None;
     }
     Some(user.to_owned())

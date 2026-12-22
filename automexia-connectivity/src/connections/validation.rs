@@ -103,16 +103,7 @@ fn validate_schema(
     Ok(())
 }
 
-pub(super) fn contains_hostile_format(character: char) -> bool {
-    matches!(
-        character,
-        '\u{061c}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}'
-            | '\u{feff}'
-    )
-}
+pub(super) use automexia_text::is_forbidden as contains_hostile_format;
 
 pub(super) fn validate_text(
     value: &str,
@@ -133,10 +124,7 @@ pub(super) fn validate_text(
             "text must not be empty",
         ));
     }
-    if value
-        .chars()
-        .any(|character| character.is_control() || contains_hostile_format(character))
-    {
+    if value.chars().any(contains_hostile_format) {
         return Err(error(
             ConnectionModelErrorCode::UnsafeText,
             field,
