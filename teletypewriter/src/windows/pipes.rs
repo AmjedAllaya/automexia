@@ -4,6 +4,7 @@ use corcovado::{
 };
 use miow::pipe::{AnonRead, AnonWrite};
 use parking_lot::{Condvar, Mutex};
+use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::IO::CancelSynchronousIo;
 
 use std::io;
@@ -13,7 +14,8 @@ use std::sync::{
     mpsc::{channel, Receiver, TryRecvError},
     Arc,
 };
-use std::thread::{spawn, JoinHandle};
+use std::thread::{sleep, spawn, JoinHandle};
+use std::time::Duration;
 
 struct WaitTag {}
 
@@ -242,13 +244,25 @@ impl Drop for EventedAnonRead {
         };
 
         // Stop reader thread waiting for pipe contents
-        unsafe {
-            CancelSynchronousIo(thread.as_raw_handle());
-        }
+        stop_worker(&thread);
 
         thread
             .join()
             .expect("Could not close EventedAnonRead worker");
+    }
+}
+
+/// Cancel a worker's blocking pipe call until the worker has ended. The caller
+/// has already set the worker's `done` flag and woken its condition variable.
+/// A cancel that arrives before the native call is not remembered, and a write
+/// to a pipe nobody reads never returns by itself, so one attempt can miss.
+fn stop_worker(worker: &JoinHandle<()>) {
+    while !worker.is_finished() {
+        // SAFETY: the borrowed join handle keeps the native thread handle open.
+        unsafe {
+            CancelSynchronousIo(worker.as_raw_handle() as HANDLE);
+        }
+        sleep(Duration::from_millis(1));
     }
 }
 
@@ -302,7 +316,9 @@ impl EventedAnonWrite {
             let inner = inner.clone();
             spawn(move || {
                 use std::io::Write;
-                let mut tmp_buf = [0u8; 65535];
+                // As large as the ring, so that one read takes all of it and
+                // one native write delivers it.
+                let mut tmp_buf = [0u8; 65536];
 
                 try_or_send!(
                     inner.readiness.set_readiness(Ready::writable()),
@@ -441,11 +457,17 @@ impl Drop for EventedAnonWrite {
         }
 
         // The write-error path may already have joined this worker.
-        if let Some(thread) = self.thread.take() {
-            thread
-                .join()
-                .expect("Could not close EventedAnonWrite worker");
-        }
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+
+        // The worker may also be inside a write to a full pipe, which the
+        // condition variable cannot interrupt.
+        stop_worker(&thread);
+
+        thread
+            .join()
+            .expect("Could not close EventedAnonWrite worker");
     }
 }
 

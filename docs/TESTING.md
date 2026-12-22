@@ -1327,6 +1327,15 @@ the test does not leak a blocked writer. The final-tail regression waits for
 native EOF before reading, compares exact retained bytes through 1/7/14/64-byte
 reads, and checks empty reads between chunks.
 
+Pane close must not depend on the program in the pane. One regression fills the
+input pipe until the writer worker is blocked in its native write and requires
+the drop to finish within five seconds; it closes the read end before it
+asserts, so a failing baseline leaves no thread behind. Another drops many new
+readers whose pipes stay silent. The ring tests require a message that crosses
+the 64 KiB wrap to be accepted and delivered by one call each. A real ConPTY case
+closes a silent and an output-flooding program that never read their input. The
+pull-request Windows job runs these with the rest of the library tests.
+
 The real ConPTY regression runs a bounded profile-free PowerShell output
 fixture, observes ring saturation, then exercises explicit shutdown and fallback
 drop twice each. It captures the exact process handle before close and verifies

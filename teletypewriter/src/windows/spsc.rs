@@ -70,6 +70,11 @@ impl SpscBufferReader {
     }
 
     /// Read data from the buffer. Returns number of bytes read.
+    ///
+    /// Contents that wrap around the end of the ring are returned by the same
+    /// call. Stopping there would hand the PTY input pipe one message in two
+    /// writes, and the console host can then lose the head of an escape
+    /// sequence and type its tail as text.
     pub fn read_to_slice(&mut self, buf: &mut [u8]) -> usize {
         use std::cmp::min;
 
@@ -78,15 +83,14 @@ impl SpscBufferReader {
         let ringbuf_capacity = ringbuf.len();
         let ringbuf_len = self.buffer.len.load(Ordering::SeqCst);
 
-        // Max number of bytes we might read
-        let max_read_size = min(buf.len(), ringbuf_len);
-        let contents_until_end = ringbuf_capacity - self.start;
-        let read_size = min(max_read_size, contents_until_end);
+        let read_size = min(buf.len(), ringbuf_len);
         if read_size == 0 {
             return 0;
         }
 
-        buf[..read_size].copy_from_slice(&ringbuf[self.start..self.start + read_size]);
+        let until_end = min(read_size, ringbuf_capacity - self.start);
+        buf[..until_end].copy_from_slice(&ringbuf[self.start..self.start + until_end]);
+        buf[until_end..read_size].copy_from_slice(&ringbuf[..read_size - until_end]);
         self.start = (self.start + read_size) % ringbuf_capacity;
         self.buffer.len.fetch_sub(read_size, Ordering::SeqCst);
 
@@ -131,6 +135,10 @@ impl SpscBufferWriter {
     }
 
     /// Write data to the buffer. Returns number of bytes written.
+    ///
+    /// The write is short only when the ring is full. The length is published
+    /// once, after both sides of the wrap are in place, so the consumer never
+    /// sees the first part on its own.
     pub fn write_from_slice(&mut self, buf: &[u8]) -> usize {
         use std::cmp::min;
 
@@ -139,15 +147,15 @@ impl SpscBufferWriter {
         let ringbuf_capacity = ringbuf.len();
         let ringbuf_len = self.buffer.len.load(Ordering::SeqCst);
 
-        // Max number of bytes we can accept without growing the ring.
-        let max_write_size = min(buf.len(), ringbuf_capacity - ringbuf_len);
-        let space_until_end = ringbuf_capacity - self.end;
-        let write_size = min(max_write_size, space_until_end);
+        // Accept no more than fits without growing the ring.
+        let write_size = min(buf.len(), ringbuf_capacity - ringbuf_len);
         if write_size == 0 {
             return 0;
         }
 
-        ringbuf[self.end..self.end + write_size].copy_from_slice(&buf[..write_size]);
+        let until_end = min(write_size, ringbuf_capacity - self.end);
+        ringbuf[self.end..self.end + until_end].copy_from_slice(&buf[..until_end]);
+        ringbuf[..write_size - until_end].copy_from_slice(&buf[until_end..write_size]);
         self.end = (self.end + write_size) % ringbuf_capacity;
         self.buffer.len.fetch_add(write_size, Ordering::SeqCst);
 

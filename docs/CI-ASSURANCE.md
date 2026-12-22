@@ -17,7 +17,7 @@ it does not waive any test or signing requirement for either channel.
 | Area | Source/local status | Remaining external evidence |
 |---|---|---|
 | Ordinary PR policy, Rust quality, dependency security | Implemented, mutation-tested, and passed in exact-commit run `33593759776` | Repeat on every changed commit; native and controlled evidence remains separate |
-| Native Windows compile check | Implemented and mutation-tested: every PR and push to `main` runs `cargo check --workspace --all-targets --locked` on the standard Windows runner | The first hosted run, its cache behavior, and the Actions minutes it uses are observed on GitHub, not claimed here |
+| Native Windows compile check | Implemented and mutation-tested: every PR and push to `main` runs `cargo check --workspace --all-targets --locked` on the standard Windows runner, then the `teletypewriter` library tests (ConPTY pipes, launch and teardown) | The first hosted run, its cache behavior, and the Actions minutes it uses are observed on GitHub, not claimed here |
 | Native macOS compile check | Implemented and mutation-tested: every PR and push to `main` runs the same locked workspace compile on the standard `macos-26` (arm64) runner | Its hosted run, cache behavior, and runner minutes are observed on GitHub, not claimed here; the Intel architecture is compiled only in release gates |
 | Pull request policy (title, sign-off, changelog, documentation, tests, protected-path review) | Implemented, mutation-tested and exercised end to end against real Git history; the protected-path review reports by default and blocks only when the repository opts in | A second independent reviewer must exist before blocking mode can be satisfied; the first hosted run is observed on GitHub, not claimed here |
 | Internal release validation | Implemented and mutation-tested | A real internal `release/X.Y.Z` PR must run it |
@@ -1201,7 +1201,10 @@ check. Those checks exist because Linux never compiles code behind `cfg(windows)
 `getrandom` dependency declared for Unix only merged with all Linux checks green
 and then failed to build on Windows. Each runs
 `cargo check --workspace --all-targets --locked`, which compiles every workspace
-target with the default features, without linking or running tests. The macOS
+target with the default features, without linking or running tests. The Windows
+job then runs `cargo test -p teletypewriter --lib --locked`, because the ConPTY
+pipes and their worker threads exist only on Windows and a hang or a lost byte
+there does not show in a compile. The macOS
 check runs on the arm64 `macos-26` runner only; the Intel architecture, linking
 and packaging stay in the release gates. Internal release coverage also uses
 standard Windows hosted time because platform-matched coverage is more
