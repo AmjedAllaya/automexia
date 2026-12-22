@@ -2986,6 +2986,24 @@ identity tools without any edit under `tools/ci/`. It also refuses malformed,
 equal, older and not-newer-than-a-tag versions, bad dates and notes, an
 unsupported dependency layout and a failed write, each without changing a file.
 
+`test_changelog_assemble.py` proves that `tools/ci/changelog_assemble.py` turns a
+small changelog and fragments into the exact expected file and notes, in the fixed
+category order and independent of the order the fragments arrive in, and that a
+fragment covering several categories is split instead of leaking a bare heading.
+It refuses, naming every offending fragment rather than the first, an unknown
+category, a missing or non-list body, text that falls out of the bullet list, a
+byte-order mark, Windows line endings, control and bidirectional characters, a
+malformed or missing date, a label that could change the heading, text under
+`## [Unreleased]`, a repeated or missing Unreleased heading, and a version that is
+already assembled while fragments remain. It rewrites links written relative to `changes/` for the page that shows them
+(the changelog at the root, or release notes with `--link-prefix`), reports
+`BREAKING CHANGE:` markers and fragments hidden in a subfolder, bounds file sizes, counts and messages, and proves
+that a failed changelog write, a failed temporary write, a fragment that cannot be
+removed (with and without a failing restore) and a fragment edited after it was
+read all leave the changelog and every fragment as they were. A real-data test
+parses every fragment in `changes/`, and the repository validation runs the same
+format check so a malformed fragment fails its own pull request.
+
 `test_release_manifest.py` rejects missing/duplicate/wrong-platform assets,
 vendor-only SBOMs, version drift and private scanner paths. Platform mutation
 tests reject missing QA/reproducibility targets or unbound package inputs.
