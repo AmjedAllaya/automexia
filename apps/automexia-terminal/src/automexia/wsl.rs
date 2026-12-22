@@ -52,6 +52,65 @@ impl InventoryOwner {
     }
 }
 
+/// Whether Windows lists a default distribution. It starts nothing, unlike
+/// `wsl.exe`, which offers to install WSL on a PC without one.
+#[cfg(windows)]
+pub(crate) fn default_distribution_registered() -> bool {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ,
+    };
+    let wide = |value: &str| value.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Lxss");
+    let name = wide("DefaultDistribution");
+    let mut value = [0u16; 64];
+    let mut bytes = std::mem::size_of_val(&value) as u32;
+    // SAFETY: predefined read-only hive, NUL-terminated constant names,
+    // and a live aligned buffer whose byte capacity is passed to
+    // RegGetValueW.
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            value.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    // One character and its terminator; the identifier itself is unused.
+    result == ERROR_SUCCESS && bytes >= 4
+}
+
+/// One bounded `wsl.exe` query: whether it succeeded, and what it printed. A
+/// background worker is the only caller.
+#[cfg(windows)]
+pub(crate) fn query(
+    program: &std::path::Path,
+    arguments: &[&str],
+) -> Result<(bool, Vec<u8>), &'static str> {
+    use super::cli_process::{capture_background, Limits};
+    static OWNER: std::sync::Mutex<InventoryOwner> =
+        std::sync::Mutex::new(InventoryOwner { failure: None });
+    let mut owner = OWNER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    owner.admit()?;
+    let mut command = std::process::Command::new(program);
+    command.args(arguments);
+    let output = owner.finish(capture_background(
+        command,
+        Limits {
+            timeout: std::time::Duration::from_secs(5),
+            stdout: 65536,
+            stderr: 4096,
+        },
+        || false,
+    ))?;
+    Ok((output.status.success(), output.stdout))
+}
+
 #[cfg(windows)]
 pub fn validate_distribution(
     program: &str,
@@ -125,7 +184,7 @@ fn default_distribution(bytes: &[u8]) -> Result<Option<String>, &'static str> {
     }
 }
 
-fn decode_inventory(bytes: &[u8]) -> Result<String, &'static str> {
+pub(crate) fn decode_inventory(bytes: &[u8]) -> Result<String, &'static str> {
     let invalid = "WSL returned an invalid distribution list.";
     if bytes.len() > 65536 {
         return Err(invalid);

@@ -465,20 +465,10 @@ fn validate_catalog_text(
     if value.len() > MAX_CATALOG_TEXT_BYTES {
         return Err(catalog_error(HubCatalogErrorCode::LimitExceeded, field));
     }
-    if value.chars().any(is_unsafe_catalog_character) {
+    if value.chars().any(automexia_text::is_forbidden) {
         return Err(catalog_error(HubCatalogErrorCode::UnsafeText, field));
     }
     Ok(())
-}
-
-fn is_unsafe_catalog_character(character: char) -> bool {
-    let codepoint = character as u32;
-    character.is_control()
-        || codepoint == 0x061c
-        || (0x200b..=0x200f).contains(&codepoint)
-        || (0x202a..=0x202e).contains(&codepoint)
-        || (0x2060..=0x206f).contains(&codepoint)
-        || codepoint == 0xfeff
 }
 
 fn catalog_error(code: HubCatalogErrorCode, field: &'static str) -> HubCatalogError {

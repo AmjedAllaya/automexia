@@ -60,7 +60,7 @@ def validate_manifest(manifest: dict) -> None:
         raise ValueError('SSH planning crate must remain private')
     if package.get('build') is not False:
         raise ValueError('automatic build scripts must be explicitly disabled')
-    allowed = {'automexia-connectivity', 'automexia-terminal-protocol', 'base64'}
+    allowed = {'automexia-connectivity', 'automexia-terminal-protocol', 'automexia-text', 'base64'}
     if set(manifest.get('dependencies', {})) != allowed:
         raise ValueError('unexpected normal SSH dependency')
     for name in allowed:

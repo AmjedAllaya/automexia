@@ -32,3 +32,6 @@ wgpu = ["rio-backend/wgpu"]
 name = "text_fit"
 path = "benches/text_fit.rs"
 harness = false
+
+[lints]
+workspace = true
