@@ -29,6 +29,10 @@ struct Control {
     placeholder: &'static str,
     /// The last save was refused because of this field.
     problem: bool,
+    /// The second line of a saved-connection row.
+    detail: Option<String>,
+    /// The action the screen is for, drawn so it stands out.
+    primary: bool,
     action: Action,
     focus: Focus,
     selected: bool,
@@ -72,6 +76,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
         value: None,
         placeholder: "",
         problem: false,
+        detail: None,
+        primary: false,
         action: Action::Key(automexia_ui_model::connection_hub::HubKey::Escape),
         focus: Focus::Close,
         selected: false,
@@ -96,6 +102,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             value: None,
             placeholder: "",
             problem: false,
+            detail: None,
+            primary: false,
             action: Action::Cancel,
             focus: Focus::Cancel,
             selected: false,
@@ -106,6 +114,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             value: None,
             placeholder: "",
             problem: false,
+            detail: None,
+            primary: false,
             action: Action::ConfirmRemove,
             focus: Focus::Remove,
             selected: false,
@@ -186,6 +196,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                 value: Some(value),
                 placeholder,
                 problem: editor.problem_field == Some(focus),
+                detail: None,
+                primary: false,
                 action,
                 focus,
                 selected: false,
@@ -198,6 +210,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             value: None,
             placeholder: "",
             problem: false,
+            detail: None,
+            primary: true,
             action: Action::Save,
             focus: Focus::Save,
             selected: false,
@@ -208,6 +222,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             value: None,
             placeholder: "",
             problem: false,
+            detail: None,
+            primary: false,
             action: Action::Cancel,
             focus: Focus::Cancel,
             selected: false,
@@ -234,19 +250,20 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                     },
                     card,
                 ),
-                label: format!(
-                    "{}  ·  {}{}",
-                    source.display_name,
+                label: source.display_name.clone(),
+                value: None,
+                placeholder: "",
+                problem: false,
+                detail: Some(format!(
+                    "{}{}",
                     source.public_target,
                     match source.tunnels.len() {
                         0 => String::new(),
                         1 => "  ·  1 forward".to_owned(),
                         count => format!("  ·  {count} forwards"),
                     }
-                ),
-                value: None,
-                placeholder: "",
-                problem: false,
+                )),
+                primary: false,
                 action: Action::Select(index),
                 focus: Focus::List,
                 selected: editor.selected == index,
@@ -270,6 +287,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                 value: None,
                 placeholder: "",
                 problem: false,
+                detail: None,
+                primary: false,
                 action,
                 focus,
                 selected: false,
@@ -343,6 +362,7 @@ pub(super) fn render(
     let caption = text(11.0, color_u8(theme.muted_text), false);
     let problem_caption = text(11.0, color_u8(theme.danger), false);
     let problem_note = text(12.0, color_u8(theme.danger), false);
+    let primary = text(13.0, color_u8(theme.accent), true);
     sugarloaf.text_mut().draw(
         layout.card.x + 16.0,
         layout.card.y + 18.0,
@@ -357,7 +377,7 @@ pub(super) fn render(
             control.rect,
             if control.problem {
                 theme.danger
-            } else if focused {
+            } else if focused || control.primary {
                 theme.accent
             } else {
                 theme.border
@@ -424,14 +444,42 @@ pub(super) fn render(
                     &body,
                 );
             }
-            None => {
-                sugarloaf.text_mut().draw(
-                    control.rect.x + 8.0,
-                    control.rect.y + (control.rect.height - 13.0) * 0.5,
-                    &truncated(&control.label, maximum),
-                    &body,
-                );
-            }
+            None => match &control.detail {
+                Some(detail) if control.rect.height >= 38.0 => {
+                    sugarloaf.text_mut().draw(
+                        control.rect.x + 10.0,
+                        control.rect.y + 6.0,
+                        &truncated(&control.label, maximum),
+                        &body,
+                    );
+                    sugarloaf.text_mut().draw(
+                        control.rect.x + 10.0,
+                        control.rect.y + 23.0,
+                        &truncated(detail, maximum),
+                        &caption,
+                    );
+                }
+                Some(detail) => {
+                    let line = format!("{}  ·  {detail}", control.label);
+                    sugarloaf.text_mut().draw(
+                        control.rect.x + 8.0,
+                        control.rect.y + (control.rect.height - 13.0) * 0.5,
+                        &truncated(&line, maximum),
+                        &body,
+                    );
+                }
+                None => {
+                    let shown = truncated(&control.label, maximum);
+                    let options = if control.primary { &primary } else { &body };
+                    let width = sugarloaf.text_mut().measure(&shown, options);
+                    sugarloaf.text_mut().draw(
+                        control.rect.x + ((control.rect.width - width) * 0.5).max(8.0),
+                        control.rect.y + (control.rect.height - 13.0) * 0.5,
+                        &shown,
+                        options,
+                    );
+                }
+            },
         }
     }
     let message = if editor.confirming_remove {
