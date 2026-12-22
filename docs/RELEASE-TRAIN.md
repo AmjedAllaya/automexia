@@ -66,9 +66,11 @@ A release is started and published by the repository owner:
   and a version bump read, and `--notes-section` prints the category groups for the
   release notes. A fragment that is malformed fails its own pull request through the
   repository validation, and a failure while writing leaves the changelog and
-  every fragment as they were. The one-time assembly of the fragments that
-  earlier releases never consumed, and the weekly use of the tool, are not
-  done yet.
+  every fragment as they were. The fragments that earlier releases never
+  consumed were assembled once into one historical section of `CHANGELOG.md` that
+  spans the alpha releases published so far, so `changes/` holds only what merged
+  after the latest of them. The
+  weekly use of the tool is not done yet.
 - Nothing runs on a schedule for releases, and nothing in the repository decides
   that a week should be skipped.
 - [Release trust](RELEASE-TRUST.md) and

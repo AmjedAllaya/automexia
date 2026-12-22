@@ -19,9 +19,9 @@ Fixed
 Write links relative to this folder, such as `../docs/guide.md`: the assembler
 rewrites them for the changelog at the repository root. A line that starts with
 `BREAKING CHANGE:` inside a bullet marks a breaking change. Use LF line endings, no byte-order mark and no control characters. Put the
-file directly in this folder: a fragment in a subfolder is not assembled, and the
-tool warns about it. The repository validation fails a pull request whose
-fragment does not follow this format.
+file directly in this folder: a fragment in a subfolder is not assembled, so the
+repository validation refuses it, and so it does a heading inside a body. The
+validation fails a pull request whose fragment does not follow this format.
 
 Documentation-only, tests-only, and internal-maintenance PRs may omit a fragment
 only when explicitly labeled. Release preparation runs
