@@ -3068,6 +3068,15 @@ fork that borrows its branch name), paging of pull requests and files, both name
 renamed file, and the report and enforce modes on errors. A consistency test keeps the
 default cut equal to the Friday cron.
 
+`test_config_roundtrip.py` proves the upgrade check without building Automexia: an
+in-memory pair of releases stands in for the executables. It covers the choice of the
+previous release, the signature and hash checks, packages with escaping paths, links or
+too many members, the isolated environment without tokens, each round-trip check and its
+"not run" cases, declared breaks that apply to one previous release only, and the summary
+the report reads when a platform is missing, failed or belongs to another release. The
+real executables are exercised by the `Upgrade check` jobs of the release train, and
+`automexia config check` itself by the application's tests.
+
 `test_train_report.py` proves the go/no-go report. Each row is checked for pass, fail,
 unknown and not run; four reports (all green, one red, unreadable data, and the same data
 judged for alpha and for stable) are compared with golden files under
@@ -3081,7 +3090,8 @@ mutations of the cron line, an extra cron line, a changed trigger, a widened pul
 request path, a cancelling concurrency group, a weakened or removed off switch, the
 fork exclusion, any write permission (at workflow, job or App token level), missing
 credential persistence settings, a changed timeout or runner, `continue-on-error`,
-a second environment, an environment or secret outside the smoke and prepare jobs, a
+a second environment, an environment or secret outside the smoke and prepare jobs, an
+upgrade check that loses its rehearsal condition, a runner or its warn-only default, a
 prepare job that loses its decision, variable or simulated-clock condition, an App
 token that asks for a fourth permission or loses one of its three, a pull request gate
 that runs code from the pull request or stops skipping other branches and forks, and an

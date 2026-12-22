@@ -287,6 +287,25 @@ class OtherRowTests(unittest.TestCase):
         for state in ("pass", "fail", "unknown"):
             row = rows(build(upgrade={"state": state, "detail": "d"}))["upgrade"]
             self.assertEqual(row["state"], state)
+            self.assertTrue(row["blocks_alpha"] and row["blocks_stable"])
+
+    def test_upgrade_warn_mode_reports_without_stopping_a_release(self) -> None:
+        broken = {"state": "fail", "detail": "linux-x64: `window.old` is not read", "mode": "warn"}
+        result = build(evidence=passed_evidence(), upgrade=broken)
+        row = rows(result)["upgrade"]
+        self.assertEqual((row["state"], row["blocks_alpha"], row["blocks_stable"], result["decision"]),
+                         ("warn", False, False, "go"))
+        self.assertEqual(row["detail"], report_tool.code_span(broken["detail"]), "printed output was not quoted")
+        blocking = build(evidence=passed_evidence(), upgrade={**broken, "mode": "block"})
+        self.assertEqual((rows(blocking)["upgrade"]["state"], blocking["decision"]), ("fail", "no-go"))
+
+    def test_an_upgrade_result_for_another_commit_proves_nothing(self) -> None:
+        passed = {**UPGRADE, "mode": "block", "commit": HEAD}
+        self.assertEqual(rows(build(upgrade=passed))["upgrade"]["state"], "pass")
+        stale = rows(build(upgrade={**passed, "commit": "f" * 40}))["upgrade"]
+        self.assertEqual((stale["state"], "another commit, ffffffffffff" in stale["detail"]), ("not run", True))
+        unknown = rows(build(found=NONE, upgrade=passed))["upgrade"]
+        self.assertEqual(unknown["state"], "pass")
 
     def test_signing_follows_the_gate_for_alpha(self) -> None:
         for gate, expected in (("success", "pass"), ("failure", "fail"), ("pending", "not run"), ("missing", "not run"),
@@ -738,6 +757,28 @@ class CommandLineTests(unittest.TestCase):
         code, _, err = self.run_cli(*self.arguments("--evidence", str(record), "--dry-run"))
         self.assertEqual(code, 2)
         self.assertIn("rehearsal evidence is not valid", err)
+
+    def upgrade_row(self, folder: Path, variable: str | None) -> dict:
+        out = self.work / "report.json"
+        environ = self.environ if variable is None else {**self.environ, "AUTOMEXIA_UPGRADE_GATE": variable}
+        code, _, err = self.run_cli(*self.arguments("--upgrade", str(folder), "--dry-run", "--out", str(out)),
+                                    environ=environ)
+        self.assertEqual((code, err), (0, ""))
+        return rows(json.loads(out.read_text(encoding="utf-8")))["upgrade"]
+
+    def test_the_owners_setting_decides_whether_a_missing_upgrade_result_stops(self) -> None:
+        for variable, blocks in ((None, False), ("", False), ("warn", False), ("block", True)):
+            row = self.upgrade_row(self.work / "no-results", variable)
+            self.assertEqual((row["state"], row["detail"], row["blocks_alpha"]),
+                             ("not run", "the upgrade gate gave no result", blocks), variable)
+
+    def test_an_invalid_upgrade_result_is_an_error(self) -> None:
+        folder = self.work / "results"
+        folder.mkdir()
+        (folder / "upgrade-linux-x64.json").write_text('{"schema": 1}', encoding="utf-8")
+        code, _, err = self.run_cli(*self.arguments("--upgrade", str(folder), "--dry-run"))
+        self.assertEqual(code, 2)
+        self.assertIn("is not an upgrade result", err)
 
     def test_wrong_inputs_are_errors_with_status_2(self) -> None:
         cases = (

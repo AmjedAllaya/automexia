@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import changelog_assemble as changelog
+import config_roundtrip
 import github_state_audit as audit
 import release_train
 import rehearsal_evidence
@@ -244,12 +245,20 @@ def row_workflow(state: Mapping[str, Any], now: datetime.datetime, key: str, nam
     return row(PASS, f"a run passed on {day}", link)
 
 
-def row_upgrade(upgrade: Mapping[str, str] | None) -> Row:
+def row_upgrade(upgrade: Mapping[str, str] | None, candidate: Mapping[str, Any]) -> Row:
+    """The upgrade gate's result. While the owner keeps it in warn mode, it does not stop a release."""
     title = "Upgrade and configuration round trip passes"
-    fix = "Not built yet: release-train step 18 adds this gate."
+    fix = "Run the Release train workflow in mode rehearse and fix what the upgrade check reports."
     if upgrade is None:
-        return Row("upgrade", title, NOT_RUN, "the upgrade gate does not exist yet", fix, True, True)
-    return Row("upgrade", title, upgrade["state"], upgrade["detail"], fix, True, True, upgrade.get("link"))
+        return Row("upgrade", title, NOT_RUN, "no upgrade result was given to this report", fix, True, True)
+    # A failure quotes what a release binary printed, so it goes into a code span.
+    state, detail = upgrade["state"], upgrade["detail"]
+    detail = code_span(detail) if state == FAIL else detail
+    blocks = upgrade.get("mode") != "warn"
+    commit = upgrade.get("commit")
+    if commit and candidate["status"] == "found" and commit != candidate["head"]:
+        state, detail = NOT_RUN, f"the upgrade was tried for another commit, {commit[:12]}"
+    return Row("upgrade", title, state, detail, fix, blocks, blocks, upgrade.get("link"))
 
 
 def row_signing(candidate: Mapping[str, Any], channel: str) -> Row:
@@ -306,7 +315,7 @@ def rows_for(state: Mapping[str, Any], candidate: Mapping[str, Any], evidence: M
         row_workflow(state, now, "deep-assurance", "deep_assurance", "Deep assurance green within eight days",
                      "Run the Deep assurance workflow (nightly.yml) on the default branch and fix what fails.",
                      False, True),
-        row_upgrade(upgrade),
+        row_upgrade(upgrade, candidate),
         row_signing(candidate, channel),
         row_controlled(controlled),
         row_dogfooding(dogfood),
@@ -471,11 +480,11 @@ def open_train_weeks(state: Mapping[str, Any]) -> set[str] | None:
 
 def publish(client: train_issue.Github, root: Path, state: Mapping[str, Any], evidence: Mapping[str, Any] | None,
             now: datetime.datetime, channel: str, write: bool,
-            environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+            environ: Mapping[str, str] | None = None, upgrade: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Build the report and, when allowed, put it in the week's train issue."""
     release_train.validate_state(state)
     candidate = collect_candidate(client, state["default_branch"])
-    report = build(state, candidate, evidence, now, channel)
+    report = build(state, candidate, evidence, now, channel, upgrade=upgrade)
     report["freeze"] = freeze_summary(client, environ or {}, state["default_branch"], now)
     markdown = render(report, preview_text(root))
     actions: list[str] = []
@@ -533,6 +542,7 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--now", required=True, help="the current UTC time, such as 2026-12-25T14:41:00Z")
     command.add_argument("--root", type=Path, default=release_train.ROOT, help="the checkout the state was read from")
     command.add_argument("--evidence", type=Path, help="the rehearsal evidence record, when one exists")
+    command.add_argument("--upgrade", type=Path, help="the folder of upgrade check results, when one exists")
     command.add_argument("--channel", default=release_train.DEFAULT_CHANNEL, choices=release_train.CHANNELS)
     command.add_argument("--dry-run", action="store_true", help="report only: write nothing to GitHub")
     command.add_argument("--out", type=Path, help="also write the JSON report here")
@@ -553,8 +563,10 @@ def run(argv: list[str] | None, environ: Mapping[str, str],
         raise TrainError("the state was collected from another repository")
     now = release_train.parse_time(args.now, "--now")
     client = client_factory(api_url, token, repository)
+    mode = "block" if environ.get("AUTOMEXIA_UPGRADE_GATE") == "block" else "warn"
+    upgrade = None if args.upgrade is None else config_roundtrip.summarize(args.upgrade, mode)
     result = publish(client, args.root, state, read_evidence(args.evidence), now, args.channel, not args.dry_run,
-                     environ)
+                     environ, upgrade)
     release_train.emit(result, args.out, args.text)
     return 0
 
@@ -564,7 +576,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     changelog.use_utf8_output()
     try:
         return run(argv, os.environ if environ is None else environ, client_factory)
-    except (audit.AuditError, TrainError, OSError) as error:
+    except (audit.AuditError, TrainError, config_roundtrip.RoundTripError, OSError) as error:
         print(f"train_report: error: {clean(error, 300)}", file=sys.stderr)
         return 2
 

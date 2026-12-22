@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import shutil
 import tempfile
 import unittest
@@ -232,6 +233,35 @@ class CheckTests(unittest.TestCase):
         self.refused(self.final.replace(notes.PUBLIC_KEY, "RWAAAA" + notes.PUBLIC_KEY[6:], 1), "public key")
         self.assertEqual(problems(self.final, public_key=notes.PUBLIC_KEY), [])
         self.refused(self.final, "public key", public_key="RWBBBB" + notes.PUBLIC_KEY[6:])
+
+    def test_a_declared_rollback_break_is_one_more_upgrade_paragraph(self) -> None:
+        sentence = "Releases before this one cannot read the new list."
+        declared = self.final.replace(notes.UPGRADE_TEXT, notes.UPGRADE_TEXT + notes.ROLLBACK_PREFIX + sentence, 1)
+        self.assertEqual(problems(declared), [])
+        for more in (notes.ROLLBACK_PREFIX, notes.ROLLBACK_PREFIX + "Two.\n\nParagraphs.",
+                     "\n\nAnother claim that was never declared."):
+            self.refused(self.final.replace(notes.UPGRADE_TEXT, notes.UPGRADE_TEXT + more, 1), "upgrade section")
+        rewritten = "Nothing needs to be done when upgrading from any earlier release."
+        self.refused(self.final.replace(notes.UPGRADE_TEXT, rewritten, 1), "upgrade section")
+
+    def test_the_rollback_paragraph_comes_from_the_declaration_for_the_previous_release(self) -> None:
+        root = Root(self)
+        sentence = "Releases before this one cannot read the new list."
+        compat = root.path / "tests/fixtures/config-roundtrip/compat.json"
+        compat.parent.mkdir(parents=True)
+
+        def declare(previous: str | None) -> None:
+            compat.write_text(json.dumps({"schema": 1, "previous_release": previous, "removed_settings": [],
+                                          "downgrade_breaks": sentence if previous else None}), encoding="utf-8")
+
+        declare(root.legacy_version)
+        self.assertIn(notes.UPGRADE_TEXT + notes.ROLLBACK_PREFIX + sentence + "\n", root.render())
+        for previous in ("0.0.1-alpha", None):
+            declare(previous)
+            self.assertNotIn(sentence, root.render())
+        compat.write_text("{}", encoding="utf-8")
+        with self.assertRaises(notes.NotesError):
+            root.render()
 
     def test_an_empty_known_issues_or_changes_section_is_refused(self) -> None:
         sections = dict(notes.sections_of(self.final)[0])

@@ -170,7 +170,25 @@ A release is started and published by the repository owner:
   creating the issue when it is missing and updating the same comment on later
   runs. Rehearsal jobs run in their own queue, so a long build does not hold up
   Friday's plan.
-- When a rehearsal fails only because a hosted job never received a runner, the
+- A rehearsal that built its packages is followed by the upgrade check,
+  `tools/ci/config_roundtrip.py`. It takes the newest published release older than
+  the candidate, checks its signed `SHA256SUMS` against the public release key and
+  both releases' portable packages against their hashes, and then runs both on
+  Linux, Windows and macOS in throwaway home and configuration directories. The
+  candidate must load, and read every setting of, the starter file the previous
+  release writes, the previous release's
+  [`maximal.toml`](../tests/fixtures/config-roundtrip/maximal.toml) when that
+  release shipped one, and its own. The previous release is asked to read the
+  candidate's starter file too, which shows what a rollback keeps; it can only
+  answer once it has `automexia config check`, and until then that row is not run.
+  A deliberate break is declared in
+  [`compat.json`](../tests/fixtures/config-roundtrip/compat.json) for one named
+  previous release: `removed_settings` lists settings the candidate no longer
+  reads, and `downgrade_breaks` is one sentence that the release notes then print
+  under "Upgrade and roll back". The check only warns while the repository
+  variable `AUTOMEXIA_UPGRADE_GATE` is not `block`.
+- When a rehearsal or its upgrade check fails only because a hosted job never
+  received a runner, the
   [runner capacity retry](CI-ASSURANCE.md#runner-capacity-retry) re-runs those
   jobs, within three attempts in total, and the record job writes the new outcome
   into the same comment. A real failure is never re-run.
@@ -181,8 +199,8 @@ A release is started and published by the repository owner:
   reason, a link and what to do when it is not green. Missing data is unknown, a
   check that has not happened is not run, and neither counts as a pass: a blocking
   row that is not a pass makes the decision no-go. The upgrade and configuration
-  round trip is not built yet, so for now the decision cannot be go; the report
-  informs a person and publishes nothing. Text written in the issue outside the
+  round trip is the exception while it only warns: its row then never stops a
+  release. The report informs a person and publishes nothing. Text written in the issue outside the
   train's markers is kept. With the variable `on` (or on a dispatch) the run also
   creates the labels of [`.github/release-labels.json`](../.github/release-labels.json)
   that are missing, never editing or deleting one, keeps one comment naming the

@@ -581,11 +581,13 @@ if re.search(r'\bcargo\s+(?:build|check|test|clippy|run|install|doc|bench)\b|\br
 # The release train: a Thursday preview and a Friday plan that decide and report, a smoke
 # test of its GitHub App, a prepare job that turns the owner's go-ahead into one bot-owned
 # branch and one pull request, a Saturday rehearsal of that pull request whose outcome goes
-# into one comment on the week's train issue, and a report job that keeps the week's go/no-go
-# report there. Later steps add cron lines and jobs, each in the same change as the reviewed
+# into one comment on the week's train issue, two jobs that try the settings of the previous
+# release and of the rehearsed one against each other on each platform, and a report job that
+# keeps the week's go/no-go report there. Later steps add cron lines and jobs, each in the same change as the reviewed
 # values below, so the contract always describes the file.
 RELEASE_TRAIN_CRONS = ('41 14 * * 4', '41 14 * * 5', '43 5 * * 6')
-RELEASE_TRAIN_JOBS = ['plan', 'smoke', 'prepare', 'decide-rehearse', 'rehearse', 'record', 'report']
+RELEASE_TRAIN_JOBS = ['plan', 'smoke', 'prepare', 'decide-rehearse', 'rehearse', 'upgrade-inputs', 'upgrade',
+                      'record', 'report']
 train = (wf/'release-train.yml').read_text(encoding='utf-8')
 train_live = '\n'.join(line for line in train.splitlines() if not line.lstrip().startswith('#'))
 train_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', train_live)
@@ -618,6 +620,13 @@ train_rehearsal_condition = (
     " && github.event.schedule == '43 5 * * 6' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on')"
     " || (github.event_name == 'workflow_dispatch' && inputs.mode == 'rehearse')) }}\n"
 )
+train_upgrade_matrix = (
+    '    strategy:\n      fail-fast: false\n      matrix:\n        include:\n'
+    '          - platform: linux-x64\n            runner: ubuntu-24.04\n'
+    '          - platform: windows-x64\n            runner: windows-2025\n'
+    '          - platform: macos\n            runner: macos-26\n'
+    '    runs-on: ${{ matrix.runner }}\n'
+)
 train_report_condition = (
     "    if: ${{ always() && github.event_name != 'pull_request'"
     " && (needs.plan.result == 'success' || needs.decide-rehearse.result == 'success') }}\n"
@@ -649,7 +658,20 @@ for required, boundary, *count in (
     (train_off_switch, 'its fail-safe repository-variable off switch that also skips fork pull requests'),
     (train_prepare_condition, 'a prepare job that never runs for a pull request or a simulated clock and, on a schedule, only when the variable is on'),
     (train_rehearsal_condition, 'a rehearsal that runs only from main, on its Saturday cron when the variable is on or on dispatch'),
-    ('    needs: [decide-rehearse, rehearse]\n', 'the record job depending on the decision and the rehearsal'),
+    ('    needs: [decide-rehearse, rehearse]\n',
+     'the record and upgrade input jobs depending on the decision and the rehearsal', 2),
+    ('    name: Upgrade check inputs\n    needs: [decide-rehearse, rehearse]\n'
+     "    if: ${{ needs.decide-rehearse.outputs.decision == 'rehearse' }}\n",
+     'upgrade inputs prepared only after a rehearsal that succeeded'),
+    ('    needs: [decide-rehearse, upgrade-inputs]\n', 'the platform checks waiting for the verified packages'),
+    (train_upgrade_matrix, 'the upgrade check on its three standard hosted runners, none cancelling another'),
+    ('    permissions:\n      contents: read\n      actions: read\n    steps:\n',
+     'the two read permissions of the upgrade jobs', 2),
+    ('python3 code/tools/ci/config_roundtrip.py "${args[@]}"',
+     'both releases verified by the tool from the code checkout'),
+    ('python code/tools/ci/config_roundtrip.py run ', 'the platform check run by the tool from the code checkout'),
+    ("          MODE: ${{ vars.AUTOMEXIA_UPGRADE_GATE == 'block' && 'block' || 'warn' }}\n",
+     'an upgrade check that only warns until the owner sets it to block'),
     ("    if: ${{ always() && needs.decide-rehearse.result == 'success' }}\n",
      'a record that runs after every outcome of a decided rehearsal'),
     ('python3 code/tools/ci/train_rehearsal.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"',
@@ -667,7 +689,10 @@ for required, boundary, *count in (
     ('    permissions:\n      contents: read\n    steps:\n', 'the smoke and prepare jobs\' single read-only permission', 2),
     (train_report_condition, 'a report that runs after the preview, the plan or the rehearsal and never for a pull request'),
     (train_report_write, 'a train issue written only by the schedule with the variable on or by a dispatch without a simulated clock'),
-    ('    needs: [plan, prepare, decide-rehearse, rehearse, record]\n', 'the report waiting for every job that feeds it'),
+    ('    needs: [plan, prepare, decide-rehearse, rehearse, record, upgrade]\n',
+     'the report waiting for every job that feeds it'),
+    ('          AUTOMEXIA_UPGRADE_GATE: ${{ vars.AUTOMEXIA_UPGRADE_GATE }}\n',
+     'the report told whether the upgrade check blocks'),
     ('          if [ "$WRITE" != true ]; then\n            args+=(--dry-run)\n          fi\n',
      'a dry run of the report whenever it may not write'),
     ('python3 code/tools/ci/release_train.py collect ', 'the report\'s own collection of the facts'),
@@ -687,15 +712,17 @@ for required, boundary, *count in (
 ):
     if train_live.count(required) != (count[0] if count else 1):
         errors.append(f'the release train is missing {boundary}')
-if (train_live.count('    runs-on: ubuntu-24.04\n') != 6 or train_live.count('    timeout-minutes: 10\n') != 5
-        or train_live.count('    timeout-minutes: 15\n') != 1):
-    errors.append('the release train jobs must run on the GitHub-Free Ubuntu runner with their reviewed timeouts')
+if (train_live.count('    runs-on: ubuntu-24.04\n') != 7 or train_live.count('    runs-on: ') != 8
+        or train_live.count('    timeout-minutes: 10\n') != 5 or train_live.count('    timeout-minutes: 15\n') != 2
+        or train_live.count('    timeout-minutes: 20\n') != 1):
+    errors.append('the release train jobs must run on the GitHub-Free Ubuntu runner, and the upgrade check on its '
+                  'three standard hosted runners, with their reviewed timeouts')
 if train_live.count('persist-credentials: false') != train_live.count('uses: actions/checkout@'):
     errors.append('the release train must disable credential persistence on every checkout')
 if re.search(r'(?m)^\s*(?:continue-on-error|workflow_run|pull_request_target)\b|\bself-hosted\b|secrets:\s*inherit',
              train_live):
     errors.append('the release train must stay hosted, unable to ignore failures and free of privileged triggers')
-train_split = re.split(r'(?m)^  (plan|smoke|prepare|decide-rehearse|rehearse|record|report):\n',
+train_split = re.split(r'(?m)^  (plan|smoke|prepare|decide-rehearse|rehearse|upgrade-inputs|upgrade|record|report):\n',
                        train_live.split('\njobs:\n', 1)[-1])
 train_job_texts = dict(zip(train_split[1::2], train_split[2::2]))
 if set(train_job_texts) != set(RELEASE_TRAIN_JOBS):
@@ -703,6 +730,7 @@ if set(train_job_texts) != set(RELEASE_TRAIN_JOBS):
 else:
     write_grants = {name: re.findall(r'(?m)^\s*([a-z-]+):\s*write\b', text) for name, text in train_job_texts.items()}
     if (write_grants['plan'] or write_grants['smoke'] or write_grants['decide-rehearse'] or write_grants['rehearse']
+            or write_grants['upgrade-inputs'] or write_grants['upgrade']
             or write_grants['prepare'] != ['permission-contents', 'permission-pull-requests', 'permission-issues']
             or write_grants['record'] != ['issues'] or write_grants['report'] != ['issues']):
         errors.append('only the release train prepare job may write through its three App token permissions, '
@@ -715,7 +743,7 @@ else:
     for name, text in train_job_texts.items():
         if name not in ('record', 'report') and re.search(r'(?m)^\s*permissions:\s*\n(?:\s+[a-z-]+: (?:read)\n)*\s+[a-z-]+: (?:write|admin)', text):
             errors.append(f'the release train {name} job may not widen its GITHUB_TOKEN permissions')
-    for name in ('plan', 'decide-rehearse', 'rehearse', 'record', 'report'):
+    for name in ('plan', 'decide-rehearse', 'rehearse', 'upgrade-inputs', 'upgrade', 'record', 'report'):
         if re.search(r'(?m)^\s*environment\s*:|\bsecrets\b', train_job_texts[name]):
             errors.append(f'the release train {name} job may not use an environment or a secret')
     for name in ('smoke', 'prepare'):

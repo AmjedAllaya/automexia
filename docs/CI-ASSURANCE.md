@@ -45,7 +45,7 @@ repository has since become public, which removes that plan limit; see
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
-| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, the Saturday rehearsal of that pull request, the weekly go/no-go report and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan), [Release train preparation](#release-train-preparation), [Release train rehearsal](#release-train-rehearsal) and [Release train report](#release-train-report) |
+| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, the Saturday rehearsal of that pull request, the upgrade check of what it built, the weekly go/no-go report and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan), [Release train preparation](#release-train-preparation), [Release train rehearsal](#release-train-rehearsal) and [Release train report](#release-train-report) |
 | `.github/workflows/release-freeze.yml` | Tells every pull request on `main` whether it lands in the release train's freeze; reports by default, see [Release freeze check](#release-freeze-check) |
 | `.github/workflows/train-pr-gate.yml` | Judges pull requests from `train/` branches only: the allowed files, generator equality and the reviewed notes; see [Release train preparation](#release-train-preparation) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
@@ -295,6 +295,29 @@ every job, the three read permissions of the decision, the record job's one writ
 absence of secrets. `test_train_rehearsal.py` drives the decision and the comment against
 an in-memory GitHub with the same path allowlist as the real client.
 
+## Release train upgrade check
+
+After a rehearsal that succeeded, `Upgrade check inputs` downloads its bundle and the
+newest published release older than the candidate, verifies that release's signature with
+the public release key and every package against its `SHA256SUMS`, and lays the portable
+packages out per platform. `Upgrade check` then runs `tools/ci/config_roundtrip.py run` on
+Linux, Windows and macOS. Each job runs the two releases' executables with a throwaway
+home and configuration directory and without tokens in their environment (see the
+[runbook](RELEASE-TRAIN.md)).
+
+| Property | Value |
+|---|---|
+| Runs when | After a successful rehearsal of the train |
+| Cost | One Linux job of a few minutes and one short job on each of the three standard hosted runners, hard-stopped at 15 and 20 minutes |
+| Permissions | `contents` and `actions` read; no secrets, no write of any kind |
+| Modes | `warn` (default) reports and never fails or stops a release; `block` when `AUTOMEXIA_UPGRADE_GATE` is `block` |
+| Evidence | The `upgrade-result-<platform>` artifacts, the job summaries and the upgrade row of the report |
+
+The contract freezes both jobs' dependencies, conditions, runners, read-only permissions
+and that the tool runs from the default branch's checkout, with only the fixtures coming
+from the candidate. `test_config_roundtrip.py` drives the choice of the previous release,
+the verification, the extraction and every check with in-memory releases.
+
 ## Release train report
 
 The `report` job builds the week's go/no-go report after the plan (and the release pull
@@ -416,9 +439,10 @@ carry the `Rehearsal / ` prefix. If a gate fails again for a real reason, the
 next attempt stops the retry, and the attempt budget bounds the cost either way.
 The re-run builds and signs the same commit with the same
 secret as the first attempt and never publishes: publication stays the owner's
-separate step. Of the release train's jobs, only the `Rehearsal / ` ones are
-ever re-run: a lost runner in any other job leaves the whole run alone, because
-those jobs write to the repository and have their own schedule. Each decision is printed as one
+separate step. Of the release train's jobs, only the `Rehearsal / ` and
+`Upgrade check` ones are ever re-run: they only read. A lost runner in any other
+job leaves the whole run alone, because those jobs write to the repository and
+have their own schedule. Each decision is printed as one
 JSON line and added to the job summary, including why a run was not re-run.
 
 - The workflow checks out only the default branch and calls the Actions API. It
