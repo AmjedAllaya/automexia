@@ -1,38 +1,52 @@
 # Obsidian Mist - Automexia built-in palette
 # Copy this theme to customize it.
 # True OLED black with soft, muted tones; text is deliberately gentler than the
-# other palettes and is not a high-contrast theme.
+# other palettes and is not a high-contrast theme. Every text ink still reads
+# at 5.7:1 or better on black, and the text on selections and search matches
+# at 7:1 or better.
+#
+# How the palette is built (OKLCH lightness / chroma / hue):
+# - Neutrals share one warm paper-grey hue: foreground, dim-foreground, white,
+#   light-white and light-black differ only in lightness, so tabs, borders and
+#   dim prompt text read as one family.
+# - The six ANSI hues sit at alternating lightness (red, yellow, cyan and
+#   magenta are slightly deeper than green and blue) instead of one flat band,
+#   so red/green and blue/magenta stay apart for readers with colour-vision
+#   deficiencies; the bright set is one step lighter and capped at 13:1.
+# - Selection (blue-grey), search matches (amber) and the focused match
+#   (bright wheat) are three different surfaces, and the split lines are
+#   visible against black.
 [colors]
 background = "#000000"
 foreground = "#b4b1aa"
-dim-foreground = "#898782"
-cursor = "#9fbfba"
-vi-cursor = "#bba2c8"
-tabs = "#898782"
+dim-foreground = "#96938e"
+cursor = "#7ad0c6"
+vi-cursor = "#c6addf"
+tabs = "#96938e"
 tabs-active = "#b4b1aa"
-selection-background = "#25303a"
-selection-foreground = "#b4b1aa"
-split = "#181818"
-split-active = "#9fbfba"
-search-match-background = "#25303a"
-search-match-foreground = "#b4b1aa"
-search-focused-match-background = "#c4b183"
+selection-background = "#253340"
+selection-foreground = "#c5c2bb"
+split = "#24282a"
+split-active = "#7ad0c6"
+search-match-background = "#3b3215"
+search-match-foreground = "#c5c2bb"
+search-focused-match-background = "#dbc276"
 search-focused-match-foreground = "#000000"
-hint-background = "#7fb0ab"
+hint-background = "#6ebfb9"
 hint-foreground = "#000000"
-black = "#1b1c1e"
-red = "#c47c7f"
-green = "#94b085"
-yellow = "#c4b183"
-blue = "#819fc0"
-magenta = "#ae94bc"
-cyan = "#7fb0ab"
-white = "#a09d97"
-light-black = "#7a7e7d"
-light-red = "#d99a9c"
-light-green = "#aec8a1"
-light-yellow = "#d8c99f"
-light-blue = "#9db9d3"
-light-magenta = "#c2aece"
-light-cyan = "#9cc5c0"
-light-white = "#cac7c0"
+black = "#282a2d"
+red = "#da8585"
+green = "#93c283"
+yellow = "#c0a760"
+blue = "#81b9e9"
+magenta = "#af8ecc"
+cyan = "#5eafa9"
+white = "#a2a099"
+light-black = "#888681"
+light-red = "#f2a7a6"
+light-green = "#acd79e"
+light-yellow = "#d9c37f"
+light-blue = "#a0cff7"
+light-magenta = "#ccb0e6"
+light-cyan = "#8bd0cb"
+light-white = "#ccc9c1"
