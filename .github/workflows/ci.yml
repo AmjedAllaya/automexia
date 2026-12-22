@@ -720,6 +720,16 @@ jobs:
           cargo test -p automexia-update -p automexia-update-helper --locked
           cargo test -p automexia-update-helper --lib --locked -- --ignored
 
+      # CoreText face selection and the Metal layer only exist on macOS, so
+      # their regression tests can run nowhere else on a pull request.
+      - name: Test font faces and the Metal layer natively on macOS
+        shell: bash
+        run: >-
+          cargo test -p sugarloaf --lib --locked --
+          named_variable_font_styles_survive_loading
+          collection_face_coverage_and_advance_use_matched_handle
+          a_resized_layer_keeps_its_last_frame_at_the_top_left
+
   release-candidate:
     name: Release candidate gate
     if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release/linux/') && github.event.pull_request.head.repo.full_name == github.repository }}
