@@ -428,8 +428,9 @@ pub struct ContextManager<T: EventListener> {
     contexts: SmallVec<[ContextGrid<T>; DEFAULT_CONTEXT_CAPACITY]>,
     current_index: usize,
     current_route: usize,
-    /// Whether the OS window had focus when a program last heard about it.
-    window_focused: bool,
+    /// The pane last reported as focused (DECSET 1004); `None` while the
+    /// window is unfocused. A new window counts as focused until told not.
+    focused_route: Option<usize>,
     #[allow(unused)]
     capacity: usize,
     event_proxy: T,
@@ -1145,7 +1146,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         Ok(ContextManager {
             current_index: 0,
             current_route: initial_route,
-            window_focused: true,
+            focused_route: Some(initial_route),
             contexts: smallvec![ContextGrid::new(
                 initial_context,
                 scaled_margin,
@@ -1191,7 +1192,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         Ok(ContextManager {
             current_index: 0,
             current_route: initial_route,
-            window_focused: true,
+            focused_route: Some(initial_route),
             contexts: smallvec![ContextGrid::new(
                 initial_context,
                 Margin::default(),

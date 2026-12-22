@@ -5,15 +5,45 @@ use rio_backend::crosswords::Mode;
 use rio_backend::event::EventListener;
 
 impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
-    /// Send terminal focus reports to the programs a focus change affects.
+    /// Tell programs that asked for focus reports which pane has the keyboard.
+    ///
+    /// Call after anything that can move focus: a window focus or blur, or a
+    /// pane or tab switch, split, close or restore. It compares the focused
+    /// route with the last one reported, so it covers each of them, and it
+    /// locks a terminal only when focus has actually moved.
     pub fn sync_terminal_focus(&mut self, window_focused: bool) {
-        if std::mem::replace(&mut self.window_focused, window_focused) == window_focused {
+        let focused = self
+            .contexts
+            .get(self.current_index)
+            .filter(|_| window_focused)
+            .map(|grid| grid.current().route_id);
+        if focused == self.focused_route {
             return;
         }
-        let report: &'static [u8] = if window_focused { b"\x1b[I" } else { b"\x1b[O" };
-        let context = self.current_mut();
-        if context.terminal.lock().mode().contains(Mode::FOCUS_IN_OUT) {
-            context.messenger.send_write(report);
+        if let Some(previous) = std::mem::replace(&mut self.focused_route, focused) {
+            self.report_focus(previous, b"\x1b[O");
+        }
+        if let Some(route_id) = focused {
+            self.report_focus(route_id, b"\x1b[I");
+        }
+    }
+
+    fn report_focus(&mut self, route_id: usize, report: &'static [u8]) {
+        // A closed tab that can still be restored keeps its program running,
+        // so it hears that it lost focus. A closed pane's program is gone.
+        let parked = self
+            .parked_topologies
+            .iter_mut()
+            .map(|entry| &mut entry.grid);
+        let context = self
+            .contexts
+            .iter_mut()
+            .chain(parked)
+            .find_map(|grid| grid.get_by_route_id(route_id));
+        if let Some(context) = context {
+            if context.terminal.lock().mode().contains(Mode::FOCUS_IN_OUT) {
+                context.messenger.send_write(report);
+            }
         }
     }
 }

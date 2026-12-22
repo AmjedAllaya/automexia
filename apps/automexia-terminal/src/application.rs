@@ -1997,6 +1997,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             None => return,
         };
 
+        // A switch made by the previous event is reported before this one can
+        // send input to the newly focused program.
+        route.window.screen.sync_terminal_focus();
+
         // A palette/welcome Enter can open a child before its physical release.
         // Retire that gesture before any child can consume the release or act
         // on repeats; the next distinct Enter must remain immediately usable.
@@ -3819,6 +3823,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_profile_work(event_loop);
         #[cfg(windows)]
         self.finish_wsl_setup();
+        // Also covers switches that no window event follows, such as a pane
+        // whose program exited or a restored session.
+        self.router.sync_terminal_focus();
         #[cfg(windows)]
         crate::automexia::wsl::keep_warm::set_enabled(self.config.wsl.keep_warm);
         let scheduled = self.scheduler.update();

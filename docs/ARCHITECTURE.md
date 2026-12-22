@@ -481,6 +481,12 @@ tabs. Focus is a stable route rather than an inferred screen coordinate.
 Geometric navigation, pointer focus, divider resize, search, and selection
 operate on the selected route only.
 
+A program that enables focus reporting (DECSET 1004) receives `CSI I` when its
+pane gains the keyboard and `CSI O` when it loses it, whether the window, tab,
+pane or pane tab changed. Each window's context manager compares the focused
+route with the last one it reported, before each window event and after each
+event batch, so a new way to switch needs no report of its own.
+
 Fresh splits use normal launch defaults. A clone copies only the documented
 launch context and creates an independent session and PTY.
 
