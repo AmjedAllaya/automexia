@@ -160,11 +160,7 @@ impl Table {
     ) -> bool {
         if row.len() > MAX_TABLE_BYTES
             || row.trim().is_empty()
-            || row.chars().any(|c| {
-                c.is_control()
-                    || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}'
-                    | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-            })
+            || row.chars().any(automexia_text::is_forbidden_in_shown_text)
         {
             return false;
         }

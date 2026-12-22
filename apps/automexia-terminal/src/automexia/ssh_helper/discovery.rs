@@ -98,9 +98,13 @@ fn label(value: &str) -> String {
     // complete code points and reject display controls without failing all tags
     // because a valid Unicode label uses more than one byte per character.
     let mut output = String::new();
-    for character in value.chars().filter(|character| !character.is_control()
-        && !matches!(character, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
-        if output.len() + character.len_utf8() > 256 { break; }
+    for character in value
+        .chars()
+        .filter(|&character| !automexia_text::is_forbidden(character))
+    {
+        if output.len() + character.len_utf8() > 256 {
+            break;
+        }
         output.push(character);
     }
     output

@@ -22,6 +22,7 @@ from version_bump import check as check_version_sources
 from changelog_assemble import ChangelogError, load_fragments, scan as scan_changelog_fragments
 from release_notes import check_all as check_release_notes
 
+from check_architecture import validate as validate_architecture_rules
 from check_command_productivity import (
     validate_repository as validate_command_productivity,
 )
@@ -61,6 +62,7 @@ from check_provider_quick_actions_cp4 import (
     validate_repository as validate_provider_quick_actions_cp4,
 )
 from check_dependabot_pins import validate as validate_dependabot_pins
+from check_workspace_lints import validate as validate_workspace_lints
 from check_documentation_coverage import validate as validate_documentation_coverage
 from check_documentation_hygiene import validate as validate_documentation_hygiene
 from check_devops_alias_spec import validate_repository as validate_devops_alias_spec
@@ -424,10 +426,14 @@ def validate() -> None:
     provider_cp4_counts = validate_provider_quick_actions_cp4()
     counts["provider Quick Actions M13/CP4"] = provider_cp4_counts["tests"]
 
+    counts["workspace lint opt-ins"] = validate_workspace_lints()
+
     alias_spec_counts = validate_devops_alias_spec()
     counts["planned CP2/CP3 alias assurance"] = alias_spec_counts[
         "verification_domains"
     ]
+
+    counts["workspace dependency edges"] = validate_architecture_rules()
 
     validate_brand_assets()
     counts["brand assets"] = 1
