@@ -1073,14 +1073,20 @@ every WSL 2 distribution you have, Docker Desktop's included.
 |---|---|---|
 | Balanced | `autoMemoryReclaim=dropCache` under `[experimental]` | You want WSL to give cached memory back when idle. Recent WSL does this by default, so it changes little there. |
 | Fast | `autoMemoryReclaim=disabled` under `[experimental]` | You repeat builds or searches and have memory to spare. |
-| Low memory | As Balanced, and `memory` under `[wsl2]`: a quarter of the PC's memory, at least 2 GB | WSL takes memory your Windows programs need. |
+| Low memory | As Balanced, and `memory` under `[wsl2]`: the size in **Low memory limit** | WSL takes memory your Windows programs need. |
+
+**Low memory limit** is that size, in whole gigabytes from 1 GB to the PC's
+memory. Automexia reads the memory of the PC it runs on and suggests a quarter
+of it, at least 2 GB: 2 GB on an 8 GB PC, 4 GB on a 16 GB PC, 16 GB on a 64 GB
+PC. Use `-` and `+` or type a number. Picking a size writes nothing until you
+apply the profile, and **Reset** goes back to the suggestion. On a PC with less
+than 6 GB a quarter is no lower than WSL's own limit, half of the memory, so
+pick a size before applying Low memory.
 
 A memory limit that is too low for your builds or containers makes them swap,
-or Linux stops them. A PC with less than 6 GB has no Low memory profile,
-because WSL's own limit, half of the memory, is already as small. Low memory
-replaces a higher limit that you set yourself and keeps a lower one. Balanced
-and Fast take back only a limit that a profile wrote, and restore the one it
-replaced.
+or Linux stops them. A picked size replaces the limit in the file. Without one,
+Low memory keeps a lower limit that you set yourself. Balanced and Fast take
+back only a limit that a profile wrote, and restore the one it replaced.
 
 - Automexia shows what a profile writes and waits for you to confirm it. It
   changes only those settings and keeps comments, other settings, line endings

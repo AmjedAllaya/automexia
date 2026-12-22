@@ -21,7 +21,14 @@ profiles for them, and nothing changes until a person applies one.
 |---|---|---|
 | Balanced | `dropCache` | takes back a limit a profile wrote |
 | Fast | `disabled` | takes back a limit a profile wrote |
-| Low memory | `dropCache` | a quarter of the PC's memory, at least 2 GB |
+| Low memory | `dropCache` | the picked size, else the suggestion |
+
+No size is fixed in Automexia, which runs on PCs with very different memory.
+The suggestion is a quarter of the memory Windows reports, at least 2 GB, and
+only when that is below WSL's own half. A Settings number from 1 GB to the PC's
+memory lets a person pick another size. The pick is held while Automexia runs
+and reaches the file only when the profile is applied; after that the file and
+the record hold it.
 
 `gradual` reclaim is not offered. It has stopped Docker from starting on WSL
 2.0.0 ([microsoft/WSL#10497](https://github.com/microsoft/WSL/issues/10497),

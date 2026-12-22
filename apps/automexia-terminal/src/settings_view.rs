@@ -2618,8 +2618,12 @@ impl SettingsView {
         else {
             return;
         };
-        // WSL actions hold no value to reset.
-        if crate::settings_wsl::request(entry.id.as_str()).is_some() {
+        // WSL actions hold no value to reset, and its memory size is only a
+        // pick until applied, so it goes back without a question.
+        if let Some(request) = crate::settings_wsl::request(entry.id.as_str()) {
+            if request == crate::settings_wsl::Request::Limit {
+                self.queue(Change::Reset);
+            }
             return;
         }
         let edit = Edit {

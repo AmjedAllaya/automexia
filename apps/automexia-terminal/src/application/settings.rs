@@ -404,8 +404,20 @@ impl Application<'_> {
         edit: automexia_ui_model::settings::Edit,
     ) {
         if let Some(request) = crate::settings_wsl::request(edit.id.as_str()) {
-            if edit.change == automexia_ui_model::settings::Change::Activate {
-                self.activate_wsl_resources(window_id, edit.revision, request);
+            use automexia_ui_model::settings::{Change, SettingValue};
+            match (request, edit.change) {
+                // Picking a size writes nothing until a profile is applied.
+                (
+                    crate::settings_wsl::Request::Limit,
+                    Change::Set(SettingValue::Number(gib)),
+                ) => self.choose_wsl_limit(edit.revision, Some(gib as u64)),
+                (crate::settings_wsl::Request::Limit, Change::Reset) => {
+                    self.choose_wsl_limit(edit.revision, None)
+                }
+                (_, Change::Activate) => {
+                    self.activate_wsl_resources(window_id, edit.revision, request)
+                }
+                _ => {}
             }
             return;
         }

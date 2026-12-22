@@ -186,6 +186,7 @@ pub fn apply(
     shown: Option<&[u8]>,
     profile: Profile,
     host_bytes: Option<u64>,
+    chosen_gib: Option<u64>,
 ) -> Result<(), Failure> {
     let current = read_config(paths).map_err(Failure::Unreadable)?;
     if current.as_deref() != shown {
@@ -193,7 +194,8 @@ pub fn apply(
     }
     let file = parse_config(current.as_deref()).map_err(Failure::Unreadable)?;
     let record = read_record(paths);
-    let plan = profile::plan(&file, record.owned.as_ref(), profile, host_bytes)
+    let owned = record.owned.as_ref();
+    let plan = profile::plan(&file, owned, profile, host_bytes, chosen_gib)
         .filter(|plan| !plan.changes.is_empty())
         .ok_or(Failure::Nothing)?;
     let next = Record {
@@ -341,7 +343,14 @@ mod tests {
         let (_directory, paths) = fixture();
         let original = "# mine\r\n[wsl2]\r\nprocessors=4\r\n";
         std::fs::write(&paths.config, original).unwrap();
-        apply(&paths, Some(original.as_bytes()), Profile::LowMemory, HOST).unwrap();
+        apply(
+            &paths,
+            Some(original.as_bytes()),
+            Profile::LowMemory,
+            HOST,
+            None,
+        )
+        .unwrap();
         let written = contents(&paths).unwrap();
         assert_eq!(
             written,
@@ -362,7 +371,7 @@ mod tests {
     #[test]
     fn undo_removes_a_file_automexia_created() {
         let (_directory, paths) = fixture();
-        apply(&paths, None, Profile::Fast, HOST).unwrap();
+        apply(&paths, None, Profile::Fast, HOST, None).unwrap();
         let written = contents(&paths).unwrap();
         assert_eq!(written, "[experimental]\r\nautoMemoryReclaim=disabled\r\n");
         undo(&paths, Some(written.as_bytes())).unwrap();
@@ -374,11 +383,11 @@ mod tests {
         let (_directory, paths) = fixture();
         std::fs::write(&paths.config, "[wsl2]\nswap=0\n").unwrap();
         assert_eq!(
-            apply(&paths, None, Profile::Fast, HOST),
+            apply(&paths, None, Profile::Fast, HOST, None),
             Err(Failure::Changed)
         );
         assert_eq!(contents(&paths).as_deref(), Some("[wsl2]\nswap=0\n"));
-        apply(&paths, Some(b"[wsl2]\nswap=0\n"), Profile::Fast, HOST).unwrap();
+        apply(&paths, Some(b"[wsl2]\nswap=0\n"), Profile::Fast, HOST, None).unwrap();
         let edited = contents(&paths).unwrap() + "# later\n";
         std::fs::write(&paths.config, &edited).unwrap();
         assert_eq!(undo(&paths, Some(edited.as_bytes())), Err(Failure::Changed));
@@ -391,7 +400,7 @@ mod tests {
         let text = "[experimental]\nautoMemoryReclaim=disabled\n";
         std::fs::write(&paths.config, text).unwrap();
         assert_eq!(
-            apply(&paths, Some(text.as_bytes()), Profile::Fast, HOST),
+            apply(&paths, Some(text.as_bytes()), Profile::Fast, HOST, None),
             Err(Failure::Nothing)
         );
         assert!(!paths.record().exists());
@@ -404,7 +413,7 @@ mod tests {
         std::fs::write(&paths.config, bytes).unwrap();
         assert!(matches!(load(&paths).0, ConfigState::Unusable(_)));
         assert!(matches!(
-            apply(&paths, Some(bytes), Profile::Fast, HOST),
+            apply(&paths, Some(bytes), Profile::Fast, HOST, None),
             Err(Failure::Unreadable(_))
         ));
         assert_eq!(std::fs::read(&paths.config).unwrap(), bytes);
@@ -419,7 +428,7 @@ mod tests {
         std::os::unix::fs::symlink(&target, &paths.config).unwrap();
         assert!(matches!(load(&paths).0, ConfigState::Unusable(_)));
         assert!(matches!(
-            apply(&paths, Some(b"[wsl2]\n"), Profile::Fast, HOST),
+            apply(&paths, Some(b"[wsl2]\n"), Profile::Fast, HOST, None),
             Err(Failure::Unreadable(_))
         ));
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "[wsl2]\n");

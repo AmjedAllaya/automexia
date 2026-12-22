@@ -10491,7 +10491,8 @@ fn wsl_profile_confirmation_waits_for_a_yes_and_never_clips_its_buttons() {
     let mut view = SettingsView::default();
     view.fit(960.0, 620.0, 16.0);
     view.open(
-        Catalog::new(1, crate::settings_wsl::rows(&snapshot, true).unwrap()).unwrap(),
+        Catalog::new(1, crate::settings_wsl::rows(&snapshot, true, None).unwrap())
+            .unwrap(),
     );
 
     view.activate_target(Target::Control(row.clone(), 1));
@@ -10522,4 +10523,37 @@ fn wsl_profile_confirmation_waits_for_a_yes_and_never_clips_its_buttons() {
             change: Change::Activate
         })
     );
+}
+
+#[test]
+fn wsl_memory_limit_is_picked_in_steps_and_reset_without_a_question() {
+    use crate::automexia::wsl_resources::{
+        config::ConfigFile, profile::Record, ConfigState, Ready, Snapshot,
+    };
+    let snapshot = Snapshot::Ready(Box::new(Ready {
+        version: [2, 4, 13],
+        distributions: 1,
+        running: 0,
+        host_bytes: Some(34_000_000_000),
+        config: ConfigState::Loaded {
+            exists: false,
+            file: ConfigFile::default(),
+        },
+        record: Record::default(),
+    }));
+    let row = SettingId::new("shell.wsl.low-memory-limit").unwrap();
+    let rows = crate::settings_wsl::rows(&snapshot, true, None).unwrap();
+    let mut view = SettingsView::default();
+    view.fit(960.0, 620.0, 16.0);
+    view.open(Catalog::new(1, rows).unwrap());
+
+    view.activate_target(Target::Control(row.clone(), 1));
+    let change = view.take_edit().unwrap();
+    assert_eq!(change.id, row);
+    assert_eq!(change.change, Change::Set(SettingValue::Number(9.0)));
+    assert!(view.confirmation.is_none(), "picking a size writes nothing");
+
+    view.activate_target(Target::Reset);
+    assert!(view.confirmation.is_none());
+    assert_eq!(view.take_edit().unwrap().change, Change::Reset);
 }

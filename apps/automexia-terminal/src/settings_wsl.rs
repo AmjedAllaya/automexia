@@ -1,5 +1,6 @@
 //! The WSL resource rows of the Settings sheet, built from the last reading of
 //! WSL. The application reads WSL and writes `.wslconfig` off the UI thread.
+use crate::automexia::wsl_resources::config::ConfigFile;
 use crate::automexia::wsl_resources::profile::{self, Change, Profile};
 use crate::automexia::wsl_resources::{ConfigState, Ready, Snapshot, Unsupported};
 use automexia_ui_model::settings::{
@@ -11,6 +12,7 @@ pub(crate) const PREFIX: &str = "shell.wsl.";
 const STATUS: &str = "shell.wsl.status";
 const BALANCED: &str = "shell.wsl.balanced";
 const FAST: &str = "shell.wsl.fast";
+const LIMIT: &str = "shell.wsl.low-memory-limit";
 const LOW_MEMORY: &str = "shell.wsl.low-memory";
 const UNDO: &str = "shell.wsl.undo";
 
@@ -19,6 +21,8 @@ const UNDO: &str = "shell.wsl.undo";
 pub(crate) enum Request {
     Check,
     Apply(Profile),
+    /// The Low memory size, a number the person adjusts.
+    Limit,
     Undo,
 }
 
@@ -27,6 +31,7 @@ pub(crate) fn request(id: &str) -> Option<Request> {
         STATUS => Request::Check,
         BALANCED => Request::Apply(Profile::Balanced),
         FAST => Request::Apply(Profile::Fast),
+        LIMIT => Request::Limit,
         LOW_MEMORY => Request::Apply(Profile::LowMemory),
         UNDO => Request::Undo,
         _ => return None,
@@ -50,7 +55,7 @@ pub(crate) struct Confirmation {
 /// Writing `.wslconfig` is always confirmed; reading WSL again is not.
 pub(crate) fn confirmation(entry: &SettingDescriptor) -> Option<Confirmation> {
     match request(entry.id.as_str())? {
-        Request::Check => None,
+        Request::Check | Request::Limit => None,
         Request::Apply(profile) => Some(Confirmation {
             title: format!("Use the {} WSL profile?", profile.label()),
             description: format!(
@@ -138,11 +143,29 @@ fn summary(changes: &[Change]) -> String {
     }
 }
 
-fn gigabytes(bytes: u64) -> u64 {
-    bytes.saturating_add(1 << 29) >> 30
+/// The memory limit in the file now.
+fn limit_now(file: &ConfigFile, host_bytes: Option<u64>) -> String {
+    match file.get(profile::MEMORY) {
+        Some(value) => format!("Memory limit: {value}."),
+        None => host_bytes.map_or_else(
+            || "Memory limit: WSL's default.".into(),
+            |host| {
+                format!(
+                    "Memory limit: WSL's default, half of {} GB.",
+                    profile::host_gib(host)
+                )
+            },
+        ),
+    }
 }
 
 fn status(ready: &Ready, keep_warm: bool) -> String {
+    let limit = match &ready.config {
+        ConfigState::Loaded { file, .. } => {
+            format!(" {}", limit_now(file, ready.host_bytes))
+        }
+        ConfigState::Unusable(_) => String::new(),
+    };
     let current = match &ready.config {
         ConfigState::Unusable(reason) => (*reason).to_owned(),
         ConfigState::Loaded { file, .. } => {
@@ -158,7 +181,7 @@ fn status(ready: &Ready, keep_warm: bool) -> String {
         }
     };
     format!(
-        "WSL {}. Distributions running: {} of {}. Keep-warm: {}. {current}",
+        "WSL {}. Distributions running: {} of {}. Keep-warm: {}. {current}{limit}",
         version(ready.version),
         ready.running,
         ready.distributions,
@@ -166,9 +189,47 @@ fn status(ready: &Ready, keep_warm: bool) -> String {
     )
 }
 
+/// The size the Low memory profile uses, sized to this PC and adjustable in
+/// whole gigabytes. None when Windows did not report the memory or the file
+/// cannot be edited.
+fn limit_row(
+    ready: &Ready,
+    chosen: Option<u64>,
+) -> Result<Option<SettingDescriptor>, SettingsError> {
+    let (Some(host_bytes), ConfigState::Loaded { file, .. }) =
+        (ready.host_bytes, &ready.config)
+    else {
+        return Ok(None);
+    };
+    let host = profile::host_gib(host_bytes).max(1);
+    let owned = ready.record.owned.as_ref();
+    let shown = profile::low_memory_gib(file, owned, chosen, host_bytes);
+    let suggested = profile::memory_limit_gib(host_bytes).unwrap_or((host / 2).max(1));
+    let mut row = row(
+        LIMIT,
+        "Low memory limit (GB)".into(),
+        format!(
+            "How much of this PC's {host} GB the Low memory profile lets WSL use. Suggested: {suggested} GB. Nothing changes until you apply the profile."
+        ),
+        None,
+    )?;
+    row.kind = SettingKind::Number {
+        min: 1.0,
+        max: host as f64,
+        step: 1.0,
+    };
+    row.value = SettingValue::Number(shown as f64);
+    row.default = SettingValue::Number(suggested as f64);
+    if chosen.is_some() {
+        row.origin = ValueOrigin::User;
+    }
+    Ok(Some(row))
+}
+
 fn profile_row(
     ready: &Ready,
     profile: Profile,
+    chosen: Option<u64>,
 ) -> Result<SettingDescriptor, SettingsError> {
     let id = match profile {
         Profile::Balanced => BALANCED,
@@ -185,19 +246,17 @@ fn profile_row(
             "WSL keeps Linux's file cache: repeat work is quicker, memory stays held."
                 .to_owned()
         }
-        Profile::LowMemory => {
-            let limit = ready.host_bytes.and_then(|host| {
-                profile::memory_limit_gib(host).map(|limit| (limit, gigabytes(host)))
-            });
-            limit.map_or_else(
-                || "Limits how much memory WSL may use.".to_owned(),
-                |(limit, host)| {
-                    format!(
-                        "Gives cached memory back and limits WSL to {limit} GB of this PC's {host} GB."
-                    )
-                },
-            )
-        }
+        Profile::LowMemory => match (&ready.config, ready.host_bytes) {
+            (ConfigState::Loaded { file, .. }, Some(host_bytes)) => {
+                let owned = ready.record.owned.as_ref();
+                let limit = profile::low_memory_gib(file, owned, chosen, host_bytes);
+                format!(
+                    "Gives cached memory back and limits WSL to {limit} GB of this PC's {} GB.",
+                    profile::host_gib(host_bytes)
+                )
+            }
+            _ => "Limits how much memory WSL may use.".to_owned(),
+        },
     };
     let unavailable = match &ready.config {
         ConfigState::Unusable(reason) => Some((*reason).to_owned()),
@@ -207,11 +266,14 @@ fn profile_row(
             if in_use {
                 label.push_str(" (in use)");
             }
-            match profile::plan(file, owned, profile, ready.host_bytes) {
+            match profile::plan(file, owned, profile, ready.host_bytes, chosen) {
                 None if ready.host_bytes.is_none() => {
                     Some("Windows did not report this PC's memory.".into())
                 }
-                None => Some("This PC has too little memory for a lower limit.".into()),
+                None => Some(
+                    "Little memory on this PC: pick a size in Low memory limit first."
+                        .into(),
+                ),
                 Some(plan) if plan.changes.is_empty() => Some(if in_use {
                     "Already in use.".into()
                 } else {
@@ -233,6 +295,7 @@ fn profile_row(
 pub(crate) fn rows(
     snapshot: &Snapshot,
     keep_warm: bool,
+    chosen_gib: Option<u64>,
 ) -> Result<Vec<SettingDescriptor>, SettingsError> {
     const TITLE: &str = "WSL resources";
     let ready = match snapshot {
@@ -263,7 +326,10 @@ pub(crate) fn rows(
     };
     let mut rows = vec![row(STATUS, TITLE.into(), status(ready, keep_warm), None)?];
     for profile in Profile::ALL {
-        rows.push(profile_row(ready, profile)?);
+        if profile == Profile::LowMemory {
+            rows.extend(limit_row(ready, chosen_gib)?);
+        }
+        rows.push(profile_row(ready, profile, chosen_gib)?);
     }
     if let (Some(undo), ConfigState::Loaded { exists, file }) =
         (&ready.record.undo, &ready.config)
@@ -284,7 +350,7 @@ pub(crate) fn rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::automexia::wsl_resources::config::{ConfigFile, Encoding};
+    use crate::automexia::wsl_resources::config::Encoding;
     use crate::automexia::wsl_resources::profile::{Record, Undo};
     use automexia_ui_model::settings::{Catalog, Change as SettingChange, Edit};
 
@@ -304,7 +370,7 @@ mod tests {
 
     fn catalog(snapshot: &Snapshot) -> Catalog {
         // Every row must pass the catalogue's own bounds.
-        Catalog::new(1, rows(snapshot, true).unwrap()).unwrap()
+        Catalog::new(1, rows(snapshot, true, None).unwrap()).unwrap()
     }
 
     fn entry<'a>(catalog: &'a Catalog, id: &str) -> &'a SettingDescriptor {
@@ -360,7 +426,7 @@ mod tests {
             "{}",
             low.description
         );
-        assert_eq!(catalog.entries().len(), 4);
+        assert_eq!(catalog.entries().len(), 5);
 
         let fast = self::catalog(&ready(
             "[experimental]\nautoMemoryReclaim=disabled\n",
@@ -369,6 +435,82 @@ mod tests {
         let row = entry(&fast, FAST);
         assert_eq!(row.label, "WSL profile: Fast (in use)");
         assert_eq!(row.availability.reason(), Some("Already in use."));
+    }
+
+    /// A PC with this many gigabytes, and the rows for it.
+    fn sized(gib: u64, text: &str, chosen: Option<u64>) -> Catalog {
+        let Snapshot::Ready(mut ready) = ready(text, Record::default()) else {
+            unreachable!()
+        };
+        // Windows reports a little less than is installed.
+        ready.host_bytes = Some((gib << 30) - (200 << 20));
+        Catalog::new(1, rows(&Snapshot::Ready(ready), true, chosen).unwrap()).unwrap()
+    }
+
+    fn number(entry: &SettingDescriptor) -> (f64, f64, f64) {
+        let (SettingKind::Number { min, max, .. }, SettingValue::Number(value)) =
+            (&entry.kind, &entry.value)
+        else {
+            panic!("{entry:?}")
+        };
+        (*min, *value, *max)
+    }
+
+    #[test]
+    fn the_memory_limit_follows_the_pc_and_can_be_changed() {
+        for (host, suggested) in [(6, 2), (8, 2), (16, 4), (32, 8), (64, 16), (512, 128)]
+        {
+            let catalog = sized(host, "", None);
+            assert_eq!(
+                number(entry(&catalog, LIMIT)),
+                (1.0, suggested as f64, host as f64),
+                "{host}"
+            );
+            let low = entry(&catalog, LOW_MEMORY);
+            assert!(
+                low.description.contains(&format!("memory={suggested}GB")),
+                "{}",
+                low.description
+            );
+            assert!(confirmation(entry(&catalog, LIMIT)).is_none());
+
+            let picked = host - 1;
+            let catalog = sized(host, "", Some(picked));
+            assert_eq!(number(entry(&catalog, LIMIT)).1, picked as f64);
+            assert!(entry(&catalog, LOW_MEMORY)
+                .description
+                .contains(&format!("memory={picked}GB")));
+        }
+    }
+
+    #[test]
+    fn a_small_pc_gets_low_memory_once_a_size_is_picked() {
+        let catalog = sized(4, "", None);
+        assert_eq!(number(entry(&catalog, LIMIT)), (1.0, 2.0, 4.0));
+        assert!(entry(&catalog, LOW_MEMORY)
+            .availability
+            .reason()
+            .is_some_and(|reason| reason.contains("pick a size")));
+        let picked = sized(4, "", Some(1));
+        assert_eq!(
+            entry(&picked, LOW_MEMORY).availability,
+            Availability::Available
+        );
+    }
+
+    #[test]
+    fn a_limit_the_row_cannot_show_exactly_still_gives_a_valid_row() {
+        // Larger than the PC, not whole gigabytes, and zero.
+        for (text, shown) in [
+            ("[wsl2]\nmemory=1TB\n", 8.0),
+            ("[wsl2]\nmemory=1536MB\n", 2.0),
+            ("[wsl2]\nmemory=0\n", 8.0),
+        ] {
+            let catalog = sized(32, text, None);
+            let value = number(entry(&catalog, LIMIT)).1;
+            assert!((1.0..=32.0).contains(&value), "{text}: {value}");
+            assert_eq!(value, shown, "{text}");
+        }
     }
 
     #[test]

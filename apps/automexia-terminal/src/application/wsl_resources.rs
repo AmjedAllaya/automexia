@@ -8,6 +8,9 @@ use automexia_ui_model::settings::{Catalog, SettingsError};
 
 pub(super) struct WslResources {
     snapshot: Snapshot,
+    /// The Low memory size the person picked, in gigabytes. It reaches
+    /// `.wslconfig` only when they apply the profile.
+    limit_gib: Option<u64>,
     #[cfg(windows)]
     worker: worker::Worker,
 }
@@ -22,6 +25,7 @@ impl WslResources {
             } else {
                 Snapshot::Unsupported(Unsupported::NotWindows)
             },
+            limit_gib: None,
             #[cfg(windows)]
             worker: worker::Worker::new(proxy),
         }
@@ -49,6 +53,7 @@ impl Application<'_> {
         let Ok(rows) = crate::settings_wsl::rows(
             &self.wsl_resources.snapshot,
             self.config.wsl.keep_warm,
+            self.wsl_resources.limit_gib,
         ) else {
             return Ok(catalog);
         };
@@ -69,6 +74,14 @@ impl Application<'_> {
             .submit(window_id, worker::Action::Check);
         #[cfg(not(windows))]
         let _ = window_id;
+    }
+
+    /// Pick the Low memory size, or go back to the suggestion with None.
+    pub(super) fn choose_wsl_limit(&mut self, revision: u64, gib: Option<u64>) {
+        if revision == self.settings_revision {
+            self.wsl_resources.limit_gib = gib;
+        }
+        self.refresh_settings_catalogs();
     }
 
     /// An activated WSL row. A change was already confirmed in Settings.
@@ -114,6 +127,7 @@ impl Application<'_> {
                     shown,
                     profile,
                     host_bytes: ready.host_bytes,
+                    chosen_gib: self.wsl_resources.limit_gib,
                 },
                 _ => worker::Action::Undo { shown },
             }
@@ -168,6 +182,7 @@ mod worker {
             shown: Option<Vec<u8>>,
             profile: Profile,
             host_bytes: Option<u64>,
+            chosen_gib: Option<u64>,
         },
         Undo {
             shown: Option<Vec<u8>>,
@@ -199,9 +214,16 @@ mod worker {
                 shown,
                 profile,
                 host_bytes,
+                chosen_gib,
             } => outcome(
                 paths.ok_or(Failure::Write).and_then(|paths| {
-                    resources::apply(&paths, shown.as_deref(), *profile, *host_bytes)
+                    resources::apply(
+                        &paths,
+                        shown.as_deref(),
+                        *profile,
+                        *host_bytes,
+                        *chosen_gib,
+                    )
                 }),
                 "Saved. It applies when WSL next starts; `wsl --shutdown` restarts it now and closes running WSL programs.",
             ),

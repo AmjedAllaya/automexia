@@ -89,46 +89,105 @@ pub fn memory_bytes(value: &str) -> Option<u64> {
     number.checked_mul(factor)
 }
 
-/// The Low memory limit in gigabytes for a PC with this much memory: a quarter
-/// of it, at least 2 GB. None when WSL's own default, half of the memory, is
+/// The PC's memory in whole gigabytes. Windows reports slightly less than the
+/// installed size.
+pub fn host_gib(host_bytes: u64) -> u64 {
+    host_bytes.saturating_add(GIB / 2) / GIB
+}
+
+/// The Low memory limit suggested for a PC with this much memory: a quarter of
+/// it, at least 2 GB. None when WSL's own default, half of the memory, is
 /// already that small.
 pub fn memory_limit_gib(host_bytes: u64) -> Option<u64> {
-    // Windows reports slightly less than the installed size.
-    let host = host_bytes.saturating_add(GIB / 2) / GIB;
+    let host = host_gib(host_bytes);
     let limit = (host / 4).max(2);
     (limit < host / 2).then_some(limit)
 }
 
-/// None only for Low memory on a PC where no lower limit would help.
+/// The limit Low memory leaves in the file, and whether Automexia owns it.
+/// `chosen` is a size the person picked, in gigabytes. None when no size is
+/// picked and this PC has no lower one to suggest.
+fn low_memory(
+    current: Option<String>,
+    mine: Option<&Owned>,
+    chosen: Option<u64>,
+    host_bytes: Option<u64>,
+) -> Option<(Option<String>, Option<Owned>)> {
+    // A limit Automexia wrote stands until another size is picked.
+    if chosen.is_none() && mine.is_some() {
+        return Some((current, mine.cloned()));
+    }
+    let gib = match chosen {
+        Some(gib) => gib,
+        None => memory_limit_gib(host_bytes?)?,
+    };
+    let target = gib.checked_mul(GIB)?;
+    // Without a picked size, a lower limit of the person's own stays.
+    let keep = current
+        .as_deref()
+        .and_then(memory_bytes)
+        .is_some_and(|bytes| {
+            bytes == target || (chosen.is_none() && bytes > 0 && bytes < target)
+        });
+    if keep {
+        return Some((current, mine.cloned()));
+    }
+    let written = format!("{gib}GB");
+    let previous = match mine {
+        Some(mine) => mine.previous.clone(),
+        None => current,
+    };
+    let owned = (previous.as_ref() != Some(&written)).then(|| Owned {
+        written: written.clone(),
+        previous,
+    });
+    Some((Some(written), owned))
+}
+
+/// The limit in the file that Automexia may take back: it still holds what
+/// Automexia wrote.
+fn mine<'a>(current: Option<&str>, owned: Option<&'a Owned>) -> Option<&'a Owned> {
+    owned.filter(|owned| current == Some(owned.written.as_str()))
+}
+
+/// The size in gigabytes to show for the person to adjust: what Low memory
+/// would set, else the limit in place, else WSL's default of half.
+pub fn low_memory_gib(
+    config: &ConfigFile,
+    owned: Option<&Owned>,
+    chosen: Option<u64>,
+    host_bytes: u64,
+) -> u64 {
+    let host = host_gib(host_bytes).max(1);
+    let current = config.get(MEMORY);
+    let mine = mine(current.as_deref(), owned);
+    let limit = low_memory(current.clone(), mine, chosen, Some(host_bytes))
+        .map_or(current, |(limit, _)| limit);
+    chosen
+        .or_else(|| {
+            limit
+                .as_deref()
+                .and_then(memory_bytes)
+                .filter(|bytes| *bytes > 0)
+                .map(host_gib)
+        })
+        .unwrap_or(host / 2)
+        .clamp(1, host)
+}
+
+/// None only for Low memory when no size is picked and no lower limit would
+/// help, or the PC's memory is unknown.
 pub fn plan(
     config: &ConfigFile,
     owned: Option<&Owned>,
     profile: Profile,
     host_bytes: Option<u64>,
+    chosen: Option<u64>,
 ) -> Option<Plan> {
     let current = config.get(MEMORY);
-    // Automexia owns the limit only while the file still holds what it wrote.
-    let mine = owned.filter(|owned| current.as_deref() == Some(&owned.written));
+    let mine = mine(current.as_deref(), owned);
     let (memory, owned) = if profile == Profile::LowMemory {
-        let gib = memory_limit_gib(host_bytes?)?;
-        let lower = current
-            .as_deref()
-            .and_then(memory_bytes)
-            .is_some_and(|bytes| bytes > 0 && bytes <= gib * GIB);
-        if mine.is_none() && lower {
-            (current.clone(), None)
-        } else {
-            let written = format!("{gib}GB");
-            let previous = match mine {
-                Some(mine) => mine.previous.clone(),
-                None => current.clone(),
-            };
-            let owned = (previous.as_ref() != Some(&written)).then(|| Owned {
-                written: written.clone(),
-                previous,
-            });
-            (Some(written), owned)
-        }
+        low_memory(current.clone(), mine, chosen, host_bytes)?
     } else {
         match mine {
             Some(mine) => (mine.previous.clone(), None),
@@ -177,7 +236,7 @@ pub fn active(
     host_bytes: Option<u64>,
 ) -> Option<Profile> {
     let unchanged = |profile| {
-        plan(config, owned, profile, host_bytes)
+        plan(config, owned, profile, host_bytes, None)
             .is_some_and(|plan| plan.changes.is_empty())
     };
     [Profile::LowMemory, Profile::Balanced, Profile::Fast]
@@ -246,7 +305,7 @@ mod tests {
         owned: Option<&Owned>,
         profile: Profile,
     ) -> (ConfigFile, Option<Owned>) {
-        let plan = plan(config, owned, profile, Some(HOST_32)).unwrap();
+        let plan = plan(config, owned, profile, Some(HOST_32), None).unwrap();
         (plan.after, plan.owned)
     }
 
@@ -315,11 +374,47 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_size_is_written_as_picked_and_stays() {
+        let pick = |config: &ConfigFile, owned: Option<&Owned>, gib| {
+            let plan =
+                plan(config, owned, Profile::LowMemory, Some(HOST_32), gib).unwrap();
+            (plan.after, plan.owned)
+        };
+        // Above the suggestion, and above a lower limit of the person's own.
+        let start = file("[wsl2]\nmemory=4GB\n");
+        let (low, owned) = pick(&start, None, Some(12));
+        assert_eq!(low.get(MEMORY).as_deref(), Some("12GB"));
+        assert_eq!(owned.as_ref().unwrap().previous.as_deref(), Some("4GB"));
+        // Without a new pick the size stays, not the suggestion of 8 GB.
+        let (again, kept) = pick(&low, owned.as_ref(), None);
+        assert_eq!(again.get(MEMORY).as_deref(), Some("12GB"));
+        assert_eq!(kept, owned);
+        assert_eq!(
+            active(&low, owned.as_ref(), Some(HOST_32)),
+            Some(Profile::LowMemory)
+        );
+        assert_eq!(low_memory_gib(&low, owned.as_ref(), None, HOST_32), 12);
+        // Another pick keeps what was there before Automexia.
+        let (lower, owned) = pick(&low, owned.as_ref(), Some(3));
+        assert_eq!(lower.get(MEMORY).as_deref(), Some("3GB"));
+        let (balanced, _) = apply(&lower, owned.as_ref(), Profile::Balanced);
+        assert_eq!(balanced.get(MEMORY).as_deref(), Some("4GB"));
+        // A pick the file already holds is left as it is written.
+        let same = file("[wsl2]\nmemory=12288MB\n");
+        let (unchanged, owned) = pick(&same, None, Some(12));
+        assert_eq!(unchanged.get(MEMORY).as_deref(), Some("12288MB"));
+        assert_eq!(owned, None);
+    }
+
+    #[test]
     fn a_small_pc_has_no_low_memory_profile() {
         let empty = ConfigFile::default();
-        assert_eq!(plan(&empty, None, Profile::LowMemory, Some(4 * GIB)), None);
-        assert_eq!(plan(&empty, None, Profile::LowMemory, None), None);
-        assert!(plan(&empty, None, Profile::Balanced, None).is_some());
+        assert_eq!(
+            plan(&empty, None, Profile::LowMemory, Some(4 * GIB), None),
+            None
+        );
+        assert_eq!(plan(&empty, None, Profile::LowMemory, None, None), None);
+        assert!(plan(&empty, None, Profile::Balanced, None, None).is_some());
     }
 
     #[test]
