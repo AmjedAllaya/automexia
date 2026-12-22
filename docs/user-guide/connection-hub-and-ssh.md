@@ -219,9 +219,37 @@ characters, changes nothing and shows a short notice (also announced to screen
 readers) until the next accepted edit. The connection and vault editors behave the
 same way.
 The visual editor handles simple explicit SSH hosts. Advanced imported transports,
-jumps, tunnels, and recipes retain their existing library definitions and are
-not silently simplified by this editor. A source-bound connection cannot fall
-back to another identity while managed credential-aware launching is unavailable.
+jumps, forwards the notation below cannot say, and recipes retain their existing
+library definitions and are not silently simplified by this editor. A source-bound
+connection cannot fall back to another identity while managed credential-aware
+launching is unavailable.
+
+### Port forwards
+
+The optional **Port forwards** field saves SSH port forwards with the connection.
+Write each one the way `ssh -L`, `-R` and `-D` take it, with a leading letter, and
+separate entries with spaces or commas:
+
+| Entry | What it does |
+| --- | --- |
+| `L8080:db.internal:5432` | Opens port 8080 on this computer and reaches `db.internal:5432` from the server (`ssh -L`). |
+| `R9000:localhost:3000` | Opens port 9000 on the server and reaches `localhost:3000` from this computer (`ssh -R`). |
+| `D1080` | Starts a SOCKS proxy on port 1080 of this computer (`ssh -D`). |
+
+A pasted `-L 8080:db.internal:5432` works too, and an IPv6 destination goes in
+brackets, as in `L8080:[2001:db8::1]:80`. A connection keeps up to 32 forwards,
+each listening port is used once per side, and every listener binds to loopback:
+the editor has no field for a wider bind address, and a saved forward with one
+stays in its library definition, unchanged. On Save, text that is not a valid
+forward is refused with a short reason and the cursor moves to the field.
+
+Saving never opens a listener. The forwards appear in the connection review with
+how each one is confirmed (a remote forward asks for a strong confirmation on every
+use), and **Copy command** (`C`) and **Insert command at prompt** (`I`) carry
+them as `-L`, `-R` and `-D` options that you run yourself. A connection with
+forwards uses a fixed, reviewed set of OpenSSH options and `-F none`, so it
+ignores your own `ssh` configuration file for that command; a connection without
+forwards is unchanged.
 
 ## Configure external-agent sources
 
