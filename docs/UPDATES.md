@@ -32,6 +32,21 @@ versions by itself, so it contacts no update server and changes none of its own
 files unless you run one of the commands below. The first release that ships the
 updater is delivery step 11.
 
+## The update path with published releases
+
+Status: Implemented in source
+
+CI updates the previous published release to the newest one, and back, on
+Windows, macOS and Linux runners whenever the updater changes. It uses the
+published signed files and packages, the pinned release key and each system's
+own unpacking: the portable ZIP, the portable archive and the disk image. The
+Windows installer and the DEB and RPM packages are tested with test packages
+instead. To run it on your own system, with Rust and Python installed:
+
+```sh
+python3 tools/ci/published_update.py
+```
+
 ## Delivery steps
 
 | Step | Delivers | Status |

@@ -266,6 +266,15 @@ jobs:
           AUTOMEXIA_TEST_SYSTEM_INSTALL: '1'
         run: cargo test -p automexia-update-helper --test system_package --locked -- --ignored
 
+      # Updates the previous published release to the newest with this system's
+      # own package and unpacking, when the updater changed.
+      - name: Update a published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python tools/ci/published_update.py --since "$BASE_SHA"
+
       - name: QA runner contract mutations
         run: python3 tools/ci/test_qa.py
 
@@ -664,6 +673,15 @@ jobs:
           cargo test -p automexia-update-helper --test installer --locked -- --ignored
           if ($LASTEXITCODE -ne 0) { throw 'the installer test failed' }
 
+      # Updates the previous published release to the newest with this system's
+      # own package and unpacking, when the updater changed.
+      - name: Update a published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python tools/ci/published_update.py --since "$BASE_SHA"
+
   macos-compile:
     name: macOS compile check
     runs-on: macos-26
@@ -719,6 +737,15 @@ jobs:
           set -euo pipefail
           cargo test -p automexia-update -p automexia-update-helper --locked
           cargo test -p automexia-update-helper --lib --locked -- --ignored
+
+      # Updates the previous published release to the newest with this system's
+      # own package and unpacking, when the updater changed.
+      - name: Update a published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python tools/ci/published_update.py --since "$BASE_SHA"
 
   release-candidate:
     name: Release candidate gate
