@@ -165,3 +165,20 @@ never widens a cell for a presentation selector), the OSC 133 last-output lookup
 (Automexia has its own command output actions), and the `tracing` to `log`
 swap (an internal refactor). Future audits start after `1653514`.
 
+## Deferred port: Windows PTY pipes, 2026-12-22
+
+The 2026-08-15 to 2026-12-08 audit deferred `e3f6b53` and `5af31b9` until a
+native Windows test could run before the change merged. The pull request Windows
+job now runs the `teletypewriter` library tests, and both are ported by
+behavior. The Rio licence is MIT; inherited headers and the notice are
+untouched.
+
+| Upstream commit | Automexia adaptation | Regression evidence |
+|---|---|---|
+| `e3f6b53` (ring wrap) | Both sides of the PTY ring cross its end in one call, and the writer worker's buffer is as large as the ring, so input that straddles the wrap reaches the pipe in one write. | `teletypewriter` ring tests. |
+| `5af31b9` (in part) | Dropping either pipe repeats the cancel of its worker's blocking call until the worker ends, so a write to a full pipe cannot hold the close, and an early cancel cannot be missed. | `teletypewriter` pipe and ConPTY tests on the Windows runner. |
+
+The rest of `5af31b9` is already covered: Automexia's workers wait under a mutex
+that the other side takes, a pipe that reported its end drops without a second
+join, buffered output is read before the end, and a retired reader keeps its
+pipe drained.
