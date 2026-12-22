@@ -378,10 +378,11 @@ pub fn sanitize_accessible_text(value: &str) -> String {
             result.push('\u{fffd}');
             continue;
         }
-        result.extend(grapheme.chars().filter(|c| {
-            (!c.is_control() || matches!(c, '\n' | '\t'))
-                && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        }));
+        result.extend(
+            grapheme
+                .chars()
+                .filter(|c| !automexia_text::is_forbidden_in_shown_lines(*c)),
+        );
     }
     result
 }

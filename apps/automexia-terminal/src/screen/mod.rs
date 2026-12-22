@@ -6727,12 +6727,7 @@ impl Screen<'_> {
             self.remember_menu_back_key(key);
         }
         // Retain ownership across view closure for Kitty as well as Win32.
-        if key.state == ElementState::Pressed
-            && !self.overlay_key_releases.contains(&key.physical_key)
-            && self.overlay_key_releases.len() < 512
-        {
-            self.overlay_key_releases.push(key.physical_key);
-        }
+        self.retain_overlay_key(key);
         // Retain ownership of key-up even when Escape just closed the view.
         #[cfg(windows)]
         if key.state == ElementState::Pressed {
@@ -8527,6 +8522,12 @@ impl Screen<'_> {
     }
 
     fn remember_hint_key(&mut self, key: &rio_window::event::KeyEvent) {
+        self.retain_overlay_key(key);
+    }
+
+    /// An overlay that took this key keeps it until release, so that a repeat
+    /// cannot reach the terminal after the overlay closes.
+    fn retain_overlay_key(&mut self, key: &rio_window::event::KeyEvent) {
         if key.state == ElementState::Pressed
             && !self.overlay_key_releases.contains(&key.physical_key)
             && self.overlay_key_releases.len() < 512

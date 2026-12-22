@@ -47,7 +47,9 @@ automexia --working-dir D:\work\my-project
 automexia --working-dir ~/work/my-project
 ```
 
-An invalid directory produces a warning and uses the safe default.
+A leading `~` is your home folder, also on Windows. If the folder is missing or
+cannot be entered, Automexia names it in a warning and starts in the default
+folder. The same applies to the `working-dir` setting.
 
 ### When to use this instead of `cd`
 

@@ -465,20 +465,10 @@ fn validate_catalog_text(
     if value.len() > MAX_CATALOG_TEXT_BYTES {
         return Err(catalog_error(HubCatalogErrorCode::LimitExceeded, field));
     }
-    if value.chars().any(is_unsafe_catalog_character) {
+    if value.chars().any(automexia_text::is_forbidden) {
         return Err(catalog_error(HubCatalogErrorCode::UnsafeText, field));
     }
     Ok(())
-}
-
-fn is_unsafe_catalog_character(character: char) -> bool {
-    let codepoint = character as u32;
-    character.is_control()
-        || codepoint == 0x061c
-        || (0x200b..=0x200f).contains(&codepoint)
-        || (0x202a..=0x202e).contains(&codepoint)
-        || (0x2060..=0x206f).contains(&codepoint)
-        || codepoint == 0xfeff
 }
 
 fn catalog_error(code: HubCatalogErrorCode, field: &'static str) -> HubCatalogError {
@@ -1286,10 +1276,15 @@ pub struct TunnelReviewView {
     pub blocking: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectionReviewView {
     pub layout: HubLayout,
+    /// The name the person knows this connection by, or empty when the review
+    /// has none. It can be a private alias from the ssh config, so it is for
+    /// the screen only: it is never serialized and `Debug` leaves it out.
+    #[serde(skip)]
+    pub title: String,
     pub sections: Vec<ReviewSectionView>,
     #[serde(default)]
     pub tunnels: Vec<TunnelReviewView>,
@@ -1301,6 +1296,24 @@ pub struct ConnectionReviewView {
     #[serde(default)]
     pub allow_session_enabled: bool,
     pub accessibility_tree: Vec<AccessibilityNode>,
+}
+
+impl fmt::Debug for ConnectionReviewView {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConnectionReviewView")
+            .field("layout", &self.layout)
+            .field("sections", &self.sections)
+            .field("tunnels", &self.tunnels)
+            .field("changed_fields", &self.changed_fields)
+            .field("warnings", &self.warnings)
+            .field("primary_label", &self.primary_label)
+            .field("execution_enabled", &self.execution_enabled)
+            .field("approval_action_enabled", &self.approval_action_enabled)
+            .field("allow_session_enabled", &self.allow_session_enabled)
+            .field("accessibility_tree", &self.accessibility_tree)
+            .finish_non_exhaustive()
+    }
 }
 
 pub fn project_connection_review(
@@ -1399,6 +1412,7 @@ pub fn project_connection_review(
     accessibility_tree.push(primary);
     ConnectionReviewView {
         layout: hub_layout(viewport),
+        title: intent.public_destination.clone(),
         sections,
         tunnels: Vec::new(),
         changed_fields: review.changed_fields.clone(),
@@ -1484,26 +1498,15 @@ pub fn project_direct_openssh_tunnel_lifecycle(
         .collect()
 }
 
-fn direct_ssh_transport_summary(
-    jump_count: usize,
-    tunnel_count: usize,
-    reviewed: bool,
-) -> String {
-    let mut summary = if jump_count == 0 {
-        "System OpenSSH · direct · new terminal route".into()
-    } else if reviewed {
-        format!(
-            "System OpenSSH · {jump_count} reviewed config-defined jump(s) · new terminal route"
-        )
-    } else {
-        format!(
-            "System OpenSSH · {jump_count} config-defined jump(s) · new terminal route"
-        )
-    };
-    if tunnel_count != 0 {
-        summary.push_str(&format!(" · {tunnel_count} typed TCP tunnel(s)"));
+/// The route summary of a connection that uses no jump host.
+pub const DIRECT_ROUTE_SUMMARY: &str = "Direct connection";
+
+fn direct_ssh_transport_summary(jump_count: usize) -> String {
+    match jump_count {
+        0 => DIRECT_ROUTE_SUMMARY.into(),
+        1 => "Through 1 jump host from your ssh config".into(),
+        count => format!("Through {count} jump hosts from your ssh config"),
     }
-    summary
 }
 
 fn append_tunnel_accessibility(
@@ -1628,11 +1631,7 @@ pub fn project_direct_openssh_preparation(
         ReviewSectionView {
             id: "transport".into(),
             heading: "Transport and route",
-            summary: direct_ssh_transport_summary(
-                prepared.route().jump_count(),
-                tunnels.len(),
-                false,
-            ),
+            summary: direct_ssh_transport_summary(prepared.route().jump_count()),
             blocking: false,
         },
         ReviewSectionView {
@@ -1644,7 +1643,7 @@ pub fn project_direct_openssh_preparation(
         ReviewSectionView {
             id: "host-trust".into(),
             heading: "Host trust policy",
-            summary: "OpenSSH prompt after activation; changed keys blocked".into(),
+            summary: "ssh asks before trusting a new host; changed keys blocked".into(),
             blocking: true,
         },
         ReviewSectionView {
@@ -1697,6 +1696,7 @@ pub fn project_direct_openssh_preparation(
     append_direct_decision_accessibility(&mut accessibility_tree, allow_session_enabled);
     ConnectionReviewView {
         layout: hub_layout(viewport),
+        title: profile.display_name.clone(),
         sections,
         tunnels,
         changed_fields: Vec::new(),
@@ -1763,11 +1763,7 @@ pub fn project_direct_openssh_review(
         ReviewSectionView {
             id: "transport".into(),
             heading: "Transport and route",
-            summary: direct_ssh_transport_summary(
-                reviewed.route.jump_count(),
-                tunnels.len(),
-                true,
-            ),
+            summary: direct_ssh_transport_summary(reviewed.route.jump_count()),
             blocking: false,
         },
         ReviewSectionView {
@@ -1844,6 +1840,7 @@ pub fn project_direct_openssh_review(
 
     ConnectionReviewView {
         layout: hub_layout(viewport),
+        title: intent.public_destination.clone(),
         sections,
         tunnels,
         changed_fields: reviewed.review.changed_fields.clone(),

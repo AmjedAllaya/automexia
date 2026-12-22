@@ -241,9 +241,11 @@ impl<T: rio_backend::event::EventListener + Clone + Send + 'static> ContextManag
             return false;
         };
         config.environment = environment;
+        // A saved folder that is gone is not an error: use the configured one.
         config.working_dir = saved
             .cwd
             .clone()
+            .filter(|folder| rio_backend::config::working_dir::is_usable(folder))
             .or_else(|| current_config.working_dir.clone());
         match &saved.profile {
             Profile::Configured => {

@@ -783,6 +783,8 @@ where
     /// ConPTY may repaint a blank viewport to its bottom before asking the
     /// shell for a new prompt. Rehome that prompt once, after a confirmed erase.
     shell_clear_rehome_deadline: Option<std::time::Instant>,
+    /// A program erased the scrollback (`CSI 3 J`) and has not printed since.
+    history_just_erased: bool,
     worker_resize_metrics: Option<(f32, f32)>,
     pub graphics: Graphics,
     /// Per-session registry of glyphs registered over Glyph Protocol
@@ -943,6 +945,7 @@ impl<U: EventListener> Crosswords<U> {
             active_prompt_follow: false,
             shell_clear_deadline: None,
             shell_clear_rehome_deadline: None,
+            history_just_erased: false,
             worker_resize_metrics: None,
             graphics: Graphics::new(&dimensions),
             #[cfg(feature = "graphics")]
@@ -1297,6 +1300,7 @@ impl<U: EventListener> Crosswords<U> {
     pub fn clear_saved_history(&mut self) {
         self.touch_display();
         self.clear_screen(ClearMode::Saved);
+        self.history_just_erased = false;
     }
 
     /// Clear the visible screen and all scrollback as one terminal action.
@@ -1305,6 +1309,7 @@ impl<U: EventListener> Crosswords<U> {
         self.touch_display();
         self.clear_screen(ClearMode::All);
         self.clear_screen(ClearMode::Saved);
+        self.history_just_erased = false;
     }
 
     /// Tell the terminal that Automexia forwarded its built-in clear shortcut
@@ -2510,16 +2515,7 @@ impl<U: EventListener> Crosswords<U> {
                 self.damage.damage_line(line as usize);
             }
         }
-        if !self.graphics.kitty_placements.is_empty() {
-            // Placements whose rows all scrolled off the ring expire,
-            // like kitty: the image data survives for future
-            // placements, the placement itself dies with its content.
-            let base = self.grid.lines_evicted() as i64;
-            self.graphics
-                .kitty_placements
-                .retain(|_, p| p.dest_row + p.rows as i64 > base);
-            self.graphics.kitty_graphics_dirty = true;
-        }
+        self.expire_kitty_placements();
         // Grid-plane images follow their content through region
         // scrolls; kitty placements float and are not adjusted.
         if region.start.0 == 0 {
@@ -2533,6 +2529,26 @@ impl<U: EventListener> Crosswords<U> {
             self.shift_atlas_placements_in_region(&region, -(lines as i64));
         }
         self.expire_atlas_placements();
+    }
+
+    /// Placements whose rows all left the history expire, as in kitty. A named
+    /// image stays stored for later placements; an anonymous one is freed with
+    /// its last placement.
+    fn expire_kitty_placements(&mut self) {
+        if self.graphics.kitty_placements.is_empty() {
+            return;
+        }
+        let base = self.grid.lines_evicted() as i64;
+        let before = self.graphics.kitty_placements.len();
+        self.graphics
+            .kitty_placements
+            .retain(|_, p| p.dest_row + p.rows as i64 > base);
+        self.graphics.kitty_graphics_dirty = true;
+        if self.graphics.kitty_placements.len() != before
+            && self.graphics.drop_unplaced_anonymous_images()
+        {
+            self.send_graphics_updates();
+        }
     }
 
     /// Drop sixel/iTerm2 placements whose rows all scrolled off the
@@ -5332,6 +5348,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn reset_state(&mut self) {
+        self.history_just_erased = false;
         self.invalidate_command_actions();
         self.active_prompt_follow = false;
         if self.mode.contains(Mode::ALT_SCREEN) {
@@ -6031,6 +6048,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
             Some(w) => w as usize,
             None => return,
         };
+        self.history_just_erased = false;
         if self.semantic_command_started.is_some() {
             self.semantic_command_output_observed = true;
         }
@@ -6189,6 +6207,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     fn input_codepoints(&mut self, codepoints: &[u32]) {
         if !codepoints.is_empty() {
+            self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
         }
         // Insert mode falls back: cell-rotation is per-char and the cost of
@@ -6301,6 +6320,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // mode still defer to the scalar path.
         debug_assert!(s.is_ascii());
         if !s.is_empty() {
+            self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
         }
         let active = self.grid.cursor.charsets[self.active_charset];
@@ -6625,6 +6645,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
         let screen_lines = self.grid.screen_lines();
 
+        if matches!(mode, ClearMode::Saved) && !self.mode.contains(Mode::ALT_SCREEN) {
+            self.history_just_erased = true;
+        }
+
         match mode {
             ClearMode::Above => {
                 let cursor = self.grid.cursor.pos;
@@ -6680,7 +6704,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 );
             }
             ClearMode::All => {
-                if self.mode.contains(Mode::ALT_SCREEN) {
+                // macOS `clear` sends `CSI 3 J CSI H CSI 2 J`. Scrolling the
+                // screen away here would put it straight back into the
+                // history that was just erased, so erase it in place.
+                let history_stays_empty = std::mem::take(&mut self.history_just_erased)
+                    && self.history_size() == 0;
+                if self.mode.contains(Mode::ALT_SCREEN) || history_stays_empty {
                     self.grid.reset_region(..);
                     let columns = self.grid.columns();
                     self.clip_atlas_placements(0, screen_lines as i32, 0, columns);
@@ -6704,6 +6733,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
             ClearMode::Saved if self.history_size() > 0 => {
                 self.grid.clear_history();
                 self.expire_atlas_placements();
+                self.expire_kitty_placements();
 
                 self.vi_mode_cursor.pos.row = self
                     .vi_mode_cursor
@@ -7567,6 +7597,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.send_graphics_updates();
     }
 
+    fn mark_kitty_image_anonymous(&mut self, image_id: u32) {
+        self.graphics.mark_kitty_image_anonymous(image_id);
+    }
+
     #[inline]
     fn store_graphic(&mut self, graphic: GraphicData) {
         // a=t: Store graphic without displaying.
@@ -7918,6 +7952,8 @@ impl<U: EventListener> Handler for Crosswords<U> {
             // deleted image stays visible until unrelated output.
             self.mark_fully_damaged();
         }
+        // `d=a` and friends keep the data of named images only.
+        self.graphics.drop_unplaced_anonymous_images();
         self.send_graphics_updates();
     }
 
@@ -14927,6 +14963,10 @@ mod checksum_tests;
 #[cfg(test)]
 mod emoji_data_tests;
 #[cfg(test)]
+mod kitty_anonymous_tests;
+#[cfg(test)]
 mod origin_mode_tests;
 #[cfg(test)]
 mod prompt_wrap_tests;
+#[cfg(test)]
+mod screen_erase_history_tests;
