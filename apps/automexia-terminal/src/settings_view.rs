@@ -35,7 +35,7 @@ use unicode_segmentation::UnicodeSegmentation;
 mod font_picker;
 pub(crate) use font_picker::FontPickerIntent;
 use font_picker::{FontPicker, FontPickerTarget};
-#[path = "settings_color_picker.rs"]
+#[path = "settings_color_picker/mod.rs"]
 mod color_picker;
 
 #[path = "settings_accessibility.rs"]
