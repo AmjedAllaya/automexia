@@ -162,6 +162,13 @@ pub(super) fn package_windows_arm64(
     command.args([
         "-d",
         &define(
+            "UpdateHelperPath",
+            &binary.with_file_name("automexia-update-helper.exe"),
+        ),
+    ]);
+    command.args([
+        "-d",
+        &define(
             "IconPath",
             &workspace.join("assets/brand/automexia-terminal.ico"),
         ),

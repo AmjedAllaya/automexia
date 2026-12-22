@@ -125,6 +125,7 @@ function Expand-TrustedPortableArchive {
             'amx.exe',
             'automexia-suggestion-helper.exe',
             'automexia-ssh-helper.exe',
+            'automexia-update-helper.exe',
             'conpty.dll',
             'x64/OpenConsole.exe',
             'arm64/OpenConsole.exe',
@@ -170,7 +171,7 @@ function Expand-TrustedPortableArchive {
     [IO.Directory]::CreateDirectory($destination) | Out-Null
     $temporaryRoots.Add($destination)
     [IO.Compression.ZipFile]::ExtractToDirectory($Path, $destination)
-    $binaries = @(foreach ($runtime in @('automexia.exe', 'amx.exe', 'automexia-suggestion-helper.exe', 'automexia-ssh-helper.exe')) {
+    $binaries = @(foreach ($runtime in @('automexia.exe', 'amx.exe', 'automexia-suggestion-helper.exe', 'automexia-ssh-helper.exe', 'automexia-update-helper.exe')) {
         $binary = Get-Item -LiteralPath (Join-Path $destination $runtime)
         $productVersion = $binary.VersionInfo.ProductVersion
         if ($productVersion -cne $Version) {

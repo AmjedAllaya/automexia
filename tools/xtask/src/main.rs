@@ -4691,7 +4691,7 @@ fn package_check() -> TaskResult {
     Ok(())
 }
 
-fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 4] {
+fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 5] {
     let suffix = if target.contains("windows") {
         ".exe"
     } else {
@@ -4702,6 +4702,7 @@ fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 4] {
         binary.with_file_name(format!("amx{suffix}")),
         binary.with_file_name(format!("automexia-suggestion-helper{suffix}")),
         binary.with_file_name(format!("automexia-ssh-helper{suffix}")),
+        binary.with_file_name(format!("automexia-update-helper{suffix}")),
     ]
 }
 
@@ -5081,6 +5082,10 @@ fn package_linux(
         .env(
             "AUTOMEXIA_SSH_HELPER_BINARY",
             binary.with_file_name("automexia-ssh-helper"),
+        )
+        .env(
+            "AUTOMEXIA_UPDATE_HELPER_BINARY",
+            binary.with_file_name("automexia-update-helper"),
         )
         .env("AUTOMEXIA_MANPAGE", &manpage)
         .env("AUTOMEXIA_CHANGELOG", &changelog)

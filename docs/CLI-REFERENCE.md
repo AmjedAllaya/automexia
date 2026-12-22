@@ -49,6 +49,18 @@ it opens no window and writes nothing. It exits with `0` when the file loads (or
 there is none) and `1` when it would not load or, with `--strict`, when it has a
 warning. See [Check a configuration file](CONFIGURATION.md#check-a-configuration-file).
 
+## Update check
+
+```text
+automexia update check
+```
+
+Asks GitHub whether a newer release is published, verifies its signature, and
+prints the version and its download page. It installs nothing and opens no
+window. It exits with `0` when the check answered and `1` when it could not.
+The network request is made by the separate `automexia-update-helper` program.
+See [Checking for updates](UPDATES.md#checking-for-updates).
+
 ## Go to a place
 
 `automexia cd [place[/subfolder]]` lists the named places (home, desktop,

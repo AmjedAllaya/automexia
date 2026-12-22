@@ -809,6 +809,8 @@ dependencies = [
  "automexia-process-test-fixture",
  "automexia-ssh-integration",
  "automexia-ui-model",
+ "automexia-update",
+ "automexia-update-helper",
  "base64",
  "bitflags 2.13.2",
  "blake3",

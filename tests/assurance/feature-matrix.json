@@ -1651,6 +1651,7 @@
             "automexia-update/src/protocol.rs",
             "automexia-update-helper/src/check.rs",
             "automexia-update-helper/tests/check.rs",
+            "apps/automexia-terminal/src/automexia/update_check.rs",
             "tools/ci/test_update_conformance.py"
           ]
         },

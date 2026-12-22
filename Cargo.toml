@@ -103,6 +103,7 @@ automexia-devops-ssh = { path = "extensions/devops-ssh", version = "0.0.6-alpha"
 automexia-image = { path = "automexia-image", version = "0.0.6-alpha" }
 automexia-ui-model = { path = "automexia-ui-model", version = "0.0.6-alpha" }
 automexia-update = { path = "automexia-update", version = "0.0.6-alpha" }
+automexia-update-helper = { path = "automexia-update-helper", version = "0.0.6-alpha" }
 
 # Note: https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#multiple-locations
 # Sugarloaf example uses path when used locally, but uses

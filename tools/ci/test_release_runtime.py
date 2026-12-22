@@ -19,7 +19,8 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNTIMES = ("automexia", "amx", "automexia-suggestion-helper", "automexia-ssh-helper")
+RUNTIMES = ("automexia", "amx", "automexia-suggestion-helper", "automexia-ssh-helper",
+            "automexia-update-helper")
 SHELL_ASSETS = (
     "bash/automexia.bash", "cmd/automexia-ls.cmd", "cmd/automexia-ls.ps1", "cmd/automexia.cmd",
     "completion/bash/automexia-completion.bash", "completion/fish/automexia-completion.fish",
@@ -54,7 +55,8 @@ def write_fixture_script(path: Path, body: str) -> None:
 
 
 def runtime_fixture(runtime: str) -> str:
-    if runtime in ("automexia-suggestion-helper", "automexia-ssh-helper"):
+    if runtime in ("automexia-suggestion-helper", "automexia-ssh-helper",
+                   "automexia-update-helper"):
         return "echo 'helper must not be launched by package assembly' >&2\nexit 93\n"
     return f'''printf '%s\\n' '{runtime}' >> "$FIXTURE_TRACE/cli"
 [[ "$#" -eq 1 && "$1" == --version ]]
@@ -134,7 +136,8 @@ class ReleaseRuntimeTests(unittest.TestCase):
             env = {**os.environ, "NFPM_ARCH": "amd64", "AUTOMEXIA_VERSION": "0.4.0",
                    "AUTOMEXIA_TERMINFO_ROOT": str(terminfo)}
             for key in ("AUTOMEXIA_BINARY", "AUTOMEXIA_CLI_BINARY",
-                        "AUTOMEXIA_SUGGESTION_HELPER_BINARY", "AUTOMEXIA_SSH_HELPER_BINARY"):
+                        "AUTOMEXIA_SUGGESTION_HELPER_BINARY", "AUTOMEXIA_SSH_HELPER_BINARY",
+                        "AUTOMEXIA_UPDATE_HELPER_BINARY"):
                 env[key] = str(binary)
             for key in ("AUTOMEXIA_MANPAGE", "AUTOMEXIA_CHANGELOG", "AUTOMEXIA_DEBIAN_CHANGELOG"):
                 env[key] = str(compressed)
@@ -631,8 +634,8 @@ try {
         # Windows PowerShell and PowerShell 7 use different cultural punctuation
         # ordering. File identity is an ordinal contract on both platforms.
         [Array]::Sort($names, [StringComparer]::Ordinal)
-        if (($names -join '|') -cne 'amx.exe|automexia-ssh-helper.exe|automexia-suggestion-helper.exe|automexia.exe') {
-            throw 'archive reader failed to return all four runtime executables'
+        if (($names -join '|') -cne 'amx.exe|automexia-ssh-helper.exe|automexia-suggestion-helper.exe|automexia-update-helper.exe|automexia.exe') {
+            throw 'archive reader failed to return all five runtime executables'
         }
         if ($script:checkedScripts.Count -ne 8) { throw 'archive reader skipped signed shell assets' }
         if ($script:vendorSignatureCount -ne 10) { throw 'archive reader skipped vendor signatures' }
@@ -664,7 +667,7 @@ try {
                      for index, asset in enumerate(vendor))
         cases.extend(("missing-" + runtime, [name for name in expected if name != runtime + ".exe"], "content mismatch") for runtime in RUNTIMES)
         cases.extend((
-            ("legacy-main-only", [name for name in expected if name not in ("amx.exe", "automexia-suggestion-helper.exe", "automexia-ssh-helper.exe")], "content mismatch"),
+            ("legacy-main-only", [name for name in expected if name not in ("amx.exe", "automexia-suggestion-helper.exe", "automexia-ssh-helper.exe", "automexia-update-helper.exe")], "content mismatch"),
             ("extra-runtime", expected + ["unexpected.exe"], "content mismatch"),
             ("traversal", expected + ["../escape.exe"], "unsafe path"),
             ("duplicate", expected + ["./amx.exe"], "content mismatch"),

@@ -8,7 +8,9 @@
 #![forbid(unsafe_code)]
 
 mod check;
+mod entry;
 mod https;
 
 pub use check::{check, Fetch, FetchError};
+pub use entry::run;
 pub use https::{user_agent, Https};

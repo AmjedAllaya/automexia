@@ -58,6 +58,7 @@ fn portable_packages_preserve_all_runtime_binaries_and_target_names() {
             "amx",
             "automexia-suggestion-helper",
             "automexia-ssh-helper",
+            "automexia-update-helper",
         ];
         for name in names {
             let path = source.join(format!("{name}{suffix}"));
@@ -141,6 +142,7 @@ fn portable_packages_reject_missing_vendor_runtime_before_replacing_staging() {
             "amx.exe",
             "automexia-suggestion-helper.exe",
             "automexia-ssh-helper.exe",
+            "automexia-update-helper.exe",
         ]
         .into_iter()
         .chain(WINDOWS_VENDOR_FILES)
@@ -169,6 +171,7 @@ fn portable_packages_reject_missing_companions_before_replacing_staging() {
         "amx.exe",
         "automexia-suggestion-helper.exe",
         "automexia-ssh-helper.exe",
+        "automexia-update-helper.exe",
     ] {
         let temporary = tempfile::tempdir().unwrap();
         let source = temporary.path().join("release");
@@ -182,6 +185,7 @@ fn portable_packages_reject_missing_companions_before_replacing_staging() {
             "amx.exe",
             "automexia-suggestion-helper.exe",
             "automexia-ssh-helper.exe",
+            "automexia-update-helper.exe",
         ] {
             if name != missing {
                 fs::write(source.join(name), name).unwrap();
@@ -211,6 +215,7 @@ fn portable_archive_bytes_ignore_input_mtimes() {
         "amx",
         "automexia-suggestion-helper",
         "automexia-ssh-helper",
+        "automexia-update-helper",
     ] {
         fs::write(source.join(name), b"unchanged fixture bytes").unwrap();
     }

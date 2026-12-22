@@ -34,9 +34,9 @@ own files.
 | Step | Delivers | Status |
 |---|---|---|
 | 1 | The decision record, this guide and the threat model | Available |
-| 2 | The pure update library: version ordering, signature, checksum and manifest verification, and package selection. The product does not use it yet | Available |
+| 2 | The pure update library: version ordering, signature, checksum and manifest verification, and package selection | Available |
 | 3 | Release notes in a signed `update-info.json` file | Not implemented (planned, step 3) |
-| 4 | The update helper and `amx update check`, without applying anything | Not implemented (planned, step 4) |
+| 4 | The update helper and `amx update check`, without applying anything | Available |
 | 5 | Applying and rollback for Windows packages, with the install receipt they carry | Not implemented (planned, step 5) |
 | 6 | Applying and rollback for macOS | Not implemented (planned, step 6) |
 | 7 | Applying and rollback for Linux packages and portable archives | Not implemented (planned, step 7) |
@@ -47,25 +47,27 @@ own files.
 
 ## Checking for updates
 
-Status: Not implemented (planned, step 4)
+Status: Available
 
-Planned behavior: the helper lists releases of this repository, ignores any that
-are not strictly newer by the shared version ordering, and verifies the signed
-checksums before reporting anything. Nothing is installed by a check.
+`amx update check` (or `automexia update check`) says whether a newer release is
+published. It installs nothing. Automexia does not check by itself yet.
 
-The source tree has `automexia-update-helper check`, which does this against
-GitHub and prints a JSON report. No package ships it and no command starts it
-yet; `amx update check` is the rest of step 4. It uses the proxy named by
-`HTTPS_PROXY` and related variables, or on Windows a fixed proxy from Internet
-Settings. It does not yet read macOS system proxy settings or proxy scripts.
+The check runs in a separate program, `automexia-update-helper`, so the terminal
+opens no connection. The helper asks GitHub over HTTPS, using your system's
+certificate checks and the proxy named by `HTTPS_PROXY` and related variables,
+or on Windows a fixed proxy from Internet Settings. It does not yet read macOS
+system proxy settings or proxy scripts. The only identifying data it sends is a
+`User-Agent` of the Automexia version, operating system and processor type.
 
-The selection and verification rules it uses exist in `automexia-update`.
 The release list only proposes a candidate: drafts and incomplete releases are
 skipped, download addresses are built from the repository and tag, and files that
-verify as another version are refused. A release is
-accepted only if a pinned key signed `SHA256SUMS`, the signed comment names the
-version and source commit, the key is allowed to sign that version, and the
-manifest matches both. The pinned key is the one the release notes publish.
+verify as another version are refused. A release is accepted only if a pinned key
+signed `SHA256SUMS`, the signed comment names the version and source commit, the
+key is allowed to sign that version, and the manifest matches both. The pinned
+key is the one the release notes publish.
+
+A check that cannot answer says why, for example that GitHub could not be
+reached, that the certificate was not trusted, or how long GitHub asked to wait.
 
 ## Installing an update
 

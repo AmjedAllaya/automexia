@@ -181,6 +181,20 @@ pub enum CliCommand {
     Workspaces(WorkspacesCommand),
     /// Check a configuration file without opening a window or changing anything.
     Config(ConfigCommand),
+    /// See whether a newer Automexia release is published.
+    Update(UpdateCommand),
+}
+
+#[derive(Args, Debug)]
+pub struct UpdateCommand {
+    #[clap(subcommand)]
+    pub action: UpdateAction,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum UpdateAction {
+    /// Ask GitHub for a newer release and verify its signature. Installs nothing.
+    Check,
 }
 
 #[derive(Args, Debug)]
@@ -1140,6 +1154,7 @@ mod tests {
                 vec!["automexia", "actions", "--help"],
                 vec!["automexia", "workspaces", "put", "--help"],
                 vec!["automexia", "config", "check", "--help"],
+                vec!["automexia", "update", "check", "--help"],
             ] {
                 let error = Cli::command()
                     .term_width(width)

@@ -1,20 +1,20 @@
 //! `automexia-update-helper check` prints one line of JSON and changes nothing.
 
-#![forbid(unsafe_code)]
-
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::{self, ExitCode};
 use std::thread;
 use std::time::Duration;
 
 use automexia_update::{Version, RELEASE_KEYS};
-use automexia_update_helper::{check, Https};
+
+use crate::{check, Https};
 
 /// Each request has its own time limit; this bounds them all together.
 const DEADLINE: Duration = Duration::from_secs(120);
 
-fn main() -> ExitCode {
-    let mut arguments = std::env::args_os().skip(1);
+/// The whole helper program, given the arguments after its own name.
+pub fn run(mut arguments: impl Iterator<Item = OsString>) -> ExitCode {
     if arguments.next().is_none_or(|argument| argument != "check")
         || arguments.next().is_some()
     {
@@ -40,5 +40,18 @@ fn main() -> ExitCode {
     match written {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_check_command_is_accepted() {
+        for arguments in [&[][..], &["apply"], &["check", "--now"], &["--check"]] {
+            let given = arguments.iter().map(OsString::from);
+            assert_eq!(run(given), ExitCode::from(2), "{arguments:?}");
+        }
     }
 }
