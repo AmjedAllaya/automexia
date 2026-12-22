@@ -239,6 +239,13 @@ workspace or another connection cannot be removed. Conflicting edits preserve
 the draft and require reopening it against the latest saved state.
 
 Saved connections appear immediately in the main catalog and after restart.
+Saved connections can also be used from Quick Actions: a shortcut such as
+*Connect to web-01* stores only which saved connection it opens and asks the Hub
+for the command each time, so renaming a connection or changing its address here
+updates every shortcut (see [SSH shortcuts](quick-actions.md#ssh-shortcuts)). Quick
+Actions only reads saved connections; adding, editing and removing them stays in
+the Hub. Removing a connection leaves its shortcuts in place, and they say that the
+host is no longer saved until you pick another.
 A field never drops text without telling you: a paste or key that would make a
 field longer than it allows, or that contains control or bidirectional
 characters, changes nothing and shows a short notice (also announced to screen
