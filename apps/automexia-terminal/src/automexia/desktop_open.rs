@@ -47,8 +47,8 @@ pub(crate) fn open_directory(target: &str) -> io::Result<()> {
     }
     #[cfg(windows)]
     {
-        let folder = windows_folder(target);
-        with_com_apartment(|| open_windows_verb(&folder, "explore"))
+        let target = &windows_folder(target);
+        with_com_apartment(|| open_windows_verb(target, "explore"))
     }
     #[cfg(not(windows))]
     {
