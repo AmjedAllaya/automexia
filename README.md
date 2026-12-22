@@ -1,376 +1,200 @@
 <p align="center">
-  <img src="assets/brand/automexia-terminal-source-512.png" alt="Automexia Terminal logo" width="176">
+  <img src="assets/brand/automexia-terminal-source-512.png" alt="Automexia Terminal logo" width="120">
 </p>
 
 <h1 align="center">Automexia Terminal</h1>
 
 <p align="center">
-  <strong>A cross-platform terminal for focused command-line work.</strong>
+  <strong>The Windows and WSL terminal that makes command output readable.</strong>
 </p>
 
 <p align="center">
-  Keyboard-first · Direct shells · Structured workspaces · Local control
+  Free, open source and cross-platform: Windows, Linux and macOS. Currently in alpha.
 </p>
 
 <p align="center">
-  <a href="docs/INSTALLATION.md"><strong>Install</strong></a> ·
-  <a href="docs/GETTING-STARTED.md">Get started</a> ·
+  <a href="#get-automexia"><strong>Download</strong></a> ·
+  <a href="#what-you-get">Features</a> ·
   <a href="docs/user-guide/index.md">User guide</a> ·
-  <a href="docs/FEATURES.md">Features</a> ·
-  <a href="#feature-gallery">Gallery</a> ·
-  <a href="docs/CONFIGURATION.md">Customize</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 <p align="center">
-  <strong>Windows · Linux · macOS</strong> &nbsp;·&nbsp; Native shells &nbsp;·&nbsp; MIT
+  <a href="https://github.com/AmjedAllaya/automexia/releases"><img src="https://img.shields.io/github/v/release/AmjedAllaya/automexia?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="https://github.com/AmjedAllaya/automexia/actions/workflows/ci.yml"><img src="https://github.com/AmjedAllaya/automexia/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
----
+![Automexia with two window tabs and three split panes: a Kubernetes table that wraps to fit its pane, colored Git status output, and a pane with its own local tabs.](assets/screenshots/hero.png)
 
-Automexia is a cross-platform terminal for Windows, Linux, and macOS.
-Organize native shells and command-line tools with tabs, split panes, search,
-and keyboard navigation. No account, hosted service, paid dependency, or AI
-model is required.
+<sub>All screenshots are real captures of the Linux build. Project names and command output are fictional demo data.</sub>
 
-Your shell controls command editing and execution. Your tools keep their own
-credentials and settings.
+## The same output, easier to read
 
-## Why Automexia
+![The same kubectl output twice. As plain text every row looks alike. In Automexia it is a bordered table where the crashing pod is red and the pending pod is amber.](assets/screenshots/before-after.png)
 
-- **Organize:** use windows, tabs, split panes, and pane-local tabs.
-- **Find:** search panes, navigate marked commands, and discover keyboard actions.
-- **Customize:** choose themes, fonts, shells, and shortcuts in settings or a TOML configuration file.
-- **Stay in control:** paste and ordinary text insertion never submit commands.
+Automexia looks at the shape of ordinary command output and styles it. Tables get
+headers and rows you can follow, failures stand out in red and waiting states in
+amber. You keep your shell and your tools, there is nothing to set up, and copying
+still gives you the original text.
 
-## Feature gallery
+## Get Automexia
 
-These **AI-generated feature illustrations** use fictional demo data. They are
-**not native screenshots or test evidence**. Layout and availability depend on
-your build and settings. The style follows the
-[landing-page reference](https://www.automexia.com/automexia-terminal-hero-native-v9.png).
+Download the newest build from
+**[Releases](https://github.com/AmjedAllaya/automexia/releases)**.
 
-### Split panes
+| System | What to download |
+|---|---|
+| Windows, x64 or Arm64 | `.msi` installer or portable `.zip` |
+| macOS, Apple Silicon or Intel | universal `.dmg` |
+| Linux, x64 or Arm64 (glibc 2.35 or newer) | `.deb`, `.rpm` or portable `.tar.gz` |
 
-![Reference-based illustration of four terminal panes showing files, tests, containers, and logs, with a cyan border around the focused pane.](assets/gallery/panes-and-tabs.png)
+> [!IMPORTANT]
+> This is alpha software. The Windows packages are not signed yet and the macOS
+> app is not notarized, so your system may warn about or block them. Each release
+> explains how to verify its downloads. You can also
+> [build from source](#build-from-source).
 
-Keep files, tests, container output, and logs visible together. Each session runs
-independently. A border marks the pane receiving keyboard input; drag dividers
-to give a busy session more room.
-See [Workspaces](docs/user-guide/workspace.md) and [Keyboard](docs/KEYBOARD.md).
+Five things to try first:
 
-### Global tabs and pane-local tabs
-
-![Reference-based illustration of global Development, Operations, and Assets tabs above two panes, each with its own local tabs.](assets/gallery/tabs.png)
-
-Top-level tabs organize work within the window. Pane-local tabs switch the
-session shown in one pane while the surrounding panes stay in place. The example
-keeps **Shell / Tests** on the left and **Logs / Build** on the right, making the
-two levels of navigation visible. See [Workspaces](docs/user-guide/workspace.md).
-
-### Local image preview
-
-![Reference-based illustration of a selected landscape.png path and a pinned mountain-lake image preview inside the terminal pane.](assets/gallery/image-preview.png)
-
-Hover a supported local image path for a quick look, or click to pin the preview.
-While pinned, use the arrow keys to browse visible image paths and Escape to
-close. The preview keeps the image's aspect ratio and stays inside its pane.
-Keyboard users can select a path and invoke **Preview Selected Image** from the
-command palette, or use `Ctrl+Alt+I` on Windows/Linux and `Cmd+Alt+I` on macOS.
-See [Image previews](docs/IMAGE-PREVIEWS.md).
-
-### Bordered tables
-
-![Reference-based illustration of Docker output and a small generic output table with aligned columns, outer borders, and row separators.](assets/gallery/files-and-tables.png)
-
-Recognized header tables gain aligned, bordered cells. **Inline tables** controls
-the outer frame, row and column separators, border style and weight, and optional
-alternating backgrounds. The illustration shows container output and a small
-generic table; this is presentation over terminal text, and copied output keeps
-the underlying text. See [Customization](docs/user-guide/customization.md).
-
-### File icons and colors
-
-![Reference-based illustration of a terminal file listing with cyan folders and distinct source-code, configuration, document, image, archive, and log glyphs.](assets/gallery/file-icons.png)
-
-Enhanced interactive listings use compact glyphs and colors to make folders and
-file types easier to distinguish. Filenames remain ordinary terminal text for
-selection and copying. Native pipeline data stays intact; the decoration belongs
-to the interactive display. See
-[Shell integration](docs/SHELL-INTEGRATION.md#icon-aware-listings).
-
-### Kubernetes status colors
-
-![Reference-based illustration of fully colored Kubernetes table rows: ready Running in green, partial Running and Pending in amber, Completed in cyan, and CrashLoopBackOff in red, above severity-colored logs.](assets/gallery/kubernetes-colors.png)
-
-Recognized plain-text output distinguishes healthy readiness, partial or waiting
-states, completed jobs, and failures. Both the status and readiness matter:
-`1/1 Running` is green, while `0/1 Running` is amber. A successful `kubectl get`
-does not imply that every pod is healthy. Tool-supplied ANSI colors retain
-priority. See [Operational status colors](docs/user-guide/commands-and-shell.md#operational-status-colours).
-
-## Platforms and package status
-
-Build and run Automexia on **Windows, Linux, or macOS** using the same
-[source workflow](docs/INSTALLATION.md). Each platform has native shell, PTY,
-windowing and rendering adapters. BSD and other Unix systems are best-effort.
-
-| Platform | Native terminal path | Build and run |
+| Try this | Windows and Linux | macOS |
 |---|---|---|
-| Windows | ConPTY; PowerShell, CMD and WSL integration | MSVC toolchain and Windows SDK |
-| Linux | Unix PTY; X11 and Wayland | Distribution development libraries |
-| macOS | Unix PTY; native macOS windowing and Metal/WGPU | Xcode Command Line Tools |
+| Find any action in the command palette | `Ctrl+Shift+P` | `Cmd+Shift+P` |
+| Split the pane right or down | `Alt+Shift+J` / `Alt+Shift+D` | `Cmd+D` / `Cmd+Shift+D` |
+| Sort and filter the last table | `Ctrl+Shift+F7` | `Ctrl+Shift+F7` |
+| Open Quick Actions | `Ctrl+Shift+O` | `Cmd+Shift+O` |
+| Preview themes | `Ctrl+Shift+F3` | `Cmd+Shift+F3` |
 
-Download published builds from **[this repository's Releases](https://github.com/AmjedAllaya/automexia/releases)**.
-Each release lists Windows x64/Arm64 MSI and portable ZIP, Linux x64/Arm64
-DEB/RPM/tar.gz, and a universal macOS DMG; the newest prerelease is the first
-entry on that page. A package is available only after its native validation, signing and publication
-gates pass; this source change alone does not mean the release is published.
-The former separate binary repository is retired for new releases.
+## What you get
 
-See [Platform support](docs/PLATFORMS.md) for native evidence and limitations,
-and [Release trust](docs/RELEASE-TRUST.md) for package verification.
+### Output you can scan
 
-## What Automexia provides
+![A test run in Automexia: warnings in amber, the failed test in red, passing tests in green, and the file and line highlighted.](assets/screenshots/readable-output.png)
 
-### Workspaces, windows, tabs, and panes
+Errors, warnings, diffs, test results, Git status, Kubernetes readiness, paths,
+sizes and prompts are recognized by how they look, so it also works for tools
+Automexia has never heard of. Colors that your program sets itself always win.
+See [Readable output](docs/user-guide/readable-output.md).
 
-Use independent windows, top-level tabs, split panes, and pane-local tabs.
-Fresh sessions start with defaults. Clones copy the shell profile and validated
-working directory into a new session. Each session has its own pseudo-terminal
-(PTY), the connection between a shell and the terminal.
-Input, search, selection, resize, and cleanup stay tied to their session.
+### Tables you can work with
 
-See [Workspaces](docs/user-guide/workspace.md).
+![The focused table viewer showing four of seven rows after filtering for the default namespace, with keys for sort, mark, copy and format.](assets/screenshots/table-viewer.png)
 
-### Real shells and native PTYs
+Open any table with a header in the focused viewer. Filter it, sort by a column,
+mark rows, and copy it as plain text, TSV, CSV, Markdown or JSON. See
+[Table output](docs/user-guide/table-output.md).
 
-Run PowerShell, CMD, WSL, Bash, Zsh, Fish, and other compatible shells normally.
-Integration features vary by shell. Sessions use Unix PTYs or Windows ConPTY.
-The shell controls history, quoting, completion, aliases, pipelines, and execution.
+### Commands you keep, reviewed before they run
 
-See [Commands and shell](docs/user-guide/commands-and-shell.md).
+![Quick Actions listing saved Docker, Kubernetes and Git commands, each marked read-only or mutating.](assets/screenshots/quick-actions.png)
 
-### Terminal behavior
+Save commands you type often, add blanks for the parts that change, or chain
+several into a workflow. Ready-made starters cover Git, Docker, Kubernetes, Helm,
+Terraform, the major cloud command lines and more. A chosen command is put on your
+prompt for you to read. Nothing runs until you press Enter or approve a workflow.
+See [Quick Actions](docs/user-guide/quick-actions.md).
 
-The engine handles terminal control sequences, Unicode, scrollback, resize
-reflow, selection, clipboard, mouse reporting, hyperlinks, and command navigation.
-It bounds untrusted control strings and reports session exit and cleanup.
-Displayed output becomes terminal input only through an explicit user action.
+### Panes, two levels of tabs, and history that tells you more
 
-### Search and command discovery
+- Window tabs for separate projects, split panes for side-by-side work, and local
+  tabs inside a single pane.
+- Each command in an integrated shell shows whether it worked, how long it took
+  and when it finished.
+- Search one pane or every visible pane, and jump between commands.
 
-Search the selected pane or visible workspace where your build supports it.
-Navigate marked commands and use the command palette to find actions. Open it
-with `Ctrl+Shift+P` on Windows/Linux or `Cmd+Shift+P` on macOS.
-Overlays capture their own input so keystrokes do not reach the shell.
+See [Workspaces](docs/user-guide/workspace.md) and
+[Commands and shells](docs/user-guide/commands-and-shell.md).
 
-See [Keyboard](docs/KEYBOARD.md) for exact shortcuts. Use documentation and
-`--list-keybinds` for your installed version; package and source defaults may differ.
+### At home on Windows and WSL
 
-### Images and rendering
+- PowerShell, Command Prompt and WSL, alongside Bash, Zsh and Fish. The tab names
+  the real shell or distribution.
+- On Windows, Automexia keeps a WSL distribution warm so `wsl` opens without the
+  cold-start wait. You can [turn this off](docs/CONFIGURATION.md#wsl).
+- Inside WSL, `amx cd desktop` takes you straight to your Windows desktop, and
+  `documents` or `downloads` work the same way. See
+  [Named places](docs/user-guide/places.md).
 
-The terminal handles Sixel, Kitty, and iTerm2 image protocols, plus local previews
-of supported formats such as PNG and JPEG. File size and decoding limits keep
-previews bounded. Images preserve the terminal grid, selection, and cursor.
+### Make it yours
 
-See [Image previews](docs/IMAGE-PREVIEWS.md) and [Architecture](docs/ARCHITECTURE.md).
+![The same table in four built-in themes: Aurora Night, Catppuccin Mocha, Arctic Day and Catppuccin Latte.](assets/screenshots/themes.png)
 
-### Appearance, configuration, and migration
-
-Configure themes, fonts, cursor, opacity, spacing, shells, windows, shortcuts,
-and platform overrides in TOML. Invalid reloads keep the last working settings.
-Starter generation refuses to overwrite files. Rio configuration import preserves
-the original files. Ghostty keybinding migration previews changes and creates a
-backup before applying them.
-
-See [Configuration](docs/CONFIGURATION.md), [Migration](docs/MIGRATION.md), and
+Eight built-in themes, including Catppuccin and a true-black theme for OLED
+screens. Change colors, fonts, tabs, footer and shortcuts in the app with a live
+preview, or in a [TOML file](docs/CONFIGURATION.md). Coming from Ghostty or Rio?
+See [Migration](docs/MIGRATION.md) and
 [Ghostty keyboard compatibility](docs/GHOSTTY-KEYBOARD-COMPATIBILITY.md).
 
-### Accessibility
+### Also included
 
-Automexia provides keyboard operation, visible focus, high contrast, reduced
-motion, and accessibility semantics. Native assistive-technology evidence is
-separate from source tests. See [Accessibility](docs/ACCESSIBILITY.md).
+- **Images in the terminal:** hover an image path to preview it, with Sixel, Kitty
+  and iTerm2 protocol support. See [Image previews](docs/IMAGE-PREVIEWS.md).
+- **SSH hosts at hand:** search the hosts in the SSH config files you choose.
+  Connections are still made by system OpenSSH, with your own keys. See
+  [Connection Hub](docs/user-guide/connection-hub-and-ssh.md).
+- **AI coding agents (first version, off by default):** see which pane running
+  Claude Code or Codex is working or waiting, and answer approvals from one board.
+  See [Agent workspace](docs/user-guide/agent-workspace.md).
+- **Accessibility:** keyboard operation, visible focus, high contrast and reduced
+  motion. See [Accessibility](docs/ACCESSIBILITY.md).
 
-### OpenSSH interoperability
+## Your shell, your data
 
-Run system `ssh`, `scp`, and `sftp` in a pane. OpenSSH and the operating system
-manage credentials, host keys, authentication, configuration, and networking.
-Optional local inventory reads selected metadata; it does not connect or log in.
+- No account, no telemetry, and no AI model required.
+- Paste and insert never press Enter for you.
+- Shell integration applies to the session. Your shell profiles are only changed
+  if you ask for it.
+- SSH passwords and keys stay with OpenSSH and your operating system.
 
-See [Remote connections](docs/guide/remote-connections.md) and
-[SSH inventory](docs/SSH-INVENTORY.md).
+Found a security problem? Please report it privately, as described in the
+[security policy](SECURITY.md).
 
-### Local command productivity
+## Build from source
 
-Current source includes four command groups:
-
-- `automexia actions`: manage saved commands and Quick Actions.
-- `automexia aliases`: manage Automexia-generated shell shortcuts.
-- `automexia packs`: inspect built-in action packs and copy selected actions locally.
-- `automexia workspaces`: inspect workspace definitions and preview changes.
-
-Read operations do not start providers, connections, sessions, or tasks.
-Changes require an explicit preview and action.
-
-Use your version's `--help` and [CLI reference](docs/CLI-REFERENCE.md).
-[Features](docs/FEATURES.md) records availability;
-[Command productivity](docs/COMMAND-PRODUCTIVITY.md) explains the boundaries.
-
-## Build and run Automexia
-
-Clone the [public source repository](https://github.com/AmjedAllaya/automexia)
-and follow [Build and run](docs/INSTALLATION.md) for Windows, Linux or macOS
-prerequisites. Use the same contributor commands on each platform. Source builds
-are local builds, not signed release packages.
-
-For the separate existing Linux prerelease, use only its versioned official
-assets and [package verification instructions](docs/INSTALLATION.md#verify-a-linux-early-access-package).
-GitHub-generated source archives are not installed application packages.
-
-A contributor-oriented first launch is:
+Automexia builds on Windows, Linux and macOS. Install the prerequisites listed in
+[Build and run](docs/INSTALLATION.md), then:
 
 ```text
+git clone https://github.com/AmjedAllaya/automexia.git
+cd automexia
 cargo dev
 ```
 
-After the full gate has passed, the faster incremental application workflow is:
+`cargo dev` checks, builds and opens Automexia. After it has passed once,
+`cargo automexia` is the faster way to rebuild and launch.
 
-```text
-cargo automexia
-```
+## Get involved
 
-The project currently requires the Rust toolchain selected by
-`rust-toolchain.toml`; the workspace minimum Rust version is declared separately
-in `Cargo.toml`.
+- **Report a bug or suggest a feature** with a short
+  [issue form](https://github.com/AmjedAllaya/automexia/issues/new/choose).
+- **Make your first contribution:** start with
+  [Contributing](CONTRIBUTING.md#your-first-contribution). Documentation fixes and
+  platform testing are very welcome.
+- **Spread the word:** if Automexia makes your output easier to read, star the
+  repository so others can find it.
 
-## Application command line
+## Documentation
 
-The installed application entry point is:
+[User guide](docs/user-guide/index.md) ·
+[Features and status](docs/FEATURES.md) ·
+[Platforms](docs/PLATFORMS.md) ·
+[Keyboard](docs/KEYBOARD.md) ·
+[Configuration](docs/CONFIGURATION.md) ·
+[Architecture](docs/ARCHITECTURE.md) ·
+[All documentation](docs/index.md)
 
-```text
-automexia [OPTIONS] [COMMAND]
-```
+## Built on Rio
 
-Use `--working-dir <PATH>` to choose a starting directory, or put
-`-e <PROGRAM> [ARGS...]` last to launch a specific program. Arguments are passed
-exactly; enter pipelines, aliases, redirects, and expansion in a shell.
-
-Use `--help` for your build's options. See [CLI reference](docs/CLI-REFERENCE.md)
-for configuration, logging, integration maintenance, and local command families.
-
-## Architecture
-
-The application coordinates sessions, input routes, and renderer snapshots.
-The VT parser interprets terminal control sequences; PTY adapters manage the
-shell connection and processes. Optional components use versioned contracts
-through an application-owned broker.
-
-Each state and resource has one owner. Output updates terminal state, publishes
-an immutable snapshot, then requests a frame. Input goes to the focused session.
-See [Architecture](docs/ARCHITECTURE.md) for the full design.
-
-### Workspace structure
-
-The Rust workspace contains the desktop application (`apps/automexia-terminal`),
-product contracts (`automexia-*`), terminal and rendering crates, optional
-adapters (`extensions/`), and contributor tools (`tools/`).
-
-The workspace uses Rust 2021 and is MIT-licensed.
-`Cargo.toml` lists packages and dependencies. See
-[Architecture](docs/ARCHITECTURE.md#layers) for their roles and the
-[Source map](docs/developer/source-map.md) for documentation owners.
-
-## Security and trust model
-
-Terminal output, files, configuration, clipboard, metadata, and optional
-component data are untrusted. Parsing is bounded, launches use exact argument
-arrays, and paste stays tied to its session without adding Enter.
-Configuration changes are transactional; optional capabilities are denied by
-default. Processes and workers have explicit cleanup owners.
-
-Report vulnerabilities privately under the [Security policy](SECURITY.md).
-Never include credentials, private infrastructure, or terminal history in public issues.
-See [Release trust](docs/RELEASE-TRUST.md) for artifact verification.
-
-## Extension and capability boundary
-
-Automexia v0.4 does not claim a public third-party marketplace, download
-service, or unrestricted component execution. Optional code receives only
-reviewed capabilities. It cannot silently access history, clipboard, files,
-networking, credentials, processes, or PTYs. Disabling it must leave the base
-terminal usable. See [Extensions](docs/EXTENSIONS.md).
-
-## Development and contribution
-
-Install prerequisites from [Installation](docs/INSTALLATION.md), then use:
-
-| Command | Purpose |
-|---|---|
-| `cargo dev` | Run the full contributor gate, build, and launch. |
-| `cargo automexia` | Incremental build and launch after the full gate passes. |
-| `cargo ready` | Run the full contributor gate without launching. |
-| `cargo ci` | Run the repository CI profile. |
-| `cargo qa` | Run deeper assurance checks. |
-
-The full gate checks source, formatting, lint, tests, dependencies, and executable
-identity. Platform changes also need native evidence. See
-[Contributing](CONTRIBUTING.md), [Testing](docs/TESTING.md), and
-[AI contributor workflow](AGENTS.md). Contributions require DCO 1.1 sign-off
-(`git commit -s`).
-
-## Testing and assurance
-
-Tests cover source correctness, conformance, concurrency, fuzzing, rendering,
-and dependency policy. Native display, PTY, accessibility, packaging, signing,
-and hardware claims require evidence from those paths.
-
-See [Testing](docs/TESTING.md), [Readiness](docs/READINESS-AUDIT.md), and
-[Feature test reinforcement](docs/FEATURE-TEST-REINFORCEMENT.md).
-
-## Documentation map
-
-- [User guide](docs/user-guide/index.md): everyday tasks.
-- [Configuration](docs/CONFIGURATION.md), [Keyboard](docs/KEYBOARD.md), and
-  [CLI](docs/CLI-REFERENCE.md): exact reference.
-- [Features](docs/FEATURES.md) and [Platforms](docs/PLATFORMS.md): current status.
-- [Documentation home](docs/index.md): all guides and contributor references.
-
-## Documentation and release boundary
-
-Source implementation, disabled code, release-gated behavior, and published
-availability are different states. Package names and tests do not announce a
-release. [Features](docs/FEATURES.md) and release documentation own availability.
-
-Public docs cover current behavior. See the
-[Private documentation policy](docs/PRIVATE-DOCUMENTATION-POLICY.md) for publication rules.
-
-## Brand and visual identity
-
-The application mark is `assets/brand/automexia-terminal-source-512.png`.
-Platform assets derive from it. Stable publication requires the rights evidence,
-source assets, variants, and approval tracked in `assets/brand/ASSET-MANIFEST.toml`.
-See [Brand guide](docs/BRANDING.md).
-
-## Upstream heritage
-
-Automexia preserves Rio's Git history and copyright notices. Later upstream
-changes are reviewed and adapted individually. See [UPSTREAM.md](UPSTREAM.md),
-[NOTICE.md](NOTICE.md), and [Third-party notices](THIRD_PARTY_NOTICES.md).
+Automexia Terminal is derived from [Rio](https://github.com/raphamorim/rio), the
+terminal created by [Raphael Amorim](https://github.com/raphamorim), and keeps
+Rio's Git history and copyright notices. Thank you to Raphael and every Rio
+contributor. Parts of the engine were also ported from
+[Ghostty](https://github.com/ghostty-org/ghostty), by Mitchell Hashimoto and its
+contributors. Details are in [NOTICE.md](NOTICE.md), [UPSTREAM.md](UPSTREAM.md)
+and the [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## License
 
-Automexia Terminal is available under the [MIT License](LICENSE).
-
----
-
-<p align="center">
-  <strong>Automexia Terminal</strong><br>
-  A cross-platform terminal for focused command-line work.<br><br>
-  <a href="docs/INSTALLATION.md">Install</a> ·
-  <a href="docs/index.md">Documentation</a> ·
-  <a href="docs/FEATURES.md">Feature status</a> ·
-  <a href="SECURITY.md">Security</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
-</p>
+Automexia Terminal is available under the [MIT License](LICENSE). Bundled fonts
+and some included components have their own licenses, listed in the
+[third-party notices](THIRD_PARTY_NOTICES.md).
