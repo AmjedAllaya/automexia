@@ -13,5 +13,5 @@ Changed
 Added
 
 - Copy the current color in the shown notation.
-- Recently applied colors are kept in preference version 18, which imports
-  version 17 without rewriting it.
+- Recently applied colors are kept in preference version 19, which imports
+  version 18 without rewriting it.

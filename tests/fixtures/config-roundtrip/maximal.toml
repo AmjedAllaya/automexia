@@ -194,6 +194,11 @@ command-output-highlighting = false
 kubernetes-highlighting = false
 command-timestamps = false
 
+[presentation.spacing]
+between-commands = 2
+below-information-bar = 1
+above-timestamp = 1
+
 [presentation.structure]
 headings = false
 values = false

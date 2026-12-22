@@ -3868,11 +3868,16 @@ impl SettingsView {
         let mut rows = Vec::new();
         let mut top = 0.0;
         let mut previous_section = None;
-        let grouped_header = self
+        let grouped_page = self
             .customizations
             .as_ref()
             .and_then(|navigation| navigation.active_key.as_ref())
-            .is_some_and(|key| key.as_str() == "interface.header.background");
+            .is_some_and(|key| {
+                matches!(
+                    key.as_str(),
+                    "interface.header.background" | "interface.background.opacity"
+                )
+            });
         if let Some((view, catalog)) = self.view.as_ref().zip(self.catalog.as_ref()) {
             let is_navigation = |id: &SettingId| {
                 self.is_category_root() || slot_id_from_page(id).is_some()
@@ -3898,7 +3903,7 @@ impl SettingsView {
                 } else {
                     control_caption(entry)
                 };
-                let group = if grouped_header {
+                let group = if grouped_page {
                     crate::settings_catalog::interface_control_section(id.as_str())
                 } else if self.customizations.is_none()
                     && self.profiles.is_none()

@@ -365,6 +365,16 @@ impl Application<'_> {
                 matches!(
                     preference_load.source,
                     runtime_preferences::PreferenceSource::Previous
+                        | runtime_preferences::PreferenceSource::Version18Previous
+                        | runtime_preferences::PreferenceSource::Version17Previous
+                        | runtime_preferences::PreferenceSource::Version16Previous
+                        | runtime_preferences::PreferenceSource::Version15Previous
+                        | runtime_preferences::PreferenceSource::Version14Previous
+                        | runtime_preferences::PreferenceSource::Version13Previous
+                        | runtime_preferences::PreferenceSource::Version12Previous
+                        | runtime_preferences::PreferenceSource::Version11Previous
+                        | runtime_preferences::PreferenceSource::Version10Previous
+                        | runtime_preferences::PreferenceSource::Version9Previous
                         | runtime_preferences::PreferenceSource::Version8Previous
                         | runtime_preferences::PreferenceSource::Version7Previous
                         | runtime_preferences::PreferenceSource::Version6Previous
