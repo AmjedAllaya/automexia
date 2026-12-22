@@ -96,6 +96,20 @@ const ESU_CSI: [u8; SYNC_ESCAPE_LEN] = *b"\x1b[?2026l";
 
 const ESU_DCS: [u8; SYNC_ESCAPE_MIN_LEN] = *b"\x1bP=2s\x1b\\";
 
+/// Offset just past the last synchronized-update end marker in `bytes`.
+fn end_of_last_update(bytes: &[u8]) -> Option<usize> {
+    memchr::memrchr_iter(0x1B, bytes).find_map(|start| {
+        let tail = bytes.get(start..)?;
+        if tail.starts_with(&ESU_CSI) {
+            Some(start + ESU_CSI.len())
+        } else if tail.starts_with(&ESU_DCS) {
+            Some(start + ESU_DCS.len())
+        } else {
+            None
+        }
+    })
+}
+
 fn parse_sgr_color(params: &mut dyn Iterator<Item = u16>) -> Option<AnsiColor> {
     match params.next() {
         Some(2) => Some(AnsiColor::Spec(ColorRgb {
@@ -810,13 +824,24 @@ impl Processor {
 
     /// Hold bytes that arrive during a synchronized update.
     ///
-    /// Returns how many bytes were taken: all of them, or none when they do not
-    /// fit, in which case the update has ended and the caller parses them.
+    /// Returns how many bytes were taken. That is zero when they do not fit, in
+    /// which case the update has ended and the caller parses them.
     #[cold]
     fn advance_sync<H>(&mut self, handler: &mut H, bytes: &[u8]) -> usize
     where
         H: Handler,
     {
+        // An update that this read already ends needs no holding: apply it
+        // straight from the read, without copying it. What follows the last end
+        // marker is left to the caller.
+        if self.state.sync_state.buffer.is_empty() {
+            if let Some(end) = end_of_last_update(bytes) {
+                let mut performer = Performer::new(&mut self.state, handler);
+                self.parser.advance(&mut performer, &bytes[..end]);
+                return end;
+            }
+        }
+
         // Advance sync parser or stop sync if we'd exceed the maximum buffer size.
         if self
             .state
