@@ -113,8 +113,8 @@ not evidence that a public package exists.
 | **Fully done (signed GitHub publication)** | Official v0.4.0 Linux Early Access publication | Run `34035788913` passed on source `6d3fcf6910155fde1f582e56be87141526e9a660`. All six packages and ten evidence files are public and immutable. Independent anonymous downloads, hashes, trusted Minisign signature, release attestation, all sixteen asset attestations and generated handoff identity passed. Website activation and offline backup remain separate responsibilities. |
 | **Not done** | Public download activation | Consume only the workflow-generated activation handoff, verify every live asset from a signed-out client, then enable the landing-page routes. |
 
-The exact current status and remaining external gates are documented in
-[Public Linux Early Access distribution](PUBLIC-RELEASE-DISTRIBUTION.md).
+This table is a record of v0.4.0. The publisher that produced it has since been
+removed; new packages come from the workflows in [Releasing](../RELEASING.md).
 
 ### Build and CI performance status
 

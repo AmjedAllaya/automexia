@@ -7,12 +7,9 @@ a pass.
 
 ## Current status
 
-Linux Early Access and stable releases have separate selectors. A merged
-`release/linux/X.Y.Z` PR skips stable authorization before its review/signing
-jobs, while `release/X.Y.Z` retains the complete stable-release contract. The
-free-plan checker and its mutation suite reject removal or inversion of that
-exclusion. This prevents an unrelated stable-lane failure on a Linux release;
-it does not waive any test or signing requirement for either channel.
+Stable release selection skips `release/linux/X.Y.Z` branches, which the removed
+external Linux publisher used. The free-plan checker and its mutation suite reject
+removal or inversion of that exclusion.
 
 | Area | Source/local status | Remaining external evidence |
 |---|---|---|
@@ -357,9 +354,7 @@ included in documentation or reports.
 
 Release package jobs use the shared, lockfile-bound Cargo source cache but never
 the compiler cache or `target`. They remain native cold builds of the exact
-source. Package and quality jobs run concurrently after authorization; both
-rehearsal and public assembly require quality plus every native architecture.
-The architecture-matched nFPM v2.43.4 archive is SHA-256 checked before use.
+source.
 
 On exact implementation commit
 `b38f0e884aa7dd1d7bd05adba6853218ffb98fb2`, credential-free rehearsal run
@@ -916,7 +911,7 @@ Stale claims left for the step that changes their owner:
 |---|---|---|
 | The contract mode is named `github-free-private`, and the stable-release finding `github-free-private-manual-governance` carries the same name | `.github/repository-protection.json`, `.github/scripts/check_free_plan_contract.py`, `tools/ci/stable_release.py` | Release-train step 34, which rewrites the contract when enforcement turns on |
 | The free-plan contract rejects artifact attestations, dependency review and environments as paid-only private features | `.github/scripts/check_free_plan_contract.py` | Lifted by the steps that adopt each feature: 26, 32 and 23 |
-| The source repository is named `AmjedAllaya/automexia-terminal`; the Linux Early Access authorizer compares the live repository name with it | `tools/ci/public_distribution.py`, `tests/assurance/release-trust-policy-v1.json`, `Cargo.toml` package metadata, the configuration starter link | Release-train step 4, which already edits `public_distribution.py` |
+| Some files name the source repository `AmjedAllaya/automexia-terminal` | `tests/assurance/release-trust-policy-v1.json`, `Cargo.toml` package metadata, the configuration starter link | Release-train step 4 |
 | Releases are described as produced under the private plan without attestations | `docs/RELEASE-TRUST.md` | Release-train step 26 |
 
 Accepted ADRs and dated research audits keep their historical wording; a later

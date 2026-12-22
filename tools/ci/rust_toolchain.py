@@ -20,7 +20,7 @@ MAX_FILE_BYTES = 256 * 1024
 MAX_PROBE_BYTES = 4096
 PROBE_TIMEOUT = 20
 VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
-RUST_WORKFLOWS = ("ci.yml", "release.yml", "nightly.yml", "linux-early-access.yml",
+RUST_WORKFLOWS = ("ci.yml", "release.yml", "nightly.yml",
                   "accessibility-native.yml", "windows-editor-native.yml", "performance-trend.yml")
 COMPILER_EXECUTABLE_ENV = ("RUSTC", "RUSTDOC", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTDOC")
 CACHE_DOCS = ("docs/CI-ASSURANCE.md", ".github/FREE-PRIVATE-PRODUCTION-SETUP.md")
@@ -245,7 +245,7 @@ def _validate_policy(root: Path) -> int:
             cache = job.get("env", {}).get("SCCACHE_GHA_VERSION")
             if cache is not None and cache != f"automexia-rust-{pin}-v2":
                 raise ToolchainError(f"{location}: compiler cache identity differs from the pin")
-            if name in {"ci.yml", "linux-early-access.yml"} and job_id == "quality":
+            if name == "ci.yml" and job_id == "quality":
                 initializer = r'''printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v2\n' "$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"'''
                 initializers = [index for index, step in enumerate(steps)
                                 if initializer in step.get("run", "")]

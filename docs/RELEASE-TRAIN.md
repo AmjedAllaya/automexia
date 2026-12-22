@@ -56,9 +56,8 @@ A release is started and published by the repository owner:
   them stale.
 - Nothing runs on a schedule for releases, and nothing in the repository decides
   that a week should be skipped.
-- [Release trust](RELEASE-TRUST.md) and
-  [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
-  trust and distribution contracts that every release keeps.
+- [Release trust](RELEASE-TRUST.md) describes the trust contracts that every
+  release keeps.
 
 ## Calendar
 

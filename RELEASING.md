@@ -10,9 +10,9 @@ the runner and artifact matrix.
 
 Publish to `AmjedAllaya/automexia` only. Users download all platforms from
 [this repository's Releases](https://github.com/AmjedAllaya/automexia/releases).
-The previous `.github/workflows/linux-early-access.yml` publisher is disabled;
-its retained source and [distribution record](docs/PUBLIC-RELEASE-DISTRIBUTION.md)
-describe historical releases, not an alternative active publication path.
+The earlier external Linux publisher, which wrote to
+`AmjedAllaya/automexia-releases`, has been removed. Git history keeps its
+workflow and distribution record.
 No distribution App credential is used by the new publication job.
 
 The first public multi-platform tag is **`0.0.1_alpha`**, a GitHub prerelease

@@ -228,8 +228,8 @@ class ReleaseIdentityTests(unittest.TestCase):
         self.assertIsNotNone(re.fullmatch(pattern, "0.0.1_alpha"))
         for wrong in ("0.0.2_alpha", "0.0.1_alpha/other", "0.0.1_alpha\n"):
             self.assertIsNone(re.fullmatch(pattern, wrong))
-        legacy = yaml.safe_load((ROOT / ".github/workflows/linux-early-access.yml").read_text())
-        self.assertTrue(legacy["jobs"]["authorize"]["if"].startswith("false && ("))
+        # The retired external publisher must not come back.
+        self.assertFalse((ROOT / ".github/workflows/linux-early-access.yml").exists())
         release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
         gate = release["release-final-gate"]
         for required in ("verify-linux-final", "verify-windows-final", "verify-macos-final", "native-platform-qa"):

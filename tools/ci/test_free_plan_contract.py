@@ -380,16 +380,11 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertIn(expected, result.stderr)
 
     def test_a_schedule_cannot_be_added_to_another_workflow(self) -> None:
-        for workflow, old in (
-            ("s2-assurance.yml", "on:\n  workflow_dispatch:\n"),
-            ("linux-early-access.yml", "name: Linux Early Access release\n"),
-        ):
-            with self.subTest(workflow=workflow):
-                result = self.run_checker_with_replacement(
-                    old, old + "  schedule:\n  - cron: '0 0 * * 1'\n" if old.startswith("on:") else
-                    old + "on:\n  schedule:\n  - cron: '0 0 * * 1'\n", workflow)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn(f"{workflow} must not run on a schedule", result.stderr)
+        old = "on:\n  workflow_dispatch:\n"
+        result = self.run_checker_with_replacement(
+            old, old + "  schedule:\n  - cron: '0 0 * * 1'\n", "s2-assurance.yml")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("s2-assurance.yml must not run on a schedule", result.stderr)
 
     def test_native_windows_process_ownership_has_real_ci_coverage(self):
         import yaml
@@ -467,7 +462,6 @@ class FreePlanContractTests(unittest.TestCase):
         self.assertIn(("ci.yml", "quality"), covered)
         self.assertIn(("ci.yml", "release-candidate-coverage"), covered)
         self.assertIn(("release.yml", "release-quality"), covered)
-        self.assertIn(("linux-early-access.yml", "quality"), covered)
 
     def test_fuzz_uses_the_same_reviewed_local_dependency_patches(self) -> None:
         root = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
@@ -518,7 +512,7 @@ class FreePlanContractTests(unittest.TestCase):
         import yaml
 
         pin = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
-        for name in ("ci.yml", "release.yml", "nightly.yml", "linux-early-access.yml", "accessibility-native.yml", "windows-editor-native.yml", "performance-trend.yml"):
+        for name in ("ci.yml", "release.yml", "nightly.yml", "accessibility-native.yml", "windows-editor-native.yml", "performance-trend.yml"):
             with self.subTest(workflow=name):
                 workflow = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
                 # A global default cannot override the checkout's toolchain file.
@@ -730,9 +724,7 @@ class FreePlanContractTests(unittest.TestCase):
         assignment = f"  RUSTUP_TOOLCHAIN: '{pin}'"
         # These independent mutations cover selection, scope and ambiguity; a
         # matching install command alone did not enforce the effective compiler.
-        for workflow_name in (
-            "ci.yml", "linux-early-access.yml", "release.yml", "nightly.yml"
-        ):
+        for workflow_name in ("ci.yml", "release.yml", "nightly.yml"):
             for replacement in (
                 "  RUSTUP_TOOLCHAIN: '0.0.0'",
                 "  RUSTUP_TOOLCHAIN: 'stable'",
@@ -803,7 +795,7 @@ class FreePlanContractTests(unittest.TestCase):
             )
             self.assertNotEqual(completed.returncode, 0)
             self.assertIn("shadowed by legacy rust-toolchain", completed.stderr)
-        for workflow_name in ("ci.yml", "linux-early-access.yml", "release.yml"):
+        for workflow_name in ("ci.yml", "release.yml"):
             completed = self.run_checker_with_replacement(
                 "python tools/ci/rust_toolchain.py verify --kind development",
                 'rustup default "$RUSTUP_TOOLCHAIN"', workflow_name
@@ -834,19 +826,10 @@ class FreePlanContractTests(unittest.TestCase):
                     self.assertNotIn(str(root), result.stderr)
                     self.assertNotIn("Traceback", result.stderr)
 
-    def test_linux_release_cache_cannot_ignore_the_selected_compiler(self) -> None:
-        completed = self.run_checker_with_replacement(
-            "SCCACHE_GHA_VERSION=automexia-rust-%s-v2",
-            "SCCACHE_GHA_VERSION: automexia-rust-stale-v1",
-            "linux-early-access.yml",
-        )
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("compiler cache", completed.stderr)
-
     def test_quality_cache_is_initialized_once_before_startup(self) -> None:
         # Every job that restores the compiler cache initializes its generation
-        # itself: CI has three Linux jobs, Linux Early Access has one.
-        for workflow_name, cache_jobs in (("ci.yml", 3), ("linux-early-access.yml", 1)):
+        # itself: CI has three Linux jobs.
+        for workflow_name, cache_jobs in (("ci.yml", 3),):
             source = (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
             self.assertEqual(source.count(CACHE_INITIALIZER), cache_jobs)
             self.assertEqual(source.count("id: sccache"), cache_jobs)
@@ -878,7 +861,7 @@ class FreePlanContractTests(unittest.TestCase):
     def test_linux_runner_cache_handoff_preserves_environment_file(self) -> None:
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "native Linux workflow tests require Bash")
-        for workflow_name, cache_jobs in (("ci.yml", 3), ("linux-early-access.yml", 1)):
+        for workflow_name, cache_jobs in (("ci.yml", 3),):
             source = (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
             lines = [line.strip() for line in source.splitlines() if "SCCACHE_GHA_VERSION" in line]
             self.assertEqual(len(lines), cache_jobs)
@@ -922,6 +905,20 @@ class FreePlanContractTests(unittest.TestCase):
                     )
                     self.assertNotEqual(completed.returncode, 0)
                     self.assertIn("stable release must exclude Linux", completed.stderr)
+
+    def test_retired_external_publisher_cannot_return(self) -> None:
+        with tempfile.TemporaryDirectory(dir=TEST_TEMP_PARENT) as temporary:
+            root = Path(temporary)
+            self.populate_contract_root(root)
+            (root / ".github/workflows/linux-early-access.yml").write_text(
+                "name: Linux Early Access release\n", encoding="utf-8")
+            completed = subprocess.run(
+                [sys.executable, str(CHECKER)], cwd=root,
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("forbidden/stale workflow exists: .github/workflows/linux-early-access.yml",
+                          completed.stderr)
 
     def test_ci_remains_the_automatic_free_hosted_push_and_pr_pipeline(self) -> None:
         for old, new in (
