@@ -5,3 +5,4 @@ Fixed
 Security
 
 - Activating a file path or `file://` link in terminal output no longer runs a program or script, and a missing name is no longer looked up on `PATH`. Folders and common documents open as before; other files open in your editor.
+- On Windows, opening a folder can no longer be taken to mean a script of the same name beside it.
