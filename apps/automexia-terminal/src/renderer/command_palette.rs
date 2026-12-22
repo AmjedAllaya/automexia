@@ -1000,7 +1000,9 @@ impl<'a> PaletteRow<'a> {
                 icon: CommandIcon::Extension,
                 accent: UiAccent::Cyan,
             },
-            PaletteRow::QuickAction { item } if item.provider_context => {
+            PaletteRow::QuickAction { item }
+                if item.provider_context || item.ssh_host =>
+            {
                 RowPresentation {
                     icon: CommandIcon::Connections,
                     accent: UiAccent::Cyan,

@@ -260,6 +260,12 @@ fn stepped_index(current: usize, delta: isize, count: usize) -> Option<usize> {
 }
 
 impl ConnectionHubController {
+    /// The runtime that holds the saved connections. Other surfaces read saved
+    /// hosts from it; only this controller changes them.
+    pub fn runtime(&self) -> &ConnectionHubRuntime {
+        &self.runtime
+    }
+
     pub fn new(runtime: ConnectionHubRuntime) -> Self {
         let runtime_snapshot = runtime.snapshot();
         let query = ConnectionCatalogQuery::default();
