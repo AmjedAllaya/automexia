@@ -62,12 +62,33 @@ pub enum RioErrorType {
     // background image referenced in config could not be loaded
     BackgroundImageLoadFailure(String),
 
+    /// A session was asked to start in this folder and could not.
+    WorkingDirectoryUnavailable(String),
+
     /// Fixed public text: clipboard content and provider diagnostics are never included.
     PasteRejected,
     PasteDestinationChanged,
 
     // reports that are ignored by RioErrorType
     IgnoredReport,
+}
+
+/// A folder name split into at most three short lines, keeping its end.
+fn folder_lines(directory: &str) -> Vec<String> {
+    const WIDTH: usize = 52;
+    const LINES: usize = 3;
+    let mut characters: Vec<char> = directory
+        .chars()
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect();
+    if characters.len() > WIDTH * LINES {
+        characters.drain(..characters.len() - (WIDTH * LINES - 1));
+        characters.insert(0, '…');
+    }
+    characters
+        .chunks(WIDTH)
+        .map(|line| line.iter().collect())
+        .collect()
 }
 
 impl std::fmt::Display for RioErrorType {
@@ -89,6 +110,14 @@ impl std::fmt::Display for RioErrorType {
                 write!(f, "Error initializing Automexia Terminal:\n{message}")
             }
             RioErrorType::IgnoredReport => write!(f, ""),
+            // The dialog shows one line per line and cuts long ones short.
+            RioErrorType::WorkingDirectoryUnavailable(directory) => {
+                write!(f, "Automexia could not open this folder:\n\n")?;
+                for line in folder_lines(directory) {
+                    writeln!(f, "{line}")?;
+                }
+                write!(f, "\nThe session started in the default folder.\nCreate the folder, or change working-dir.")
+            }
             RioErrorType::PasteRejected => write!(f, "Paste cancelled. Check the destination pane and keep clipboard text at or below 1 MiB."),
             RioErrorType::PasteDestinationChanged => write!(f, "Paste cancelled. The terminal input could not be verified. Check the active shell and paste again."),
             RioErrorType::InvalidConfigurationFormat(message) => {
@@ -123,6 +152,26 @@ mod tests {
         assert!(invalid.contains("last known-good configuration"));
         let inherited_fallback_copy = ["Rio", " will proceed"].concat();
         assert!(!invalid.contains(&inherited_fallback_copy));
+    }
+
+    #[test]
+    fn folder_warning_keeps_a_long_name_readable_and_within_the_dialog() {
+        let show = |folder: &str| {
+            RioErrorType::WorkingDirectoryUnavailable(folder.to_owned()).to_string()
+        };
+        let short = show("/home/fixture/missing");
+        assert!(short.contains("\n/home/fixture/missing\n"));
+        assert!(short.contains("working-dir"));
+
+        let long = show(&format!("/start{}/end", "a".repeat(400)));
+        assert!(long.lines().count() <= 8, "{long}");
+        assert!(
+            long.lines().all(|line| line.chars().count() <= 52),
+            "{long}"
+        );
+        assert!(long.contains("/end") && long.contains('…'), "{long}");
+
+        assert!(!show("a\u{1b}b").contains('\u{1b}'));
     }
 
     #[test]

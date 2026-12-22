@@ -79,7 +79,8 @@ fn a_missing_folder_is_explained_once() {
 
     let reports = listener.reports.lock().unwrap();
     assert_eq!(reports.len(), 1, "one explanation, not one per tab");
-    assert!(reports[0].contains(missing));
+    // A long folder name is shown on more than one line.
+    assert!(reports[0].replace('\n', "").contains(missing));
 }
 
 // A shell that sits in a folder which has since been removed reports that

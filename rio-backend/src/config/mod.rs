@@ -25,6 +25,7 @@ pub mod renderer;
 pub mod theme;
 pub mod title;
 pub mod window;
+pub mod working_dir;
 
 use crate::ansi::CursorShape;
 use crate::config::bell::Bell;
