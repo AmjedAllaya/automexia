@@ -132,6 +132,7 @@ excluded-profiles = ["roundtrip"]
 
 [wsl]
 keep-warm = false
+keep-warm-after-close-minutes = 30
 
 [fonts]
 size = 17.5

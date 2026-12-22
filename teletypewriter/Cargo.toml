@@ -42,3 +42,6 @@ tempfile = { workspace = true }
 [[bench]]
 name = "pty_io"
 harness = false
+
+[lints]
+workspace = true
