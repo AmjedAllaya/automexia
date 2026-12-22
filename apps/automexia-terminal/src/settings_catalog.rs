@@ -1383,6 +1383,58 @@ pub(crate) fn full_catalog_with_palette(
     Catalog::new(revision, entries)
 }
 
+/// Every color setting of the settings pages, for tests that must cover all of
+/// them without listing them by hand.
+#[cfg(test)]
+pub(crate) fn color_setting_ids(
+    base: &Config,
+    preferences: &UserPreferences,
+    market: &[MarketItem],
+    snapshot: &SlotPageSnapshot,
+) -> Vec<settings::SettingId> {
+    use rio_backend::config::presentation::WindowControlStyle;
+    let palette = &base.colors;
+    let effective = preferences.apply_to(base);
+    let mut rows = catalog_with_palette(1, base, preferences, market, palette)
+        .unwrap()
+        .entries()
+        .to_vec();
+    rows.extend(interface::descriptors(base, &effective, preferences, palette).unwrap());
+    for catalog in [
+        table_settings_catalog(1, base, preferences, palette),
+        font_settings_catalog(1, base, preferences, palette),
+        timestamp_settings_catalog(1, base, preferences, palette),
+    ] {
+        rows.extend(catalog.unwrap().entries().to_vec());
+    }
+    for &style in WindowControlStyle::ALL {
+        rows.extend(
+            window_controls::descriptors(
+                snapshot.controls_base,
+                snapshot.controls,
+                snapshot.controls_user,
+                &snapshot.palette,
+                style,
+            )
+            .unwrap(),
+        );
+    }
+    for slot in automexia_ui_model::information_bar::STANDARD_ROLES {
+        let id = automexia_ui_model::information_bar::role_id(slot);
+        if let Ok(catalog) = slot_page_catalog(1, snapshot, id) {
+            rows.extend(catalog.entries().to_vec());
+        }
+    }
+    let mut ids: Vec<_> = rows
+        .into_iter()
+        .filter(|row| matches!(row.kind, settings::SettingKind::Color { .. }))
+        .map(|row| row.id)
+        .collect();
+    ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    ids.dedup();
+    ids
+}
+
 /// Validate against current membership and revision before publishing any override.
 #[cfg(test)]
 pub(crate) fn apply_edit(

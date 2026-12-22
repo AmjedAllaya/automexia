@@ -37,6 +37,9 @@ pub(crate) use font_picker::FontPickerIntent;
 use font_picker::{FontPicker, FontPickerTarget};
 #[path = "settings_color_picker/mod.rs"]
 mod color_picker;
+#[cfg(test)]
+pub(crate) use color_picker::sample_kind;
+pub(crate) use color_picker::{ColorPreview, ColorSample};
 #[path = "settings_editor_card.rs"]
 mod editor_card;
 #[path = "settings_text_editor.rs"]
@@ -220,6 +223,8 @@ struct ColorGeometry {
     hue: Rect,
     opacity: Rect,
     contrast: Rect,
+    /// The picture of what the color belongs to, when there is room for one.
+    sample: Rect,
     chips: [Rect; 3],
     copy: Rect,
     rows: [Option<(SwatchRow, Rect)>; 4],
@@ -302,6 +307,8 @@ pub(crate) struct SettingsView {
     confirmation_geometry: ConfirmationGeometry,
     can_restore_customizations: bool,
     color_editor: Option<ColorEditor>,
+    /// Resolved colors for the editor's sample, supplied by the host.
+    color_sample: Option<ColorSample>,
     #[cfg(feature = "native-gui-test-hooks")]
     last_color_dismissal: Option<u32>,
     #[cfg(feature = "native-gui-test-hooks")]

@@ -1,4 +1,5 @@
 //! Painting the picker and its graphic samples.
+use super::sample::ColorState;
 use super::*;
 use automexia_ui_model::color::ContrastLevel;
 
@@ -279,7 +280,8 @@ impl SettingsView {
         let g = self.color_geometry;
         let font = self.font.max(10.0);
         rounded_surface(canvas, g.card, theme.surface, self.geometry.viewport);
-        let title = fitted(canvas, &label_text, font, g.title.width);
+        let chip = self.paint_color_state(canvas, theme);
+        let title = fitted(canvas, &label_text, font, (g.title.width - chip).max(0.0));
         label(canvas, g.title, &title, font, theme.text, true, g.card);
         if g.name.height > 0.0 {
             let description = fitted(canvas, &description, font * 0.85, g.name.width);
@@ -295,6 +297,7 @@ impl SettingsView {
         }
         self.paint_color_area(canvas, theme);
         self.paint_color_sliders(canvas, theme);
+        self.paint_color_sample(canvas, theme);
         self.paint_color_preview(canvas, theme);
         self.paint_color_contrast(canvas, theme);
         self.paint_color_field(canvas, theme);
@@ -307,6 +310,51 @@ impl SettingsView {
             self.color_control_enabled(ColorFocus::Apply),
         );
         self.paint_color_tooltip(canvas, theme);
+    }
+
+    /// The chip at the end of the title line; returns the width it takes.
+    fn paint_color_state(&self, canvas: &mut impl Canvas, theme: UiTheme) -> f32 {
+        let Some(state) = self.color_state() else {
+            return 0.0;
+        };
+        let g = self.color_geometry;
+        let font = (self.font.max(10.0) * 0.76).clamp(9.0, 15.0);
+        let text = state.label();
+        let width = canvas.text().measure(
+            text,
+            &DrawOpts {
+                font_size: font,
+                ..DrawOpts::default()
+            },
+        ) + 16.0;
+        // A title needs more room than the state that describes it.
+        if width > g.title.width * 0.5 {
+            return 0.0;
+        }
+        let chip = Rect {
+            x: g.title.x + g.title.width - width,
+            width,
+            ..g.title
+        };
+        rounded_surface(canvas, chip, theme.raised, g.card);
+        label(
+            canvas,
+            Rect {
+                x: chip.x + 4.0,
+                width: (chip.width - 4.0).max(0.0),
+                ..centered_label(chip, font)
+            },
+            text,
+            font,
+            if state == ColorState::Preview {
+                hint_accent(theme, theme.accent)
+            } else {
+                theme.muted_text
+            },
+            false,
+            chip,
+        );
+        width + 8.0
     }
 
     fn color_help(&self, compact: bool) -> String {

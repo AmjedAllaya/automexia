@@ -957,6 +957,9 @@ pub struct Screen<'screen> {
     image_preview: crate::image_preview::ImagePreview,
     pub(crate) table_view: crate::table_view::TableView,
     pub(crate) settings_view: crate::settings_view::SettingsView,
+    /// The color preview this window shows, and whether a saved choice sets
+    /// that color.
+    pub(crate) color_preview: Option<(crate::settings_view::ColorPreview, bool)>,
     paste_preview: Option<paste_preview::PastePreview>,
     #[cfg(windows)]
     wsl_setup: Option<wsl_setup::WslSetupPopup>,
@@ -1241,6 +1244,7 @@ impl Screen<'_> {
             image_preview: crate::image_preview::ImagePreview::default(),
             table_view: crate::table_view::TableView::default(),
             settings_view: crate::settings_view::SettingsView::default(),
+            color_preview: None,
             paste_preview: None,
             #[cfg(windows)]
             wsl_setup: None,

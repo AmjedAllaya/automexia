@@ -1,18 +1,22 @@
 //! Shared native color editor; hosts supply validated descriptors and own effects.
 //!
 //! `state` opens, closes and owns the swatch rows, `value` reads and writes the
-//! draft color, `layout` places the controls, `draw` paints them and `input`
-//! turns keys, pointer and paste into drafts.
+//! draft color, `layout` places the controls, `draw` paints them, `input`
+//! turns keys, pointer and paste into drafts and `sample` previews the result.
 use super::*;
 use automexia_ui_model::color::{self, Hsv};
 
 mod draw;
 mod input;
 mod layout;
+mod sample;
 mod state;
 mod value;
 
 pub(super) use draw::swatch_selected;
+#[cfg(test)]
+pub(crate) use sample::sample_kind;
+pub(crate) use sample::{ColorPreview, ColorSample};
 pub(super) use value::{draft_accepts, draft_limit, format_color};
 
 /// Cells in one swatch row, and the bound of the saved and recent lists.

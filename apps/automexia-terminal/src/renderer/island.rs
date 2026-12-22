@@ -325,7 +325,7 @@ struct LocalTabStripLayout {
     add_width: f32,
 }
 
-fn header_theme(
+pub(crate) fn header_theme(
     theme: &UiTheme,
     appearance: rio_backend::config::presentation::HeaderAppearance,
     background: [f32; 4],
@@ -2645,7 +2645,7 @@ fn profile_accent(title: &str, active: bool) -> [f32; 4] {
     color
 }
 
-fn tab_title_color(
+pub(crate) fn tab_title_color(
     foreground: [f32; 4],
     background: [f32; 4],
     fill: [f32; 4],

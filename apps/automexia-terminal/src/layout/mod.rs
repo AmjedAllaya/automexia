@@ -368,6 +368,9 @@ pub struct ContextGrid<T: EventListener> {
     pub custom_title: Option<String>,
     // custom_color is the tab's background override (tab color picker).
     pub custom_color: Option<[f32; 4]>,
+    /// Shown instead of `custom_color` while the color editor is open; never
+    /// saved with the session.
+    pub preview_color: Option<[f32; 4]>,
     scale: f32,
     inner: FxHashMap<NodeId, ContextGridItem<T>>,
     pub root: Option<NodeId>,
@@ -1187,6 +1190,7 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
             scaled_margin,
             custom_title: None,
             custom_color: None,
+            preview_color: None,
             scale,
             width,
             height,

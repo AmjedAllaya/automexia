@@ -287,6 +287,16 @@ keeps following the pointer outside the control, and clicking the current half o
 the preview goes back to it. Settings that paint text or backgrounds also show a
 contrast line, such as **Text contrast 7.2:1**, with its WCAG level.
 
+While you edit, the window behind the editor shows the new color, and on screens
+with room a **Preview** sample shows it where it is used: terminal text and the
+palette, header, tabs and footer, window buttons, tables, timestamps, command
+results or tags. A tab color previews on that tab. The preview is never saved:
+**Cancel**, **Escape**, closing settings and closing the window all bring back
+what you had, and nothing is written until you choose **Apply**. The label beside
+the title says where the color comes from: **Following theme**, **From
+config.toml**, **From profile** or **Custom color**, and **Preview, not saved**
+while your draft differs.
+
 The value field starts selected, so you can type or paste right away. **HEX**,
 **RGB** and **HSL** change only how the value is written, never the color. A
 second click places the caret. The copy button, or Ctrl+C (Cmd+C on macOS) with

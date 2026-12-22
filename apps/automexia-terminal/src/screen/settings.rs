@@ -361,6 +361,15 @@ impl Screen<'_> {
         self.apply_profile_preferences(config, font_changed, prepared);
     }
 
+    /// Show the colors of `config` in this window and leave alone what shells,
+    /// the keyboard and extensions follow. The color editor calls this once per
+    /// frame while a color is dragged, so it reads no files.
+    pub(crate) fn preview_appearance(&mut self, config: &rio_backend::config::Config) {
+        self.profile_base_config = config.clone();
+        self.profile_theme_route = None;
+        self.apply_profile_preferences(config, false, None);
+    }
+
     fn apply_profile_preferences(
         &mut self,
         config: &rio_backend::config::Config,

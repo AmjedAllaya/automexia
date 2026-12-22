@@ -23,6 +23,13 @@ const ROWS: [(SwatchRow, usize); 4] = [
     (SwatchRow::Recent, 3),
 ];
 
+/// Least and preferred heights of a sample with its caption.
+#[derive(Clone, Copy)]
+struct SampleSize {
+    least: f32,
+    preferred: f32,
+}
+
 /// Sizes that depend only on the font and the card width.
 struct Measures {
     font: f32,
@@ -131,6 +138,17 @@ impl Measures {
 }
 
 impl SettingsView {
+    fn color_sample_size(&self) -> Option<SampleSize> {
+        let lines = self.color_sample_kind()?.lines();
+        let font = (self.font.max(10.0) * 0.76).clamp(9.0, 15.0);
+        // A caption line, the sample lines and the frame around them.
+        let height = |lines: usize| (lines + 1) as f32 * font * 1.6 + 8.0;
+        Some(SampleSize {
+            least: height(3),
+            preferred: height(lines),
+        })
+    }
+
     pub(in crate::settings_view) fn color_requires_larger_window(&self) -> bool {
         let font = self.font.max(10.0);
         self.width < font * 13.0 + 32.0 || self.height < font * 1.45 * 10.0 + 72.0
@@ -229,17 +247,30 @@ impl SettingsView {
         let line = m.line;
         // Preview, contrast, notation chips, value field and two help lines.
         let values = 7.0 * line + 48.0;
-        let least = values.max(AREA_WIDE_MIN + m.sliders);
-        let (description, rows, spare) =
+        let fit = |values: f32, fewest: usize| {
+            let least = values.max(AREA_WIDE_MIN + m.sliders);
             [true, false].into_iter().find_map(|described| {
                 let header = if described { 2.0 * line } else { line };
                 let fixed = 2.0 * PAD + header + 16.0 + m.footer;
-                (0..=ROWS.len()).rev().find_map(|rows| {
+                (fewest..=ROWS.len()).rev().find_map(|rows| {
                     let spare = m.available - fixed - m.rows_height(rows) - least;
-                    (spare >= 0.0).then_some((described, rows, spare))
+                    (spare >= 0.0).then_some((described, rows, least, spare))
                 })
-            })?;
-        let main = (least + spare).min(values.max(AREA_MAX + m.sliders));
+            })
+        };
+        // The sample stays while the theme and saved rows still fit beside it.
+        let sampled = self.color_sample_size().and_then(|size| {
+            fit(values + size.least + GAP, 2).map(|fitted| (fitted, size))
+        });
+        let ((description, rows, least, spare), sample) = match sampled {
+            Some((fitted, size)) => (fitted, Some(size)),
+            None => (fit(values, 0)?, None),
+        };
+        let values = values + sample.map_or(0.0, |size| size.least + GAP);
+        let growth = sample.map_or(0.0, |size| size.preferred - size.least);
+        let main = (least + spare).min((values + growth).max(AREA_MAX + m.sliders));
+        let sample_height =
+            sample.map_or(0.0, |size| size.least + (main - values).clamp(0.0, growth));
         let header = if description { 2.0 * line } else { line };
         let height = 2.0 * PAD + header + 16.0 + m.footer + main + m.rows_height(rows);
         let card = m.card(self.width, self.height, height);
@@ -264,11 +295,16 @@ impl SettingsView {
         };
         let (hue, opacity) =
             m.slider_rows(area.x, area.y + area.height + GAP, left, alpha);
-        let preview = Rect {
+        let sample = Rect {
             x: title.x + left + 16.0,
             y: top,
             width: m.inner - left - 16.0,
+            height: sample_height,
+        };
+        let preview = Rect {
+            y: top + sample.height + if sample.height > 0.0 { GAP } else { 0.0 },
             height: 2.0 * line + 6.0,
+            ..sample
         };
         let contrast = Rect {
             y: preview.y + preview.height + GAP,
@@ -311,6 +347,7 @@ impl SettingsView {
             hue,
             opacity,
             contrast,
+            sample,
             chips: chip,
             copy,
             rows: m.swatch_rows(title.x, below, rows),
@@ -337,25 +374,39 @@ impl SettingsView {
             .map_or(0.0, |_| line);
         let core = field + GAP + copy_width + 4.0 + contrast_line + 2.0 * line;
         let picker = GAP + AREA_MIN + m.sliders;
-        // Keep at least one swatch row while anything else can give way.
-        let choice = [1, 0].into_iter().find_map(|fewest| {
-            [true, false].into_iter().find_map(|with_area| {
-                [true, false].into_iter().find_map(|described| {
-                    let header = if described { 2.0 * line } else { line };
-                    let fixed = 2.0 * PAD
-                        + header
-                        + 16.0
-                        + m.footer
-                        + core
-                        + if with_area { picker } else { 0.0 };
-                    (fewest..=ROWS.len()).rev().find_map(|rows| {
-                        let spare = m.available - fixed - m.rows_height(rows);
-                        (spare >= 0.0).then_some((with_area, described, rows, spare))
-                    })
+        let fit = |fewest: usize, with_area: bool, sample: f32| {
+            [true, false].into_iter().find_map(|described| {
+                let header = if described { 2.0 * line } else { line };
+                let fixed = 2.0 * PAD
+                    + header
+                    + 16.0
+                    + m.footer
+                    + core
+                    + sample
+                    + if with_area { picker } else { 0.0 };
+                (fewest..=ROWS.len()).rev().find_map(|rows| {
+                    let spare = m.available - fixed - m.rows_height(rows);
+                    (spare >= 0.0).then_some((with_area, described, rows, spare))
                 })
             })
-        });
-        let (with_area, description, rows, spare) = choice?;
+        };
+        // The sample needs room beside the color area and two swatch rows.
+        let sampled = self
+            .color_sample_size()
+            .and_then(|size| fit(2, true, size.least + GAP).map(|fitted| (fitted, size)));
+        let (choice, sample) = match sampled {
+            Some((fitted, size)) => (fitted, Some(size)),
+            // Keep at least one swatch row while anything else can give way.
+            None => (
+                [1, 0].into_iter().find_map(|fewest| {
+                    [true, false]
+                        .into_iter()
+                        .find_map(|with_area| fit(fewest, with_area, 0.0))
+                })?,
+                None,
+            ),
+        };
+        let (with_area, description, rows, spare) = choice;
         let header = if description { 2.0 * line } else { line };
         let area_height = if with_area {
             (AREA_MIN + spare).min(AREA_STACKED_MAX)
@@ -367,11 +418,17 @@ impl SettingsView {
         } else {
             0.0
         };
+        let sample_height = sample.map_or(0.0, |size| {
+            let left = spare - (area_height - AREA_MIN).max(0.0);
+            size.least + left.clamp(0.0, size.preferred - size.least)
+        });
+        let sample_block = sample.map_or(0.0, |_| GAP + sample_height);
         let height = 2.0 * PAD
             + header
             + 16.0
             + m.footer
             + core
+            + sample_block
             + picker_height
             + m.rows_height(rows);
         let card = m.card(self.width, self.height, height);
@@ -425,6 +482,12 @@ impl SettingsView {
             ..title
         };
         let mut below = help.y + help.height;
+        let picture = sample.map_or_else(Rect::default, |_| Rect {
+            y: below + GAP,
+            height: sample_height,
+            ..title
+        });
+        below += sample_block;
         let (area, hue, opacity) = if with_area {
             let area = Rect {
                 y: below + GAP,
@@ -454,6 +517,7 @@ impl SettingsView {
             hue,
             opacity,
             contrast,
+            sample: picture,
             chips: chip,
             copy,
             rows: m.swatch_rows(title.x, below, rows),

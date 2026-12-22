@@ -2987,8 +2987,10 @@ visibility, layout and draw emission, not GPU presentation or native compositor
 blur/transparency. Native platform verification remains separate evidence.
 
 `color_editor_paint_benchmark` reports the color editor's draw emission the same
-way, with sixteen saved colors on screen. It is ignored by default; pass
-`--ignored --show-output` to run it.
+way, with sixteen saved colors on screen, without a sample and with the table and
+timestamp samples. `color_preview_resolve_benchmark` reports what one frame of a
+live color drag computes before drawing. Both are ignored by default; pass
+`--ignored --show-output` to run them.
 
 The interface tests also exercise the settings publication decision, edit-to-renderer
 updates, header height at 100-300% scale, paint/hit/reservation agreement, grouped

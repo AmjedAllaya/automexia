@@ -6951,6 +6951,222 @@ fn tab_color_unchanged_apply_and_reset_of_no_color_write_nothing() {
     assert!(!empty.is_open());
 }
 
+fn draft_of_preview(view: &SettingsView) -> Option<[u8; 4]> {
+    match view.color_preview() {
+        Some(ColorPreview::Setting { draft, .. } | ColorPreview::Tab { draft, .. }) => {
+            draft
+        }
+        None => panic!("no color editor to preview"),
+    }
+}
+
+fn color_sample(overridden: bool) -> ColorSample {
+    ColorSample {
+        colors: rio_backend::config::colors::Colors::default(),
+        presentation: rio_backend::config::presentation::Presentation::default(),
+        overridden,
+    }
+}
+
+fn state_of(view: &SettingsView) -> Option<&'static str> {
+    view.color_state().map(|state| state.label())
+}
+
+/// An open editor for the color setting `id`.
+fn opened_color_setting(id: &str, width: f32, height: f32) -> SettingsView {
+    let mut entry = color_catalog(2, true).entries()[0].clone();
+    entry.id = SettingId::new(id).unwrap();
+    let mut view = SettingsView::default();
+    view.fit(width, height, 14.0);
+    view.open(Catalog::new(2, vec![entry]).unwrap());
+    named(&mut view, NamedKey::Tab);
+    named(&mut view, NamedKey::Enter);
+    assert!(view.color_editor.is_some(), "{id} did not open");
+    view
+}
+
+#[test]
+fn color_preview_follows_the_draft_and_ends_on_every_way_out() {
+    let mut view = opened_color(true);
+    assert!(matches!(
+        view.color_preview(),
+        Some(ColorPreview::Setting {
+            revision: 2,
+            draft: None,
+            ..
+        })
+    ));
+    assert!(replace_color(&mut view, "#102030FF"));
+    assert_eq!(draft_of_preview(&view), Some([16, 32, 48, 255]));
+    // Half-typed text keeps showing the last color that could be applied.
+    assert!(replace_color(&mut view, "#10"));
+    assert_eq!(draft_of_preview(&view), Some([16, 32, 48, 255]));
+    // Asking about a reset shows the saved color again.
+    tab_to(&mut view, ColorFocus::Reset);
+    named(&mut view, NamedKey::Enter);
+    assert!(view.confirmation.is_some());
+    assert_eq!(draft_of_preview(&view), None);
+    named(&mut view, NamedKey::Escape);
+    assert_eq!(draft_of_preview(&view), Some([16, 32, 48, 255]));
+    // Going back to the original ends the preview without closing.
+    view.paint(&mut Raster::new(1.0), theme());
+    click(&mut view, ColorFocus::Original);
+    assert_eq!(draft_of_preview(&view), None);
+
+    for leave in ["escape", "apply", "close"] {
+        let mut view = opened_color(true);
+        assert!(replace_color(&mut view, "#102030FF"));
+        match leave {
+            "escape" => named(&mut view, NamedKey::Escape),
+            "apply" => named(&mut view, NamedKey::Enter),
+            _ => view.close(),
+        }
+        assert_eq!(view.color_preview(), None, "{leave}");
+    }
+}
+
+#[test]
+fn tab_color_preview_names_its_tab_and_only_changes_are_drafts() {
+    let mut view = tab_color_view(false);
+    assert!(matches!(
+        view.color_preview(),
+        Some(ColorPreview::Tab { draft: None, .. })
+    ));
+    assert_eq!(state_of(&view), Some("Following theme"));
+    assert!(view.paste("#0A141E"));
+    assert_eq!(draft_of_preview(&view), Some([10, 20, 30, 255]));
+    assert_eq!(state_of(&view), Some("Preview, not saved"));
+
+    let colored = tab_color_view(true);
+    assert_eq!(draft_of_preview(&colored), None);
+    assert_eq!(state_of(&colored), Some("Custom color"));
+}
+
+#[test]
+fn color_editor_title_says_where_the_color_comes_from() {
+    let mut view = opened_color(true);
+    assert_eq!(state_of(&view), None, "unknown until the host resolved it");
+    view.set_color_sample(Some(color_sample(false)));
+    assert_eq!(state_of(&view), Some("Following theme"));
+    assert!(view.accessibility_summary().contains("Following theme."));
+    view.set_color_sample(Some(color_sample(true)));
+    assert_eq!(state_of(&view), Some("Custom color"));
+    assert!(replace_color(&mut view, "#102030FF"));
+    assert_eq!(state_of(&view), Some("Preview, not saved"));
+}
+
+#[test]
+fn color_sample_takes_room_only_while_the_picker_keeps_its_controls() {
+    let ids = [
+        "fonts.colors.cursor",
+        "fonts.colors.bright-red",
+        "interface.header.background",
+        "window-controls.soft.close",
+        "tables.colors.header",
+        "timestamps.colors.success",
+        "output.backgrounds.debug",
+        "kubernetes.colors.info",
+        "command_output.backgrounds.failure",
+        "tags.slot.kubernetes.color",
+    ];
+    for id in ids {
+        for (width, height, sampled) in [
+            (1280.0, 800.0, true),
+            (880.0, 580.0, true),
+            (520.0, 900.0, true),
+            (880.0, 420.0, false),
+            (360.0, 640.0, true),
+            (360.0, 480.0, false),
+        ] {
+            // The editor follows a window that is resized under it.
+            let mut view = opened_color_setting(id, 1280.0, 800.0);
+            view.fit(width, height, 14.0);
+            view.paint(&mut Raster::new(1.0), theme());
+            let without = view.color_geometry;
+            view.set_color_sample(Some(color_sample(false)));
+            view.paint(&mut Raster::new(1.0), theme());
+            let g = view.color_geometry;
+            let at = format!("{id} at {width}x{height}");
+            assert_eq!(g.sample.height > 0.0, sampled, "{at}");
+            if !sampled {
+                assert_eq!(g.card, without.card, "{at}");
+                continue;
+            }
+            let controls = view.color_controls();
+            for (focus, bounds) in &controls {
+                assert!(
+                    bounds.intersect(g.sample).is_none(),
+                    "{at}: {focus:?} is under the sample"
+                );
+            }
+            for part in [g.preview, g.help, g.contrast] {
+                assert!(
+                    part.height == 0.0 || part.intersect(g.sample).is_none(),
+                    "{at}"
+                );
+            }
+            assert!(g.sample.y >= g.card.y, "{at}");
+            assert!(
+                g.sample.y + g.sample.height <= g.apply.y,
+                "{at}: the sample reaches the buttons"
+            );
+            assert!(
+                g.card.y >= 0.0 && g.card.y + g.card.height <= height,
+                "{at}"
+            );
+            assert!(
+                controls.iter().any(|(focus, _)| matches!(
+                    focus,
+                    ColorFocus::Swatch(SwatchRow::Theme, _)
+                )),
+                "{at}: the theme row stays"
+            );
+        }
+    }
+}
+
+#[test]
+fn color_sample_shows_the_edited_color_in_its_context() {
+    for (id, expected) in [
+        ("fonts.colors.cursor", "cursor"),
+        ("output.backgrounds.error", "error"),
+        ("interface.footer.background", "footer"),
+    ] {
+        let mut view = opened_color_setting(id, 1280.0, 800.0);
+        let mut sample = color_sample(false);
+        let edited = [1.0, 0.0, 0.5, 1.0];
+        match expected {
+            "cursor" => sample.colors.cursor = edited,
+            "error" => {
+                sample.presentation.highlight.error_background =
+                    Some(rio_backend::config::presentation::Rgba::from_bytes([
+                        255, 0, 128, 255,
+                    ]));
+            }
+            _ => {
+                sample.presentation.interface.footer.background =
+                    Some(rio_backend::config::presentation::Rgba::from_bytes([
+                        255, 0, 128, 255,
+                    ]));
+            }
+        }
+        view.set_color_sample(Some(sample));
+        let mut raster = Raster::new(1.0);
+        view.paint(&mut raster, theme());
+        let area = view.color_geometry.sample;
+        assert!(
+            raster.rects.iter().any(|([x, y, ..], color)| {
+                area.contains(*x + 0.5, *y + 0.5)
+                    && color
+                        .iter()
+                        .zip([1.0, 0.0, 0.5, 1.0])
+                        .all(|(a, b)| (a - b).abs() < 0.01)
+            }),
+            "{id}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "same-host color editor paint benchmark; run explicitly with --ignored"]
 fn color_editor_paint_benchmark() {
@@ -6979,6 +7195,29 @@ fn color_editor_paint_benchmark() {
         }
         samples.sort_unstable();
         reports.push(serde_json::json!({"viewport": [width, height], "samples": samples.len(), "warmup": 20, "paint_ns": {"p50": samples[99], "p95": samples[189]}, "scope": "color editor draw emission with 16 saved colors; excludes GPU/present"}));
+    }
+    // The same editor with each of the heavier samples beside it.
+    for id in ["tables.colors.header", "timestamps.colors.success"] {
+        let (width, height) = (1920.0, 1080.0);
+        let mut view = opened_color_setting(id, width, height);
+        view.set_color_favorites(&favorites);
+        view.set_color_sample(Some(color_sample(false)));
+        view.paint(&mut raster, theme());
+        assert!(view.color_geometry.sample.height > 0.0, "{id}");
+        let mut samples = Vec::new();
+        for iteration in 0..220 {
+            raster.rects.clear();
+            raster.shapes.clear();
+            raster.text.clear();
+            let start = std::time::Instant::now();
+            view.paint(std::hint::black_box(&mut raster), theme());
+            let elapsed = start.elapsed().as_nanos();
+            if iteration >= 20 {
+                samples.push(elapsed);
+            }
+        }
+        samples.sort_unstable();
+        reports.push(serde_json::json!({"viewport": [width, height], "sample": id, "samples": samples.len(), "warmup": 20, "paint_ns": {"p50": samples[99], "p95": samples[189]}}));
     }
     println!("{}", serde_json::json!({"color_editor": reports}));
 }

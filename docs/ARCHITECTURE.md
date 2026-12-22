@@ -916,3 +916,13 @@ and paste. `draw.rs` only paints. The host supplies saved colors, recent colors
 and the terminal palette before each frame, and collects intents afterwards:
 save or forget a color, remember an applied one, and copy text. Preferences own
 both color lists.
+
+The live preview keeps the same direction. The editor only describes its draft
+(`ColorPreview`); `application/color_preview.rs` turns it into the preferences
+Apply would save, resolves them into a configuration for the one window that
+shows the editor, and hands the resolved colors back for the editor's sample
+(`settings_color_picker/sample.rs`). It runs before a redraw, so a drag costs at
+most one resolve per frame. It applies appearance only: shell, keyboard and
+extension settings are not republished, and no file is read or written. A tab
+color preview sits beside the tab's saved color and is never serialized into a
+recovery snapshot.

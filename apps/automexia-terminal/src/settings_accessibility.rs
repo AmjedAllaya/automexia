@@ -328,7 +328,10 @@ impl SettingsView {
             .feedback
             .as_deref()
             .map_or_else(String::new, |feedback| format!(" {feedback}"));
-        format!("Edit color. {name}. {notation} value: {}.{spoken} {state}.{notice} Tab moves through the color area, sliders, notation, value, swatches and buttons. Arrows adjust, Shift+Arrows in larger steps, and Enter chooses a focused swatch or applies. S or F3 saves or removes the color. Escape cancels; Reset restores configuration.", editor.draft)
+        let source = self
+            .color_state()
+            .map_or_else(String::new, |source| format!(" {}.", source.label()));
+        format!("Edit color. {name}. {notation} value: {}.{spoken} {state}.{source}{notice} Tab moves through the color area, sliders, notation, value, swatches and buttons. Arrows adjust, Shift+Arrows in larger steps, and Enter chooses a focused swatch or applies. S or F3 saves or removes the color. Escape cancels; Reset restores configuration.", editor.draft)
     }
 
     /// Identity, role, name, value and help of one editor control.

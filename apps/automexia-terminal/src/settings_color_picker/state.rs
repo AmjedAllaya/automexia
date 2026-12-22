@@ -238,6 +238,7 @@ impl SettingsView {
             self.color_open_generation = self.color_open_generation.saturating_add(1);
             self.last_color_dismissal = None;
         }
+        self.color_sample = None;
         self.preedit.clear();
         self.pressed = None;
         self.touch = None;
@@ -258,6 +259,7 @@ impl SettingsView {
         }
         self.color_drag = None;
         self.color_caret_stops.clear();
+        self.color_sample = None;
         if self.standalone_color_route.is_some() && self.pending.is_none() {
             self.close();
             return;

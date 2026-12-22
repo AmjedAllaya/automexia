@@ -34,6 +34,7 @@ use crate::automexia::preferences::{
     MAX_FONT_POINTS, MIN_FONT_POINTS,
 };
 
+mod color_preview;
 mod fonts;
 mod profiles;
 mod recovery;
@@ -2010,6 +2011,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         // The event loop keys on rio-window's id; the router keys on the
         // core's `WindowId`. Convert once at this boundary.
         let window_id: rio_backend::event::WindowId = window_id.into();
+
+        if matches!(event, WindowEvent::RedrawRequested) {
+            self.sync_color_preview(window_id, event_loop.system_theme());
+        }
 
         let window_count = self.router.routes.len();
         let route = match self.router.routes.get_mut(&window_id) {
