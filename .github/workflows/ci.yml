@@ -154,6 +154,28 @@ jobs:
           export PR_TITLE PR_LABELS APPROVAL_LOGINS
           python3 tools/ci/check_pr_policy.py
 
+      # The pull request is judged by the checker from its base commit, so the
+      # same change cannot weaken the rule and pass it. A base without the
+      # checker yet is judged by the new one.
+      - name: Refuse AI-assistant attribution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          tool="$RUNNER_TEMP/check_attribution.py"
+          git show "$BASE_SHA:tools/ci/check_attribution.py" > "$tool" 2>/dev/null ||
+            cp tools/ci/check_attribution.py "$tool"
+          PR_TITLE="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .title)"
+          PR_BODY="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""')"
+          export PR_TITLE PR_BODY
+          python3 "$tool"
+
   quality:
     name: Rust quality and tests
     runs-on: ubuntu-24.04
