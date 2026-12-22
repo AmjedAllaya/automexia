@@ -67,6 +67,11 @@ Benchmark iterations assert exact scores and action identities on a 1,024-action
 inventory and a maximum-length candidate. Same-host setup/search measurements
 do not certify native input-to-frame latency or provider/network performance.
 
+In the application, the search worker answers whatever query is latest once its
+short coalescing window closes, so a paused typist can get an intermediate
+result. Its latest-query test therefore holds the worker while the queries
+arrive instead of relying on how fast the machine submits them.
+
 ## Shortcut editor assurance
 
 Current source adds palette badge double-click and contextual F2 editing. Owners
@@ -1114,6 +1119,14 @@ Use the narrower package and test owner first, then expand to the workspace.
 The contributor command `cargo ready` is the final local gate when applicable.
 Use the complete CI-equivalent command only when the change or policy requires
 it.
+
+Lint levels shared by the workspace live in `[workspace.lints]` in the root
+manifest. Every first-party member opts in with `[lints] workspace = true`, and
+`python tools/ci/check_workspace_lints.py` fails when one does not. The vendored
+crates under `third-party/` keep their upstream lint settings. A product crate
+that has no `unsafe` code also declares `#![forbid(unsafe_code)]`, so the
+compiler, not only review, keeps it that way. Engine crates are left out of that
+rule so that changes to them stay limited to what their own tests cover.
 
 GitHub's free hosted `CI` workflow is the automatic push and pull-request
 authority. The local pre-push hook is intentionally dormant and exits without

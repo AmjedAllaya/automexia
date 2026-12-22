@@ -220,7 +220,10 @@ the last 14 days, so the first `wsl` of the day doesn't wait either. A hidden
 `wsl.exe` process that runs `cat` holds the distro open; `wsl --list --running`
 shows the distro as running. The helper ends when you sign out, run
 `wsl --shutdown`, or set `keep-warm = false` under `[wsl]` in the
-[configuration](CONFIGURATION.md#wsl). A `wsl` run while WSL is still starting,
+[configuration](CONFIGURATION.md#wsl). If you chose a
+[time after closing](CONFIGURATION.md#time-after-closing), it also ends that
+long after you close Automexia, and the next `wsl` after that waits for a boot.
+A `wsl` run while WSL is still starting,
 right after sign-in or right after the first Automexia launch, waits only for
 the rest of that start. `automexia shell-integration doctor --wsl --startup`
 shows how long that start takes and which services slow it down.
@@ -248,7 +251,9 @@ wait a minute before timing it; WSL then stops idle distros again, and the
 first `wsl` after a pause waits for a boot, as it did before keep-warm.
 
 The changes below are optional, and you make them yourself. Automexia never
-edits WSL, systemd or shell configuration for you.
+edits systemd or shell configuration for you, and it edits `.wslconfig` only
+when you confirm a [WSL resource profile](CONFIGURATION.md#wsl-resource-profiles)
+in Settings.
 
 - **Cold start after idle, outside Automexia.** To keep distros running longer
   everywhere, set `instanceIdleTimeout` in milliseconds under `[general]` in
@@ -283,6 +288,24 @@ When a shell starts, the Automexia Bash and Zsh integrations run one short
 helper that reads the distro name, and they verify generated aliases if you
 have any. In WSL they leave the Windows `PATH` folders out when they look for
 `eza`. The startup check lists their lines too when they are slow.
+
+## WSL uses a lot of memory (`vmmemWSL`)
+
+WSL 2 runs all your distributions in one virtual machine, which Task Manager
+shows as `vmmemWSL` (or `vmmem`). Linux uses spare memory to cache files. WSL
+gives that cache back to Windows when it is idle, by default in recent releases,
+and lets the machine use up to half of the PC's memory.
+
+- Run `wsl --version`. If the command is not recognized or shows a version older
+  than 2.0.0, run `wsl --update`.
+- In Automexia, open **Settings > Shell** and compare the
+  [WSL resource profiles](CONFIGURATION.md#wsl-resource-profiles). Low memory
+  limits how much the virtual machine may use.
+- With keep-warm on, the virtual machine stays running while you do not use it.
+  A [time after closing](CONFIGURATION.md#time-after-closing) lets WSL stop once
+  Automexia has been closed for that long, and `keep-warm = false` under `[wsl]`
+  lets it stop whenever it is idle. In both cases the next `wsl` after a stop
+  waits for it to start again.
 
 ## `ls` has no icons or category colors
 

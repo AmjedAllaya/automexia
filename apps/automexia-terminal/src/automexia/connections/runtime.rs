@@ -1462,7 +1462,7 @@ fn review_files(
 fn safe_path_display(path: &Path) -> String {
     let mut display = String::with_capacity(MAX_REVIEW_PATH_DISPLAY_BYTES.min(256));
     for character in path.to_string_lossy().chars() {
-        let character = if character.is_control() || unsafe_format_character(character) {
+        let character = if automexia_text::is_forbidden_in_shown_text(character) {
             '\u{fffd}'
         } else {
             character
@@ -1476,15 +1476,6 @@ fn safe_path_display(path: &Path) -> String {
         display.push(character);
     }
     display
-}
-
-pub(super) fn unsafe_format_character(character: char) -> bool {
-    let codepoint = character as u32;
-    codepoint == 0x061c
-        || (0x200b..=0x200f).contains(&codepoint)
-        || (0x202a..=0x202e).contains(&codepoint)
-        || (0x2060..=0x206f).contains(&codepoint)
-        || codepoint == 0xfeff
 }
 
 fn complete_review_failure(

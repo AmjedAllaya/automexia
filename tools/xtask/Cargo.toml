@@ -6,6 +6,7 @@ publish = false
 license.workspace = true
 
 [dependencies]
+automexia-text = { workspace = true }
 automexia-keybindings = { workspace = true }
 fs2 = "0.4.3"
 image_rs = { workspace = true }
@@ -18,3 +19,6 @@ toml = "1.1.4"
 
 [dev-dependencies]
 automexia-update = { workspace = true }
+
+[lints]
+workspace = true

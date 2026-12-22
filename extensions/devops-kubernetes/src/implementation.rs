@@ -1533,7 +1533,7 @@ fn validate_reference(reference: &OpaqueReference, field: &'static str) -> Resul
 fn validate_public_value(value: &str, _field: &'static str) -> Result<(), KubeAdapterError> {
     if value.is_empty()
         || value.len() > MAX_STRING_BYTES
-        || value.chars().any(unsafe_character)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return Err(KubeAdapterError::new(
             KubeAdapterErrorCode::UnsafePublicField,
@@ -1581,18 +1581,6 @@ fn validate_environment_name(name: &str) -> Result<(), KubeAdapterError> {
         ));
     }
     Ok(())
-}
-
-fn unsafe_character(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
 }
 
 fn server_origin(server: &str) -> Result<String, KubeAdapterError> {
@@ -1659,7 +1647,7 @@ fn hex_digest(bytes: &[u8]) -> String {
 
 #[cfg(feature = "planned-operations")]
 fn parse_version(output: &str) -> Option<[u32; 4]> {
-    if output.len() > 4_096 || output.chars().any(unsafe_character) {
+    if output.len() > 4_096 || output.chars().any(automexia_text::is_forbidden) {
         return None;
     }
     let token = output

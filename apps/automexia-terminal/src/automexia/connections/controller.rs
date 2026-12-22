@@ -260,6 +260,12 @@ fn stepped_index(current: usize, delta: isize, count: usize) -> Option<usize> {
 }
 
 impl ConnectionHubController {
+    /// The runtime that holds the saved connections. Other surfaces read saved
+    /// hosts from it; only this controller changes them.
+    pub fn runtime(&self) -> &ConnectionHubRuntime {
+        &self.runtime
+    }
+
     pub fn new(runtime: ConnectionHubRuntime) -> Self {
         let runtime_snapshot = runtime.snapshot();
         let query = ConnectionCatalogQuery::default();
@@ -1023,7 +1029,7 @@ impl ConnectionHubController {
         if let Some(editor) = &self.profile_editor {
             if !editor.text_focused()
                 || value.len() > 1024
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1034,7 +1040,7 @@ impl ConnectionHubController {
             if editor.pending.is_some()
                 || !editor.text_focused()
                 || value.len() > 1024
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1078,7 +1084,7 @@ impl ConnectionHubController {
         }
         if let Some(editor) = self.tag_editor.as_ref() {
             if editor.len().saturating_add(value.len()) > MAX_CATALOG_QUERY_BYTES
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1109,7 +1115,7 @@ impl ConnectionHubController {
         if let Some(editor) = &mut self.profile_editor {
             if !editor.text_focused()
                 || value.len() > 1024
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1121,7 +1127,7 @@ impl ConnectionHubController {
             if editor.pending.is_some()
                 || !editor.text_focused()
                 || value.len() > 1024
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1990,7 +1996,7 @@ impl ConnectionHubController {
             return false;
         };
         if current.len().saturating_add(value.len()) > MAX_CATALOG_QUERY_BYTES
-            || value.chars().any(unsafe_metadata_character)
+            || value.chars().any(automexia_text::is_forbidden)
         {
             return false;
         }
@@ -2280,16 +2286,6 @@ fn pop_grapheme(text: &mut String) {
     if let Some((start, _)) = text.grapheme_indices(true).next_back() {
         text.truncate(start);
     }
-}
-
-pub(super) fn unsafe_metadata_character(character: char) -> bool {
-    let codepoint = character as u32;
-    character.is_control()
-        || codepoint == 0x061c
-        || (0x200b..=0x200f).contains(&codepoint)
-        || (0x202a..=0x202e).contains(&codepoint)
-        || (0x2060..=0x206f).contains(&codepoint)
-        || codepoint == 0xfeff
 }
 
 fn current_platform() -> PlatformFamily {

@@ -101,6 +101,11 @@ and Enter, Esc, Backspace or `D` to close; nothing is changed or run. `D` is
 available only while the results are showing, never while you type, and not
 while a host, tags, a change or the file review is open.
 
+A connection review replaces the list until you go back, so a click on it cannot
+select a connection behind it. Long details wrap between words inside their
+cards, port forwards that do not fit are counted rather than cut off, and a very
+narrow window shows the header tabs as their key letters.
+
 Use the arrows to select a connection and Enter to review it. The mouse wheel
 and a precision trackpad move the same selection one row at a time in the
 connection, workspace and provider lists and scroll the file list while you
@@ -203,6 +208,19 @@ host, and optional user and port. Choose the OpenSSH default identity or one of
 your configured external-agent sources. Passwords and private keys are never
 fields in this form.
 
+To start from an existing connection, select it and press `D` (or choose
+**Duplicate**). The form opens with its host, user, port, forwards and credential
+source and a name ending in `copy` (then `copy 2`, `copy 3`), so a copy is never
+mistaken for the original. Nothing is saved until you press Save, and the original is
+never changed. Tags and favorites belong to one connection and are not copied.
+A connection with advanced settings cannot be duplicated here, for the same reason
+it cannot be edited here.
+
+Each field shows its name above what you type, an example when it is empty, and a
+short sentence about it under the form. When Save is refused, the field to change
+turns red and takes the cursor, and editing it clears the mark; nothing you typed
+is lost.
+
 The host field takes the same names, aliases, IPv6 addresses and pasted
 destinations as the single-host review. Tab and Shift+Tab stay within the form. Left/Right or Enter changes the credential
 source. Focus **Save** and press Enter to save; saving never launches a process.
@@ -213,6 +231,13 @@ workspace or another connection cannot be removed. Conflicting edits preserve
 the draft and require reopening it against the latest saved state.
 
 Saved connections appear immediately in the main catalog and after restart.
+Saved connections can also be used from Quick Actions: a shortcut such as
+*Connect to web-01* stores only which saved connection it opens and asks the Hub
+for the command each time, so renaming a connection or changing its address here
+updates every shortcut (see [SSH shortcuts](quick-actions.md#ssh-shortcuts)). Quick
+Actions only reads saved connections; adding, editing and removing them stays in
+the Hub. Removing a connection leaves its shortcuts in place, and they say that the
+host is no longer saved until you pick another.
 A field never drops text without telling you: a paste or key that would make a
 field longer than it allows, or that contains control or bidirectional
 characters, changes nothing and shows a short notice (also announced to screen
