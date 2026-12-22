@@ -509,7 +509,7 @@ impl ConnectionHubController {
 
     /// The connection list is showing with a row highlighted and nothing else
     /// owns the screen, so Insert and Copy can act on that row.
-    pub fn quick_actions_available(&self) -> bool {
+    pub fn row_actions_available(&self) -> bool {
         self.active
             && self.catalog_controls_visible()
             && !self.scan_notes_open
@@ -520,14 +520,14 @@ impl ConnectionHubController {
     /// from the list. It is prepared by the same checks as a review, and a
     /// connection that cannot be prepared says so instead.
     pub fn selected_openssh_command(&mut self) -> Option<String> {
-        if !self.quick_actions_available() {
+        if !self.row_actions_available() {
             return None;
         }
         let id = self.selected_entry()?.summary.id.clone();
         match self.runtime.prepare_direct_openssh(&id) {
             Ok(prepared) => Some(prepared.user_owned_command()),
             Err(_) => {
-                self.direct_openssh_diagnostic = Some("connection-quick-unprepared");
+                self.direct_openssh_diagnostic = Some("connection-row-unprepared");
                 None
             }
         }
@@ -2651,7 +2651,7 @@ mod tests {
         assert!(controller.selected_openssh_command().is_none());
         controller.cancel_literal_destination_entry();
         controller.handle_key(HubKey::Enter, Box::new(|| {}));
-        assert!(!controller.quick_actions_available());
+        assert!(!controller.row_actions_available());
         controller.close();
 
         controller.open_ssh_picker("terminal-grid");

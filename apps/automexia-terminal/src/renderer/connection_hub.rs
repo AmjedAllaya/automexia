@@ -160,7 +160,7 @@ struct Layout {
     rows: Vec<(Rect, Rect)>,
     row_start: usize,
     /// The Insert and Copy buttons inside the highlighted row, when it has room.
-    quick_actions: Option<[Rect; 2]>,
+    row_actions: Option<[Rect; 2]>,
     inspector: Option<Rect>,
     edit_tags: Option<Rect>,
     setup_panel: Option<Rect>,
@@ -585,7 +585,7 @@ impl ConnectionHub {
         {
             return Some(ConnectionHubHit::BeginTagEditor);
         }
-        if let Some([insert, copy]) = layout.quick_actions {
+        if let Some([insert, copy]) = layout.row_actions {
             if insert.contains(mouse_x, mouse_y) {
                 return Some(ConnectionHubHit::InsertSelected);
             }
@@ -997,7 +997,7 @@ impl ConnectionHub {
                 );
             }
             // The highlighted row's text stops short of its buttons.
-            let actions = layout.quick_actions.filter(|_| row.selected);
+            let actions = layout.row_actions.filter(|_| row.selected);
             let room = |character_width: f32| {
                 actions.map_or(usize::MAX, |[insert, _]| {
                     ((insert.x - row_rect.x - 20.0) / character_width).max(1.0) as usize
@@ -1783,7 +1783,7 @@ impl ConnectionHub {
         let notes_button = notes_button
             .filter(clear_of_controls)
             .filter(|button| rescan.is_none_or(|rescan| rects_apart(*button, rescan)));
-        let quick_actions = (catalog_chrome_visible
+        let row_actions = (catalog_chrome_visible
             && !review_ready
             && !overlay_active
             && !connection_review_active)
@@ -1791,7 +1791,7 @@ impl ConnectionHub {
                 let selected =
                     presentation.view.rows.iter().position(|row| row.selected)?;
                 let &(row, favorite) = rows.get(selected.checked_sub(row_start)?)?;
-                quick_action_rects(row, favorite)
+                row_action_rects(row, favorite)
             })
             .flatten();
         Layout {
@@ -1815,7 +1815,7 @@ impl ConnectionHub {
             close,
             rows,
             row_start,
-            quick_actions,
+            row_actions,
             inspector,
             edit_tags,
             setup_panel,
@@ -1906,11 +1906,11 @@ fn tabs_show_labels(layout: &Layout) -> bool {
 }
 
 /// The narrowest row that keeps a readable name beside its buttons.
-const QUICK_ACTIONS_MIN_ROW_WIDTH: f32 = 340.0;
+const ROW_ACTIONS_MIN_WIDTH: f32 = 340.0;
 
 /// Insert and Copy, left of the favorite star.
-fn quick_action_rects(row: Rect, favorite: Rect) -> Option<[Rect; 2]> {
-    (row.width >= QUICK_ACTIONS_MIN_ROW_WIDTH).then(|| {
+fn row_action_rects(row: Rect, favorite: Rect) -> Option<[Rect; 2]> {
+    (row.width >= ROW_ACTIONS_MIN_WIDTH).then(|| {
         let height = 28.0_f32.min(row.height - 8.0);
         let copy = Rect {
             x: favorite.x - 8.0 - 56.0,
@@ -2976,7 +2976,7 @@ fn managed_launch_recovery(diagnostic: &str) -> &'static str {
             "Command copied; paste and review it in your terminal"
         }
         "connection-trust-copy-failed" => "Clipboard unavailable; nothing was copied",
-        "connection-quick-unprepared" => "This connection cannot be prepared yet",
+        "connection-row-unprepared" => "This connection cannot be prepared yet",
         "connection-insert-terminal-busy" => {
             "A full-screen program owns the terminal; nothing was inserted"
         }
@@ -4662,7 +4662,7 @@ mod tests {
         for dimensions in [(1280.0, 800.0, 1.0), (720.0, 520.0, 1.0)] {
             let p = two_connections();
             let layout = ConnectionHub::layout(&p, dimensions);
-            let [insert, copy] = layout.quick_actions.expect("buttons on the row");
+            let [insert, copy] = layout.row_actions.expect("buttons on the row");
             let (row, favorite) = layout.rows[1];
             for button in [insert, copy] {
                 assert!(button.x > row.x && button.x + button.width <= favorite.x);
@@ -4694,16 +4694,16 @@ mod tests {
         let mut dialog = two_connections();
         dialog.tag_editor = Some(String::new());
         assert!(ConnectionHub::layout(&dialog, dimensions)
-            .quick_actions
+            .row_actions
             .is_none());
         let mut review = two_connections();
         review.view.route = HubRoute::Review;
         review.direct_openssh_review = Some(review_view());
         assert!(ConnectionHub::layout(&review, dimensions)
-            .quick_actions
+            .row_actions
             .is_none());
         let narrow = ConnectionHub::layout(&two_connections(), (340.0, 600.0, 1.0));
-        assert!(narrow.quick_actions.is_none());
+        assert!(narrow.row_actions.is_none());
     }
 
     #[test]
@@ -4743,12 +4743,12 @@ mod tests {
             "Command copied; paste and review it in your terminal"
         );
         assert!(!diagnostic_is_problem("connection-trust-command-copied"));
-        p.direct_openssh_diagnostic = Some("connection-quick-unprepared");
+        p.direct_openssh_diagnostic = Some("connection-row-unprepared");
         assert_eq!(
             status_summary(&p, ""),
             "This connection cannot be prepared yet"
         );
-        assert!(diagnostic_is_problem("connection-quick-unprepared"));
+        assert!(diagnostic_is_problem("connection-row-unprepared"));
     }
 
     #[test]

@@ -2643,7 +2643,7 @@ impl Screen<'_> {
                     Act::Hint(hint_config) => {
                         if !key.repeat {
                             self.start_hint_mode(hint_config.clone());
-                            self.retain_overlay_key(key);
+                            self.remember_hint_key(key);
                         }
                     }
                     Act::SearchForward => {
@@ -8496,6 +8496,12 @@ impl Screen<'_> {
         );
     }
 
+    fn remember_hint_key(&mut self, key: &rio_window::event::KeyEvent) {
+        self.retain_overlay_key(key);
+    }
+
+    /// An overlay that took this key keeps it until release, so that a repeat
+    /// cannot reach the terminal after the overlay closes.
     fn retain_overlay_key(&mut self, key: &rio_window::event::KeyEvent) {
         if key.state == ElementState::Pressed
             && !self.overlay_key_releases.contains(&key.physical_key)
@@ -8526,7 +8532,7 @@ impl Screen<'_> {
         if !self.hint_state.is_active() {
             return false;
         }
-        self.retain_overlay_key(key);
+        self.remember_hint_key(key);
         if key.state != ElementState::Pressed || key.repeat {
             return true;
         }

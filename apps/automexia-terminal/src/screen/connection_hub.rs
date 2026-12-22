@@ -301,7 +301,7 @@ fn managed_approval_action(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ListQuickAction {
+enum ListRowAction {
     Insert,
     Copy,
 }
@@ -309,23 +309,23 @@ enum ListQuickAction {
 /// Insert and Copy on the highlighted connection. Ctrl/Cmd+Enter and
 /// Ctrl/Cmd+C work even while typing in the search field; the plain `I` and `C`
 /// letters work once the list has focus, as they do on a review.
-fn list_quick_action(
+fn list_row_action(
     logical_key: &Key,
     physical_key: PhysicalKey,
     modifiers: ModifiersState,
     typing: bool,
-) -> Option<ListQuickAction> {
+) -> Option<ListRowAction> {
     // AltGr arrives as Ctrl+Alt and types a character.
     if modifiers.alt_key() {
         return None;
     }
     let chord = modifiers.control_key() || modifiers.super_key();
     if matches!(logical_key, Key::Named(NamedKey::Enter)) {
-        return chord.then_some(ListQuickAction::Insert);
+        return chord.then_some(ListRowAction::Insert);
     }
     match mnemonic_letter(logical_key, physical_key)? {
-        'c' if chord || !typing => Some(ListQuickAction::Copy),
-        'i' if !chord && !typing => Some(ListQuickAction::Insert),
+        'c' if chord || !typing => Some(ListRowAction::Copy),
+        'i' if !chord && !typing => Some(ListRowAction::Insert),
         _ => None,
     }
 }
@@ -1192,8 +1192,8 @@ impl Screen<'_> {
             }
         }
 
-        if self.connection_hub.quick_actions_available() {
-            if let Some(action) = list_quick_action(
+        if self.connection_hub.row_actions_available() {
+            if let Some(action) = list_row_action(
                 &key_event.logical_key,
                 key_event.physical_key,
                 modifiers,
@@ -1204,8 +1204,8 @@ impl Screen<'_> {
                 self.retain_overlay_key(key_event);
                 if !key_event.repeat {
                     match action {
-                        ListQuickAction::Insert => self.insert_selected_openssh_command(),
-                        ListQuickAction::Copy => {
+                        ListRowAction::Insert => self.insert_selected_openssh_command(),
+                        ListRowAction::Copy => {
                             self.copy_selected_openssh_command(clipboard)
                         }
                     }
@@ -1625,11 +1625,11 @@ mod tests {
         let none = ModifiersState::empty();
         let ctrl = ModifiersState::CONTROL;
         let action = |key: &Key, physical, modifiers, typing| {
-            list_quick_action(key, physical, modifiers, typing)
+            list_row_action(key, physical, modifiers, typing)
         };
         for (key, physical, expected) in [
-            ("i", KeyCode::KeyI, ListQuickAction::Insert),
-            ("c", KeyCode::KeyC, ListQuickAction::Copy),
+            ("i", KeyCode::KeyI, ListRowAction::Insert),
+            ("c", KeyCode::KeyC, ListRowAction::Copy),
         ] {
             let (key, physical) = (letter(key), code(physical));
             assert_eq!(action(&key, physical, none, false), Some(expected));
@@ -1639,11 +1639,11 @@ mod tests {
             for typing in [false, true] {
                 assert_eq!(
                     action(&enter, code(KeyCode::Enter), modifiers, typing),
-                    Some(ListQuickAction::Insert)
+                    Some(ListRowAction::Insert)
                 );
                 assert_eq!(
                     action(&letter("c"), code(KeyCode::KeyC), modifiers, typing),
-                    Some(ListQuickAction::Copy)
+                    Some(ListRowAction::Copy)
                 );
             }
         }
@@ -1657,7 +1657,7 @@ mod tests {
         // A layout without Latin letters uses the key's position.
         assert_eq!(
             action(&letter("с"), code(KeyCode::KeyC), none, false),
-            Some(ListQuickAction::Copy)
+            Some(ListRowAction::Copy)
         );
     }
 
