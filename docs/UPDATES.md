@@ -53,7 +53,13 @@ Planned behavior: the helper lists releases of this repository, ignores any that
 are not strictly newer by the shared version ordering, and verifies the signed
 checksums before reporting anything. Nothing is installed by a check.
 
-The selection and verification rules this will use exist in `automexia-update`.
+The source tree has `automexia-update-helper check`, which does this against
+GitHub and prints a JSON report. No package ships it and no command starts it
+yet; `amx update check` is the rest of step 4. It uses the proxy named by
+`HTTPS_PROXY` and related variables, or on Windows a fixed proxy from Internet
+Settings. It does not yet read macOS system proxy settings or proxy scripts.
+
+The selection and verification rules it uses exist in `automexia-update`.
 The release list only proposes a candidate: drafts and incomplete releases are
 skipped, download addresses are built from the repository and tag, and files that
 verify as another version are refused. A release is

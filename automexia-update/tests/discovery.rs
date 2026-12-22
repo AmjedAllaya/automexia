@@ -112,6 +112,10 @@ fn candidate(tag: &str, installed: &str) -> Candidate {
 fn addresses_come_from_the_repository_and_tag_only() {
     let candidate = candidate("v0.0.6-alpha", "0.0.5-alpha");
     assert_eq!(
+        Candidate::release_page(candidate.version()),
+        "https://github.com/AmjedAllaya/automexia/releases/tag/v0.0.6-alpha"
+    );
+    assert_eq!(
         candidate.asset_url("SHA256SUMS").as_deref(),
         Some("https://github.com/AmjedAllaya/automexia/releases/download/v0.0.6-alpha/SHA256SUMS")
     );

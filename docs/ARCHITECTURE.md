@@ -835,9 +835,15 @@ behavior. Optional discovery or review cannot become a second launch owner.
 process, clock or terminal I/O. A release exists to the product only after the
 signature over `SHA256SUMS` verifies against a pinned key, the signed comment
 names the version and source commit, the key may sign that version, and the
-manifest agrees with both. Only strictly newer releases are updates. Nothing in the
-product calls the library yet; the helper that downloads and applies releases is
-a later step. See [ADR 0114](adr/0114-in-app-updates.md) and the
+manifest agrees with both. Only strictly newer releases are updates.
+
+`automexia-update-helper` is a separate process and the only owner of update
+network access. It talks HTTPS to GitHub, checks certificates through the
+operating system, checks every redirect before following it, bounds each answer
+and the time it takes, and writes nothing to disk. It prints one versioned JSON
+report with no server-supplied text. The terminal does not link the HTTP or TLS
+libraries. Nothing starts the helper yet and no package ships it; applying a
+release is a later step. See [ADR 0114](adr/0114-in-app-updates.md) and the
 [updates guide](UPDATES.md).
 
 ## SSH integration ownership

@@ -18,6 +18,7 @@ use crate::version::{Channel, Version};
 pub const RELEASES_API_URL: &str =
     "https://api.github.com/repos/AmjedAllaya/automexia/releases?per_page=10";
 const DOWNLOAD_BASE: &str = "https://github.com/AmjedAllaya/automexia/releases/download";
+const RELEASE_PAGE_BASE: &str = "https://github.com/AmjedAllaya/automexia/releases/tag";
 
 /// Larger responses are refused before parsing.
 pub const MAX_LISTING_BYTES: usize = 4 * 1024 * 1024;
@@ -54,6 +55,11 @@ pub struct Candidate {
 impl Candidate {
     pub fn version(self) -> Version {
         self.version
+    }
+
+    /// The page where a person can read about and download this release.
+    pub fn release_page(version: Version) -> String {
+        format!("{RELEASE_PAGE_BASE}/{}", version.tag())
     }
 
     /// The address of one asset of this release, or `None` for a name that is not

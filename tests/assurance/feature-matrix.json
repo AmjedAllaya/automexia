@@ -1614,9 +1614,10 @@
     },
     {
       "id": "in-app-update-verification",
-      "title": "Version ordering and verification of signed release metadata for in-app updates",
+      "title": "Release discovery and verification of signed release metadata for in-app updates",
       "components": [
-        "automexia-update"
+        "automexia-update",
+        "automexia-update-helper"
       ],
       "documentation": {
         "guide": [
@@ -1634,7 +1635,7 @@
         "accessibility": {
           "level": "not_applicable",
           "evidence": [],
-          "rationale": "A pure library with no interface; the Updates page that uses it owns accessibility evidence."
+          "rationale": "A library and a helper that prints JSON, with no interface; the command and Updates page that use them own accessibility evidence."
         },
         "correctness": {
           "level": "pr",
@@ -1644,9 +1645,12 @@
             "automexia-update/src/checksums.rs",
             "automexia-update/src/artifact.rs",
             "automexia-update/tests/conformance.rs",
-          "automexia-update/src/discovery.rs",
-          "automexia-update/tests/discovery.rs",
+            "automexia-update/src/discovery.rs",
+            "automexia-update/tests/discovery.rs",
             "automexia-update/tests/published_release.rs",
+            "automexia-update/src/protocol.rs",
+            "automexia-update-helper/src/check.rs",
+            "automexia-update-helper/tests/check.rs",
             "tools/ci/test_update_conformance.py"
           ]
         },
@@ -1655,6 +1659,8 @@
           "evidence": [
             "automexia-update/src/release.rs",
             "automexia-update/src/keys.rs",
+            "automexia-update-helper/src/https.rs",
+            "supply-chain/reviews/2026-12-update-https-client.md",
             "automexia-update/tests/published_release.rs",
             "fuzz/fuzz_targets/update_release_metadata.rs",
             ".github/workflows/nightly.yml#fuzz",
@@ -1675,27 +1681,29 @@
           "evidence": [
             "automexia-update/src/release.rs",
             "automexia-update/src/checksums.rs",
-            "automexia-update/tests/published_release.rs"
+            "automexia-update/tests/published_release.rs",
+            "automexia-update-helper/src/https.rs"
           ],
-          "rationale": "Every input has a fixed byte and entry limit that is checked before parsing; the library holds no handles or threads."
+          "rationale": "Every input has a fixed byte and entry limit, and every request a time limit. The library holds no handles or threads; the helper is a short-lived process."
         },
         "storage_hygiene": {
           "level": "not_applicable",
           "evidence": [],
-          "rationale": "The library reads and writes nothing."
+          "rationale": "Neither the library nor the helper writes a file."
         },
         "resilience": {
           "level": "pr",
           "evidence": [
             "automexia-update/src/release.rs",
-            "automexia-update/tests/published_release.rs"
+            "automexia-update/tests/published_release.rs",
+            "automexia-update-helper/tests/check.rs"
           ],
           "rationale": "Every refusal is a typed result; a truncated, altered or unsigned release is never offered."
         },
         "visual_quality": {
           "level": "not_applicable",
           "evidence": [],
-          "rationale": "A pure library with no rendering."
+          "rationale": "Nothing is rendered."
         }
       },
       "platforms": {
@@ -1705,7 +1713,7 @@
             ".github/workflows/ci.yml#windows-compile",
             "automexia-update/src/release.rs"
           ],
-          "rationale": "The logic is platform independent; native test execution on Windows is added with the apply step."
+          "rationale": "Windows compiles the library and helper in CI; native test execution, system certificates and proxy settings are checked with the apply step."
         },
         "linux": {
           "level": "pr",
@@ -1721,7 +1729,7 @@
             ".github/workflows/ci.yml#macos-compile",
             "automexia-update/src/release.rs"
           ],
-          "rationale": "The logic is platform independent; native test execution on macOS is added with the apply step."
+          "rationale": "macOS compiles the library and helper in CI; native test execution and system certificates are checked with the apply step."
         }
       }
     }

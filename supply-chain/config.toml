@@ -1439,6 +1439,14 @@ criteria = "safe-to-deploy"
 version = "0.4.3"
 criteria = "safe-to-deploy"
 
+[[exemptions.http]]
+version = "1.6.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.httparse]]
+version = "1.10.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.hybrid-array]]
 version = "0.4.16"
 criteria = "safe-to-deploy"
@@ -1948,6 +1956,10 @@ criteria = "safe-to-deploy"
 version = "11.1.5"
 criteria = "safe-to-deploy"
 
+[[exemptions.openssl-probe]]
+version = "0.2.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.option-ext]]
 version = "0.2.0"
 criteria = "safe-to-deploy"
@@ -2250,6 +2262,10 @@ criteria = "safe-to-deploy"
 version = "0.17.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.ring]]
+version = "0.17.14"
+criteria = "safe-to-deploy"
+
 [[exemptions.rio-backend]]
 version = "0.4.0"
 criteria = "safe-to-deploy"
@@ -2310,6 +2326,30 @@ criteria = "safe-to-deploy"
 version = "1.1.6"
 criteria = "safe-to-deploy"
 
+[[exemptions.rustls]]
+version = "0.23.49"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustls-native-certs]]
+version = "0.8.5"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustls-pki-types]]
+version = "1.16.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustls-platform-verifier]]
+version = "0.7.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustls-platform-verifier-android]]
+version = "0.2.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustls-webpki]]
+version = "0.103.17"
+criteria = "safe-to-deploy"
+
 [[exemptions.rustversion]]
 version = "1.0.23"
 criteria = "safe-to-deploy"
@@ -2322,6 +2362,10 @@ criteria = "safe-to-run"
 version = "1.0.6"
 criteria = "safe-to-deploy"
 
+[[exemptions.schannel]]
+version = "0.1.31"
+criteria = "safe-to-deploy"
+
 [[exemptions.scoped-tls]]
 version = "1.0.1"
 criteria = "safe-to-deploy"
@@ -2332,6 +2376,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.sctk-adwaita]]
 version = "0.10.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.security-framework]]
+version = "3.7.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.semver]]
@@ -2710,12 +2758,28 @@ criteria = "safe-to-deploy"
 version = "0.8.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.untrusted]]
+version = "0.9.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.unty]]
 version = "0.0.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.ureq]]
+version = "3.6.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.ureq-proto]]
+version = "0.7.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.url]]
 version = "2.5.9"
+criteria = "safe-to-deploy"
+
+[[exemptions.utf8-zero]]
+version = "0.8.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.utf8_iter]]
@@ -2840,6 +2904,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.web-time]]
 version = "1.1.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.webpki-root-certs]]
+version = "1.0.12"
 criteria = "safe-to-deploy"
 
 [[exemptions.weezl]]
@@ -2994,6 +3062,10 @@ criteria = "safe-to-deploy"
 notes = "Version-specific compatibility review; see reviews/2026-12-windows-0.101.md. Not an independent full audit."
 
 [[exemptions.windows-sys]]
+version = "0.52.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.windows-sys]]
 version = "0.59.0"
 criteria = "safe-to-deploy"
 
@@ -3053,6 +3125,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.winnow]]
 version = "1.0.4"
+criteria = "safe-to-deploy"
+
+[[exemptions.winreg]]
+version = "0.56.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.winres]]

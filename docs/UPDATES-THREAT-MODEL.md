@@ -23,7 +23,7 @@ resources.
 | Release text, titles and the GitHub release body | Untrusted display text. Never used for a decision. Notes shown come from `update-info.json` |
 | Staged package bytes | Untrusted until verified again by the finisher at apply time |
 | The install folder and the per-user data folder | Writable by others in the worst case. Read through no-follow, private-permission adapters |
-| Local proxy and certificate settings | Honored, but never allowed to lower the signature checks |
+| Local proxy and certificate settings | Honored, but never allowed to lower the signature checks. Proxy settings come from the environment and, on Windows, a fixed proxy in Internet Settings; macOS system settings and proxy scripts are not read yet |
 
 The terminal process, the update helper and the finisher are three separate
 trust zones. Only the finisher holds elevated rights, and only for the time of

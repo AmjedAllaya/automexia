@@ -10,6 +10,7 @@ pub mod artifact;
 pub mod checksums;
 pub mod discovery;
 pub mod keys;
+pub mod protocol;
 pub mod release;
 pub mod version;
 
