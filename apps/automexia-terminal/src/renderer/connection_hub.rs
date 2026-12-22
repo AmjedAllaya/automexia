@@ -703,7 +703,11 @@ impl ConnectionHub {
             section_tab(
                 sugarloaf,
                 connections_tab,
-                if layout.compact { "" } else { "Connections" },
+                if tabs_show_labels(&layout) {
+                    "Connections"
+                } else {
+                    ""
+                },
                 "C",
                 connections_active,
                 &label,
@@ -712,7 +716,11 @@ impl ConnectionHub {
             section_tab(
                 sugarloaf,
                 workspaces_tab,
-                if layout.compact { "" } else { "Workspaces" },
+                if tabs_show_labels(&layout) {
+                    "Workspaces"
+                } else {
+                    ""
+                },
                 "W",
                 matches!(
                     presentation.view.route,
@@ -724,7 +732,11 @@ impl ConnectionHub {
             section_tab(
                 sugarloaf,
                 providers_tab,
-                if layout.compact { "" } else { "Providers" },
+                if tabs_show_labels(&layout) {
+                    "Providers"
+                } else {
+                    ""
+                },
                 "P",
                 matches!(
                     presentation.view.route,
@@ -737,7 +749,11 @@ impl ConnectionHub {
             section_tab(
                 sugarloaf,
                 credentials_tab,
-                if layout.compact { "" } else { "Vaults" },
+                if tabs_show_labels(&layout) {
+                    "Vaults"
+                } else {
+                    ""
+                },
                 "K",
                 false,
                 &label,
@@ -746,7 +762,11 @@ impl ConnectionHub {
             section_tab(
                 sugarloaf,
                 profiles_tab,
-                if layout.compact { "" } else { "Saved" },
+                if tabs_show_labels(&layout) {
+                    "Saved"
+                } else {
+                    ""
+                },
                 "N",
                 false,
                 &label,
@@ -1674,8 +1694,9 @@ impl ConnectionHub {
                 )
             });
         // Text batches outlive background quads in the renderer. Omit covered
-        // catalog rows entirely so their glyphs cannot paint over an editor.
-        let visible_rows = if overlay_active {
+        // catalog rows entirely so their glyphs cannot paint over an editor or
+        // the connection review, and so a click there cannot reach them.
+        let visible_rows = if overlay_active || connection_review_active {
             0
         } else {
             presentation.view.rows.len()
@@ -1821,7 +1842,17 @@ impl ConnectionHub {
             let tiny = panel.height < 180.0;
             let review_gap = if tiny { 4.0 } else { gap };
             let cards_top = panel.y + if tiny { 6.0 } else { 42.0 };
-            let cards_bottom = (primary.y - review_gap).max(cards_top + 1.0);
+            // A launch diagnostic is written just above the actions, so the
+            // cards end above it instead of running underneath.
+            let status_room = if panel.height >= 200.0
+                && presentation.direct_openssh_diagnostic.is_some()
+            {
+                14.0
+            } else {
+                0.0
+            };
+            let cards_bottom =
+                (primary.y - review_gap - status_room).max(cards_top + 1.0);
             if compact {
                 let height =
                     ((cards_bottom - cards_top - review_gap * 2.0) / 3.0).max(1.0);
@@ -1972,50 +2003,39 @@ fn notes_button_label(count: usize, compact: bool) -> String {
     }
 }
 
+/// Tabs carry their names when the header has room for all of them beside the
+/// title; otherwise each shows only its key.
+fn tabs_show_labels(layout: &Layout) -> bool {
+    !layout.compact && layout.card.width >= 760.0
+}
+
 fn hub_tabs(layout: &Layout) -> (Rect, Rect, Rect, Rect, Rect) {
     let gap = 6.0;
-    let width = if layout.compact { 34.0 } else { 92.0 };
-    let credentials = bounded_to(
-        Rect {
-            x: layout.close.x - gap - width,
-            y: layout.close.y,
-            width,
-            height: layout.close.height,
-        },
-        layout.card,
-    );
-    let providers = bounded_to(
-        Rect {
-            x: credentials.x - gap - width,
-            ..credentials
-        },
-        layout.card,
-    );
-    let workspaces = bounded_to(
-        Rect {
-            x: providers.x - gap - width,
-            y: providers.y,
-            width,
-            height: providers.height,
-        },
-        layout.card,
-    );
-    let connections = bounded_to(
-        Rect {
-            x: workspaces.x - gap - width,
-            y: workspaces.y,
-            width,
-            height: workspaces.height,
-        },
-        layout.card,
-    );
-    let profiles = bounded_to(
-        Rect {
-            x: connections.x - gap - width,
-            ..connections
-        },
-        layout.card,
-    );
+    // Each width holds that tab's name, its key and some padding, so a longer
+    // name never runs into its neighbour.
+    let [profiles_width, connections_width, workspaces_width, providers_width, credentials_width] =
+        if tabs_show_labels(layout) {
+            [84.0, 118.0, 112.0, 104.0, 84.0]
+        } else if layout.compact {
+            [34.0; 5]
+        } else {
+            [40.0; 5]
+        };
+    let tab_before = |right: Rect, width: f32| {
+        bounded_to(
+            Rect {
+                x: right.x - gap - width,
+                width,
+                ..right
+            },
+            layout.card,
+        )
+    };
+    let credentials = tab_before(layout.close, credentials_width);
+    let providers = tab_before(credentials, providers_width);
+    let workspaces = tab_before(providers, workspaces_width);
+    let connections = tab_before(workspaces, connections_width);
+    let profiles = tab_before(connections, profiles_width);
     (connections, workspaces, providers, credentials, profiles)
 }
 
@@ -2567,6 +2587,42 @@ fn tunnel_review_color(tunnel: &TunnelReviewView, theme: &UiTheme) -> [f32; 4] {
     }
 }
 
+/// Draw `value` word-wrapped to `width`, from the given point downwards and
+/// never past `bottom`, marking a cut with an ellipsis. Returns the y below the
+/// last line drawn.
+fn draw_wrapped(
+    sugarloaf: &mut Sugarloaf,
+    (x, mut y): (f32, f32),
+    (width, bottom): (f32, f32),
+    value: &str,
+    options: &DrawOpts,
+) -> f32 {
+    let advance = sugarloaf.text_mut().measure("0", options).max(1.0);
+    let line_height = options.font_size + 3.0;
+    let fitting = ((bottom - y) / line_height).floor().max(0.0) as usize;
+    for line in fitted_lines(value, (width / advance).floor() as usize, fitting) {
+        sugarloaf.text_mut().draw(x, y, &line, options);
+        y += line_height;
+    }
+    y
+}
+
+/// At most `max_lines` lines of `value`, each at most `max_graphemes` long; the
+/// last one ends in an ellipsis when some of the text did not fit.
+fn fitted_lines(value: &str, max_graphemes: usize, max_lines: usize) -> Vec<String> {
+    let mut lines = wrap_without_truncation(value, max_graphemes);
+    if lines.len() > max_lines {
+        lines.truncate(max_lines);
+        if let Some(last) = lines.last_mut() {
+            let kept = split_grapheme_prefix(last, max_graphemes.saturating_sub(1))
+                .0
+                .to_owned();
+            *last = format!("{}…", kept.trim_end());
+        }
+    }
+    lines
+}
+
 fn render_connection_review(
     sugarloaf: &mut Sugarloaf,
     panel: Rect,
@@ -2623,57 +2679,63 @@ fn render_connection_review(
                     .text_mut()
                     .draw(card.x + 8.0, card.y + 4.0, heading, &small);
             }
+            let value = text(11.0, color_u8(theme.text), false);
+            let caption = text(10.0, color_u8(theme.muted_text), false);
+            let width = card.width - 22.0;
+            let bottom = card.y + card.height - 6.0;
             if heading == "Safety" && card.height >= 52.0 {
                 if review.tunnels.is_empty() {
                     if let Some(section) = review.sections.get(4) {
-                        let maximum =
-                            ((card.width - 22.0) / 5.5).floor().max(12.0) as usize;
-                        for (line, chunk) in
-                            wrap_without_truncation(&section.summary, maximum)
-                                .into_iter()
-                                .enumerate()
-                        {
-                            sugarloaf.text_mut().draw(
-                                card.x + 11.0,
-                                card.y + 34.0 + line as f32 * 12.0,
-                                &chunk,
-                                &small,
-                            );
-                        }
-                    }
-                } else if card.height >= 76.0 {
-                    if let Some(section) = review.sections.get(4) {
-                        sugarloaf.text_mut().draw(
-                            card.x + 11.0,
-                            card.y + 34.0,
-                            &truncated(&section.summary, 48),
-                            &small,
+                        draw_wrapped(
+                            sugarloaf,
+                            (card.x + 11.0, card.y + 34.0),
+                            (width, bottom),
+                            &section.summary,
+                            &value,
                         );
                     }
-                    let tunnel = &review.tunnels[0];
-                    draw_hub_icon(
-                        sugarloaf,
-                        HubIcon::Connections,
-                        card.x + 9.0,
-                        card.y + 49.0,
-                        tunnel_review_color(tunnel, theme),
-                        theme.raised,
-                    );
-                    sugarloaf.text_mut().draw(
-                        card.x + 39.0,
-                        card.y + 54.0,
-                        &truncated(&tunnel_review_summary(tunnel), 54),
-                        &small,
-                    );
-                    if review.tunnels.len() > 1 && card.height >= 96.0 {
+                } else if card.height >= 76.0 {
+                    let mut y = card.y + 34.0;
+                    if let Some(section) = review.sections.get(4) {
+                        y = draw_wrapped(
+                            sugarloaf,
+                            (card.x + 11.0, y),
+                            (width, bottom),
+                            &section.summary,
+                            &value,
+                        ) + 6.0;
+                    }
+                    let mut shown = 0;
+                    for tunnel in &review.tunnels {
+                        if y + 28.0 > bottom {
+                            break;
+                        }
+                        draw_hub_icon(
+                            sugarloaf,
+                            HubIcon::Connections,
+                            card.x + 9.0,
+                            y,
+                            tunnel_review_color(tunnel, theme),
+                            theme.raised,
+                        );
+                        // Keep a line free for the count of hidden tunnels.
+                        let next = draw_wrapped(
+                            sugarloaf,
+                            (card.x + 39.0, y + 2.0),
+                            (card.width - 50.0, bottom - 14.0),
+                            &tunnel_review_summary(tunnel),
+                            &value,
+                        );
+                        y = next.max(y + 22.0) + 6.0;
+                        shown += 1;
+                    }
+                    let hidden = review.tunnels.len() - shown;
+                    if hidden > 0 && y + 12.0 <= bottom {
                         sugarloaf.text_mut().draw(
                             card.x + 39.0,
-                            card.y + 76.0,
-                            &format!(
-                                "+ {} more reviewed tunnel(s)",
-                                review.tunnels.len() - 1
-                            ),
-                            &small,
+                            y,
+                            &format!("+ {hidden} more reviewed tunnel(s)"),
+                            &caption,
                         );
                     }
                 } else {
@@ -2682,35 +2744,37 @@ fn render_connection_review(
                     } else {
                         "fresh Allow once required"
                     };
-                    sugarloaf.text_mut().draw(
-                        card.x + 11.0,
-                        card.y + 34.0,
-                        &truncated(
-                            &format!(
-                                "{} typed tunnel(s) · {confirmation}",
-                                review.tunnels.len()
-                            ),
-                            48,
+                    draw_wrapped(
+                        sugarloaf,
+                        (card.x + 11.0, card.y + 34.0),
+                        (width, bottom),
+                        &format!(
+                            "{} typed tunnel(s) · {confirmation}",
+                            review.tunnels.len()
                         ),
-                        &small,
+                        &value,
                     );
                 }
                 continue;
             }
             if card.height >= 104.0 {
-                for (line, index) in indices.into_iter().enumerate() {
+                let mut y = card.y + 34.0;
+                for index in indices {
                     if let Some(section) = review.sections.get(index) {
-                        let value = format!(
-                            "{} · {}",
+                        y = draw_wrapped(
+                            sugarloaf,
+                            (card.x + 11.0, y),
+                            (width, bottom),
                             section.heading,
-                            truncated(&section.summary, 40)
+                            &caption,
                         );
-                        sugarloaf.text_mut().draw(
-                            card.x + 11.0,
-                            card.y + 42.0 + line as f32 * 28.0,
+                        y = draw_wrapped(
+                            sugarloaf,
+                            (card.x + 11.0, y),
+                            (width, bottom),
+                            &section.summary,
                             &value,
-                            &small,
-                        );
+                        ) + 7.0;
                     }
                 }
             } else if card.height >= 52.0 {
@@ -2726,11 +2790,12 @@ fn render_connection_review(
                         .map(|section| section.summary.as_str()),
                 }
                 .unwrap_or("Review unavailable");
-                sugarloaf.text_mut().draw(
-                    card.x + 11.0,
-                    card.y + 34.0,
-                    &truncated(summary, 46),
-                    &small,
+                draw_wrapped(
+                    sugarloaf,
+                    (card.x + 11.0, card.y + 34.0),
+                    (width, bottom),
+                    summary,
+                    &value,
                 );
             }
         }
@@ -4294,7 +4359,25 @@ fn wrap_without_truncation(value: &str, max_graphemes: usize) -> Vec<String> {
     let mut remaining = value;
     let mut lines = Vec::new();
     while !remaining.is_empty() {
-        let (prefix, rest) = split_grapheme_prefix(remaining, maximum);
+        let (mut prefix, mut rest) = split_grapheme_prefix(remaining, maximum);
+        if !rest.is_empty() {
+            // Keep words whole: take the spaces that follow a finished word
+            // with it, or end the line after its last space when the cut would
+            // split a word. A very long word is still split.
+            if rest.starts_with(' ') {
+                let spaces = rest.len() - rest.trim_start_matches(' ').len();
+                prefix = &remaining[..prefix.len() + spaces];
+                rest = &remaining[prefix.len()..];
+            } else if !prefix.ends_with(' ') {
+                if let Some(space) = prefix.rfind(' ') {
+                    let head = &prefix[..=space];
+                    if !split_grapheme_prefix(head, maximum / 2).1.is_empty() {
+                        prefix = head;
+                        rest = &remaining[head.len()..];
+                    }
+                }
+            }
+        }
         lines.push(prefix.to_owned());
         remaining = rest;
     }
@@ -5951,5 +6034,125 @@ mod tests {
     fn inactive_surface_has_no_pointer_authority() {
         let hub = ConnectionHub::default();
         assert_eq!(hub.hit_test(10.0, 10.0, (1280.0, 720.0, 1.0)), None);
+    }
+    #[test]
+    fn the_review_draws_no_catalog_rows_under_itself_and_cannot_be_clicked_through() {
+        for dimensions in [(1280.0, 720.0, 1.0), (1920.0, 1080.0, 1.5)] {
+            let mut p = review_presentation();
+            p.view.rows = (0..3)
+                .map(
+                    |index| automexia_ui_model::connection_hub::ConnectionRowView {
+                        id: format!("shell-{index}"),
+                        display_name: format!("Shell {index}"),
+                        provider_label: "SSH",
+                        target: "shell.example.test".into(),
+                        identity: "System agent".into(),
+                        environment: "Development".into(),
+                        risk_label: "Low",
+                        state_label: "Saved",
+                        primary_action_label: "Review",
+                        favorite: false,
+                        selected: index == 0,
+                        accessibility_label: format!("Shell {index}"),
+                    },
+                )
+                .collect();
+            let layout = ConnectionHub::layout(&p, dimensions);
+            assert!(layout.rows.is_empty(), "rows would paint over the review");
+            let panel = layout.connection_review_panel.unwrap();
+            let mut hub = ConnectionHub::default();
+            hub.set_presentation(Some(p.clone()));
+            for step in 0..20 {
+                let hit = hub.hit_test(
+                    panel.x + panel.width * 0.2,
+                    panel.y + panel.height * step as f32 / 20.0,
+                    dimensions,
+                );
+                assert!(!matches!(
+                    hit,
+                    Some(
+                        ConnectionHubHit::SelectRow { .. }
+                            | ConnectionHubHit::ToggleFavorite { .. }
+                    )
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn review_cards_end_above_the_launch_diagnostic() {
+        for dimensions in [(1280.0, 720.0, 1.0), (1920.0, 1080.0, 1.5)] {
+            let mut p = review_presentation();
+            p.direct_openssh_diagnostic = Some("managed-launch-pending-review");
+            let layout = ConnectionHub::layout(&p, dimensions);
+            let copy = layout.connection_review_copy.unwrap();
+            for card in &layout.connection_review_cards {
+                // The status line is drawn 19 px above the action row.
+                assert!(card.y + card.height <= copy.y - 19.0, "{dimensions:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn header_tabs_fit_beside_each_other_and_show_names_only_when_there_is_room() {
+        for (dimensions, named) in [
+            ((1280.0, 720.0, 1.0), true),
+            ((900.0, 700.0, 1.0), true),
+            ((760.0, 600.0, 1.0), false),
+            ((700.0, 500.0, 1.0), false),
+            ((360.0, 280.0, 1.0), false),
+        ] {
+            let mut p = presentation();
+            p.view.content_state = HubContentState::Ready;
+            let layout = ConnectionHub::layout(&p, dimensions);
+            assert_eq!(tabs_show_labels(&layout), named, "{dimensions:?}");
+            let (connections, workspaces, providers, vaults, saved) = hub_tabs(&layout);
+            let ordered = [saved, connections, workspaces, providers, vaults];
+            for pair in ordered.windows(2) {
+                assert!(
+                    pair[0].x + pair[0].width <= pair[1].x,
+                    "tabs overlap at {dimensions:?}"
+                );
+            }
+            assert!(vaults.x + vaults.width <= layout.close.x);
+            if named {
+                // The longest names get the widest tabs, each wide enough for
+                // the name, its key and padding at about 7 px per letter.
+                for (tab, name) in [
+                    (saved, "Saved"),
+                    (connections, "Connections"),
+                    (workspaces, "Workspaces"),
+                    (providers, "Providers"),
+                    (vaults, "Vaults"),
+                ] {
+                    assert!(tab.width >= name.len() as f32 * 7.0 + 33.0, "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hub_text_wraps_between_words_and_keeps_every_character() {
+        for (value, limit, expected) in [
+            ("alpha beta gamma", 11, vec!["alpha beta ", "gamma"]),
+            ("alpha beta gamma", 12, vec!["alpha beta ", "gamma"]),
+            ("alpha beta", 5, vec!["alpha ", "beta"]),
+            // A word longer than the line is split, not dropped.
+            ("alphabetagamma", 5, vec!["alpha", "betag", "amma"]),
+            // A break that would leave a nearly empty line is not taken.
+            ("a bcdefghij", 8, vec!["a bcdefg", "hij"]),
+        ] {
+            let lines = wrap_without_truncation(value, limit);
+            assert_eq!(lines, expected, "{value:?} at {limit}");
+            assert_eq!(lines.concat(), value);
+        }
+    }
+
+    #[test]
+    fn text_that_does_not_fit_its_lines_says_so() {
+        assert_eq!(fitted_lines("alpha beta", 6, 5), ["alpha ", "beta"]);
+        assert_eq!(fitted_lines("alpha beta gamma", 6, 1), ["alpha…"]);
+        assert!(fitted_lines("alpha", 6, 0).is_empty());
+        assert_eq!(fitted_lines("", 6, 2), [""]);
     }
 }
