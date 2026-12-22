@@ -412,7 +412,8 @@ impl ProfileEditor {
                     }
                     base.push_str(grapheme);
                 }
-                base + &suffix
+                base.push_str(&suffix);
+                base
             })
             .find(|candidate| !taken.contains(candidate.as_str()))
             .unwrap_or_else(|| format!("{name} copy").chars().take(NAME_LIMIT).collect())
