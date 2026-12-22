@@ -945,6 +945,19 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertRegex(completed.stderr, r"automatic free hosted|scheduled")
 
+    def test_a_newer_merge_cannot_cancel_the_run_of_an_older_main_commit(self) -> None:
+        for old, new in (
+            ("pull_request.number || github.sha }}", "pull_request.number || github.ref }}"),
+            (
+                "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                "cancel-in-progress: true",
+            ),
+        ):
+            with self.subTest(mutation=new):
+                completed = self.run_checker_with_replacement(old, new)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn("its own run", completed.stderr)
+
     def test_the_reviewed_scheduled_workflows_are_exactly_the_watch_the_trend_and_the_train(self) -> None:
         completed = self.run_checker(
             ("workflows/s1-assurance.yml", "\nschedule:\n  - cron: '0 0 * * *'\n")

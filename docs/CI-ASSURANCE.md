@@ -385,22 +385,21 @@ pull request paging and both modes against an in-memory GitHub.
 
 ## Main policy
 
-`ci.yml` keeps one concurrency group per branch and never cancels a running run
-of `main`. GitHub still replaces an older *pending* run in a group with a newer
-one, so when merges land close together the older commit's run is cancelled
-before it starts. On 2026-12-11 five of the seven commits around the command-count
-failure had no completed run. Two pull requests had each passed on their own
-base, their merge was red, and no run on that merge commit said so; the failure
-surfaced several merges later on someone else's pull request.
+`ci.yml` gives every commit on `main` its own concurrency group, so a newer
+merge never cancels the run that retests an older one. Pull requests keep one
+group each, and a newer push replaces the running check. Before this, `main`
+shared one group: GitHub kept only the newest pending run, so when merges landed
+close together the older commits were never retested. On 2026-12-11 five of the
+seven commits around the command-count failure had no completed run.
 
-`main-policy.yml` closes that gap for the part of CI that catches this kind of
-failure. It runs on every push to `main` in a concurrency group named for the
-commit, so no run is ever replaced, and it executes the same Python policy
+`main-policy.yml` reports the most common failure of this kind early, because it
+needs only a hosted Linux runner. It runs on every push to `main` in a
+concurrency group named for the commit, and it executes the same Python policy
 commands as the `Repository and workflow policy` job in `ci.yml`: the Action pin
 check, the free-plan contract, the assurance policies, `validate_repository.py`
 and the complete `tools/ci` unittest suite. It leaves out the steps that download
 tools (actionlint, zizmor, Semgrep) and everything that compiles; the full CI run
-still covers those when it is not cancelled.
+covers those.
 
 - A red run is attached to the commit that caused it, so the culprit is the commit
   shown, not the next pull request to fail.
