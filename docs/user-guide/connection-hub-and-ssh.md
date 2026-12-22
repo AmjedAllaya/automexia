@@ -101,6 +101,11 @@ and Enter, Esc, Backspace or `D` to close; nothing is changed or run. `D` is
 available only while the results are showing, never while you type, and not
 while a host, tags, a change or the file review is open.
 
+A connection review replaces the list until you go back, so a click on it cannot
+select a connection behind it. Long details wrap between words inside their
+cards, port forwards that do not fit are counted rather than cut off, and a very
+narrow window shows the header tabs as their key letters.
+
 Use the arrows to select a connection and Enter to review it. The mouse wheel
 and a precision trackpad move the same selection one row at a time in the
 connection, workspace and provider lists and scroll the file list while you
