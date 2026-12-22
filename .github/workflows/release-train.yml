@@ -539,6 +539,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          AUTOMEXIA_RELEASE_TRAIN: ${{ vars.AUTOMEXIA_RELEASE_TRAIN }}
+          AUTOMEXIA_TRAIN_SKIP: ${{ vars.AUTOMEXIA_TRAIN_SKIP }}
+          AUTOMEXIA_FREEZE_PIPELINE_START: ${{ vars.AUTOMEXIA_FREEZE_PIPELINE_START }}
+          AUTOMEXIA_FREEZE_CUT: ${{ vars.AUTOMEXIA_FREEZE_CUT }}
+          AUTOMEXIA_FREEZE_DEADLINE: ${{ vars.AUTOMEXIA_FREEZE_DEADLINE }}
           WRITE: ${{ (github.event_name == 'workflow_dispatch' && inputs.now == '') || (github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') }}
         run: |
           set -euo pipefail

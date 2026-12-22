@@ -99,6 +99,7 @@ EXPECTED_WORKFLOWS = {
     'main-policy.yml',
     'nightly.yml',
     'release-train.yml',
+    'release-freeze.yml',
     'release.yml',
     'train-pr-gate.yml',
     'runner-capacity-retry.yml',
@@ -726,6 +727,40 @@ else:
                 f'only the release train smoke and prepare jobs may use the release-prepare environment and its one App '
                 f'private key secret, once each ({name})'
             )
+
+# The release freeze check: metadata only, from the base commit's tool, with read access alone,
+# so a pull request cannot change the check that judges it and the check cannot change anything.
+freeze_workflow = (wf/'release-freeze.yml').read_text(encoding='utf-8')
+freeze_live = '\n'.join(line for line in freeze_workflow.splitlines() if not line.lstrip().startswith('#'))
+freeze_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', freeze_live)
+if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', freeze_triggers.group('body')) if freeze_triggers else ())
+        != {'pull_request'}):
+    errors.append('the release freeze check must run only for pull requests')
+freeze_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', freeze_live)
+if re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', freeze_jobs.group('body') if freeze_jobs else '') != ['freeze']:
+    errors.append('the release freeze check must contain exactly the freeze job')
+for required, boundary in (
+    ('on:\n  pull_request:\n    branches: [main]\n'
+     '    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]\npermissions:\n  contents: read\n',
+     'a pull-request trigger on main for the changes that move a freeze and read-only permissions'),
+    ('concurrency:\n  group: release-freeze-${{ github.event.pull_request.number }}\n  cancel-in-progress: true\n',
+     'a concurrency group per pull request'),
+    ('    name: Release freeze\n    if: ${{ vars.AUTOMEXIA_FREEZE_MODE != \'off\' }}\n    runs-on: ubuntu-24.04\n'
+     '    timeout-minutes: 5\n    permissions:\n      contents: read\n      issues: read\n      pull-requests: read\n'
+     '    steps:\n', 'its off switch, hosted runner, timeout and three read permissions'),
+    ('          ref: ${{ github.event.pull_request.base.sha }}\n          path: trusted\n'
+     '          persist-credentials: false\n', 'the tool from the base commit without persisted credentials'),
+    ('          python3 "$tool" --event "$GITHUB_EVENT_PATH" ', 'the check reading the event file, not shell text'),
+    ('          tool=trusted/tools/ci/train_freeze.py\n', 'the check run from the base commit'),
+):
+    if freeze_live.count(required) != 1:
+        errors.append(f'the release freeze check is missing {boundary}')
+if freeze_live.count('uses: actions/checkout@') != 1:
+    errors.append('the release freeze check may check out only the base commit')
+if re.search(r'(?m)^\s*(?:continue-on-error|environment|secrets):|\bsecrets\.|\bself-hosted\b|:\s*write\b'
+             r'|pull_request_target|workflow_run|github\.event\.pull_request\.head|github\.head_ref',
+             freeze_live):
+    errors.append('the release freeze check must stay read-only, secret-free and never read the pull request\'s code')
 
 # The release pull request gate: judges only train/ pull requests from this repository, from a
 # trusted checkout of the base branch, with read access alone, so a pull request cannot change

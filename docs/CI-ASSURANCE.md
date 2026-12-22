@@ -46,6 +46,7 @@ repository has since become public, which removes that plan limit; see
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
 | `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, the Saturday rehearsal of that pull request, the weekly go/no-go report and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan), [Release train preparation](#release-train-preparation), [Release train rehearsal](#release-train-rehearsal) and [Release train report](#release-train-report) |
+| `.github/workflows/release-freeze.yml` | Tells every pull request on `main` whether it lands in the release train's freeze; reports by default, see [Release freeze check](#release-freeze-check) |
 | `.github/workflows/train-pr-gate.yml` | Judges pull requests from `train/` branches only: the allowed files, generator equality and the reviewed notes; see [Release train preparation](#release-train-preparation) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
 | `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI, first-alpha build or release train rehearsal run whose only failures are hosted jobs that never received a runner (and the first-alpha gate that follows them), within a per-workflow attempt budget; see [Runner capacity retry](#runner-capacity-retry) |
@@ -314,6 +315,25 @@ The contract freezes the job's condition, its write condition, the dry-run switc
 permissions and that the tools run from the code checkout. `test_train_report.py` covers
 every row, the decision, the page against golden files and the writes against an in-memory
 GitHub with the same path allowlist as the real client.
+
+## Release freeze check
+
+`.github/workflows/release-freeze.yml` runs on the pull request events that can change the
+answer (opened, synchronize, reopened, labeled, unlabeled, ready for review), with the
+tool from the base commit. It reads the event file, the week's train issue and release pull
+request and, for the pipeline freeze, the changed file names. It writes nothing.
+
+| Property | Value |
+|---|---|
+| Cost | One hosted Linux job of seconds, hard-stopped at 5 minutes |
+| Permissions | `contents`, `issues` and `pull-requests` read; no secrets |
+| Off switch | `AUTOMEXIA_FREEZE_MODE=off`; a freeze also needs `AUTOMEXIA_RELEASE_TRAIN=on` |
+| Modes | `report` (default) never fails; `enforce` fails a frozen pull request and fails closed when GitHub cannot be read |
+
+The contract freezes its triggers, permissions, the base-commit checkout, the event-file
+input and the absence of any write, secret or pull request code. `test_train_freeze.py`
+covers every window edge, every way a train freezes nothing, the override, the file and
+pull request paging and both modes against an in-memory GitHub.
 
 ## Main policy
 

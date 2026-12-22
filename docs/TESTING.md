@@ -3061,6 +3061,13 @@ quotes the marker, walks several pages, and puts no unvalidated decision or resu
 the issue. Invalid evidence is an error, while a missing record says the run stopped
 before its evidence job.
 
+`test_train_freeze.py` proves the freeze check: each window edge to the minute, the
+variables read in UTC and refused when malformed or out of order, every way a train freezes
+nothing, the five frozen directories, the override label, the release pull request (and a
+fork that borrows its branch name), paging of pull requests and files, both names of a
+renamed file, and the report and enforce modes on errors. A consistency test keeps the
+default cut equal to the Friday cron.
+
 `test_train_report.py` proves the go/no-go report. Each row is checked for pass, fail,
 unknown and not run; four reports (all green, one red, unreadable data, and the same data
 judged for alpha and for stable) are compared with golden files under

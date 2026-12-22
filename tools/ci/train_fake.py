@@ -66,15 +66,15 @@ class FakeRoutes:
                 return self.reply(200, self.pulls_reply)
             wanted = arguments["state"][0]
             return self.reply(200, [item for item in self.pulls if not isinstance(item, dict)
-                                    or item.get("state", "open") == wanted])
+                                    or wanted == "all" or item.get("state", "open") == wanted])
         if method == "GET" and route.startswith("compare/"):
             return self.reply(200, {"behind_by": self.behind})
         if method == "GET" and route.startswith("commits/"):
             return self.reply(200, self.commit_checks.get(parts[1], self.checks))
         if method == "GET" and route == "issues":
-            assert arguments["labels"] == ["release-train"]
-            wanted = arguments["state"][0]
-            found = [item for item in self.issues if wanted == "all" or item.get("state", "open") == wanted]
+            wanted, label = arguments["state"][0], arguments["labels"][0]
+            found = [item for item in self.issues if (wanted == "all" or item.get("state", "open") == wanted)
+                     and label in item.get("labels", ["release-train"])]
             return self.reply(200, paged(found))
         if method == "GET" and route == "labels":
             return self.reply(200, paged(self.labels))
