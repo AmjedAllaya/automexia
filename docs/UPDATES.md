@@ -53,8 +53,7 @@ updater is delivery step 11.
 Status: Available
 
 `amx update check` (or `automexia update check`) says whether a newer release is
-published. It installs nothing, and on a portable installation it names the
-command that does. Automexia does not check by itself yet.
+published. It installs nothing. Automexia does not check by itself yet.
 
 The check runs in a separate program, `automexia-update-helper`, so the terminal
 opens no connection. The helper asks GitHub over HTTPS, using your system's
@@ -76,6 +75,9 @@ reached, that the certificate was not trusted, or how long GitHub asked to wait.
 ## Installing an update
 
 Status: Implemented in source (portable ZIP and tarball only)
+
+Installing is switched off until the whole update path has passed on every
+platform. To try it before then, set `AUTOMEXIA_UPDATE_PREVIEW=1`.
 
 `amx update install` downloads the newest release, verifies it, and replaces the
 files of this installation. Windows that are already open keep running the old

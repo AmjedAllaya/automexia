@@ -1,6 +1,7 @@
 //! `automexia update install` and `rollback`. The helper downloads, verifies and
 //! replaces files; this starts it, one step at a time, and says what happened.
 
+use std::ffi::OsStr;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -12,14 +13,36 @@ use automexia_update::{Candidate, Version};
 
 use super::update_check::{HELPER, RELEASES_PAGE};
 
+/// Installing stays switched off until the whole update path has passed on every
+/// platform (ADR 0114). Set this to `1` to try it before then.
+pub(super) const PREVIEW_VARIABLE: &str = "AUTOMEXIA_UPDATE_PREVIEW";
+
+pub(super) fn switched_on() -> bool {
+    enabled(std::env::var_os(PREVIEW_VARIABLE).as_deref())
+}
+
+fn enabled(value: Option<&OsStr>) -> bool {
+    value.is_some_and(|value| value == "1")
+}
+
 /// Runs the helper with one argument and returns what it printed.
 type Ask<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
 
 pub(super) fn install<W: Write>(
     helper: &Path,
     running: &str,
+    switched_on: bool,
     output: &mut W,
 ) -> io::Result<u8> {
+    if !switched_on {
+        writeln!(
+            output,
+            "Installing from inside Automexia is not switched on yet. Download \
+             releases from {RELEASES_PAGE}\n\
+             To try it before then, set {PREVIEW_VARIABLE}=1."
+        )?;
+        return Ok(1);
+    }
     if !helper.is_file() {
         return absent(output);
     }
@@ -351,11 +374,32 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let absent = directory.path().join(HELPER);
         let mut output = Vec::new();
-        assert_eq!(install(&absent, RUNNING, &mut output).unwrap(), 1);
+        assert_eq!(install(&absent, RUNNING, true, &mut output).unwrap(), 1);
         assert_eq!(rollback(&absent, RUNNING, &mut output).unwrap(), 1);
         assert!(String::from_utf8(output)
             .unwrap()
             .contains("does not include"));
+    }
+
+    #[test]
+    fn installing_is_off_unless_it_is_asked_for() {
+        for (value, expected) in [
+            (None, false),
+            (Some(""), false),
+            (Some("0"), false),
+            (Some("true"), false),
+            (Some("1"), true),
+        ] {
+            assert_eq!(enabled(value.map(OsStr::new)), expected, "{value:?}");
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let helper = directory.path().join(HELPER);
+        std::fs::write(&helper, "never run").unwrap();
+        let mut output = Vec::new();
+        assert_eq!(install(&helper, RUNNING, false, &mut output).unwrap(), 1);
+        let text = String::from_utf8(output).unwrap();
+        assert!(text.contains("not switched on yet"), "{text}");
+        assert!(text.contains(PREVIEW_VARIABLE), "{text}");
     }
 
     // System programs stand in for the helper: writing a script while other

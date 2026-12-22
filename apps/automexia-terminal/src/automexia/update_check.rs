@@ -35,11 +35,13 @@ pub fn execute(command: &UpdateCommand) -> io::Result<u8> {
     let code = match command.action {
         UpdateAction::Check => {
             let answer = ask(&helper, DEADLINE);
-            let installable = installs_itself(&ThisCopy::current());
+            let installable = super::update_install::switched_on()
+                && installs_itself(&ThisCopy::current());
             report(&answer, running, installable, &mut output)?
         }
         UpdateAction::Install => {
-            super::update_install::install(&helper, running, &mut output)?
+            let switched_on = super::update_install::switched_on();
+            super::update_install::install(&helper, running, switched_on, &mut output)?
         }
         UpdateAction::Rollback => {
             super::update_install::rollback(&helper, running, &mut output)?

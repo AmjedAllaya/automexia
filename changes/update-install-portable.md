@@ -1,5 +1,5 @@
 Added
 
-- `amx update install` downloads, verifies and installs the newest release over a
-  portable ZIP or tarball installation, keeping your own files in that folder.
-- `amx update rollback` puts back the version the last install replaced.
+- `amx update install` and `amx update rollback` update a portable ZIP or tarball
+  installation and take the update back, keeping your own files in that folder.
+  Installing is switched off for now: set `AUTOMEXIA_UPDATE_PREVIEW=1` to try it.
