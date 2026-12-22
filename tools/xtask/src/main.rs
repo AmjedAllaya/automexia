@@ -3578,11 +3578,13 @@ fn verify_architecture() -> TaskResult {
             && powershell_view.contains("0xF107F")
             && powershell_view.contains("0xF0C82")
             && powershell_view.contains("0xF19F6")
-            && powershell_view.contains("255;92;122")
+            && powershell_view.contains("$ansiColor = '31'")
             && powershell_view.contains("PSVersionTable.PSVersion.Major -ge 7")
             && powershell_view.contains("[Console]::IsOutputRedirected")
             && powershell_view.contains("WindowSize.Width -ge 96")
-            && powershell_view.contains("38;5;${legacyColor}"),
+            && powershell_view.contains("$escape[${ansiColor}m")
+            && !powershell_view.contains("38;2;")
+            && !powershell_view.contains("38;5;"),
         "PowerShell filesystem view does not keep composite folder badges and width-safe colors beside native object names",
     )?;
     let posix_folder_filter =

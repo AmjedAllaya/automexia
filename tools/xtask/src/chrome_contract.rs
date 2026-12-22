@@ -5,15 +5,15 @@ pub(super) fn shared_modal_tokens(
     confirmation: &str,
     theme: &str,
 ) -> bool {
-    palette.contains("MODAL_SHADOW as SHADOW_COLOR")
+    themed_shadow(palette)
         && themed_consumer(palette)
-        && confirmation.contains("MODAL_SHADOW as SHADOW")
+        && themed_shadow(confirmation)
         && confirmation.contains("crate::renderer::ui_theme::{")
         && themed_consumer(confirmation)
         && !palette.contains("const BG_COLOR:")
         && !confirmation.contains("const CARD:")
         && !confirmation.contains("const SCRIM:")
-        && rgba(theme, "MODAL_SHADOW").is_some_and(|value| value[3] > 0.0)
+        && single_shadow_owner(theme)
         && live_terminal_exterior(palette)
         && live_terminal_exterior(confirmation)
         && !theme.contains("const MODAL_SCRIM:")
@@ -69,29 +69,33 @@ fn opaque_projection(source: &str) -> bool {
     compact.ends_with(",1.0,]")
 }
 
-fn rgba(source: &str, name: &str) -> Option<[f32; 4]> {
-    // The checked owner deliberately uses literal normalized RGBA constants.
+/// A modal draws the shadow of the active theme, never one of its own.
+fn themed_shadow(source: &str) -> bool {
+    source.contains("theme.modal_shadow()")
+        && !source.contains("const SHADOW:")
+        && !source.contains("const SHADOW_COLOR:")
+}
+
+/// The theme owns one modal shadow strength and softens it for light palettes.
+fn single_shadow_owner(theme: &str) -> bool {
+    theme.matches("fn modal_shadow(").count() == 1
+        && theme.contains("self.shadow(MODAL_SHADOW_ALPHA)")
+        && alpha(theme, "MODAL_SHADOW_ALPHA").is_some_and(|value| value > 0.0)
+}
+
+fn alpha(source: &str, name: &str) -> Option<f32> {
+    // The checked owner deliberately uses a literal normalized constant.
     // Reject ambiguous copies, expressions and nonfinite values rather than
     // pretending this small ownership guard is a Rust parser or pixel oracle.
-    let prefix = format!("pub(crate) const {name}: [f32; 4] = [");
+    let prefix = format!("const {name}: f32 = ");
     let mut matches = source.match_indices(&prefix);
     let (start, _) = matches.next()?;
     if matches.next().is_some() {
         return None;
     }
-    let values = source[start + prefix.len()..].split_once("];")?.0;
-    let mut parts = values.split(',');
-    let mut result = [0.0_f32; 4];
-    for value in &mut result {
-        *value = parts.next()?.trim().parse::<f32>().ok()?;
-        if !value.is_finite() || !(0.0..=1.0).contains(value) {
-            return None;
-        }
-    }
-    if parts.next().is_some() {
-        return None;
-    }
-    Some(result)
+    let value = source[start + prefix.len()..].split_once(';')?.0;
+    let value = value.trim().parse::<f32>().ok()?;
+    (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(value)
 }
 
 #[cfg(test)]
@@ -112,10 +116,8 @@ mod tests {
     #[test]
     fn shared_modal_guard_rejects_missing_and_competing_owners() {
         for palette in [
-            PALETTE.replace(
-                "MODAL_SHADOW as SHADOW_COLOR",
-                "OTHER_SHADOW as SHADOW_COLOR",
-            ),
+            PALETTE.replace("theme.modal_shadow()", "SHADOW_COLOR"),
+            format!("{PALETTE}\nconst SHADOW_COLOR: [f32; 4] = [0.0; 4];"),
             PALETTE.replace("theme: &UiTheme", "legacy: &UiTheme"),
             PALETTE.replace("theme.background", "CARD"),
             format!("{PALETTE}\nconst BG_COLOR: [f32; 4] = [0.0; 4];"),
@@ -123,7 +125,8 @@ mod tests {
             assert!(!shared_modal_tokens(&palette, CONFIRMATION, THEME));
         }
         for confirmation in [
-            CONFIRMATION.replace("MODAL_SHADOW as SHADOW", "OTHER_SHADOW as SHADOW"),
+            CONFIRMATION.replace("theme.modal_shadow()", "SHADOW"),
+            format!("{CONFIRMATION}\nconst SHADOW: [f32; 4] = [0.0; 4];"),
             CONFIRMATION.replace("theme.surface", "SURFACE"),
             CONFIRMATION.replace("theme.raised", "SURFACE_RAISED"),
             format!("{CONFIRMATION}\nconst SCRIM: [f32; 4] = [0.0; 4];"),
@@ -135,26 +138,23 @@ mod tests {
 
     #[test]
     fn shared_modal_guard_rejects_transparency_nonfinite_and_duplicate_tokens() {
-        for name in ["MODAL_SHADOW"] {
-            let prefix = format!("pub(crate) const {name}: [f32; 4] = [");
-            let start = THEME.find(&prefix).unwrap();
-            let end = start + THEME[start..].find("];").unwrap() + 2;
-            for values in [
-                "0.0, 0.0, 0.0, 0.0",
-                "NaN, 0.0, 0.0, 1.0",
-                "2.0, 0.0, 0.0, 1.0",
-                "0.0, 1.0",
-                "0.0, 0.0, 0.0, 1.0, 1.0",
-            ] {
-                let mut changed = THEME.to_owned();
-                changed.replace_range(start..end, &format!("{prefix}{values}];"));
-                assert!(!shared_modal_tokens(PALETTE, CONFIRMATION, &changed));
-            }
-            let missing = THEME.replacen(&THEME[start..end], "", 1);
-            assert!(!shared_modal_tokens(PALETTE, CONFIRMATION, &missing));
-            let duplicate = format!("{THEME}\n{}", &THEME[start..end]);
-            assert!(!shared_modal_tokens(PALETTE, CONFIRMATION, &duplicate));
+        let prefix = "const MODAL_SHADOW_ALPHA: f32 = ";
+        let start = THEME.find(prefix).unwrap();
+        let end = start + THEME[start..].find(';').unwrap() + 1;
+        for value in ["0.0", "NaN", "2.0", "-0.5", "0.5 * 2.0"] {
+            let mut changed = THEME.to_owned();
+            changed.replace_range(start..end, &format!("{prefix}{value};"));
+            assert!(
+                !shared_modal_tokens(PALETTE, CONFIRMATION, &changed),
+                "{value}"
+            );
         }
+        let missing = THEME.replacen(&THEME[start..end], "", 1);
+        assert!(!shared_modal_tokens(PALETTE, CONFIRMATION, &missing));
+        let duplicate = format!("{THEME}\n{}", &THEME[start..end]);
+        assert!(!shared_modal_tokens(PALETTE, CONFIRMATION, &duplicate));
+        let bypassed = THEME.replace("self.shadow(MODAL_SHADOW_ALPHA)", "[0.0; 4]");
+        assert!(!shared_modal_tokens(PALETTE, CONFIRMATION, &bypassed));
     }
 
     #[test]
