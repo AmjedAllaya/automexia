@@ -5059,6 +5059,9 @@ fn package_linux(
     } else {
         return Err(format!("unsupported Linux package architecture: {target}"));
     };
+    let [deb_receipt, rpm_receipt] =
+        install_receipt::write_system_receipts(output, target)?;
+
     for format in ["deb", "rpm"] {
         let mut nfpm = Command::new("nfpm");
         nfpm.args([
@@ -5089,6 +5092,8 @@ fn package_linux(
             "AUTOMEXIA_UPDATE_HELPER_BINARY",
             binary.with_file_name("automexia-update-helper"),
         )
+        .env("AUTOMEXIA_DEB_RECEIPT", &deb_receipt)
+        .env("AUTOMEXIA_RPM_RECEIPT", &rpm_receipt)
         .env("AUTOMEXIA_MANPAGE", &manpage)
         .env("AUTOMEXIA_CHANGELOG", &changelog)
         .env("AUTOMEXIA_DEBIAN_CHANGELOG", &debian_changelog)

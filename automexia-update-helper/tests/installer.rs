@@ -53,6 +53,8 @@ fn hand_over(
         version_of: &|_| None,
         helper,
         start: &start,
+        system_programs: Path::new("/usr/bin"),
+        elevate: &|_, _| panic!("an installer package is not installed as root"),
     };
     let result = apply(copy, installed(), KEYS, &system).result;
     (result, started.into_inner())

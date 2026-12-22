@@ -42,7 +42,7 @@ updater is delivery step 11.
 | 4 | The update helper and `amx update check`, without applying anything | Available |
 | 5 | Applying and rollback for Windows packages, with the install receipt they carry | Implemented in source; the installer has no rollback |
 | 6 | Applying and rollback for macOS | Not implemented (planned, step 6) |
-| 7 | Applying and rollback for Linux packages and portable archives | Implemented in source for the tarball; DEB and RPM are not implemented (planned, step 7) |
+| 7 | Applying and rollback for Linux packages and portable archives | Implemented in source; the DEB and RPM packages have no rollback |
 | 8 | The Updates page, indicator and "What's new" | Not implemented (planned, step 8) |
 | 9 | The scheduler topic, the first-run question, settings and opt-outs | Not implemented (planned, step 9) |
 | 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Not implemented (planned, step 10) |
@@ -74,15 +74,16 @@ reached, that the certificate was not trusted, or how long GitHub asked to wait.
 
 ## Installing an update
 
-Status: Implemented in source (portable ZIP, tarball and Windows installer)
+Status: Implemented in source (portable ZIP, tarball, Windows installer, DEB and
+RPM)
 
 Installing is switched off until the whole update path has passed on every
 platform. To try it before then, set `AUTOMEXIA_UPDATE_PREVIEW=1`.
 
 `amx update install` downloads the newest release, verifies it, and replaces the
 files of this installation. Windows that are already open keep running the old
-version until you restart them. An installation from a Mac disk image or a Linux
-package is told to download the release by hand.
+version until you restart them. An installation from a Mac disk image is told to
+download the release by hand.
 
 On an installation from the Windows installer, the helper gives the verified
 package to Windows Installer. Windows shows its progress and asks you to approve
@@ -91,9 +92,20 @@ finish. The new program is not started first, because an installer package
 cannot be tried without installing it; Windows Installer undoes an install that
 fails.
 
+On an installation from the DEB or RPM package, your system asks for an
+administrator, and a second copy of the helper does the work with those rights.
+It copies the waiting package into a folder only an administrator can change,
+verifies the signed files and that copy again, and installs it with `apt-get` or
+`dpkg`, or with `rpm` for an RPM. Where your system has no way to ask, as on some
+servers and remote sessions, the command prints the `sudo` command that does the
+same. The new program is not started first. An RPM that needs a library you do not
+have is not installed; use your package manager for that release. Only the copy
+in `/usr/bin` is updated this way.
+
 - A package says how it was delivered in an `install-receipt.json` beside the
-  program, for example `{"schema":1,"package":"linux-portable","arch":"x64"}`.
-  The portable archives carry one. A copy without a readable receipt is updated
+  program, or in `/usr/share/automexia` for a DEB or RPM, for example
+  `{"schema":1,"package":"linux-portable","arch":"x64"}`. The portable archives,
+  both Windows installers and the DEB and RPM carry one. A copy without a readable receipt is updated
   by hand, and nothing is downloaded for it.
 - The package is kept only if its size and checksum match the signed list. It
   waits, with the signed files, in the `updates` folder inside the configuration
@@ -123,8 +135,9 @@ machines arrives in step 10.
 
 Status: Implemented in source (portable ZIP and tarball only)
 
-On an installation from the Windows installer, going back means uninstalling it
-and installing the earlier release: the installer refuses older versions.
+On an installation from the Windows installer, DEB or RPM, going back means
+uninstalling it and installing the earlier release. The Windows installer refuses
+older versions, and the helper does not downgrade packages.
 
 For a portable installation, `amx update rollback` puts back the files the last
 install replaced. There is one step to go back. It does nothing if another

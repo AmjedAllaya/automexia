@@ -852,10 +852,12 @@ checksum, and `apply` verifies it again. For a portable installation it tries th
 new program and replaces the installation's own files, behind a journal that
 `rollback` and recovery read. For a Windows installer installation it starts a
 copy of itself from a private folder, which holds the verified package open and
-runs Windows Installer. The helper does not open the staging folder itself: the executable lends it
+runs Windows Installer. For a DEB or RPM installation it has `pkexec` run the
+packaged helper with administrator rights, which verifies a copy only an
+administrator can change before the system's package tool installs it. The helper does not open the staging folder itself: the executable lends it
 storage built on the terminal's private file adapter (`update_staging.rs`), so
-links and permissions there are handled in one place. Applying the other package
-kinds is a later step. See [ADR 0114](adr/0114-in-app-updates.md) and the
+links and permissions there are handled in one place. Applying a macOS disk image
+is a later step. See [ADR 0114](adr/0114-in-app-updates.md) and the
 [updates guide](UPDATES.md).
 
 ## SSH integration ownership

@@ -87,9 +87,14 @@ Facts that shape the design, all verified against the repository:
      supported system, so no copy of the helper is needed here.
    - macOS: the finisher mounts the image read-only, copies the bundle with
      `ditto`, and swaps the bundle, keeping `.previous`.
-   - Linux DEB and RPM: PackageKit through D-Bus when present, then `pkexec`
-     with a root helper that verifies from scratch, then a command the person
-     can copy. Signed APT and RPM repositories are a later, separate decision.
+   - Linux DEB and RPM: `pkexec` runs the helper with administrator rights,
+     which copies the package into a folder only an administrator can change,
+     verifies everything from scratch and installs that copy with `apt-get`,
+     `dpkg` or `rpm`. Where nothing can ask, the person gets the `sudo` command.
+     PackageKit was dropped: it would read the package from a folder the
+     person's own account can change after it was verified, and it treats an
+     unsigned package as untrusted. Signed APT and RPM repositories are a later,
+     separate decision.
    A finisher runs from a copy outside the install folder, never from the files
    it replaces, and never needs the terminal process to keep running.
 7. **Never trap the person.** Before replacing anything, the finisher keeps the

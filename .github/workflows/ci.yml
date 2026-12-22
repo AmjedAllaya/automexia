@@ -259,6 +259,13 @@ jobs:
       - name: Workspace unit and integration tests
         run: cargo nextest run --workspace --all-features --locked --profile ci
 
+      # The only check that the system's package tool accepts what the updater
+      # asks of it. The runner is disposable and lets the test use sudo.
+      - name: Install a test package the way the updater does
+        env:
+          AUTOMEXIA_TEST_SYSTEM_INSTALL: '1'
+        run: cargo test -p automexia-update-helper --test system_package --locked -- --ignored
+
       - name: QA runner contract mutations
         run: python3 tools/ci/test_qa.py
 

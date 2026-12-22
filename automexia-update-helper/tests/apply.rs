@@ -74,6 +74,8 @@ fn install(copy: &Installed, installed: &str, version_of: VersionOf) -> ApplyRes
         version_of,
         helper: Path::new("automexia-update-helper"),
         start: &|_, _| panic!("a portable package starts no installer"),
+        system_programs: Path::new("/usr/bin"),
+        elevate: &|_, _| panic!("a portable package needs no approval"),
     };
     apply(copy, installed, KEYS, &system).result
 }

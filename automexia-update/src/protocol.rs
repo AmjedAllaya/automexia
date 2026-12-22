@@ -13,6 +13,8 @@ use crate::version::Version;
 pub const PROTOCOL_VERSION: u32 = 1;
 /// A reader takes no more than this from the helper.
 pub const MAX_REPORT_BYTES: usize = 4 * 1024;
+/// The longest command a report asks the person to run.
+pub const MAX_COMMAND_BYTES: usize = 2 * 1024;
 /// A longer pause asked for by a server is cut to this.
 pub const MAX_RETRY_SECONDS: u64 = 24 * 60 * 60;
 
@@ -69,8 +71,10 @@ pub enum Failure {
     BadPackage,
     /// The new version did not start, so it was not installed.
     Unstartable,
-    /// Windows Installer could not be started.
+    /// The system's own installer could not be started or did not finish.
     Installer,
+    /// The person did not approve the installation.
+    NotApproved,
 }
 
 impl fmt::Display for Failure {
@@ -96,7 +100,8 @@ impl fmt::Display for Failure {
             }
             Self::BadPackage => "the package could not be unpacked safely",
             Self::Unstartable => "the new version did not start",
-            Self::Installer => "Windows Installer could not be started",
+            Self::Installer => "the system's installer did not finish",
+            Self::NotApproved => "the installation was not approved",
         })
     }
 }
@@ -160,7 +165,11 @@ impl ApplyReport {
         let report: Self = read(bytes)?;
         let well_formed = accepted(report.protocol, &report.installed)
             && match &report.result {
+                ApplyResult::Command { version, command } => {
+                    Version::parse(version).is_ok() && printable(command)
+                }
                 ApplyResult::Applied { version }
+                | ApplyResult::SystemInstalled { version }
                 | ApplyResult::Installer { version }
                 | ApplyResult::Restored { version } => Version::parse(version).is_ok(),
                 ApplyResult::Nothing
@@ -182,6 +191,16 @@ pub enum ApplyResult {
     Installer {
         version: String,
     },
+    /// The system's package tool installed the new version.
+    SystemInstalled {
+        version: String,
+    },
+    /// The new version is verified, and the person has to install it with
+    /// `command` because the system cannot ask them for approval here.
+    Command {
+        version: String,
+        command: String,
+    },
     /// The previous version is back in place.
     Restored {
         version: String,
@@ -200,6 +219,13 @@ fn read<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, UnreadableRep
         return Err(UnreadableReport);
     }
     serde_json::from_slice(bytes).map_err(|_| UnreadableReport)
+}
+
+/// A command line that is safe to print as it is.
+fn printable(command: &str) -> bool {
+    !command.is_empty()
+        && command.len() <= MAX_COMMAND_BYTES
+        && !command.chars().any(char::is_control)
 }
 
 fn accepted(protocol: u32, installed: &str) -> bool {
@@ -300,6 +326,13 @@ mod tests {
             ApplyResult::Restored {
                 version: "0.0.6-alpha".to_owned(),
             },
+            ApplyResult::SystemInstalled {
+                version: "0.0.7-alpha".to_owned(),
+            },
+            ApplyResult::Command {
+                version: "0.0.7-alpha".to_owned(),
+                command: "sudo '/usr/bin/automexia-update-helper'".to_owned(),
+            },
             ApplyResult::Nothing,
             ApplyResult::Manual,
             ApplyResult::Failed {
@@ -315,6 +348,10 @@ mod tests {
             r#"{"protocol":1,"installed":"x","result":"nothing"}"#,
             r#"{"protocol":1,"installed":"0.0.6-alpha","result":"applied","version":"$(x)"}"#,
             r#"{"protocol":1,"installed":"0.0.6-alpha","result":"erased"}"#,
+            r#"{"protocol":1,"installed":"0.0.6-alpha","result":"command","version":"0.0.7-alpha","command":""}"#,
+            r#"{"protocol":1,"installed":"0.0.6-alpha","result":"command","version":"0.0.7-alpha","command":"a\nb"}"#,
+            r#"{"protocol":1,"installed":"0.0.6-alpha","result":"command","version":"x","command":"a"}"#,
+            r#"{"protocol":1,"installed":"0.0.6-alpha","result":"system_installed","version":"x"}"#,
         ] {
             assert!(ApplyReport::parse(text.as_bytes()).is_err(), "{text}");
             assert!(StageReport::parse(text.as_bytes()).is_err(), "{text}");

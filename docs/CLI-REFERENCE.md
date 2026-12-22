@@ -73,10 +73,10 @@ automexia update rollback
 this installation. It is switched off by default: set
 `AUTOMEXIA_UPDATE_PREVIEW=1` to use it before the updater is complete.
 `rollback` puts back the files the last install replaced. `install` works for the
-portable ZIP and tarball and for the Windows installer; other installations are
-told to download the release by hand. `rollback` works for the ZIP and tarball.
-They exit with `0` on success, or when there is nothing newer to install, and
-with `1` otherwise. See
+portable ZIP and tarball, the Windows installer and the Linux DEB and RPM
+packages; other installations are told to download the release by hand.
+`rollback` works for the ZIP and tarball. They exit with `0` on success, or when
+there is nothing newer to install, and with `1` otherwise. See
 [Installing an update](UPDATES.md#installing-an-update).
 
 ## Go to a place

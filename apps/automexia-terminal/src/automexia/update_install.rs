@@ -116,6 +116,24 @@ fn install_with<W: Write>(ask: Ask, running: &str, output: &mut W) -> io::Result
             )?;
             Ok(0)
         }
+        ApplyResult::SystemInstalled { version } => {
+            writeln!(
+                output,
+                "Automexia {version} is installed. Windows that are already open keep \
+                 running {running} until you restart them.\n\
+                 To go back, uninstall it and install the earlier release from \
+                 {RELEASES_PAGE}"
+            )?;
+            Ok(0)
+        }
+        ApplyResult::Command { version, command } => {
+            writeln!(
+                output,
+                "Automexia {version} is verified but not installed: your system did not \
+                 give approval.\nTo install it yourself, run:\n  {command}"
+            )?;
+            Ok(1)
+        }
         ApplyResult::Failed { failure } => {
             writeln!(output, "Could not install the update: {failure}.")?;
             Ok(1)
@@ -176,9 +194,10 @@ fn rollback_with<W: Write>(ask: Ask, running: &str, output: &mut W) -> io::Resul
             writeln!(output, "Could not go back: {failure}.")?;
             Ok(1)
         }
-        ApplyResult::Applied { .. } | ApplyResult::Installer { .. } => {
-            unusable(Unusable::NoAnswer, output)
-        }
+        ApplyResult::Applied { .. }
+        | ApplyResult::Installer { .. }
+        | ApplyResult::SystemInstalled { .. }
+        | ApplyResult::Command { .. } => unusable(Unusable::NoAnswer, output),
     }
 }
 

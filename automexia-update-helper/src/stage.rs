@@ -4,15 +4,25 @@
 use std::io::{self, Read, Seek, Write};
 use std::path::PathBuf;
 
+use automexia_update::checksums::MAX_CHECKSUMS_BYTES;
 use automexia_update::protocol::{Failure, StageReport, StageResult};
+use automexia_update::release::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES};
 use automexia_update::{
     parse_receipt, Artifact, ArtifactCheck, Candidate, Package, ReleaseKey,
     SignedRelease, Version,
 };
 
 use crate::check::{newest_verified, Fetch, Problem};
-use crate::installer;
 use crate::portable::Format;
+use crate::{installer, system_package};
+
+/// The signed files that prove a waiting package, as they are kept beside it,
+/// and their size limits.
+pub const PROOF_FILES: [(&str, usize); 3] = [
+    ("SHA256SUMS", MAX_CHECKSUMS_BYTES),
+    ("SHA256SUMS.minisig", MAX_SIGNATURE_BYTES),
+    ("release-manifest.json", MAX_MANIFEST_BYTES),
+];
 
 /// What only the installed program knows: how it was delivered and where a
 /// download waits. The program implements it with its private file adapter.
@@ -42,6 +52,10 @@ pub trait Installation {
 
     /// A private folder for the copy of the helper that runs an installer.
     fn finisher_folder(&self) -> io::Result<PathBuf>;
+
+    /// The folder where downloads and their proof wait, for a program that
+    /// verifies them again.
+    fn staging_folder(&self) -> io::Result<PathBuf>;
 }
 
 /// A download that another program is about to read.
@@ -131,7 +145,9 @@ pub fn installs_itself(installation: &dyn Installation) -> bool {
 
 /// Whether the helper can install a package of this kind.
 pub(crate) fn supported(package: Package) -> bool {
-    Format::of(package).is_some() || installer::takes(package)
+    Format::of(package).is_some()
+        || installer::takes(package)
+        || system_package::takes(package)
 }
 
 pub(crate) fn package(installation: &dyn Installation) -> Option<Package> {

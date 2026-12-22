@@ -70,7 +70,7 @@ impl Fetch for Memory {
 // A tiny release of two portable archives, signed with a throwaway key that was
 // discarded after signing.
 pub const KEYS: &[ReleaseKey] = &[ReleaseKey {
-    public_key: "RWQwcPJRCdQYI3EcVzXagaDPbEyWsE6TUlzRBofYvk8ACSh1pg8+3J4y",
+    public_key: "RWQT5baKAuK+uP3sSFfvwXR6LgKdbOY202X4cbZ8sbdoPN/wtNN18O31",
     first_version: "1.0.0-alpha",
     last_version: None,
     revoked: false,
@@ -93,6 +93,11 @@ pub const MSI: &str = "automexia-1.2.3-alpha-windows-x64-installer.msi";
 pub const MSI_BYTES: &[u8] = include_bytes!(
     "../fixtures/throwaway-release/automexia-1.2.3-alpha-windows-x64-installer.msi"
 );
+pub const DEB: &str = "automexia-1.2.3-alpha-linux-debian-ubuntu-x64.deb";
+pub const DEB_BYTES: &[u8] = include_bytes!(
+    "../fixtures/throwaway-release/automexia-1.2.3-alpha-linux-debian-ubuntu-x64.deb"
+);
+pub const PACKAGED: &str = r#"{"schema":1,"package":"linux-deb","arch":"x64"}"#;
 pub const INSTALLER: &str = r#"{"schema":1,"package":"windows-msi","arch":"x64"}"#;
 pub const LINUX: &str = r#"{"schema":1,"package":"linux-portable","arch":"x64"}"#;
 pub const WINDOWS: &str = r#"{"schema":1,"package":"windows-portable","arch":"x64"}"#;
@@ -119,6 +124,7 @@ pub fn release() -> Memory {
     memory.serve(&url(TARBALL), TARBALL_BYTES);
     memory.serve(&url(ZIP), ZIP_BYTES);
     memory.serve(&url(MSI), MSI_BYTES);
+    memory.serve(&url(DEB), DEB_BYTES);
     memory
 }
 
@@ -137,6 +143,8 @@ pub struct Installed {
     pub keep_error: bool,
     /// Where a helper copy for the installer may be put.
     pub finisher: Option<PathBuf>,
+    /// Where the downloads and their proof are, for a program to read.
+    pub staging: Option<PathBuf>,
 }
 
 impl Installed {
@@ -208,6 +216,12 @@ impl Installation for Installed {
             path: PathBuf::from(name),
             file,
         }))
+    }
+
+    fn staging_folder(&self) -> io::Result<PathBuf> {
+        self.staging
+            .clone()
+            .ok_or_else(|| io::ErrorKind::PermissionDenied.into())
     }
 
     fn finisher_folder(&self) -> io::Result<PathBuf> {

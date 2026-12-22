@@ -51,6 +51,30 @@ fn only_published_portable_targets_have_a_receipt() {
 }
 
 #[test]
+fn system_packages_say_which_package_they_are() {
+    use super::install_receipt::{system_receipt, write_system_receipts};
+
+    let output = tempfile::tempdir().unwrap();
+    let target = "aarch64-unknown-linux-gnu";
+    let written = write_system_receipts(output.path(), target).unwrap();
+    for (path, format) in written.iter().zip(["deb", "rpm"]) {
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            format!(
+                "{{\"schema\":1,\"package\":\"linux-{format}\",\"arch\":\"arm64\"}}\n"
+            )
+        );
+    }
+    for (format, target) in [
+        ("msi", "x86_64-unknown-linux-gnu"),
+        ("deb", "x86_64-pc-windows-msvc"),
+        ("rpm", "riscv64gc-unknown-linux-gnu"),
+    ] {
+        assert!(system_receipt(format, target).is_err(), "{format} {target}");
+    }
+}
+
+#[test]
 fn portable_packages_preserve_all_runtime_binaries_and_target_names() {
     // Windows ships bsdtar with ZIP support; GNU tar uses tar.gz here.
     let native_extension = if cfg!(windows) { "zip" } else { "tar.gz" };

@@ -4,6 +4,7 @@
 
 # Brand, font, archive, and executable assets must never undergo normalization.
 *.bmp binary
+*.deb binary
 *.dll binary
 *.dmg binary
 *.exe binary
@@ -16,6 +17,7 @@
 *.msi binary
 *.otf binary
 *.png binary
+*.rpm binary
 *.ttf binary
 *.woff binary
 *.woff2 binary

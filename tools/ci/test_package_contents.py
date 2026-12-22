@@ -187,6 +187,32 @@ class PackageContentsTests(unittest.TestCase):
                 self.assertIs(matches[0]["expand"], True)
                 self.assertEqual(matches[0]["file_info"]["mode"], 0o755)
 
+    def test_linux_packages_say_what_they_are_and_name_the_approval(self):
+        package = yaml.safe_load(
+            (ROOT / "packaging/linux/nfpm.yaml").read_text(encoding="utf-8")
+        )
+        receipts = {
+            entry["packager"]: entry["src"] for entry in package["contents"]
+            if entry.get("dst") == "/usr/share/automexia/install-receipt.json"
+        }
+        self.assertEqual(receipts, {
+            "deb": "${AUTOMEXIA_DEB_RECEIPT}", "rpm": "${AUTOMEXIA_RPM_RECEIPT}",
+        })
+        policy = "io.github.AmjedAllaya.AutomexiaTerminal.policy"
+        entries = [
+            entry for entry in package["contents"]
+            if entry.get("dst") == "/usr/share/polkit-1/actions/" + policy
+        ]
+        self.assertEqual([entry["src"] for entry in entries], ["packaging/linux/" + policy])
+        action = ET.parse(ROOT / "packaging/linux" / policy).getroot().find("action")
+        annotations = {entry.attrib["key"]: entry.text for entry in action.findall("annotate")}
+        # The approval is for one command of one program, asked for every time.
+        self.assertEqual(annotations, {
+            "org.freedesktop.policykit.exec.path": "/usr/bin/automexia-update-helper",
+            "org.freedesktop.policykit.exec.argv1": "install-system",
+        })
+        self.assertEqual([entry.text for entry in action.find("defaults")], ["auth_admin"] * 3)
+
     def test_arm64_msi_references_each_companion_component(self):
         document = ET.parse(ROOT / "packaging/windows/automexia-arm64.wxs")
         ns = {"w": "http://wixtoolset.org/schemas/v4/wxs"}

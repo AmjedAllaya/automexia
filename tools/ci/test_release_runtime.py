@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 import unittest
 import zipfile
 
@@ -141,8 +142,13 @@ class ReleaseRuntimeTests(unittest.TestCase):
                 env[key] = str(binary)
             for key in ("AUTOMEXIA_MANPAGE", "AUTOMEXIA_CHANGELOG", "AUTOMEXIA_DEBIAN_CHANGELOG"):
                 env[key] = str(compressed)
+            for key in ("AUTOMEXIA_DEB_RECEIPT", "AUTOMEXIA_RPM_RECEIPT"):
+                receipt = root / (key.lower() + ".json")
+                receipt.write_text(key + "\n", encoding="utf-8")
+                env[key] = str(receipt)
+            released = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
             for kind, listing, version in ((kind, listing, version)
-                    for version in ("0.4.0", "0.0.1-alpha")
+                    for version in ("0.4.0", released)
                     for kind, listing in (("deb", [dpkg, "--contents"]), ("rpm", [rpm, "-qpl"]))):
                 env["AUTOMEXIA_VERSION"] = version
                 env["SOURCE_DATE_EPOCH"] = "1700000000"
@@ -158,7 +164,7 @@ class ReleaseRuntimeTests(unittest.TestCase):
                 query = [dpkg, "-f", str(package), "Version"] if kind == "deb" else [rpm, "-qp", "--queryformat", "%{VERSION}-%{RELEASE}", str(package)]
                 actual_version = subprocess.check_output(query, text=True, timeout=30).strip()
                 self.assertEqual(actual_version, version.replace("-", "~") + "-1")
-                if version == "0.0.1-alpha":
+                if version == released:
                     self.assertIn("(" + actual_version + ")", (ROOT / "packaging/linux/changelog.Debian").read_text().splitlines()[0])
                 before = package.read_bytes()
                 result = subprocess.run([nfpm, "package", "--config", "packaging/linux/nfpm.yaml",
@@ -184,6 +190,9 @@ class ReleaseRuntimeTests(unittest.TestCase):
                             archive.extractall(destination, filter="data")
                     for name in RUNTIMES:
                         self.assertEqual((destination / "usr/bin" / name).read_bytes(), binary.read_bytes())
+                    receipt = "AUTOMEXIA_" + kind.upper() + "_RECEIPT"
+                    self.assertEqual((destination / "usr/share/automexia/install-receipt.json").read_text(encoding="utf-8"),
+                                     receipt + "\n")
                     for name in (*SHELL_ASSETS, "bash/session.bash", "zsh/session/.zshenv"):
                         self.assertEqual((destination / "usr/share/automexia/shell-integration" / name).read_bytes(),
                                          (ROOT / "shell-integration" / name).read_bytes())

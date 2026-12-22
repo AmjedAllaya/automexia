@@ -5,11 +5,10 @@ use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use automexia_update::checksums::{is_plain_file_name, MAX_CHECKSUMS_BYTES};
-use automexia_update::release::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES};
+use automexia_update::checksums::is_plain_file_name;
 use automexia_update::{MAX_RECEIPT_BYTES, RECEIPT_FILE};
 use automexia_update_helper::{
-    open_unchangeable, Download, Held, Installation, Proof, Stored,
+    open_unchangeable, Download, Held, Installation, Proof, Stored, PROOF_FILES,
 };
 
 use super::private_fs::{self, PrivateFsError, WriteLock};
@@ -20,12 +19,6 @@ const LOCK: &str = "staging.lock";
 const FINISHER: &str = "finisher";
 /// Every release asset starts with this, so only downloads are ever cleared.
 const ASSET_PREFIX: &str = "automexia-";
-/// The signed files of the waiting release, and their size limits.
-const PROOF: [(&str, usize); 3] = [
-    ("SHA256SUMS", MAX_CHECKSUMS_BYTES),
-    ("SHA256SUMS.minisig", MAX_SIGNATURE_BYTES),
-    ("release-manifest.json", MAX_MANIFEST_BYTES),
-];
 
 /// The copy of Automexia that the running executable belongs to.
 pub struct ThisCopy {
@@ -54,6 +47,20 @@ impl ThisCopy {
     }
 }
 
+/// Where this copy's receipt may be. Packages put it beside the programs,
+/// except Linux system packages, whose programs share a `bin` folder and keep
+/// their data in `share`.
+fn receipt_folders(program: &Path) -> Vec<PathBuf> {
+    let mut folders = vec![program.to_path_buf()];
+    if cfg!(target_os = "linux") && program.file_name().is_some_and(|name| name == "bin")
+    {
+        if let Some(prefix) = program.parent() {
+            folders.push(prefix.join("share").join("automexia"));
+        }
+    }
+    folders
+}
+
 impl Installation for ThisCopy {
     fn program(&self) -> Option<PathBuf> {
         self.program.clone()
@@ -63,11 +70,17 @@ impl Installation for ThisCopy {
         let Some(program) = &self.program else {
             return Ok(None);
         };
-        private_fs::read_bounded_untrusted_regular(
-            &program.join(RECEIPT_FILE),
-            MAX_RECEIPT_BYTES,
-        )
-        .map_err(refused)
+        for folder in receipt_folders(program) {
+            let receipt = private_fs::read_bounded_untrusted_regular(
+                &folder.join(RECEIPT_FILE),
+                MAX_RECEIPT_BYTES,
+            )
+            .map_err(refused)?;
+            if receipt.is_some() {
+                return Ok(receipt);
+            }
+        }
+        Ok(None)
     }
 
     fn staged(&self, name: &str) -> io::Result<Option<Box<dyn Stored>>> {
@@ -100,7 +113,7 @@ impl Installation for ThisCopy {
     fn keep_proof(&self, proof: &Proof) -> io::Result<()> {
         let folder = self.folder()?;
         let parts = [&proof.checksums, &proof.signature, &proof.manifest];
-        for ((name, limit), bytes) in PROOF.into_iter().zip(parts) {
+        for ((name, limit), bytes) in PROOF_FILES.into_iter().zip(parts) {
             private_fs::atomic_write_private(
                 &folder,
                 &folder.join(name),
@@ -115,8 +128,8 @@ impl Installation for ThisCopy {
 
     fn proof(&self) -> io::Result<Option<Proof>> {
         let folder = self.folder()?;
-        let mut parts = Vec::with_capacity(PROOF.len());
-        for (name, limit) in PROOF {
+        let mut parts = Vec::with_capacity(PROOF_FILES.len());
+        for (name, limit) in PROOF_FILES {
             let part = private_fs::read_bounded_regular(&folder.join(name), limit)
                 .map_err(refused)?;
             let Some(part) = part else {
@@ -148,6 +161,10 @@ impl Installation for ThisCopy {
             path,
             file: Box::new(file),
         }))
+    }
+
+    fn staging_folder(&self) -> io::Result<PathBuf> {
+        self.folder()
     }
 
     fn finisher_folder(&self) -> io::Result<PathBuf> {
@@ -347,6 +364,26 @@ mod tests {
         assert_eq!(copy.receipt().unwrap().unwrap(), b"{}");
         fs::write(program.join(RECEIPT_FILE), vec![0; MAX_RECEIPT_BYTES + 1]).unwrap();
         assert!(copy.receipt().is_err());
+    }
+
+    #[test]
+    fn a_system_package_keeps_its_receipt_beside_its_other_data() {
+        let root = tempfile::tempdir().unwrap();
+        let mut copy = copy(root.path());
+        copy.program = Some(root.path().join("bin"));
+        let shared = root.path().join("share").join("automexia");
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(shared.join(RECEIPT_FILE), b"shared").unwrap();
+        let found = copy.receipt().unwrap();
+        if cfg!(target_os = "linux") {
+            assert_eq!(found.unwrap(), b"shared");
+        } else {
+            assert_eq!(found, None);
+        }
+        // A receipt beside the program is the one that counts.
+        fs::create_dir(root.path().join("bin")).unwrap();
+        fs::write(root.path().join("bin").join(RECEIPT_FILE), b"beside").unwrap();
+        assert_eq!(copy.receipt().unwrap().unwrap(), b"beside");
     }
 
     #[cfg(unix)]

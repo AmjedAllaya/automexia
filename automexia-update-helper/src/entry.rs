@@ -1,16 +1,23 @@
 //! `automexia-update-helper check|stage|apply|rollback` prints one line of JSON.
-//! `finish` is what `apply` starts from a copy to run a Windows installer.
+//! `finish` is what `apply` starts from a copy to run a Windows installer, and
+//! `install-system` is what it runs with administrator rights on Linux.
 
 use std::ffi::OsString;
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::thread;
 use std::time::Duration;
 
+use automexia_update::protocol::Failure;
 use automexia_update::{Arch, Version, RELEASE_KEYS};
 use serde::Serialize;
 
 use crate::installer::{self, finish, run_installer, start_detached};
+use crate::stage::package;
+use crate::system_package::{
+    self, elevate_with_pkexec, install_from, package_install_command,
+};
 use crate::{
     apply, check, rollback, stage, started_version, Https, Installation, System,
 };
@@ -34,6 +41,10 @@ pub fn run(
         Some("apply") => Command::Apply,
         Some("rollback") => Command::Rollback,
         Some(installer::FINISH) => Command::Finish,
+        Some(system_package::INSTALL_SYSTEM) => match arguments.next() {
+            Some(staging) => Command::InstallSystem(staging.into()),
+            None => return usage(),
+        },
         _ => return usage(),
     };
     if arguments.next().is_some() {
@@ -67,11 +78,61 @@ pub fn run(
                 version_of: &started_version,
                 helper: &helper,
                 start: &start_detached,
+                system_programs: Path::new(system_package::SYSTEM_PROGRAMS),
+                elevate: &elevate_with_pkexec,
             };
             print(&apply(installation, installed, RELEASE_KEYS, &system))
         }
         Command::Rollback => print(&rollback(installation, installed)),
         Command::Finish => run_finish(installation, installed),
+        Command::InstallSystem(staging) => {
+            run_install_system(installation, installed, &staging)
+        }
+    }
+}
+
+/// The privileged half of installing a system package. Its exit code is what the
+/// unprivileged half reads; the words are for a person who ran it by hand.
+fn run_install_system(
+    installation: &dyn Installation,
+    installed: Version,
+    staging: &Path,
+) -> ExitCode {
+    let system_programs = Path::new(system_package::SYSTEM_PROGRAMS);
+    // The receipt is read from this copy, which only an administrator can change.
+    let Some(kind) = package(installation)
+        .filter(|kind| system_package::takes(*kind))
+        .filter(|_| installation.program().as_deref() == Some(system_programs))
+    else {
+        eprintln!("automexia-update-helper: this copy was not installed from a package");
+        return ExitCode::FAILURE;
+    };
+    let outcome = install_from(
+        staging,
+        kind,
+        installed,
+        RELEASE_KEYS,
+        Path::new(system_package::PRIVATE_WORK),
+        &|package| {
+            let mut command =
+                package_install_command(kind, package).ok_or(io::ErrorKind::NotFound)?;
+            Ok(command.status()?.success())
+        },
+    );
+    match outcome {
+        Ok(version) => {
+            println!("Automexia {version} is installed.");
+            ExitCode::SUCCESS
+        }
+        Err(failure) => {
+            eprintln!("automexia-update-helper: not installed: {failure}");
+            match failure {
+                Failure::VerificationFailed | Failure::DownloadMismatch => {
+                    ExitCode::from(system_package::REFUSED)
+                }
+                _ => ExitCode::FAILURE,
+            }
+        }
     }
 }
 
@@ -98,21 +159,21 @@ fn run_finish(installation: &dyn Installation, installed: Version) -> ExitCode {
     }
 }
 
-#[derive(Clone, Copy)]
 enum Command {
     Check,
     Stage,
     Apply,
     Rollback,
     Finish,
+    InstallSystem(PathBuf),
 }
 
 impl Command {
-    fn deadline(self) -> Option<Duration> {
+    fn deadline(&self) -> Option<Duration> {
         match self {
             Self::Check => Some(CHECK_DEADLINE),
             Self::Stage => Some(STAGE_DEADLINE),
-            Self::Apply | Self::Rollback | Self::Finish => None,
+            Self::Apply | Self::Rollback | Self::Finish | Self::InstallSystem(_) => None,
         }
     }
 }
@@ -171,6 +232,10 @@ mod tests {
             Ok(None)
         }
 
+        fn staging_folder(&self) -> io::Result<PathBuf> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+
         fn finisher_folder(&self) -> io::Result<PathBuf> {
             Err(io::ErrorKind::Unsupported.into())
         }
@@ -185,10 +250,15 @@ mod tests {
             &["check", "--now"],
             &["stage", "other.msi"],
             &["finish", "other.msi"],
+            &["install-system"],
+            &["install-system", "one", "two"],
             &["--check"],
         ] {
             let given = arguments.iter().map(OsString::from);
             assert_eq!(run(given, &Nothing), ExitCode::from(2), "{arguments:?}");
         }
+        // A copy that no package installed does nothing with a folder.
+        let asked = ["install-system", "/tmp"].map(OsString::from);
+        assert_eq!(run(asked.into_iter(), &Nothing), ExitCode::FAILURE);
     }
 }

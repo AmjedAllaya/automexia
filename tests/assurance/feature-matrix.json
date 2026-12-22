@@ -1614,7 +1614,7 @@
     },
     {
       "id": "in-app-update-verification",
-      "title": "Discovery, verification and portable installation of in-app updates",
+      "title": "Discovery, verification and installation of in-app updates",
       "components": [
         "automexia-update",
         "automexia-update-helper"
@@ -1663,6 +1663,8 @@
             "automexia-update-helper/src/apply.rs",
             "automexia-update-helper/tests/apply.rs",
             "apps/automexia-terminal/src/automexia/update_install.rs",
+            "automexia-update-helper/src/system_package.rs",
+            "automexia-update-helper/tests/system_package.rs",
             "tools/xtask/src/portable_package_tests.rs"
           ]
         },
@@ -1680,7 +1682,9 @@
             ".github/workflows/nightly.yml#fuzz",
             "docs/UPDATES-THREAT-MODEL.md#threats-and-required-controls",
             "automexia-update-helper/src/portable.rs",
-            "automexia-update-helper/tests/apply.rs"
+            "automexia-update-helper/tests/apply.rs",
+            "automexia-update-helper/src/system_package.rs",
+            "automexia-update-helper/tests/system_package.rs"
           ]
         },
         "performance": {

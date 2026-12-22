@@ -13,9 +13,10 @@ use std::time::{Duration, Instant};
 use automexia_update::protocol::{ApplyReport, ApplyResult, Failure};
 use automexia_update::{verify_release, Channel, ReleaseKey, Version};
 
-use crate::installer;
 use crate::portable::{Folder, Format};
 use crate::stage::{matches_signature, package, supported, Installation};
+use crate::system_package::Elevated;
+use crate::{installer, system_package};
 
 /// How long the new program may take to say its version.
 const START_LIMIT: Duration = Duration::from_secs(30);
@@ -30,6 +31,10 @@ pub struct System<'a> {
     pub helper: &'a Path,
     /// Starts a program that keeps running after this one has ended.
     pub start: &'a dyn Fn(&Path, &str) -> io::Result<()>,
+    /// Where the system's packages put their programs.
+    pub system_programs: &'a Path,
+    /// Runs the helper with administrator rights on a staging folder.
+    pub elevate: &'a dyn Fn(&Path, &Path) -> io::Result<Elevated>,
 }
 
 /// Replaces this installation with the waiting package.
@@ -94,6 +99,28 @@ fn try_apply(
         return Ok(ApplyResult::Installer {
             version: version.to_string(),
         });
+    }
+    if system_package::takes(kind) {
+        drop(waiting);
+        // Only the packaged copy, in the system's own folder, is replaced by the
+        // package tool, and only that copy is run with administrator rights.
+        let program = installation.program();
+        let Some(name) = system
+            .helper
+            .file_name()
+            .filter(|_| program.as_deref() == Some(system.system_programs))
+        else {
+            return Ok(ApplyResult::Manual);
+        };
+        let staging = installation
+            .staging_folder()
+            .map_err(|_| Failure::Storage)?;
+        return system_package::hand_over(
+            &system.system_programs.join(name),
+            &staging,
+            version,
+            system.elevate,
+        );
     }
     let Some((program, format)) = portable(installation) else {
         return Ok(ApplyResult::Manual);

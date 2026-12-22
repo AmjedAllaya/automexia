@@ -6,8 +6,9 @@
 //! every answer. What it reads is trusted only after `automexia-update` verifies
 //! it. A check writes nothing. A download is kept only through the
 //! [`Installation`] the program gives it. Applying uses no network: a portable
-//! package replaces only the files it ships, and a Windows installer package is
-//! given to Windows Installer.
+//! package replaces only the files it ships, a Windows installer package is given
+//! to Windows Installer, and a DEB or RPM package to the system's package tool
+//! by a second copy of the helper that runs with administrator rights.
 
 #![forbid(unsafe_code)]
 
@@ -18,10 +19,16 @@ mod https;
 mod installer;
 mod portable;
 mod stage;
+mod system_package;
 
 pub use apply::{apply, rollback, started_version, System, VersionOf};
 pub use check::{check, Fetch, FetchError};
 pub use entry::run;
 pub use https::{user_agent, Https};
 pub use installer::{finish, open_unchangeable, run_installer, start_detached};
-pub use stage::{installs_itself, stage, Download, Held, Installation, Proof, Stored};
+pub use stage::{
+    installs_itself, stage, Download, Held, Installation, Proof, Stored, PROOF_FILES,
+};
+pub use system_package::{
+    elevate_with_pkexec, install_from, package_install_command, Elevated, SYSTEM_PROGRAMS,
+};
