@@ -35,6 +35,19 @@ merged PR and exact current-main identity. It does not require a second person.
 The public binary archive retains its existing branch and immutable-tag rules;
 release publication does not modify its protected metadata branch.
 
+## Ruleset for `main`
+
+[`rulesets/main.json`](rulesets/main.json) is the ruleset for the default
+branch, ready to import. With it active, GitHub itself refuses a merge unless
+every required check passed on a branch that is up to date with `main`, allows
+only squash merges through a pull request, and blocks force pushes and deletion.
+Nobody is on its bypass list.
+
+An administrator imports it under **Settings → Rules → Rulesets → New ruleset →
+Import a ruleset**, then runs the audit below to confirm it. To undo it, set the
+ruleset's enforcement to **Disabled**. The file alone changes nothing on GitHub.
+It does not cover `v*` tags or train branches, which stay planned.
+
 ## Re-running the audit
 
 Run the audit after any change to plan, visibility, collaborators, rulesets,
