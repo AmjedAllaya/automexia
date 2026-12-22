@@ -1,14 +1,19 @@
 name: Release train
-# The weekly release train starts here. This first version only decides and
-# reports: every Friday it collects the repository's facts, runs the tested
-# decision tool (tools/ci/release_train.py) and writes the week's plan to the job
-# summary and to the train-plan artifact. It creates no branch, pull request,
-# issue, tag or release, so nothing it does can change what ships.
+# The weekly release train starts here. Every Friday it collects the repository's
+# facts, runs the tested decision tool (tools/ci/release_train.py) and writes the
+# week's plan to the job summary and to the train-plan artifact. Only when the
+# owner turns the train fully on does a second job act on a "prepare" decision: it
+# builds the release preparation in memory with the repository's own generators
+# (tools/ci/train_prepare.py), commits it to the bot-owned branch train/<version>
+# through the Git Data API and opens or refreshes one pull request. It never
+# merges, tags, publishes or touches a workflow, so a person still decides.
 #
-# The off-switch fails safe. A scheduled run acts only when the repository
-# variable AUTOMEXIA_RELEASE_TRAIN is plan-only or on; unset, off or anything
-# else does nothing. A manual dispatch always works, and a pull request that
-# changes this file or the tool runs the same plan against the live repository.
+# The off-switch fails safe. A scheduled run plans when the repository variable
+# AUTOMEXIA_RELEASE_TRAIN is plan-only or on, and also prepares only when it is
+# on; unset, off or anything else does nothing. A manual dispatch always works
+# (mode prepare needs the release bot App and the release-prepare environment),
+# and a pull request that changes this file or the plan tool runs the same plan
+# against the live repository and prepares nothing.
 #
 # Scheduled workflows run only from the default branch, can be delayed or dropped
 # under load, and are attributed to whoever last edited the cron line, so nothing
@@ -20,18 +25,19 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'plan decides and reports; smoke checks that the release bot App can be used'
+        description: 'plan decides and reports; prepare also opens or refreshes the release pull request; smoke checks that the release bot App can be used'
         type: choice
         options:
           - plan
+          - prepare
           - smoke
         default: plan
       version:
-        description: 'Plan only. Optional: fail unless the plan prepares exactly this version'
+        description: 'Plan and prepare. Optional: fail unless the plan prepares exactly this version'
         type: string
         required: false
       now:
-        description: 'Plan only. Optional: decide as if it were this UTC time, such as 2026-12-25T14:41:00Z'
+        description: 'Plan only. Optional: decide as if it were this UTC time, such as 2026-12-25T14:41:00Z. Not allowed with prepare'
         type: string
         required: false
   pull_request:
@@ -47,9 +53,12 @@ concurrency:
 jobs:
   plan:
     name: Train plan
-    if: ${{ (github.event_name != 'schedule' || vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan') }}
+    if: ${{ (github.event_name != 'schedule' || vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan' || inputs.mode == 'prepare') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      decision: ${{ steps.decision.outputs.decision }}
+      head: ${{ steps.decision.outputs.head }}
     permissions:
       # Read access is all the plan needs: branches, tags and releases, the
       # checks of the head commit, open issues and pull requests, and the latest
@@ -101,6 +110,29 @@ jobs:
             args+=(--expect-version "$EXPECTED_VERSION")
           fi
           python3 "$tool" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Only a decision and the commit it was made from leave this job, each
+      # checked for its exact shape before another job can read it.
+      - name: Hand the decision to the next job
+        id: decision
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/train/train-plan.json"
+          decision="$(jq -r '.decision' "$plan")"
+          head="$(jq -r '.head // ""' "$plan")"
+          case "$decision" in
+            prepare | skip) ;;
+            *) echo "::error title=Unexpected decision::The plan did not say prepare or skip."; exit 1 ;;
+          esac
+          if [ "$decision" = prepare ] && ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=Unexpected head::A prepare decision must name the 40-character commit it was made from."
+            exit 1
+          fi
+          {
+            echo "decision=$decision"
+            echo "head=$head"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Keep the plan and the facts it came from
         if: ${{ always() }}
@@ -175,3 +207,86 @@ jobs:
             exit 1
           fi
           python3 code/tools/ci/release_train.py app-smoke --audit "$out/audit.json" --out "$out/smoke.json" --text | tee -a "$GITHUB_STEP_SUMMARY"
+
+  prepare:
+    name: Open the release pull request
+    needs: plan
+    # Never for a pull request, never for a simulated clock, and for a schedule
+    # only when the owner set the variable to on. The decision must be prepare.
+    if: ${{ needs.plan.outputs.decision == 'prepare' && ((github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'prepare' && inputs.now == '')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The App's private key lives only in this environment, which the owner
+    # limits to the default branch, so a dispatch from any other branch cannot
+    # reach it. A missing App fails this job loudly: the plan said to prepare.
+    environment: release-prepare
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      # The exact commit the plan was made from, so the preparation is built
+      # from what was planned even if the default branch has moved since.
+      - name: Check out the planned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.head }}
+          path: main
+          persist-credentials: false
+
+      - name: Download the plan and the facts it came from
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: train-plan
+          path: ${{ runner.temp }}/train
+
+      - name: Check that the release bot App is configured
+        shell: bash
+        env:
+          CLIENT_ID: ${{ vars.AUTOMEXIA_RELEASE_APP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error title=App not configured::The plan decided to prepare a release, but the repository variable AUTOMEXIA_RELEASE_APP_CLIENT_ID is not set. See the release bot section of docs/RELEASE-TRAIN.md."
+            exit 1
+          fi
+
+      # One hour, this repository only, and only the three permissions the
+      # preparation writes with. The action revokes the token when the job ends.
+      - name: Create a one-hour token for this repository
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.AUTOMEXIA_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Build the release preparation and open or refresh the pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/prepare"
+          mkdir -p "$out"
+          python3 code/tools/ci/train_prepare.py publish \
+            --plan "$RUNNER_TEMP/train/train-plan.json" \
+            --state "$RUNNER_TEMP/train/state.json" \
+            --root main --out "$out/prepare.json" --text | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the result of the preparation
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: train-prepare
+          path: ${{ runner.temp }}/prepare/
+          if-no-files-found: ignore
+          retention-days: 30

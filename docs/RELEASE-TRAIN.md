@@ -113,20 +113,74 @@ A release is started and published by the repository owner:
 - `.github/workflows/release-train.yml` runs the tool every Friday, but only when
   the owner has set `AUTOMEXIA_RELEASE_TRAIN` to `plan-only` or `on`. It collects
   the facts, writes the week's plan to the job summary and to the `train-plan`
-  artifact, and creates nothing else: no branch, pull request, issue, tag or
-  release. The owner can dispatch it at any time with `mode` set to `plan`, an
-  optional `version` that the plan must prepare for the run to pass, and an
-  optional `now` to simulate another time. A pull request that changes the workflow
-  or the tool runs the same plan against the live repository. Its other mode,
-  `smoke`, checks the release bot GitHub App without changing anything and says
-  `App not configured` when the App's client ID variable is not set. See
-  [Release train plan](CI-ASSURANCE.md#release-train-plan) for its cost, permissions
-  and the contract that freezes them.
-- Nothing prepares a release, rehearses one or opens a pull request yet; those are
-  later steps of the delivery plan.
+  artifact, and with `plan-only` creates nothing else. With `on`, a second job acts
+  on a `prepare` decision, as described next. The owner can dispatch the workflow
+  at any time with `mode` set to `plan`, to `prepare` (plan, then prepare) or to
+  `smoke`, an optional `version` that the plan must prepare for the run to pass, and
+  an optional `now` to simulate another time (not allowed with `prepare`). A pull
+  request that changes the workflow or the plan tool runs the same plan against the
+  live repository and prepares nothing. `smoke` checks the release bot GitHub App
+  without changing anything and says `App not configured` when the App's client ID
+  variable is not set. See [Release train plan](CI-ASSURANCE.md#release-train-plan)
+  and [Release train preparation](CI-ASSURANCE.md#release-train-preparation) for the
+  cost, permissions and the contract that freezes them.
+- `tools/ci/train_prepare.py` turns a `prepare` plan into one pull request. `build`
+  computes, in memory and from the exact commit the plan was made from, every file
+  of the preparation with the repository's own generators and checks each with that
+  generator's checker: the release notes draft, the version bump (manifests,
+  lockfiles, the Debian changelog and the AppStream release list) and the assembled
+  changelog. `publish` writes that result through the Git Data API as one commit
+  on `train/<version>`, signed by GitHub as the release bot, and opens or refreshes
+  one pull request titled `chore(release): <version>` with the `release-train`
+  label. A run that finds the branch already at the same tree and parent writes no
+  commit, no reference update and no pull request edit, so a second run changes
+  nothing. A closed pull request stays closed (reopen it to resume), a branch that
+  holds commits the train did not make is left alone, and a refresh that changes
+  the content replaces only the bot's own commit and resets the description.
+  The tool's API client can call only the dozen paths it needs; it cannot merge,
+  tag, release or touch a workflow.
+- `.github/workflows/train-pr-gate.yml` judges every pull request from a `train/`
+  branch of this repository. `Train pull request gate` runs `tools/ci/train_gate.py`
+  from a trusted checkout of the base branch and proves the branch changes nothing
+  but versions, the assembled changelog, the consumed fragments and this version's
+  notes, and that each file equals what the generators produce from the commit the
+  branch was cut from. A workflow, tool, packaging implementation or shell
+  integration file can never ride along. A reviewer's edits to the notes
+  highlights (and the matching Debian changelog bullets) are the one deliberate
+  difference. `Release notes reviewed` runs the strict notes check and stays red
+  while any `DRAFT` marker remains, which is how the pull request says that a
+  person still has to review the highlights. Neither job is a required check; the
+  go/no-go report reads them.
+- Nothing rehearses the candidate automatically, reports go/no-go, or publishes from
+  CI yet; those are later steps of the delivery plan.
 - [Release trust](RELEASE-TRUST.md) and
   [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
   trust and distribution contracts that every release keeps.
+
+### The release bot
+
+The train writes with a GitHub App, `automexia-release-bot`, and never with a
+personal token, so no write access is tied to a person, every token lives for one
+hour and is limited to this repository, GitHub signs the bot's commits, and a pull
+request opened by the App starts the same checks as any other.
+
+- Permissions: Contents, Pull requests and Issues read and write, Administration
+  and Metadata read. It has no Workflows, Secrets or Actions write permission, and
+  no webhook. The `smoke` job asks for Administration read only; the `prepare` job
+  asks for the three writes only. Neither asks for more than it uses.
+- Where the key lives: the secret `AUTOMEXIA_RELEASE_APP_PRIVATE_KEY` exists only in
+  the `release-prepare` environment, which the owner limits to the default branch,
+  and only the `smoke` and `prepare` jobs name it. The App's client ID is the
+  repository variable `AUTOMEXIA_RELEASE_APP_CLIENT_ID`.
+- Check it: dispatch the Release train workflow with `mode` set to `smoke`. It
+  reports `App not configured` when the variable is unset and otherwise proves the
+  token can read the administration settings.
+- If it is missing or broken: a `prepare` decision fails the job loudly with the
+  reason. It never skips silently, so a week is never lost without a message.
+- Rotate or revoke: generate a new private key for the App, replace the environment
+  secret, then delete the old key in the App's settings. To stop the bot at once,
+  suspend or uninstall the App, or delete the secret; the Friday plan keeps
+  reporting and the train prepares nothing.
 
 ## Calendar
 
@@ -223,8 +277,11 @@ leaves the train silent.
 
 - Set it under the repository's Settings, Secrets and variables, Actions,
   Variables. Create it as `plan-only` to start the Friday plan, which reports and
-  creates nothing, and as `on` when later steps add more; today the two behave the
-  same. Set it to `off`, or delete it, to stop the schedule.
+  creates nothing, and as `on` when the owner wants the train to also open or
+  refresh the release pull request after a `prepare` decision. Set it to `off`, or
+  delete it, to stop the schedule.
+- To cancel one prepared release, close its pull request: the train leaves a closed
+  pull request closed. Reopen it to resume.
 - To skip one week without stopping the train, put the ISO week in
   `AUTOMEXIA_TRAIN_SKIP`, for example `2026-W52`, or a list such as
   `2026-W52, 2027-W01`. The plan then skips that week and says so. Setting it to

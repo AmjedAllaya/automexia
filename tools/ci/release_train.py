@@ -933,7 +933,7 @@ def write_atomic(path: Path, text: str) -> None:
         raise
 
 
-def _read_json(path: Path, limit: int, label: str) -> Any:
+def read_json(path: Path, limit: int, label: str) -> Any:
     try:
         with path.open("rb") as stream:
             data = stream.read(limit + 1)
@@ -948,7 +948,7 @@ def _read_json(path: Path, limit: int, label: str) -> Any:
 
 
 def read_state(path: Path) -> dict:
-    return validate_state(_read_json(path, MAX_STATE_BYTES, "the state"))
+    return validate_state(read_json(path, MAX_STATE_BYTES, "the state"))
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -988,7 +988,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _emit(result: Mapping[str, Any], out: Path | None, text: bool) -> None:
+def emit(result: Mapping[str, Any], out: Path | None, text: bool) -> None:
     body = render(result)
     if out is not None:
         write_atomic(out, body)
@@ -1013,8 +1013,8 @@ def run(argv: list[str] | None, environ: Mapping[str, str], transport_factory: C
                          f"into {args.state_out.name}.\n")
         return 0
     if args.command == "app-smoke":
-        result = app_smoke(_read_json(args.audit, MAX_AUDIT_BYTES, "the audit report"))
-        _emit(result, args.out, args.text)
+        result = app_smoke(read_json(args.audit, MAX_AUDIT_BYTES, "the audit report"))
+        emit(result, args.out, args.text)
         return 0 if result["ok"] else 1
     state = read_state(args.state)
     if args.command == "plan":
@@ -1026,14 +1026,14 @@ def run(argv: list[str] | None, environ: Mapping[str, str], transport_factory: C
             except ValueError:
                 raise TrainError("--expect-version must be a release version such as 1.4.9-alpha") from None
         result = plan(state, moment, args.channel)
-        _emit(result, args.out, args.text)
+        emit(result, args.out, args.text)
         if expected is not None and result["version"] != expected:
             print(f"release_train: the plan does not prepare {expected} (decision: {result['decision']}, "
                   f"version: {result['version'] or 'none'})", file=sys.stderr)
             return 1
         return 0
     result = next_version(state, args.channel)
-    _emit(result, args.out, args.text)
+    emit(result, args.out, args.text)
     return 0 if result["version"] else 1
 
 

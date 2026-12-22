@@ -1,0 +1,97 @@
+name: Train pull request gate
+# A weekly release pull request comes from the bot-owned branch train/<version>.
+# This workflow judges only those pull requests and is skipped for every other
+# one. The gate job proves the branch changes nothing but what the release
+# preparation writes (versions, the assembled changelog, the consumed fragments
+# and this version's notes) and that each file equals what the repository's own
+# generators produce. The notes job fails while any DRAFT marker remains, which is
+# how the pull request says that a person still has to review the highlights.
+#
+# Both tools run from a trusted checkout of the base branch and read the pull
+# request only as data, so a pull request cannot change the check that judges it.
+# Neither job is a required check; the go/no-go report reads them. See
+# docs/RELEASE-TRAIN.md.
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: train-pr-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  gate:
+    name: Train pull request gate
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'train/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the trusted base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+
+      # The whole history, so the commit the branch was cut from is present even
+      # when the default branch has moved on since.
+      - name: Check out the pull request as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that only the release preparation changed
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/train-gate.log"
+          status=0
+          python3 trusted/tools/ci/train_gate.py --root pr --base "$BASE_SHA" --head "$HEAD_SHA" --branch "$HEAD_REF" > "$log" 2>&1 || status=$?
+          cat "$log"
+          {
+            echo '~~~text'
+            cat "$log"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  notes:
+    name: Release notes reviewed
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'train/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the trusted base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+
+      - name: Check out the pull request as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          persist-credentials: false
+
+      # Strict: a DRAFT marker, a placeholder or a missing section fails. The
+      # version is the branch name's suffix, which the tool validates.
+      - name: Check that the notes are reviewed
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          python3 trusted/tools/ci/release_notes.py --root pr check --version "${HEAD_REF#train/}"
