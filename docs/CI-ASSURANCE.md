@@ -933,6 +933,29 @@ the three security settings with the repository's own settings API calls.
 | Collaborators and pending invitations | one collaborator (the owner, administrator), no pending invitations; the `CODEOWNERS` user has push access | A second reviewer is release-train step 35 |
 | Rulesets and tag rules | none on `main` or `v*` | Planned: release-train step 34 |
 
+A maintenance session read the repository again at 22:06 UTC the same day with
+its own token. Secret scanning, push protection and private vulnerability
+reporting read back as enabled, Dependabot and immutable releases stayed
+enabled, and there were still no rulesets, tag rules or classic protection, so
+the owner's changes held and nothing else had moved.
+
+Ten rows need a repository administrator's token, such as the owner's GitHub
+CLI login. A maintenance session's token reports them as not readable, and the
+audit says so instead of guessing. Re-read them with an administrator's token
+after changing any of these settings:
+
+- Actions policy, default `GITHUB_TOKEN` permissions, and approval before
+  outside contributors' workflows run.
+- Repository secret names and repository variable names.
+- Environments and their protection rules.
+- Code scanning results uploaded.
+- Collaborators, pending invitations, and whether every `CODEOWNERS` user has
+  push access.
+
+Every row the owner's run read on 2026-12-21 is either already fine or listed
+above with the release-train step that changes it, so no administrator row is
+waiting for a reading.
+
 Stale claims corrected in the same change: this document, both guides in
 `.github/` that described a private repository, `.github/SECURITY-BOUNDARIES.md`,
 `GOVERNANCE.md`, `CONTRIBUTING.md`, the feature lists in
@@ -947,8 +970,20 @@ Stale claims left for the step that changes their owner:
 |---|---|---|
 | The contract mode is named `github-free-private`, and the stable-release finding `github-free-private-manual-governance` carries the same name | `.github/repository-protection.json`, `.github/scripts/check_free_plan_contract.py`, `tools/ci/stable_release.py` | Release-train step 34, which rewrites the contract when enforcement turns on |
 | The free-plan contract rejects artifact attestations, dependency review and environments as paid-only private features | `.github/scripts/check_free_plan_contract.py` | Lifted by the steps that adopt each feature: 26, 32 and 23 |
-| The source repository is named `AmjedAllaya/automexia-terminal`; the Linux Early Access authorizer compares the live repository name with it | `tools/ci/public_distribution.py`, `tests/assurance/release-trust-policy-v1.json`, `Cargo.toml` package metadata, the configuration starter link | Release-train step 4, which already edits `public_distribution.py` |
 | Releases are described as produced under the private plan without attestations | `docs/RELEASE-TRUST.md` | Release-train step 26 |
+
+The source repository's former name, which this table first assigned to
+release-train step 4, was corrected on 2026-12-21 because step 4 shipped
+without it. The Linux Early Access authorizer now pins `AmjedAllaya/automexia`
+and rejects the former name, and the release trust policy, the `Cargo.toml`
+package links, the documentation link in the application and in new
+configuration files, the security-report link in the issue chooser and
+`SECURITY.md`, the WSL clone command and the secret upload commands name the
+current repository. `tools/ci/test_source_repository_identity.py` keeps every
+pinned copy equal to `EXPECTED_REPOSITORY` in
+`tools/ci/repository_protection.py` and fails when a tracked file outside
+accepted ADRs, dated research audits and links to past workflow runs names the
+former repository.
 
 Accepted ADRs and dated research audits keep their historical wording; a later
 ADR records a changed decision.

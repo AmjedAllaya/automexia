@@ -1013,6 +1013,10 @@ Only fields represented by the platform override schema are accepted there.
 Top-level cursor, fonts, bindings, hints, panel, and developer settings remain
 shared. Navigation safety clamps run after the platform merge.
 
+A value that only macOS has, such as the `Metal` backend or the `NativeTab`
+navigation mode, may be named in a `[platform]` table of a file that is shared
+between computers. Other systems ignore it.
+
 ## Session recovery
 
 `[session-recovery]` accepts `enabled` (default `true`), `startup-prompt`
@@ -1055,6 +1059,38 @@ process when the configuration reloads, and stops recording WSL use. A running d
 keeps using memory, so turn this off if you prefer WSL to stop when idle. See
 [slow `wsl` launches](TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open) for
 what keep-warm does and does not change.
+
+## Check a configuration file
+
+`automexia config check` says whether a configuration file loads. It opens no
+window, imports no legacy configuration and writes nothing, so it is safe to
+run before copying a file into place or after editing one:
+
+```text
+$ automexia config check
+Checking /home/example/.config/automexia/config.toml
+warning: `window.opactiy` is not a setting this version reads
+Result: Automexia loads this file, with 1 warning.
+```
+
+Without a file name it checks the file Automexia loads. With
+`automexia config check <FILE>` it checks another file, looking up named themes
+in the configuration directory as loading that file there would.
+
+It reports:
+
+- an error when Automexia would not load the file: TOML that does not parse, a
+  value of the wrong type or outside its range, an invalid `env-vars` entry or
+  key binding, or a named theme that is missing;
+- a warning for each setting that nothing reads, such as a misspelt key, which
+  loading otherwise ignores. Entries inside lists, such as `[[hints.rules]]`,
+  are not examined;
+- a warning when the [agent workspace](user-guide/agent-workspace.md) would not
+  use its `[agents]` table.
+
+The exit status is `0` when the file loads, or when there is none, and `1` when
+it would not load. `--strict` also exits with `1` when there is a warning, for
+use in scripts.
 
 ## Runtime reload
 
