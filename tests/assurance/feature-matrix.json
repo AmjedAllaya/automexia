@@ -943,7 +943,7 @@
     {
       "id": "ecosystem-d7-cp6-proposal",
       "title": "Accepted nonactivating sandboxed ecosystem and selected-input model source",
-      "components": ["automexia-ecosystem", "automexia-ecosystem-runtime", "apps/automexia-terminal", "wit", "sdk/automexia-ecosystem", "tools/ci", "tests/fixtures/ecosystem"],
+      "components": ["automexia-ecosystem", "automexia-ecosystem-runtime", "automexia-strict-json", "apps/automexia-terminal", "wit", "sdk/automexia-ecosystem", "tools/ci", "tests/fixtures/ecosystem"],
       "documentation": {
         "guide": ["docs/ECOSYSTEM-PLATFORM.md#current-behavior"],
         "reference": ["docs/TESTING.md#d7cp6-accepted-source-and-release-gate", "docs/EXTENSIONS.md#signed-settings-metadata-source-contract"],

@@ -423,6 +423,13 @@ struct RestoredTopLevel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TabColorTarget(Vec<usize>);
 
+#[cfg(test)]
+impl TabColorTarget {
+    pub(crate) fn for_test(routes: Vec<usize>) -> Self {
+        Self(routes)
+    }
+}
+
 pub struct ContextManager<T: EventListener> {
     contexts: SmallVec<[ContextGrid<T>; DEFAULT_CONTEXT_CAPACITY]>,
     current_index: usize,

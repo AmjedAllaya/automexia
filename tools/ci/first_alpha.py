@@ -143,6 +143,29 @@ def authorize_rehearsal(sha: str, ref: str, main: str, train: str, acknowledgeme
         raise ValueError('explicit unsigned-first-alpha acknowledgement required')
 
 
+def authorize_candidate_rehearsal(commit: str, sha: str, ref: str, main: str, train: str, acknowledgement: str,
+                                  root: Path = ROOT) -> None:
+    """A rehearsal of the version's train branch tip, called from the tip of main.
+
+    The weekly train rehearses a release pull request that has not merged, from a
+    scheduled run, which can only start on the default branch. The caller therefore runs
+    from the tip of main (`sha`, `ref`, `main`) while `commit` is the tip of the train
+    branch named by the version at `commit` (`train`, which the caller read from the
+    remote for `train_ref(root)`). `root` is a checkout of `commit`, so the version this
+    run builds is read from the commit it builds, never from main.
+    """
+    for value in (commit, sha, main, train):
+        if re.fullmatch(r'[0-9a-f]{40}', value or '') is None:
+            raise ValueError('a candidate rehearsal needs full commit hashes for the candidate, the caller, main and the train branch')
+    if ref != 'refs/heads/main' or sha != main:
+        raise ValueError('a candidate rehearsal is called from the current tip of main')
+    if commit != train:
+        raise ValueError('a candidate rehearsal builds the current tip of the version train branch')
+    validate_identity(*current_alpha(root), commit, root)
+    if acknowledgement != 'unsigned-first-alpha':
+        raise ValueError('explicit unsigned-first-alpha acknowledgement required')
+
+
 def resolve_run(*, event: str, actor: str, owner: str, ref: str, sha: str, main: str,
                 version: str = '', commit: str = '', channel: str = '', mode: str = '',
                 acknowledgement: str, train: str = '', root: Path = ROOT) -> dict[str, str]:
@@ -150,7 +173,9 @@ def resolve_run(*, event: str, actor: str, owner: str, ref: str, sha: str, main:
 
     Empty `version`, `commit`, `channel` and `mode` mean the defaults: the workspace
     version, the triggering commit, the alpha channel and release mode. A given value
-    must match; it is never trusted to select something else.
+    must match; it is never trusted to select something else. The one exception is a
+    rehearsal of the tip of the version's train branch called from the tip of main, whose
+    `root` is a checkout of that candidate commit (see `authorize_candidate_rehearsal`).
     """
     authorize_event(event, actor, owner)
     mode = mode or 'release'
@@ -160,16 +185,19 @@ def resolve_run(*, event: str, actor: str, owner: str, ref: str, sha: str, main:
         raise ValueError('this workflow builds the alpha channel only')
     if re.fullmatch(r'[0-9a-f]{40}', sha) is None:
         raise ValueError('the triggering commit is not a full commit hash')
-    if commit not in ('', sha):
+    candidate = commit not in ('', sha)
+    if candidate and mode != 'rehearsal':
         raise ValueError('a build covers exactly the triggering commit')
     current, tag = current_alpha(root)
     if version not in ('', current):
         raise ValueError('the requested version is not the workspace version of this commit')
     if mode == 'release':
         authorize(sha, main, ref, acknowledgement, root)
+    elif candidate:
+        authorize_candidate_rehearsal(commit, sha, ref, main, train, acknowledgement, root)
     else:
         authorize_rehearsal(sha, ref, main, train, acknowledgement, root)
-    return {'commit': sha, 'version': current, 'tag': tag, 'channel': 'alpha', 'mode': mode,
+    return {'commit': commit if candidate else sha, 'version': current, 'tag': tag, 'channel': 'alpha', 'mode': mode,
             'bundle': bundle_name(mode, current)}
 
 
@@ -273,6 +301,8 @@ def validate_workflow(workflow: dict) -> None:
         raise ValueError('alpha CI prepares verified bundles; publication belongs to the owner CLI')
     if jobs['native-platform-qa'].get('uses') != './.github/workflows/accessibility-native.yml':
         raise ValueError('native QA must retain its existing owner')
+    if jobs['native-platform-qa'].get('with') != {'ref': '${{ needs.preflight.outputs.commit }}'}:
+        raise ValueError('native QA must test the commit this run builds')
     for job, command, condition in (
         ('verify-linux-final', 'tools/ci/test_packaged_shells.py', None),
         ('verify-linux-final', 'tools/ci/test_linux_distros.py', None),
@@ -409,6 +439,8 @@ def validate_rehearsal_mode(workflow: dict) -> None:
     resolving = [step for step in jobs['preflight']['steps'] if 'first_alpha.py resolve' in step.get('run', '')]
     if '--train "$train_commit"' not in resolving[0]['run'] or 'git ls-remote' not in resolving[0]['run']:
         raise ValueError('a rehearsal reads the train branch tip from the remote in preflight')
+    if '--root "$source"' not in resolving[0]['run'] or 'git worktree add --detach' not in resolving[0]['run']:
+        raise ValueError('a candidate rehearsal reads its version from the candidate checkout, not from main')
 
 
 def validate_workflow_text(text: str) -> None:
@@ -431,6 +463,8 @@ def main() -> None:
     for name in ('event', 'actor', 'owner', 'sha', 'version', 'channel', 'mode', 'train'):
         parser.add_argument('--' + name, default='')
     parser.add_argument('--file', type=Path)
+    parser.add_argument('--root', type=Path, default=ROOT,
+                        help='a checkout of the commit to build, for train-ref and resolve (default: this checkout)')
     args = parser.parse_args()
     if args.action == 'brand':
         print(json.dumps(verify_brand(ROOT), sort_keys=True))
@@ -441,13 +475,13 @@ def main() -> None:
             resolved = resolve_run(event=args.event, actor=args.actor, owner=args.owner, ref=args.ref or '',
                                    sha=args.sha, main=args.main or '', version=args.version,
                                    commit=args.commit or '', channel=args.channel, mode=args.mode,
-                                   acknowledgement=args.acknowledgement or '', train=args.train)
+                                   acknowledgement=args.acknowledgement or '', train=args.train, root=args.root)
         except ValueError as error:
             parser.exit(1, f'first_alpha: {error}\n')
         for key, value in resolved.items():
             print(f'{key}={value}')
     elif args.action == 'train-ref':
-        print(train_ref())
+        print(train_ref(args.root))
     elif args.action == 'gate':
         if args.file is None:
             parser.error('--file required')

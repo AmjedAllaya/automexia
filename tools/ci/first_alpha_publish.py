@@ -16,7 +16,8 @@ import subprocess
 import sys
 
 import first_alpha as alpha
-from release_downloads import replace_download_guide, upload_argument
+import update_info
+from release_downloads import notes_path, replace_download_guide, upload_argument
 from check_public_release_metadata import PUBLIC_KEY
 
 sys.path.insert(0, str(alpha.ROOT / ".github/scripts"))
@@ -142,8 +143,8 @@ def validate_bundle(bundle: Path, wsl_distro: str | None = None) -> tuple[dict, 
     paths = list(bundle.iterdir())
     if any(path.name in (alpha.REHEARSAL_MARKER, "rehearsal.minisign.pub") for path in paths):
         raise ValueError("a rehearsal bundle can never be published")
-    if len(paths) != 16:
-        raise ValueError("bundle must contain exactly 11 packages, 2 SBOMs, manifest, checksums and signature")
+    if len(paths) != 17:
+        raise ValueError("bundle must contain exactly 11 packages, 2 SBOMs, manifest, update information, checksums and signature")
     names = [path.name for path in paths]
     if len({name.casefold() for name in names}) != len(names) or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,179}", name) for name in names):
         raise ValueError("bundle contains unsafe or ambiguous filenames")
@@ -159,6 +160,8 @@ def validate_bundle(bundle: Path, wsl_distro: str | None = None) -> tuple[dict, 
     if (manifest.get("schema") != 1 or manifest.get("project") != "automexia-terminal"
             or manifest.get("source_repository") != "https://github.com/" + REPOSITORY):
         raise ValueError("release manifest source identity is invalid")
+    update_info.validate(alpha._bytes(bundle / update_info.NAME, update_info.MAX_BYTES),
+                         version=alpha.ALPHA_VERSION, commit=manifest.get("source_commit"))
     records = {path.name: inventory.digest(path) for path in paths}
     if sum(size for _, size in records.values()) > inventory.MAX_TOTAL_BYTES:
         raise ValueError("release bundle exceeds its total size limit")
@@ -174,7 +177,7 @@ def validate_bundle(bundle: Path, wsl_distro: str | None = None) -> tuple[dict, 
     entries = manifest.get("artifacts")
     if not isinstance(entries, list) or len(entries) != 13:
         raise ValueError("manifest package/SBOM inventory is incomplete")
-    expected = {"release-manifest.json", "SHA256SUMS", "SHA256SUMS.minisig"}
+    expected = {"release-manifest.json", update_info.NAME, "SHA256SUMS", "SHA256SUMS.minisig"}
     for entry in entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
             raise ValueError("invalid manifest artifact record")
@@ -240,6 +243,21 @@ def verify_tag(commit: str, *, allow_missing: bool = False) -> bool:
     return True
 
 
+# Releases up to the first notes folder kept their notes in this one file. A commit that has
+# it but no per-version file is such a release; a newer commit that lacks its own notes finds
+# only the short pointer here, which has no download section and is refused below.
+LEGACY_NOTES_PATH = "docs/public-release/FIRST-ALPHA-NOTES.md"
+
+
+def read_notes_source(commit: str, version: str) -> dict | None:
+    """The notes file of `version` at `commit`: its own file first, the legacy single file otherwise."""
+    for path in (notes_path(version), LEGACY_NOTES_PATH):
+        source = api(f"repos/{REPOSITORY}/contents/{path}?ref={commit}", missing=True)
+        if source is not None:
+            return source
+    return None
+
+
 def publish(bundle: Path, run_id: int, acknowledgement: str, *, perform: bool, wsl_distro: str | None = None) -> None:
     manifest, records = validate_bundle(bundle, wsl_distro)
     commit = manifest["source_commit"]
@@ -251,8 +269,8 @@ def publish(bundle: Path, run_id: int, acknowledgement: str, *, perform: bool, w
     validate_run(run, jobs, commit, run_id)
     authorize_owner(commit, acknowledgement)
     tag = alpha.ALPHA_TAG
-    source = api(f"repos/{REPOSITORY}/contents/docs/public-release/FIRST-ALPHA-NOTES.md?ref={commit}")
-    if source.get("encoding") != "base64" or not 0 < source.get("size", 0) <= 64 * 1024:
+    source = read_notes_source(commit, alpha.ALPHA_VERSION)
+    if source is None or source.get("encoding") != "base64" or not 0 < source.get("size", 0) <= 64 * 1024:
         raise ValueError("release notes are missing or oversized")
     notes_bytes = base64.b64decode(source["content"].replace("\n", ""), validate=True)
     if len(notes_bytes) != source["size"]:

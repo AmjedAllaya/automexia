@@ -37,7 +37,10 @@ EXPECTED_WORKFLOWS = {
     "linux-early-access.yml": "Linux Early Access release",
     "main-policy.yml": "Main policy",
     "nightly.yml": "Deep assurance (manual)",
+    "release-train.yml": "Release train",
     "release.yml": "Stable release",
+    "release-freeze.yml": "Release freeze",
+    "train-pr-gate.yml": "Train pull request gate",
     "runner-capacity-retry.yml": "Runner capacity retry",
     "first-alpha.yml": "First alpha release",
     "s1-assurance.yml": "S1 controlled assurance",
@@ -45,6 +48,7 @@ EXPECTED_WORKFLOWS = {
     "windows-package-review.yml": "Published package review",
     "windows-editor-native.yml": "Windows editor native checks",
     "performance-trend.yml": "Performance trend (scheduled)",
+    "real-agent-sessions.yml": "Real agent sessions",
 }
 EXPECTED_DEFAULT_BRANCH_EVIDENCE_WORKFLOWS = [
     "ci.yml",

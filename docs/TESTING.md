@@ -1104,6 +1104,12 @@ python tools/ci/validate_repository.py
 git diff --check
 ```
 
+Some extension crates keep operations that no product surface runs yet behind
+the off-by-default `planned-operations` Cargo feature. A default build leaves
+them out, and so do their tests. CI checks and tests with `--all-features`; add
+that flag when you change such a crate, for example
+`cargo test -p automexia-devops-teleport --all-features --locked`.
+
 Use the narrower package and test owner first, then expand to the workspace.
 The contributor command `cargo ready` is the final local gate when applicable.
 Use the complete CI-equivalent command only when the change or policy requires
@@ -1432,7 +1438,12 @@ of the scrolling region the cursor is in; CHA, HPA, VPA and VPR address the
 scrolling region, not the screen, while origin mode is set; erase and the line
 scrolling commands (IL, DL, SU, SD, RI) end a soft wrap whose next row changed
 and keep the wraps of rows that moved together; and a combining mark written
-while a wrap is pending attaches to the character in the last column.
+while a wrap is pending attaches to the character in the last column. Further
+cases, adapted from Rio's tests, cover DECSC and DECRC saving origin mode per
+screen; CBT dropping a pending wrap and reaching the first column when no tab stop
+precedes the cursor; each screen keeping its own kitty keyboard flags across
+modes 47, 1047 and 1049; and copy taking a wide character that wrapped from the
+row below its leading spacer.
 
 Redraw completeness has its own tests in `rio-vt`, taken from the behaviour Rio's
 terminal tests pin down. The renderer keeps a copy of the visible rows and
@@ -2588,6 +2599,52 @@ cargo test -p automexia-terminal --lib --locked builtins::
 cargo test -p automexia-terminal --locked --test agent_command --test amx_agent_hook
 ```
 
+### Real agent sessions
+
+Everything above answers hook payloads that were written down from the vendors'
+documentation. The manual `Real agent sessions` workflow
+(`.github/workflows/real-agent-sessions.yml`) starts the real Claude Code and Codex
+on `ubuntu-24.04`, `windows-2022` and `macos-26`, with the hooks `automexia agent
+hooks install` writes, in a fresh temporary configuration folder
+(`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). It spends API credit, so it never runs on a
+push or a schedule, and only the repository owner can start it:
+
+```text
+gh workflow run real-agent-sessions.yml --ref BRANCH
+```
+
+It needs the repository secrets `ANTHROPIC_API_KEY` (Claude Code) and
+`OPENAI_API_KEY` (Codex). An agent without its secret is reported as not run; with
+neither secret the run fails. Each key reaches only the step that runs its agent
+and, inside the test, only that agent's process. Inputs choose the npm versions
+(default `latest`) and the models (default `haiku` for Claude Code, Codex's own
+default); the run records the versions it got.
+
+The driver is `extensions/agent-workspace/tests/real_sessions.rs`; its `#[ignore]`d
+tests are the only ones that need a key, and a missing key, agent or hook program
+fails them instead of skipping. The hook is the `real_session_hook` example, which
+serves the same `agent hook --agent <id>` shape as `amx` through the same
+function and also writes a trace of what the agent sent and was answered. Each agent
+runs four sessions of one `mkdir <marker>` call: a rule allows it, a rule denies it,
+and no rule covers it twice, where the test approves the card once and denies it
+once. Three witnesses are read back: whether the marker folder exists, the trace,
+and the hash-chained audit log, which must verify.
+
+Checks are `must`, which fail the run, or `observed`, which are only reported.
+Whether the hook was called before the tool, Automexia recorded the request, the
+audit chain verifies, and a rule-denied or refused command did not run are `must`
+for both agents. Claude Code documents that a `PermissionRequest` hook answers a
+prompt in `claude -p`, so its card path is `must`; Codex documents no approval in
+`codex exec`, so its card path is `observed` until a run shows what happens. The
+reports (Markdown in the job summary, JSON and the agent's output tail in the
+`real-agent-sessions-<OS>` artifact for seven days) never contain a key.
+
+A pass shows that the agents accept the installed hook configuration, call the hook
+with the payloads the adapters read, and obey the answers. It does not cover an
+interactive session (workspace trust, `/hooks` review), a subscription login, WSL,
+the `amx.exe` launcher on Windows (`amx_agent_hook` covers its wiring), the board's
+terminal screen, or any agent version other than the one installed.
+
 ## Wrapped command information
 
 Run the actual library and binary targets; require a nonzero test count:
@@ -2929,6 +2986,8 @@ hardware, OS, toolchain, profile and configuration. This measures catalog,
 visibility, layout and draw emission, not GPU presentation or native compositor
 blur/transparency. Native platform verification remains separate evidence.
 
+`color_editor_paint_benchmark` reports the color editor's draw emission the same
+way, with sixteen saved colors on screen.
 
 The interface tests also exercise the settings publication decision, edit-to-renderer
 updates, header height at 100-300% scale, paint/hit/reservation agreement, grouped
@@ -3004,6 +3063,139 @@ read all leave the changelog and every fragment as they were. A real-data test
 parses every fragment in `changes/`, and the repository validation runs the same
 format check so a malformed fragment fails its own pull request.
 
+`test_release_notes.py` proves that `tools/ci/release_notes.py` drafts the notes of a
+synthetic next version from the template and fragments with the fixed sections in
+order, the generated download guide, the shared signing and verification text,
+absolute links at the release tag, the compare link and carried-forward known
+issues, and that generation is repeatable and never overwrites a reviewed file. It
+bounds the highlights to five, one sentence and 300 characters each, so one large
+fragment cannot fill the list, and orders them security, breaking changes, added,
+fixed, changed, removed. The `check` command is mutation tested: a leftover `DRAFT`
+marker (accepted only by `--allow-draft`), a missing or reordered section, zero or
+six highlights, an over-long highlight, a wrong download link, an edited signing,
+key or upgrade text, a relative, plain-http or credentialed link, a local path, a
+placeholder, a byte-order mark, Windows line endings, control and bidirectional
+characters, an oversized file, a wrong title and a compare link to another tag each
+fail with a named reason, while legacy notes without the format marker pass only
+under `--all`. A real-data test checks every notes file in the repository, and the
+publisher tests prove that the per-version file is read first, that a commit from
+before the folder existed falls back to the single file, and that the pointer left
+at the old path can never be published.
+
+`test_release_train.py` proves the weekly train decision tool from recorded GitHub
+responses in `tests/fixtures/release-train/` (a fictional repository, so no private
+name is stored). It collects the recorded repository into a state and compares it
+with the recorded `state.json`, and compares the plan for a clean week and for
+three skipped weeks (no fragment, many reasons at once, unreadable data) with
+golden files; set `AUTOMEXIA_UPDATE_GOLDEN=1` to refresh them after an intended
+change. A table flips every input that can block a week (an absent fragment, each
+kind of unfinished or non-passing required check, a blocker or dependency-watch
+issue, each form of the owner's skip mark, a previous train issue or pull request,
+a workspace version behind the releases, a newer stable release) and asserts the
+decision becomes a skip with that reason, and that the train issue of the current
+week, another week's skip mark and an unrelated tag do not. Every field that may be
+null makes its rule an unknown skip, never a pass, and a list GitHub cut short does
+the same. The version rule is tested for the alpha patch bump, a prepared workspace
+version, the legacy first-alpha tag, tags that name no release, the native installer
+limits and every row of the stable table. The ISO week and the Sunday are tested
+around week 53, the first week of January and a leap day, the clock is never read,
+and the summary is tested with hostile titles to show them only inside code spans.
+The collector is tested for paging, truncation, re-run check attempts, draft
+releases, pull requests mistaken for issues, forks that borrow a `train/` branch
+name, a default branch that is not `main`, and every failure (not found, refused,
+rate limited, server error, a body of the wrong shape, a checkout that is not the
+head commit), which must be an error and not a skip. Consistency tests keep the
+check names, the pull-request-only gate, the dependency-watch issue title and the
+workflow file names the rules read in step with the workflows themselves.
+
+`test_train_rehearsal.py` proves the Saturday decision and record against an in-memory
+GitHub that applies the real client's path allowlist. The decision is refused with a
+named reason for no release pull request or two, a fork or look-alike branch, a
+version or head of the wrong shape, a branch behind the default branch or one whose
+position GitHub did not report, and a gate that never ran, has not finished or did not
+pass; hostile branch names are cleaned, bounded and shown only in code spans. The record
+creates the week's issue once, updates its one comment in place, writes nothing when
+nothing changed, ignores a comment by anyone but the workflow's bot or one that only
+quotes the marker, walks several pages, and puts no unvalidated decision or result on
+the issue. Invalid evidence is an error, while a missing record says the run stopped
+before its evidence job.
+
+`test_train_freeze.py` proves the freeze check: each window edge to the minute, the
+variables read in UTC and refused when malformed or out of order, every way a train freezes
+nothing, the five frozen directories, the override label, the release pull request (and a
+fork that borrows its branch name), paging of pull requests and files, both names of a
+renamed file, and the report and enforce modes on errors. A consistency test keeps the
+default cut equal to the Friday cron.
+
+`test_config_roundtrip.py` proves the upgrade check without building Automexia: an
+in-memory pair of releases stands in for the executables. It covers the choice of the
+previous release, the signature and hash checks, packages with escaping paths, links or
+too many members, the isolated environment without tokens, each round-trip check and its
+"not run" cases, declared breaks that apply to one previous release only, and the summary
+the report reads when a platform is missing, failed or belongs to another release. The
+real executables are exercised by the `Upgrade check` jobs of the release train, and
+`automexia config check` itself by the application's tests.
+
+`test_train_report.py` proves the go/no-go report. Each row is checked for pass, fail,
+unknown and not run; four reports (all green, one red, unreadable data, and the same data
+judged for alpha and for stable) are compared with golden files under
+`tests/fixtures/release-train/`, refreshed with `AUTOMEXIA_UPDATE_GOLDEN=1`; hostile titles
+and preview text cannot break the table or leave their code block; and the writes are
+shown to be idempotent, to keep a person's text, to stop on broken markers, to create only
+missing labels and to close only the train's own finished issues.
+
+`test_release_metrics.py` proves each delivery measure from GitHub-shaped answers: a
+normal stretch of weekly releases, a skipped week, a hotfix inside seven days, a withdrawn
+release, recovery from the severity label, fewer than four releasing weeks, the twelve-week
+window, the build time, re-runs and jobs without a runner, the time `main` stayed red and
+the advisory age. No text from GitHub reaches the table.
+
+The release train workflow's boundary is frozen by `test_free_plan_contract.py`:
+mutations of the cron line, an extra cron line, a changed trigger, a widened pull
+request path, a cancelling concurrency group, a weakened or removed off switch, the
+fork exclusion, any write permission (at workflow, job or App token level), missing
+credential persistence settings, a changed timeout or runner, `continue-on-error`,
+a second environment, an environment or secret outside the smoke and prepare jobs, an
+upgrade check that loses its rehearsal condition, a runner or its warn-only default, a
+deep assurance start that loses a condition or starts another workflow, a
+prepare job that loses its decision, variable or simulated-clock condition, an App
+token that asks for a fourth permission or loses one of its three, a pull request gate
+that runs code from the pull request or stops skipping other branches and forks, and an
+environment in any other workflow each fail the contract with a named reason.
+`test_release_train.py` also proves that the plan can be required to prepare an
+exact version, and that the smoke check passes only when the audit report shows the
+administration-only settings as readable: the recorded administrator token passes,
+the recorded metadata-only token fails, and a missing row is never a pass.
+
+`test_train_prepare.py` proves the release preparation tool. The in-memory build is
+tested on a throwaway repository made of copies of the real version files, the real
+notes template and the real changelog, so it stays valid after every release: it
+writes every version file, the assembled changelog and the draft notes, consumes the
+fragments, is byte-identical when repeated, changes nothing in the checkout, and
+refuses a plan that does not prepare, a malformed fragment, a version that is not
+newer, an earlier date, a changelog that already has the version, an unsafe path and
+anything over its size bounds. The publisher is driven against an in-memory GitHub that
+applies the same path allowlist as the real client and refuses unknown objects: the first
+run creates one commit, branch, pull request and label; a second run writes no commit,
+reference update or pull request edit; changed fragments refresh the same branch with a
+forced update and a new description; a reviewer's ticked checklist survives a refresh
+that changes nothing; a pull request closed during its week, a merged one, a branch with
+foreign commits and a pull request from a fork stay untouched, while a later week prepares
+a dropped version again; a moved default branch stops everything before any
+write; and every refusal by the API names the step, the status and the permission to
+check. The client is tested for its allowlist (no delete, merge, tag, release, other
+repository or other branch), its header and body handling, oversized and unreadable
+replies and refused redirects.
+
+`test_train_gate.py` proves the pull request gate over directories and over real git
+history. A pristine preparation passes, and so do a reviewer's rewrite of the highlights
+and of the known issues; every other file, status, edit of an untouched manifest, version
+file, changelog, Debian entry, fragment, branch name, version and notes defect fails with
+a named reason, all of them reported together. A real repository proves the cut commit,
+a default branch that moved after the cut, a reviewer's follow-up commit, a workflow added
+on the branch, bad arguments and unrelated histories (status 2), and that the temporary
+checkout is removed.
+
 `test_release_manifest.py` rejects missing/duplicate/wrong-platform assets,
 vendor-only SBOMs, version drift and private scanner paths. Platform mutation
 tests reject missing QA/reproducibility targets or unbound package inputs.
@@ -3049,6 +3241,10 @@ refused), that a release never leaves `main`, that the bundle name and manifest
 channel differ between the modes and an unknown mode is refused, and that the
 real workflow keeps the release signing key in a step that runs only in release
 mode and a generated, removed key in a step that runs only in rehearsal mode.
+A rehearsal called from the tip of `main` for the tip of the train branch is accepted,
+and a different caller, a stale tip, another branch, a malformed hash or a release is
+refused; the version is read from the candidate checkout, and native platform QA is
+told which commit to test.
 Twenty-nine single drifts of the workflow around the signing steps, the manifest
 mode, the evidence job (its name, condition, needs, permissions, retention and
 secrets) and the train-branch lookup each fail the structure check.

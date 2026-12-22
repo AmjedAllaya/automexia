@@ -884,3 +884,15 @@ revocation boundary across nested sessions and coalesced renders; the renderer
 consumes that admission result. Terminal engines acquire no connectivity,
 provider or process dependency. Shell hooks submit context through bounded local IPC;
 they do not perform discovery or introduce a second PTY or SSH transport.
+
+## Strict JSON ownership
+
+`automexia-strict-json` is the one decoder for JSON that crosses a trust or
+persistence boundary. It reads the whole document first and rejects duplicate
+object member names at every depth, trailing data and non-finite numbers, then
+applies optional bounds on source size, nesting depth and string length, and
+only then converts to the caller's type. It owns no file, process, network or
+environment access. The ecosystem crate fixes the manifest depth and string
+bounds on top of it, and the connectivity crate re-exports the unbounded form
+for connection records and provider adapters. A new strict decoder is not
+written beside it.

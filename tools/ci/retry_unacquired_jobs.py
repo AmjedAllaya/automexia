@@ -43,8 +43,12 @@ FIRST_ALPHA_WORKFLOW = ".github/workflows/first-alpha.yml"
 # runs six macOS jobs over several hours, so one attempt loses its runner far more
 # often than a compile check does; it gets a larger budget. It builds and signs a
 # bundle and never publishes, so a re-run repeats work the owner could repeat by hand.
+# The release train's Saturday rehearsal is that same build, called from the train, followed
+# by the upgrade check, which only reads. Only those jobs are retried there: the train's
+# other jobs write to the repository on their own schedule, which covers them.
 # Release publication and every other workflow stay off the list.
-ATTEMPT_BUDGETS = {CI_WORKFLOW: MAX_ATTEMPTS, FIRST_ALPHA_WORKFLOW: 5}
+RELEASE_TRAIN_WORKFLOW = ".github/workflows/release-train.yml"
+ATTEMPT_BUDGETS = {CI_WORKFLOW: MAX_ATTEMPTS, FIRST_ALPHA_WORKFLOW: 5, RELEASE_TRAIN_WORKFLOW: MAX_ATTEMPTS}
 ALLOWED_WORKFLOW_PATHS = tuple(ATTEMPT_BUDGETS)
 # Jobs that only report on other jobs. When every real job passes or never got a runner,
 # one of these fails only because a job it waits for did not pass, so it is not a real
@@ -56,6 +60,14 @@ AGGREGATE_JOBS = {
         "Require every first-alpha platform and quality gate",
         "Record rehearsal evidence",
     }),
+    RELEASE_TRAIN_WORKFLOW: frozenset({
+        "Rehearsal / Require every first-alpha platform and quality gate",
+        "Rehearsal / Record rehearsal evidence",
+    }),
+}
+# Where only some jobs of a workflow may be retried: the beginnings of their names.
+RETRYABLE_JOB_PREFIXES = {
+    RELEASE_TRAIN_WORKFLOW: ("Rehearsal / ", "Upgrade check"),
 }
 # Substrings of a failure annotation that mean the job never received a runner.
 # Every entry is reviewed: a message about a job that did run must never be added.
@@ -173,6 +185,11 @@ def decide(
     if real:
         names = ", ".join(sorted(str(job.get("name", "?")) for job in real))
         return Decision(False, f"a job that did run did not pass ({names}); a real outcome is never retried")
+    prefixes = RETRYABLE_JOB_PREFIXES.get(run.get("path"))
+    outside = [job for job in lost if prefixes and not str(job.get("name", "")).startswith(prefixes)]
+    if outside:
+        names = ", ".join(sorted(str(job.get("name", "?")) for job in outside))
+        return Decision(False, f"a job that is not retried automatically never received a runner ({names})")
     names = sorted(str(job.get("name", "?")) for job in lost)
     return Decision(True, f"every failed job never received a runner (attempt {attempt} of {budget})", names)
 

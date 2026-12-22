@@ -1,0 +1,54 @@
+name: Release freeze
+# Says whether a pull request lands in the weekly release train's freeze
+# (tools/ci/train_freeze.py). It reads metadata only and runs the tool from the
+# base commit, so a pull request cannot change the check that judges it.
+# AUTOMEXIA_FREEZE_MODE is off, report (the default: say it, never fail) or
+# enforce; this check is not a required one. See docs/RELEASE-TRAIN.md.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: release-freeze-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  freeze:
+    name: Release freeze
+    if: ${{ vars.AUTOMEXIA_FREEZE_MODE != 'off' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check out the trusted tool from the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+
+      # Labels, the head branch and the number come from the event file, never
+      # from the shell. A base that does not have the tool yet has nothing to
+      # check.
+      - name: Check the freeze
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMEXIA_RELEASE_TRAIN: ${{ vars.AUTOMEXIA_RELEASE_TRAIN }}
+          AUTOMEXIA_TRAIN_SKIP: ${{ vars.AUTOMEXIA_TRAIN_SKIP }}
+          AUTOMEXIA_FREEZE_MODE: ${{ vars.AUTOMEXIA_FREEZE_MODE }}
+          AUTOMEXIA_FREEZE_PIPELINE_START: ${{ vars.AUTOMEXIA_FREEZE_PIPELINE_START }}
+          AUTOMEXIA_FREEZE_CUT: ${{ vars.AUTOMEXIA_FREEZE_CUT }}
+          AUTOMEXIA_FREEZE_DEADLINE: ${{ vars.AUTOMEXIA_FREEZE_DEADLINE }}
+        run: |
+          set -euo pipefail
+          tool=trusted/tools/ci/train_freeze.py
+          if [ ! -f "$tool" ]; then
+            echo "::notice title=Release freeze::The base commit has no freeze check yet, so there is nothing to check."
+            exit 0
+          fi
+          python3 "$tool" --event "$GITHUB_EVENT_PATH" --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
