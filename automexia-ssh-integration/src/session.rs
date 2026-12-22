@@ -188,11 +188,7 @@ impl RemotePath {
     pub fn new(key: GenerationKey, text: String) -> Result<Self, Error> {
         if text.is_empty()
             || text.len() > MAX_REMOTE_PATH_BYTES
-            || text.chars().any(|c| {
-                c.is_control()
-                    || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}'
-                | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-            })
+            || text.chars().any(automexia_text::is_forbidden_in_shown_text)
         {
             return Err(Error::InvalidPath);
         }
@@ -340,9 +336,10 @@ impl RemoteContext {
                 .iter()
                 .position(|field| field.name() == name)
                 .ok_or(Error::InvalidFrame)?;
-            if seen[index] || text.len() > MAX_REMOTE_CONTEXT_VALUE_BYTES
-                || text.chars().any(|c| c.is_control() || matches!(c,
-                    '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+            if seen[index]
+                || text.len() > MAX_REMOTE_CONTEXT_VALUE_BYTES
+                || text.chars().any(automexia_text::is_forbidden_in_shown_text)
+            {
                 return Err(Error::InvalidFrame);
             }
             seen[index] = true;

@@ -13,8 +13,11 @@ use automexia_ui_model::information_bar::{
     ResolvedBarItem, TagLabelDetail,
 };
 use rio_backend::config::colors::Colors;
-use rio_backend::crosswords::grid::row::SemanticPrompt;
+use rio_backend::config::presentation::CommandSpacing;
+use rio_backend::crosswords::grid::row::{Row, SemanticPrompt};
+use rio_backend::crosswords::square::Square;
 use rio_backend::sugarloaf::{text::DrawOpts, Sugarloaf};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 struct Header {
@@ -30,6 +33,121 @@ struct PromptPaint {
     anchor: PromptAnchor,
     fragment: Fragment,
     items: Arc<[ResolvedBarItem]>,
+}
+
+/// Blank display lines around one prompt block. `above` lines follow the
+/// previous native row; `inside` lines are inserted before band row `split`;
+/// `below` lines trail the band, separating it from the command line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct BlockGaps {
+    above: usize,
+    split: usize,
+    inside: usize,
+    below: usize,
+}
+
+/// `tags` is the first and last band row of the information bar, and `time`
+/// the first band row of the previous command's completion time and result.
+fn block_gaps(
+    spacing: CommandSpacing,
+    tags: Option<(usize, usize)>,
+    time: Option<usize>,
+) -> BlockGaps {
+    let between = spacing.between_commands();
+    let (above, split, inside) = match (tags, time) {
+        // The time has its own line above the bar: it closes the output.
+        (Some((first, _)), Some(time)) if time < first => {
+            (spacing.above_timestamp(), first, between)
+        }
+        // The time has its own line below the bar.
+        (Some((_, last)), Some(time)) if time > last => {
+            (between, time, spacing.above_timestamp())
+        }
+        // One boundary serves both settings, so the larger one applies.
+        (_, Some(_)) => (between.max(spacing.above_timestamp()), 0, 0),
+        (_, None) => (between, 0, 0),
+    };
+    BlockGaps {
+        above,
+        split,
+        inside,
+        below: tags.map_or(0, |_| spacing.below_information_bar()),
+    }
+}
+
+/// A prompt marked by a shell that reserves no information line starts on its
+/// own text row, so the line before it has to hold the gap.
+fn starts_unreserved_prompt(previous: &Row<Square>, row: &Row<Square>) -> bool {
+    if row.semantic_prompt != SemanticPrompt::Prompt
+        || super::terminal_row_is_blank(row)
+        || super::terminal_row_is_blank(previous)
+    {
+        return false;
+    }
+    // Output above always ends a block. Without a prompt identity, so does an
+    // earlier input line, such as one from a command that printed nothing.
+    previous.semantic_prompt == SemanticPrompt::None
+        || (row.semantic_prompt_id.is_none()
+            && (previous.semantic_prompt == SemanticPrompt::PromptContinuation
+                || previous.semantic_input.is_some()))
+}
+
+/// Add blank display lines after a native row, keeping any band it already has.
+fn widen(spans: &mut Vec<(usize, usize)>, row: usize, extra: usize) {
+    if extra == 0 {
+        return;
+    }
+    let index = spans.partition_point(|&(other, _)| other < row);
+    match spans.get(index) {
+        Some(&(other, span)) if other == row => spans[index].1 = span.max(1) + extra,
+        _ => spans.insert(index, (row, 1 + extra)),
+    }
+}
+
+/// Insert the configured blank lines into the display map. Native rows, PTY
+/// bytes and terminal coordinates never change.
+fn apply_command_spacing(
+    spacing: CommandSpacing,
+    headers: &mut BTreeMap<usize, Header>,
+    rows: &[Row<Square>],
+    spans: &mut Vec<(usize, usize)>,
+) {
+    for header in headers.values_mut() {
+        // Fragments past the tag items belong to the completion label.
+        let items = header.items.len();
+        let mut tags: Option<(usize, usize)> = None;
+        let mut time: Option<usize> = None;
+        for fragment in &header.band.fragments {
+            let row = fragment.row;
+            if fragment.item < items {
+                tags =
+                    Some(tags.map_or((row, row), |(first, last)| {
+                        (first.min(row), last.max(row))
+                    }));
+            } else {
+                time = Some(time.map_or(row, |first| first.min(row)));
+            }
+        }
+        let gaps = block_gaps(spacing, tags, time);
+        if gaps.inside > 0 {
+            for fragment in &mut header.band.fragments {
+                if fragment.row >= gaps.split {
+                    fragment.row += gaps.inside;
+                }
+            }
+        }
+        // Nothing is added above the first line of the viewport or buffer.
+        if let Some(previous) = header.row.checked_sub(1) {
+            widen(spans, previous, gaps.above);
+        }
+        widen(spans, header.row, gaps.inside + gaps.below);
+    }
+    // Reserved information rows are blank, so this never counts a block twice.
+    for (previous, pair) in rows.windows(2).enumerate() {
+        if starts_unreserved_prompt(&pair[0], &pair[1]) {
+            widen(spans, previous, spacing.between_commands());
+        }
+    }
 }
 
 /// Shared text emission for context and completion fragments. Geometry values
@@ -141,6 +259,7 @@ pub(super) fn layout(
             label_detail: crate::automexia::presentation::tag_label_detail(
                 &presentation.tags,
             ),
+            spacing: presentation.spacing,
         },
     );
     if let Some(status) = status {
@@ -170,13 +289,14 @@ fn visible_status<'a>(
     status.filter(|_| tags.enabled)
 }
 
-/// How the information bar's items are chosen and worded: the recipe, and how
-/// much of each two-part tag label (cloud account and region, Kubernetes
-/// context and namespace) to show.
+/// How the information bar's items are chosen and worded: the recipe, how much
+/// of each two-part tag label (cloud account and region, Kubernetes context and
+/// namespace) to show, and the blank lines around each prompt block.
 #[derive(Clone, Copy)]
 struct BarDisplay<'a> {
     recipe: &'a BarRecipe,
     label_detail: TagLabelDetail,
+    spacing: CommandSpacing,
 }
 
 impl<'a> BarDisplay<'a> {
@@ -186,6 +306,7 @@ impl<'a> BarDisplay<'a> {
         Self {
             recipe,
             label_detail: TagLabelDetail::default(),
+            spacing: CommandSpacing::default(),
         }
     }
 }
@@ -202,6 +323,7 @@ fn prepare_with_recipe(
     let BarDisplay {
         recipe,
         label_detail,
+        spacing,
     } = display;
     let mut prompts = Vec::new();
     let height = pane.cell_height;
@@ -209,14 +331,15 @@ fn prepare_with_recipe(
         return (false, prompts);
     }
     let native_row = |y: f32| ((y - pane.origin_y) / height).round().max(0.0) as usize;
-    let mut headers = std::collections::BTreeMap::<usize, Header>::new();
+    let mut headers = BTreeMap::<usize, Header>::new();
     let blank = |row: usize| {
         content
             .visible_rows
             .get(row)
             .is_some_and(super::terminal_row_is_blank)
     };
-    if status.is_some() {
+    // Spacing needs every block start, including with the tags turned off.
+    if status.is_some() || !spacing.is_zero() {
         for anchor in pane
             .historical_anchors
             .iter()
@@ -346,6 +469,9 @@ fn prepare_with_recipe(
     }
     spans.extend(content.inline_tables.bands());
     spans.sort_unstable();
+    if !spacing.is_zero() {
+        apply_command_spacing(spacing, &mut headers, &content.visible_rows, &mut spans);
+    }
     let previous_top = content.command_rows.top();
     content.command_rows.retain_clear_prefix(
         content
@@ -1123,6 +1249,244 @@ mod tests {
             );
         }
         pane
+    }
+
+    fn gaps(between: u8, below: u8, above: u8) -> CommandSpacing {
+        use rio_backend::config::presentation::SpacingLines;
+        CommandSpacing {
+            between_commands: SpacingLines::new(between),
+            below_information_bar: SpacingLines::new(below),
+            above_timestamp: SpacingLines::new(above),
+        }
+    }
+
+    #[test]
+    fn block_gaps_place_each_setting_around_the_bar_and_completion_time() {
+        let spacing = gaps(2, 1, 3);
+        let block = |above, split, inside, below| BlockGaps {
+            above,
+            split,
+            inside,
+            below,
+        };
+        // On the bar's own line both settings share one boundary.
+        assert_eq!(
+            block_gaps(spacing, Some((0, 0)), Some(0)),
+            block(3, 0, 0, 1)
+        );
+        assert_eq!(
+            block_gaps(spacing, Some((0, 1)), Some(1)),
+            block(3, 0, 0, 1)
+        );
+        // A time line above or below the bar is spaced on its own.
+        assert_eq!(
+            block_gaps(spacing, Some((1, 2)), Some(0)),
+            block(3, 1, 2, 1)
+        );
+        assert_eq!(
+            block_gaps(spacing, Some((0, 0)), Some(1)),
+            block(2, 1, 3, 1)
+        );
+        // A first prompt has no completion; hidden tags have no bar to space.
+        assert_eq!(block_gaps(spacing, Some((0, 0)), None), block(2, 0, 0, 1));
+        assert_eq!(block_gaps(spacing, None, Some(0)), block(3, 0, 0, 0));
+        assert_eq!(block_gaps(spacing, None, None), block(2, 0, 0, 0));
+        assert_eq!(
+            block_gaps(CommandSpacing::default(), Some((0, 0)), Some(0)),
+            BlockGaps::default()
+        );
+    }
+
+    #[test]
+    fn spacing_widens_existing_bands_without_replacing_them() {
+        let mut spans = vec![(2, 3)];
+        widen(&mut spans, 2, 2);
+        widen(&mut spans, 0, 1);
+        widen(&mut spans, 4, 1);
+        widen(&mut spans, 3, 0);
+        assert_eq!(spans, [(0, 2), (2, 5), (4, 2)]);
+    }
+
+    const TWO_COMMANDS: &[u8] = b"\x1b]133;A;aid=1\x07 \r\n\x1b]133;P;k=c;aid=1\x07/work\r\n\x1b]133;P;k=c;aid=1\x07lambda one\x1b]133;B\x07\r\n\x1b]133;C\x07output\r\n\x1b]133;D;0\x07\x1b]133;A;aid=2\x07 \r\n\x1b]133;P;k=c;aid=2\x07/work\r\n\x1b]133;P;k=c;aid=2\x07lambda \x1b]133;B\x07";
+
+    struct Spaced {
+        content: RenderableContent,
+        pane: SemanticPaneRenderState,
+        prompts: Vec<PromptPaint>,
+    }
+
+    /// Lay out real parser output, checking that the terminal is left alone.
+    fn spaced(
+        stream: &[u8],
+        spacing: CommandSpacing,
+        position: rio_backend::config::presentation::TimestampPosition,
+        tags: bool,
+    ) -> Spaced {
+        let mut terminal = Crosswords::new(
+            CrosswordsSize::new(80, 40),
+            rio_backend::ansi::CursorShape::Block,
+            VoidListener {},
+            WindowId::from(0),
+            0,
+            128,
+        );
+        let mut parser = Processor::default();
+        let mut content = RenderableContent::default();
+        let mut status = devops_status::DevOpsStatus::default();
+        // A prompt keeps its context only if it was seen while it was live, so
+        // capture the first one before its command runs.
+        let split = stream
+            .windows(7)
+            .position(|window| window == b"\x1b]133;C")
+            .unwrap_or(0);
+        for chunk in [&stream[..split], &stream[split..]] {
+            parser.advance(&mut terminal, chunk);
+            let pane = snapshot(&mut terminal, &mut content);
+            status.prepare_prompt_rows(
+                &pane.session,
+                true,
+                &pane.historical_anchors,
+                pane.live_anchor,
+            );
+        }
+        let cursor = terminal.grid.cursor.pos;
+        let mut pane = snapshot(&mut terminal, &mut content);
+        let source = content.visible_rows.clone();
+        let mut text = rio_backend::sugarloaf::text::Text::new(&fonts());
+        text.init_cpu();
+        let recipe =
+            automexia_ui_model::information_bar::preset_recipe(Default::default());
+        let (_, prompts) = prepare_with_recipe(
+            &mut pane,
+            tags.then_some(&status),
+            &mut content,
+            &mut text,
+            true,
+            rio_backend::config::presentation::TimestampAppearance {
+                date_position: Some(position),
+                time_position: Some(position),
+                result_position: Some(position),
+                ..Default::default()
+            },
+            BarDisplay {
+                spacing,
+                ..BarDisplay::plain(&recipe)
+            },
+        );
+        assert_eq!(content.visible_rows, source);
+        assert_eq!(terminal.grid.cursor.pos, cursor);
+        assert_eq!(terminal.history_size(), 0);
+        Spaced {
+            content,
+            pane,
+            prompts,
+        }
+    }
+
+    fn visual_rows(content: &RenderableContent, count: usize) -> Vec<isize> {
+        (0..count)
+            .map(|row| content.command_rows.visual_row(row))
+            .collect()
+    }
+
+    #[test]
+    fn command_spacing_adds_blank_display_lines_only_where_configured() {
+        use rio_backend::config::presentation::TimestampPosition::Right;
+        // Rows: bar, path, input, output, bar with completion, path, input.
+        let plain = spaced(TWO_COMMANDS, CommandSpacing::default(), Right, false);
+        assert!(!plain.content.command_rows.expanded());
+
+        let between = spaced(TWO_COMMANDS, gaps(2, 0, 0), Right, false);
+        assert_eq!(visual_rows(&between.content, 7), [0, 1, 2, 3, 6, 7, 8]);
+        for blank in [4, 5] {
+            assert_eq!(between.content.command_rows.source_row(blank), None);
+            assert_eq!(between.content.command_rows.native_row(blank), 3);
+        }
+        assert_eq!(between.content.command_rows.source_row(6), Some(4));
+        // The completion label moves with its line.
+        let label = &between.pane.completion_labels[0];
+        assert_eq!(label.anchor.y, 8.0 + 6.0 * 24.0);
+        assert!(label.fragments.iter().all(|fragment| fragment.row == 0));
+
+        // Sharing the bar's line, the larger of the two settings applies.
+        let shared = spaced(TWO_COMMANDS, gaps(2, 0, 3), Right, false);
+        assert_eq!(visual_rows(&shared.content, 7), [0, 1, 2, 3, 7, 8, 9]);
+
+        // Without tags there is no information bar to space.
+        let unused = spaced(TWO_COMMANDS, gaps(0, 3, 0), Right, false);
+        assert!(!unused.content.command_rows.expanded());
+    }
+
+    #[test]
+    fn command_spacing_separates_the_information_bar_from_the_input_lines() {
+        use rio_backend::config::presentation::TimestampPosition::Right;
+        let plain = spaced(TWO_COMMANDS, CommandSpacing::default(), Right, true);
+        let below = spaced(TWO_COMMANDS, gaps(0, 2, 0), Right, true);
+        for block in [1, 2] {
+            assert!(below
+                .prompts
+                .iter()
+                .any(|paint| paint.anchor.generation == Some(block)));
+        }
+        assert_eq!(below.prompts.len(), plain.prompts.len());
+        let shift = |row: usize| {
+            below.content.command_rows.visual_row(row)
+                - plain.content.command_rows.visual_row(row)
+        };
+        // Each bar stays put; its path and input lines move two lines down.
+        assert_eq!((shift(0), shift(1), shift(2), shift(3)), (0, 2, 2, 2));
+        assert_eq!((shift(4), shift(5), shift(6)), (2, 4, 4));
+    }
+
+    #[test]
+    fn command_spacing_above_the_completion_time_splits_it_from_the_next_bar() {
+        use rio_backend::config::presentation::TimestampPosition::{
+            AboveRight, BelowRight,
+        };
+        for (position, between, above, lead, inside) in
+            [(AboveRight, 2, 1, 1, 2), (BelowRight, 2, 1, 2, 1)]
+        {
+            let plain = spaced(TWO_COMMANDS, CommandSpacing::default(), position, true);
+            let gapped = spaced(TWO_COMMANDS, gaps(between, 0, above), position, true);
+            // Lines before the second block, then lines inside it.
+            let shift = |row: usize| {
+                gapped.content.command_rows.visual_row(row)
+                    - plain.content.command_rows.visual_row(row)
+            };
+            assert_eq!(shift(3), 0, "{position:?}");
+            assert_eq!(shift(4), lead as isize, "{position:?}");
+            assert_eq!(shift(5), (lead + inside) as isize, "{position:?}");
+            let second_bar = |layout: &Spaced| {
+                layout
+                    .prompts
+                    .iter()
+                    .filter(|paint| paint.anchor.generation == Some(2))
+                    .map(|paint| paint.fragment.row)
+                    .min()
+                    .unwrap()
+            };
+            let time =
+                |layout: &Spaced| layout.pane.completion_labels[0].fragments[0].row;
+            let distance = |layout: &Spaced| {
+                (second_bar(layout) as isize - time(layout) as isize).unsigned_abs()
+            };
+            assert_eq!(distance(&gapped), distance(&plain) + inside, "{position:?}");
+        }
+    }
+
+    #[test]
+    fn command_spacing_covers_prompts_without_a_reserved_information_line() {
+        use rio_backend::config::presentation::TimestampPosition::Right;
+        // Plain OSC 133 shells: output, then a command that prints nothing.
+        let stream = b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07file\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07true\r\n\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07";
+        let layout = spaced(stream, gaps(1, 0, 0), Right, false);
+        // Rows: prompt, output, prompt, prompt. One line before each later one.
+        assert_eq!(visual_rows(&layout.content, 4), [0, 1, 3, 5]);
+        assert_eq!(layout.content.command_rows.source_row(2), None);
+
+        // Unmarked output has no command boundaries to space.
+        let unmarked = spaced(b"one\r\ntwo\r\nthree", gaps(4, 4, 4), Right, true);
+        assert!(!unmarked.content.command_rows.expanded());
     }
 
     #[test]

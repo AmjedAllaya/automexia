@@ -35,6 +35,7 @@ mod settings_catalog;
 mod settings_configuration;
 mod settings_general_catalog;
 mod settings_view;
+mod settings_wsl;
 mod table_view;
 #[cfg(test)]
 mod visual_quality;
@@ -229,6 +230,13 @@ fn execute_cli_command(
         CliCommand::Migrate(command) => execute_migration_command(command),
         CliCommand::Workspaces(command) => {
             automexia::connections::execute_workspaces_command(command)
+        }
+        CliCommand::Update(command) => {
+            let code = automexia::update_check::execute(command)?;
+            if code != 0 {
+                std::process::exit(i32::from(code));
+            }
+            Ok(())
         }
         CliCommand::Config(command) => {
             let code = automexia::config_check::execute(command)?;

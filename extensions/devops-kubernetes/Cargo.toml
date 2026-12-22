@@ -9,7 +9,13 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 
+[features]
+# Login, session and cluster operations that no product surface runs yet.
+# Off by default; CI builds and tests them with --all-features.
+planned-operations = []
+
 [dependencies]
+automexia-text = { workspace = true }
 automexia-connectivity = { workspace = true }
 automexia-command-productivity = { workspace = true }
 automexia-extension-api = { workspace = true }
@@ -28,3 +34,6 @@ tempfile = { workspace = true }
 [[bench]]
 name = "kubeconfig"
 harness = false
+
+[lints]
+workspace = true

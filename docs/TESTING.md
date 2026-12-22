@@ -1104,10 +1104,24 @@ python tools/ci/validate_repository.py
 git diff --check
 ```
 
+Some extension crates keep operations that no product surface runs yet behind
+the off-by-default `planned-operations` Cargo feature. A default build leaves
+them out, and so do their tests. CI checks and tests with `--all-features`; add
+that flag when you change such a crate, for example
+`cargo test -p automexia-devops-teleport --all-features --locked`.
+
 Use the narrower package and test owner first, then expand to the workspace.
 The contributor command `cargo ready` is the final local gate when applicable.
 Use the complete CI-equivalent command only when the change or policy requires
 it.
+
+Lint levels shared by the workspace live in `[workspace.lints]` in the root
+manifest. Every first-party member opts in with `[lints] workspace = true`, and
+`python tools/ci/check_workspace_lints.py` fails when one does not. The vendored
+crates under `third-party/` keep their upstream lint settings. A product crate
+that has no `unsafe` code also declares `#![forbid(unsafe_code)]`, so the
+compiler, not only review, keeps it that way. Engine crates are left out of that
+rule so that changes to them stay limited to what their own tests cover.
 
 GitHub's free hosted `CI` workflow is the automatic push and pull-request
 authority. The local pre-push hook is intentionally dormant and exits without
@@ -2989,6 +3003,8 @@ hardware, OS, toolchain, profile and configuration. This measures catalog,
 visibility, layout and draw emission, not GPU presentation or native compositor
 blur/transparency. Native platform verification remains separate evidence.
 
+`color_editor_paint_benchmark` reports the color editor's draw emission the same
+way, with sixteen saved colors on screen.
 
 The interface tests also exercise the settings publication decision, edit-to-renderer
 updates, header height at 100-300% scale, paint/hit/reservation agreement, grouped

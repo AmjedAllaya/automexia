@@ -47,22 +47,10 @@ fn identifier_is_valid(value: &str) -> bool {
             .is_some_and(u8::is_ascii_alphanumeric)
 }
 
-fn contains_hostile_format(value: &str) -> bool {
-    value.chars().any(|character| {
-        let codepoint = character as u32;
-        character.is_control()
-            || codepoint == 0x061c
-            || (0x200b..=0x200f).contains(&codepoint)
-            || (0x202a..=0x202e).contains(&codepoint)
-            || (0x2060..=0x206f).contains(&codepoint)
-            || codepoint == 0xfeff
-    })
-}
-
 fn text_is_valid(value: &str, empty_allowed: bool) -> bool {
     (empty_allowed || !value.trim().is_empty())
         && value.len() <= MAX_STRING_BYTES
-        && !contains_hostile_format(value)
+        && !value.chars().any(automexia_text::is_forbidden)
 }
 
 fn digest_is_valid(value: &str) -> bool {
@@ -717,7 +705,7 @@ pub fn review_broadcast(
 ) -> Result<BroadcastReview, ConnectionModelError> {
     if exact_command.trim().is_empty()
         || exact_command.len() > MAX_BROADCAST_COMMAND_BYTES
-        || contains_hostile_format(exact_command)
+        || exact_command.chars().any(automexia_text::is_forbidden)
         || targets.is_empty()
         || targets.len() > MAX_BROADCAST_TARGETS
         || arm_duration_ms == 0
