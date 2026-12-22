@@ -354,9 +354,10 @@ bindings = [
   empty answer uses the placeholder's default; the marker is never inserted as
   if it were an argument.
 
-To use one, open the [focused table viewer](table-output.md) (**Ctrl+Shift+P →
-Tools → View Table Output**), move to a row and press **Enter**, or choose **Row
-actions**. The list shows only the actions that apply to that table. Choosing
+To use one, enter [table mode](table-output.md#table-mode) (**Ctrl+Shift+X**,
+**Cmd+Shift+X** on macOS), move to a row and press **X**, or press **Enter** and
+choose **Quick Actions for this row**. The list shows only the actions that apply
+to that table. Choosing
 one fills in the row's cells, asks for anything the row did not supply, and
 opens the usual review: **Insert without Enter** or **Copy**. A table needs a
 header for this, and an action list opened this way belongs to the pane the

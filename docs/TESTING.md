@@ -2751,7 +2751,7 @@ physical input, clipboard and screen-reader evidence. Native Windows, Linux and
 macOS checks must use fictional data and verify pane isolation, resize/scroll,
 prompt editing, selection/copy, ANSI styles, program modes and theme/scale changes.
 
-## Focused core table view
+## Table mode
 
 Run `cargo test -p automexia-ui-model --test tables --test table_export --test table_explore --locked`,
 `cargo test -p automexia-terminal --lib --locked table_output`, and
@@ -2763,27 +2763,30 @@ entry point) and `cargo test -p automexia-terminal --bin automexia --locked acti
 (the row hand-over). Measure the model with
 `cargo bench -p automexia-command-productivity --bench quick_actions -- quick_action_table_row`.
 The parser test uses actual HT/tab stops and extreme VT resizing; the visual
-test traverses parser, capture, model, draw stream and real CPU font rendering.
-It asserts literal row edges, byte-exact source retention, exact restored pixels
-and detection of a one-pixel separator shift. Set `AUTOMEXIA_CORE_TABLE_PREVIEW`
-to a private output PNG path for a fresh fictional-data artifact and inspect it.
-Set `AUTOMEXIA_EXPLORER_TABLE_PREVIEW` to a private PNG path to write one image
-per explorer state (`explorer-plain`, `-sorted`, `-marked` and `-filtering`)
-beside it, from fictional data, and inspect them.
-This isolated CPU surface does not certify native modal compositor ordering.
+tests traverse parser, capture, model, draw stream and real CPU font rendering.
+They assert literal row edges, byte-exact source retention, exact restored pixels
+and detection of a one-pixel separator shift. Set `AUTOMEXIA_TABLE_MODE_PREVIEW`
+to a private output directory to write one image per state (open, moved, sorted,
+marked, filtering, actions, help and the terminal underneath), from fictional
+data, and inspect them. This isolated CPU surface does not certify native
+compositor ordering.
 
 Run `cargo bench -p automexia-terminal --bench automexia_services -- core_table_view`
 for correctness-checked 256-row capture, export, explorer open, sort and filter,
-and resize/scroll timing, and the same at the viewer's 4,096-row limit
+and resize/scroll timing, and the same at the 4,096-row limit
 (`viewer_detect_4096_checked`, `viewer_capture_4096_checked`,
 `explore_open_4096_checked`, `explore_sort_*_4096_checked`,
-`explore_filter_4096_checked`). Measurements
-cover the bounded model, not PTY, clipboard, native input or compositor latency.
+`explore_filter_4096_checked`). Run the same target with `core_table_mode` for
+the cost of entering table mode: finding the table on screen, opening it and
+laying it out, at 256 and 4,096 rows. Measurements cover the bounded model, not
+PTY, clipboard, native input or compositor latency.
 Also run the full application, VT, shortcut/checker mutation and contributor
-readiness suites. Native validation must exercise opening from selection and
-history, live output underneath, route closure, ordinary and modified key-up,
-paste/IME containment, physical wheel/trackpad/scrollbar interaction, small and
-large windows, multiple themes/scales and assistive-technology focus delivery.
+readiness suites. Native validation must exercise the shortcut on each platform,
+entering from a selection, under the pointer and from history, stepping between
+tables, programs on the alternate screen keeping the shortcut, live output
+underneath, route closure, ordinary and modified key-up, paste/IME containment,
+physical wheel/trackpad interaction, small and large windows, multiple
+themes/scales and assistive-technology focus delivery.
 
 ## Configuration startup and creation
 

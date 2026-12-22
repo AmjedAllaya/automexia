@@ -70,6 +70,13 @@ This editor is not part of the already-published 0.4.0 package. Native desktop
 pixels, input-method behavior and screen-reader delivery require the validation
 described in [Testing](../TESTING.md#shortcut-editor-assurance).
 
+## Work with a table on screen
+
+`Ctrl+Shift+X` (`Cmd+Shift+X` on macOS) enters
+[table mode](table-output.md#table-mode) on the table where it is: move, sort,
+filter, copy or insert, then leave with `Esc` or the same keys. Press `?` inside
+it for every key.
+
 ## Feature launchers
 
 | Feature | Windows / Linux / BSD | macOS |

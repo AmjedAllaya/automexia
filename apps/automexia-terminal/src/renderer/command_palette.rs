@@ -247,6 +247,10 @@ const SHORTCUT_PREVIEW_IMAGE: &str = "Cmd+Alt+I";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_PREVIEW_IMAGE: &str = "Ctrl+Alt+I";
 #[cfg(target_os = "macos")]
+const SHORTCUT_TABLE_MODE: &str = "Cmd+Shift+X";
+#[cfg(not(target_os = "macos"))]
+const SHORTCUT_TABLE_MODE: &str = "Ctrl+Shift+X";
+#[cfg(target_os = "macos")]
 const SHORTCUT_CLEAR_SCREEN: &str = "Cmd+Alt+K";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_CLEAR_SCREEN: &str = "Ctrl+Alt+K";
@@ -775,8 +779,8 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::PreviewSelectedImage,
     },
     Command {
-        title: "View Table Output",
-        shortcut: "Ctrl+Shift+F7",
+        title: "Table Mode",
+        shortcut: SHORTCUT_TABLE_MODE,
         action: PaletteAction::ViewTableOutput,
     },
     Command {
