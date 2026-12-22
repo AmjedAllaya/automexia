@@ -433,8 +433,9 @@ pub(crate) fn safe_open_target(text: &str) -> bool {
 }
 
 fn safe_hint_text(text: &str) -> bool {
-    !text.is_empty() && text.len() <= MAX_HINT_BYTES && !text.chars().any(|c|
-        c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+    !text.is_empty()
+        && text.len() <= MAX_HINT_BYTES
+        && !text.chars().any(automexia_text::is_forbidden_in_shown_text)
 }
 
 /// URI scheme prefixes that should never be resolved as file paths.

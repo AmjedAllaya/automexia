@@ -176,9 +176,7 @@ fn explain_arguments(words: &[String]) -> io::Result<Vec<String>> {
 fn safe_text(value: &str) -> String {
     let mut text = String::new();
     for c in value.chars() {
-        if (c.is_control() && c != '\n')
-            || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        {
+        if c != '\n' && automexia_text::is_forbidden_in_shown_text(c) {
             use std::fmt::Write;
             let _ = write!(text, "\\u{{{:x}}}", u32::from(c));
         } else {
