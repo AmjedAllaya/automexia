@@ -3023,6 +3023,32 @@ publisher tests prove that the per-version file is read first, that a commit fro
 before the folder existed falls back to the single file, and that the pointer left
 at the old path can never be published.
 
+`test_release_train.py` proves the weekly train decision tool from recorded GitHub
+responses in `tests/fixtures/release-train/` (a fictional repository, so no private
+name is stored). It collects the recorded repository into a state and compares it
+with the recorded `state.json`, and compares the plan for a clean week and for
+three skipped weeks (no fragment, many reasons at once, unreadable data) with
+golden files; set `AUTOMEXIA_UPDATE_GOLDEN=1` to refresh them after an intended
+change. A table flips every input that can block a week (an absent fragment, each
+kind of unfinished or non-passing required check, a blocker or dependency-watch
+issue, each form of the owner's skip mark, a previous train issue or pull request,
+a workspace version behind the releases, a newer stable release) and asserts the
+decision becomes a skip with that reason, and that the train issue of the current
+week, another week's skip mark and an unrelated tag do not. Every field that may be
+null makes its rule an unknown skip, never a pass, and a list GitHub cut short does
+the same. The version rule is tested for the alpha patch bump, a prepared workspace
+version, the legacy first-alpha tag, tags that name no release, the native installer
+limits and every row of the stable table. The ISO week and the Sunday are tested
+around week 53, the first week of January and a leap day, the clock is never read,
+and the summary is tested with hostile titles to show them only inside code spans.
+The collector is tested for paging, truncation, re-run check attempts, draft
+releases, pull requests mistaken for issues, forks that borrow a `train/` branch
+name, a default branch that is not `main`, and every failure (not found, refused,
+rate limited, server error, a body of the wrong shape, a checkout that is not the
+head commit), which must be an error and not a skip. Consistency tests keep the
+check names, the pull-request-only gate, the dependency-watch issue title and the
+workflow file names the rules read in step with the workflows themselves.
+
 `test_release_manifest.py` rejects missing/duplicate/wrong-platform assets,
 vendor-only SBOMs, version drift and private scanner paths. Platform mutation
 tests reject missing QA/reproducibility targets or unbound package inputs.
