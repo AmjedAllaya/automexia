@@ -355,13 +355,23 @@ class RoundTripTests(Prepared):
 
     def test_any_other_warning_fails_the_upgrade(self) -> None:
         fakes = FakeReleases()
-        said = "warning: the agent workspace ignores its table: bad"
+        said = "warning: the agent workspace ignores its table: bad\nResult: loads, with 1 warning."
         fakes.checks[("candidate", "previous-starter.toml")] = (0, said)
-        self.assertEqual(self.states(self.run_platform(fakes))["upgrade-starter"], "fail")
+        result = self.run_platform(fakes)
+        self.assertEqual(self.states(result)["upgrade-starter"], "fail")
+        self.assertIn("agent workspace", result["checks"][0]["detail"])
+
+    def test_a_check_that_says_nothing_is_not_a_pass(self) -> None:
+        for said in ("", "Checking config.toml"):
+            fakes = FakeReleases()
+            fakes.checks[("candidate", "current-maximal.toml")] = (0, said)
+            result = self.run_platform(fakes)
+            self.assertEqual(self.states(result)["current-settings"], "fail", said)
+            self.assertIn("gave no result", result["checks"][2]["detail"])
 
     def test_the_removed_list_does_not_excuse_the_current_settings(self) -> None:
         fakes = FakeReleases()
-        said = "warning: `window.old` is not a setting this version reads"
+        said = "warning: `window.old` is not a setting this version reads\nResult: loads, with 1 warning."
         fakes.checks[("candidate", "current-maximal.toml")] = (0, said)
         self.declare(removed_settings=["window.old"])
         self.assertEqual(self.states(self.run_platform(fakes))["current-settings"], "fail")

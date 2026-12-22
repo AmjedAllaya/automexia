@@ -352,8 +352,12 @@ class Release:
     def check(self, path: Path) -> tuple[bool, list[str], str]:
         """Whether the release loads `path`, the warnings it gave, and what it said."""
         code, output = self("config", "check", str(path))
-        warnings = [line for line in output.splitlines() if line.startswith("warning: ")]
-        return code == 0, warnings, output
+        lines = output.splitlines()
+        # Its closing line proves the check was heard: an executable whose output was
+        # lost would otherwise pass with no warnings.
+        if code == 0 and not any(line.startswith("Result: ") for line in lines):
+            return False, [], f"the check gave no result: {output}"
+        return code == 0, [line for line in lines if line.startswith("warning: ")], output
 
 
 # ---------------------------------------------------------------------------------------
