@@ -439,9 +439,10 @@ carry the `Rehearsal / ` prefix. If a gate fails again for a real reason, the
 next attempt stops the retry, and the attempt budget bounds the cost either way.
 The re-run builds and signs the same commit with the same
 secret as the first attempt and never publishes: publication stays the owner's
-separate step. Of the release train's jobs, only the `Rehearsal / ` ones are
-ever re-run: a lost runner in any other job leaves the whole run alone, because
-those jobs write to the repository and have their own schedule. Each decision is printed as one
+separate step. Of the release train's jobs, only the `Rehearsal / ` and
+`Upgrade check` ones are ever re-run: they only read. A lost runner in any other
+job leaves the whole run alone, because those jobs write to the repository and
+have their own schedule. Each decision is printed as one
 JSON line and added to the job summary, including why a run was not re-run.
 
 - The workflow checks out only the default branch and calls the Actions API. It

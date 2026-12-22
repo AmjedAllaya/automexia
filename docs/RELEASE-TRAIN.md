@@ -187,7 +187,8 @@ A release is started and published by the repository owner:
   reads, and `downgrade_breaks` is one sentence that the release notes then print
   under "Upgrade and roll back". The check only warns while the repository
   variable `AUTOMEXIA_UPGRADE_GATE` is not `block`.
-- When a rehearsal fails only because a hosted job never received a runner, the
+- When a rehearsal or its upgrade check fails only because a hosted job never
+  received a runner, the
   [runner capacity retry](CI-ASSURANCE.md#runner-capacity-retry) re-runs those
   jobs, within three attempts in total, and the record job writes the new outcome
   into the same comment. A real failure is never re-run.
