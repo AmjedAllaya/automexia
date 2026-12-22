@@ -445,7 +445,12 @@ It re-runs the failed jobs of that run only when all of these hold:
 - every job that did not succeed or skip is `cancelled` or `failed`, ran no step,
   never held a runner, and has a failure-level annotation containing the
   signature above. The GitHub notice "jobs targeting macOS arm64 runners may
-  experience longer queue times" is not that signature.
+  experience longer queue times" is not that signature;
+- a `CI` run is still for the commit its branch points at. Runs of one pull
+  request share a concurrency group, so re-running an older commit's run cancels
+  the run for the newer commit. A moved or deleted branch is left alone. The
+  release build and release train keep their retries when the default branch
+  moves on during their long runs.
 
 One job that did run and did not pass therefore prevents the re-run, and so does
 a job cancelled by a newer push or by a person, because neither carries the
@@ -493,7 +498,7 @@ JSON line and added to the job summary, including why a run was not re-run.
 - `test_retry_unacquired_jobs.py` pins the decision with the real API shapes of a
   capacity failure: re-run, mixed failure, newer-push cancellation, notice-only
   annotation, attempt budget per workflow, fork, other workflow, truncated list,
-  malformed input and API failure, and for the first-alpha build the aggregate
+  malformed input and API failure, a newer or deleted branch head, and for the first-alpha build the aggregate
   gate that follows a lost runner, the same gate on its own, beside a real
   failure, or in `CI`, and for the release train which jobs may be re-run.
   `check_free_plan_contract.py` freezes the three-workflow trigger, the three
