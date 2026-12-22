@@ -2643,7 +2643,7 @@ impl Screen<'_> {
                     Act::Hint(hint_config) => {
                         if !key.repeat {
                             self.start_hint_mode(hint_config.clone());
-                            self.remember_hint_key(key);
+                            self.retain_overlay_key(key);
                         }
                     }
                     Act::SearchForward => {
@@ -6713,12 +6713,7 @@ impl Screen<'_> {
             self.remember_menu_back_key(key);
         }
         // Retain ownership across view closure for Kitty as well as Win32.
-        if key.state == ElementState::Pressed
-            && !self.overlay_key_releases.contains(&key.physical_key)
-            && self.overlay_key_releases.len() < 512
-        {
-            self.overlay_key_releases.push(key.physical_key);
-        }
+        self.retain_overlay_key(key);
         // Retain ownership of key-up even when Escape just closed the view.
         #[cfg(windows)]
         if key.state == ElementState::Pressed {
@@ -8501,7 +8496,7 @@ impl Screen<'_> {
         );
     }
 
-    fn remember_hint_key(&mut self, key: &rio_window::event::KeyEvent) {
+    fn retain_overlay_key(&mut self, key: &rio_window::event::KeyEvent) {
         if key.state == ElementState::Pressed
             && !self.overlay_key_releases.contains(&key.physical_key)
             && self.overlay_key_releases.len() < 512
@@ -8531,7 +8526,7 @@ impl Screen<'_> {
         if !self.hint_state.is_active() {
             return false;
         }
-        self.remember_hint_key(key);
+        self.retain_overlay_key(key);
         if key.state != ElementState::Pressed || key.repeat {
             return true;
         }

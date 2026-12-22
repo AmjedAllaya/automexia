@@ -300,6 +300,36 @@ fn managed_approval_action(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ListQuickAction {
+    Insert,
+    Copy,
+}
+
+/// Insert and Copy on the highlighted connection. Ctrl/Cmd+Enter and
+/// Ctrl/Cmd+C work even while typing in the search field; the plain `I` and `C`
+/// letters work once the list has focus, as they do on a review.
+fn list_quick_action(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    modifiers: ModifiersState,
+    typing: bool,
+) -> Option<ListQuickAction> {
+    // AltGr arrives as Ctrl+Alt and types a character.
+    if modifiers.alt_key() {
+        return None;
+    }
+    let chord = modifiers.control_key() || modifiers.super_key();
+    if matches!(logical_key, Key::Named(NamedKey::Enter)) {
+        return chord.then_some(ListQuickAction::Insert);
+    }
+    match mnemonic_letter(logical_key, physical_key)? {
+        'c' if chord || !typing => Some(ListQuickAction::Copy),
+        'i' if !chord && !typing => Some(ListQuickAction::Insert),
+        _ => None,
+    }
+}
+
 /// A full-screen program or terminal Vi mode reads keys itself, so text
 /// inserted as if at a shell prompt would go to the wrong place.
 fn terminal_owns_keyboard(mode: Mode) -> bool {
@@ -579,10 +609,27 @@ impl Screen<'_> {
     /// their choice. Keyboard `C` and the Copy command button share this one
     /// path, so both report a failed clipboard write instead of a success.
     pub fn copy_reviewed_openssh_command(&mut self, clipboard: &mut Clipboard) {
-        if let Some(preparation) = self.connection_hub.direct_openssh_preparation() {
-            let copied = clipboard
-                .try_set(ClipboardType::Clipboard, preparation.user_owned_command())
-                .is_ok();
+        let command = self
+            .connection_hub
+            .direct_openssh_preparation()
+            .map(|preparation| preparation.user_owned_command());
+        self.copy_openssh_command(command, clipboard);
+    }
+
+    /// Copy the command for the highlighted connection without opening its
+    /// review.
+    pub fn copy_selected_openssh_command(&mut self, clipboard: &mut Clipboard) {
+        let command = self.connection_hub.selected_openssh_command();
+        self.copy_openssh_command(command, clipboard);
+    }
+
+    fn copy_openssh_command(
+        &mut self,
+        command: Option<String>,
+        clipboard: &mut Clipboard,
+    ) {
+        if let Some(command) = command {
+            let copied = clipboard.try_set(ClipboardType::Clipboard, command).is_ok();
             self.connection_hub
                 .report_direct_openssh_diagnostic(if copied {
                     "connection-trust-command-copied"
@@ -595,18 +642,33 @@ impl Screen<'_> {
     }
 
     /// Put the exact reviewed command at the prompt of the terminal under the
-    /// Hub, then close the Hub so the person can read it, edit it and press
-    /// Enter themselves. This is the route-owned reviewed-command insertion
+    /// Hub.
+    pub fn insert_reviewed_openssh_command(&mut self) {
+        let command = self
+            .connection_hub
+            .direct_openssh_preparation()
+            .map(|preparation| preparation.user_owned_command());
+        self.insert_openssh_command(command);
+    }
+
+    /// Put the highlighted connection's command at the prompt without opening
+    /// its review.
+    pub fn insert_selected_openssh_command(&mut self) {
+        let command = self.connection_hub.selected_openssh_command();
+        self.insert_openssh_command(command);
+    }
+
+    /// Put a prepared command at the prompt of the terminal under the Hub, then
+    /// close the Hub so the person can read it, edit it and press Enter
+    /// themselves. This is the route-owned reviewed-command insertion
     /// (`deliver_action_insert`): one bounded, single-line paste to one
     /// route-pinned terminal that is never submitted. A full-screen program or
     /// terminal Vi mode owns the keyboard in a way a prompt insertion would
     /// corrupt, so those keep the Hub open and point to Copy instead.
-    pub fn insert_reviewed_openssh_command(&mut self) {
-        let Some(command) = self
-            .connection_hub
-            .direct_openssh_preparation()
-            .map(|preparation| preparation.user_owned_command())
-        else {
+    fn insert_openssh_command(&mut self, command: Option<String>) {
+        let Some(command) = command else {
+            self.sync_connection_hub();
+            self.mark_dirty();
             return;
         };
         let context = self.context_manager.current();
@@ -1110,6 +1172,7 @@ impl Screen<'_> {
                     return true;
                 }
                 Some(ManagedApprovalAction::InsertReviewedCommand) => {
+                    self.retain_overlay_key(key_event);
                     self.insert_reviewed_openssh_command();
                     return true;
                 }
@@ -1126,6 +1189,28 @@ impl Screen<'_> {
                     return true;
                 }
                 None => {}
+            }
+        }
+
+        if self.connection_hub.quick_actions_available() {
+            if let Some(action) = list_quick_action(
+                &key_event.logical_key,
+                key_event.physical_key,
+                modifiers,
+                matches!(self.connection_hub.focus(), HubFocus::Search),
+            ) {
+                // The Hub closes on an insert. A key still held must not then
+                // repeat into the terminal, where Ctrl+Enter can run the line.
+                self.retain_overlay_key(key_event);
+                if !key_event.repeat {
+                    match action {
+                        ListQuickAction::Insert => self.insert_selected_openssh_command(),
+                        ListQuickAction::Copy => {
+                            self.copy_selected_openssh_command(clipboard)
+                        }
+                    }
+                }
+                return true;
             }
         }
 
@@ -1431,7 +1516,8 @@ impl Screen<'_> {
             }
             // Copying needs the clipboard, so the pointer handler routes it
             // through `copy_reviewed_openssh_command` before reaching here.
-            ConnectionHubHit::CopyCommand => {}
+            ConnectionHubHit::CopyCommand | ConnectionHubHit::CopySelected => {}
+            ConnectionHubHit::InsertSelected => self.insert_selected_openssh_command(),
             ConnectionHubHit::InsertCommand => self.insert_reviewed_openssh_command(),
             ConnectionHubHit::ApproveOnce => {
                 self.attempt_managed_openssh(Decision::AllowOnce);
@@ -1529,6 +1615,50 @@ mod tests {
 
     fn code(code: KeyCode) -> PhysicalKey {
         PhysicalKey::Code(code)
+    }
+
+    #[test]
+    fn insert_and_copy_keys_leave_the_search_field_its_letters() {
+        let letter = |value: &str| Key::Character(value.into());
+        let code = |code| PhysicalKey::Code(code);
+        let enter = Key::Named(NamedKey::Enter);
+        let none = ModifiersState::empty();
+        let ctrl = ModifiersState::CONTROL;
+        let action = |key: &Key, physical, modifiers, typing| {
+            list_quick_action(key, physical, modifiers, typing)
+        };
+        for (key, physical, expected) in [
+            ("i", KeyCode::KeyI, ListQuickAction::Insert),
+            ("c", KeyCode::KeyC, ListQuickAction::Copy),
+        ] {
+            let (key, physical) = (letter(key), code(physical));
+            assert_eq!(action(&key, physical, none, false), Some(expected));
+            assert_eq!(action(&key, physical, none, true), None);
+        }
+        for modifiers in [ctrl, ModifiersState::SUPER] {
+            for typing in [false, true] {
+                assert_eq!(
+                    action(&enter, code(KeyCode::Enter), modifiers, typing),
+                    Some(ListQuickAction::Insert)
+                );
+                assert_eq!(
+                    action(&letter("c"), code(KeyCode::KeyC), modifiers, typing),
+                    Some(ListQuickAction::Copy)
+                );
+            }
+        }
+        // Plain Enter still opens the review, and AltGr types a character.
+        assert_eq!(action(&enter, code(KeyCode::Enter), none, false), None);
+        let alt_gr = ctrl | ModifiersState::ALT;
+        assert_eq!(
+            action(&letter("c"), code(KeyCode::KeyC), alt_gr, true),
+            None
+        );
+        // A layout without Latin letters uses the key's position.
+        assert_eq!(
+            action(&letter("с"), code(KeyCode::KeyC), none, false),
+            Some(ListQuickAction::Copy)
+        );
     }
 
     #[test]

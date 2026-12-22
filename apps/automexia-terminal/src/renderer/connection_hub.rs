@@ -87,10 +87,14 @@ pub enum ConnectionHubHit {
     OpenConnections,
     OpenWorkspaces,
     OpenProviders,
-    SelectProvider { visible_index: usize },
+    SelectProvider {
+        visible_index: usize,
+    },
     ReviewProvider,
     BackToProviders,
-    SelectWorkspace { visible_index: usize },
+    SelectWorkspace {
+        visible_index: usize,
+    },
     ReviewWorkspace,
     BackToWorkspaces,
     BeginLiteralDestination,
@@ -103,7 +107,9 @@ pub enum ConnectionHubHit {
     RescanFiles,
     OpenScanNotes,
     CloseScanNotes,
-    ConfirmReviewedScan { request: u64 },
+    ConfirmReviewedScan {
+        request: u64,
+    },
     CancelReviewedScan,
     CycleGrouping,
     ToggleFavoritesFilter,
@@ -113,8 +119,15 @@ pub enum ConnectionHubHit {
     BeginTagEditor,
     ConfirmMetadataChange,
     CancelOverlay,
-    SelectRow { visible_index: usize },
-    ToggleFavorite { visible_index: usize },
+    SelectRow {
+        visible_index: usize,
+    },
+    ToggleFavorite {
+        visible_index: usize,
+    },
+    /// Insert and Copy on the highlighted row of the connection list.
+    InsertSelected,
+    CopySelected,
     CopyCommand,
     InsertCommand,
     ApproveOnce,
@@ -146,6 +159,8 @@ struct Layout {
     close: Rect,
     rows: Vec<(Rect, Rect)>,
     row_start: usize,
+    /// The Insert and Copy buttons inside the highlighted row, when it has room.
+    quick_actions: Option<[Rect; 2]>,
     inspector: Option<Rect>,
     edit_tags: Option<Rect>,
     setup_panel: Option<Rect>,
@@ -570,6 +585,14 @@ impl ConnectionHub {
         {
             return Some(ConnectionHubHit::BeginTagEditor);
         }
+        if let Some([insert, copy]) = layout.quick_actions {
+            if insert.contains(mouse_x, mouse_y) {
+                return Some(ConnectionHubHit::InsertSelected);
+            }
+            if copy.contains(mouse_x, mouse_y) {
+                return Some(ConnectionHubHit::CopySelected);
+            }
+        }
         for (visible_index, (row, favorite)) in layout.rows.iter().enumerate() {
             let visible_index = layout.row_start + visible_index;
             if favorite.contains(mouse_x, mouse_y) {
@@ -973,7 +996,17 @@ impl ConnectionHub {
                     &small,
                 );
             }
-            let name = truncated(&row.display_name, if layout.compact { 24 } else { 40 });
+            // The highlighted row's text stops short of its buttons.
+            let actions = layout.quick_actions.filter(|_| row.selected);
+            let room = |character_width: f32| {
+                actions.map_or(usize::MAX, |[insert, _]| {
+                    ((insert.x - row_rect.x - 20.0) / character_width).max(1.0) as usize
+                })
+            };
+            let name = truncated(
+                &row.display_name,
+                (if layout.compact { 24 } else { 40 }).min(room(8.0)),
+            );
             let name_y = if group.is_some() { 22.0 } else { 8.0 };
             sugarloaf.text_mut().draw(
                 row_rect.x + 12.0,
@@ -982,7 +1015,7 @@ impl ConnectionHub {
                 &label,
             );
             if !layout.compact {
-                let detail = row_detail(row);
+                let detail = truncated(&row_detail(row), room(7.2));
                 sugarloaf.text_mut().draw(
                     row_rect.x + 12.0,
                     row_rect.y + if group.is_some() { 42.0 } else { 29.0 },
@@ -1006,6 +1039,19 @@ impl ConnectionHub {
                     theme.surface
                 },
             );
+            if let Some([insert, copy]) = actions {
+                primary_button(sugarloaf, insert, "Insert", true, theme);
+                rounded(sugarloaf, copy, theme.border, 7.0);
+                rounded(sugarloaf, inset(copy, 1.0), theme.surface, 6.0);
+                draw_centered(
+                    sugarloaf,
+                    copy,
+                    copy.y + (copy.height - label.font_size) * 0.5 - 1.0,
+                    "Copy",
+                    &label,
+                    8.0,
+                );
+            }
         }
 
         if let (Some(inspector), Some(entry)) =
@@ -1737,6 +1783,17 @@ impl ConnectionHub {
         let notes_button = notes_button
             .filter(clear_of_controls)
             .filter(|button| rescan.is_none_or(|rescan| rects_apart(*button, rescan)));
+        let quick_actions = (catalog_chrome_visible
+            && !review_ready
+            && !overlay_active
+            && !connection_review_active)
+            .then(|| {
+                let selected =
+                    presentation.view.rows.iter().position(|row| row.selected)?;
+                let &(row, favorite) = rows.get(selected.checked_sub(row_start)?)?;
+                quick_action_rects(row, favorite)
+            })
+            .flatten();
         Layout {
             card,
             search,
@@ -1758,6 +1815,7 @@ impl ConnectionHub {
             close,
             rows,
             row_start,
+            quick_actions,
             inspector,
             edit_tags,
             setup_panel,
@@ -1845,6 +1903,28 @@ fn notes_button_label(count: usize, compact: bool) -> String {
 /// only its key. The title beside them shortens first.
 fn tabs_show_labels(layout: &Layout) -> bool {
     !layout.compact
+}
+
+/// The narrowest row that keeps a readable name beside its buttons.
+const QUICK_ACTIONS_MIN_ROW_WIDTH: f32 = 340.0;
+
+/// Insert and Copy, left of the favorite star.
+fn quick_action_rects(row: Rect, favorite: Rect) -> Option<[Rect; 2]> {
+    (row.width >= QUICK_ACTIONS_MIN_ROW_WIDTH).then(|| {
+        let height = 28.0_f32.min(row.height - 8.0);
+        let copy = Rect {
+            x: favorite.x - 8.0 - 56.0,
+            y: row.y + (row.height - height) * 0.5,
+            width: 56.0,
+            height,
+        };
+        let insert = Rect {
+            x: copy.x - 6.0 - 68.0,
+            width: 68.0,
+            ..copy
+        };
+        [insert, copy]
+    })
 }
 
 /// Rows carry a group heading only while a grouping is chosen.
@@ -2896,6 +2976,7 @@ fn managed_launch_recovery(diagnostic: &str) -> &'static str {
             "Command copied; paste and review it in your terminal"
         }
         "connection-trust-copy-failed" => "Clipboard unavailable; nothing was copied",
+        "connection-quick-unprepared" => "This connection cannot be prepared yet",
         "connection-insert-terminal-busy" => {
             "A full-screen program owns the terminal; nothing was inserted"
         }
@@ -3141,6 +3222,7 @@ fn render_status_footer(
         ..status_footer_rect(layout.card, layout.compact)
     };
     let warning = matches!(presentation.grant_review, GrantReviewState::Error { .. })
+        || list_diagnostic(presentation).is_some_and(diagnostic_is_problem)
         || matches!(
             presentation.view.content_state,
             HubContentState::Denied
@@ -3217,6 +3299,28 @@ fn render_status_footer(
     }
 }
 
+/// The platform's chord as the footer writes it.
+#[cfg(target_os = "macos")]
+macro_rules! chord {
+    ($key:literal) => {
+        concat!("Cmd+", $key)
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! chord {
+    ($key:literal) => {
+        concat!("Ctrl+", $key)
+    };
+}
+
+/// The list has no row for Enter, Insert or Copy to act on.
+fn nothing_listed(presentation: &HubControllerPresentation) -> bool {
+    matches!(
+        presentation.view.content_state,
+        HubContentState::Empty | HubContentState::FilteredEmpty
+    )
+}
+
 /// Keys that work in the current view, ordered from the most to the least
 /// detailed wording. The last entry is always short enough for any card, and
 /// every entry follows the `Key: action | Key: action` form that
@@ -3257,11 +3361,29 @@ fn footer_hint_candidates(
             "Enter: review | Esc: cancel",
         ];
     }
+    let typing = presentation.view.focus == HubFocus::Search;
     if presentation.ssh_picker {
-        return &[
-            "Uses system OpenSSH | Enter: preview | Esc: back",
-            "Enter: preview | Esc: back",
-        ];
+        return if nothing_listed(presentation) {
+            &["Uses system OpenSSH | Esc: back", "Esc: back"]
+        } else if typing {
+            &[
+                concat!(
+                    "Uses system OpenSSH | Enter: preview | ",
+                    chord!("Enter"),
+                    ": insert | ",
+                    chord!("C"),
+                    ": copy | Esc: back"
+                ),
+                concat!("Enter: preview | ", chord!("Enter"), ": insert | Esc: back"),
+                "Enter: preview | Esc: back",
+            ]
+        } else {
+            &[
+                "Uses system OpenSSH | Enter: preview | I: insert | C: copy | Esc: back",
+                "Enter: preview | I: insert | C: copy | Esc: back",
+                "Enter: preview | Esc: back",
+            ]
+        };
     }
     match presentation.view.route {
         HubRoute::Review => match presentation.direct_openssh_review.as_ref() {
@@ -3289,10 +3411,25 @@ fn footer_hint_candidates(
         HubRoute::Results
             if hub_catalog_controls_visible(presentation.view.content_state) =>
         {
-            if presentation.view.focus == HubFocus::Search {
+            if typing && nothing_listed(presentation) {
+                &["Type to filter | Esc: back", "Esc: back"]
+            } else if typing {
                 &[
-                    "Type to filter | Enter: review | Esc: back",
+                    concat!(
+                        "Type to filter | Enter: review | ",
+                        chord!("Enter"),
+                        ": insert | ",
+                        chord!("C"),
+                        ": copy | Esc: back"
+                    ),
+                    concat!("Enter: review | ", chord!("Enter"), ": insert | Esc: back"),
                     "Type to filter | Esc: back",
+                ]
+            } else if presentation.view.content_state == HubContentState::FilteredEmpty {
+                &[
+                    "/: search | X: clear filters | L: host | F: files | Esc: back",
+                    "X: clear filters | Esc: back",
+                    "Esc: back",
                 ]
             } else {
                 match (
@@ -3300,23 +3437,24 @@ fn footer_hint_candidates(
                     presentation.scan_note_count > 0,
                 ) {
                     (true, true) => &[
-                        "Enter: review | /: search | G V R S X: filters | T: tags | L: host | F: files | U: rescan | D: notes | Esc: back",
-                        "Enter: review | /: search | U: rescan | D: notes | Esc: back",
+                        "Enter: review | I: insert | C: copy | /: search | G V R S X: filters | T: tags | L: host | F: files | U: rescan | D: notes | Esc: back",
+                        "Enter: review | I: insert | C: copy | /: search | U: rescan | D: notes | Esc: back",
                         "Esc: back",
                     ],
                     (true, false) => &[
-                        "Enter: review | /: search | G V R S X: filters | T: tags | L: host | F: files | U: rescan | Esc: back",
-                        "Enter: review | /: search | U: rescan | Esc: back",
+                        "Enter: review | I: insert | C: copy | /: search | G V R S X: filters | T: tags | L: host | F: files | U: rescan | Esc: back",
+                        "Enter: review | I: insert | C: copy | /: search | U: rescan | Esc: back",
                         "Esc: back",
                     ],
                     (false, true) => &[
-                        "Enter: review | /: search | G V R S X: filters | T: tags | L: host | F: files | D: notes | Esc: back",
-                        "Enter: review | /: search | D: notes | Esc: back",
+                        "Enter: review | I: insert | C: copy | /: search | G V R S X: filters | T: tags | L: host | F: files | D: notes | Esc: back",
+                        "Enter: review | I: insert | C: copy | /: search | D: notes | Esc: back",
                         "Esc: back",
                     ],
                     (false, false) => &[
-                        "Enter: review | /: search | G V R S X: filters | T: tags | L: host | F: files | Esc: back",
-                        "Enter: review | /: search | Esc: back",
+                        "Enter: review | I: insert | C: copy | /: search | G V R S X: filters | T: tags | L: host | F: files | Esc: back",
+                        "Enter: review | I: insert | C: copy | /: search | Esc: back",
+                        "Enter: review | I: insert | C: copy | Esc: back",
                         "Esc: back",
                     ],
                 }
@@ -3381,12 +3519,23 @@ fn route_status_summary(presentation: &HubControllerPresentation) -> Option<Stri
     }
 }
 
+fn list_diagnostic(presentation: &HubControllerPresentation) -> Option<&'static str> {
+    presentation.direct_openssh_diagnostic.filter(|_| {
+        presentation.view.route == HubRoute::Results
+            && presentation.literal_destination.is_none()
+    })
+}
+
 fn status_summary(
     presentation: &HubControllerPresentation,
     operation_status: &str,
 ) -> String {
     if let Some(summary) = route_status_summary(presentation) {
         return summary;
+    }
+    // Insert and Copy from the list report here.
+    if let Some(diagnostic) = list_diagnostic(presentation) {
+        return managed_launch_recovery(diagnostic).into();
     }
     if presentation.literal_destination.is_some() {
         return presentation
@@ -4477,6 +4626,129 @@ mod tests {
             allow_session_enabled: true,
             accessibility_tree: Vec::new(),
         }
+    }
+
+    fn two_connections() -> HubControllerPresentation {
+        let mut p = presentation();
+        p.view.content_state = HubContentState::Ready;
+        p.view.rows = (0..2)
+            .map(
+                |index| automexia_ui_model::connection_hub::ConnectionRowView {
+                    id: format!("shell-{index}"),
+                    display_name: format!("Shell {index}"),
+                    provider_label: "SSH",
+                    target: "shell.example.test".into(),
+                    identity: "System agent".into(),
+                    environment: "Unclassified".into(),
+                    risk_label: "Low",
+                    state_label: "Saved",
+                    primary_action_label: "Review",
+                    favorite: false,
+                    selected: index == 1,
+                    accessibility_label: format!("Shell {index}"),
+                },
+            )
+            .collect();
+        p.row_group_labels = vec![None, None];
+        p
+    }
+
+    fn center(rect: Rect) -> (f32, f32) {
+        (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5)
+    }
+
+    #[test]
+    fn the_highlighted_row_has_its_own_insert_and_copy() {
+        for dimensions in [(1280.0, 800.0, 1.0), (720.0, 520.0, 1.0)] {
+            let p = two_connections();
+            let layout = ConnectionHub::layout(&p, dimensions);
+            let [insert, copy] = layout.quick_actions.expect("buttons on the row");
+            let (row, favorite) = layout.rows[1];
+            for button in [insert, copy] {
+                assert!(button.x > row.x && button.x + button.width <= favorite.x);
+                assert!(button.y >= row.y);
+                assert!(button.y + button.height <= row.y + row.height);
+            }
+            assert!(rects_apart(insert, copy));
+
+            let mut hub = ConnectionHub::default();
+            hub.set_presentation(Some(p));
+            let hit = |rect| {
+                let (x, y) = center(rect);
+                hub.hit_test(x, y, dimensions)
+            };
+            assert_eq!(hit(insert), Some(ConnectionHubHit::InsertSelected));
+            assert_eq!(hit(copy), Some(ConnectionHubHit::CopySelected));
+            // The other row has none: the same place on it only selects it.
+            let other = layout.rows[0].0;
+            assert_eq!(
+                hub.hit_test(center(insert).0, center(other).1, dimensions),
+                Some(ConnectionHubHit::SelectRow { visible_index: 0 })
+            );
+        }
+    }
+
+    #[test]
+    fn insert_and_copy_are_not_drawn_over_a_dialog_or_on_a_tiny_row() {
+        let dimensions = (1280.0, 800.0, 1.0);
+        let mut dialog = two_connections();
+        dialog.tag_editor = Some(String::new());
+        assert!(ConnectionHub::layout(&dialog, dimensions)
+            .quick_actions
+            .is_none());
+        let mut review = two_connections();
+        review.view.route = HubRoute::Review;
+        review.direct_openssh_review = Some(review_view());
+        assert!(ConnectionHub::layout(&review, dimensions)
+            .quick_actions
+            .is_none());
+        let narrow = ConnectionHub::layout(&two_connections(), (340.0, 600.0, 1.0));
+        assert!(narrow.quick_actions.is_none());
+    }
+
+    #[test]
+    fn the_list_names_its_insert_and_copy_keys() {
+        let mut p = two_connections();
+        assert!(footer_hint_candidates(&p)[0].contains("I: insert | C: copy"));
+        p.rescan_file_count = 1;
+        p.scan_note_count = 1;
+        assert!(footer_hint_candidates(&p)[0].contains("I: insert | C: copy"));
+
+        // Letters type into the search field, so only the chords work there.
+        p.view.focus = HubFocus::Search;
+        let searching = footer_hint_candidates(&p);
+        assert_hint_ladder(searching);
+        assert!(searching[0].contains(concat!(chord!("Enter"), ": insert")));
+        assert!(!searching[0].contains("I: insert"));
+        p.ssh_picker = true;
+        let picker = footer_hint_candidates(&p);
+        assert_hint_ladder(picker);
+        assert!(picker[0].contains(concat!(chord!("C"), ": copy")));
+
+        let mut none = presentation();
+        none.view.content_state = HubContentState::FilteredEmpty;
+        let empty = footer_hint_candidates(&none);
+        assert_hint_ladder(empty);
+        assert!(empty.iter().all(|hint| !hint.contains("insert")));
+        assert!(empty[0].contains("X: clear filters"));
+    }
+
+    #[test]
+    fn the_list_says_what_insert_or_copy_did() {
+        let mut p = two_connections();
+        assert_eq!(status_summary(&p, ""), "2 connections");
+        p.direct_openssh_diagnostic = Some("connection-trust-command-copied");
+        assert_eq!(
+            status_summary(&p, ""),
+            "Command copied; paste and review it in your terminal"
+        );
+        assert!(!diagnostic_is_problem("connection-trust-command-copied"));
+        p.direct_openssh_diagnostic = Some("connection-quick-unprepared");
+        assert_eq!(
+            status_summary(&p, ""),
+            "This connection cannot be prepared yet"
+        );
+        assert!(diagnostic_is_problem("connection-quick-unprepared"));
     }
 
     #[test]

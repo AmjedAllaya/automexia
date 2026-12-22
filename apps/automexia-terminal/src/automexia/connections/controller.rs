@@ -507,6 +507,32 @@ impl ConnectionHubController {
         self.direct_openssh_diagnostic = Some(diagnostic);
     }
 
+    /// The connection list is showing with a row highlighted and nothing else
+    /// owns the screen, so Insert and Copy can act on that row.
+    pub fn quick_actions_available(&self) -> bool {
+        self.active
+            && self.catalog_controls_visible()
+            && !self.scan_notes_open
+            && self.selected_entry().is_some()
+    }
+
+    /// The command for the highlighted connection, for Insert and Copy straight
+    /// from the list. It is prepared by the same checks as a review, and a
+    /// connection that cannot be prepared says so instead.
+    pub fn selected_openssh_command(&mut self) -> Option<String> {
+        if !self.quick_actions_available() {
+            return None;
+        }
+        let id = self.selected_entry()?.summary.id.clone();
+        match self.runtime.prepare_direct_openssh(&id) {
+            Ok(prepared) => Some(prepared.user_owned_command()),
+            Err(_) => {
+                self.direct_openssh_diagnostic = Some("connection-quick-unprepared");
+                None
+            }
+        }
+    }
+
     pub fn focus_search(&mut self) {
         self.interaction.focus = HubFocus::Search;
     }
@@ -2583,6 +2609,53 @@ mod tests {
         );
         assert_eq!(presentation.view.route, HubRoute::Results);
         assert!(presentation.direct_openssh_review.is_none());
+    }
+
+    #[test]
+    fn insert_and_copy_prepare_the_highlighted_row_without_opening_its_review() {
+        let temporary = tempfile::tempdir().unwrap();
+        let config = temporary.path().join("config");
+        std::fs::write(
+            &config,
+            b"Host private-alias-canary\n  HostName public.example.invalid\n",
+        )
+        .unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let grant = automexia_devops_ssh::InventoryGrant::new(
+            "test-user-config",
+            temporary.path(),
+            [&config],
+            GrantKind::User,
+        )
+        .unwrap();
+        assert!(runtime.request_explicit_scan(vec![grant]) > 0);
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let mut controller = ConnectionHubController::new(runtime);
+        assert!(controller.selected_openssh_command().is_none());
+
+        controller.open("terminal-grid");
+        let command = controller.selected_openssh_command().unwrap();
+        assert!(command.starts_with("ssh "));
+        assert!(command.ends_with(" private-alias-canary"));
+        assert!(!command.contains(['\n', '\r']), "nothing may press Enter");
+        assert_eq!(controller.route(), HubRoute::Results);
+        assert!(controller.direct_openssh_preparation().is_none());
+
+        // Not behind a dialog, and not from a review, which has its own.
+        let _ = controller.begin_selected_tag_editor();
+        assert!(controller.tag_editor_is_active());
+        assert!(controller.selected_openssh_command().is_none());
+        controller.cancel_tag_editor();
+        assert!(controller.begin_literal_destination_entry());
+        assert!(controller.selected_openssh_command().is_none());
+        controller.cancel_literal_destination_entry();
+        controller.handle_key(HubKey::Enter, Box::new(|| {}));
+        assert!(!controller.quick_actions_available());
+        controller.close();
+
+        controller.open_ssh_picker("terminal-grid");
+        assert_eq!(controller.selected_openssh_command(), Some(command));
     }
 
     #[test]

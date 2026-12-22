@@ -25,7 +25,10 @@ the broader Connection Hub's filters.
 
 When hosts are available, search has keyboard focus. Search an alias, hostname
 label, display name or tag; use arrows to select and Enter to preview. Escape
-returns to the results, then closes the picker. Outside search, Space reviews a
+returns to the results, then closes the picker. `Ctrl+Enter` (`Cmd+Enter` on
+macOS) inserts the highlighted host's command at your prompt and `Ctrl+C`
+(`Cmd+C`) copies it, without opening the preview and even while you type. With
+the results focused, `I` and `C` do the same. Outside search, Space reviews a
 favorite change and Enter confirms it. Previewing, copying or favoriting a host
 does not mark it as a successful connection. Favorites and existing recent-use
 metadata use the same private transactional store as the Hub.
@@ -105,6 +108,13 @@ A connection review replaces the list until you go back, so a click on it cannot
 select a connection behind it. Long details wrap between words inside their
 cards, port forwards that do not fit are counted rather than cut off, and a very
 narrow window shows the header tabs as their key letters.
+
+The highlighted connection has its own **Insert** and **Copy** buttons, so a
+connection you already know needs no review first. `I` and `C` do the same, and
+`Ctrl+Enter` and `Ctrl+C` (`Cmd` on macOS) also work while the search field has
+focus. The command is the one the review would give: it is prepared by the same
+checks, placed at the prompt without Enter, and a connection that cannot be
+prepared says so.
 
 Use the arrows to select a connection and Enter to review it. The mouse wheel
 and a precision trackpad move the same selection one row at a time in the
