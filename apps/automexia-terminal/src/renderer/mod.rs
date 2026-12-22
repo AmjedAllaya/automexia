@@ -1152,10 +1152,6 @@ impl Renderer {
     /// including Settings; Quit goes above that. Covered UI keeps its state,
     /// while its queued modal pixels are replaced.
     pub(crate) fn render_topmost_dialogs(&mut self, sugarloaf: &mut Sugarloaf) {
-        let quit = self.confirm_quit.is_active() || self.confirm_quit.has_notice();
-        if !quit && !self.assistant.is_active() {
-            return;
-        }
         let size = sugarloaf.window_size();
         let dimensions = (size.width, size.height, sugarloaf.scale_factor());
         if self.assistant.is_active() {
@@ -1163,7 +1159,7 @@ impl Renderer {
             self.assistant
                 .render(sugarloaf, dimensions, &self.named_colors);
         }
-        if quit {
+        if self.confirm_quit.is_active() || self.confirm_quit.has_notice() {
             self.confirm_quit.render(
                 sugarloaf,
                 dimensions,
