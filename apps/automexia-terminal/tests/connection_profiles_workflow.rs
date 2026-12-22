@@ -521,3 +521,148 @@ fn saved_connection_forwards_written_elsewhere_keep_their_ids_or_stay_out_of_the
         .notice
         .is_some_and(|notice| notice.contains("advanced settings")));
 }
+
+#[test]
+fn duplicating_a_saved_connection_creates_a_new_one_and_leaves_the_original_alone() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    new_draft(&mut editor);
+    enter(
+        &mut editor,
+        ProfileFocus::Forwards,
+        "L8080:db.internal:5432 D1080",
+    );
+    save(&runtime, &mut editor, ProfileAction::Save);
+    let original = runtime.snapshot().library.document.profiles.profiles[0].clone();
+
+    // The copy opens as a new draft with every detail of the original and a
+    // name that says it is a copy; nothing is saved until Save.
+    editor.apply(ProfileAction::Duplicate);
+    let draft = editor.draft.as_ref().unwrap();
+    assert_eq!(draft.name, "Team shell copy");
+    assert_eq!(draft.host, "shell.example.test");
+    assert_eq!(draft.user, "operator");
+    assert_eq!(draft.port, "2222");
+    assert_eq!(draft.forwards, "L8080:db.internal:5432 D1080");
+    assert_eq!(editor.focus, ProfileFocus::Name);
+    assert_eq!(runtime.catalog().len(), 1);
+    save(&runtime, &mut editor, ProfileAction::Save);
+
+    let profiles = runtime
+        .snapshot()
+        .library
+        .document
+        .profiles
+        .profiles
+        .clone();
+    assert_eq!(profiles.len(), 2);
+    assert_eq!(profiles[0], original, "the original is untouched");
+    let copy = &profiles[1];
+    assert_ne!(copy.id, original.id);
+    assert_eq!(copy.display_name, "Team shell copy");
+    assert_eq!(copy.transport, original.transport);
+    assert_eq!(copy.tunnels, original.tunnels);
+    assert_eq!(copy.identity, original.identity);
+    assert_eq!(runtime.catalog().len(), 2);
+    for entry in runtime.catalog().iter() {
+        let prepared = runtime.prepare_direct_openssh(&entry.summary.id).unwrap();
+        assert!(prepared
+            .user_owned_command()
+            .contains(" -L 127.0.0.1:8080:db.internal:5432"));
+    }
+
+    // A second copy of the same connection is numbered, and a copy can be
+    // renamed while it is still a draft.
+    editor.apply(ProfileAction::Select(0));
+    editor.apply(ProfileAction::Duplicate);
+    assert_eq!(editor.draft.as_ref().unwrap().name, "Team shell copy 2");
+    enter(&mut editor, ProfileFocus::Name, "Team shell staging");
+    save(&runtime, &mut editor, ProfileAction::Save);
+    let names = runtime
+        .snapshot()
+        .library
+        .document
+        .profiles
+        .profiles
+        .iter()
+        .map(|p| p.display_name.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        ["Team shell", "Team shell copy", "Team shell staging"]
+    );
+
+    // Cancelling a copy saves nothing.
+    editor.apply(ProfileAction::Duplicate);
+    assert!(editor.draft.is_some());
+    editor.apply(ProfileAction::Cancel);
+    assert!(editor.draft.is_none());
+    assert_eq!(runtime.catalog().len(), 3);
+}
+
+#[test]
+fn duplicating_refuses_an_empty_list_and_a_profile_with_advanced_settings() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+
+    // Nothing to copy from an empty list.
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Duplicate);
+    assert!(editor.draft.is_none());
+
+    new_draft(&mut editor);
+    save(&runtime, &mut editor, ProfileAction::Save);
+
+    // A profile with a jump host stays in its library definition, so it cannot
+    // be copied through the form either.
+    put_profile_directly(&runtime, |profile| {
+        profile.transport = TransportDescriptor::OpenSshExplicit {
+            host: "shell.example.test".into(),
+            user: Some("operator".into()),
+            port: Some(2222),
+            proxy_jump: vec!["bastion.example.test".into()],
+        };
+    });
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Duplicate);
+    assert!(editor.draft.is_none());
+    assert!(editor
+        .notice
+        .is_some_and(|notice| notice.contains("advanced settings")));
+}
+
+#[test]
+fn duplicate_is_part_of_the_list_focus_order_and_the_accessibility_tree() {
+    let mut editor = ProfileEditor::new(&HubLibrarySnapshot::default());
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        editor.apply(ProfileAction::Key(HubKey::Tab));
+        seen.push(editor.focus);
+    }
+    assert_eq!(
+        seen,
+        [
+            ProfileFocus::Add,
+            ProfileFocus::Edit,
+            ProfileFocus::Duplicate,
+            ProfileFocus::Remove,
+            ProfileFocus::Close,
+            ProfileFocus::List,
+        ]
+    );
+    editor.apply(ProfileAction::Focus(ProfileFocus::Duplicate));
+    assert!(matches!(
+        editor.apply(ProfileAction::Key(HubKey::Enter)),
+        ProfileEffect::None
+    ));
+    let tree = editor.accessibility_tree();
+    let node = tree
+        .iter()
+        .find(|node| node.id == "saved-connection-duplicate")
+        .unwrap();
+    assert_eq!(node.name, "Duplicate connection");
+    assert!(node.selected && node.focusable);
+}

@@ -225,13 +225,14 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
         for (index, (label, action, focus)) in [
             ("N  Add", Action::Add, Focus::Add),
             ("Edit", Action::Edit, Focus::Edit),
+            ("D  Duplicate", Action::Duplicate, Focus::Duplicate),
             ("Remove", Action::Remove, Focus::Remove),
         ]
         .into_iter()
         .enumerate()
         {
             controls.push(Control {
-                rect: footer(index, 3),
+                rect: footer(index, 4),
                 label: label.into(),
                 value: None,
                 action,
@@ -339,7 +340,7 @@ pub(super) fn render(
     } else if editor.draft.is_some() {
         "Save connection details only. Add agent sources in Vaults. Managed connection launching is unavailable in this build."
     } else {
-        "N: add a connection. Enter: edit. Delete: remove. Passwords and private keys stay in your external agent."
+        "N: add. Enter: edit. D: duplicate. Delete: remove. Passwords and private keys stay in your external agent."
     };
     let message = editor.notice.unwrap_or(message);
     let line_count = ((layout.bottom - layout.note_y) / 17.0).floor().max(0.0) as usize;
@@ -449,5 +450,80 @@ mod tests {
         // Whole graphemes, never half of a cluster.
         assert_eq!(tail_truncated("ab👨‍👩‍👧cd", 4), "…👨‍👩‍👧cd");
         assert_eq!(tail_truncated("", 4), "");
+    }
+
+    #[test]
+    fn saved_list_buttons_stay_in_the_card_and_each_reaches_its_own_action() {
+        use crate::automexia::connections::{ConnectionHubRuntime, ProfileEffect};
+        use std::time::Duration;
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+        for name in ["One", "Two", "Three"] {
+            editor.apply(Action::Add);
+            for (focus, value) in
+                [(Focus::Name, name), (Focus::Host, "shell.example.test")]
+            {
+                editor.apply(Action::Focus(focus));
+                editor.apply(Action::SelectAll);
+                editor.apply(Action::Append(value.into()));
+            }
+            let ProfileEffect::Save { revision, edit } = editor.apply(Action::Save)
+            else {
+                panic!("the draft did not produce a save");
+            };
+            editor.pending = Some(
+                runtime
+                    .apply_library_edit(revision, edit, Box::new(|| {}))
+                    .unwrap(),
+            );
+            assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+            let snapshot = runtime.snapshot();
+            editor.sync(&snapshot.library, &snapshot.library_change);
+            assert!(editor.pending.is_none());
+        }
+        assert_eq!(editor.library.profiles.profiles.len(), 3);
+        for dimensions in [
+            (320.0, 240.0, 1.0),
+            (640.0, 480.0, 2.0),
+            (1600.0, 950.0, 1.0),
+        ] {
+            let layout = layout(&editor, dimensions);
+            let mut actions = Vec::new();
+            for (index, control) in layout.controls.iter().enumerate() {
+                let r = control.rect;
+                assert!(r.x >= layout.card.x && r.y >= layout.card.y);
+                assert!(r.x + r.width <= layout.card.x + layout.card.width);
+                assert!(r.y + r.height <= layout.card.y + layout.card.height);
+                assert_eq!(
+                    hit_test(
+                        &editor,
+                        r.x + r.width / 2.0,
+                        r.y + r.height / 2.0,
+                        dimensions
+                    ),
+                    ConnectionHubHit::Profile(control.action.clone())
+                );
+                for other in &layout.controls[index + 1..] {
+                    let b = other.rect;
+                    assert!(
+                        r.x + r.width <= b.x
+                            || b.x + b.width <= r.x
+                            || r.y + r.height <= b.y
+                            || b.y + b.height <= r.y,
+                        "controls overlap at {dimensions:?}"
+                    );
+                }
+                actions.push(control.action.clone());
+            }
+            for expected in [Action::Add, Action::Edit, Action::Duplicate, Action::Remove]
+            {
+                assert!(
+                    actions.contains(&expected),
+                    "{expected:?} at {dimensions:?}"
+                );
+            }
+        }
     }
 }
