@@ -387,10 +387,16 @@ mod tests {
     #[test]
     fn claude_notifications_are_limited_to_the_prompts_that_need_the_user() {
         let json = value(&installed(AgentKind::ClaudeCode));
-        assert_eq!(
-            json["hooks"]["Notification"][0]["matcher"],
-            "permission_prompt|idle_prompt"
-        );
+        let matcher = json["hooks"]["Notification"][0]["matcher"]
+            .as_str()
+            .unwrap();
+        let types: Vec<_> = matcher.split('|').collect();
+        for needs_the_user in ["permission_prompt", "idle_prompt", "elicitation_dialog"] {
+            assert!(types.contains(&needs_the_user), "{needs_the_user}");
+        }
+        for informational in ["auth_success", "agent_completed", "plugin_notification"] {
+            assert!(!types.contains(&informational), "{informational}");
+        }
         assert!(json["hooks"]["PreToolUse"][0].get("matcher").is_none());
         assert!(json["hooks"]["PreToolUse"][0]["hooks"][0]
             .get("commandWindows")
