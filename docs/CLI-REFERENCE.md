@@ -37,6 +37,49 @@ Everything after the explicit program is passed as an exact argument. Do not
 use this option as a replacement for shell pipelines, redirects, aliases,
 functions, or expansion; enter those in the real shell.
 
+## Configuration check
+
+```text
+automexia config check [FILE] [--strict]
+```
+
+Says whether a configuration file loads and names the settings in it that
+nothing reads. Without `FILE` it checks the file Automexia loads. It only reads:
+it opens no window and writes nothing. It exits with `0` when the file loads (or
+there is none) and `1` when it would not load or, with `--strict`, when it has a
+warning. See [Check a configuration file](CONFIGURATION.md#check-a-configuration-file).
+
+## Update check
+
+```text
+automexia update check
+```
+
+Asks GitHub whether a newer release is published, verifies its signature, and
+prints the version with its release page and, on a portable installation with
+installing switched on, the command that installs it. It installs nothing and opens no
+window. It exits with `0` when the check answered and `1` when it could not.
+The network request is made by the separate `automexia-update-helper` program.
+See [Checking for updates](UPDATES.md#checking-for-updates).
+
+## Update install and rollback
+
+```text
+automexia update install
+automexia update rollback
+```
+
+`install` downloads the newest release, verifies it and replaces the files of
+this installation. It is switched off by default: set
+`AUTOMEXIA_UPDATE_PREVIEW=1` to use it before the updater is complete.
+`rollback` puts back what the last install replaced. `install` works for every
+published package: the portable ZIP and tarball, the Windows installer, the
+Linux DEB and RPM and the macOS disk image. A copy built from source is told to
+download a release by hand. `rollback` works for the ZIP, the tarball and the
+disk image. They exit with `0` on success, or when there is nothing newer to
+install, and with `1` otherwise. See
+[Installing an update](UPDATES.md#installing-an-update).
+
 ## Go to a place
 
 `automexia cd [place[/subfolder]]` lists the named places (home, desktop,
@@ -122,7 +165,8 @@ flow. Write `agent` as the first argument, as the installed hooks do.
 
 | Command | Behavior |
 |---|---|
-| `automexia agent board [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE> \| --no-audit] [--managed-dir <DIR>]` | Show agent panes and their states, list approvals waiting for you, and answer them with `a` (approve) or `d` (deny). Follows the rule file while it runs and appends to the audit log. |
+| `automexia agent board [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE> \| --no-audit] [--managed-dir <DIR>] [--no-alerts]` | Show agent panes and their states, list approvals waiting for you, and answer them with `a` (approve) or `d` (deny). When an approval starts to wait it also puts the count in the window title, rings the bell and asks for a desktop notification, unless `--no-alerts` is given. Follows the rule file while it runs and appends to the audit log. |
+| `automexia agent setup [--agent <claude-code\|codex>]... [--settings-file <FILE>] [--shell <posix\|powershell>] [--rules <FILE> \| --no-rules] [--dry-run \| --yes]` | Connect the agents found on this machine in one guided step: list the hooks it would add to each agent's settings and the starter rule file it would write, ask, then apply with the same backups as `hooks install`. `--agent` connects an agent that is not found, and with one agent `--settings-file` names a file elsewhere, such as inside WSL. Without a terminal it needs `--yes` or `--dry-run`. |
 | `automexia agent status [--json] [--spool <DIR>]` | Print what the running board shows, once. |
 | `automexia agent hooks <preview\|install\|uninstall\|status> --agent <claude-code\|codex> [--settings-file <FILE>] [--shell <posix\|powershell>]` | Preview, add, remove or check Automexia's hooks in an agent's settings. Installing keeps a backup of the original file and never touches other settings. |
 | `automexia agent rules <init [--force] [--path <FILE>]\|check [--path <FILE>]\|path>` | Write a commented starter rule file, check one and report what it contains, or print where it lives. |
@@ -225,6 +269,7 @@ cleanup commands are mutating and require deliberate review.
 | `cargo xtask generate keybindings <--version 1.3.1|--check>` | Generate or check the pinned keybinding data. |
 | `cargo xtask package --target TARGET` | Build the explicitly selected package target. |
 | `cargo xtask release --version VERSION` | Run the versioned release workflow; it does not grant publication authority by itself. |
+| `cargo xtask changelog assemble --version VERSION [--date YYYY-MM-DD] [--dry-run\|--check\|--json\|--notes-section\|--strict]` | Assemble the fragments in `changes/` into a `CHANGELOG.md` section with the shared `tools/ci/changelog_assemble.py`; it needs no signing credentials. Without a mode flag it writes the changelog and then removes the consumed fragments; `--dry-run`, `--check`, `--json` and `--notes-section` never write. |
 | `cargo xtask visual-diff --expected PATH --actual PATH --config PATH --diff PATH --report PATH [--expected-metadata PATH --actual-metadata PATH]` | Compare raster artifacts and write exact pixel/geometry reports. Paired metadata enforces compatible OS, renderer, font, scale and configuration identities. |
 | `cargo xtask visual-diff --validate-metadata PATH --image PATH` | Validate bounded capture metadata, image digest and decoded dimensions without claiming a baseline comparison. |
 | `cargo xtask visual-diff --compare-receipts --expected-metadata PATH --actual-metadata PATH --actual PATH --report PATH` | Require identical encoded image digests and physical geometry under compatible capture identities. Schema 3 reports explicitly lack expected-image pixel diagnostics. |

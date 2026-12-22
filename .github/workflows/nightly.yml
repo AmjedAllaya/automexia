@@ -160,6 +160,7 @@ jobs:
         - ghostty_keybindings
         - ghostty_migration
         - multicloud_provider_inputs
+        - update_release_metadata
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-25
     steps:
@@ -694,7 +695,7 @@ jobs:
 
         mkdir -p target/release
 
-        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper; do
+        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper automexia-update-helper; do
           lipo -create "target/x86_64-apple-darwin/release/$runtime" "target/aarch64-apple-darwin/release/$runtime" -output "target/release/$runtime"
           lipo "target/release/$runtime" -verify_arch x86_64 arm64
         done

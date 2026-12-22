@@ -296,13 +296,19 @@ Click either palette button, or focus it and press Enter, to browse its colors.
 Tab, Shift+Tab and arrows wrap inside the swatches, including at either end;
 Home/End select the first/last swatch. **Escape** returns to the palette button
 without discarding the draft, even when Favorites is empty. Enter, Space or a
-click chooses a swatch and focuses **Apply** for review without saving it.
+click chooses a swatch and focuses **Apply** for review without saving it. An
+opaque swatch keeps the draft's current opacity; a saved translucent color brings
+its own.
 Press **A** or **Enter** to apply, **Escape** to cancel, or **R** to request Reset.
+Applying a color you did not change writes nothing, so an inherited color stays
+inherited. Switching to another window keeps the editor and its draft.
 Typing, paste and IME input cannot overwrite the chosen color until you explicitly
 focus the hex field with Tab or a click. Down from the hex field enters the visible
 palette; Enter while editing the hex field applies that custom value.
-Typing and applying a valid custom hex color automatically
-adds it to Favorites. **Save favorite** (☆ Save in a narrow window) saves the draft
+Paste also accepts `#RGB`, hex without `#`, `rgb()`,
+`rgba()`, `hsl()` and `hsla()`, with surrounding spaces; a paste it cannot read
+leaves the draft unchanged and says so. Applying a typed or pasted color adds it
+to Favorites only while a slot is free. **Save favorite** (☆ Save in a narrow window) saves the draft
 without applying it; **Remove favorite** or Delete on a focused favorite removes
 it without changing the active color. The list keeps the latest 16 distinct
 colors. RGB-only controls omit translucent favorites; opacity-capable controls
@@ -310,8 +316,9 @@ preserve all RGBA bytes. Extremely short windows retain hex editing and ask you
 to enlarge the window for swatches.
 
 Right-click a tab and choose **Choose color…**, or press **F2** in its appearance
-menu, to use this same editor. Reset inherits the theme again. Tab accents retain
-their existing session ownership; favorites are shared preferences.
+menu, to use this same editor. A tab that follows the theme opens with no color
+selected. Reset inherits the theme again. Tab accents retain their existing
+session ownership; favorites are shared preferences.
 
 Shift+Arrow/Home/End selects field text; Ctrl+C/X/V (Cmd+C/X/V on macOS) copies,
 cuts, or pastes it. A clipboard failure keeps the draft and selection available

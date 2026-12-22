@@ -11,40 +11,23 @@ use crate::event::{HookEvent, Outcome};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ClaudeCodeAdapter;
 
-const REGISTRATIONS: [HookRegistration; 8] = [
-    HookRegistration {
-        event: "SessionStart",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "UserPromptSubmit",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "PreToolUse",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "PermissionRequest",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "Notification",
-        matcher: Some("permission_prompt|idle_prompt"),
-    },
-    HookRegistration {
-        event: "Stop",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "StopFailure",
-        matcher: None,
-    },
-    HookRegistration {
-        event: "SessionEnd",
-        matcher: None,
-    },
+const REGISTRATIONS: [HookRegistration; 9] = [
+    HookRegistration::new("SessionStart"),
+    HookRegistration::new("UserPromptSubmit"),
+    HookRegistration::new("PreToolUse"),
+    HookRegistration::new("PermissionRequest"),
+    HookRegistration::new("Notification").matching(NEEDS_INPUT_MATCHER),
+    HookRegistration::new("Stop"),
+    HookRegistration::new("StopFailure"),
+    // A turn the user interrupts ends with this event, not with `Stop`.
+    HookRegistration::new("Interrupt"),
+    HookRegistration::new("SessionEnd"),
 ];
+
+/// The notification types that mean the agent waits for the user; the same
+/// list [`wire::NEEDS_INPUT_NOTIFICATIONS`] reads, as one expression.
+const NEEDS_INPUT_MATCHER: &str =
+    "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input";
 
 impl AgentAdapter for ClaudeCodeAdapter {
     fn kind(&self) -> AgentKind {
@@ -125,6 +108,46 @@ mod tests {
             parse(r#"{"hook_event_name":"SubagentStop"}"#).kind,
             EventKind::Other
         );
+    }
+
+    #[test]
+    fn an_interrupt_ends_the_turn() {
+        let event = parse(
+            r#"{"session_id":"s1","cwd":"/w","hook_event_name":"Interrupt","source":"user"}"#,
+        );
+        assert_eq!(event.kind, EventKind::Interrupt);
+        assert_eq!(event.session_id.as_deref(), Some("s1"));
+        assert!(event.tool.is_none());
+        assert!(ClaudeCodeAdapter.encode(&event, &Outcome::Allow).is_empty());
+    }
+
+    #[test]
+    fn every_notification_that_asks_for_the_user_is_read_and_registered() {
+        for kind in wire::NEEDS_INPUT_NOTIFICATIONS {
+            let event = parse(&format!(
+                r#"{{"hook_event_name":"Notification","notification_type":"{kind}"}}"#
+            ));
+            assert_eq!(event.kind, EventKind::NeedsInput, "{kind}");
+        }
+        for kind in ["auth_success", "agent_completed", "plugin_notification"] {
+            let event = parse(&format!(
+                r#"{{"hook_event_name":"Notification","notification_type":"{kind}"}}"#
+            ));
+            assert_eq!(event.kind, EventKind::Other, "{kind}");
+        }
+        // The matcher Claude Code filters with names exactly those types.
+        assert_eq!(
+            NEEDS_INPUT_MATCHER,
+            wire::NEEDS_INPUT_NOTIFICATIONS.join("|")
+        );
+    }
+
+    #[test]
+    fn a_turn_that_can_end_is_always_reported() {
+        let events: Vec<_> = REGISTRATIONS.iter().map(|r| r.event).collect();
+        for needed in ["Stop", "StopFailure", "Interrupt", "SessionEnd"] {
+            assert!(events.contains(&needed), "{needed} is not registered");
+        }
     }
 
     #[test]
