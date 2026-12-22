@@ -59,6 +59,12 @@ add a label or receive an approval, re-run just that check. See
 Documentation-only, tests-only, or internal-maintenance PRs may omit a changelog
 fragment only when the corresponding repository label is applied.
 
+Contributions are credited to people only. Using an AI assistant is fine, but
+commits, branch names, pull request text, code comments and documents must not
+name it as an author or link to its session. The `Pull request policy` check
+refuses this; see
+[attribution](docs/CI-ASSURANCE.md#ai-assistant-attribution).
+
 ## One-command workflows
 
 The development/release compiler is pinned in `rust-toolchain.toml`; the

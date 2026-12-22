@@ -17,7 +17,7 @@ env:
   RUSTUP_TOOLCHAIN: '1.96.1'
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -153,6 +153,28 @@ jobs:
           )"
           export PR_TITLE PR_LABELS APPROVAL_LOGINS
           python3 tools/ci/check_pr_policy.py
+
+      # The pull request is judged by the checker from its base commit, so the
+      # same change cannot weaken the rule and pass it. A base without the
+      # checker yet is judged by the new one.
+      - name: Refuse AI-assistant attribution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          tool="$RUNNER_TEMP/check_attribution.py"
+          git show "$BASE_SHA:tools/ci/check_attribution.py" > "$tool" 2>/dev/null ||
+            cp tools/ci/check_attribution.py "$tool"
+          PR_TITLE="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .title)"
+          PR_BODY="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""')"
+          export PR_TITLE PR_BODY
+          python3 "$tool"
 
   quality:
     name: Rust quality and tests
@@ -663,6 +685,15 @@ jobs:
           $env:AUTOMEXIA_TEST_MSI_INSTALLS = Join-Path $env:ProgramFiles 'Automexia updater test/marker.txt'
           cargo test -p automexia-update-helper --test installer --locked -- --ignored
           if ($LASTEXITCODE -ne 0) { throw 'the installer test failed' }
+
+      # The compile check runs nothing, and the ConPTY pipes and their worker
+      # threads exist only on Windows. Run their tests where they can run.
+      - name: Test the Windows PTY natively
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          cargo test -p teletypewriter --lib --locked -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'native Windows PTY tests failed' }
 
   macos-compile:
     name: macOS compile check
