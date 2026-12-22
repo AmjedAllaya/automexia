@@ -383,8 +383,10 @@ packages. Select `amd64`/`x86_64` for an x64 system or `arm64`/`aarch64` for an
 Arm64 system; `uname -m` reports the running architecture.
 
 Download the chosen package, `SHA256SUMS`, and `SHA256SUMS.minisig` from the same
-release. Install Minisign from your distribution's package repository; on Ubuntu
-and Debian, run `sudo apt update` followed by `sudo apt install minisign`.
+release. Install Minisign from your distribution's package repository; on Debian
+and Ubuntu 24.04, run `sudo apt update` followed by `sudo apt install minisign`.
+Ubuntu 22.04 does not package it, so download it from the
+[Minisign releases](https://github.com/jedisct1/minisign/releases) there.
 
 The public verification key below is the independently registered Automexia
 Linux release key. It is intentionally public and is not a signing secret.

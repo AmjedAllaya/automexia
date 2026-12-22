@@ -90,11 +90,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          # Ubuntu 22.04 does not package minisign, so it covers the
+          # checksum-only path and the refusal to skip a required signature.
+          - runner: ubuntu-22.04
+            signature: unavailable
+          - runner: ubuntu-24.04
+            signature: required
+          - runner: ubuntu-24.04-arm
+            signature: required
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     env:
       AUTOMEXIA_VERSION: ${{ needs.manifests.outputs.version }}
+      SIGNATURE: ${{ matrix.signature }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -103,8 +112,17 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends minisign
-          sh packaging/install/install.sh --require-signature
+          if [ "$SIGNATURE" = required ]; then
+            sudo apt-get install -y --no-install-recommends minisign
+            export AUTOMEXIA_REQUIRE_SIGNATURE=1
+          else
+            if AUTOMEXIA_REQUIRE_SIGNATURE=1 sh packaging/install/install.sh; then
+              echo 'installed although the required signature could not be checked'
+              exit 1
+            fi
+            test ! -e /usr/bin/automexia
+          fi
+          sh packaging/install/install.sh
           test "$(automexia --version)" = "automexia $AUTOMEXIA_VERSION"
           test "$(amx --version)" = "automexia $AUTOMEXIA_VERSION"
           sh packaging/install/install.sh --uninstall
@@ -112,7 +130,10 @@ jobs:
       - name: Install and remove the portable package from a pipe
         run: |
           set -euo pipefail
-          sh -s -- --method portable --require-signature < packaging/install/install.sh
+          if [ "$SIGNATURE" = required ]; then
+            export AUTOMEXIA_REQUIRE_SIGNATURE=1
+          fi
+          sh -s -- --method portable < packaging/install/install.sh
           test "$("$HOME/.local/bin/automexia" --version)" = "automexia $AUTOMEXIA_VERSION"
           test "$("$HOME/.local/bin/amx" --version)" = "automexia $AUTOMEXIA_VERSION"
           sh packaging/install/install.sh --uninstall
@@ -307,16 +328,18 @@ jobs:
       - name: Install and remove with the winget manifest
         shell: pwsh
         run: |
-          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-            Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
-            Repair-WinGetPackageManager -AllUsers
-            $env:Path = "$env:Path;$env:LOCALAPPDATA\Microsoft\WindowsApps"
-          }
+          # A runner image's winget can predate the manifest schema, which it
+          # reports as validation warnings, so validate with the current client.
+          $ProgressPreference = 'SilentlyContinue'
+          Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
+          Repair-WinGetPackageManager -AllUsers -Latest -Force
+          $env:Path = "$env:Path;$env:LOCALAPPDATA\Microsoft\WindowsApps"
           $manifest = (Get-ChildItem "$env:RUNNER_TEMP\channels\winget\manifests" -Recurse -Filter '*.installer.yaml').DirectoryName
           function Invoke-Winget {
             & winget @args
             if ($LASTEXITCODE -ne 0) { throw "winget $($args[0]) failed with $LASTEXITCODE" }
           }
+          Invoke-Winget --version
           Invoke-Winget validate --manifest $manifest
           Invoke-Winget settings --enable LocalManifestFiles
           Invoke-Winget install --manifest $manifest --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
