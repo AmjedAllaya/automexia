@@ -138,7 +138,7 @@ blinking = false
 
 | Key | Type / default | Behavior |
 |---|---|---|
-| `working-dir` | path / unset | Initial directory. Invalid CLI overrides warn and use the safe default. |
+| `working-dir` | path / unset | Initial directory. A leading `~` is the home folder of the computer running Automexia; for a folder inside WSL, pass `--cd` as a WSL argument. A folder that is missing or cannot be entered does not stop a session: it starts in the default folder and Automexia names the folder once. |
 | `line-height` | float / `1.22` | Shared cell-line metric across every shell and OS; it does not insert blank PTY rows. To space commands apart instead, see [command spacing](#command-spacing). |
 | `theme` | string / empty | Loads `themes/<name>.toml`, or the built-in theme of that name (such as `obsidian-mist` or `catppuccin-mocha`) when no such file exists. |
 | `adaptive-theme` | `{ dark, light }` / unset | Names two themes selected by appearance, each a theme file or a built-in theme name. Both must load successfully. |
