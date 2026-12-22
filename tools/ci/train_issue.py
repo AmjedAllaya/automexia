@@ -56,6 +56,11 @@ class Github(train_prepare.Client):
             "GET": re.compile(
                 base + r"/(?:pulls\?[A-Za-z0-9=&:%._/-]+"
                 r"|compare/[A-Za-z0-9._%-]+\.\.\.[0-9a-f]{40}"
+                r"|releases\?[A-Za-z0-9=&_]+"
+                r"|commits/[A-Za-z0-9._-]+"
+                r"|issues/[0-9]+/events\?[A-Za-z0-9=&_]+"
+                r"|actions/workflows/[a-z0-9._-]+\.yml/runs\?[A-Za-z0-9=&_%.-]+"
+                r"|actions/runs/[0-9]+/jobs\?[A-Za-z0-9=&_]+"
                 r"|commits/[0-9a-f]{40}/check-runs\?[A-Za-z0-9=&._-]+"
                 r"|issues\?[A-Za-z0-9=&:%._,/+-]+"
                 r"|issues/[0-9]+"

@@ -139,6 +139,12 @@ because its native PROMPT cannot encode changing environment values. See
 [prompt context assurance](PROMPT-CONTEXT-ASSURANCE.md) for supported behavior,
 privacy, native tests, benchmarks and external verification requirements.
 
+A prompt starts on its own line. When an `OSC 133;A` mark arrives at the first
+column, the terminal also ends a soft wrap coming from the row above, so a later
+resize cannot join the new prompt onto output that did not end in a newline (for
+example after zsh's `PROMPT_SP` padding). `OSC 133;P` leaves wraps unchanged,
+because shells use it to repaint rows of a prompt that is already on screen.
+
 ### Native command completion
 
 PowerShell/PSReadLine, CMD, Bash/Readline, Zsh/ZLE, and Fish keep native command

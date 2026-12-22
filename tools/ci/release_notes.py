@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import changelog_assemble as changelog
+import config_roundtrip
 from check_public_release_metadata import PUBLIC_KEY
 from release_downloads import REPOSITORY_URL, download_guide, notes_path
 from release_identity import release_tag, split_version, version_from_tag, version_key
@@ -84,6 +85,22 @@ extracted archive), and back up your configuration first because this is prerele
 software. To go back, install the previous release's package from the Releases page;
 older releases stay available and are unchanged. Settings saved by a newer release
 can be unreadable to an older one."""
+
+# A declared rollback break is one more paragraph, after the standard wording.
+ROLLBACK_PREFIX = "\n\nRolling back: "
+
+
+def upgrade_text(root: Path, previous: str | None) -> str:
+    """The standard wording, with what a rollback to `previous` loses when that was declared."""
+    path = root / config_roundtrip.FIXTURES / "compat.json"
+    if previous is None or not path.is_file():
+        return UPGRADE_TEXT
+    try:
+        sentence, _ = config_roundtrip.declared_for(config_roundtrip.load_compat(path), previous)
+    except config_roundtrip.RoundTripError as error:
+        raise NotesError([str(error)]) from None
+    return UPGRADE_TEXT if sentence is None else UPGRADE_TEXT + ROLLBACK_PREFIX + sentence.strip()
+
 
 KNOWN_ISSUES_DEFAULT = """\
 Native CI does not certify every distribution, GPU, assistive technology or desktop
@@ -235,7 +252,7 @@ def render(root: Path, version: str, previous_tag: str | None = None) -> str:
         "download_guide": download_guide(version).rstrip("\n"),
         "signing": signing_section(version),
         "verify": verify_section(PUBLIC_KEY),
-        "upgrade": UPGRADE_TEXT,
+        "upgrade": upgrade_text(root, previous),
         "known_issues": known_issues_seed(root, previous),
         "changes": changelog.groups_markdown(result.entries, f"{REPOSITORY_URL}/blob/{tag}/").rstrip("\n"),
         "compare": compare_text(version, previous),
@@ -302,7 +319,10 @@ def check_text(text: str, version: str, *, allow_draft: bool = False, allow_lega
         problems.extend(error.problems)
     if bodies["Verify your download"] != verify_section(public_key):
         problems.append("the verify section must carry the release's public key and the checking steps")
-    if bodies["Upgrade and roll back"] != UPGRADE_TEXT:
+    declared = bodies["Upgrade and roll back"].removeprefix(UPGRADE_TEXT)
+    if bodies["Upgrade and roll back"] != UPGRADE_TEXT and not (
+            declared.startswith(ROLLBACK_PREFIX) and len(declared) > len(ROLLBACK_PREFIX)
+            and "\n" not in declared[len(ROLLBACK_PREFIX):]):
         problems.append("the upgrade section must keep the standard wording")
     if not bodies["Known issues"].strip():
         problems.append("the known issues section is empty")
