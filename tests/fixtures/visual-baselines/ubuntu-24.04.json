@@ -14714,9 +14714,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "0dbb45cc9ad4ddcb8b155e8683888c4ae79bc2d5eb8da8ec9dae19891930a8f4",
+      "image_sha256": "ac36dc97d0a43d2e99b66d561ad84b4ad540e66520f46e06272dc329a3fb3f90",
       "schema": 1,
-      "source_commit": "2f5642aa8529ab16ef83c6211bf9bdc0251ec6a4",
+      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-125": {
@@ -14768,9 +14768,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "db59fe4afdcfb3783e72ae55cd80bfda99d4a2fc518728a37e1b140ad5ee5091",
+      "image_sha256": "2bf5f25aa32c25d7ce4267930baf1638dca00b5f53019d9b3d6bb8698557b4c3",
       "schema": 1,
-      "source_commit": "2f5642aa8529ab16ef83c6211bf9bdc0251ec6a4",
+      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-150": {
@@ -14822,9 +14822,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "3abb6c01b6901f68bd6fcd07e0afc8a499412bad8578e3dfac0757d8e44c98bf",
+      "image_sha256": "c1d0bdbc5360e8bd464185d8fed31f82dd4a0b919b415ba5d2ce5e471a3d7004",
       "schema": 1,
-      "source_commit": "2f5642aa8529ab16ef83c6211bf9bdc0251ec6a4",
+      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-175": {
@@ -14930,9 +14930,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "cd594b42244465c4ffcd811052080424012cbab6c407b72f638cef87d83aa03a",
+      "image_sha256": "7985aac59654fba43a173aed2cb44e891b8d18ef098d321c8f78380d04e6d37c",
       "schema": 1,
-      "source_commit": "2f5642aa8529ab16ef83c6211bf9bdc0251ec6a4",
+      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-100": {
