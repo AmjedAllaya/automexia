@@ -194,7 +194,10 @@ impl OnlyCursorImageSource {
 }
 
 /// Platforms export this directly as `PlatformCustomCursor` if they don't implement caching.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "used only where the platform keeps no cursor cache"
+)]
 #[derive(Debug, Clone)]
 pub(crate) struct OnlyCursorImage(pub(crate) Arc<CursorImage>);
 
@@ -273,7 +276,7 @@ impl CursorImage {
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub(crate) struct NoCustomCursor;
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "unused by every build")]
 impl NoCustomCursor {
     pub(crate) fn from_rgba(
         rgba: Vec<u8>,

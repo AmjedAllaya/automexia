@@ -7,7 +7,7 @@
 //! measures each part inside the distribution and returns a bounded report;
 //! Windows times the launches themselves. Nothing is changed in either place.
 // Only Windows runs the check. Other hosts build and test the report.
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(not(windows), allow(dead_code, reason = "only Windows starts WSL"))]
 
 use std::fmt::Write as _;
 use std::io;

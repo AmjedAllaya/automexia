@@ -144,7 +144,7 @@ impl<T> EventLoopRunner<T> {
 
 /// State retrieval functions.
 impl<T> EventLoopRunner<T> {
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn thread_msg_target(&self) -> HWND {
         self.thread_msg_target
     }

@@ -9,7 +9,7 @@ use crate::sys::unix::cvt;
 use crate::unix::EventedFd;
 use crate::{io, Poll, PollOpt, Ready, Token};
 
-#[allow(unused)]
+#[allow(unused, reason = "unused by every build")]
 pub fn set_nonblock(fd: libc::c_int) -> io::Result<()> {
     unsafe {
         let flags = libc::fcntl(fd, libc::F_GETFL);

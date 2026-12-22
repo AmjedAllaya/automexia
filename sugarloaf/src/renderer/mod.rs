@@ -3937,15 +3937,15 @@ mod rect_positioning_tests {
     // ... existing tests remain the same ...
     #[derive(Debug)]
     struct GlyphRect {
-        #[allow(unused)]
+        #[allow(unused, reason = "test record, only shown through Debug")]
         pub x: f32,
-        #[allow(unused)]
+        #[allow(unused, reason = "test record, only shown through Debug")]
         pub y: f32,
-        #[allow(unused)]
+        #[allow(unused, reason = "test record, only shown through Debug")]
         pub width: f32,
-        #[allow(unused)]
+        #[allow(unused, reason = "test record, only shown through Debug")]
         pub height: f32,
-        #[allow(unused)]
+        #[allow(unused, reason = "test record, only shown through Debug")]
         pub baseline_y: f32,
         pub glyph_center_x: f32,
         pub glyph_center_y: f32,
@@ -3953,13 +3953,13 @@ mod rect_positioning_tests {
 
     #[derive(Debug)]
     struct LineRect {
-        #[allow(unused)]
+        #[allow(unused, reason = "test record, only shown through Debug")]
         pub x: f32,
         pub y: f32,
-        #[allow(unused)]
+        #[allow(unused, reason = "test record, only shown through Debug")]
         pub width: f32,
         pub height: f32,
-        #[allow(unused)]
+        #[allow(unused, reason = "test record, only shown through Debug")]
         pub baseline_y: f32,
     }
 

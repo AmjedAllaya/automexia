@@ -153,7 +153,10 @@ pub enum Msg {
 pub struct PasteRequest {
     pub(crate) text: String,
     pub(crate) bracketed: bool,
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(
+        not(windows),
+        allow(dead_code, reason = "only the Windows back end reads this")
+    )]
     pub(crate) reviewed_command: bool,
     // Only explicit workflow submissions need a receipt. Keep it out of line
     // so ordinary PTY messages and their send errors stay compact.

@@ -3,7 +3,7 @@
 //! both ways capture the same pane, and a report that is cut off or malformed
 //! must stop the benchmark instead of turning into a zero. These tests run the
 //! benchmark's own model module, with no child process.
-#[allow(dead_code)]
+#[allow(dead_code, reason = "the test drives only part of the benchmark model")]
 #[path = "../benches/capture_cold/model.rs"]
 mod model;
 

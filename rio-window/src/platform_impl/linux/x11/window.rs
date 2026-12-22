@@ -119,9 +119,9 @@ unsafe impl Sync for UnownedWindow {}
 pub struct UnownedWindow {
     pub(crate) xconn: Arc<XConnection>, // never changes
     xwindow: xproto::Window,            // never changes
-    visual: u32, // never changes
+    visual: u32,                        // never changes
     root: xproto::Window,               // never changes
-    screen_id: i32, // never changes
+    screen_id: i32,                     // never changes
     selected_cursor: Mutex<SelectedCursor>,
     cursor_grabbed_mode: Mutex<CursorGrabMode>,
     #[allow(clippy::mutex_atomic)]

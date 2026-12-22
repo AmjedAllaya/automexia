@@ -2,7 +2,7 @@
 // rich-text image-cache APIs that the grid renderer + UI text
 // overlay are gradually superseding. Blanket-allow dead code rather
 // than litter every reserved item with `#[allow]`.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "unused by every build")]
 
 use crate::context::{Context, ContextType};
 use tracing::debug;
@@ -659,7 +659,7 @@ impl ImageCache {
     // considering that a terminal uses a short/limited of glyphs compared to a wide text editor
     // if deallocate an image then is necessary to cleanup cache of draw_layout fn
     /// Deallocates the specified image.
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn deallocate(&mut self, image: ImageId) -> Option<()> {
         let entry = self.entries.get_mut(image.index())?;
         if !entry.allocated {

@@ -2653,7 +2653,7 @@ mod alias_tests {
     }
 }
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "unused by every build")]
 fn find_font_path(
     db: &crate::font::loader::Database,
     font_family: String,

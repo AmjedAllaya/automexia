@@ -105,5 +105,5 @@ impl ActiveEventLoop {
 ///     event_loop.run_on_demand(|_, _| {});
 /// });
 /// ```
-#[allow(dead_code)]
+#[allow(dead_code, reason = "exists to carry the compile_fail example above")]
 fn test_run_on_demand_cannot_access_event_loop() {}

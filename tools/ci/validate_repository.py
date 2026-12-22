@@ -64,6 +64,7 @@ from check_provider_quick_actions_cp4 import (
 )
 from check_dependabot_pins import validate as validate_dependabot_pins
 from check_workspace_lints import validate as validate_workspace_lints
+from check_dead_code import validate as validate_dead_code
 from check_documentation_coverage import validate as validate_documentation_coverage
 from check_documentation_hygiene import validate as validate_documentation_hygiene
 from check_devops_alias_spec import validate_repository as validate_devops_alias_spec
@@ -429,6 +430,7 @@ def validate() -> None:
     counts["provider Quick Actions M13/CP4"] = provider_cp4_counts["tests"]
 
     counts["workspace lint opt-ins"] = validate_workspace_lints()
+    counts["explained dead-code allowances"] = validate_dead_code()
 
     alias_spec_counts = validate_devops_alias_spec()
     counts["planned CP2/CP3 alias assurance"] = alias_spec_counts[

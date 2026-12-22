@@ -659,9 +659,21 @@ mod platform {
         };
         struct Terminal {
             // Retain both native endpoints even where only the path is used.
-            #[cfg_attr(target_os = "macos", allow(dead_code))]
+            #[cfg_attr(
+                target_os = "macos",
+                allow(
+                    dead_code,
+                    reason = "held so both ends of the terminal pair stay open"
+                )
+            )]
             master: File,
-            #[cfg_attr(target_os = "macos", allow(dead_code))]
+            #[cfg_attr(
+                target_os = "macos",
+                allow(
+                    dead_code,
+                    reason = "held so both ends of the terminal pair stay open"
+                )
+            )]
             slave: OwnedFd,
             path: String,
         }

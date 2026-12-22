@@ -54,7 +54,7 @@ macro_rules! implement_signals_with_pipe {
             ///
             /// The same restrictions (panics, errors) apply as with
             /// [`Handle::add_signal`][backend::Handle::add_signal].
-            #[allow(unused)]
+            #[allow(unused, reason = "unused by every build")]
             pub fn add_signal(&self, signal: c_int) -> Result<(), Error> {
                 self.0.handle().add_signal(signal)
             }

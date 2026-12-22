@@ -45,7 +45,9 @@ pub enum ImeRequest {
 pub(crate) enum ImeCreationError {
     // Boxed to prevent large error type
     OpenFailure(Box<PotentialInputMethods>),
-    SetDestroyCallbackFailed(#[allow(dead_code)] XError),
+    SetDestroyCallbackFailed(
+        #[allow(dead_code, reason = "the payload is only shown through Debug")] XError,
+    ),
 }
 
 pub(crate) struct Ime {

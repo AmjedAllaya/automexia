@@ -97,7 +97,7 @@ struct ShapedGlyph {
 }
 
 #[derive(Debug)]
-#[allow(unused)]
+#[allow(unused, reason = "only the macOS renderer reads is_color")]
 struct ShapedRun {
     font_id: u32,
     size_u16: u16,
@@ -134,7 +134,10 @@ struct TextWgpuState {
     uniform_buffer: wgpu::Buffer,
     uniform_bind_group: wgpu::BindGroup,
     atlas_bind_group: wgpu::BindGroup,
-    #[allow(dead_code)] // retained for future atlas-bind-group recreation on atlas grow
+    #[allow(
+        dead_code,
+        reason = "kept for recreating the atlas bind group when the atlas grows"
+    )]
     atlas_bind_group_layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     instance_buffer: wgpu::Buffer,

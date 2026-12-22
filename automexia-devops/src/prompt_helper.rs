@@ -19,7 +19,13 @@ const MAX_LABEL_CHARS: usize = 96;
 
 // Only a Windows host has a guest to read; elsewhere the fields are decoded for
 // protocol validation and tests, but never consulted.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "only a Windows host reads these; elsewhere they are decoded to validate the protocol"
+    )
+)]
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {

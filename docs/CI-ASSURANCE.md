@@ -669,6 +669,21 @@ therefore hide an order- or load-dependent test: it surfaces as a failure that
 names the test, and the override above is the quick way to separate a
 parallelism effect from an ordinary regression.
 
+## Dead-code allowances
+
+`allow(dead_code)` and `allow(unused)` switch off the compiler's list of code
+that nothing uses, so each one has to say why:
+
+```rust
+#[allow(dead_code, reason = "only the Windows back end reads this")]
+```
+
+`tools/ci/check_dead_code.py`, part of the repository validator, fails on an
+allowance without a reason. Vendored crates under `third-party/` are exempt.
+Before adding one, delete the unused code or gate it with `cfg` if only some
+builds use it. A reason that says "unused by every build" marks code that can be
+deleted with the next change to its owner.
+
 ## Moved source files
 
 Many checks and contracts name a source file by path, so moving code used to mean

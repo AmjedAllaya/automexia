@@ -3,7 +3,7 @@
 // overlay are gradually superseding. Suppress the warnings rather
 // than delete; the code is documented and will be revisited when
 // the rich-text path is removed entirely.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "unused by every build")]
 
 pub(crate) mod atlas;
 mod cache;
@@ -85,9 +85,15 @@ impl<'a> AddImage<'a> {
 pub enum ImageData<'a> {
     // None,
     Borrowed(&'a [u8]),
-    #[allow(unused)]
+    #[allow(
+        unused,
+        reason = "public variant that this crate's own tests never build"
+    )]
     Owned(Vec<u8>),
-    #[allow(unused)]
+    #[allow(
+        unused,
+        reason = "public variant that this crate's own tests never build"
+    )]
     Shared(Arc<Vec<u8>>),
 }
 

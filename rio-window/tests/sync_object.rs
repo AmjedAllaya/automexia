@@ -2,7 +2,7 @@ fn needs_sync<T: Sync>() {}
 
 #[test]
 fn event_loop_proxy_send() {
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "compile-time check that is never called")]
     fn is_send<T: 'static + Send + Sync>() {
         // ensures that `rio_window::EventLoopProxy<T: Send>` implements `Sync`
         needs_sync::<rio_window::event_loop::EventLoopProxy<T>>();

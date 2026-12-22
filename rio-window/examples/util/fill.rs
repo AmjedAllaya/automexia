@@ -102,7 +102,7 @@ mod platform {
         })
     }
 
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "not every example calls this")]
     pub fn cleanup_window(window: &Window) {
         GC.with(|gc| {
             let mut gc = gc.borrow_mut();

@@ -1012,7 +1012,7 @@ pub struct RouteWindow<'a> {
     #[cfg(target_os = "windows")]
     pub initial_frame_rendered: bool,
     pub render_timestamp: Instant,
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[cfg_attr(target_os = "macos", allow(dead_code, reason = "not read on macOS"))]
     pub vblank_interval: Duration,
     pub winit_window: Window,
     #[cfg(target_os = "windows")]

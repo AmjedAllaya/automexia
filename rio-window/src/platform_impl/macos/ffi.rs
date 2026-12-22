@@ -1,6 +1,11 @@
 // TODO: Upstream these
 
-#![allow(dead_code, non_snake_case, non_upper_case_globals)]
+#![allow(
+    dead_code,
+    non_snake_case,
+    non_upper_case_globals,
+    reason = "declares system constants as the SDK headers list them"
+)]
 
 use std::ffi::c_void;
 
@@ -224,7 +229,11 @@ extern "C" {
 //
 // But the values that `NSWindowLevel` has are compiled in, and as such has
 // to remain ABI compatible, so they're safe for us to hardcode as well.
-#[allow(dead_code, non_upper_case_globals)]
+#[allow(
+    dead_code,
+    non_upper_case_globals,
+    reason = "declares system constants as the SDK headers list them"
+)]
 mod window_level {
     const kCGNumReservedWindowLevels: i32 = 16;
     const kCGNumReservedBaseWindowLevels: i32 = 5;

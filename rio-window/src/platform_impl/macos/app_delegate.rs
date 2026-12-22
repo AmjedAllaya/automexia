@@ -42,7 +42,7 @@ pub const UTF8_ENCODING: usize = 4;
 pub enum NSApplicationTerminateReply {
     Cancel = 0,
     Now = 1,
-    #[allow(unused)]
+    #[allow(unused, reason = "mirrors the AppKit reply values")]
     Later = 2,
 }
 
@@ -548,7 +548,7 @@ impl ApplicationDelegate {
         }
     }
 
-    #[allow(unused)]
+    #[allow(unused, reason = "unused by every build")]
     pub fn queue_redraw(&self, window_id: WindowId) {
         let mut pending_redraw = self.ivars().pending_redraw.borrow_mut();
         if !pending_redraw.contains(&window_id) {
