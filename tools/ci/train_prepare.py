@@ -278,7 +278,7 @@ class Client:
 # ---------------------------------------------------------------------------------------
 
 
-def _ok(response: audit.Response, what: str) -> Any:
+def checked(response: audit.Response, what: str) -> Any:
     if response.status not in (200, 201):
         hint = ""
         if response.status in (401, 403):
@@ -287,7 +287,7 @@ def _ok(response: audit.Response, what: str) -> Any:
     return response.body
 
 
-def _sha(body: Any, *keys: str) -> str:
+def hash_of(body: Any, *keys: str) -> str:
     value: Any = body
     for key in keys:
         value = value.get(key) if isinstance(value, dict) else None
@@ -307,7 +307,7 @@ def find_pulls(client: Client, branch: str) -> list[dict[str, Any]]:
     """Every pull request, open or closed, whose head is the train branch of this repository."""
     owner = client.repository.split("/")[0]
     query = urllib.parse.urlencode({"state": "all", "head": f"{owner}:{branch}", "per_page": 100})
-    found = _ok(client.request("GET", f"/repos/{client.repository}/pulls?{query}"), "looking for the pull request")
+    found = checked(client.request("GET", f"/repos/{client.repository}/pulls?{query}"), "looking for the pull request")
     if not isinstance(found, list):
         return []
     return [item for item in found
@@ -356,7 +356,7 @@ def publish(client: Client, prepared: Prepared, default_branch: str) -> dict[str
     root = f"/repos/{repository}"
     actions: list[str] = []
 
-    head = _sha(_ok(client.request("GET", f"{root}/branches/{urllib.parse.quote(default_branch, safe='')}"),
+    head = hash_of(checked(client.request("GET", f"{root}/branches/{urllib.parse.quote(default_branch, safe='')}"),
                     "reading the default branch"), "commit", "sha")
     if head != base:
         raise TrainError(f"the default branch moved from {base[:12]} to {head[:12]} since the plan; run the plan again")
@@ -370,42 +370,42 @@ def publish(client: Client, prepared: Prepared, default_branch: str) -> dict[str
     existing = client.request("GET", f"{root}/git/ref/heads/{branch}")
     existing_commit = None
     if existing.status == 200:
-        existing_commit = _sha(existing.body, "object", "sha")
-        details = _ok(client.request("GET", f"{root}/git/commits/{existing_commit}"), "reading the train branch")
+        existing_commit = hash_of(existing.body, "object", "sha")
+        details = checked(client.request("GET", f"{root}/git/commits/{existing_commit}"), "reading the train branch")
         if not owns(details, prepared):
             if open_pulls:
                 return outcome(prepared, open_pulls[0]["number"], None, existing_commit, [],
                                " The branch holds commits the train did not make, so it was left as it is.")
             raise TrainError(f"{branch} exists but is not a release train branch; remove it before the train can continue")
     elif existing.status != 404:
-        _ok(existing, "reading the train branch")
+        checked(existing, "reading the train branch")
         raise TrainError("GitHub answered unexpectedly while reading the train branch")
     else:
         details = None
 
-    base_tree = _sha(_ok(client.request("GET", f"{root}/git/commits/{base}"), "reading the base commit"), "tree", "sha")
+    base_tree = hash_of(checked(client.request("GET", f"{root}/git/commits/{base}"), "reading the base commit"), "tree", "sha")
     entries: list[dict[str, Any]] = []
     for path in sorted(prepared.files):
-        blob = _sha(_ok(client.request("POST", f"{root}/git/blobs", {
+        blob = hash_of(checked(client.request("POST", f"{root}/git/blobs", {
             "content": base64.b64encode(prepared.files[path].encode("utf-8")).decode("ascii"), "encoding": "base64"}),
             f"creating the file {path}"), "sha")
         entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob})
     entries.extend({"path": path, "mode": "100644", "type": "blob", "sha": None} for path in prepared.deletions)
-    tree = _sha(_ok(client.request("POST", f"{root}/git/trees", {"base_tree": base_tree, "tree": entries}),
+    tree = hash_of(checked(client.request("POST", f"{root}/git/trees", {"base_tree": base_tree, "tree": entries}),
                     "creating the release tree"), "sha")
 
     commit = existing_commit
     parents = [item.get("sha") for item in details.get("parents", []) if isinstance(item, dict)] if details else []
-    unchanged = details is not None and parents == [base] and _sha(details, "tree", "sha") == tree
+    unchanged = details is not None and parents == [base] and hash_of(details, "tree", "sha") == tree
     if not unchanged:
-        commit = _sha(_ok(client.request("POST", f"{root}/git/commits", {
+        commit = hash_of(checked(client.request("POST", f"{root}/git/commits", {
             "message": commit_message(prepared), "tree": tree, "parents": [base]}), "creating the release commit"), "sha")
         if existing_commit is not None:
-            _ok(client.request("PATCH", f"{root}/git/refs/heads/{branch}", {"sha": commit, "force": True}),
+            checked(client.request("PATCH", f"{root}/git/refs/heads/{branch}", {"sha": commit, "force": True}),
                 "refreshing the train branch")
             actions.append("refreshed the branch")
         else:
-            _ok(client.request("POST", f"{root}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit}),
+            checked(client.request("POST", f"{root}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit}),
                 "creating the train branch")
             actions.append("created the branch")
 
@@ -419,11 +419,11 @@ def publish(client: Client, prepared: Prepared, default_branch: str) -> dict[str
         if not unchanged and pull.get("body") != description:  # a person's ticks survive a refresh that changes nothing
             edits["body"] = description
         if edits:
-            _ok(client.request("PATCH", f"{root}/pulls/{number}", edits), "updating the pull request")
+            checked(client.request("PATCH", f"{root}/pulls/{number}", edits), "updating the pull request")
             actions.append("updated the pull request")
         labels = {item.get("name") for item in pull.get("labels", []) if isinstance(item, dict)}
     else:
-        created = _ok(client.request("POST", f"{root}/pulls", {
+        created = checked(client.request("POST", f"{root}/pulls", {
             "title": prepared.title, "head": branch, "base": default_branch, "body": description}),
             "opening the pull request")
         number = created.get("number") if isinstance(created, dict) else None
@@ -432,7 +432,7 @@ def publish(client: Client, prepared: Prepared, default_branch: str) -> dict[str
         actions.append("opened the pull request")
         labels = set()
     if LABEL not in labels:
-        _ok(client.request("POST", f"{root}/issues/{number}/labels", {"labels": [LABEL]}), "labeling the pull request")
+        checked(client.request("POST", f"{root}/issues/{number}/labels", {"labels": [LABEL]}), "labeling the pull request")
         actions.append("labeled the pull request")
     return outcome(prepared, number, tree, commit, actions)
 

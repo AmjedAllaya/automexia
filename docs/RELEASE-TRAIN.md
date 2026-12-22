@@ -114,12 +114,14 @@ A release is started and published by the repository owner:
   the owner has set `AUTOMEXIA_RELEASE_TRAIN` to `plan-only` or `on`. It collects
   the facts, writes the week's plan to the job summary and to the `train-plan`
   artifact, and with `plan-only` creates nothing else. With `on`, a second job acts
-  on a `prepare` decision, as described next. The owner can dispatch the workflow
-  at any time with `mode` set to `plan`, to `prepare` (plan, then prepare) or to
-  `smoke`, an optional `version` that the plan must prepare for the run to pass, and
-  an optional `now` to simulate another time (not allowed with `prepare`). A pull
-  request that changes the workflow or the plan tool runs the same plan against the
-  live repository and prepares nothing. `smoke` checks the release bot GitHub App
+  on a `prepare` decision, as described next, and on Saturday the workflow rehearses
+  the release pull request. The owner can dispatch the workflow at any time with
+  `mode` set to `plan`, to `prepare` (plan, then prepare), to `rehearse` or to
+  `smoke`, an optional `version` that the plan must prepare for the run to pass (for
+  `rehearse`, the version whose pull request to rehearse), and an optional `now` to
+  simulate another time (not allowed with `prepare`). A pull request that changes the
+  workflow or the plan tool runs the same plan against the live repository and
+  prepares nothing. `smoke` checks the release bot GitHub App
   without changing anything and says `App not configured` when the App's client ID
   variable is not set. See [Release train plan](CI-ASSURANCE.md#release-train-plan)
   and [Release train preparation](CI-ASSURANCE.md#release-train-preparation) for the
@@ -152,8 +154,23 @@ A release is started and published by the repository owner:
   while any `DRAFT` marker remains, which is how the pull request says that a
   person still has to review the highlights. Neither job is a required check; the
   go/no-go report reads them.
-- Nothing rehearses the candidate automatically, reports go/no-go, or publishes from
-  CI yet; those are later steps of the delivery plan.
+- Every Saturday, with the variable `on`, and on a `rehearse` dispatch from `main`,
+  `tools/ci/train_rehearsal.py decide` looks at the release pull request. It is
+  rehearsed only when exactly one `train/` pull request of this repository is open,
+  its branch is not behind the default branch and its head commit passed
+  `Train pull request gate`; otherwise the run says why it did not rehearse.
+  `Release notes reviewed` is not required, because a person finishes the
+  highlights later. A rehearsal calls the first-alpha workflow with that exact head
+  commit, a throwaway signing key and no secret, and it builds nothing publishable
+  (see [Releasing](../RELEASING.md#rehearsing-a-release)). Then
+  `train_rehearsal.py record` writes the outcome, the evidence gates and the bundle
+  size, or the reasons for not rehearsing, into one marked comment on the train
+  issue of the ISO week, `Release train <week>` with the `release-train` label,
+  creating the issue when it is missing and updating the same comment on later
+  runs. Rehearsal jobs run in their own queue, so a long build does not hold up
+  Friday's plan.
+- Nothing reports go/no-go or publishes from CI yet; those are later steps of the
+  delivery plan.
 - [Release trust](RELEASE-TRUST.md) and
   [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
   trust and distribution contracts that every release keeps.
@@ -279,8 +296,10 @@ leaves the train silent.
 - Set it under the repository's Settings, Secrets and variables, Actions,
   Variables. Create it as `plan-only` to start the Friday plan, which reports and
   creates nothing, and as `on` when the owner wants the train to also open or
-  refresh the release pull request after a `prepare` decision. Set it to `off`, or
-  delete it, to stop the schedule.
+  refresh the release pull request after a `prepare` decision and to rehearse it on
+  Saturday. Set it to `off`, or delete it, to stop the schedule. The Saturday
+  rehearsal costs hosted runner time on every platform, so leave the variable at
+  `plan-only` until the release pull request is wanted.
 - To cancel one prepared release, close its pull request: the train leaves a closed
   pull request closed. Reopen it to resume.
 - To skip one week without stopping the train, put the ISO week in

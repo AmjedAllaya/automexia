@@ -509,7 +509,7 @@ class PublishTests(unittest.TestCase):
     def test_a_reply_without_the_expected_hash_is_an_error_not_a_crash(self) -> None:
         for body in ({}, {"sha": "not-a-hash"}, {"sha": 7}, [], None):
             with self.subTest(body=body), self.assertRaisesRegex(train.TrainError, "expected hash"):
-                prepare._sha(body, "sha")
+                prepare.hash_of(body, "sha")
 
     def test_a_missing_pull_request_number_is_an_error(self) -> None:
         with mock.patch.object(FakeGitHub, "reply", lambda self, status, body: audit.Response(

@@ -323,6 +323,11 @@ refuses any other branch, and a commit that is not the current tip of that branc
 Unlike a release, a rehearsal does not need to run from `main`, so the next version
 can be proven on its branch before anything merges.
 
+The weekly train rehearses its release pull request the same way, from a scheduled run
+that can only start on `main`: it calls the workflow with the current tip of `main` as the
+caller and the tip of `train/<version>` as the commit, and every job builds and tests that
+commit. See the [release train runbook](docs/RELEASE-TRAIN.md).
+
 What a rehearsal produces cannot be mistaken for a release:
 
 - The run is titled as a rehearsal, and its bundle is the artifact

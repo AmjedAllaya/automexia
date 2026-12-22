@@ -7,33 +7,40 @@ name: Release train
 # (tools/ci/train_prepare.py), commits it to the bot-owned branch train/<version>
 # through the Git Data API and opens or refreshes one pull request. It never
 # merges, tags, publishes or touches a workflow, so a person still decides.
+# Every Saturday, and on a manual "rehearse" dispatch, it rehearses that pull
+# request's exact head commit with the first-alpha workflow (a throwaway key, so
+# the result can never be published) and writes the outcome, or why nothing was
+# rehearsed, into one comment on the week's train issue.
 #
 # The off-switch fails safe. A scheduled run plans when the repository variable
-# AUTOMEXIA_RELEASE_TRAIN is plan-only or on, and also prepares only when it is
-# on; unset, off or anything else does nothing. A manual dispatch always works
-# (mode prepare needs the release bot App and the release-prepare environment),
-# and a pull request that changes this file or the plan tool runs the same plan
-# against the live repository and prepares nothing.
+# AUTOMEXIA_RELEASE_TRAIN is plan-only or on, and also prepares and rehearses
+# only when it is on; unset, off or anything else does nothing. A manual dispatch
+# always works (mode prepare needs the release bot App and the release-prepare
+# environment), and a pull request that changes this file or the plan tool runs
+# the same plan against the live repository and prepares nothing.
 #
 # Scheduled workflows run only from the default branch, can be delayed or dropped
 # under load, and are attributed to whoever last edited the cron line, so nothing
-# here trusts the actor. Later steps add the other cron lines as their jobs
-# arrive, so no cron ever fires an empty run. See docs/RELEASE-TRAIN.md.
+# here trusts the actor. Each job names the cron line it answers, so a cron never
+# fires an empty run. Later steps add lines as their jobs arrive. See
+# docs/RELEASE-TRAIN.md.
 on:
   schedule:
     - cron: '41 14 * * 5'
+    - cron: '43 5 * * 6'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'plan decides and reports; prepare also opens or refreshes the release pull request; smoke checks that the release bot App can be used'
+        description: 'plan decides and reports; prepare also opens or refreshes the release pull request; rehearse builds that pull request with a throwaway key; smoke checks that the release bot App can be used'
         type: choice
         options:
           - plan
           - prepare
+          - rehearse
           - smoke
         default: plan
       version:
-        description: 'Plan and prepare. Optional: fail unless the plan prepares exactly this version'
+        description: 'Optional. Plan and prepare: fail unless the plan prepares exactly this version. Rehearse: rehearse only this version'
         type: string
         required: false
       now:
@@ -48,12 +55,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-train
+  # A rehearsal builds for hours, so it must not hold up a plan or a preparation.
+  group: release-train-${{ (github.event.schedule == '43 5 * * 6' || inputs.mode == 'rehearse') && 'rehearsal' || 'plan' }}
   cancel-in-progress: false
 jobs:
   plan:
     name: Train plan
-    if: ${{ (github.event_name != 'schedule' || vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan' || inputs.mode == 'prepare') }}
+    if: ${{ (github.event_name != 'schedule' || (github.event.schedule == '41 14 * * 5' && (vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on'))) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan' || inputs.mode == 'prepare') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -290,3 +298,163 @@ jobs:
           path: ${{ runner.temp }}/prepare/
           if-no-files-found: ignore
           retention-days: 30
+
+  decide-rehearse:
+    name: Decide the Saturday rehearsal
+    # Only the Saturday cron with the train fully on, or a dispatch from the
+    # default branch: the rehearsal below is authorized only from the tip of main.
+    if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && github.event.schedule == '43 5 * * 6' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'rehearse')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      decision: ${{ steps.decision.outputs.decision }}
+      version: ${{ steps.decision.outputs.version }}
+      head: ${{ steps.decision.outputs.head }}
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Decide whether the release pull request can be rehearsed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}
+          EXPECTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rehearsal"
+          mkdir -p "$out"
+          args=(decide --default-branch "$DEFAULT_BRANCH" --out "$out/decision.json" --text)
+          if [ -n "$EXPECTED_VERSION" ]; then
+            args+=(--version "$EXPECTED_VERSION")
+          fi
+          python3 code/tools/ci/train_rehearsal.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Only a shape-checked version and commit leave this job, and only when the
+      # decision is to rehearse.
+      - name: Hand the decision to the next jobs
+        id: decision
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/rehearsal/decision.json"
+          decision="$(jq -r '.decision' "$file")"
+          version=''
+          head=''
+          case "$decision" in
+            rehearse)
+              version="$(jq -r '.version // ""' "$file")"
+              head="$(jq -r '.head // ""' "$file")"
+              if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+                echo "::error title=Unexpected candidate::A rehearsal must name a release version and a 40-character commit."
+                exit 1
+              fi
+              ;;
+            skip) ;;
+            *) echo "::error title=Unexpected decision::The rehearsal decision did not say rehearse or skip."; exit 1 ;;
+          esac
+          {
+            echo "decision=$decision"
+            echo "version=$version"
+            echo "head=$head"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Keep the decision
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: train-rehearsal-decision
+          path: ${{ runner.temp }}/rehearsal/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  rehearse:
+    name: Rehearsal
+    needs: decide-rehearse
+    if: ${{ needs.decide-rehearse.outputs.decision == 'rehearse' }}
+    # No secrets: a rehearsal signs with a throwaway key and can never publish.
+    uses: ./.github/workflows/first-alpha.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      version: ${{ needs.decide-rehearse.outputs.version }}
+      commit: ${{ needs.decide-rehearse.outputs.head }}
+      mode: rehearsal
+      acknowledgement: unsigned-first-alpha
+
+  record:
+    name: Record the rehearsal on the train issue
+    needs: [decide-rehearse, rehearse]
+    # Also after a failed, cancelled or skipped rehearsal: that is what there is
+    # to record.
+    if: ${{ always() && needs.decide-rehearse.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      # The one write of the whole workflow without the release bot: the single
+      # marked comment on the week's train issue (and the issue if it is missing).
+      issues: write
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Download the decision
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: train-rehearsal-decision
+          path: ${{ runner.temp }}/rehearsal
+
+      # A run that stopped before its evidence job has none, and saying so is the
+      # record; so the artifact is looked for before it is downloaded.
+      - name: Look for the evidence this rehearsal wrote
+        id: evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECISION: ${{ needs.decide-rehearse.outputs.decision }}
+          VERSION: ${{ needs.decide-rehearse.outputs.version }}
+        run: |
+          set -euo pipefail
+          found=false
+          if [ "$DECISION" = rehearse ]; then
+            count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100&name=rehearsal-evidence-$VERSION" --jq '.total_count')"
+            if [ "$count" -ge 1 ]; then
+              found=true
+            fi
+          fi
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+
+      - name: Download the evidence
+        if: ${{ steps.evidence.outputs.found == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rehearsal-evidence-${{ needs.decide-rehearse.outputs.version }}
+          path: ${{ runner.temp }}/evidence
+
+      - name: Write the rehearsal's outcome on the train issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.rehearse.result }}
+        run: |
+          set -euo pipefail
+          python3 code/tools/ci/train_rehearsal.py record \
+            --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --decision "$RUNNER_TEMP/rehearsal/decision.json" \
+            --result "$RESULT" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --evidence "$RUNNER_TEMP/evidence/rehearsal-evidence.json" \
+            --text | tee -a "$GITHUB_STEP_SUMMARY"

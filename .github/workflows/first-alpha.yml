@@ -96,9 +96,21 @@ jobs:
         [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
         [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
         main_commit="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+        # A build covers the triggering commit. The one exception is a rehearsal of a
+        # release pull request that has not merged: the weekly train calls it from the
+        # tip of main and names the candidate, whose version is then read from the
+        # candidate's own checkout, never from main. The tool still decides whether the
+        # candidate is the current tip of its version's train branch.
+        source=.
+        if [[ "$REQUESTED_MODE" == rehearsal && -n "$REQUESTED_COMMIT" && "$REQUESTED_COMMIT" != "$GITHUB_SHA" ]]; then
+          [[ "$REQUESTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$REQUESTED_COMMIT^{commit}"
+          source="$RUNNER_TEMP/candidate"
+          git worktree add --detach "$source" "$REQUESTED_COMMIT"
+        fi
         train_commit=''
         if [[ "$REQUESTED_MODE" == rehearsal ]]; then
-          train_ref="$(python tools/ci/first_alpha.py train-ref)"
+          train_ref="$(python tools/ci/first_alpha.py train-ref --root "$source")"
           train_commit="$(git ls-remote --heads origin "$train_ref" | awk -v ref="$train_ref" '$2 == ref { print $1 }')"
         fi
         python tools/ci/first_alpha.py resolve \
@@ -106,12 +118,14 @@ jobs:
           --ref "$GITHUB_REF" --sha "$GITHUB_SHA" --main "$main_commit" --train "$train_commit" \
           --version "$REQUESTED_VERSION" --commit "$REQUESTED_COMMIT" \
           --channel "$REQUESTED_CHANNEL" --mode "$REQUESTED_MODE" \
-          --acknowledgement "$ACKNOWLEDGEMENT" > "$RUNNER_TEMP/first-alpha-identity.txt"
+          --acknowledgement "$ACKNOWLEDGEMENT" --root "$source" > "$RUNNER_TEMP/first-alpha-identity.txt"
         python tools/ci/first_alpha.py brand > "$RUNNER_TEMP/first-alpha-brand.json"
-        python tools/ci/test_release_identity.py -k debian_changelog
+        python "$source/tools/ci/test_release_identity.py" -k debian_changelog
+        identity_commit="$(awk -F= '$1 == "commit" { print $2 }' "$RUNNER_TEMP/first-alpha-identity.txt")"
+        [[ "$identity_commit" =~ ^[0-9a-f]{40}$ ]]
         {
           cat "$RUNNER_TEMP/first-alpha-identity.txt"
-          printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
+          printf 'tree=%s\n' "$(git rev-parse "$identity_commit^{tree}")"
         } >> "$GITHUB_OUTPUT"
       id: identity
       env:
@@ -187,6 +201,8 @@ jobs:
     name: Native platform accessibility, session and visual QA
     needs: preflight
     uses: ./.github/workflows/accessibility-native.yml
+    with:
+      ref: ${{ needs.preflight.outputs.commit }}
     permissions:
       contents: read
   build:

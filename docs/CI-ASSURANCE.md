@@ -45,7 +45,7 @@ repository has since become public, which removes that plan limit; see
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
-| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan) and [Release train preparation](#release-train-preparation) |
+| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, the Saturday rehearsal of that pull request and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan), [Release train preparation](#release-train-preparation) and [Release train rehearsal](#release-train-rehearsal) |
 | `.github/workflows/train-pr-gate.yml` | Judges pull requests from `train/` branches only: the allowed files, generator equality and the reviewed notes; see [Release train preparation](#release-train-preparation) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
 | `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI or first-alpha build run whose only failures are hosted jobs that never received a runner (and the first-alpha gate that follows them), within a per-workflow attempt budget; see [Runner capacity retry](#runner-capacity-retry) |
@@ -206,10 +206,11 @@ decision rules are described in the [release train runbook](RELEASE-TRAIN.md#ski
 | Permissions | `contents`, `actions`, `checks`, `issues` and `pull-requests`, all read-only; no secrets in the plan job, no write access anywhere |
 | Off switch | The repository variable `AUTOMEXIA_RELEASE_TRAIN`. A scheduled run acts only when it is `plan-only` or `on`; unset, `off` or anything else does nothing. A manual dispatch always runs, and a pull request from this repository runs the same plan against the live repository |
 | Owner marks | The repository variable `AUTOMEXIA_TRAIN_SKIP` names the ISO weeks to skip, such as `2026-W52`, or is `off` to pause every train |
-| Single flight | One run at a time in the `release-train` group, never cancelled |
+| Single flight | One plan, preparation or smoke run at a time in the `release-train-plan` group, never cancelled; rehearsals queue in their own group |
 
-A manual dispatch takes three inputs: `mode` (`plan`, `prepare` or `smoke`), `version`
-(the run fails unless the plan prepares exactly that version) and `now` (plan only;
+A manual dispatch takes three inputs: `mode` (`plan`, `prepare`, `rehearse` or `smoke`),
+`version` (the run fails unless the plan prepares exactly that version; with `rehearse`
+it names the release pull request to rehearse) and `now` (plan only;
 decide as if it were that UTC time, which is how a week is simulated). Every
 value a person types reaches the shell through the environment.
 
@@ -222,7 +223,7 @@ read permission, runs the settings audit with it and passes only when the
 administration-only settings were readable.
 
 `check_free_plan_contract.py` and its mutation tests freeze the boundary: the exact
-cron line, the triggers, the paths of the pull request trigger, the off switch and the
+cron lines, the triggers, the paths of the pull request trigger, the off switch and the
 fork exclusion, the permissions of both jobs, the absence of any write permission, the
 single environment and the single secret in the smoke job, and the rule that no other
 workflow may use an environment. A later step that adds a cron line or a job changes
@@ -239,7 +240,7 @@ does the same after planning, and refuses a simulated clock.
 | Property | Value |
 |---|---|
 | Runs when | The plan says `prepare`, and either a scheduled run with the variable `on` or a manual `prepare` dispatch without `now`; never for a pull request |
-| Cost | One hosted Linux job of a few minutes, hard-stopped at 15 minutes, in the same `release-train` single-flight group |
+| Cost | One hosted Linux job of a few minutes, hard-stopped at 15 minutes, in the same `release-train-plan` single-flight group |
 | Token | A one-hour GitHub App token for this repository with Contents, Pull requests and Issues write and nothing else, minted from the key in the `release-prepare` environment |
 | Writes | One commit on `train/<version>` through the Git Data API, one pull request, one label; the client allows no other path and no merge, tag, release or workflow change |
 | Idempotence | The same plan, fragments and parent produce the same tree; a second run writes no commit, reference update or pull request edit |
@@ -255,13 +256,43 @@ and the assembled changelog from the commit the branch was cut from and requires
 equality, so a default branch that moved after the cut does not fail it. `Release notes
 reviewed` runs `release_notes.py check` without `--allow-draft`.
 
-`check_free_plan_contract.py` and its mutation tests freeze both workflows: the three jobs
+`check_free_plan_contract.py` and its mutation tests freeze both workflows: the jobs
 and their order, the prepare job's condition, its three write permissions and no others,
 the single environment and secret in the smoke and prepare jobs, the trusted checkout and
 the read-only, secret-free shape of the gate. `test_train_prepare.py` drives the
 publisher against an in-memory GitHub that applies the same path allowlist as the real
 client; `test_train_gate.py` checks every refusal over directories and over real git
 history.
+
+## Release train rehearsal
+
+On Saturdays at 05:43 UTC with `AUTOMEXIA_RELEASE_TRAIN` set to `on`, and on a manual
+`rehearse` dispatch from `main`, three jobs rehearse the open release pull request (see
+the [runbook](RELEASE-TRAIN.md)). `Decide the Saturday rehearsal` reads the pull request,
+how far its branch is behind `main` and its `Train pull request gate` check, and hands
+on a shape-checked version and commit only when the answer is yes. `Rehearsal` calls
+`first-alpha.yml` with `mode: rehearsal` for that commit. `Record the rehearsal on the
+train issue` runs after every outcome and writes one comment on the week's train issue.
+
+The candidate has not merged, and a scheduled run can only start on `main`, so
+`first_alpha.py` accepts one more way in: a rehearsal called from the tip of `main` whose
+`commit` is the tip of the `train/<version>` branch of the version that commit carries.
+The workflow reads that version from a checkout of the candidate, not from `main`, and
+every build, test and native QA job checks out the candidate. A release, a different
+caller, a different branch or a stale tip is refused.
+
+| Property | Value |
+|---|---|
+| Runs when | The variable is `on` on the Saturday cron, or a manual `rehearse` dispatch from `main`; never for a pull request |
+| Cost | The full first-alpha build, verification and reproducibility matrix on hosted runners |
+| Permissions | Read-only, except `issues: write` in the record job for its one comment and the issue that holds it; no secrets, no environment, no publication |
+| Single flight | One rehearsal at a time in the `release-train-rehearsal` group, never cancelled |
+| Evidence | The `train-rehearsal-decision` artifact, the job summaries, the run's `rehearsal-evidence-<version>` artifact and the comment on the train issue |
+
+The contract freezes the job that calls the rehearsal byte for byte, the condition of
+every job, the three read permissions of the decision, the record job's one write and the
+absence of secrets. `test_train_rehearsal.py` drives the decision and the comment against
+an in-memory GitHub with the same path allowlist as the real client.
 
 ## Main policy
 

@@ -1,0 +1,3 @@
+Added
+
+- Rehearse the weekly release pull request on Saturdays. When the train is on (or on a `rehearse` dispatch from `main`), `tools/ci/train_rehearsal.py` checks that the `train/<version>` pull request is current and passed its gate, the Release train workflow builds that exact commit with the first-alpha rehearsal (a throwaway key, never publishable), and one comment on the week's train issue records the gates and bundle, or why nothing was rehearsed. `first_alpha.py` authorizes a rehearsal of the train branch tip called from `main`, native platform QA tests the commit being rehearsed, the free-plan contract freezes the new jobs, and [Release train](../docs/RELEASE-TRAIN.md) documents them.
