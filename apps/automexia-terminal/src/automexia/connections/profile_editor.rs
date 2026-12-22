@@ -2,6 +2,7 @@
 use super::direct_openssh::{
     prepare_literal_direct_openssh_typed, split_literal_destination,
 };
+use super::forward_spec::{format_forwards, parse_forwards, MAX_FORWARDS_TEXT_BYTES};
 use super::{
     ConnectionLibraryDocument, HubLibrarySnapshot, HubMetadataChangeState, LibraryEdit,
 };
@@ -24,6 +25,7 @@ pub enum ProfileFocus {
     Host,
     User,
     Port,
+    Forwards,
     Source,
     Save,
     Cancel,
@@ -72,6 +74,9 @@ pub struct ProfileDraft {
     pub host: String,
     pub user: String,
     pub port: String,
+    /// Port forwards in the compact `L8080:host:5432 R9000:host:3000 D1080`
+    /// notation; see `forward_spec`.
+    pub forwards: String,
     pub source_id: Option<String>,
     original: Option<ConnectionProfileV1>,
 }
@@ -167,6 +172,7 @@ impl ProfileEditor {
                     | ProfileFocus::Host
                     | ProfileFocus::User
                     | ProfileFocus::Port
+                    | ProfileFocus::Forwards
             )
     }
     pub fn source_label(&self) -> &str {
@@ -194,7 +200,9 @@ impl ProfileEditor {
         matches!(&profile.transport, TransportDescriptor::OpenSshExplicit { proxy_jump, .. } if proxy_jump.is_empty())
             && profile.jump_profile_references.is_empty()
             && profile.recipe_references.is_empty()
-            && profile.tunnels.is_empty()
+            // Forwards open in the editor only when its notation says all of
+            // them; anything wider stays in the library definition.
+            && format_forwards(&profile.tunnels).is_some()
             && profile.capsule.public_environment.is_empty()
             && profile.capsule.context_references.is_empty()
             && profile.capsule.provider_contexts.is_empty()
@@ -255,7 +263,25 @@ impl ProfileEditor {
             profile.id = id;
             profile.description.clear();
         }
+        // Untouched text keeps the stored definitions, ids included.
+        let unchanged = draft.original.as_ref().is_some_and(|original| {
+            format_forwards(&original.tunnels).as_deref() == Some(draft.forwards.as_str())
+        });
+        let tunnels = match unchanged
+            .then(|| draft.original.as_ref().map(|p| p.tunnels.clone()))
+            .flatten()
+            .map_or_else(|| parse_forwards(&draft.forwards), Ok)
+        {
+            Ok(tunnels) => tunnels,
+            Err(error) => {
+                self.notice = Some(error.diagnostic());
+                self.focus = ProfileFocus::Forwards;
+                self.replace_text = false;
+                return ProfileEffect::None;
+            }
+        };
         profile.display_name = draft.name.clone();
+        profile.tunnels = tunnels;
         profile.transport = prepared.profile().transport.clone();
         profile.public_target = prepared.profile().public_target.clone();
         profile.identity = prepared.profile().identity.clone();
@@ -339,6 +365,7 @@ impl ProfileEditor {
                     host: String::new(),
                     user: String::new(),
                     port: String::new(),
+                    forwards: String::new(),
                     source_id: None,
                     original: None,
                 });
@@ -362,6 +389,7 @@ impl ProfileEditor {
                         host: host.clone(),
                         user: user.clone().unwrap_or_default(),
                         port: port.map(|p| p.to_string()).unwrap_or_default(),
+                        forwards: format_forwards(&profile.tunnels).unwrap_or_default(),
                         source_id: (profile.identity.owner
                             == super::library::CREDENTIAL_SOURCE_IDENTITY_OWNER)
                             .then(|| profile.identity.reference.as_str().to_owned()),
@@ -490,6 +518,7 @@ impl ProfileEditor {
             ProfileFocus::Host => (&mut draft.host, 253),
             ProfileFocus::User => (&mut draft.user, 128),
             ProfileFocus::Port => (&mut draft.port, 5),
+            ProfileFocus::Forwards => (&mut draft.forwards, MAX_FORWARDS_TEXT_BYTES),
             _ => return None,
         })
     }
@@ -508,6 +537,7 @@ impl ProfileEditor {
                         ProfileFocus::Host,
                         ProfileFocus::User,
                         ProfileFocus::Port,
+                        ProfileFocus::Forwards,
                         ProfileFocus::Source,
                         ProfileFocus::Save,
                         ProfileFocus::Cancel,
@@ -575,15 +605,21 @@ impl ProfileEditor {
                 AccessibilityRole::Button,
             ));
         } else if let Some(draft) = &self.draft {
-            for (id, value, focus) in [
-                ("name", &draft.name, ProfileFocus::Name),
-                ("host", &draft.host, ProfileFocus::Host),
-                ("user", &draft.user, ProfileFocus::User),
-                ("port", &draft.port, ProfileFocus::Port),
+            for (id, label, value, focus) in [
+                ("name", "name", &draft.name, ProfileFocus::Name),
+                ("host", "host", &draft.host, ProfileFocus::Host),
+                ("user", "user", &draft.user, ProfileFocus::User),
+                ("port", "port", &draft.port, ProfileFocus::Port),
+                (
+                    "forwards",
+                    "port forwards",
+                    &draft.forwards,
+                    ProfileFocus::Forwards,
+                ),
             ] {
                 controls.push((
                     id.into(),
-                    format!("{id}: {value}"),
+                    format!("{label}: {value}"),
                     focus,
                     AccessibilityRole::TextBox,
                 ));
