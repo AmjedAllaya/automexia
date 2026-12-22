@@ -110,6 +110,7 @@ class PackageChannelTests(unittest.TestCase):
         self.assertIn(f'sha256 "{self.digest("macOS Universal DMG")}"', cask)
         url = re.search(r'url "([^"]+)"', cask).group(1).replace("#{version}", VERSION)
         self.assertEqual(url, self.url("macOS Universal DMG"))
+        self.assertIn("\n  auto_updates true\n", cask)
 
         scoop = json.loads(channels.scoop_manifest(release)["scoop/bucket/automexia.json"])
         for key, slot in (("64bit", "Windows x64 ZIP"), ("arm64", "Windows ARM64 ZIP")):

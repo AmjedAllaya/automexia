@@ -47,9 +47,10 @@ owner's name, so it waits for the owner's approval.
 
 A package manager owns updates for its copy. The Scoop and AUR packages remove
 the install receipt so the built-in updater does not treat those copies as its
-own. The Homebrew cask cannot do that without breaking the app's signature, so
-before the built-in updater is switched on by default the cask needs
-`auto_updates true`, or the updater must leave Homebrew's copy alone.
+own. The Homebrew copy keeps its receipt, because removing it would break the
+app's signature, so the cask declares `auto_updates true`: the built-in updater
+may replace that copy, and `brew upgrade` still updates one that is older than
+the cask.
 
 ## Code signing
 

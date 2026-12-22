@@ -183,6 +183,9 @@ def homebrew_cask(release: Release) -> dict[str, str]:
         f'  desc "{DESCRIPTION}"',
         f'  homepage "{REPOSITORY_URL}"',
         "",
+        # The app keeps its install receipt, so it can update itself in place.
+        # `brew upgrade` still updates a copy that is older than the cask.
+        "  auto_updates true",
         "  depends_on macos: :big_sur",
         "",
         f'  app "{PRODUCT}.app"',
