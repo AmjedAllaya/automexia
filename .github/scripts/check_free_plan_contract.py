@@ -484,6 +484,8 @@ for required, boundary in (
     ('          fetch-depth: 0\n', 'full history for the base comparison'),
     ('          persist-credentials: false\n', 'disabled credential persistence'),
     ('--format-approvals', 'exact-head approval collection'),
+    ('git show "$BASE_SHA:tools/ci/check_attribution.py"', 'the attribution check from the base commit'),
+    ('          python3 "$tool"\n', 'the attribution check run'),
     ("PROTECTED_REVIEW_MODE: ${{ vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'report' }}", 'its review-mode repository variable'),
     ("PROTECTED_MIN_APPROVALS: ${{ vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '2' }}", 'its approval-count repository variable'),
 ):

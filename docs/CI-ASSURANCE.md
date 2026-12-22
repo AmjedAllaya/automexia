@@ -823,6 +823,28 @@ cannot certify the sign-off or write a fragment, so those rules do not apply to
 it; its title and protected-path review are still checked, and
 `.github/dependabot.yml` gives its titles a Conventional Commits prefix.
 
+### AI-assistant attribution
+
+The same job then runs `tools/ci/check_attribution.py`, which refuses credit
+given to Anthropic's Claude: a `claude/` branch prefix, an assistant author or
+committer identity, `Co-Authored-By`, sign-off and session trailers, a
+"Generated with" footer, and session or project links in the title, the
+description, commit messages or added lines. Naming Claude Code as a supported
+product passes. A person called Claude with their own email address passes.
+
+The job runs the checker as it is in the base commit, so a pull request cannot
+weaken the rule and pass it in one step. No label exempts a pull request.
+Commits and branches that existed before 2026-12-22 12:27 UTC, when the rule was
+set, are reported and not failed, because removing them would rewrite published
+history.
+
+Two things are outside what a repository can control. A hosted GitHub connection
+may append its own footer to a description; the check reports exactly that
+trailing footer without failing, and the squash commit message must leave it
+out. `.claude/settings.json` turns off Claude Code's commit, pull request and
+session-link attribution for sessions that read repository settings, which not
+every hosted session does; the check is what enforces the rule.
+
 ### Dependabot and exact pins
 
 Cargo updates come in two shapes. One pull request carries every minor and patch
