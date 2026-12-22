@@ -175,6 +175,14 @@ mod tests {
     }
 
     #[test]
+    fn folder_warning_opens_with_the_problem_like_the_other_load_warnings() {
+        let warning = RioErrorType::WorkingDirectoryUnavailable("/fixture".to_owned());
+        assert!(warning
+            .to_string()
+            .starts_with("Could not open this folder:\n\n/fixture\n"));
+    }
+
+    #[test]
     fn paste_warning_is_fixed_actionable_text_without_payload_or_provider_error() {
         assert_eq!(RioErrorType::PasteRejected.to_string(), "Paste cancelled. Check the destination pane and keep clipboard text at or below 1 MiB.");
         assert_eq!(RioErrorType::PasteDestinationChanged.to_string(), "Paste cancelled. The terminal input could not be verified. Check the active shell and paste again.");
