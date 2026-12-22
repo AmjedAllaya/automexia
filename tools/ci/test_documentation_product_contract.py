@@ -4,9 +4,10 @@
 from pathlib import Path
 import re
 import unittest
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 
 
 def read(relative: str) -> str:
