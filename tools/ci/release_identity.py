@@ -150,7 +150,9 @@ def package_native(root: Path, version: str, binaries: Path, output: Path,
     # cargo-packager isolates WiX and retains only its namespaced variables.
     # Bind the vendor path to this invocation, never an inherited override.
     env = dict(os.environ, CARGO_PACKAGER_AUTOMEXIA_CONPTY_ROOT=str(binaries.resolve()),
-               CARGO_PACKAGER_AUTOMEXIA_EDITOR_ROOT=str(binaries.resolve()))
+               CARGO_PACKAGER_AUTOMEXIA_EDITOR_ROOT=str(binaries.resolve()),
+               CARGO_PACKAGER_AUTOMEXIA_RECEIPT=str(
+                   root / "packaging" / "windows" / "install-receipt-x64.json"))
     subprocess.run(["cargo", "packager", "--config", json.dumps(config),
                     "--target", target, "--formats", formats],
                    cwd=root / "apps/automexia-terminal", env=env, check=True, timeout=1800)

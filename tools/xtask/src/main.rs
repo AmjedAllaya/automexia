@@ -1,5 +1,6 @@
 mod chrome_contract;
 mod completion;
+mod install_receipt;
 mod keybindings;
 mod launch_copies;
 mod launch_profile;
@@ -2965,6 +2966,7 @@ fn verify_architecture() -> TaskResult {
             "automexia-connectivity",
             &[
                 "automexia-extension-api",
+                "automexia-strict-json",
                 "base64",
                 "blake3",
                 "criterion",
@@ -3095,6 +3097,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ecosystem",
             &[
+                "automexia-strict-json",
                 "criterion",
                 "proptest",
                 "serde",
@@ -4691,7 +4694,7 @@ fn package_check() -> TaskResult {
     Ok(())
 }
 
-fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 4] {
+fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 5] {
     let suffix = if target.contains("windows") {
         ".exe"
     } else {
@@ -4702,6 +4705,7 @@ fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 4] {
         binary.with_file_name(format!("amx{suffix}")),
         binary.with_file_name(format!("automexia-suggestion-helper{suffix}")),
         binary.with_file_name(format!("automexia-ssh-helper{suffix}")),
+        binary.with_file_name(format!("automexia-update-helper{suffix}")),
     ]
 }
 
@@ -4909,6 +4913,7 @@ fn portable_archive(
         128,
         32 * 1024 * 1024,
     )?;
+    install_receipt::write_portable_receipt(&staging, target)?;
     let archive = output.join(format!(
         "{}-{}-{target}.{extension}",
         identity.package_name, identity.version
@@ -5056,6 +5061,9 @@ fn package_linux(
     } else {
         return Err(format!("unsupported Linux package architecture: {target}"));
     };
+    let [deb_receipt, rpm_receipt] =
+        install_receipt::write_system_receipts(output, target)?;
+
     for format in ["deb", "rpm"] {
         let mut nfpm = Command::new("nfpm");
         nfpm.args([
@@ -5082,6 +5090,12 @@ fn package_linux(
             "AUTOMEXIA_SSH_HELPER_BINARY",
             binary.with_file_name("automexia-ssh-helper"),
         )
+        .env(
+            "AUTOMEXIA_UPDATE_HELPER_BINARY",
+            binary.with_file_name("automexia-update-helper"),
+        )
+        .env("AUTOMEXIA_DEB_RECEIPT", &deb_receipt)
+        .env("AUTOMEXIA_RPM_RECEIPT", &rpm_receipt)
         .env("AUTOMEXIA_MANPAGE", &manpage)
         .env("AUTOMEXIA_CHANGELOG", &changelog)
         .env("AUTOMEXIA_DEBIAN_CHANGELOG", &debian_changelog)
