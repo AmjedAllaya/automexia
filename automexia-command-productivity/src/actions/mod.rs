@@ -77,7 +77,7 @@ pub use table_row::{
     MAX_TABLE_REQUIRED_COLUMNS, MAX_TABLE_ROW_BINDINGS,
 };
 pub use validation::{
-    is_ssh_host_id, ValidationCode, ValidationError, MAX_ACTIONS,
+    is_ssh_host_id, starts_like_ssh_option, ValidationCode, ValidationError, MAX_ACTIONS,
     MAX_ARGUMENTS_PER_ACTION, MAX_ENABLED_ALIASES, MAX_PLACEHOLDERS_PER_ACTION,
     MAX_SOURCE_BYTES, MAX_SSH_HOST_ID_BYTES, MAX_STRING_BYTES, MAX_TAGS_PER_ACTION,
 };

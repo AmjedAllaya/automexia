@@ -1895,6 +1895,11 @@ fn validation_message(problem: &ValidationError) -> String {
         {
             "A workflow needs at least one step.".into()
         }
+        ValidationCode::UnsafeText if problem.detail.contains("dash") => {
+            "A command on the host cannot start with a dash, because ssh would read \
+             it as one of its own options. Start with the command's name."
+                .into()
+        }
         ValidationCode::UnsafeText if problem.detail.contains("control") => {
             format!("{field} has a hidden control character. Remove it.")
         }
@@ -3704,6 +3709,22 @@ mod ssh_shortcut_tests {
         assert_eq!(
             save_problem_message(&error),
             "Command on the host has a hidden control character. Remove it."
+        );
+        let mut dashed = shortcut(Some("saved-profile-a"), None);
+        dashed.template = ActionTemplate::SshHost {
+            host: Some("saved-profile-a".into()),
+            remote_command: Some("-oProxyCommand=touch x".into()),
+        };
+        let error = validate_quick_actions(QuickActionDocument {
+            schema_version: QUICK_ACTION_SCHEMA_VERSION,
+            revision: 0,
+            actions: vec![dashed],
+        })
+        .unwrap_err();
+        assert_eq!(
+            save_problem_message(&error),
+            "A command on the host cannot start with a dash, because ssh would read it \
+             as one of its own options. Start with the command's name."
         );
         let mut copy = shortcut(Some("saved-profile-a"), None);
         copy.execution = ExecutionMode::RunWorkflow;

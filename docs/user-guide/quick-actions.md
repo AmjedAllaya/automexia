@@ -317,7 +317,9 @@ one, use the Connection Hub.
 
 - A command on the host is passed to `ssh` as **one quoted word** for the shell you
   are in, so nothing in it is expanded on your computer; the remote shell reads it
-  as you wrote it. Keep it to one line, and keep passwords and tokens out of it.
+  as you wrote it. Keep it to one line, start it with the command's name (a
+  command that begins with `-` is refused, because `ssh` would read it as one of its
+  own options), and keep passwords and tokens out of it.
 - If the host was removed from the Connection Hub, the list says *host no longer
   saved*, the page says so, and using the shortcut explains how to fix it: open the
   shortcut in **Manage saved actions** and choose **Host** to pick another.

@@ -9,12 +9,12 @@
 
 use automexia_command_productivity::actions::{
     expand_for_shell, expand_ssh_host, is_ssh_host_id, parse_quick_actions,
-    validate_quick_actions, ActionIndex, ActionLayer, ActionProvenance, ActionScope,
-    ActionTemplate, AliasProjection, ColumnBinding, ExecutionMode, ExpansionError,
-    LayerIdentity, Placeholder, PlaceholderBindings, PlaceholderSensitivity, QuickAction,
-    QuickActionDocument, ResolvedSshHost, RiskClass, SearchContext, ShellKind,
-    TableRowBinding, TaskRunner, WorkingDirectoryPolicy, MAX_SSH_HOST_ID_BYTES,
-    MAX_STRING_BYTES,
+    starts_like_ssh_option, validate_quick_actions, ActionIndex, ActionLayer,
+    ActionProvenance, ActionScope, ActionTemplate, AliasProjection, ColumnBinding,
+    ExecutionMode, ExpansionError, LayerIdentity, Placeholder, PlaceholderBindings,
+    PlaceholderSensitivity, QuickAction, QuickActionDocument, ResolvedSshHost, RiskClass,
+    SearchContext, ShellKind, TableRowBinding, TaskRunner, WorkingDirectoryPolicy,
+    MAX_SSH_HOST_ID_BYTES, MAX_STRING_BYTES,
 };
 use proptest::prelude::*;
 
@@ -335,6 +335,45 @@ fn a_command_on_the_host_is_one_plain_line() {
         Some("cd /var/log && tail -n 50 syslog | grep -i 'error' ; echo \"$HOME\""),
     )]))
     .unwrap();
+}
+
+/// `ssh` keeps reading options after the destination, so a command on the host
+/// that starts with `-` would be one of ssh's own options, run on this computer.
+/// Quoting cannot help: ssh sees the argument after the shell removed the quotes.
+#[test]
+fn a_command_on_the_host_cannot_be_read_as_an_ssh_option() {
+    for bad in [
+        "-oProxyCommand=touch /tmp/x",
+        "-o ProxyCommand=touch /tmp/x",
+        "-F /tmp/config",
+        "-L 8080:db.internal:5432",
+        "-V",
+        "-",
+        "--",
+    ] {
+        let error =
+            validate_quick_actions(document(vec![shortcut(Some(HOST_ID), Some(bad))]))
+                .unwrap_err();
+        let problem = format!("{error:?}");
+        assert!(problem.contains("remote_command"), "{bad:?}: {problem}");
+        assert!(problem.contains("dash"), "{bad:?}: {problem}");
+        // Building the command refuses it too, for a shortcut that never went
+        // through validation.
+        for shell in ALL_SHELLS {
+            assert_eq!(
+                expand(shell, Some(bad)),
+                Err(ExpansionError::UnsafeValue),
+                "{shell:?} {bad:?}"
+            );
+        }
+    }
+    // A dash anywhere else, or after a blank, is an ordinary command.
+    for fine in ["ls -la", "echo -n hi", " -n", "tail -n 50 -- file"] {
+        validate_quick_actions(document(vec![shortcut(Some(HOST_ID), Some(fine))]))
+            .unwrap_or_else(|error| panic!("{fine:?}: {error:?}"));
+    }
+    assert!(starts_like_ssh_option("-x"));
+    assert!(!starts_like_ssh_option("x-"));
 }
 
 // --- Building the command --------------------------------------------------

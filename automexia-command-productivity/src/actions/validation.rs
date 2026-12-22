@@ -521,8 +521,26 @@ fn validate_ssh_host(
                 "a command on the host is one line without control characters",
             ));
         }
+        if starts_like_ssh_option(command) {
+            return Err(ValidationError::action(
+                action,
+                ValidationCode::UnsafeText,
+                "template.remote_command",
+                "a command on the host cannot start with a dash",
+            ));
+        }
     }
     Ok(())
+}
+
+/// `ssh` keeps reading options after the destination, so a command on the host
+/// that begins with `-` would be taken as one of ssh's own options, such as
+/// `-oProxyCommand=...`, and run on this computer instead of on the host.
+/// Quoting cannot prevent this, because ssh reads the argument after the shell
+/// has removed the quotes. Leading blanks are fine: the word no longer starts
+/// with a dash.
+pub fn starts_like_ssh_option(command: &str) -> bool {
+    command.starts_with('-')
 }
 
 /// A table row action may only insert or copy one typed command that the

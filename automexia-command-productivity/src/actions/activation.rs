@@ -12,6 +12,7 @@ use std::{
 };
 
 use super::table_row::normalized_header;
+use super::validation::starts_like_ssh_option;
 use super::{
     validate_quick_actions, ActionScope, ActionTemplate, ArgumentToken, ExecutionMode,
     PlaceholderSensitivity, ProviderActionBinding, ProviderActionSnapshot, QuickAction,
@@ -706,6 +707,9 @@ pub fn expand_ssh_host(
     let mut command = host.command.clone();
     if let Some(remote) = remote_command {
         validate_insert_value(remote)?;
+        if starts_like_ssh_option(remote) {
+            return Err(ExpansionError::UnsafeValue);
+        }
         command.push(' ');
         command.push_str(&quote_argument(shell, remote)?);
     }

@@ -51,6 +51,13 @@ The template adds no new way to connect, and no second place for hosts:
   written. Control, line-break and bidirectional characters are refused when the
   shortcut is saved and again when it is used. The Hub's command must start with
   `ssh ` and hold no control character, or nothing is built.
+- **Never an ssh option.** `ssh` keeps parsing options after the destination, so a
+  command on the host that begins with `-` (for example `-oProxyCommand=...`) would
+  be one of ssh's own options and run on this computer, and quoting cannot prevent
+  it because `ssh` sees the argument after the shell has removed the quotes. A
+  command that starts with `-` is therefore refused when the shortcut is saved,
+  imported or loaded and again when the command is built. A leading blank or a dash
+  anywhere else is an ordinary command.
 - **Production asks twice.** A host the Hub marks as production adds the same
   second confirmation as a destructive action, whatever the shortcut's own risk.
 - **Re-read before insert.** The reviewed command and production mark are kept; if
