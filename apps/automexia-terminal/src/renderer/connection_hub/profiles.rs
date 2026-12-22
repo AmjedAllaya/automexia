@@ -2,10 +2,29 @@ use super::*;
 use crate::automexia::connections::{
     ProfileAction as Action, ProfileEditor, ProfileFocus as Focus,
 };
+use unicode_segmentation::UnicodeSegmentation;
+
+/// The last `max_graphemes` of `value`, marked with a leading ellipsis when
+/// the start is cut, so the end of a long entry stays visible.
+fn tail_truncated(value: &str, max_graphemes: usize) -> String {
+    let total = value.graphemes(true).count();
+    if total <= max_graphemes {
+        return value.to_owned();
+    }
+    let keep = max_graphemes.saturating_sub(1).max(1);
+    let tail = value
+        .graphemes(true)
+        .skip(total.saturating_sub(keep))
+        .collect::<String>();
+    format!("…{tail}")
+}
 
 struct Control {
     rect: Rect,
     label: String,
+    /// The text of a form field, drawn after `label` so a long entry can keep
+    /// its end in view while it is being typed.
+    value: Option<String>,
     action: Action,
     focus: Focus,
     selected: bool,
@@ -21,7 +40,7 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
     let viewport = Viewport::from_physical(dimensions.0, dimensions.1, dimensions.2);
     let width = (viewport.width - 24.0).clamp(1.0, 780.0);
     let preferred_height = if editor.draft.is_some() {
-        500.0
+        560.0
     } else if editor.confirming_remove {
         240.0
     } else {
@@ -46,6 +65,7 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
     controls.push(Control {
         rect: bounded_to(close, card),
         label: "Esc Back".into(),
+        value: None,
         action: Action::Key(automexia_ui_model::connection_hub::HubKey::Escape),
         focus: Focus::Close,
         selected: false,
@@ -67,6 +87,7 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
         controls.push(Control {
             rect: footer(0, 2),
             label: "Cancel".into(),
+            value: None,
             action: Action::Cancel,
             focus: Focus::Cancel,
             selected: false,
@@ -74,19 +95,21 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
         controls.push(Control {
             rect: footer(1, 2),
             label: "Remove connection".into(),
+            value: None,
             action: Action::ConfirmRemove,
             focus: Focus::Remove,
             selected: false,
         });
     } else if let Some(draft) = &editor.draft {
         let available = (footer_y - card.y - 78.0).max(1.0);
-        let count = ((available / 32.0).floor() as usize).clamp(1, 5);
+        let count = ((available / 32.0).floor() as usize).clamp(1, 6);
         let focused: usize = match editor.focus {
             Focus::Name => 0,
             Focus::Host => 1,
             Focus::User => 2,
             Focus::Port => 3,
-            _ => 4,
+            Focus::Forwards => 4,
+            _ => 5,
         };
         let start = focused.saturating_sub(count - 1);
         let row_height = (available / count as f32).min(58.0);
@@ -116,6 +139,12 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                 Action::Focus(Focus::Port),
             ),
             (
+                "Port forwards (optional)",
+                draft.forwards.clone(),
+                Focus::Forwards,
+                Action::Focus(Focus::Forwards),
+            ),
+            (
                 "Credential source",
                 format!("< {} >", editor.source_label()),
                 Focus::Source,
@@ -137,7 +166,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                     },
                     card,
                 ),
-                label: format!("{label}: {value}"),
+                label: label.into(),
+                value: Some(value),
                 action,
                 focus,
                 selected: false,
@@ -147,6 +177,7 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
         controls.push(Control {
             rect: footer(0, 2),
             label: "Save".into(),
+            value: None,
             action: Action::Save,
             focus: Focus::Save,
             selected: false,
@@ -154,6 +185,7 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
         controls.push(Control {
             rect: footer(1, 2),
             label: "Cancel".into(),
+            value: None,
             action: Action::Cancel,
             focus: Focus::Cancel,
             selected: false,
@@ -181,6 +213,7 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                     card,
                 ),
                 label: format!("{}  ·  {}", source.display_name, source.public_target),
+                value: None,
                 action: Action::Select(index),
                 focus: Focus::List,
                 selected: editor.selected == index,
@@ -200,6 +233,7 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             controls.push(Control {
                 rect: footer(index, 3),
                 label: label.into(),
+                value: None,
                 action,
                 focus,
                 selected: false,
@@ -275,20 +309,33 @@ pub(super) fn render(
             6.0,
         );
         let maximum = ((control.rect.width - 16.0) / 7.5).max(1.0) as usize;
-        let label = if focused && editor.text_focused() {
-            format!("{}{}|", control.label, preedit.unwrap_or_default())
-        } else {
-            control.label.clone()
+        let shown = match &control.value {
+            Some(value) => {
+                let prefix = format!("{}: ", control.label);
+                let budget = maximum
+                    .saturating_sub(prefix.graphemes(true).count())
+                    .max(1);
+                if focused && editor.text_focused() {
+                    // Keep the end of a long entry in view while it is typed.
+                    let entry = format!("{value}{}|", preedit.unwrap_or_default());
+                    format!("{prefix}{}", tail_truncated(&entry, budget))
+                } else {
+                    format!("{prefix}{}", truncated(value, budget))
+                }
+            }
+            None => truncated(&control.label, maximum),
         };
         sugarloaf.text_mut().draw(
             control.rect.x + 8.0,
             control.rect.y + (control.rect.height - 13.0) * 0.5,
-            &truncated(&label, maximum),
+            &shown,
             &body,
         );
     }
     let message = if editor.confirming_remove {
         "Remove this saved connection? Connections used by a workspace or another connection cannot be removed."
+    } else if editor.draft.is_some() && editor.focus == Focus::Forwards {
+        "L8080:db.internal:5432 reaches a host through the server. R9000:localhost:3000 shares a local port with the server. D1080 starts a SOCKS proxy. Listeners stay on loopback. A connection with forwards ignores your ssh config file."
     } else if editor.draft.is_some() {
         "Save connection details only. Add agent sources in Vaults. Managed connection launching is unavailable in this build."
     } else {
@@ -344,6 +391,7 @@ mod tests {
                 Focus::Host,
                 Focus::User,
                 Focus::Port,
+                Focus::Forwards,
                 Focus::Source,
                 Focus::Save,
                 Focus::Cancel,
@@ -390,5 +438,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_long_entry_keeps_its_end_in_view_while_it_is_typed() {
+        assert_eq!(tail_truncated("short", 10), "short");
+        assert_eq!(tail_truncated("abcdefghij", 10), "abcdefghij");
+        assert_eq!(tail_truncated("abcdefghijk", 10), "…cdefghijk");
+        assert_eq!(tail_truncated("abcdef", 1), "…f");
+        // Whole graphemes, never half of a cluster.
+        assert_eq!(tail_truncated("ab👨‍👩‍👧cd", 4), "…👨‍👩‍👧cd");
+        assert_eq!(tail_truncated("", 4), "");
     }
 }
