@@ -326,4 +326,43 @@ mod test {
 
         assert_eq!(&buf[..], &out_buf[..]);
     }
+
+    /// ConPTY input is a byte stream of escape sequences. A message that
+    /// straddles the end of the ring must still reach the pipe in one write.
+    #[test]
+    fn a_message_across_the_ring_end_is_one_write_and_one_read() {
+        let (mut producer, mut consumer) = spsc_buffer(16);
+        let mut output = [0u8; 16];
+
+        // Move both ends to 12, four bytes short of the wrap.
+        assert_eq!(producer.write_from_slice(&[0u8; 12]), 12);
+        assert_eq!(consumer.read_to_slice(&mut output), 12);
+
+        let report = b"\x1b[<35;4;6M";
+        assert_eq!(producer.write_from_slice(report), report.len());
+        assert_eq!(consumer.len(), report.len());
+        assert_eq!(consumer.read_to_slice(&mut output), report.len());
+        assert_eq!(&output[..report.len()], report);
+        assert!(consumer.is_empty());
+    }
+
+    #[test]
+    fn a_wrapping_write_is_short_only_when_the_ring_is_full() {
+        let (mut producer, mut consumer) = spsc_buffer(16);
+        let mut output = [0u8; 16];
+
+        assert_eq!(producer.write_from_slice(&[0u8; 12]), 12);
+        assert_eq!(consumer.read_to_slice(&mut output[..10]), 10);
+
+        // Two bytes are unread; 14 are free, four of them before the wrap.
+        let data: Vec<u8> = (1..=20).collect();
+        assert_eq!(producer.write_from_slice(&data), 14);
+        assert!(producer.is_full());
+        assert_eq!(producer.write_from_slice(&data[14..]), 0);
+
+        assert_eq!(consumer.read_to_slice(&mut output), 16);
+        assert_eq!(&output[..2], &[0, 0]);
+        assert_eq!(&output[2..], &data[..14]);
+        assert!(consumer.is_empty());
+    }
 }

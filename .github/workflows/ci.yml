@@ -629,6 +629,15 @@ jobs:
           cargo check --workspace --all-targets --locked
           if ($LASTEXITCODE -ne 0) { throw 'native Windows compile check failed' }
 
+      # The compile check runs nothing, and the ConPTY pipes and their worker
+      # threads exist only on Windows. Run their tests where they can run.
+      - name: Test the Windows PTY natively
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          cargo test -p teletypewriter --lib --locked -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'native Windows PTY tests failed' }
+
   macos-compile:
     name: macOS compile check
     runs-on: macos-26

@@ -456,6 +456,79 @@ mod tests {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
+    /// Write until a full ring stops draining. The first ringful needs no help
+    /// from the worker, so only bytes beyond it prove that the worker started a
+    /// native write which the unread pipe now has no room for.
+    fn block_writer_worker(writer: &mut EventedAnonWrite) {
+        let chunk = [0_u8; 65536];
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let (mut sent, mut stalled) = (0, 0);
+        while stalled < 100 {
+            assert!(
+                Instant::now() < deadline && sent < 32 << 20,
+                "the unread pipe never filled"
+            );
+            let accepted = writer.write(&chunk).unwrap();
+            sent += accepted;
+            if accepted == 0 && sent > chunk.len() {
+                stalled += 1;
+                std::thread::sleep(Duration::from_millis(1));
+            } else {
+                stalled = 0;
+            }
+        }
+    }
+
+    #[test]
+    fn dropping_a_writer_cancels_its_write_to_a_pipe_nobody_reads() {
+        let (pipe_reader, pipe_writer) = miow::pipe::anonymous(0).unwrap();
+        let mut writer = EventedAnonWrite::new(pipe_writer);
+        block_writer_worker(&mut writer);
+        let (dropped, observed) = mpsc::channel();
+        let started = Instant::now();
+        let closer = std::thread::spawn(move || {
+            drop(writer);
+            let _ = dropped.send(());
+        });
+        let completed = observed.recv_timeout(Duration::from_secs(5));
+        let elapsed = started.elapsed();
+        // Closing the read end fails the stuck write, so a failing baseline
+        // leaves no thread behind before it is reported.
+        drop(pipe_reader);
+        closer.join().unwrap();
+        eprintln!(
+            "blocked input writer close: {} microseconds",
+            elapsed.as_micros()
+        );
+        assert!(
+            completed.is_ok(),
+            "dropping the writer waited for a write nobody reads"
+        );
+    }
+
+    #[test]
+    fn dropping_a_reader_before_its_worker_reads_does_not_wait_for_the_pipe() {
+        // A cancel that arrives before the native read is not remembered. Drop
+        // many new readers at once while their pipes stay open and silent.
+        let (dropped, observed) = mpsc::channel();
+        for attempt in 0..256 {
+            let (pipe_reader, pipe_writer) = miow::pipe::anonymous(0).unwrap();
+            let reader = EventedAnonRead::new(pipe_reader);
+            let dropped = dropped.clone();
+            let closer = std::thread::spawn(move || {
+                drop(reader);
+                let _ = dropped.send(());
+            });
+            let completed = observed.recv_timeout(Duration::from_secs(5));
+            drop(pipe_writer);
+            closer.join().unwrap();
+            assert!(
+                completed.is_ok(),
+                "reader drop {attempt} waited on a silent pipe"
+            );
+        }
+    }
+
     #[test]
     fn saturated_output_drains_after_the_terminal_consumer_retires() {
         let (pipe_reader, mut pipe_writer) = miow::pipe::anonymous(0).unwrap();
