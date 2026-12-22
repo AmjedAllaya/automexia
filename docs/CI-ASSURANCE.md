@@ -45,7 +45,8 @@ repository has since become public, which removes that plan limit; see
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
-| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports and creates nothing, plus a manual smoke test of the release bot App; see [Release train plan](#release-train-plan) |
+| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan) and [Release train preparation](#release-train-preparation) |
+| `.github/workflows/train-pr-gate.yml` | Judges pull requests from `train/` branches only: the allowed files, generator equality and the reviewed notes; see [Release train preparation](#release-train-preparation) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
 | `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI or first-alpha build run whose only failures are hosted jobs that never received a runner (and the first-alpha gate that follows them), within a per-workflow attempt budget; see [Runner capacity retry](#runner-capacity-retry) |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
@@ -190,11 +191,12 @@ tracking issue, and it must stay compile-free.
 
 ## Release train plan
 
-`.github/workflows/release-train.yml` is the third scheduled workflow. Its first
-version only decides and reports: every Friday it checks out the code that runs and
+`.github/workflows/release-train.yml` is the third scheduled workflow. Its plan job only
+decides and reports: every Friday it checks out the code that runs and
 the head of the default branch, runs `release_train.py collect` and `plan`, writes the
 week's decision to the job summary and keeps `state.json` and `train-plan.json` in the
-`train-plan` artifact. It creates no branch, pull request, issue, tag or release. The
+`train-plan` artifact. It creates no branch, pull request, issue, tag or release; the
+prepare job described below does that, and only when the owner turns the train on. The
 decision rules are described in the [release train runbook](RELEASE-TRAIN.md#skip-rules).
 
 | Property | Value |
@@ -206,9 +208,9 @@ decision rules are described in the [release train runbook](RELEASE-TRAIN.md#ski
 | Owner marks | The repository variable `AUTOMEXIA_TRAIN_SKIP` names the ISO weeks to skip, such as `2026-W52`, or is `off` to pause every train |
 | Single flight | One run at a time in the `release-train` group, never cancelled |
 
-A manual dispatch takes three inputs: `mode` (`plan` or `smoke`), `version` (plan
-only; the run fails unless the plan prepares exactly that version) and `now` (plan
-only; decide as if it were that UTC time, which is how a week is simulated). Every
+A manual dispatch takes three inputs: `mode` (`plan`, `prepare` or `smoke`), `version`
+(the run fails unless the plan prepares exactly that version) and `now` (plan only;
+decide as if it were that UTC time, which is how a week is simulated). Every
 value a person types reaches the shell through the environment.
 
 The `smoke` mode checks the release bot App without changing anything. Its job is the
@@ -225,6 +227,41 @@ fork exclusion, the permissions of both jobs, the absence of any write permissio
 single environment and the single secret in the smoke job, and the rule that no other
 workflow may use an environment. A later step that adds a cron line or a job changes
 the reviewed values in the same pull request.
+
+## Release train preparation
+
+With `AUTOMEXIA_RELEASE_TRAIN` set to `on`, the workflow's `prepare` job acts on a
+`prepare` decision: it runs `train_prepare.py publish` from the code checkout against
+the commit the plan was made from and opens or refreshes the one release pull request
+(see the [runbook](RELEASE-TRAIN.md)). A manual dispatch with `mode` set to `prepare`
+does the same after planning, and refuses a simulated clock.
+
+| Property | Value |
+|---|---|
+| Runs when | The plan says `prepare`, and either a scheduled run with the variable `on` or a manual `prepare` dispatch without `now`; never for a pull request |
+| Cost | One hosted Linux job of a few minutes, hard-stopped at 15 minutes, in the same `release-train` single-flight group |
+| Token | A one-hour GitHub App token for this repository with Contents, Pull requests and Issues write and nothing else, minted from the key in the `release-prepare` environment |
+| Writes | One commit on `train/<version>` through the Git Data API, one pull request, one label; the client allows no other path and no merge, tag, release or workflow change |
+| Idempotence | The same plan, fragments and parent produce the same tree; a second run writes no commit, reference update or pull request edit |
+| Safety | A moved default branch stops the run before any write; a pull request closed during its week and a branch with foreign commits are left alone; a missing App fails the job loudly |
+| Evidence | The `train-prepare` artifact and the job summary name the base, the tree and every action taken |
+
+`.github/workflows/train-pr-gate.yml` runs two jobs for pull requests from a `train/`
+branch of this repository and is skipped for every other pull request. Both read the pull
+request as data with read-only permissions, from tools in a trusted checkout of the base
+commit, so a pull request cannot change the check that judges it. `Train pull request
+gate` rejects any changed path outside the preparation, then recomputes the version bump
+and the assembled changelog from the commit the branch was cut from and requires byte
+equality, so a default branch that moved after the cut does not fail it. `Release notes
+reviewed` runs `release_notes.py check` without `--allow-draft`.
+
+`check_free_plan_contract.py` and its mutation tests freeze both workflows: the three jobs
+and their order, the prepare job's condition, its three write permissions and no others,
+the single environment and secret in the smoke and prepare jobs, the trusted checkout and
+the read-only, secret-free shape of the gate. `test_train_prepare.py` drives the
+publisher against an in-memory GitHub that applies the same path allowlist as the real
+client; `test_train_gate.py` checks every refusal over directories and over real git
+history.
 
 ## Main policy
 

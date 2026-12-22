@@ -3054,12 +3054,44 @@ mutations of the cron line, an extra cron line, a changed trigger, a widened pul
 request path, a cancelling concurrency group, a weakened or removed off switch, the
 fork exclusion, any write permission (at workflow, job or App token level), missing
 credential persistence settings, a changed timeout or runner, `continue-on-error`,
-a second environment, an environment or secret outside the smoke job, and an
+a second environment, an environment or secret outside the smoke and prepare jobs, a
+prepare job that loses its decision, variable or simulated-clock condition, an App
+token that asks for a fourth permission or loses one of its three, a pull request gate
+that runs code from the pull request or stops skipping other branches and forks, and an
 environment in any other workflow each fail the contract with a named reason.
 `test_release_train.py` also proves that the plan can be required to prepare an
 exact version, and that the smoke check passes only when the audit report shows the
 administration-only settings as readable: the recorded administrator token passes,
 the recorded metadata-only token fails, and a missing row is never a pass.
+
+`test_train_prepare.py` proves the release preparation tool. The in-memory build is
+tested on a throwaway repository made of copies of the real version files, the real
+notes template and the real changelog, so it stays valid after every release: it
+writes every version file, the assembled changelog and the draft notes, consumes the
+fragments, is byte-identical when repeated, changes nothing in the checkout, and
+refuses a plan that does not prepare, a malformed fragment, a version that is not
+newer, an earlier date, a changelog that already has the version, an unsafe path and
+anything over its size bounds. The publisher is driven against an in-memory GitHub that
+applies the same path allowlist as the real client and refuses unknown objects: the first
+run creates one commit, branch, pull request and label; a second run writes no commit,
+reference update or pull request edit; changed fragments refresh the same branch with a
+forced update and a new description; a reviewer's ticked checklist survives a refresh
+that changes nothing; a pull request closed during its week, a merged one, a branch with
+foreign commits and a pull request from a fork stay untouched, while a later week prepares
+a dropped version again; a moved default branch stops everything before any
+write; and every refusal by the API names the step, the status and the permission to
+check. The client is tested for its allowlist (no delete, merge, tag, release, other
+repository or other branch), its header and body handling, oversized and unreadable
+replies and refused redirects.
+
+`test_train_gate.py` proves the pull request gate over directories and over real git
+history. A pristine preparation passes, and so do a reviewer's rewrite of the highlights
+and of the known issues; every other file, status, edit of an untouched manifest, version
+file, changelog, Debian entry, fragment, branch name, version and notes defect fails with
+a named reason, all of them reported together. A real repository proves the cut commit,
+a default branch that moved after the cut, a reviewer's follow-up commit, a workflow added
+on the branch, bad arguments and unrelated histories (status 2), and that the temporary
+checkout is removed.
 
 `test_release_manifest.py` rejects missing/duplicate/wrong-platform assets,
 vendor-only SBOMs, version drift and private scanner paths. Platform mutation

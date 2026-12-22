@@ -985,6 +985,8 @@ class FreePlanContractTests(unittest.TestCase):
 
     def test_release_train_decides_and_reports_only_behind_a_fail_safe_switch(self) -> None:
         schedule = "    - cron: '41 14 * * 5'\n"
+        only_prepare_writes = "only the release train prepare job may write"
+        beyond = "may request no App permission beyond"
         cases = (
             ("'41 14 * * 5'", "'41 14 * * *'", "exactly its reviewed cron lines"),
             (schedule, schedule + "    - cron: '43 5 * * 6'\n", "exactly its reviewed cron lines"),
@@ -998,18 +1000,19 @@ class FreePlanContractTests(unittest.TestCase):
              "", "skips fork pull requests"),
             ("permissions:\n  contents: read\nconcurrency:", "permissions:\n  contents: write\nconcurrency:", "read-only workflow permissions"),
             ("      issues: read\n", "      issues: write\n", "five read-only permissions"),
-            ("      pull-requests: read\n    steps:", "      pull-requests: read\n      contents: write\n    steps:", "may not hold any write permission"),
+            ("      pull-requests: read\n    steps:", "      pull-requests: read\n      contents: write\n    steps:", only_prepare_writes),
             ("          persist-credentials: false\n", "", "credential persistence"),
-            ("    timeout-minutes: 10\n", "    timeout-minutes: 30\n", "10-minute timeout"),
+            ("    timeout-minutes: 10\n", "    timeout-minutes: 30\n", "reviewed timeouts"),
+            ("    timeout-minutes: 15\n", "    timeout-minutes: 45\n", "reviewed timeouts"),
             ("    runs-on: ubuntu-24.04\n", "    runs-on: self-hosted\n", "GitHub-Free Ubuntu runner"),
             ("      - name: Keep the plan and the facts it came from\n",
              "      - name: Ignore failures\n        continue-on-error: true\n        run: echo x\n      - name: Keep the plan and the facts it came from\n",
              "unable to ignore failures"),
             ("          permission-administration: read\n", "          permission-administration: read\n          permission-contents: write\n",
-             "may not hold any write permission"),
-            ("          permission-administration: read\n", "          permission-administration: write\n", "may not hold any write permission"),
+             only_prepare_writes),
+            ("          permission-administration: read\n", "          permission-administration: write\n", beyond),
             ("          permission-administration: read\n", "          permission-administration: read\n          permission-issues: read\n",
-             "may not hold any write permission"),
+             beyond),
             ("          owner: ${{ github.repository_owner }}\n          repositories: ${{ github.event.repository.name }}\n",
              "          owner: ${{ github.repository_owner }}\n", "limited to this repository"),
             ('python3 "$tool" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"', 'python3 "$tool" "${args[@]}"', "job summary"),
@@ -1020,22 +1023,92 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 
-    def test_only_the_release_train_smoke_job_may_use_an_environment_and_one_secret(self) -> None:
+    def test_the_release_train_prepare_job_acts_only_on_a_prepare_decision_with_three_write_permissions(self) -> None:
+        condition = " && inputs.mode == 'prepare' && inputs.now == ''"
         cases = (
-            ("    environment: release-prepare\n", "    environment: stable-release\n", "only the release train smoke job"),
-            ("    environment: release-prepare\n", "", "only the release train smoke job"),
-            ("    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    permissions:\n      # Read access",
-             "    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    environment: release-prepare\n    permissions:\n      # Read access",
-             "only the release train smoke job"),
-            ("private-key: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}", "private-key: ${{ secrets.OTHER_KEY }}",
-             "only the release train smoke job"),
+            (condition, " && inputs.mode == 'prepare'", "never runs for a pull request or a simulated clock"),
+            ("(github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on')",
+             "(github.event_name == 'schedule')", "never runs for a pull request or a simulated clock"),
+            ("(github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on')",
+             "(github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN != 'off')",
+             "never runs for a pull request or a simulated clock"),
+            ("needs.plan.outputs.decision == 'prepare' && ", "", "never runs for a pull request or a simulated clock"),
+            ("    needs: plan\n", "", "depending on the plan"),
+            ("          permission-issues: write\n", "          permission-issues: write\n          permission-actions: write\n", beyond := "may request no App permission beyond"),
+            ("          permission-issues: write\n", "          permission-issues: write\n          permission-workflows: write\n", beyond),
+            ("          permission-pull-requests: write\n", "          permission-pull-requests: read\n", "Contents, Pull requests and Issues write"),
+            ("          permission-contents: write\n", "", "Contents, Pull requests and Issues write"),
+            ("python3 code/tools/ci/train_prepare.py publish", "python3 main/tools/ci/train_prepare.py publish",
+             "run from the code checkout"),
+            ("          ref: ${{ needs.plan.outputs.head }}\n", "", "commit the plan was made from"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, mutation=old[:48]):
+                completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_a_job_added_to_or_reordered_in_the_release_train_is_refused(self) -> None:
+        completed = self.run_checker_with_replacement("\n  prepare:\n", "\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n\n  prepare:\n",
+                                                      "release-train.yml")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("exactly the plan, smoke, prepare jobs, in that order", completed.stderr)
+
+    def test_only_the_release_train_smoke_and_prepare_jobs_may_use_an_environment_and_one_secret(self) -> None:
+        reason = "may use the release-prepare environment and its one App private key secret"
+        cases = (
+            ("    environment: release-prepare\n", "    environment: stable-release\n", reason),
+            ("    environment: release-prepare\n", "", reason),
+            ("    outputs:\n      decision:", "    environment: release-prepare\n    outputs:\n      decision:",
+             "plan job may not use an environment or a secret"),
+            ("private-key: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}", "private-key: ${{ secrets.OTHER_KEY }}", reason),
             ("          GH_TOKEN: ${{ github.token }}\n",
              "          GH_TOKEN: ${{ github.token }}\n          KEY: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}\n",
-             "only the release train smoke job"),
+             "plan job may not use an environment or a secret"),
         )
         for old, new, expected in cases:
             with self.subTest(mutation=old[:40], expected=expected):
                 completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_the_prepare_job_cannot_use_a_second_secret_or_a_second_environment(self) -> None:
+        second = "        env:\n          GH_TOKEN: ${{ steps.app.outputs.token }}\n"
+        completed = self.run_checker_with_nth_replacement(
+            second, second + "          KEY: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}\n", 2, "release-train.yml")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("(prepare)", completed.stderr)
+        completed = self.run_checker_with_nth_replacement(
+            "    environment: release-prepare\n", "    environment: release-prepare\n    environment: other\n", 2,
+            "release-train.yml")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("(prepare)", completed.stderr)
+
+    def test_the_train_pull_request_gate_judges_only_train_branches_from_a_trusted_checkout_with_read_access(self) -> None:
+        condition = ("    if: ${{ github.event.pull_request.head.repo.full_name == github.repository"
+                     " && startsWith(github.head_ref, 'train/') }}\n")
+        cases = (
+            (condition, "", "skip other branches and fork pull requests"),
+            ("startsWith(github.head_ref, 'train/')", "startsWith(github.head_ref, 'release/')", "skip other branches"),
+            ("  pull_request:\n    branches: [main]\n", "  pull_request_target:\n    branches: [main]\n", "run only for pull requests"),
+            ("  pull_request:\n    branches: [main]\n", "  pull_request:\n    branches: [main]\n  push:\n", "run only for pull requests"),
+            ("          ref: ${{ github.event.pull_request.base.sha }}\n          path: trusted\n",
+             "          ref: ${{ github.event.pull_request.head.sha }}\n          path: trusted\n", "trusted checkout of the base commit"),
+            ("python3 trusted/tools/ci/train_gate.py --root pr ", "python3 pr/tools/ci/train_gate.py --root pr ", "from the trusted checkout"),
+            ("python3 trusted/tools/ci/release_notes.py --root pr check", "python3 pr/tools/ci/release_notes.py --root pr check",
+             "may not run code from the pull request"),
+            ("permissions:\n  contents: read\nconcurrency:", "permissions:\n  contents: write\nconcurrency:", "read-only permissions"),
+            ("    timeout-minutes: 10\n", "    timeout-minutes: 60\n", "10-minute timeout"),
+            ("          persist-credentials: false\n", "", "credential persistence"),
+            ("      - name: Check that only the release preparation changed\n",
+             "      - name: Use a secret\n        env:\n          K: ${{ secrets.ANYTHING }}\n        run: echo x\n"
+             "      - name: Check that only the release preparation changed\n", "secret-free"),
+            ("    permissions:\n      contents: read\n    steps:\n", "    environment: release-prepare\n    permissions:\n      contents: read\n    steps:\n",
+             "private GitHub environments"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, mutation=old[:48]):
+                completed = self.run_checker_with_replacement(old, new, "train-pr-gate.yml")
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 

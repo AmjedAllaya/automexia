@@ -426,11 +426,16 @@ secret or repository setting. To stop it, set the repository variable
 `AUTOMEXIA_DEPENDENCY_WATCH` to `off`; see
 [Dependency watch](../docs/CI-ASSURANCE.md#dependency-watch).
 
-`release-train.yml` is the third. Every Friday it only decides and reports the
-weekly release train's plan and creates nothing. A scheduled run acts only when the
-repository variable `AUTOMEXIA_RELEASE_TRAIN` is `plan-only` or `on`, so it stays
-silent until the owner sets it; see
-[Release train plan](../docs/CI-ASSURANCE.md#release-train-plan).
+`release-train.yml` is the third. Every Friday it decides and reports the weekly
+release train's plan. A scheduled run acts only when the repository variable
+`AUTOMEXIA_RELEASE_TRAIN` is `plan-only` or `on`, so it stays silent until the owner
+sets it; with `plan-only` it creates nothing. With `on`, its `prepare` job opens or
+refreshes one release pull request from the bot-owned `train/<version>` branch, using
+a one-hour GitHub App token and the `release-prepare` environment (the owner creates
+both, see the release bot section of [the runbook](../docs/RELEASE-TRAIN.md#the-release-bot)).
+`train-pr-gate.yml` judges those pull requests and is skipped for every other one. See
+[Release train plan](../docs/CI-ASSURANCE.md#release-train-plan) and
+[Release train preparation](../docs/CI-ASSURANCE.md#release-train-preparation).
 
 `main-policy.yml` also runs on every push to `main`. It executes only the Python
 policy suite, once per commit and never cancelled, so a merge of two passing pull
