@@ -9,10 +9,11 @@ use std::process::{self, ExitCode};
 use std::thread;
 use std::time::Duration;
 
-use automexia_update::protocol::Failure;
+use automexia_update::protocol::{ApplyReport, Failure};
 use automexia_update::{Arch, Version, RELEASE_KEYS};
 use serde::Serialize;
 
+use crate::bundle::HostDiskImages;
 use crate::installer::{self, finish, run_installer, start_detached};
 use crate::stage::package;
 use crate::system_package::{
@@ -71,24 +72,33 @@ pub fn run(
             print(&stage(&Https::new(), installation, installed, RELEASE_KEYS))
         }
         Command::Apply => {
-            let Ok(helper) = std::env::current_exe() else {
-                return ExitCode::FAILURE;
-            };
-            let system = System {
-                version_of: &started_version,
-                helper: &helper,
-                start: &start_detached,
-                system_programs: Path::new(system_package::SYSTEM_PROGRAMS),
-                elevate: &elevate_with_pkexec,
-            };
-            print(&apply(installation, installed, RELEASE_KEYS, &system))
+            with_system(|system| apply(installation, installed, RELEASE_KEYS, system))
         }
-        Command::Rollback => print(&rollback(installation, installed)),
+        Command::Rollback => {
+            with_system(|system| rollback(installation, installed, system))
+        }
         Command::Finish => run_finish(installation, installed),
         Command::InstallSystem(staging) => {
             run_install_system(installation, installed, &staging)
         }
     }
+}
+
+/// Changes this installation with what the system really offers, and prints
+/// the answer.
+fn with_system(change: impl FnOnce(&System) -> ApplyReport) -> ExitCode {
+    let Ok(helper) = std::env::current_exe() else {
+        return ExitCode::FAILURE;
+    };
+    let system = System {
+        version_of: &started_version,
+        helper: &helper,
+        start: &start_detached,
+        system_programs: Path::new(system_package::SYSTEM_PROGRAMS),
+        elevate: &elevate_with_pkexec,
+        images: &HostDiskImages,
+    };
+    print(&change(&system))
 }
 
 /// The privileged half of installing a system package. Its exit code is what the

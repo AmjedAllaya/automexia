@@ -1,5 +1,6 @@
-966d5bcd8f7036cfa9443c770a26c530ea97ffa17fd825096a7d788b3d0336fe  release-manifest.json
+fae4b1623934caf9409a09885d33d35496d6f716fccf8096d37eac6d8b3b7909  release-manifest.json
 e702001dd3e18a803fcabe3325300ed5615f407ea24efc49d04997bcfc2c9417  automexia-1.2.3-alpha-linux-x64-portable.tar.gz
 02d798dff0c552a533f845365f85514d1d9be10a3d6aad922be8ebb75913b3b6  automexia-1.2.3-alpha-windows-x64-portable.zip
 52667726450e8c0767ceb13d261d9b64987f2fcb89785162d2c5c32b256df192  automexia-1.2.3-alpha-windows-x64-installer.msi
 249283c64dbfe676c8c4dbb646c820e29a8ee552a174a08c50e773dcd48d9eef  automexia-1.2.3-alpha-linux-debian-ubuntu-x64.deb
+4637d2567e14a49fb615f48f41567cb3cc2e8eac5ba8ede377276a715c3a5e60  automexia-1.2.3-alpha-macos-apple-silicon-and-intel.dmg

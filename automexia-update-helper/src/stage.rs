@@ -14,7 +14,7 @@ use automexia_update::{
 
 use crate::check::{newest_verified, Fetch, Problem};
 use crate::portable::Format;
-use crate::{installer, system_package};
+use crate::{bundle, installer, system_package};
 
 /// The signed files that prove a waiting package, as they are kept beside it,
 /// and their size limits.
@@ -146,6 +146,7 @@ pub fn installs_itself(installation: &dyn Installation) -> bool {
 /// Whether the helper can install a package of this kind.
 pub(crate) fn supported(package: Package) -> bool {
     Format::of(package).is_some()
+        || bundle::takes(package)
         || installer::takes(package)
         || system_package::takes(package)
 }

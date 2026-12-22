@@ -324,6 +324,8 @@ printf '%s\\n' "${4##*/}" >> "$FIXTURE_TRACE/adhoc"
 ''')
                 (root / "packaging/macos").mkdir(parents=True)
                 shutil.copyfile(ROOT / "packaging/macos/Info.plist", root / "packaging/macos/Info.plist")
+                shutil.copyfile(ROOT / "packaging/macos/install-receipt.json",
+                                root / "packaging/macos/install-receipt.json")
                 (root / "assets/brand").mkdir(parents=True)
                 (root / "assets/brand/automexia-terminal.icns").write_bytes(b"fixture icon\n")
                 for document in ("LICENSE", "NOTICE.md", "THIRD_PARTY_NOTICES.md", "README.md"):
@@ -348,6 +350,8 @@ printf '%s\\n' "${4##*/}" >> "$FIXTURE_TRACE/adhoc"
                 self.assertEqual(metadata["CFBundleShortVersionString"], "0.4.0")
                 self.assertEqual(metadata["CFBundleVersion"], "0.4.0")
                 self.assertEqual(metadata["AutomexiaReleaseVersion"], "0.4.0")
+                self.assertEqual(json.loads((app / "Resources/install-receipt.json").read_text(encoding="utf-8")),
+                                 {"schema": 1, "package": "macos-dmg"})
                 with tarfile.open(archive) as packaged:
                     files = {entry.name for entry in packaged.getmembers() if entry.isfile()}
                 prefix = "Automexia Terminal.app/Contents/"

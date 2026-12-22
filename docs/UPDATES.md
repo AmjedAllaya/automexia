@@ -41,7 +41,7 @@ updater is delivery step 11.
 | 3 | Release notes in a signed `update-info.json` file | Not implemented (planned, step 3) |
 | 4 | The update helper and `amx update check`, without applying anything | Available |
 | 5 | Applying and rollback for Windows packages, with the install receipt they carry | Implemented in source; the installer has no rollback |
-| 6 | Applying and rollback for macOS | Not implemented (planned, step 6) |
+| 6 | Applying and rollback for macOS | Implemented in source |
 | 7 | Applying and rollback for Linux packages and portable archives | Implemented in source; the DEB and RPM packages have no rollback |
 | 8 | The Updates page, indicator and "What's new" | Not implemented (planned, step 8) |
 | 9 | The scheduler topic, the first-run question, settings and opt-outs | Not implemented (planned, step 9) |
@@ -74,16 +74,14 @@ reached, that the certificate was not trusted, or how long GitHub asked to wait.
 
 ## Installing an update
 
-Status: Implemented in source (portable ZIP, tarball, Windows installer, DEB and
-RPM)
+Status: Implemented in source
 
 Installing is switched off until the whole update path has passed on every
 platform. To try it before then, set `AUTOMEXIA_UPDATE_PREVIEW=1`.
 
 `amx update install` downloads the newest release, verifies it, and replaces the
 files of this installation. Windows that are already open keep running the old
-version until you restart them. An installation from a Mac disk image is told to
-download the release by hand.
+version until you restart them.
 
 On an installation from the Windows installer, the helper gives the verified
 package to Windows Installer. Windows shows its progress and asks you to approve
@@ -102,10 +100,18 @@ same. The new program is not started first. An RPM that needs a library you do n
 have is not installed; use your package manager for that release. Only the copy
 in `/usr/bin` is updated this way.
 
+On a Mac, the helper opens the disk image read-only, copies the application
+beside yours, checks that it starts and reports the expected version, and swaps
+the two. It asks for no password, so your account must be able to change the
+folder the application is in; a standard account cannot change `/Applications`.
+A copy that macOS still runs from a temporary read-only location, because it was
+never moved after downloading, has to be moved to `Applications` first.
+
 - A package says how it was delivered in an `install-receipt.json` beside the
-  program, or in `/usr/share/automexia` for a DEB or RPM, for example
-  `{"schema":1,"package":"linux-portable","arch":"x64"}`. The portable archives,
-  both Windows installers and the DEB and RPM carry one. A copy without a readable receipt is updated
+  program, in `/usr/share/automexia` for a DEB or RPM, or in the application's
+  `Resources` on a Mac, for example
+  `{"schema":1,"package":"linux-portable","arch":"x64"}`. Every package carries
+  one. A copy without a readable receipt is updated
   by hand, and nothing is downloaded for it.
 - The package is kept only if its size and checksum match the signed list. It
   waits, with the signed files, in the `updates` folder inside the configuration
@@ -133,14 +139,14 @@ machines arrives in step 10.
 
 ## Rolling back
 
-Status: Implemented in source (portable ZIP and tarball only)
+Status: Implemented in source (portable ZIP, tarball and macOS)
 
 On an installation from the Windows installer, DEB or RPM, going back means
 uninstalling it and installing the earlier release. The Windows installer refuses
 older versions, and the helper does not downgrade packages.
 
-For a portable installation, `amx update rollback` puts back the files the last
-install replaced. There is one step to go back. It does nothing if another
+For a portable installation or a Mac application, `amx update rollback` puts back
+what the last install replaced. There is one step to go back. It does nothing if another
 version has been installed over the updated one since. A new version that does
 not start is never installed, so there is nothing to roll back in that case.
 

@@ -72,16 +72,14 @@ fn install(copy: &Installed, installed: &str, version_of: VersionOf) -> ApplyRes
     let installed = Version::parse(installed).unwrap();
     let system = System {
         version_of,
-        helper: Path::new("automexia-update-helper"),
-        start: &|_, _| panic!("a portable package starts no installer"),
-        system_programs: Path::new("/usr/bin"),
-        elevate: &|_, _| panic!("a portable package needs no approval"),
+        ..untouched()
     };
     apply(copy, installed, KEYS, &system).result
 }
 
 fn take_back(copy: &Installed, installed: &str) -> ApplyResult {
-    rollback(copy, Version::parse(installed).unwrap()).result
+    let installed = Version::parse(installed).unwrap();
+    rollback(copy, installed, &untouched()).result
 }
 
 fn applied() -> ApplyResult {
@@ -243,7 +241,8 @@ fn nothing_is_installed_unless_something_newer_is_waiting() {
     copy.kept.borrow_mut().clear();
     assert_eq!(install(&copy, INSTALLED, &says), ApplyResult::Nothing);
 
-    copy.receipt = Some(r#"{"schema":1,"package":"macos-dmg"}"#);
+    // A kind the release has no package for.
+    copy.receipt = Some(r#"{"schema":1,"package":"linux-rpm","arch":"x64"}"#);
     assert_eq!(install(&copy, INSTALLED, &says), ApplyResult::Manual);
     assert_eq!(take_back(&copy, INSTALLED), ApplyResult::Manual);
     copy.receipt = None;

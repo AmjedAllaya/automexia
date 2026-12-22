@@ -856,8 +856,9 @@ runs Windows Installer. For a DEB or RPM installation it has `pkexec` run the
 packaged helper with administrator rights, which verifies a copy only an
 administrator can change before the system's package tool installs it. The helper does not open the staging folder itself: the executable lends it
 storage built on the terminal's private file adapter (`update_staging.rs`), so
-links and permissions there are handled in one place. Applying a macOS disk image
-is a later step. See [ADR 0114](adr/0114-in-app-updates.md) and the
+links and permissions there are handled in one place. For a macOS application it
+copies the bundle out of the mounted image into a hidden folder beside the
+installed one and swaps the two, keeping the old one for `rollback`. See [ADR 0114](adr/0114-in-app-updates.md) and the
 [updates guide](UPDATES.md).
 
 ## SSH integration ownership

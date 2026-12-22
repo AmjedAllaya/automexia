@@ -50,11 +50,9 @@ fn hand_over(
         Ok(())
     };
     let system = System {
-        version_of: &|_| None,
         helper,
         start: &start,
-        system_programs: Path::new("/usr/bin"),
-        elevate: &|_, _| panic!("an installer package is not installed as root"),
+        ..untouched()
     };
     let result = apply(copy, installed(), KEYS, &system).result;
     (result, started.into_inner())
@@ -78,7 +76,10 @@ fn an_installer_package_is_handed_to_a_copy_of_the_helper() {
     // Asking again replaces the copy.
     assert_eq!(hand_over(&copy, &helper, false).1.len(), 1);
     // Going back is not something the helper does for an installer copy.
-    assert_eq!(rollback(&copy, installed()).result, ApplyResult::Manual);
+    assert_eq!(
+        rollback(&copy, installed(), &untouched()).result,
+        ApplyResult::Manual
+    );
 }
 
 #[test]

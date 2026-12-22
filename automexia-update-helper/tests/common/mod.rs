@@ -6,13 +6,14 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use automexia_update::discovery::{RELEASES_API_URL, SIGNED_FILES};
-use automexia_update::ReleaseKey;
+use automexia_update::{ReleaseKey, Version};
 use automexia_update_helper::{
-    Download, Fetch, FetchError, Held, Installation, Proof, Stored,
+    DiskImages, Download, Elevated, Fetch, FetchError, Held, Installation, Proof, Stored,
+    System,
 };
 
 #[derive(Default)]
@@ -70,7 +71,7 @@ impl Fetch for Memory {
 // A tiny release of two portable archives, signed with a throwaway key that was
 // discarded after signing.
 pub const KEYS: &[ReleaseKey] = &[ReleaseKey {
-    public_key: "RWQT5baKAuK+uP3sSFfvwXR6LgKdbOY202X4cbZ8sbdoPN/wtNN18O31",
+    public_key: "RWR3WxiwOoHDbz8Z5IXnJvwiyYrSfxNoIxXODMuYLmRf/KRr5dQly4oU",
     first_version: "1.0.0-alpha",
     last_version: None,
     revoked: false,
@@ -97,6 +98,11 @@ pub const DEB: &str = "automexia-1.2.3-alpha-linux-debian-ubuntu-x64.deb";
 pub const DEB_BYTES: &[u8] = include_bytes!(
     "../fixtures/throwaway-release/automexia-1.2.3-alpha-linux-debian-ubuntu-x64.deb"
 );
+pub const DMG: &str = "automexia-1.2.3-alpha-macos-apple-silicon-and-intel.dmg";
+pub const DMG_BYTES: &[u8] = include_bytes!(
+    "../fixtures/throwaway-release/automexia-1.2.3-alpha-macos-apple-silicon-and-intel.dmg"
+);
+pub const DISK_IMAGE: &str = r#"{"schema":1,"package":"macos-dmg"}"#;
 pub const PACKAGED: &str = r#"{"schema":1,"package":"linux-deb","arch":"x64"}"#;
 pub const INSTALLER: &str = r#"{"schema":1,"package":"windows-msi","arch":"x64"}"#;
 pub const LINUX: &str = r#"{"schema":1,"package":"linux-portable","arch":"x64"}"#;
@@ -125,6 +131,7 @@ pub fn release() -> Memory {
     memory.serve(&url(ZIP), ZIP_BYTES);
     memory.serve(&url(MSI), MSI_BYTES);
     memory.serve(&url(DEB), DEB_BYTES);
+    memory.serve(&url(DMG), DMG_BYTES);
     memory
 }
 
@@ -258,5 +265,42 @@ impl Download for Partial {
         }
         self.kept.borrow_mut().push((self.name, self.bytes));
         Ok(())
+    }
+}
+
+/// A system on which nothing may be started, elevated or mounted.
+pub fn untouched() -> System<'static> {
+    fn starts_nothing(_: &Path) -> Option<Version> {
+        None
+    }
+    fn start(_: &Path, _: &str) -> io::Result<()> {
+        panic!("nothing is started here")
+    }
+    fn elevate(_: &Path, _: &Path) -> io::Result<Elevated> {
+        panic!("nothing is run with rights here")
+    }
+    System {
+        version_of: &starts_nothing,
+        helper: Path::new("automexia-update-helper"),
+        start: &start,
+        system_programs: Path::new("/usr/bin"),
+        elevate: &elevate,
+        images: &NoImages,
+    }
+}
+
+struct NoImages;
+
+impl DiskImages for NoImages {
+    fn mount(&self, _: &Path, _: &Path) -> io::Result<()> {
+        panic!("no disk image is read here")
+    }
+
+    fn unmount(&self, _: &Path) -> io::Result<()> {
+        panic!("no disk image is read here")
+    }
+
+    fn copy(&self, _: &Path, _: &Path) -> io::Result<()> {
+        panic!("no disk image is read here")
     }
 }

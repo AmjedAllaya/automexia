@@ -593,6 +593,7 @@ jobs:
         cp LICENSE NOTICE.md THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
         cp README.md "$app/Contents/Resources/"
         cp -R shell-integration "$app/Contents/Resources/shell-integration"
+        cp packaging/macos/install-receipt.json "$app/Contents/Resources/"
         "$app/Contents/MacOS/automexia" --version | grep -F "$AUTOMEXIA_VERSION"
         "$app/Contents/MacOS/amx" --version | grep -F "$AUTOMEXIA_VERSION"
         tar -C dist -czf "$RUNNER_TEMP/unsigned-macos-app.tar.gz" 'Automexia Terminal.app'

@@ -7,12 +7,14 @@
 //! it. A check writes nothing. A download is kept only through the
 //! [`Installation`] the program gives it. Applying uses no network: a portable
 //! package replaces only the files it ships, a Windows installer package is given
-//! to Windows Installer, and a DEB or RPM package to the system's package tool
-//! by a second copy of the helper that runs with administrator rights.
+//! to Windows Installer, a macOS disk image replaces the application bundle, and
+//! a DEB or RPM package goes to the system's package tool, run by a second copy
+//! of the helper that has administrator rights.
 
 #![forbid(unsafe_code)]
 
 mod apply;
+mod bundle;
 mod check;
 mod entry;
 mod https;
@@ -22,6 +24,7 @@ mod stage;
 mod system_package;
 
 pub use apply::{apply, rollback, started_version, System, VersionOf};
+pub use bundle::{DiskImages, HostDiskImages};
 pub use check::{check, Fetch, FetchError};
 pub use entry::run;
 pub use https::{user_agent, Https};

@@ -12,7 +12,8 @@ use automexia_update::protocol::{ApplyResult, Failure};
 use automexia_update::{Arch, Package, Version};
 use automexia_update_helper::{apply, install_from, rollback, stage, Elevated, System};
 use common::{
-    release, Installed, CHECKSUMS, DEB, DEB_BYTES, KEYS, MANIFEST, PACKAGED, SIGNATURE,
+    release, untouched, Installed, CHECKSUMS, DEB, DEB_BYTES, KEYS, MANIFEST, PACKAGED,
+    SIGNATURE,
 };
 
 const DEB_KIND: Package = Package::LinuxDeb(Arch::X64);
@@ -57,11 +58,9 @@ fn ask(
         Ok(ended())
     };
     let system = System {
-        version_of: &|_| None,
         helper: Path::new("/somewhere/automexia-update-helper"),
-        start: &|_, _| panic!("a system package starts no installer"),
-        system_programs: Path::new("/usr/bin"),
         elevate: &elevate,
+        ..untouched()
     };
     let result = apply(copy, installed(), KEYS, &system).result;
     (result, asked.into_inner())
@@ -102,7 +101,10 @@ fn the_packaged_helper_is_the_one_run_with_rights() {
         command.starts_with("sudo '/usr/bin/automexia-update-helper' install-system ")
     );
     // There is no earlier package to go back to.
-    assert_eq!(rollback(&copy, installed()).result, ApplyResult::Manual);
+    assert_eq!(
+        rollback(&copy, installed(), &untouched()).result,
+        ApplyResult::Manual
+    );
 }
 
 #[test]

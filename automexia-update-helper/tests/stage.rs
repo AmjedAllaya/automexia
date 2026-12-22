@@ -105,8 +105,8 @@ fn an_installation_that_is_updated_by_hand_downloads_nothing() {
         None,
         Some("not a receipt"),
         Some(r#"{"schema":9}"#),
-        // Kinds that are not installed this way yet, and one the release lacks.
-        Some(r#"{"schema":1,"package":"macos-dmg"}"#),
+        // Packages the release does not hold.
+        Some(r#"{"schema":1,"package":"linux-rpm","arch":"x64"}"#),
         Some(r#"{"schema":1,"package":"windows-msi","arch":"arm64"}"#),
         Some(r#"{"schema":1,"package":"linux-portable","arch":"arm64"}"#),
     ] {

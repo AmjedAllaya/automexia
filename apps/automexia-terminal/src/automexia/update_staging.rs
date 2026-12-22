@@ -20,6 +20,17 @@ const FINISHER: &str = "finisher";
 /// Every release asset starts with this, so only downloads are ever cleared.
 const ASSET_PREFIX: &str = "automexia-";
 
+/// The path of the running program. macOS reports the link a program was
+/// started through, so it is followed into the bundle.
+pub(super) fn running_program() -> io::Result<PathBuf> {
+    let program = std::env::current_exe()?;
+    if cfg!(target_os = "macos") {
+        fs::canonicalize(program)
+    } else {
+        Ok(program)
+    }
+}
+
 /// The copy of Automexia that the running executable belongs to.
 pub struct ThisCopy {
     program: Option<PathBuf>,
@@ -29,7 +40,7 @@ pub struct ThisCopy {
 impl ThisCopy {
     pub fn current() -> Self {
         Self {
-            program: std::env::current_exe()
+            program: running_program()
                 .ok()
                 .and_then(|executable| executable.parent().map(Path::to_path_buf)),
             data: rio_backend::config::product::try_config_dir_path(),
@@ -49,13 +60,16 @@ impl ThisCopy {
 
 /// Where this copy's receipt may be. Packages put it beside the programs,
 /// except Linux system packages, whose programs share a `bin` folder and keep
-/// their data in `share`.
+/// their data in `share`, and macOS bundles, which keep it in `Resources`.
 fn receipt_folders(program: &Path) -> Vec<PathBuf> {
     let mut folders = vec![program.to_path_buf()];
-    if cfg!(target_os = "linux") && program.file_name().is_some_and(|name| name == "bin")
-    {
-        if let Some(prefix) = program.parent() {
-            folders.push(prefix.join("share").join("automexia"));
+    let named = |name| program.file_name().is_some_and(|folder| folder == name);
+    if let Some(parent) = program.parent() {
+        if cfg!(target_os = "linux") && named("bin") {
+            folders.push(parent.join("share").join("automexia"));
+        }
+        if named("MacOS") && parent.file_name().is_some_and(|name| name == "Contents") {
+            folders.push(parent.join("Resources"));
         }
     }
     folders
@@ -384,6 +398,17 @@ mod tests {
         fs::create_dir(root.path().join("bin")).unwrap();
         fs::write(root.path().join("bin").join(RECEIPT_FILE), b"beside").unwrap();
         assert_eq!(copy.receipt().unwrap().unwrap(), b"beside");
+    }
+
+    #[test]
+    fn a_bundle_keeps_its_receipt_in_resources() {
+        let root = tempfile::tempdir().unwrap();
+        let mut copy = copy(root.path());
+        let contents = root.path().join("Some.app").join("Contents");
+        copy.program = Some(contents.join("MacOS"));
+        fs::create_dir_all(contents.join("Resources")).unwrap();
+        fs::write(contents.join("Resources").join(RECEIPT_FILE), b"mac").unwrap();
+        assert_eq!(copy.receipt().unwrap().unwrap(), b"mac");
     }
 
     #[cfg(unix)]

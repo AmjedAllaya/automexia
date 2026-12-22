@@ -85,8 +85,10 @@ Facts that shape the design, all verified against the repository:
      installation. Swapping the whole folder was rejected: a portable folder can
      hold a person's own files. Running programs can be moved aside on every
      supported system, so no copy of the helper is needed here.
-   - macOS: the finisher mounts the image read-only, copies the bundle with
-     `ditto`, and swaps the bundle, keeping `.previous`.
+   - macOS: the helper mounts the image read-only, copies the bundle with
+     `ditto` into a hidden folder beside the installed one, and swaps them,
+     keeping the old one. A running program can be moved, so no copy of the
+     helper is needed and nothing asks for elevation.
    - Linux DEB and RPM: `pkexec` runs the helper with administrator rights,
      which copies the package into a folder only an administrator can change,
      verifies everything from scratch and installs that copy with `apt-get`,

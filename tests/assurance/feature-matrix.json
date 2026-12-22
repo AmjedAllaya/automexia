@@ -1665,6 +1665,8 @@
             "apps/automexia-terminal/src/automexia/update_install.rs",
             "automexia-update-helper/src/system_package.rs",
             "automexia-update-helper/tests/system_package.rs",
+            "automexia-update-helper/src/bundle.rs",
+            "automexia-update-helper/tests/bundle.rs",
             "tools/xtask/src/portable_package_tests.rs"
           ]
         },
@@ -1684,7 +1686,9 @@
             "automexia-update-helper/src/portable.rs",
             "automexia-update-helper/tests/apply.rs",
             "automexia-update-helper/src/system_package.rs",
-            "automexia-update-helper/tests/system_package.rs"
+            "automexia-update-helper/tests/system_package.rs",
+            "automexia-update-helper/src/bundle.rs",
+            "automexia-update-helper/tests/bundle.rs"
           ]
         },
         "performance": {

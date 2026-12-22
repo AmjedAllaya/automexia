@@ -25,6 +25,11 @@
       "file": "automexia-1.2.3-alpha-linux-debian-ubuntu-x64.deb",
       "sha256": "249283c64dbfe676c8c4dbb646c820e29a8ee552a174a08c50e773dcd48d9eef",
       "size": 19
+    },
+    {
+      "file": "automexia-1.2.3-alpha-macos-apple-silicon-and-intel.dmg",
+      "sha256": "4637d2567e14a49fb615f48f41567cb3cc2e8eac5ba8ede377276a715c3a5e60",
+      "size": 17
     }
   ]
 }

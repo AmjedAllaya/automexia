@@ -29,7 +29,7 @@ pub(super) const RELEASES_PAGE: &str =
 /// Run the command and return its exit code: 0 when the check answered, and 1
 /// when it could not.
 pub fn execute(command: &UpdateCommand) -> io::Result<u8> {
-    let helper = std::env::current_exe()?.with_file_name(HELPER);
+    let helper = super::update_staging::running_program()?.with_file_name(HELPER);
     let running = env!("CARGO_PKG_VERSION");
     let mut output = io::stdout().lock();
     let code = match command.action {

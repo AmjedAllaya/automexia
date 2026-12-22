@@ -13,10 +13,11 @@ use std::time::{Duration, Instant};
 use automexia_update::protocol::{ApplyReport, ApplyResult, Failure};
 use automexia_update::{verify_release, Channel, ReleaseKey, Version};
 
+use crate::bundle::{Bundle, DiskImages};
 use crate::portable::{Folder, Format};
 use crate::stage::{matches_signature, package, supported, Installation};
 use crate::system_package::Elevated;
-use crate::{installer, system_package};
+use crate::{bundle, installer, system_package};
 
 /// How long the new program may take to say its version.
 const START_LIMIT: Duration = Duration::from_secs(30);
@@ -35,6 +36,8 @@ pub struct System<'a> {
     pub system_programs: &'a Path,
     /// Runs the helper with administrator rights on a staging folder.
     pub elevate: &'a dyn Fn(&Path, &Path) -> io::Result<Elevated>,
+    /// Reads the disk image a macOS update arrives in.
+    pub images: &'a dyn DiskImages,
 }
 
 /// Replaces this installation with the waiting package.
@@ -50,8 +53,12 @@ pub fn apply(
 }
 
 /// Puts back the version the last [`apply`] replaced.
-pub fn rollback(installation: &dyn Installation, installed: Version) -> ApplyReport {
-    let result = try_rollback(installation, installed)
+pub fn rollback(
+    installation: &dyn Installation,
+    installed: Version,
+    system: &System,
+) -> ApplyReport {
+    let result = try_rollback(installation, installed, system)
         .unwrap_or_else(|failure| ApplyResult::Failed { failure });
     ApplyReport::new(installed, result)
 }
@@ -92,6 +99,30 @@ fn try_apply(
     };
     if !matches_signature(&mut waiting, artifact) {
         return Err(Failure::DownloadMismatch);
+    }
+    if bundle::takes(kind) {
+        drop(waiting);
+        let Some(bundle) = installation.program().as_deref().and_then(Bundle::of) else {
+            return Ok(ApplyResult::Manual);
+        };
+        // The image is verified from the same handle whose path is mounted.
+        let mut held = installation
+            .held(artifact.name())
+            .map_err(|_| Failure::Storage)?
+            .ok_or(Failure::Storage)?;
+        if !matches_signature(&mut held.file, artifact) {
+            return Err(Failure::DownloadMismatch);
+        }
+        bundle.update(
+            system.images,
+            &held.path,
+            version,
+            installed,
+            system.version_of,
+        )?;
+        return Ok(ApplyResult::Applied {
+            version: version.to_string(),
+        });
     }
     if installer::takes(kind) {
         drop(waiting);
@@ -146,11 +177,20 @@ fn try_apply(
 fn try_rollback(
     installation: &dyn Installation,
     installed: Version,
+    system: &System,
 ) -> Result<ApplyResult, Failure> {
-    let Some((program, _)) = portable(installation) else {
-        return Ok(ApplyResult::Manual);
+    let restored = if package(installation).is_some_and(bundle::takes) {
+        let Some(bundle) = installation.program().as_deref().and_then(Bundle::of) else {
+            return Ok(ApplyResult::Manual);
+        };
+        bundle.rollback(installed, system.version_of)?
+    } else {
+        let Some((program, _)) = portable(installation) else {
+            return Ok(ApplyResult::Manual);
+        };
+        Folder::open(&program)?.restore(installed)?
     };
-    Ok(match Folder::open(&program)?.restore(installed)? {
+    Ok(match restored {
         Some(version) => ApplyResult::Restored {
             version: version.to_string(),
         },

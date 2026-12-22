@@ -711,6 +711,15 @@ jobs:
         shell: bash
         run: cargo check --workspace --all-targets --locked
 
+      # The only run of the updater on macOS, including the system's disk image
+      # and copy tools. The runner is disposable.
+      - name: Test the updater natively on macOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p automexia-update -p automexia-update-helper --locked
+          cargo test -p automexia-update-helper --lib --locked -- --ignored
+
   release-candidate:
     name: Release candidate gate
     if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release/linux/') && github.event.pull_request.head.repo.full_name == github.repository }}
