@@ -99,6 +99,9 @@ published.
 
 ## Windows signing and malware scan
 
+[Signing accounts](SIGNING-ACCOUNTS.md) lists the accounts and certificates to
+create before these values exist.
+
 The preferred backend is Microsoft Artifact Signing with GitHub OIDC; the PFX
 backend is a compatibility fallback for an existing publicly trusted
 Authenticode certificate. Configure repository variables:
