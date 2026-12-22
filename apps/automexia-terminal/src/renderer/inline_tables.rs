@@ -264,7 +264,7 @@ pub(super) fn draw(
                     .then(|| {
                         crate::automexia::presentation::output_background(
                             &appearance,
-                            colors.background.0,
+                            &colors,
                             severity,
                         )
                     })

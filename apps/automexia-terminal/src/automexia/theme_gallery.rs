@@ -499,9 +499,8 @@ mod tests {
         for binding in &OUTPUT_COLOR_BINDINGS {
             let ink = output_foreground(&appearance, &colors, binding.severity)
                 .map(|channel| f32::from(channel) / 255.0);
-            let tint =
-                output_background(&appearance, colors.background.0, binding.severity)
-                    .unwrap_or_else(|| panic!("{} has no background", binding.label));
+            let tint = output_background(&appearance, &colors, binding.severity)
+                .unwrap_or_else(|| panic!("{} has no background", binding.label));
             let alpha = f32::from(tint[3]) / 255.0;
             // The tint is painted over the terminal's pure black.
             let surface = [0, 1, 2].map(|i| f32::from(tint[i]) / 255.0 * alpha);
@@ -637,7 +636,7 @@ mod tests {
             };
             for binding in &OUTPUT_COLOR_BINDINGS {
                 let ink = output_foreground(&appearance, &c, binding.severity);
-                let tint = output_background(&appearance, canvas, binding.severity)
+                let tint = output_background(&appearance, &c, binding.severity)
                     .unwrap_or_else(|| panic!("{} has no background", binding.label));
                 let alpha = channel(tint[3]);
                 let surface = [0, 1, 2]

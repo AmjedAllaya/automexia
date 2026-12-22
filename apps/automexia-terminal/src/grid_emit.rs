@@ -758,7 +758,7 @@ pub(crate) fn semantic_classification_fg(
         .then(|| {
             crate::automexia::presentation::output_background(
                 appearance,
-                renderer.named_colors.background.0,
+                &renderer.named_colors,
                 severity,
             )
         })
@@ -786,7 +786,7 @@ fn semantic_classification_bg(
     }
     crate::automexia::presentation::output_background(
         appearance,
-        renderer.named_colors.background.0,
+        &renderer.named_colors,
         classification.severity?,
     )
 }

@@ -5285,13 +5285,11 @@ impl SettingsView {
         foreground: &crate::automexia::presentation::OutputColorBinding,
         background: &crate::automexia::presentation::OutputBackgroundBinding,
         terminal_foreground: [f32; 4],
-        terminal_background: [f32; 4],
     ) -> ([f32; 4], Option<[f32; 4]>) {
         self.preview_status_colors(
             foreground,
             background,
             terminal_foreground,
-            terminal_background,
             automexia_ui_model::settings::OUTPUT_HIGHLIGHTING,
             "output.style",
         )
@@ -5302,7 +5300,6 @@ impl SettingsView {
         foreground: &crate::automexia::presentation::OutputColorBinding,
         background: &crate::automexia::presentation::OutputBackgroundBinding,
         terminal_foreground: [f32; 4],
-        terminal_background: [f32; 4],
         enabled_id: &str,
         style_id: &str,
     ) -> ([f32; 4], Option<[f32; 4]>) {
@@ -5325,15 +5322,8 @@ impl SettingsView {
         let fill = (enabled
             && (style == "background"
                 || (style == "both" && (background.default_in_both || selected))))
-            .then(|| {
-                self.preview_color(
-                    background.id,
-                    crate::automexia::presentation::tint_for_canvas(
-                        background.default,
-                        terminal_background,
-                    ),
-                )
-            });
+            // The catalog row carries the theme's tint or the user's color.
+            .then(|| self.preview_color(background.id, [0; 4]));
         (text, fill)
     }
 
@@ -5488,7 +5478,6 @@ impl SettingsView {
                 foreground_binding,
                 background_binding,
                 terminal_foreground,
-                terminal_background,
             );
             if let Some(background) = background {
                 rect(canvas, bounds, background, sample);
@@ -5578,7 +5567,6 @@ impl SettingsView {
                 foreground_binding,
                 background_binding,
                 terminal_foreground,
-                terminal_background,
                 automexia_ui_model::settings::KUBERNETES_HIGHLIGHTING,
                 "kubernetes.style",
             );

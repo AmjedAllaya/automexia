@@ -785,6 +785,9 @@ Recognized error, warning, success, info and debug text and RGBA background
 colors can each be changed. Background style tints all five by default; Text
 and background retains the original error/warning-only default backgrounds,
 and applies any background colors you explicitly choose for the other three.
+A background you have not chosen is a translucent tint in the hue of the theme color
+that its status text uses, so it changes with the theme. A color or opacity you set stays as set
+when you change theme, and **Reset** returns to the theme's tint.
 Highlighting
 uses the bounded core classifier; original ANSI colors, inverse video,
 selection and hover keep their normal precedence. Command backgrounds never

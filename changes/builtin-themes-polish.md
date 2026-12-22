@@ -23,7 +23,6 @@ Fixed
 - Make error, warning and other output highlights readable on light backgrounds.
   The built-in highlight tints were tuned over dark backgrounds; on Arctic Day and
   Catppuccin Latte they turned error and warning lines into dark smudges with text
-  at 2.4:1 to 3.6:1. On a light background a built-in tint is now painted at about a
-  third of its strength, and a status text color is darkened only as far as needed
-  to read at 4.6:1 on its own tint, for built-in and custom tints alike. Dark
-  themes and tints you chose yourself are unchanged.
+  at 2.4:1 to 3.6:1. Light themes now get a gentle tint, and a status text color is
+  darkened only as far as needed to read at 4.6:1 on its own tint, for built-in and
+  custom tints alike. Tints you chose yourself are unchanged.

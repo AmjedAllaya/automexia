@@ -717,11 +717,11 @@ background; the ANSI black of a dark theme and the ANSI white of a light one do 
 vanish into the background; and every accent ink reads on the background. The five
 non-Catppuccin palettes also space their six accents (and the bright set of each)
 so that no two collapse into one for readers with deuteranopia or protanopia; the
-Catppuccin accents stay as the project publishes them. Status colors for errors,
-warnings and other output highlights stay readable on light backgrounds too: a
-built-in highlight tint is painted at about a third of its dark-theme strength on a
-light background, and a status text color is darkened only as far as needed to read
-on its own tint. Tints you choose yourself are painted exactly as chosen. Preview labels identify built-in, local and
+Catppuccin accents stay as the project publishes them. Output highlights follow the
+theme too: until you choose a background color, each one takes the hue of the color
+its status text uses, painted more gently on light backgrounds, where a status text
+color is also darkened only as far as needed to read on its own tint. Colors you
+choose yourself are painted exactly as chosen. Preview labels identify built-in, local and
 saved palettes; unreadable files and low contrast have visible explanations.
 The header, tab titles, pane footers, menus and their categories, settings and
 dialogs follow the previewed or applied theme. Tab labels remain readable even
