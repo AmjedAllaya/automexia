@@ -804,10 +804,7 @@ pub fn preset_recipe(preset: InformationBarPreset) -> BarRecipe {
 fn safe_text(value: &str, maximum: usize, allow_empty: bool) -> bool {
     value.len() <= maximum
         && (allow_empty || !value.trim().is_empty())
-        && !value.chars().any(|ch| {
-            ch.is_control()
-                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
+        && !value.chars().any(automexia_text::is_forbidden)
 }
 
 fn valid_slot_id(id: &str) -> bool {

@@ -18,9 +18,10 @@ require a discard confirmation. A saved profile affects future launches.
 Deleting a saved override also asks for confirmation.
 
 The directory can follow configuration, inherit the active terminal directory,
-use your home directory, or use a fixed absolute local path. For a WSL guest
-folder, pass `--cd` and the Linux directory as separate WSL arguments. A missing
-local directory prevents launch rather than silently opening elsewhere.
+use your home directory, or use a fixed absolute local path, where a leading `~`
+is your home folder. For a WSL guest folder, pass `--cd` and the Linux directory
+as separate WSL arguments. A missing local directory prevents launch rather than
+silently opening elsewhere.
 
 The optional theme is the theme filename without `.toml`, such as `solar-dusk`.
 Built-in themes and valid files in the existing themes directory use the same

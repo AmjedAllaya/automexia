@@ -5,6 +5,8 @@
 //! review-only exact argument vectors. It never reads `~/.tsh`, identity files,
 //! or an SSH agent and owns no process, socket, browser, PTY, or credential.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
@@ -124,22 +126,10 @@ impl fmt::Display for TeleportAdapterError {
 
 impl std::error::Error for TeleportAdapterError {}
 
-fn unsafe_character(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}'
-                | '\u{feff}'
-        )
-}
-
 fn validate_public(value: &str, field: &'static str) -> Result<(), TeleportAdapterError> {
     if value.is_empty()
         || value.len() > MAX_PUBLIC_FIELD_BYTES
-        || value.chars().any(unsafe_character)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return Err(TeleportAdapterError::new(
             TeleportAdapterErrorCode::UnsafePublicField,
@@ -427,7 +417,7 @@ fn scan_json(
         }
         Value::String(text) => {
             if text.len() > MAX_PUBLIC_FIELD_BYTES * 4
-                || text.chars().any(unsafe_character)
+                || text.chars().any(automexia_text::is_forbidden)
             {
                 return Err(TeleportAdapterError::new(
                     TeleportAdapterErrorCode::UnsafePublicField,
@@ -698,7 +688,10 @@ pub struct TeleportVersion {
 
 #[cfg(feature = "planned-operations")]
 pub fn parse_tsh_version(output: &str) -> Result<TeleportVersion, TeleportAdapterError> {
-    if output.is_empty() || output.len() > 4_096 || output.chars().any(unsafe_character) {
+    if output.is_empty()
+        || output.len() > 4_096
+        || output.chars().any(automexia_text::is_forbidden)
+    {
         return Err(TeleportAdapterError::new(
             TeleportAdapterErrorCode::UnsupportedVersion,
             "version",

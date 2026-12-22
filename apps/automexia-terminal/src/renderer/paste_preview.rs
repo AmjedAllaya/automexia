@@ -626,11 +626,8 @@ fn project_line(
         let start = result.len();
         match ch {
             '\t' => result.push_str("    "),
-            // Expose visual reordering controls without changing clipboard bytes.
-            '\u{061c}'
-            | '\u{200e}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}' => {
+            // Expose hidden and reordering characters without changing clipboard bytes.
+            _ if ch != '\r' && automexia_text::is_forbidden_in_shown_text(ch) => {
                 result.extend(ch.escape_unicode());
             }
             _ => result.push(ch),

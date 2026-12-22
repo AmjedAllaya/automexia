@@ -68,6 +68,7 @@ name = "automexia-update-helper"
 path = "src/bin/automexia-update-helper.rs"
 
 [dependencies]
+automexia-text = { workspace = true }
 accesskit = { workspace = true }
 base64 = { workspace = true }
 automexia-keybindings = { workspace = true }
@@ -256,3 +257,6 @@ features = ["alloc", "zeroize"]
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
 secret-service = { version = "5.2.0", default-features = false, features = ["rt-async-io-crypto-rust"] }
+
+[lints]
+workspace = true

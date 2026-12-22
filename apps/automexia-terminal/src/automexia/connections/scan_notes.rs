@@ -11,8 +11,6 @@ use std::path::Path;
 
 use automexia_devops_ssh::{Diagnostic, InventoryGrant};
 
-use super::runtime::unsafe_format_character;
-
 /// Distinct notes kept for display; further kinds only add to the total.
 pub const MAX_SCAN_NOTE_KINDS: usize = 16;
 const MAX_NOTE_MESSAGE_CHARS: usize = 160;
@@ -124,7 +122,7 @@ fn cleaned(value: &str, maximum_chars: usize) -> String {
         .chars()
         .take(keep)
         .map(|character| {
-            if character.is_control() || unsafe_format_character(character) {
+            if automexia_text::is_forbidden_in_shown_text(character) {
                 '\u{fffd}'
             } else {
                 character
