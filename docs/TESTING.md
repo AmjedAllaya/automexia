@@ -1612,6 +1612,30 @@ Persistence tests cover:
 Fixtures use fictional stable values or isolated temporary paths. Never snapshot
 the real user profile, host, environment, Git identity, or shell history.
 
+## Recorded behaviour
+
+Some tests record what the product does today, so that code can be moved and
+split without changing it:
+
+| What is recorded | Test | Recordings |
+| --- | --- | --- |
+| Key and mouse routing per platform, and the Ghostty tables | `apps/automexia-terminal/src/bindings/snapshot_tests.rs` | `src/bindings/snapshots/` |
+| Which settings exist, what each change stores and resets, and the preferences file | `apps/automexia-terminal/src/settings_snapshot_tests.rs` | `src/snapshots/` |
+| What the commands print, how they exit and which files they write | `apps/automexia-terminal/tests/behaviour_snapshots.rs` | `tests/snapshots/` |
+
+A difference means behaviour changed. A refactoring must not cause one. When a
+change is intended, record it again and review the diff of the `.snap` files as
+part of the change:
+
+```sh
+INSTA_UPDATE=always cargo test -p automexia-terminal --bin automexia snapshot_tests
+INSTA_UPDATE=always cargo test -p automexia-terminal --test behaviour_snapshots
+```
+
+The settings and command recordings hold Linux values and are compiled on Linux
+only, which is where CI runs the workspace tests. The command tests run the real
+executables with an empty environment and one stand-in program on `PATH`.
+
 ## Explicit local tools
 
 Windows process regressions retain a live native process handle before cancellation

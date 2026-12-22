@@ -1664,6 +1664,9 @@ pub fn platform_key_bindings(
 }
 
 #[cfg(test)]
+mod snapshot_tests;
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn menu_back_requires_exact_modifiers_and_preserves_forward_delete() {

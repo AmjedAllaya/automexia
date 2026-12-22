@@ -1,0 +1,518 @@
+---
+source: apps/automexia-terminal/tests/behaviour_snapshots.rs
+expression: session.transcript
+---
+$ automexia workspaces list --json
+exit Some(0)
+{
+  "execution_enabled": false,
+  "library_revision": 0,
+  "schema_version": 3,
+  "workspaces": []
+}
+
+$ automexia workspaces doctor --json
+exit Some(0)
+{
+  "activation_blockers": [
+    "d3-protected-activation",
+    "m5-native-lifecycle-evidence"
+  ],
+  "execution_enabled": false,
+  "library_revision": 0,
+  "load_origin": "Empty",
+  "rejected_primary": false,
+  "schema_version": 3,
+  "workspace_count": 0
+}
+
+$ automexia workspaces list --json
+exit Some(0)
+{
+  "execution_enabled": false,
+  "library_revision": 1,
+  "schema_version": 3,
+  "workspaces": [
+    {
+      "connection_count": 1,
+      "display_name": "Production operations",
+      "environment": {
+        "kind": "production",
+        "label": "Production",
+        "risk": "production"
+      },
+      "id": "production-ops",
+      "revision": 3,
+      "window_count": 1
+    }
+  ]
+}
+
+$ automexia workspaces show production-ops --json
+exit Some(0)
+{
+  "schema_version": 1,
+  "id": "production-ops",
+  "revision": 3,
+  "display_name": "Production operations",
+  "description": "One reviewed production pane",
+  "environment": {
+    "kind": "production",
+    "label": "Production",
+    "risk": "production"
+  },
+  "windows": [
+    {
+      "id": "main",
+      "panes": [
+        {
+          "id": "api",
+          "parent_pane_id": null,
+          "split": null
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "api-shell",
+      "window_id": "main",
+      "pane_id": "api",
+      "profile_id": "production-api",
+      "profile_revision": 2,
+      "profile_fingerprint": "37574fc028c8310c3ae2c9e4eee391437ce7ace41f5a6aba641c7436aaecf5d9",
+      "recipe_fingerprints": [
+        "e3903b581601c6194b799bf26d8ef1dadf2cfe33bd0bb58d38fc4af80fc4829a"
+      ],
+      "destination_surface": "pane"
+    }
+  ],
+  "approval_fingerprint": null,
+  "created_at_ms": 1,
+  "updated_at_ms": 3
+}
+
+$ automexia workspaces doctor --json
+exit Some(0)
+{
+  "activation_blockers": [
+    "d3-protected-activation",
+    "m5-native-lifecycle-evidence"
+  ],
+  "execution_enabled": false,
+  "library_revision": 1,
+  "load_origin": "Primary",
+  "rejected_primary": false,
+  "schema_version": 3,
+  "workspace_count": 1
+}
+
+$ automexia workspaces restore production-ops --generation 11 --json
+exit Some(0)
+{
+  "schema_version": 1,
+  "workspace_id": "production-ops",
+  "workspace_revision": 3,
+  "connection_generation": 11,
+  "workspace_fingerprint": "b167f9c29f7ae4d0e074d1c9d6b2e5733d7b476bad3f8c888a55b715042f3854",
+  "targets": [
+    {
+      "connection_id": "api-shell",
+      "window_id": "main",
+      "pane_id": "api",
+      "profile_id": "production-api",
+      "profile_revision": 2,
+      "destination_surface": "pane"
+    }
+  ],
+  "review_required": true,
+  "automatic_reconnect": false,
+  "resume_interrupted_actions": false,
+  "execution_enabled": false
+}
+
+$ automexia workspaces put workspace.json --json
+exit Some(0)
+{
+  "applied": false,
+  "base_revision": 1,
+  "changed_entity": "workspace:production-ops",
+  "execution_enabled": false,
+  "invalidated_approval_count": 0,
+  "preview_fingerprint": "b5d38638bdf5686f20f2d8237029958d6a324e2cf2e3e66738eba9b9f3793500",
+  "resulting_revision": null,
+  "review_required": true
+}
+
+$ automexia workspaces put workspace.json --apply --expected-revision 1 --expected-entity-revision 3 --json
+exit Some(0)
+{
+  "applied": true,
+  "base_revision": 1,
+  "changed_entity": "workspace:production-ops",
+  "execution_enabled": false,
+  "invalidated_approval_count": 0,
+  "preview_fingerprint": "b5d38638bdf5686f20f2d8237029958d6a324e2cf2e3e66738eba9b9f3793500",
+  "resulting_revision": 2,
+  "review_required": true
+}
+
+$ automexia workspaces show production-ops --json
+exit Some(0)
+{
+  "schema_version": 1,
+  "id": "production-ops",
+  "revision": 4,
+  "display_name": "Production operations",
+  "description": "Two reviews later",
+  "environment": {
+    "kind": "production",
+    "label": "Production",
+    "risk": "production"
+  },
+  "windows": [
+    {
+      "id": "main",
+      "panes": [
+        {
+          "id": "api",
+          "parent_pane_id": null,
+          "split": null
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "api-shell",
+      "window_id": "main",
+      "pane_id": "api",
+      "profile_id": "production-api",
+      "profile_revision": 2,
+      "profile_fingerprint": "37574fc028c8310c3ae2c9e4eee391437ce7ace41f5a6aba641c7436aaecf5d9",
+      "recipe_fingerprints": [
+        "e3903b581601c6194b799bf26d8ef1dadf2cfe33bd0bb58d38fc4af80fc4829a"
+      ],
+      "destination_surface": "pane"
+    }
+  ],
+  "approval_fingerprint": null,
+  "created_at_ms": 1,
+  "updated_at_ms": 3
+}
+
+$ automexia workspaces remove production-ops --entity-revision 4 --apply --expected-revision 2 --json
+exit Some(0)
+{
+  "applied": true,
+  "base_revision": 2,
+  "changed_entity": "workspace:production-ops",
+  "execution_enabled": false,
+  "invalidated_approval_count": 0,
+  "preview_fingerprint": "9e23e1a2fde1e3e5109a5a443047c3b441e84f0d23c7fb67fcff58d61925177e",
+  "resulting_revision": 3,
+  "review_required": true
+}
+
+$ automexia workspaces list --json
+exit Some(0)
+{
+  "execution_enabled": false,
+  "library_revision": 3,
+  "schema_version": 3,
+  "workspaces": []
+}
+
+files in the profile:
+--- connections/.library.lock
+
+--- connections/library.previous.v1.json
+{
+  "schema_version": 3,
+  "revision": 2,
+  "profiles": {
+    "schema_version": 1,
+    "revision": 2,
+    "profiles": [
+      {
+        "schema_version": 1,
+        "id": "production-api",
+        "revision": 2,
+        "display_name": "Production API",
+        "description": "Reviewed target",
+        "tags": [
+          "production"
+        ],
+        "favorite": true,
+        "environment": {
+          "kind": "production",
+          "label": "Production",
+          "risk": "production"
+        },
+        "provider": "ssh",
+        "transport": {
+          "kind": "open-ssh-alias",
+          "alias": "production-api"
+        },
+        "public_target": "production-api",
+        "jump_profile_references": [],
+        "identity": {
+          "kind": "agent",
+          "reference": "agent-default",
+          "public_label": "OpenSSH agent",
+          "owner": "openssh"
+        },
+        "capsule": {
+          "revision": 1,
+          "public_environment": [],
+          "context_references": [],
+          "provider_contexts": []
+        },
+        "recipe_references": [
+          {
+            "id": "bootstrap",
+            "revision": 1,
+            "fingerprint": "e3903b581601c6194b799bf26d8ef1dadf2cfe33bd0bb58d38fc4af80fc4829a"
+          }
+        ],
+        "tunnels": [],
+        "destination_preference": "pane",
+        "source": {
+          "kind": "user",
+          "reference": "profile-source",
+          "revision": "source-2"
+        },
+        "approval_fingerprint": null,
+        "created_at_ms": 1,
+        "updated_at_ms": 2,
+        "last_used_at_ms": null
+      }
+    ]
+  },
+  "recipes": {
+    "schema_version": 1,
+    "revision": 2,
+    "recipes": [
+      {
+        "schema_version": 1,
+        "id": "bootstrap",
+        "revision": 1,
+        "display_name": "Bootstrap",
+        "description": "Bounded preflight",
+        "compatible_providers": [
+          "ssh"
+        ],
+        "compatible_transports": [
+          "open-ssh"
+        ],
+        "variables": [],
+        "steps": [
+          {
+            "schema_version": 1,
+            "id": "agent-check",
+            "stage": "preflight",
+            "action": {
+              "kind": "check-agent-state",
+              "agent_kind": "openssh-agent"
+            },
+            "depends_on": [],
+            "preconditions": [],
+            "timeout_ms": 1000,
+            "failure_policy": "stop-and-keep-diagnostic",
+            "retry_policy": {
+              "kind": "never"
+            },
+            "risk": "observe",
+            "confirmation_policy": "review-with-recipe",
+            "reconnect_policy": "once-per-connection"
+          }
+        ],
+        "approval_fingerprint": null,
+        "created_at_ms": 1,
+        "updated_at_ms": 1
+      }
+    ]
+  },
+  "workspaces": {
+    "schema_version": 1,
+    "revision": 2,
+    "workspaces": [
+      {
+        "schema_version": 1,
+        "id": "production-ops",
+        "revision": 4,
+        "display_name": "Production operations",
+        "description": "Two reviews later",
+        "environment": {
+          "kind": "production",
+          "label": "Production",
+          "risk": "production"
+        },
+        "windows": [
+          {
+            "id": "main",
+            "panes": [
+              {
+                "id": "api",
+                "parent_pane_id": null,
+                "split": null
+              }
+            ]
+          }
+        ],
+        "connections": [
+          {
+            "id": "api-shell",
+            "window_id": "main",
+            "pane_id": "api",
+            "profile_id": "production-api",
+            "profile_revision": 2,
+            "profile_fingerprint": "37574fc028c8310c3ae2c9e4eee391437ce7ace41f5a6aba641c7436aaecf5d9",
+            "recipe_fingerprints": [
+              "e3903b581601c6194b799bf26d8ef1dadf2cfe33bd0bb58d38fc4af80fc4829a"
+            ],
+            "destination_surface": "pane"
+          }
+        ],
+        "approval_fingerprint": null,
+        "created_at_ms": 1,
+        "updated_at_ms": 3
+      }
+    ]
+  },
+  "preferences": {
+    "grouping": "none",
+    "favorites_only": false,
+    "recent_only": false,
+    "tag": null,
+    "source": null
+  },
+  "credential_sources": {
+    "schema_version": 1,
+    "sources": []
+  }
+}
+--- connections/library.v1.json
+{
+  "schema_version": 3,
+  "revision": 3,
+  "profiles": {
+    "schema_version": 1,
+    "revision": 3,
+    "profiles": [
+      {
+        "schema_version": 1,
+        "id": "production-api",
+        "revision": 2,
+        "display_name": "Production API",
+        "description": "Reviewed target",
+        "tags": [
+          "production"
+        ],
+        "favorite": true,
+        "environment": {
+          "kind": "production",
+          "label": "Production",
+          "risk": "production"
+        },
+        "provider": "ssh",
+        "transport": {
+          "kind": "open-ssh-alias",
+          "alias": "production-api"
+        },
+        "public_target": "production-api",
+        "jump_profile_references": [],
+        "identity": {
+          "kind": "agent",
+          "reference": "agent-default",
+          "public_label": "OpenSSH agent",
+          "owner": "openssh"
+        },
+        "capsule": {
+          "revision": 1,
+          "public_environment": [],
+          "context_references": [],
+          "provider_contexts": []
+        },
+        "recipe_references": [
+          {
+            "id": "bootstrap",
+            "revision": 1,
+            "fingerprint": "e3903b581601c6194b799bf26d8ef1dadf2cfe33bd0bb58d38fc4af80fc4829a"
+          }
+        ],
+        "tunnels": [],
+        "destination_preference": "pane",
+        "source": {
+          "kind": "user",
+          "reference": "profile-source",
+          "revision": "source-2"
+        },
+        "approval_fingerprint": null,
+        "created_at_ms": 1,
+        "updated_at_ms": 2,
+        "last_used_at_ms": null
+      }
+    ]
+  },
+  "recipes": {
+    "schema_version": 1,
+    "revision": 3,
+    "recipes": [
+      {
+        "schema_version": 1,
+        "id": "bootstrap",
+        "revision": 1,
+        "display_name": "Bootstrap",
+        "description": "Bounded preflight",
+        "compatible_providers": [
+          "ssh"
+        ],
+        "compatible_transports": [
+          "open-ssh"
+        ],
+        "variables": [],
+        "steps": [
+          {
+            "schema_version": 1,
+            "id": "agent-check",
+            "stage": "preflight",
+            "action": {
+              "kind": "check-agent-state",
+              "agent_kind": "openssh-agent"
+            },
+            "depends_on": [],
+            "preconditions": [],
+            "timeout_ms": 1000,
+            "failure_policy": "stop-and-keep-diagnostic",
+            "retry_policy": {
+              "kind": "never"
+            },
+            "risk": "observe",
+            "confirmation_policy": "review-with-recipe",
+            "reconnect_policy": "once-per-connection"
+          }
+        ],
+        "approval_fingerprint": null,
+        "created_at_ms": 1,
+        "updated_at_ms": 1
+      }
+    ]
+  },
+  "workspaces": {
+    "schema_version": 1,
+    "revision": 3,
+    "workspaces": []
+  },
+  "preferences": {
+    "grouping": "none",
+    "favorites_only": false,
+    "recent_only": false,
+    "tag": null,
+    "source": null
+  },
+  "credential_sources": {
+    "schema_version": 1,
+    "sources": []
+  }
+}

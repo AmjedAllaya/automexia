@@ -1,0 +1,7 @@
+---
+source: apps/automexia-terminal/src/bindings/snapshot_tests.rs
+expression: "rows.join(\"\\n\")"
+---
+ModifiersState(0x0) Right -> Paste [when BindingMode(0x0), unless BindingMode(VI)]
+ModifiersState(CONTROL) Right -> Mouse(ExpandSelection) [when BindingMode(0x0), unless BindingMode(0x0)]
+ModifiersState(0x0) Middle -> PasteSelection [when BindingMode(0x0), unless BindingMode(VI)]

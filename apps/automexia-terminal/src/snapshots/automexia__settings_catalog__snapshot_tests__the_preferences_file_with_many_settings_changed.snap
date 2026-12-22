@@ -1,0 +1,539 @@
+---
+source: apps/automexia-terminal/src/settings_snapshot_tests.rs
+expression: "format!(\"files after one save: {names}\\nfiles after two saves: {second_names}\\n\\n{text}\")"
+---
+files after one save: state/user-preferences-v17.lock, state/user-preferences-v18.toml
+files after two saves: state/user-preferences-v17.lock, state/user-preferences-v18.previous.toml, state/user-preferences-v18.toml
+
+schema-version = 18
+font-size = 19.0
+
+[general]
+cursor-shape = "Underline"
+copy-on-select = true
+confirm-before-quit = false
+hide-cursor-when-typing = true
+selection-foreground = true
+bright-bold = true
+scrollbar = false
+output-notifications = false
+cursor-blink = true
+alt-escape = true
+ime-position = false
+pause-unfocused = true
+pause-occluded = true
+cpu-renderer = true
+inherit-directory = false
+editor-split = false
+recovery-enabled = false
+recovery-history = false
+cursor-interval = 801
+scroll-multiplier = 3.1
+scroll-divider = 1.1
+history-limit = 10001
+window-width = 1281
+window-height = 761
+
+[fonts]
+family = "Example"
+regular-weight = 500
+bold-weight = 800
+bold-enabled = false
+italic-enabled = false
+ligatures = false
+hinting = false
+drawable-chars = false
+line-height = 1.32
+
+[fonts.colors]
+foreground = "#112233"
+background = "#112233"
+bright-text = "#112233"
+dim-text = "#112233"
+selection-text = "#112233"
+selection-background = "#112233"
+cursor = "#112233"
+black = "#112233"
+red = "#112233"
+green = "#112233"
+yellow = "#112233"
+blue = "#112233"
+magenta = "#112233"
+cyan = "#112233"
+white = "#112233"
+bright-black = "#112233"
+bright-red = "#112233"
+bright-green = "#112233"
+bright-yellow = "#112233"
+bright-blue = "#112233"
+bright-magenta = "#112233"
+bright-cyan = "#112233"
+bright-white = "#112233"
+
+[presentation]
+inline-tables = false
+output-highlighting = false
+command-output-highlighting = false
+kubernetes-highlighting = false
+command-timestamps = false
+
+[visual.interface]
+pane-padding = 6.0
+
+[visual.interface.appearance.footer]
+visible = false
+
+[visual.interface.appearance.header]
+background = "#11223344"
+
+[visual.window-controls]
+style = "glass"
+
+[visual.window-controls.soft]
+size = "compact"
+spacing = "tight"
+roundness = 46
+icon-size = "compact"
+icon-weight = "fine"
+hover-strength = 17
+inactive-opacity = 66
+minimize = "#112233"
+maximize = "#112233"
+close = "#112233"
+background = "#1122330d"
+border = "#11223369"
+
+[visual.window-controls.glass]
+size = "compact"
+spacing = "tight"
+roundness = 46
+icon-size = "compact"
+icon-weight = "fine"
+hover-strength = 17
+inactive-opacity = 66
+minimize = "#112233"
+maximize = "#112233"
+close = "#112233"
+background = "#11223312"
+border = "#11223369"
+
+[visual.window-controls.outline]
+size = "compact"
+spacing = "tight"
+roundness = 46
+icon-size = "compact"
+icon-weight = "fine"
+hover-strength = 17
+inactive-opacity = 66
+minimize = "#112233"
+maximize = "#112233"
+close = "#112233"
+background = "#11223303"
+border = "#112233db"
+
+[visual.window-controls.circles]
+size = "compact"
+spacing = "tight"
+icon-size = "compact"
+icon-weight = "fine"
+hover-strength = 17
+inactive-opacity = 66
+minimize = "#112233"
+maximize = "#112233"
+close = "#112233"
+background = "#11223317"
+border = "#11223369"
+
+[visual.timestamps]
+date-format = "day-month-year"
+date-separator = "slash"
+time-format = "12-hour"
+precision = "minutes"
+timezone = "utc"
+weekday = true
+zone-label = true
+date-position = "left"
+time-position = "left"
+result-position = "left"
+order = "result-time-date"
+separator = "space"
+date-time-separator = "dot"
+show-status = false
+show-duration = false
+show-exit-code = true
+failure-exit-code = false
+duration-format = "milliseconds"
+size = "small"
+bold = true
+status-colors = false
+date-color = "#112233"
+time-color = "#112233"
+result-color = "#112233"
+background = "#11223303"
+
+[visual.tables]
+border-style = "none"
+border-weight = "medium"
+row-lines = true
+column-lines = true
+outer-border = false
+header-separator = false
+header-bold = false
+banding = "none"
+overflow = "wrap"
+semantic-colors = false
+border-color = "#112233a8"
+header-foreground = "#112233"
+header-background = "#11223314"
+body-foreground = "#112233"
+body-background = "#112233fc"
+alternate-foreground = "#112233"
+alternate-background = "#1122330d"
+
+[visual.tags]
+enabled = false
+style = "plain"
+opacity = 13
+kubernetes-label = "context"
+cloud-label = "account"
+git-changes = "tracked"
+
+[visual.tags.colors]
+production = "#112233"
+ubuntu-wsl = "#112233"
+windows = "#112233"
+git = "#112233"
+kubernetes = "#112233"
+docker = "#112233"
+azure = "#112233"
+aws = "#112233"
+gcp = "#112233"
+unknown-cloud = "#112233"
+terraform = "#112233"
+environment = "#112233"
+user = "#112233"
+
+[visual.highlight]
+style = "foreground"
+error-background = "#11223359"
+warning-background = "#11223352"
+success-background = "#11223303"
+info-background = "#11223303"
+debug-background = "#11223303"
+
+[visual.highlight.colors]
+error = "#112233"
+warning = "#112233"
+success = "#112233"
+info = "#112233"
+debug = "#112233"
+
+[visual.command-output]
+success = "#1122331c"
+failure = "#1122331c"
+neutral = "#1122331c"
+pulse = false
+
+[visual.kubernetes]
+style = "foreground"
+error-background = "#11223359"
+warning-background = "#11223352"
+success-background = "#11223303"
+info-background = "#11223303"
+debug-background = "#11223303"
+
+[visual.kubernetes.colors]
+error = "#112233"
+warning = "#112233"
+success = "#112233"
+info = "#112233"
+debug = "#112233"
+
+[visual.information-bar]
+preset = "minimal-flat"
+use-custom = true
+
+[visual.information-bar.styles.tags.ubuntu-wsl]
+size = 101
+family = "Example"
+bold = true
+italic = true
+underline = true
+strike = true
+foreground = [
+    17,
+    34,
+    51,
+]
+background = [
+    17,
+    34,
+    51,
+]
+icon-color = [
+    17,
+    34,
+    51,
+]
+border-color = [
+    17,
+    34,
+    51,
+]
+opacity = 13
+border-width = 2
+padding-x = 6
+padding-y = 3
+icon-size = 101
+icon-gap = 5
+
+[visual.information-bar.styles.tags.user]
+size = 101
+family = "Example"
+bold = true
+italic = true
+underline = true
+strike = true
+foreground = [
+    17,
+    34,
+    51,
+]
+background = [
+    17,
+    34,
+    51,
+]
+icon-color = [
+    17,
+    34,
+    51,
+]
+border-color = [
+    17,
+    34,
+    51,
+]
+opacity = 13
+border-width = 2
+padding-x = 6
+padding-y = 3
+icon-size = 101
+icon-gap = 5
+
+[visual.information-bar.styles.tags.windows]
+size = 101
+family = "Example"
+bold = true
+italic = true
+underline = true
+strike = true
+foreground = [
+    17,
+    34,
+    51,
+]
+background = [
+    17,
+    34,
+    51,
+]
+icon-color = [
+    17,
+    34,
+    51,
+]
+border-color = [
+    17,
+    34,
+    51,
+]
+opacity = 13
+border-width = 2
+padding-x = 6
+padding-y = 3
+icon-size = 101
+icon-gap = 5
+
+[visual.information-bar.custom-recipe]
+visual = "flat"
+arrangement = "split"
+spacing-percent = 101
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "production"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "production"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "ubuntu-wsl"
+enabled = false
+lane = "trailing"
+prefix = "Example"
+suffix = "Example"
+
+[visual.information-bar.custom-recipe.slots.text]
+literal = "Example"
+
+[visual.information-bar.custom-recipe.slots.icon]
+fixed = "wsl"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "git"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "git"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "windows"
+enabled = false
+lane = "trailing"
+prefix = "Example"
+suffix = "Example"
+
+[visual.information-bar.custom-recipe.slots.text]
+literal = "Example"
+
+[visual.information-bar.custom-recipe.slots.icon]
+fixed = "wsl"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "kubernetes"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "kubernetes"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "docker"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "docker"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "azure"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "azure"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "aws"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "aws"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "gcp"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "gcp"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "unknown-cloud"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "unknown-cloud"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "terraform"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "terraform"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "user"
+enabled = false
+lane = "trailing"
+prefix = "Example"
+suffix = "Example"
+
+[visual.information-bar.custom-recipe.slots.text]
+literal = "Example"
+
+[visual.information-bar.custom-recipe.slots.icon]
+fixed = "wsl"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "environment"
+enabled = true
+icon = "text-source"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+role = "environment"
+
+[[visual.information-bar.custom-recipe.slots]]
+id = "custom-1"
+enabled = true
+icon = "none"
+lane = "leading"
+prefix = ""
+suffix = ""
+
+[visual.information-bar.custom-recipe.slots.text]
+literal = "Custom label"
+
+[visual.information-bar.source-drafts.ubuntu-wsl]
+literal = "Example"
+text-role = "windows"
+icon-role = "windows"
+fixed-icon = "wsl"
+
+[visual.information-bar.source-drafts.user]
+literal = "Example"
+text-role = "ubuntu-wsl"
+icon-role = "ubuntu-wsl"
+fixed-icon = "wsl"
+
+[visual.information-bar.source-drafts.windows]
+literal = "Example"
+text-role = "ubuntu-wsl"
+icon-role = "ubuntu-wsl"
+fixed-icon = "wsl"

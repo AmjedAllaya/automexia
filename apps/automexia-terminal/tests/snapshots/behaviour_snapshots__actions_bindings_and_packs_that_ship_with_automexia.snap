@@ -1,0 +1,2024 @@
+---
+source: apps/automexia-terminal/tests/behaviour_snapshots.rs
+expression: session.transcript
+---
+$ automexia --list-actions --json --aliases --unavailable
+exit Some(0)
+{
+  "actions": [
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "ignore",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "unbind",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "csi",
+      "parameter": "text",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "esc",
+      "parameter": "text",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "text",
+      "parameter": "text",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "cursor_key",
+      "parameter": "text",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "reset_terminal"
+      ],
+      "capability": "terminal_mutation",
+      "id": "reset",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "copy"
+      ],
+      "capability": "clipboard_write",
+      "id": "copy_to_clipboard",
+      "parameter": "copy_mode",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "paste"
+      ],
+      "capability": "clipboard_read",
+      "id": "paste_from_clipboard",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "clipboard_read",
+      "id": "paste_from_selection",
+      "parameter": "none",
+      "support": "adapted"
+    },
+    {
+      "aliases": [],
+      "capability": "clipboard_write",
+      "id": "copy_url_to_clipboard",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "clipboard_write",
+      "id": "copy_title_to_clipboard",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "configuration",
+      "id": "increase_font_size",
+      "parameter": "float",
+      "support": "adapted"
+    },
+    {
+      "aliases": [],
+      "capability": "configuration",
+      "id": "decrease_font_size",
+      "parameter": "float",
+      "support": "adapted"
+    },
+    {
+      "aliases": [],
+      "capability": "configuration",
+      "id": "reset_font_size",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "configuration",
+      "id": "set_font_size",
+      "parameter": "float",
+      "support": "adapted"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "search",
+      "parameter": "optional_text",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [
+        "search_from_selection"
+      ],
+      "capability": "terminal_mutation",
+      "id": "search_selection",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "navigate_search",
+      "parameter": "direction",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "start_search",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "end_search",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "clear_screen",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "clear_history",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "clear_screen_and_history",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "select_all",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "scroll_to_top",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "scroll_to_bottom",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "scroll_to_selection",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "scroll_to_row",
+      "parameter": "unsigned_integer",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "scroll_page:up"
+      ],
+      "capability": "terminal_mutation",
+      "id": "scroll_page_up",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "scroll_page:down"
+      ],
+      "capability": "terminal_mutation",
+      "id": "scroll_page_down",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "scroll_page_fractional",
+      "parameter": "float",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "scroll_page_lines",
+      "parameter": "integer",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "adjust_selection",
+      "parameter": "direction",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "jump_to_prompt",
+      "parameter": "integer",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "filesystem_write",
+      "id": "write_scrollback_file",
+      "parameter": "path_disposition",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "export_visible_screen"
+      ],
+      "capability": "filesystem_write",
+      "id": "write_screen_file",
+      "parameter": "path_disposition",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "filesystem_write",
+      "id": "write_selection_file",
+      "parameter": "path_disposition",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "create_window"
+      ],
+      "capability": "window_mutation",
+      "id": "new_window",
+      "parameter": "launch_policy",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "create_tab"
+      ],
+      "capability": "window_mutation",
+      "id": "new_tab",
+      "parameter": "launch_policy",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "previous_tab",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "next_tab",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "last_tab",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "select_tab"
+      ],
+      "capability": "window_mutation",
+      "id": "goto_tab",
+      "parameter": "integer",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "move_tab",
+      "parameter": "direction",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "toggle_tab_overview",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "prompt_surface_title",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "prompt_tab_title",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "set_surface_title",
+      "parameter": "text",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "set_tab_title",
+      "parameter": "text",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "layout_mutation",
+      "id": "new_split",
+      "parameter": "direction",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "focus_split"
+      ],
+      "capability": "layout_mutation",
+      "id": "goto_split",
+      "parameter": "direction",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "goto_window",
+      "parameter": "integer",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "layout_mutation",
+      "id": "toggle_split_zoom",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "toggle_readonly",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "layout_mutation",
+      "id": "resize_split",
+      "parameter": "resize",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "layout_mutation",
+      "id": "equalize_splits",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "reset_window_size",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [
+        "toggle_inspector"
+      ],
+      "capability": "inspector",
+      "id": "inspector",
+      "parameter": "toggle",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "inspector",
+      "id": "show_gtk_inspector",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "show_on_screen_keyboard",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [
+        "open_config_editor"
+      ],
+      "capability": "configuration",
+      "id": "open_config",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "configuration",
+      "id": "reload_config",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "close_surface",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "close_tab",
+      "parameter": "tab_target",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "close_window",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "close_all_windows",
+      "parameter": "none",
+      "support": "deprecated_unsafe"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "toggle_maximize",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "toggle_fullscreen",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "toggle_window_decorations",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "toggle_window_float_on_top",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "configuration",
+      "id": "toggle_secure_input",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "terminal_mutation",
+      "id": "toggle_mouse_reporting",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [
+        "open_command_palette"
+      ],
+      "capability": "window_mutation",
+      "id": "toggle_command_palette",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [
+        "toggle_quake"
+      ],
+      "capability": "window_mutation",
+      "id": "toggle_quick_terminal",
+      "parameter": "none",
+      "support": "adapted"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "toggle_visibility",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "toggle_background_opacity",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [],
+      "capability": "configuration",
+      "id": "check_for_updates",
+      "parameter": "none",
+      "support": "unavailable"
+    },
+    {
+      "aliases": [
+        "undo_topology"
+      ],
+      "capability": "topology_lifecycle",
+      "id": "undo",
+      "parameter": "none",
+      "support": "adapted"
+    },
+    {
+      "aliases": [
+        "redo_topology"
+      ],
+      "capability": "topology_lifecycle",
+      "id": "redo",
+      "parameter": "none",
+      "support": "adapted"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "end_key_sequence",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "activate_key_table",
+      "parameter": "table",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "activate_key_table_once",
+      "parameter": "table",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "deactivate_key_table",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "input_write",
+      "id": "deactivate_all_key_tables",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "window_mutation",
+      "id": "quit",
+      "parameter": "none",
+      "support": "supported"
+    },
+    {
+      "aliases": [],
+      "capability": "deliberate_crash",
+      "id": "crash",
+      "parameter": "none",
+      "support": "deprecated_unsafe"
+    }
+  ],
+  "schema_version": 1
+}
+
+$ automexia --list-keybinds --json --platform linux-bsd --explain paste
+exit Some(0)
+{
+  "bindings": [
+    {
+      "action": "Paste",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "LinuxBsd",
+      "profile": "automexia",
+      "trigger": "ModifiersState(0x0)+Keycode { key: Named(Paste), location: Standard }"
+    },
+    {
+      "action": "Paste",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "LinuxBsd",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"v\"), location: Standard }"
+    },
+    {
+      "action": "PasteSelection",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "LinuxBsd",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT)+Keycode { key: Named(Insert), location: Standard }"
+    }
+  ],
+  "diagnostics": [],
+  "platform": "linux_bsd",
+  "profile": "automexia",
+  "schema_version": 1
+}
+
+$ automexia --list-keybinds --json --platform macos --explain paste
+exit Some(0)
+{
+  "bindings": [
+    {
+      "action": "Paste",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Macos",
+      "profile": "automexia",
+      "trigger": "ModifiersState(0x0)+Keycode { key: Named(Paste), location: Standard }"
+    },
+    {
+      "action": "Paste",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Macos",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SUPER)+Keycode { key: Character(\"v\"), location: Standard }"
+    }
+  ],
+  "diagnostics": [],
+  "platform": "macos",
+  "profile": "automexia",
+  "schema_version": 1
+}
+
+$ automexia --list-keybinds --json --platform windows --explain paste
+exit Some(0)
+{
+  "bindings": [
+    {
+      "action": "Paste",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(0x0)+Keycode { key: Named(Paste), location: Standard }"
+    },
+    {
+      "action": "PasteSelection",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT)+Keycode { key: Named(Insert), location: Standard }"
+    },
+    {
+      "action": "Paste",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(CONTROL)+Keycode { key: Character(\"v\"), location: Standard }"
+    },
+    {
+      "action": "Paste",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(VI)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"v\"), location: Standard }"
+    }
+  ],
+  "diagnostics": [],
+  "platform": "windows",
+  "profile": "automexia",
+  "schema_version": 1
+}
+
+$ automexia --list-keybinds --json --platform linux-bsd --profile ghostty-1.3 --explain paste
+exit Some(0)
+{
+  "bindings": [
+    {
+      "action_label": "paste_from_clipboard",
+      "actions": [
+        {
+          "id": "paste_from_clipboard"
+        }
+      ],
+      "effective": true,
+      "origin": "profile",
+      "policy": {
+        "consumption": "consumed",
+        "performable": false
+      },
+      "predicate": {
+        "forbidden": 0,
+        "required": 0
+      },
+      "priority": 0,
+      "scope": "focused_surface",
+      "table": "default",
+      "trigger": "paste"
+    },
+    {
+      "action_label": "paste_from_selection",
+      "actions": [
+        {
+          "id": "paste_from_selection"
+        }
+      ],
+      "effective": true,
+      "origin": "profile",
+      "policy": {
+        "consumption": "consumed",
+        "performable": false
+      },
+      "predicate": {
+        "forbidden": 0,
+        "required": 0
+      },
+      "priority": 0,
+      "scope": "focused_surface",
+      "table": "default",
+      "trigger": "shift+insert"
+    },
+    {
+      "action_label": "paste_from_clipboard",
+      "actions": [
+        {
+          "id": "paste_from_clipboard"
+        }
+      ],
+      "effective": true,
+      "origin": "profile",
+      "policy": {
+        "consumption": "consumed",
+        "performable": false
+      },
+      "predicate": {
+        "forbidden": 0,
+        "required": 0
+      },
+      "priority": 0,
+      "scope": "focused_surface",
+      "table": "default",
+      "trigger": "ctrl+shift+v"
+    },
+    {
+      "action_label": "write_screen_file:paste,plain",
+      "actions": [
+        {
+          "id": "write_screen_file",
+          "parameter": "paste,plain"
+        }
+      ],
+      "effective": true,
+      "origin": "profile",
+      "policy": {
+        "consumption": "consumed",
+        "performable": false
+      },
+      "predicate": {
+        "forbidden": 0,
+        "required": 0
+      },
+      "priority": 0,
+      "scope": "focused_surface",
+      "table": "default",
+      "trigger": "ctrl+shift+j"
+    }
+  ],
+  "diagnostics": null,
+  "platform": "linux_bsd",
+  "profile": {
+    "effective": "ghostty-1.3",
+    "moving_alias": false,
+    "requested": "ghostty-1.3",
+    "upstream_commit": "22efb0be2bbea73e5339f5426fa3b20edabcaa11",
+    "upstream_patch": "1.3.1"
+  },
+  "schema_version": 1,
+  "stats": {
+    "bindings": 72,
+    "max_candidates_per_trigger": 1,
+    "reverse_actions": 34,
+    "tables": 1,
+    "trie_nodes": 73
+  }
+}
+
+$ automexia --list-keybinds --json --platform macos --profile ghostty-1.3 --explain paste
+exit Some(1)
+stderr:
+Error: Custom { kind: Other, error: "Ghostty 1.3 macOS profile requires the checked-in native macOS fixture" }
+
+
+$ automexia --list-keybinds --json --platform windows --profile ghostty-1.3 --explain paste
+exit Some(0)
+{
+  "bindings": [
+    {
+      "action_label": "paste_from_clipboard",
+      "actions": [
+        {
+          "id": "paste_from_clipboard"
+        }
+      ],
+      "effective": true,
+      "origin": "profile",
+      "policy": {
+        "consumption": "consumed",
+        "performable": false
+      },
+      "predicate": {
+        "forbidden": 0,
+        "required": 0
+      },
+      "priority": 0,
+      "scope": "focused_surface",
+      "table": "default",
+      "trigger": "paste"
+    },
+    {
+      "action_label": "paste_from_clipboard",
+      "actions": [
+        {
+          "id": "paste_from_clipboard"
+        }
+      ],
+      "effective": true,
+      "origin": "profile",
+      "policy": {
+        "consumption": "consumed",
+        "performable": false
+      },
+      "predicate": {
+        "forbidden": 0,
+        "required": 0
+      },
+      "priority": 0,
+      "scope": "focused_surface",
+      "table": "default",
+      "trigger": "ctrl+shift+v"
+    },
+    {
+      "action_label": "write_screen_file:paste,plain",
+      "actions": [
+        {
+          "id": "write_screen_file",
+          "parameter": "paste,plain"
+        }
+      ],
+      "effective": true,
+      "origin": "profile",
+      "policy": {
+        "consumption": "consumed",
+        "performable": false
+      },
+      "predicate": {
+        "forbidden": 0,
+        "required": 0
+      },
+      "priority": 0,
+      "scope": "focused_surface",
+      "table": "default",
+      "trigger": "ctrl+shift+j"
+    },
+    {
+      "action_label": "paste_from_clipboard",
+      "actions": [
+        {
+          "id": "paste_from_clipboard"
+        }
+      ],
+      "effective": true,
+      "origin": "windows_adaptation",
+      "policy": {
+        "consumption": "consumed",
+        "performable": false
+      },
+      "predicate": {
+        "forbidden": 0,
+        "required": 0
+      },
+      "priority": 0,
+      "scope": "focused_surface",
+      "table": "default",
+      "trigger": "shift+insert"
+    }
+  ],
+  "diagnostics": null,
+  "platform": "windows",
+  "profile": {
+    "effective": "ghostty-1.3",
+    "moving_alias": false,
+    "requested": "ghostty-1.3",
+    "upstream_commit": "22efb0be2bbea73e5339f5426fa3b20edabcaa11",
+    "upstream_patch": "1.3.1"
+  },
+  "schema_version": 1,
+  "stats": {
+    "bindings": 72,
+    "max_candidates_per_trigger": 1,
+    "reverse_actions": 33,
+    "tables": 1,
+    "trie_nodes": 73
+  }
+}
+
+$ automexia packs list --json
+exit Some(0)
+{
+  "packs": [
+    {
+      "actions": 3,
+      "alias_eligible_actions": 2,
+      "display_name": "AWS CLI",
+      "executable_id": "aws",
+      "id": "aws",
+      "minimum_tool_version": "2.13.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 2,
+      "display_name": "Azure CLI",
+      "executable_id": "az",
+      "id": "azure",
+      "minimum_tool_version": "2.50.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 3,
+      "display_name": "Docker and Compose",
+      "executable_id": "docker",
+      "id": "docker",
+      "minimum_tool_version": "24.0.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 2,
+      "display_name": "Google Cloud CLI",
+      "executable_id": "gcloud",
+      "id": "gcloud",
+      "minimum_tool_version": "450.0.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 2,
+      "display_name": "Git",
+      "executable_id": "git",
+      "id": "git",
+      "minimum_tool_version": "2.30.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 3,
+      "display_name": "Helm",
+      "executable_id": "helm",
+      "id": "helm",
+      "minimum_tool_version": "3.12.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 2,
+      "display_name": "Kubernetes",
+      "executable_id": "kubectl",
+      "id": "kubernetes",
+      "minimum_tool_version": "1.28.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 2,
+      "display_name": "Red Hat OpenShift",
+      "executable_id": "oc",
+      "id": "openshift",
+      "minimum_tool_version": "4.14.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 2,
+      "display_name": "OpenSSH",
+      "executable_id": "ssh",
+      "id": "openssh",
+      "minimum_tool_version": "8.9.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 2,
+      "display_name": "OpenTofu",
+      "executable_id": "tofu",
+      "id": "opentofu",
+      "minimum_tool_version": "1.6.0",
+      "version": "1.0.0"
+    },
+    {
+      "actions": 3,
+      "alias_eligible_actions": 2,
+      "display_name": "Terraform",
+      "executable_id": "terraform",
+      "id": "terraform",
+      "minimum_tool_version": "1.5.0",
+      "version": "1.0.0"
+    }
+  ],
+  "registry_digest": "ddc7ab95790ce93e6621e4eb7aff1b76896f71a217ff283f55f4a8d01adde63e"
+}
+
+$ automexia packs show aws --json
+exit Some(0)
+{
+  "schema_version": 1,
+  "generator": "automexia-devops-pack-registry-v1",
+  "id": "aws",
+  "display_name": "AWS CLI",
+  "version": "1.0.0",
+  "executable_id": "aws",
+  "minimum_tool_version": "2.13.0",
+  "version_arguments": [
+    "--version"
+  ],
+  "documentation_url": "https://docs.aws.amazon.com/cli/latest/reference/",
+  "completion_shells": [],
+  "actions": [
+    {
+      "action": {
+        "id": "aws.caller-identity",
+        "display_name": "Show AWS caller identity",
+        "description": "Inspect the account and principal selected by the current AWS configuration.",
+        "tags": [
+          "built-in",
+          "devops",
+          "aws"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "aws",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "sts"
+            },
+            {
+              "kind": "literal",
+              "value": "get-caller-identity"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "aws",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "optional"
+    },
+    {
+      "action": {
+        "id": "aws.regions",
+        "display_name": "List AWS regions",
+        "description": "List regions visible to the current AWS configuration.",
+        "tags": [
+          "built-in",
+          "devops",
+          "aws"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "aws",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "ec2"
+            },
+            {
+              "kind": "literal",
+              "value": "describe-regions"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "aws",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "optional"
+    },
+    {
+      "action": {
+        "id": "aws.sso-login",
+        "display_name": "Log in with AWS SSO",
+        "description": "Start the provider-owned AWS SSO authentication flow.",
+        "tags": [
+          "built-in",
+          "devops",
+          "aws"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "aws",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "sso"
+            },
+            {
+              "kind": "literal",
+              "value": "login"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "mutating",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "aws",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "authentication",
+      "introduced_in": "1.0.0",
+      "completion": "optional"
+    }
+  ],
+  "deprecations": []
+}
+
+$ automexia packs show azure --json
+exit Some(0)
+{
+  "schema_version": 1,
+  "generator": "automexia-devops-pack-registry-v1",
+  "id": "azure",
+  "display_name": "Azure CLI",
+  "version": "1.0.0",
+  "executable_id": "az",
+  "minimum_tool_version": "2.50.0",
+  "version_arguments": [
+    "version"
+  ],
+  "documentation_url": "https://learn.microsoft.com/cli/azure/account",
+  "completion_shells": [],
+  "actions": [
+    {
+      "action": {
+        "id": "azure.account-list",
+        "display_name": "List Azure accounts",
+        "description": "Inspect subscriptions available to the current Azure CLI identity.",
+        "tags": [
+          "built-in",
+          "devops",
+          "azure"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "az",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "account"
+            },
+            {
+              "kind": "literal",
+              "value": "list"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "azure",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "optional"
+    },
+    {
+      "action": {
+        "id": "azure.account-set",
+        "display_name": "Select Azure subscription",
+        "description": "Change the active Azure CLI subscription context.",
+        "tags": [
+          "built-in",
+          "devops",
+          "azure"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "az",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "account"
+            },
+            {
+              "kind": "literal",
+              "value": "set"
+            },
+            {
+              "kind": "literal",
+              "value": "--subscription"
+            },
+            {
+              "kind": "placeholder",
+              "name": "subscription"
+            }
+          ]
+        },
+        "placeholders": [
+          {
+            "name": "subscription",
+            "prompt": "Enter subscription",
+            "sensitivity": "public",
+            "required": true,
+            "default": null
+          }
+        ],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "mutating",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "azure",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "context-change",
+      "introduced_in": "1.0.0",
+      "completion": "optional"
+    },
+    {
+      "action": {
+        "id": "azure.account-show",
+        "display_name": "Show Azure account",
+        "description": "Inspect the active Azure CLI subscription context.",
+        "tags": [
+          "built-in",
+          "devops",
+          "azure"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "az",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "account"
+            },
+            {
+              "kind": "literal",
+              "value": "show"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "azure",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "optional"
+    }
+  ],
+  "deprecations": []
+}
+
+$ automexia packs show docker --json
+exit Some(0)
+{
+  "schema_version": 1,
+  "generator": "automexia-devops-pack-registry-v1",
+  "id": "docker",
+  "display_name": "Docker and Compose",
+  "version": "1.0.0",
+  "executable_id": "docker",
+  "minimum_tool_version": "24.0.0",
+  "version_arguments": [
+    "--version"
+  ],
+  "documentation_url": "https://docs.docker.com/reference/cli/docker/",
+  "completion_shells": [
+    "powershell",
+    "bash",
+    "zsh",
+    "fish"
+  ],
+  "actions": [
+    {
+      "action": {
+        "id": "docker.compose-ps",
+        "display_name": "List Compose services",
+        "description": "Inspect containers in the current Compose project.",
+        "tags": [
+          "built-in",
+          "devops",
+          "docker"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "docker",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "compose"
+            },
+            {
+              "kind": "literal",
+              "value": "ps"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "docker",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "native"
+    },
+    {
+      "action": {
+        "id": "docker.info",
+        "display_name": "Show Docker system information",
+        "description": "Inspect Docker client and daemon system information.",
+        "tags": [
+          "built-in",
+          "devops",
+          "docker"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "docker",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "info"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "docker",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "native"
+    },
+    {
+      "action": {
+        "id": "docker.ps",
+        "display_name": "List Docker containers",
+        "description": "Inspect running Docker containers.",
+        "tags": [
+          "built-in",
+          "devops",
+          "docker"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "docker",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "ps"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "docker",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "native"
+    }
+  ],
+  "deprecations": [
+    {
+      "action_id": "docker.containers",
+      "replacement_id": "docker.ps",
+      "removed_in": "1.0.0",
+      "reason": "Renamed to match the Docker CLI command."
+    }
+  ]
+}
+
+$ automexia packs show gcp --json
+exit Some(1)
+stderr:
+Error: Custom { kind: NotFound, error: "pack \"gcp\" not found" }
+
+
+$ automexia packs show kubernetes --json
+exit Some(0)
+{
+  "schema_version": 1,
+  "generator": "automexia-devops-pack-registry-v1",
+  "id": "kubernetes",
+  "display_name": "Kubernetes",
+  "version": "1.0.0",
+  "executable_id": "kubectl",
+  "minimum_tool_version": "1.28.0",
+  "version_arguments": [
+    "version",
+    "--client"
+  ],
+  "documentation_url": "https://kubernetes.io/docs/reference/kubectl/generated/",
+  "completion_shells": [
+    "powershell",
+    "bash",
+    "zsh",
+    "fish"
+  ],
+  "actions": [
+    {
+      "action": {
+        "id": "kubernetes.current-context",
+        "display_name": "Show Kubernetes context",
+        "description": "Inspect the active kubeconfig context.",
+        "tags": [
+          "built-in",
+          "devops",
+          "kubernetes"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "kubectl",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "config"
+            },
+            {
+              "kind": "literal",
+              "value": "current-context"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "kubernetes",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "native"
+    },
+    {
+      "action": {
+        "id": "kubernetes.get-pods",
+        "display_name": "List Kubernetes pods",
+        "description": "Inspect pods across all namespaces in the active context.",
+        "tags": [
+          "built-in",
+          "devops",
+          "kubernetes"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "kubectl",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "get"
+            },
+            {
+              "kind": "literal",
+              "value": "pods"
+            },
+            {
+              "kind": "literal",
+              "value": "--all-namespaces"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "kubernetes",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "native"
+    },
+    {
+      "action": {
+        "id": "kubernetes.use-context",
+        "display_name": "Select Kubernetes context",
+        "description": "Change the active kubeconfig context.",
+        "tags": [
+          "built-in",
+          "devops",
+          "kubernetes"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "kubectl",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "config"
+            },
+            {
+              "kind": "literal",
+              "value": "use-context"
+            },
+            {
+              "kind": "placeholder",
+              "name": "context"
+            }
+          ]
+        },
+        "placeholders": [
+          {
+            "name": "context",
+            "prompt": "Enter context",
+            "sensitivity": "public",
+            "required": true,
+            "default": null
+          }
+        ],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "mutating",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "kubernetes",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "context-change",
+      "introduced_in": "1.0.0",
+      "completion": "native"
+    }
+  ],
+  "deprecations": []
+}
+
+$ automexia packs show terraform --json
+exit Some(0)
+{
+  "schema_version": 1,
+  "generator": "automexia-devops-pack-registry-v1",
+  "id": "terraform",
+  "display_name": "Terraform",
+  "version": "1.0.0",
+  "executable_id": "terraform",
+  "minimum_tool_version": "1.5.0",
+  "version_arguments": [
+    "version"
+  ],
+  "documentation_url": "https://developer.hashicorp.com/terraform/cli/commands",
+  "completion_shells": [],
+  "actions": [
+    {
+      "action": {
+        "id": "terraform.validate",
+        "display_name": "Validate Terraform configuration",
+        "description": "Inspect the current Terraform configuration for internal validity.",
+        "tags": [
+          "built-in",
+          "devops",
+          "terraform"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "terraform",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "validate"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "terraform",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "optional"
+    },
+    {
+      "action": {
+        "id": "terraform.workspace-select",
+        "display_name": "Select Terraform workspace",
+        "description": "Change the active Terraform workspace.",
+        "tags": [
+          "built-in",
+          "devops",
+          "terraform"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "terraform",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "workspace"
+            },
+            {
+              "kind": "literal",
+              "value": "select"
+            },
+            {
+              "kind": "placeholder",
+              "name": "workspace"
+            }
+          ]
+        },
+        "placeholders": [
+          {
+            "name": "workspace",
+            "prompt": "Enter workspace",
+            "sensitivity": "public",
+            "required": true,
+            "default": null
+          }
+        ],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "mutating",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "terraform",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "context-change",
+      "introduced_in": "1.0.0",
+      "completion": "optional"
+    },
+    {
+      "action": {
+        "id": "terraform.workspace-show",
+        "display_name": "Show Terraform workspace",
+        "description": "Inspect the active Terraform workspace.",
+        "tags": [
+          "built-in",
+          "devops",
+          "terraform"
+        ],
+        "scope": "builtin-disabled",
+        "shells": [
+          "powershell",
+          "bash",
+          "zsh",
+          "fish",
+          "cmd"
+        ],
+        "template": {
+          "kind": "typed-argv",
+          "executable_id": "terraform",
+          "arguments": [
+            {
+              "kind": "literal",
+              "value": "workspace"
+            },
+            {
+              "kind": "literal",
+              "value": "show"
+            }
+          ]
+        },
+        "placeholders": [],
+        "working_directory_policy": {
+          "kind": "inherit"
+        },
+        "risk": "read-only",
+        "execution": "insert",
+        "provenance": {
+          "kind": "built-in",
+          "pack_id": "terraform",
+          "version": "1.0.0"
+        },
+        "enabled": false,
+        "alias_projection": null
+      },
+      "effect": "inspection",
+      "introduced_in": "1.0.0",
+      "completion": "optional"
+    }
+  ],
+  "deprecations": []
+}
+
+files in the profile:

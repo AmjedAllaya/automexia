@@ -1,0 +1,1940 @@
+---
+source: apps/automexia-terminal/src/settings_snapshot_tests.rs
+expression: text
+---
+appearance.font_size <- 19
+  + font-size = 19.0
+appearance.theme <- light: refused (Unavailable)
+appearance.theme <- dark: refused (Unavailable)
+general.selection_foreground <- true
+  + general.selection-foreground = true
+general.bright_bold <- true
+  + general.bright-bold = true
+configuration.effects: shown only
+configuration.fonts: shown only
+configuration.colors: shown only
+configuration.adaptive-theme: shown only
+configuration.window.background-image: shown only
+terminal.inline_tables <- false
+  + presentation.inline-tables = false
+terminal.command_output_highlighting <- false
+  + presentation.command-output-highlighting = false
+terminal.output_highlighting <- false
+  + presentation.output-highlighting = false
+terminal.kubernetes_highlighting <- false
+  + presentation.kubernetes-highlighting = false
+terminal.command_timestamps <- false
+  + presentation.command-timestamps = false
+general.cursor_shape <- underline
+  + general.cursor-shape = "Underline"
+general.cursor_shape <- beam
+  + general.cursor-shape = "Beam"
+general.cursor_shape <- hidden
+  + general.cursor-shape = "Hidden"
+general.scrollbar <- false
+  + general.scrollbar = false
+general.output_notifications <- false
+  + general.output-notifications = false
+general.cursor_blink <- true
+  + general.cursor-blink = true
+general.cursor_interval <- 801
+  + general.cursor-interval = 801
+general.scroll_multiplier <- 3.1
+  + general.scroll-multiplier = 3.1
+general.scroll_divider <- 1.1
+  + general.scroll-divider = 1.1
+general.history_limit <- 10001
+  + general.history-limit = 10001
+general.recovery_enabled <- false
+  + general.recovery-enabled = false
+general.recovery_history <- false
+  + general.recovery-history = false
+configuration.session-recovery: shown only
+general.copy_on_select <- true
+  + general.copy-on-select = true
+general.hide_cursor_when_typing <- true
+  + general.hide-cursor-when-typing = true
+general.alt_escape <- true
+  + general.alt-escape = true
+general.ime_position <- false
+  + general.ime-position = false
+configuration.keyboard: shown only
+configuration.hints: shown only
+configuration.bindings: shown only
+configuration.option-as-alt: shown only
+general.confirm_before_quit <- false
+  + general.confirm-before-quit = false
+general.hide_single_tab <- true: refused (Unavailable)
+general.window_width <- 1281
+  + general.window-width = 1281
+general.window_height <- 761
+  + general.window-height = 761
+configuration.navigation: shown only
+configuration.window: shown only
+configuration.title: shown only
+configuration.margin: shown only
+configuration.panel: shown only
+profiles.open <- activate: refused (InvalidValue)
+general.inherit_directory <- false
+  + general.inherit-directory = false
+general.editor_split <- false
+  + general.editor-split = false
+configuration.wsl: shown only
+configuration.shell: shown only
+configuration.editor: shown only
+configuration.working-dir: shown only
+configuration.use-fork: shown only
+configuration.env-vars: shown only
+general.pause_unfocused <- true
+  + general.pause-unfocused = true
+general.pause_occluded <- true
+  + general.pause-occluded = true
+general.cpu_renderer <- true
+  + general.cpu-renderer = true
+configuration.renderer: shown only
+configuration.developer: shown only
+configuration.platform: shown only
+configuration.config-file: shown only
+window-controls.style <- glass
+  + visual.window-controls.style = "glass"
+window-controls.style <- outline
+  + visual.window-controls.style = "outline"
+window-controls.style <- circles
+  + visual.window-controls.style = "circles"
+tags.enabled <- false
+  + visual.tags.enabled = false
+tags.format <- minimal-flat
+  + visual.information-bar.preset = "minimal-flat"
+tags.format <- breadcrumb-path
+  + visual.information-bar.preset = "breadcrumb-path"
+tags.format <- left-right-split
+  + visual.information-bar.preset = "left-right-split"
+tags.format <- two-line-prompt
+  + visual.information-bar.preset = "two-line-prompt"
+tags.format <- hexagonal-honeycomb
+  + visual.information-bar.preset = "hexagonal-honeycomb"
+tags.format <- floating-cards
+  + visual.information-bar.preset = "floating-cards"
+tags.format <- thin-underline-tabs
+  + visual.information-bar.preset = "thin-underline-tabs"
+tags.format <- git-first-developer-bar
+  + visual.information-bar.preset = "git-first-developer-bar"
+tags.format <- adaptive-contextual-bar
+  + visual.information-bar.preset = "adaptive-contextual-bar"
+tags.format <- terminal-dashboard-strip
+  + visual.information-bar.preset = "terminal-dashboard-strip"
+tags.format <- compact-icon-mode
+  + visual.information-bar.preset = "compact-icon-mode"
+tags.bar-style <- flat
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "flat"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- chevron
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "chevron"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- hexagon
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "hexagon"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- card
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "card"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- underline
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "underline"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- linked-arrows
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "linked-arrows"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- puzzle
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "puzzle"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- slanted
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "slanted"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- pill-arrows
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "pill-arrows"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- ribbon
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "ribbon"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- cut-corners
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "cut-corners"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- alternating
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "alternating"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- top-notch
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "top-notch"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-style <- wedges
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "wedges"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-arrangement <- split
+  + visual.information-bar.custom-recipe.arrangement = "split"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-arrangement <- two-line
+  + visual.information-bar.custom-recipe.arrangement = "two-line"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-arrangement <- adaptive
+  + visual.information-bar.custom-recipe.arrangement = "adaptive"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-arrangement <- dashboard
+  + visual.information-bar.custom-recipe.arrangement = "dashboard"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.bar-arrangement <- compact
+  + visual.information-bar.custom-recipe.arrangement = "compact"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.spacing <- 101
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+  + visual.information-bar.custom-recipe.spacing-percent = 101
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.add-slot <- activate
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1887 bytes, checksum 2afaa76bb3af8aa5)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset refused (InvalidValue)
+tags.style <- plain
+  + visual.tags.style = "plain"
+tags.opacity <- 13
+  + visual.tags.opacity = 13
+tags.kubernetes-label <- context
+  + visual.tags.kubernetes-label = "context"
+tags.kubernetes-label <- context-and-namespace
+  + visual.tags.kubernetes-label = "context-and-namespace"
+tags.cloud-label <- account
+  + visual.tags.cloud-label = "account"
+tags.cloud-label <- region
+  + visual.tags.cloud-label = "region"
+tags.git-changes <- tracked
+  + visual.tags.git-changes = "tracked"
+tags.git-changes <- all
+  + visual.tags.git-changes = "all"
+tags.colors.production <- #112233ff
+  + visual.tags.colors.production = "#112233"
+tags.colors.ubuntu_wsl <- #112233ff
+  + visual.tags.colors.ubuntu-wsl = "#112233"
+tags.colors.windows <- #112233ff
+  + visual.tags.colors.windows = "#112233"
+tags.colors.git <- #112233ff
+  + visual.tags.colors.git = "#112233"
+tags.colors.kubernetes <- #112233ff
+  + visual.tags.colors.kubernetes = "#112233"
+tags.colors.docker <- #112233ff
+  + visual.tags.colors.docker = "#112233"
+tags.colors.azure <- #112233ff
+  + visual.tags.colors.azure = "#112233"
+tags.colors.aws <- #112233ff
+  + visual.tags.colors.aws = "#112233"
+tags.colors.gcp <- #112233ff
+  + visual.tags.colors.gcp = "#112233"
+tags.colors.unknown_cloud <- #112233ff
+  + visual.tags.colors.unknown-cloud = "#112233"
+tags.colors.terraform <- #112233ff
+  + visual.tags.colors.terraform = "#112233"
+tags.colors.environment <- #112233ff
+  + visual.tags.colors.environment = "#112233"
+tags.colors.user <- #112233ff
+  + visual.tags.colors.user = "#112233"
+output.style <- foreground
+  + visual.highlight.style = "foreground"
+output.style <- background
+  + visual.highlight.style = "background"
+output.colors.error <- #112233ff
+  + visual.highlight.colors.error = "#112233"
+output.colors.warning <- #112233ff
+  + visual.highlight.colors.warning = "#112233"
+output.colors.success <- #112233ff
+  + visual.highlight.colors.success = "#112233"
+output.colors.info <- #112233ff
+  + visual.highlight.colors.info = "#112233"
+output.colors.debug <- #112233ff
+  + visual.highlight.colors.debug = "#112233"
+output.backgrounds.error <- #11223344
+  + visual.highlight.error-background = "#11223344"
+output.backgrounds.warning <- #11223344
+  + visual.highlight.warning-background = "#11223344"
+output.backgrounds.success <- #11223344
+  + visual.highlight.success-background = "#11223344"
+output.backgrounds.info <- #11223344
+  + visual.highlight.info-background = "#11223344"
+output.backgrounds.debug <- #11223344
+  + visual.highlight.debug-background = "#11223344"
+command_output.pulse <- false
+  + visual.command-output.pulse = false
+command_output.backgrounds.success <- #11223344
+  + visual.command-output.success = "#11223344"
+command_output.backgrounds.failure <- #11223344
+  + visual.command-output.failure = "#11223344"
+command_output.backgrounds.neutral <- #11223344
+  + visual.command-output.neutral = "#11223344"
+kubernetes.style <- foreground
+  + visual.kubernetes.style = "foreground"
+kubernetes.style <- background
+  + visual.kubernetes.style = "background"
+kubernetes.colors.error <- #112233ff
+  + visual.kubernetes.colors.error = "#112233"
+kubernetes.colors.warning <- #112233ff
+  + visual.kubernetes.colors.warning = "#112233"
+kubernetes.colors.success <- #112233ff
+  + visual.kubernetes.colors.success = "#112233"
+kubernetes.colors.info <- #112233ff
+  + visual.kubernetes.colors.info = "#112233"
+kubernetes.colors.debug <- #112233ff
+  + visual.kubernetes.colors.debug = "#112233"
+kubernetes.backgrounds.error <- #11223344
+  + visual.kubernetes.error-background = "#11223344"
+kubernetes.backgrounds.warning <- #11223344
+  + visual.kubernetes.warning-background = "#11223344"
+kubernetes.backgrounds.success <- #11223344
+  + visual.kubernetes.success-background = "#11223344"
+kubernetes.backgrounds.info <- #11223344
+  + visual.kubernetes.info-background = "#11223344"
+kubernetes.backgrounds.debug <- #11223344
+  + visual.kubernetes.debug-background = "#11223344"
+output.opacity.error <- 35
+  + visual.highlight.error-background = "#690c1959"
+output.opacity.warning <- 32
+  + visual.highlight.warning-background = "#60450052"
+output.opacity.success <- 1
+  + visual.highlight.success-background = "#09572e03"
+output.opacity.info <- 1
+  + visual.highlight.info-background = "#00465f03"
+output.opacity.debug <- 1
+  + visual.highlight.debug-background = "#2b2d5903"
+command_output.opacity.success <- 11
+  + visual.command-output.success = "#2ad9471c"
+command_output.opacity.failure <- 11
+  + visual.command-output.failure = "#ff12611c"
+command_output.opacity.neutral <- 11
+  + visual.command-output.neutral = "#2d9aff1c"
+kubernetes.opacity.error <- 35
+  + visual.kubernetes.error-background = "#690c1959"
+kubernetes.opacity.warning <- 32
+  + visual.kubernetes.warning-background = "#60450052"
+kubernetes.opacity.success <- 1
+  + visual.kubernetes.success-background = "#09572e03"
+kubernetes.opacity.info <- 1
+  + visual.kubernetes.info-background = "#00465f03"
+kubernetes.opacity.debug <- 1
+  + visual.kubernetes.debug-background = "#2b2d5903"
+interface.footer.visible <- false
+  + visual.interface.appearance.footer.visible = false
+interface.header.background <- #11223344
+  + visual.interface.appearance.header.background = "#11223344"
+interface.panes.padding <- 6
+  + visual.interface.pane-padding = 6.0
+interface.background.opacity <- 99
+  + visual.interface.opacity = 99
+configuration.agents: shown only
+tables.overflow <- wrap
+  + visual.tables.overflow = "wrap"
+tables.overflow <- truncate
+  + visual.tables.overflow = "truncate"
+tables.banding <- none
+  + visual.tables.banding = "none"
+tables.banding <- columns
+  + visual.tables.banding = "columns"
+tables.banding <- checkerboard
+  + visual.tables.banding = "checkerboard"
+tables.border-style <- none
+  + visual.tables.border-style = "none"
+tables.border-style <- dashed
+  + visual.tables.border-style = "dashed"
+tables.border-style <- dotted
+  + visual.tables.border-style = "dotted"
+tables.border-style <- double
+  + visual.tables.border-style = "double"
+tables.border-weight <- medium
+  + visual.tables.border-weight = "medium"
+tables.border-weight <- thick
+  + visual.tables.border-weight = "thick"
+tables.outer-border <- false
+  + visual.tables.outer-border = false
+tables.row-lines <- true
+  + visual.tables.row-lines = true
+tables.column-lines <- true
+  + visual.tables.column-lines = true
+tables.header-separator <- false
+  + visual.tables.header-separator = false
+tables.header-bold <- false
+  + visual.tables.header-bold = false
+tables.semantic-colors <- false
+  + visual.tables.semantic-colors = false
+tables.colors.header <- #112233ff
+  + visual.tables.header-foreground = "#112233"
+tables.colors.body <- #112233ff
+  + visual.tables.body-foreground = "#112233"
+tables.colors.alternate <- #112233ff
+  + visual.tables.alternate-foreground = "#112233"
+tables.backgrounds.border <- #11223344
+  + visual.tables.border-color = "#11223344"
+tables.backgrounds.header <- #11223344
+  + visual.tables.header-background = "#11223344"
+tables.backgrounds.body <- #11223344
+  + visual.tables.body-background = "#11223344"
+tables.backgrounds.alternate <- #11223344
+  + visual.tables.alternate-background = "#11223344"
+tables.opacity.border <- 66
+  + visual.tables.border-color = "#444243a8"
+tables.opacity.header <- 8
+  + visual.tables.header-background = "#ffffff14"
+tables.opacity.body <- 99
+  + visual.tables.body-background = "#0f0d0efc"
+tables.opacity.alternate <- 5
+  + visual.tables.alternate-background = "#ffffff0d"
+fonts.family <- "Example"
+  + fonts.family = "Example"
+fonts.regular-weight <- 500
+  + fonts.regular-weight = 500
+fonts.bold-weight <- 800
+  + fonts.bold-weight = 800
+fonts.line-height <- 1.32
+  + fonts.line-height = 1.32
+fonts.bold-enabled <- false
+  + fonts.bold-enabled = false
+fonts.italic-enabled <- false
+  + fonts.italic-enabled = false
+fonts.ligatures <- false
+  + fonts.ligatures = false
+fonts.hinting <- false
+  + fonts.hinting = false
+fonts.drawable-chars <- false
+  + fonts.drawable-chars = false
+fonts.features <- "Example": refused (InvalidValue)
+fonts.features <- "12": refused (InvalidValue)
+fonts.features <- "#112233": refused (InvalidValue)
+fonts.features <- "Cascadia Mono": refused (InvalidValue)
+fonts.colors.foreground <- #112233ff
+  + fonts.colors.foreground = "#112233"
+fonts.colors.background <- #112233ff
+  + fonts.colors.background = "#112233"
+fonts.colors.bright-text <- #112233ff
+  + fonts.colors.bright-text = "#112233"
+fonts.colors.dim-text <- #112233ff
+  + fonts.colors.dim-text = "#112233"
+fonts.colors.selection-text <- #112233ff
+  + fonts.colors.selection-text = "#112233"
+fonts.colors.selection-background <- #112233ff
+  + fonts.colors.selection-background = "#112233"
+fonts.colors.cursor <- #112233ff
+  + fonts.colors.cursor = "#112233"
+fonts.colors.black <- #112233ff
+  + fonts.colors.black = "#112233"
+fonts.colors.red <- #112233ff
+  + fonts.colors.red = "#112233"
+fonts.colors.green <- #112233ff
+  + fonts.colors.green = "#112233"
+fonts.colors.yellow <- #112233ff
+  + fonts.colors.yellow = "#112233"
+fonts.colors.blue <- #112233ff
+  + fonts.colors.blue = "#112233"
+fonts.colors.magenta <- #112233ff
+  + fonts.colors.magenta = "#112233"
+fonts.colors.cyan <- #112233ff
+  + fonts.colors.cyan = "#112233"
+fonts.colors.white <- #112233ff
+  + fonts.colors.white = "#112233"
+fonts.colors.bright-black <- #112233ff
+  + fonts.colors.bright-black = "#112233"
+fonts.colors.bright-red <- #112233ff
+  + fonts.colors.bright-red = "#112233"
+fonts.colors.bright-green <- #112233ff
+  + fonts.colors.bright-green = "#112233"
+fonts.colors.bright-yellow <- #112233ff
+  + fonts.colors.bright-yellow = "#112233"
+fonts.colors.bright-blue <- #112233ff
+  + fonts.colors.bright-blue = "#112233"
+fonts.colors.bright-magenta <- #112233ff
+  + fonts.colors.bright-magenta = "#112233"
+fonts.colors.bright-cyan <- #112233ff
+  + fonts.colors.bright-cyan = "#112233"
+fonts.colors.bright-white <- #112233ff
+  + fonts.colors.bright-white = "#112233"
+timestamps.date-format <- day-month-year
+  + visual.timestamps.date-format = "day-month-year"
+timestamps.date-format <- month-day-year
+  + visual.timestamps.date-format = "month-day-year"
+timestamps.date-format <- day-month-name
+  + visual.timestamps.date-format = "day-month-name"
+timestamps.date-format <- month-name-day
+  + visual.timestamps.date-format = "month-name-day"
+timestamps.date-format <- hidden
+  + visual.timestamps.date-format = "hidden"
+timestamps.date-separator <- slash
+  + visual.timestamps.date-separator = "slash"
+timestamps.date-separator <- dot
+  + visual.timestamps.date-separator = "dot"
+timestamps.date-separator <- space
+  + visual.timestamps.date-separator = "space"
+timestamps.time-format <- 12-hour
+  + visual.timestamps.time-format = "12-hour"
+timestamps.time-format <- hidden
+  + visual.timestamps.time-format = "hidden"
+timestamps.precision <- minutes
+  + visual.timestamps.precision = "minutes"
+timestamps.precision <- milliseconds
+  + visual.timestamps.precision = "milliseconds"
+timestamps.timezone <- utc
+  + visual.timestamps.timezone = "utc"
+timestamps.date-position <- left
+  + visual.timestamps.date-position = "left"
+timestamps.date-position <- above-left
+  + visual.timestamps.date-position = "above-left"
+timestamps.date-position <- above-right
+  + visual.timestamps.date-position = "above-right"
+timestamps.date-position <- below-left
+  + visual.timestamps.date-position = "below-left"
+timestamps.date-position <- below-right
+  + visual.timestamps.date-position = "below-right"
+timestamps.time-position <- left
+  + visual.timestamps.time-position = "left"
+timestamps.time-position <- above-left
+  + visual.timestamps.time-position = "above-left"
+timestamps.time-position <- above-right
+  + visual.timestamps.time-position = "above-right"
+timestamps.time-position <- below-left
+  + visual.timestamps.time-position = "below-left"
+timestamps.time-position <- below-right
+  + visual.timestamps.time-position = "below-right"
+timestamps.result-position <- left
+  + visual.timestamps.result-position = "left"
+timestamps.result-position <- above-left
+  + visual.timestamps.result-position = "above-left"
+timestamps.result-position <- above-right
+  + visual.timestamps.result-position = "above-right"
+timestamps.result-position <- below-left
+  + visual.timestamps.result-position = "below-left"
+timestamps.result-position <- below-right
+  + visual.timestamps.result-position = "below-right"
+timestamps.order <- result-time-date
+  + visual.timestamps.order = "result-time-date"
+timestamps.order <- date-time-result
+  + visual.timestamps.order = "date-time-result"
+timestamps.order <- time-date-result
+  + visual.timestamps.order = "time-date-result"
+timestamps.order <- date-result-time
+  + visual.timestamps.order = "date-result-time"
+timestamps.order <- time-result-date
+  + visual.timestamps.order = "time-result-date"
+timestamps.separator <- space
+  + visual.timestamps.separator = "space"
+timestamps.separator <- pipe
+  + visual.timestamps.separator = "pipe"
+timestamps.separator <- dash
+  + visual.timestamps.separator = "dash"
+timestamps.date-time-separator <- dot
+  + visual.timestamps.date-time-separator = "dot"
+timestamps.date-time-separator <- pipe
+  + visual.timestamps.date-time-separator = "pipe"
+timestamps.date-time-separator <- dash
+  + visual.timestamps.date-time-separator = "dash"
+timestamps.duration-format <- milliseconds
+  + visual.timestamps.duration-format = "milliseconds"
+timestamps.duration-format <- seconds
+  + visual.timestamps.duration-format = "seconds"
+timestamps.duration-format <- clock
+  + visual.timestamps.duration-format = "clock"
+timestamps.size <- small
+  + visual.timestamps.size = "small"
+timestamps.size <- large
+  + visual.timestamps.size = "large"
+timestamps.weekday <- true
+  + visual.timestamps.weekday = true
+timestamps.zone-label <- true
+  + visual.timestamps.zone-label = true
+timestamps.show-status <- false
+  + visual.timestamps.show-status = false
+timestamps.show-exit-code <- true
+  + visual.timestamps.show-exit-code = true
+timestamps.failure-exit-code <- false
+  + visual.timestamps.failure-exit-code = false
+timestamps.show-duration <- false
+  + visual.timestamps.show-duration = false
+timestamps.bold <- true
+  + visual.timestamps.bold = true
+timestamps.status-colors <- false
+  + visual.timestamps.status-colors = false
+timestamps.colors.date <- #112233ff
+  + visual.timestamps.date-color = "#112233"
+timestamps.colors.time <- #112233ff
+  + visual.timestamps.time-color = "#112233"
+timestamps.colors.result <- #112233ff
+  + visual.timestamps.result-color = "#112233"
+timestamps.backgrounds.label <- #11223344
+  + visual.timestamps.background = "#11223344"
+timestamps.opacity.label <- 1
+  + visual.timestamps.background = "#00000003"
+tags.slot.ubuntu-wsl.enabled <- false
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1755 bytes, checksum f44c78dc1f80326c)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.text <- windows
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1751 bytes, checksum fb9485cee34c4740)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.text-role = "windows"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.text <- user
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1748 bytes, checksum 3cf1bf5b77dd120e)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.text-role = "user"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.text <- literal
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1759 bytes, checksum d94b94adba95d9f3)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.text-role = "ubuntu-wsl"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.text <- none
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1747 bytes, checksum 0a1d1be2ed34df50)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.coerced-icon = "text-source"
+  + visual.information-bar.source-drafts.ubuntu-wsl.text-role = "ubuntu-wsl"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.literal <- "Example"
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum f082bc663af38fcc)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.literal = "Example"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon <- context
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1764 bytes, checksum ea311dda97018055)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon <- fixed
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon <- none
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1747 bytes, checksum 8b69872d92b7bab8)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-context <- windows
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum 338fb62159f6dc3e)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.icon-role = "windows"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1764 bytes, checksum ea311dda97018055)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-context <- user
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum f30255816d282436)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.icon-role = "user"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1764 bytes, checksum ea311dda97018055)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-fixed <- wsl
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum c4b14f45d7efaaeb)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.fixed-icon = "wsl"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-fixed <- docker
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum d0df62fd06d4ee07)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.fixed-icon = "docker"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-fixed <- kubernetes
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1765 bytes, checksum df3c186c5b1cb92f)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.fixed-icon = "kubernetes"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-fixed <- cloud
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1760 bytes, checksum d18cebf8ff792988)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.fixed-icon = "cloud"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-fixed <- terraform
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1764 bytes, checksum 6038aad0621eeed9)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.fixed-icon = "terraform"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-fixed <- git
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum 43a5e382bcb6349d)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.fixed-icon = "git"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-fixed <- environment
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1766 bytes, checksum 6eb692a9b30106f4)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.fixed-icon = "environment"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-fixed <- user
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1759 bytes, checksum 65620c881d69d52c)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.fixed-icon = "user"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.icon-fixed <- production
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1765 bytes, checksum 095c2666325431c4)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.ubuntu-wsl.fixed-icon = "production"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 5430aa61b9935824)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.lane <- trailing
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1755 bytes, checksum 40df4b53207e8bcf)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.order <- 3
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 280edf91542e909f)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.color <- #112233ff
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1776 bytes, checksum a8121623d6146ea2)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.prefix <- "Example"
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum 06ee4f8d4fb2ae71)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.suffix <- "Example"
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum 746f966c5f7410ad)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.ubuntu-wsl.style.inherit <- activate
+  reset refused (InvalidValue)
+tags.slot.ubuntu-wsl.style.size <- 101
+  + visual.information-bar.styles.tags.ubuntu-wsl.size = 101
+tags.slot.ubuntu-wsl.style.family <- "Example"
+  + visual.information-bar.styles.tags.ubuntu-wsl.family = "Example"
+tags.slot.ubuntu-wsl.style.bold <- true
+  + visual.information-bar.styles.tags.ubuntu-wsl.bold = true
+tags.slot.ubuntu-wsl.style.italic <- true
+  + visual.information-bar.styles.tags.ubuntu-wsl.italic = true
+tags.slot.ubuntu-wsl.style.underline <- true
+  + visual.information-bar.styles.tags.ubuntu-wsl.underline = true
+tags.slot.ubuntu-wsl.style.strike <- true
+  + visual.information-bar.styles.tags.ubuntu-wsl.strike = true
+tags.slot.ubuntu-wsl.style.foreground <- #112233ff
+  + visual.information-bar.styles.tags.ubuntu-wsl.foreground = [17, 34, 51]
+tags.slot.ubuntu-wsl.style.background <- #112233ff
+  + visual.information-bar.styles.tags.ubuntu-wsl.background = [17, 34, 51]
+tags.slot.ubuntu-wsl.style.icon-color <- #112233ff
+  + visual.information-bar.styles.tags.ubuntu-wsl.icon-color = [17, 34, 51]
+tags.slot.ubuntu-wsl.style.border-color <- #112233ff
+  + visual.information-bar.styles.tags.ubuntu-wsl.border-color = [17, 34, 51]
+tags.slot.ubuntu-wsl.style.opacity <- 13
+  + visual.information-bar.styles.tags.ubuntu-wsl.opacity = 13
+tags.slot.ubuntu-wsl.style.border-width <- 2
+  + visual.information-bar.styles.tags.ubuntu-wsl.border-width = 2
+tags.slot.ubuntu-wsl.style.padding-x <- 6
+  + visual.information-bar.styles.tags.ubuntu-wsl.padding-x = 6
+tags.slot.ubuntu-wsl.style.padding-y <- 3
+  + visual.information-bar.styles.tags.ubuntu-wsl.padding-y = 3
+tags.slot.ubuntu-wsl.style.icon-size <- 101
+  + visual.information-bar.styles.tags.ubuntu-wsl.icon-size = 101
+tags.slot.ubuntu-wsl.style.icon-gap <- 5
+  + visual.information-bar.styles.tags.ubuntu-wsl.icon-gap = 5
+tags.slot.windows.enabled <- false
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1755 bytes, checksum 60e38be5b40ec52a)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.text <- ubuntu-wsl
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1757 bytes, checksum 0e64ccefdf0f46b0)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.text-role = "ubuntu-wsl"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.text <- user
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1751 bytes, checksum b444ef45a1145503)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.text-role = "user"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.text <- literal
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 432d9057c9fc4c42)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.text-role = "windows"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.text <- none
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1747 bytes, checksum 95539bc14431a516)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.coerced-icon = "text-source"
+  + visual.information-bar.source-drafts.windows.text-role = "windows"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.literal <- "Example"
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1757 bytes, checksum 0ec03fbb227b9999)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.literal = "Example"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon <- context
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum d8bb4a283d057fac)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon <- fixed
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon <- none
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1747 bytes, checksum 3a75adf9b7accc76)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-context <- ubuntu-wsl
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1764 bytes, checksum 36e390d26195b0dd)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.icon-role = "ubuntu-wsl"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum d8bb4a283d057fac)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-context <- user
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum 33c0bcdcba825f04)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.icon-role = "user"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum d8bb4a283d057fac)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-fixed <- wsl
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum ee6af3686c27f583)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.fixed-icon = "wsl"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-fixed <- docker
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum 3a0f388a21b6d913)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.fixed-icon = "docker"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-fixed <- kubernetes
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1765 bytes, checksum 74cf86ec25af39af)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.fixed-icon = "kubernetes"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-fixed <- cloud
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1760 bytes, checksum 84ace0bcbe685eb6)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.fixed-icon = "cloud"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-fixed <- terraform
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1764 bytes, checksum c6b7b67338a1d069)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.fixed-icon = "terraform"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-fixed <- git
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum e1918b296a9e4325)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.fixed-icon = "git"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-fixed <- environment
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1766 bytes, checksum 6e4d6b5921924652)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.fixed-icon = "environment"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-fixed <- user
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1759 bytes, checksum 9df21303342f2ad6)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.fixed-icon = "user"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.icon-fixed <- production
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1765 bytes, checksum fa6d298eb66260aa)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.windows.fixed-icon = "production"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum 4761bdab39de600e)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.lane <- trailing
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1755 bytes, checksum c3e3107ed80b9c69)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.order <- 4
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 2fc1fe712e71086f)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.color <- #112233ff
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1776 bytes, checksum 28f3e1e24cb4f8d8)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.prefix <- "Example"
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum 953ea260cc20ad2b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.suffix <- "Example"
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum b3fcf6d910609e6b)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.windows.style.inherit <- activate
+  reset refused (InvalidValue)
+tags.slot.windows.style.size <- 101
+  + visual.information-bar.styles.tags.windows.size = 101
+tags.slot.windows.style.family <- "Example"
+  + visual.information-bar.styles.tags.windows.family = "Example"
+tags.slot.windows.style.bold <- true
+  + visual.information-bar.styles.tags.windows.bold = true
+tags.slot.windows.style.italic <- true
+  + visual.information-bar.styles.tags.windows.italic = true
+tags.slot.windows.style.underline <- true
+  + visual.information-bar.styles.tags.windows.underline = true
+tags.slot.windows.style.strike <- true
+  + visual.information-bar.styles.tags.windows.strike = true
+tags.slot.windows.style.foreground <- #112233ff
+  + visual.information-bar.styles.tags.windows.foreground = [17, 34, 51]
+tags.slot.windows.style.background <- #112233ff
+  + visual.information-bar.styles.tags.windows.background = [17, 34, 51]
+tags.slot.windows.style.icon-color <- #112233ff
+  + visual.information-bar.styles.tags.windows.icon-color = [17, 34, 51]
+tags.slot.windows.style.border-color <- #112233ff
+  + visual.information-bar.styles.tags.windows.border-color = [17, 34, 51]
+tags.slot.windows.style.opacity <- 13
+  + visual.information-bar.styles.tags.windows.opacity = 13
+tags.slot.windows.style.border-width <- 2
+  + visual.information-bar.styles.tags.windows.border-width = 2
+tags.slot.windows.style.padding-x <- 6
+  + visual.information-bar.styles.tags.windows.padding-x = 6
+tags.slot.windows.style.padding-y <- 3
+  + visual.information-bar.styles.tags.windows.padding-y = 3
+tags.slot.windows.style.icon-size <- 101
+  + visual.information-bar.styles.tags.windows.icon-size = 101
+tags.slot.windows.style.icon-gap <- 5
+  + visual.information-bar.styles.tags.windows.icon-gap = 5
+tags.slot.user.enabled <- false
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1755 bytes, checksum 9d17433be7145876)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.text <- ubuntu-wsl
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1760 bytes, checksum 74e4b6fcde59bae0)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.text-role = "ubuntu-wsl"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.text <- windows
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1757 bytes, checksum 301211deead6dbe3)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.text-role = "windows"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.text <- literal
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1765 bytes, checksum 55998a497c2629fa)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.text-role = "user"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.text <- none
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1747 bytes, checksum 6e5169770d910db0)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.coerced-icon = "text-source"
+  + visual.information-bar.source-drafts.user.text-role = "user"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.literal <- "Example"
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1760 bytes, checksum bf9141bf2e6ddfc5)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.literal = "Example"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon <- context
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum be84d5de6b24dc68)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon <- fixed
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon <- none
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1747 bytes, checksum 80f9028485ef1272)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-context <- ubuntu-wsl
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1764 bytes, checksum 5e649659fe2cf72d)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.icon-role = "ubuntu-wsl"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum be84d5de6b24dc68)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-context <- windows
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum 433496afd7d490f0)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.icon-role = "windows"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum be84d5de6b24dc68)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-fixed <- wsl
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum c0e7f0d1d1425c63)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.fixed-icon = "wsl"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-fixed <- docker
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum 0bbdb1fdd25a41f3)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.fixed-icon = "docker"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-fixed <- kubernetes
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1765 bytes, checksum 236ed272c07ad95f)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.fixed-icon = "kubernetes"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-fixed <- cloud
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1760 bytes, checksum 8db295b3ec5e7bb2)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.fixed-icon = "cloud"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-fixed <- terraform
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1764 bytes, checksum 2672d391bdff0289)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.fixed-icon = "terraform"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-fixed <- git
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1758 bytes, checksum 9e040c6962599e55)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.fixed-icon = "git"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-fixed <- environment
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1766 bytes, checksum af6092b6c60ca41e)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.fixed-icon = "environment"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-fixed <- user
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1759 bytes, checksum 04d1e96dd658ef52)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.fixed-icon = "user"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.icon-fixed <- production
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1765 bytes, checksum ee5d7f9ce8d4fbf6)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.source-drafts.user.fixed-icon = "production"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1762 bytes, checksum ee6cae4c0e2a7d6a)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.lane <- trailing
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1755 bytes, checksum b6c3546af98d9629)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.order <- 12
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 37a7413d0979abc7)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.color <- #112233ff
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1776 bytes, checksum 258575b970a73efc)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.prefix <- "Example"
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum e2ca66b2269b270f)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.suffix <- "Example"
+  + visual.information-bar.custom-recipe.arrangement = "flow"
+  + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1761 bytes, checksum 0fa606f9556f652f)
+  + visual.information-bar.custom-recipe.spacing-percent = 100
+  + visual.information-bar.custom-recipe.visual = "capsule"
+  + visual.information-bar.use-custom = true
+  reset leaves:
+    + visual.information-bar.custom-recipe.arrangement = "flow"
+    + visual.information-bar.custom-recipe.slots = [{ enabled = true, icon = "text-sou... (1754 bytes, checksum 0dab7caabd1b980b)
+    + visual.information-bar.custom-recipe.spacing-percent = 100
+    + visual.information-bar.custom-recipe.visual = "capsule"
+    + visual.information-bar.use-custom = true
+tags.slot.user.style.inherit <- activate
+  reset refused (InvalidValue)
+tags.slot.user.style.size <- 101
+  + visual.information-bar.styles.tags.user.size = 101
+tags.slot.user.style.family <- "Example"
+  + visual.information-bar.styles.tags.user.family = "Example"
+tags.slot.user.style.bold <- true
+  + visual.information-bar.styles.tags.user.bold = true
+tags.slot.user.style.italic <- true
+  + visual.information-bar.styles.tags.user.italic = true
+tags.slot.user.style.underline <- true
+  + visual.information-bar.styles.tags.user.underline = true
+tags.slot.user.style.strike <- true
+  + visual.information-bar.styles.tags.user.strike = true
+tags.slot.user.style.foreground <- #112233ff
+  + visual.information-bar.styles.tags.user.foreground = [17, 34, 51]
+tags.slot.user.style.background <- #112233ff
+  + visual.information-bar.styles.tags.user.background = [17, 34, 51]
+tags.slot.user.style.icon-color <- #112233ff
+  + visual.information-bar.styles.tags.user.icon-color = [17, 34, 51]
+tags.slot.user.style.border-color <- #112233ff
+  + visual.information-bar.styles.tags.user.border-color = [17, 34, 51]
+tags.slot.user.style.opacity <- 13
+  + visual.information-bar.styles.tags.user.opacity = 13
+tags.slot.user.style.border-width <- 2
+  + visual.information-bar.styles.tags.user.border-width = 2
+tags.slot.user.style.padding-x <- 6
+  + visual.information-bar.styles.tags.user.padding-x = 6
+tags.slot.user.style.padding-y <- 3
+  + visual.information-bar.styles.tags.user.padding-y = 3
+tags.slot.user.style.icon-size <- 101
+  + visual.information-bar.styles.tags.user.icon-size = 101
+tags.slot.user.style.icon-gap <- 5
+  + visual.information-bar.styles.tags.user.icon-gap = 5
+window-controls.soft.size <- compact
+  + visual.window-controls.soft.size = "compact"
+window-controls.soft.size <- large
+  + visual.window-controls.soft.size = "large"
+window-controls.soft.spacing <- tight
+  + visual.window-controls.soft.spacing = "tight"
+window-controls.soft.spacing <- airy
+  + visual.window-controls.soft.spacing = "airy"
+window-controls.soft.icon-size <- compact
+  + visual.window-controls.soft.icon-size = "compact"
+window-controls.soft.icon-size <- large
+  + visual.window-controls.soft.icon-size = "large"
+window-controls.soft.icon-weight <- fine
+  + visual.window-controls.soft.icon-weight = "fine"
+window-controls.soft.icon-weight <- bold
+  + visual.window-controls.soft.icon-weight = "bold"
+window-controls.soft.roundness <- 46
+  + visual.window-controls.soft.roundness = 46
+window-controls.soft.hover-strength <- 17
+  + visual.window-controls.soft.hover-strength = 17
+window-controls.soft.inactive-opacity <- 66
+  + visual.window-controls.soft.inactive-opacity = 66
+window-controls.soft.minimize <- #112233ff
+  + visual.window-controls.soft.minimize = "#112233"
+window-controls.soft.maximize <- #112233ff
+  + visual.window-controls.soft.maximize = "#112233"
+window-controls.soft.close <- #112233ff
+  + visual.window-controls.soft.close = "#112233"
+window-controls.soft.background <- #11223344
+  + visual.window-controls.soft.background = "#11223344"
+window-controls.soft.background-opacity <- 5
+  + visual.window-controls.soft.background = "#ffffff0d"
+window-controls.soft.border <- #11223344
+  + visual.window-controls.soft.border = "#11223344"
+window-controls.soft.border-opacity <- 41
+  + visual.window-controls.soft.border = "#43424369"
+window-controls.glass.size <- compact
+  + visual.window-controls.glass.size = "compact"
+window-controls.glass.size <- large
+  + visual.window-controls.glass.size = "large"
+window-controls.glass.spacing <- tight
+  + visual.window-controls.glass.spacing = "tight"
+window-controls.glass.spacing <- airy
+  + visual.window-controls.glass.spacing = "airy"
+window-controls.glass.icon-size <- compact
+  + visual.window-controls.glass.icon-size = "compact"
+window-controls.glass.icon-size <- large
+  + visual.window-controls.glass.icon-size = "large"
+window-controls.glass.icon-weight <- fine
+  + visual.window-controls.glass.icon-weight = "fine"
+window-controls.glass.icon-weight <- bold
+  + visual.window-controls.glass.icon-weight = "bold"
+window-controls.glass.roundness <- 46
+  + visual.window-controls.glass.roundness = 46
+window-controls.glass.hover-strength <- 17
+  + visual.window-controls.glass.hover-strength = 17
+window-controls.glass.inactive-opacity <- 66
+  + visual.window-controls.glass.inactive-opacity = 66
+window-controls.glass.minimize <- #112233ff
+  + visual.window-controls.glass.minimize = "#112233"
+window-controls.glass.maximize <- #112233ff
+  + visual.window-controls.glass.maximize = "#112233"
+window-controls.glass.close <- #112233ff
+  + visual.window-controls.glass.close = "#112233"
+window-controls.glass.background <- #11223344
+  + visual.window-controls.glass.background = "#11223344"
+window-controls.glass.background-opacity <- 7
+  + visual.window-controls.glass.background = "#17d5df12"
+window-controls.glass.border <- #11223344
+  + visual.window-controls.glass.border = "#11223344"
+window-controls.glass.border-opacity <- 41
+  + visual.window-controls.glass.border = "#43424369"
+window-controls.outline.size <- compact
+  + visual.window-controls.outline.size = "compact"
+window-controls.outline.size <- large
+  + visual.window-controls.outline.size = "large"
+window-controls.outline.spacing <- tight
+  + visual.window-controls.outline.spacing = "tight"
+window-controls.outline.spacing <- airy
+  + visual.window-controls.outline.spacing = "airy"
+window-controls.outline.icon-size <- compact
+  + visual.window-controls.outline.icon-size = "compact"
+window-controls.outline.icon-size <- large
+  + visual.window-controls.outline.icon-size = "large"
+window-controls.outline.icon-weight <- fine
+  + visual.window-controls.outline.icon-weight = "fine"
+window-controls.outline.icon-weight <- bold
+  + visual.window-controls.outline.icon-weight = "bold"
+window-controls.outline.roundness <- 46
+  + visual.window-controls.outline.roundness = 46
+window-controls.outline.hover-strength <- 17
+  + visual.window-controls.outline.hover-strength = 17
+window-controls.outline.inactive-opacity <- 66
+  + visual.window-controls.outline.inactive-opacity = 66
+window-controls.outline.minimize <- #112233ff
+  + visual.window-controls.outline.minimize = "#112233"
+window-controls.outline.maximize <- #112233ff
+  + visual.window-controls.outline.maximize = "#112233"
+window-controls.outline.close <- #112233ff
+  + visual.window-controls.outline.close = "#112233"
+window-controls.outline.background <- #11223344
+  + visual.window-controls.outline.background = "#11223344"
+window-controls.outline.background-opacity <- 1
+  + visual.window-controls.outline.background = "#ffffff03"
+window-controls.outline.border <- #11223344
+  + visual.window-controls.outline.border = "#11223344"
+window-controls.outline.border-opacity <- 86
+  + visual.window-controls.outline.border = "#434243db"
+window-controls.circles.size <- compact
+  + visual.window-controls.circles.size = "compact"
+window-controls.circles.size <- large
+  + visual.window-controls.circles.size = "large"
+window-controls.circles.spacing <- tight
+  + visual.window-controls.circles.spacing = "tight"
+window-controls.circles.spacing <- airy
+  + visual.window-controls.circles.spacing = "airy"
+window-controls.circles.icon-size <- compact
+  + visual.window-controls.circles.icon-size = "compact"
+window-controls.circles.icon-size <- large
+  + visual.window-controls.circles.icon-size = "large"
+window-controls.circles.icon-weight <- fine
+  + visual.window-controls.circles.icon-weight = "fine"
+window-controls.circles.icon-weight <- bold
+  + visual.window-controls.circles.icon-weight = "bold"
+window-controls.circles.hover-strength <- 17
+  + visual.window-controls.circles.hover-strength = 17
+window-controls.circles.inactive-opacity <- 66
+  + visual.window-controls.circles.inactive-opacity = 66
+window-controls.circles.minimize <- #112233ff
+  + visual.window-controls.circles.minimize = "#112233"
+window-controls.circles.maximize <- #112233ff
+  + visual.window-controls.circles.maximize = "#112233"
+window-controls.circles.close <- #112233ff
+  + visual.window-controls.circles.close = "#112233"
+window-controls.circles.background <- #11223344
+  + visual.window-controls.circles.background = "#11223344"
+window-controls.circles.background-opacity <- 9
+  + visual.window-controls.circles.background = "#ffffff17"
+window-controls.circles.border <- #11223344
+  + visual.window-controls.circles.border = "#11223344"
+window-controls.circles.border-opacity <- 41
+  + visual.window-controls.circles.border = "#43424369"

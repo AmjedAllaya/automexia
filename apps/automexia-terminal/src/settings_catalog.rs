@@ -6631,6 +6631,10 @@ pub(crate) fn font_family_candidate(
     Ok(candidate)
 }
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "settings_snapshot_tests.rs"]
+mod snapshot_tests;
+
 #[cfg(test)]
 mod tag_style_transaction_tests {
     use super::*;

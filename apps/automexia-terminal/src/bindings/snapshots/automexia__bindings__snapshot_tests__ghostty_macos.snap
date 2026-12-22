@@ -1,0 +1,5 @@
+---
+source: apps/automexia-terminal/src/bindings/snapshot_tests.rs
+expression: text
+---
+unavailable: Ghostty 1.3 macOS profile requires the checked-in native macOS fixture
