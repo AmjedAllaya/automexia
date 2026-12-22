@@ -28,10 +28,13 @@ fn enabled(value: Option<&OsStr>) -> bool {
 /// Runs the helper with one argument and returns what it printed.
 type Ask<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
 
+/// `progress` adds a line before each long step, for a person watching a
+/// terminal. Without it only the outcome is written.
 pub(super) fn install<W: Write>(
     helper: &Path,
     running: &str,
     switched_on: bool,
+    progress: bool,
     output: &mut W,
 ) -> io::Result<u8> {
     if !switched_on {
@@ -46,15 +49,23 @@ pub(super) fn install<W: Write>(
     if !helper.is_file() {
         return absent(output);
     }
-    install_with(&|argument| ask(helper, argument), running, output)
+    install_with(&|argument| ask(helper, argument), running, progress, output)
 }
 
-fn install_with<W: Write>(ask: Ask, running: &str, output: &mut W) -> io::Result<u8> {
-    writeln!(
-        output,
-        "Looking for a newer release and downloading it. This can take a few minutes."
-    )?;
-    output.flush()?;
+fn install_with<W: Write>(
+    ask: Ask,
+    running: &str,
+    progress: bool,
+    output: &mut W,
+) -> io::Result<u8> {
+    if progress {
+        writeln!(
+            output,
+            "Looking for a newer release and downloading it. This can take a few \
+             minutes."
+        )?;
+        output.flush()?;
+    }
     let staged = match stage(ask, running) {
         Ok(staged) => staged,
         Err(why) => return unusable(why, output),
@@ -89,8 +100,10 @@ fn install_with<W: Write>(ask: Ask, running: &str, output: &mut W) -> io::Result
             return Ok(1);
         }
         StageResult::Staged { version } => {
-            writeln!(output, "Automexia {version} is verified. Installing it.")?;
-            output.flush()?;
+            if progress {
+                writeln!(output, "Automexia {version} is verified. Installing it.")?;
+                output.flush()?;
+            }
         }
     }
     let applied = match change(ask, "apply", running) {
@@ -101,8 +114,8 @@ fn install_with<W: Write>(ask: Ask, running: &str, output: &mut W) -> io::Result
         ApplyResult::Applied { version } => {
             writeln!(
                 output,
-                "Automexia {version} is installed. Windows that are already open keep \
-                 running {running} until you restart them.\n\
+                "Automexia {version} is installed. Restart to use it: windows that are \
+                 already open keep running {running}.\n\
                  To go back: amx update rollback"
             )?;
             Ok(0)
@@ -119,8 +132,8 @@ fn install_with<W: Write>(ask: Ask, running: &str, output: &mut W) -> io::Result
         ApplyResult::SystemInstalled { version } => {
             writeln!(
                 output,
-                "Automexia {version} is installed. Windows that are already open keep \
-                 running {running} until you restart them.\n\
+                "Automexia {version} is installed. Restart to use it: windows that are \
+                 already open keep running {running}.\n\
                  To go back, uninstall it and install the earlier release from \
                  {RELEASES_PAGE}"
             )?;
@@ -302,13 +315,21 @@ mod tests {
         (code, String::from_utf8(output).unwrap())
     }
 
+    fn installing(ask: Ask, running: &str, output: &mut Vec<u8>) -> io::Result<u8> {
+        install_with(ask, running, true, output)
+    }
+
+    fn quietly(ask: Ask, running: &str, output: &mut Vec<u8>) -> io::Result<u8> {
+        install_with(ask, running, false, output)
+    }
+
     const STAGED: (&str, &str) =
         ("stage", r#""result":"staged","version":"0.0.7-alpha""#);
 
     #[test]
     fn a_verified_release_is_installed() {
         let (code, text) = said(
-            install_with,
+            installing,
             &[
                 STAGED,
                 ("apply", r#""result":"applied","version":"0.0.7-alpha""#),
@@ -320,9 +341,25 @@ mod tests {
     }
 
     #[test]
+    fn without_progress_only_the_outcome_is_written() {
+        let (code, text) = said(
+            quietly,
+            &[
+                STAGED,
+                ("apply", r#""result":"applied","version":"0.0.7-alpha""#),
+            ],
+        );
+        assert_eq!(code, 0, "{text}");
+        assert!(
+            text.starts_with("Automexia 0.0.7-alpha is installed"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn an_installer_copy_is_told_what_happens_next() {
         let (code, text) = said(
-            install_with,
+            installing,
             &[
                 STAGED,
                 ("apply", r#""result":"installer","version":"0.0.7-alpha""#),
@@ -352,7 +389,7 @@ mod tests {
             ),
         ] {
             // There is no answer for `apply`, so asking would show.
-            let (got, text) = said(install_with, &[("stage", stage)]);
+            let (got, text) = said(installing, &[("stage", stage)]);
             assert_eq!(got, code, "{text}");
             assert!(text.contains(expected), "{text}");
             assert!(!text.contains("did not answer"), "{text}");
@@ -362,7 +399,7 @@ mod tests {
     #[test]
     fn a_failed_missing_or_foreign_answer_is_not_success() {
         let (code, text) = said(
-            install_with,
+            installing,
             &[
                 STAGED,
                 ("apply", r#""result":"failed","failure":"unstartable""#),
@@ -370,7 +407,7 @@ mod tests {
         );
         assert_eq!(code, 1);
         assert!(text.contains("did not start"), "{text}");
-        let (code, text) = said(install_with, &[STAGED]);
+        let (code, text) = said(installing, &[STAGED]);
         assert_eq!(code, 1);
         assert!(text.contains("did not answer"), "{text}");
 
@@ -386,7 +423,7 @@ mod tests {
                     .into_bytes(),
             )
         };
-        for command in [install_with, rollback_with] {
+        for command in [installing, rollback_with] {
             let mut output = Vec::new();
             assert_eq!(command(&other, RUNNING, &mut output).unwrap(), 1);
             let text = String::from_utf8(output).unwrap();
@@ -421,7 +458,10 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let absent = directory.path().join(HELPER);
         let mut output = Vec::new();
-        assert_eq!(install(&absent, RUNNING, true, &mut output).unwrap(), 1);
+        assert_eq!(
+            install(&absent, RUNNING, true, true, &mut output).unwrap(),
+            1
+        );
         assert_eq!(rollback(&absent, RUNNING, &mut output).unwrap(), 1);
         assert!(String::from_utf8(output)
             .unwrap()
@@ -443,7 +483,10 @@ mod tests {
         let helper = directory.path().join(HELPER);
         std::fs::write(&helper, "never run").unwrap();
         let mut output = Vec::new();
-        assert_eq!(install(&helper, RUNNING, false, &mut output).unwrap(), 1);
+        assert_eq!(
+            install(&helper, RUNNING, false, true, &mut output).unwrap(),
+            1
+        );
         let text = String::from_utf8(output).unwrap();
         assert!(text.contains("not switched on yet"), "{text}");
         assert!(text.contains(PREVIEW_VARIABLE), "{text}");

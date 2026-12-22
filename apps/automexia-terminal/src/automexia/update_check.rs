@@ -41,7 +41,13 @@ pub fn execute(command: &UpdateCommand) -> io::Result<u8> {
         }
         UpdateAction::Install => {
             let switched_on = super::update_install::switched_on();
-            super::update_install::install(&helper, running, switched_on, &mut output)?
+            super::update_install::install(
+                &helper,
+                running,
+                switched_on,
+                true,
+                &mut output,
+            )?
         }
         UpdateAction::Rollback => {
             super::update_install::rollback(&helper, running, &mut output)?

@@ -7,6 +7,7 @@ use crate::renderer::responsive::{elide_end, Viewport};
 use crate::renderer::ui_theme::{color_u8, UiTheme, MODAL_SHADOW as SHADOW};
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
+use std::borrow::Cow;
 
 const ORDER: u8 = 20;
 
@@ -50,6 +51,8 @@ enum Question {
     Recovery,
     /// Check for updates automatically?
     Updates,
+    /// Install the release that was found?
+    Offer,
 }
 
 #[derive(Default)]
@@ -62,7 +65,9 @@ pub struct ConfirmQuit {
     /// Whether the second button of a question is selected.
     selected_second: bool,
     held: Option<rio_window::keyboard::Key>,
-    notice: Option<(&'static str, std::time::Instant)>,
+    notice: Option<(Cow<'static, str>, std::time::Instant)>,
+    /// The release the offer names.
+    offered: String,
 }
 
 impl ConfirmQuit {
@@ -81,7 +86,7 @@ impl ConfirmQuit {
         let words = self.words();
         let mut surface = Surface::dialog(
             u64::MAX - 2,
-            words.accessible_title,
+            &words.accessible_title,
             rect(layout.card).unwrap_or(viewport),
         );
         let mut explanation = Node::new(Role::Label);
@@ -120,6 +125,8 @@ impl ConfirmQuit {
                 if self.loading { "Loading recovery" } else if self.selected_second { "Restore selected" } else { "Start clean selected" }),
             Some(Question::Updates) => format!("Check for updates automatically? Automexia can ask GitHub once a day for a newer release. Nothing is installed without your click. {}. Tab chooses; Enter confirms; Escape does not check.",
                 if self.selected_second { "Check daily selected" } else { "Do not check selected" }),
+            Some(Question::Offer) => format!("Automexia {} is available. Update now? Open windows keep running until restarted. {}. Tab chooses; Enter confirms; Escape waits.",
+                self.offered, if self.selected_second { "Update now selected" } else { "Later selected" }),
             None => "Quit Automexia? This closes the terminal window. Escape cancels; Enter confirms.".into(),
         }
     }
@@ -128,10 +135,10 @@ impl ConfirmQuit {
         self.active
     }
 
-    /// Show or dismiss the closing confirmation. It takes the place of the
+    /// Show or dismiss the closing confirmation. It takes the place of a
     /// question about updates, which is then asked again another time.
     pub fn set_active(&mut self, active: bool) {
-        if self.question == Some(Question::Updates) {
+        if matches!(self.question, Some(Question::Updates | Question::Offer)) {
             self.question = None;
             self.hovered = None;
         }
@@ -147,6 +154,11 @@ impl ConfirmQuit {
     /// Ask once whether to check for updates, with checking selected.
     pub(crate) fn show_update_question(&mut self) {
         self.ask(Question::Updates, false);
+    }
+    /// Offer to install a release, with the harmless answer selected.
+    pub(crate) fn show_update_offer(&mut self, version: String) {
+        self.offered = version;
+        self.ask(Question::Offer, false);
     }
     fn ask(&mut self, question: Question, loading: bool) {
         self.active = true;
@@ -170,10 +182,10 @@ impl ConfirmQuit {
     pub(crate) fn is_question(&self) -> bool {
         self.active && self.question.is_some()
     }
-    /// Whether a request to quit already has its answer on screen. The question
+    /// Whether a request to quit already has its answer on screen. A question
     /// about updates is not one: it gives way to the confirmation.
     pub(crate) fn is_confirming(&self) -> bool {
-        self.active && self.question != Some(Question::Updates)
+        self.active && !matches!(self.question, Some(Question::Updates | Question::Offer))
     }
     #[cfg(feature = "native-gui-test-hooks")]
     pub(crate) fn recovery_ready(&self) -> bool {
@@ -185,7 +197,7 @@ impl ConfirmQuit {
             return;
         }
         self.choice = Some(second);
-        // Recovery stays up while it works; the update question is done.
+        // Recovery stays up while it works; a question about updates is done.
         if self.question == Some(Question::Recovery) {
             self.loading = true;
         } else {
@@ -201,7 +213,14 @@ impl ConfirmQuit {
     }
     /// Whether to check for updates, once the question has been answered.
     pub(crate) fn take_update_answer(&mut self) -> Option<bool> {
-        if self.question != Some(Question::Updates) {
+        self.take_answer(Question::Updates)
+    }
+    /// Whether to install the offered release, once that has been answered.
+    pub(crate) fn take_offer_answer(&mut self) -> Option<bool> {
+        self.take_answer(Question::Offer)
+    }
+    fn take_answer(&mut self, question: Question) -> Option<bool> {
+        if self.question != Some(question) {
             return None;
         }
         let answer = self.choice.take();
@@ -220,15 +239,16 @@ impl ConfirmQuit {
         self.choice = None;
         self.hovered = None;
     }
-    pub(crate) fn notice(&mut self, text: &'static str) {
+    pub(crate) fn notice(&mut self, text: impl Into<Cow<'static, str>>) {
         self.notice = Some((
-            text,
+            text.into(),
             std::time::Instant::now() + std::time::Duration::from_secs(15),
         ));
     }
     pub(crate) fn has_notice(&self) -> bool {
         self.notice
-            .is_some_and(|(_, until)| std::time::Instant::now() < until)
+            .as_ref()
+            .is_some_and(|(_, until)| std::time::Instant::now() < *until)
     }
     /// Whether a question took this key, so that nothing else may.
     pub(crate) fn question_key(&mut self, event: &rio_window::event::KeyEvent) -> bool {
@@ -249,6 +269,7 @@ impl ConfirmQuit {
             if self.is_question() && !self.loading {
                 let (first, second) = match self.question {
                     Some(Question::Updates) => ("n", "y"),
+                    Some(Question::Offer) => ("l", "u"),
                     _ => ("s", "r"),
                 };
                 match key {
@@ -289,8 +310,8 @@ impl ConfirmQuit {
     fn words(&self) -> Words {
         match self.question {
             None => Words {
-                accessible_title: "Quit Automexia?",
-                title: "Close Automexia?",
+                accessible_title: "Quit Automexia?".into(),
+                title: "Close Automexia?".into(),
                 body: [
                     "All running sessions in this window will be closed.",
                     "This action cannot be undone.",
@@ -299,11 +320,11 @@ impl ConfirmQuit {
                 second: Choice::new("Quit", "Close", "Y", "Y"),
             },
             Some(Question::Recovery) => Words {
-                accessible_title: "Restore previous session",
+                accessible_title: "Restore previous session".into(),
                 title: if self.loading {
-                    "Preparing workspace…"
+                    "Preparing workspace…".into()
                 } else {
-                    "Restore previous workspace?"
+                    "Restore previous workspace?".into()
                 },
                 body: [
                     "Reopen your workspace and saved history.",
@@ -313,8 +334,8 @@ impl ConfirmQuit {
                 second: Choice::new("Restore", "Restore", "R", "R"),
             },
             Some(Question::Updates) => Words {
-                accessible_title: "Check for updates automatically?",
-                title: "Check for updates automatically?",
+                accessible_title: "Check for updates automatically?".into(),
+                title: "Check for updates automatically?".into(),
                 body: [
                     "Automexia can ask GitHub once a day.",
                     "Nothing is installed without your click.",
@@ -322,6 +343,19 @@ impl ConfirmQuit {
                 first: Choice::new("Do not check", "Don't check", "N", "Esc / N"),
                 second: Choice::new("Check daily", "Check daily", "Y", "Y"),
             },
+            Some(Question::Offer) => {
+                let title = format!("Automexia {} is available", self.offered);
+                Words {
+                    accessible_title: title.clone().into(),
+                    title: title.into(),
+                    body: [
+                        "Open windows keep running until restarted.",
+                        "The download is verified before installing.",
+                    ],
+                    first: Choice::new("Later", "Later", "L", "Esc / L"),
+                    second: Choice::new("Update now", "Update now", "U", "U"),
+                }
+            }
         }
     }
 
@@ -438,6 +472,7 @@ impl ConfirmQuit {
         if !self.active {
             if let Some((message, _)) = self
                 .notice
+                .as_ref()
                 .filter(|(_, until)| std::time::Instant::now() < *until)
             {
                 let viewport =
@@ -538,7 +573,7 @@ impl ConfirmQuit {
         if !layout.tiny {
             sugarloaf
                 .text_mut()
-                .draw(text_x, title_y, words.title, &title);
+                .draw(text_x, title_y, &words.title, &title);
         }
         if !layout.compact {
             let room = (card.x + card.width - 12.0 - text_x).max(0.0);
@@ -623,8 +658,8 @@ impl Choice {
 }
 
 struct Words {
-    accessible_title: &'static str,
-    title: &'static str,
+    accessible_title: Cow<'static, str>,
+    title: Cow<'static, str>,
     body: [&'static str; 2],
     first: Choice,
     second: Choice,
@@ -787,6 +822,27 @@ mod tests {
             ElementState::Pressed,
             false
         ));
+    }
+
+    #[test]
+    fn an_offer_names_the_release_and_waits_unless_told_otherwise() {
+        for (key, expected) in [
+            (Key::Named(NamedKey::Enter), false),
+            (Key::Named(NamedKey::Escape), false),
+            (Key::Character("u".into()), true),
+            (Key::Character("L".into()), false),
+        ] {
+            let mut dialog = ConfirmQuit::default();
+            dialog.show_update_offer("0.0.7-alpha".to_owned());
+            assert!(dialog.accessibility_summary().contains("0.0.7-alpha"));
+            assert_eq!(dialog.hovered_action(), Some(ConfirmQuitAction::Cancel));
+            assert!(!dialog.is_confirming());
+            assert_eq!(dialog.take_update_answer(), None);
+            assert!(dialog.question_key_event(&key, ElementState::Pressed, false));
+            dialog.question_key_event(&key, ElementState::Released, false);
+            assert!(!dialog.is_active(), "{key:?}");
+            assert_eq!(dialog.take_offer_answer(), Some(expected), "{key:?}");
+        }
     }
 
     #[test]

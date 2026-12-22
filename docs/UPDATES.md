@@ -43,7 +43,7 @@ updater is delivery step 11.
 | 5 | Applying and rollback for Windows packages, with the install receipt they carry | Implemented in source; the installer has no rollback |
 | 6 | Applying and rollback for macOS | Implemented in source |
 | 7 | Applying and rollback for Linux packages and portable archives | Implemented in source; the DEB and RPM packages have no rollback |
-| 8 | The Updates page, indicator and "What's new" | Not implemented (planned, step 8) |
+| 8 | The Updates page, indicator and "What's new" | Implemented in source: the offer to install; the page and "What's new" are missing |
 | 9 | The scheduler topic, the first-run question, settings and opt-outs | Implemented in source |
 | 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Not implemented (planned, step 10) |
 | 11 | The first release that contains the updater | Not implemented (planned, step 11) |
@@ -90,9 +90,15 @@ setting and the check need `AUTOMEXIA_UPDATE_PREVIEW=1`.
   long each time, up to a day, or as long as GitHub asked.
 - A newer release raises one desktop notification. It is not repeated for that
   release. Nothing is downloaded or installed.
-- When the next check is due, and the last release announced, are kept in
+- When the next check is due, and the last release found, are kept in
   `updates/last-check.json` in the configuration folder. Several copies of
   Automexia share it, so they do not each ask.
+
+When you start Automexia and the last check found a release that this copy can
+install, a card offers it. "Update now" (or `U`) downloads, verifies and
+installs it while you keep working, and then says what to do next, usually to
+restart. "Later", `L`, `Escape` and `Enter` put it off for a day. Nothing is
+installed unless you choose "Update now". This needs automatic checks to be on.
 
 ## Installing an update
 

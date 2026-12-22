@@ -4,11 +4,12 @@
 //! The terminal's scheduler ticks and a worker thread calls [`check_if_due`].
 //! It decides whether a check is due, runs the helper, and remembers the answer
 //! in the private update folder, so that a restart neither asks again nor
-//! repeats a notice. Nothing is downloaded and nothing is installed.
+//! repeats a notice. Nothing is downloaded or installed unless the person
+//! chooses to, which is [`install`].
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use automexia_update::protocol::CheckResult;
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use super::preferences::UserPreferences;
 use super::private_fs;
 use super::update_check::{self, Answer, HELPER, RELEASES_PAGE};
+use super::update_install;
 use super::update_staging::{self, ThisCopy};
 
 /// How often the terminal asks whether anything is due. Most ticks do nothing.
@@ -38,7 +40,7 @@ const DAY: u64 = 24 * HOUR;
 /// Automatic checks stay behind the preview switch, like installing, until the
 /// whole update path has passed on every platform.
 pub fn switched_on() -> bool {
-    super::update_install::switched_on()
+    update_install::switched_on()
 }
 
 /// Whether the person has said whether to check, in their configuration file or
@@ -66,26 +68,102 @@ pub struct Notice {
 }
 
 /// Check for a newer release if one is due. This reads and writes a file and
-/// waits for the helper, so it belongs on a worker thread.
+/// waits for the helper, so it belongs on a worker thread, as do [`offer`],
+/// [`postpone`] and [`install`].
 pub fn check_if_due(cancelled: impl Fn() -> bool) -> Option<Notice> {
     let copy = ThisCopy::current();
     let folder = copy.staging_folder().ok()?;
-    let helper = update_staging::running_program()
-        .ok()?
-        .with_file_name(HELPER);
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let found = due_check(&folder, env!("CARGO_PKG_VERSION"), now, || {
+    let helper = helper()?;
+    let found = due_check(&folder, env!("CARGO_PKG_VERSION"), now()?, || {
         let answer = update_check::ask(&helper, update_check::DEADLINE, &cancelled);
         (!cancelled()).then_some(answer)
     })?;
     Some(notice(found, installs_itself(&copy)))
 }
 
+/// The release to offer to install: one the last check found, that this copy
+/// can install, and that the person has not just put off.
+pub fn offer() -> Option<String> {
+    let copy = ThisCopy::current();
+    if !installs_itself(&copy) {
+        return None;
+    }
+    let folder = copy.staging_folder().ok()?;
+    let found = state(&folder).offer(env!("CARGO_PKG_VERSION"), now()?)?;
+    Some(found.to_string())
+}
+
+/// Do not offer the release again for a day.
+pub fn postpone() {
+    let (Ok(folder), Some(now)) = (ThisCopy::current().staging_folder(), now()) else {
+        return;
+    };
+    record_outcome(&folder, false, now);
+}
+
+/// What came of installing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installed {
+    pub succeeded: bool,
+    /// What happened and what to do next, as the command says it.
+    pub message: String,
+}
+
+/// Download, verify and install the newest release, as `amx update install`
+/// does. This can take minutes.
+pub fn install() -> Installed {
+    let mut said = Vec::new();
+    let code = helper().and_then(|helper| {
+        let running = env!("CARGO_PKG_VERSION");
+        update_install::install(&helper, running, true, false, &mut said).ok()
+    });
+    let succeeded = code == Some(0);
+    if let (Ok(folder), Some(now)) = (ThisCopy::current().staging_folder(), now()) {
+        record_outcome(&folder, succeeded, now);
+    }
+    let message = String::from_utf8_lossy(&said).trim_end().to_owned();
+    Installed { succeeded, message }
+}
+
+/// After an install nothing is left to offer. Anything else waits a day.
+fn record_outcome(folder: &Path, installed: bool, now: u64) {
+    let mut state = state(folder);
+    if installed {
+        state.available = None;
+    } else {
+        state.remind_after = now.saturating_add(DAY);
+    }
+    // Losing this only means the offer is made again sooner.
+    let _ = write(folder, &folder.join(STATE_FILE), &state);
+}
+
+fn helper() -> Option<PathBuf> {
+    Some(
+        update_staging::running_program()
+            .ok()?
+            .with_file_name(HELPER),
+    )
+}
+
+fn now() -> Option<u64> {
+    Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs())
+}
+
+fn state(folder: &Path) -> State {
+    let path = folder.join(STATE_FILE);
+    let bytes = private_fs::read_bounded_regular(&path, MAX_STATE_BYTES)
+        .ok()
+        .flatten();
+    State::read(bytes.as_deref())
+}
+
 fn notice(version: Version, installable: bool) -> Notice {
     Notice {
         title: format!("Automexia {version} is available"),
         body: if installable {
-            "To install it, run: amx update install".to_owned()
+            "Automexia offers to install it when you next start it. Or run: amx \
+             update install"
+                .to_owned()
         } else {
             format!("Download it from {RELEASES_PAGE}")
         },
@@ -103,6 +181,12 @@ struct State {
     failures: u32,
     /// The release the person was last told about.
     announced: Option<String>,
+    /// The newest release known to be newer than this copy.
+    #[serde(default)]
+    available: Option<String>,
+    /// Seconds since 1970 before which it is not offered.
+    #[serde(default)]
+    remind_after: u64,
 }
 
 impl State {
@@ -132,6 +216,7 @@ impl State {
         match result {
             CheckResult::Current => {
                 self.answered(now);
+                self.available = None;
                 None
             }
             CheckResult::Available { version, .. } => {
@@ -140,6 +225,7 @@ impl State {
                 };
                 self.answered(now);
                 let name = version.to_string();
+                self.available = Some(name.clone());
                 if self.announced.as_ref() == Some(&name) {
                     return None;
                 }
@@ -151,6 +237,17 @@ impl State {
                 ..
             } => self.failed(*retry_after_seconds, now),
         }
+    }
+
+    /// The release to offer. A wait longer than any written here means the
+    /// clock was moved back.
+    fn offer(&self, running: &str, now: u64) -> Option<Version> {
+        if now < self.remind_after && self.remind_after - now <= DAY {
+            return None;
+        }
+        let available = Version::parse(self.available.as_deref()?).ok()?;
+        let running = Version::parse(running).ok()?;
+        (available > running).then_some(available)
     }
 
     fn answered(&mut self, now: u64) {
@@ -177,10 +274,7 @@ fn due_check(
     ask: impl FnOnce() -> Option<Answer>,
 ) -> Option<Version> {
     let path = folder.join(STATE_FILE);
-    let bytes = private_fs::read_bounded_regular(&path, MAX_STATE_BYTES)
-        .ok()
-        .flatten();
-    let mut state = State::read(bytes.as_deref());
+    let mut state = state(folder);
     if !state.due(now) {
         return None;
     }
@@ -338,6 +432,46 @@ mod tests {
         let absent = root.path().join("absent");
         let found = due_check(&absent, RUNNING, START, || panic!("asked"));
         assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_found_release_is_offered_until_it_is_put_off_or_installed() {
+        let root = folder();
+        let updates = root.path().join("updates");
+        let offered = |now| {
+            state(&updates)
+                .offer(RUNNING, now)
+                .map(|version| version.to_string())
+        };
+        let newer_name = Some("0.0.7-alpha".to_owned());
+        assert_eq!(offered(START), None);
+        tick(&root, START, newer("0.0.7-alpha"));
+        assert_eq!(offered(START), newer_name);
+        // The same release is offered again after a day, not before.
+        record_outcome(&updates, false, START);
+        assert_eq!(offered(START + DAY - 1), None);
+        assert_eq!(offered(START + DAY), newer_name);
+        // A clock moved back does not hide it for good.
+        record_outcome(&updates, false, START + 100 * DAY);
+        assert_eq!(offered(START), newer_name);
+        record_outcome(&updates, true, START);
+        assert_eq!(offered(START + 2 * DAY), None);
+    }
+
+    #[test]
+    fn nothing_older_or_unreadable_is_offered() {
+        for available in ["0.0.5-alpha", RUNNING, "not-a-version"] {
+            let state = State {
+                available: Some(available.to_owned()),
+                ..State::read(None)
+            };
+            assert_eq!(state.offer(RUNNING, START), None, "{available}");
+        }
+        let root = folder();
+        tick(&root, START, newer("0.0.7-alpha"));
+        tick(&root, START + DAY, answered(CheckResult::Current));
+        let updates = root.path().join("updates");
+        assert_eq!(state(&updates).offer(RUNNING, START + 3 * DAY), None);
     }
 
     #[test]
