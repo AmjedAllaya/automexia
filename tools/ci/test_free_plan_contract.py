@@ -533,10 +533,19 @@ class FreePlanContractTests(unittest.TestCase):
             ("persist-credentials: false", "persist-credentials: true"),
             ("cargo test -p accesskit_macos --lib --locked", "echo skipped"),
             ("cargo run -p accesskit_macos --example native-accessibility-smoke --locked", "echo skipped"),
+            # The candidate the caller names is what gets tested, on every checkout.
+            ("        type: string\n        required: false\n        default: ''", "        type: string"),
+            ("ref: ${{ inputs.ref || github.sha }}", "ref: ${{ github.sha }}"),
         )
         for old, new in mutations:
             with self.subTest(mutation=old):
                 result = self.run_checker_with_replacement(old, new, "accessibility-native.yml")
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("native accessibility assurance", result.stdout + result.stderr)
+        for occurrence in (1, 2):
+            with self.subTest(checkout_without_the_named_commit=occurrence):
+                result = self.run_checker_with_nth_replacement(
+                    "          ref: ${{ inputs.ref || github.sha }}\n", "", occurrence, "accessibility-native.yml")
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("native accessibility assurance", result.stdout + result.stderr)
 
@@ -985,16 +994,20 @@ class FreePlanContractTests(unittest.TestCase):
 
     def test_release_train_decides_and_reports_only_behind_a_fail_safe_switch(self) -> None:
         schedule = "    - cron: '41 14 * * 5'\n"
-        only_prepare_writes = "only the release train prepare job may write"
+        only_prepare_writes = "only the release train prepare job may write through its three App token permissions"
         beyond = "may request no App permission beyond"
         cases = (
             ("'41 14 * * 5'", "'41 14 * * *'", "exactly its reviewed cron lines"),
-            (schedule, schedule + "    - cron: '43 5 * * 6'\n", "exactly its reviewed cron lines"),
+            (schedule, schedule + "    - cron: '7 2 * * 1'\n", "exactly its reviewed cron lines"),
+            ("'43 5 * * 6'", "'43 5 * * *'", "exactly its reviewed cron lines"),
             ("  workflow_dispatch:\n    inputs:\n", "  push:\n  workflow_dispatch:\n    inputs:\n", "only on its schedule"),
             ("  pull_request:\n    branches: [main]\n", "  pull_request_target:\n    branches: [main]\n", "only on its schedule"),
             ("      - tools/ci/release_train.py\n", "      - tools/ci/release_train.py\n      - tools/**\n", "limited to its own files"),
-            ("group: release-train\n  cancel-in-progress: false", "group: release-train\n  cancel-in-progress: true", "never cancels"),
+            ("&& 'rehearsal' || 'plan' }}\n  cancel-in-progress: false", "&& 'rehearsal' || 'plan' }}\n  cancel-in-progress: true",
+             "never cancels"),
+            ("group: release-train-${{", "group: release-train-shared-${{", "a rehearsal does not hold up a plan"),
             ("vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || ", "", "fail-safe repository-variable off switch"),
+            ("github.event.schedule == '41 14 * * 5' && ", "", "fail-safe repository-variable off switch"),
             ("github.event_name != 'schedule' || ", "", "fail-safe repository-variable off switch"),
             (" && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)",
              "", "skips fork pull requests"),
@@ -1048,11 +1061,76 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 
+    def test_the_release_train_rehearsal_runs_only_from_main_and_only_when_asked(self) -> None:
+        reason = "a rehearsal that runs only from main"
+        cases = (
+            ("github.ref == 'refs/heads/main' && ", "", reason),
+            ("github.event.schedule == '43 5 * * 6' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on'", "github.event.schedule == '43 5 * * 6'", reason),
+            ("github.event.schedule == '43 5 * * 6' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on'",
+             "github.event.schedule == '43 5 * * 6' && vars.AUTOMEXIA_RELEASE_TRAIN != 'off'", reason),
+            ("github.event.schedule == '43 5 * * 6' && ", "", reason),
+            (" && inputs.mode == 'rehearse')", ")", reason),
+            ('python3 code/tools/ci/train_rehearsal.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"',
+             'python3 code/tools/ci/train_rehearsal.py "${args[@]}"', "written to the job summary"),
+            ("      contents: read\n      checks: read\n", "      contents: read\n      checks: write\n", "three read-only permissions"),
+            ("      contents: read\n      checks: read\n", "      contents: read\n      actions: read\n      checks: read\n",
+             "three read-only permissions"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, mutation=old[:48]):
+                completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
+    def test_the_release_train_rehearsal_job_may_only_call_the_first_alpha_rehearsal_of_the_decided_commit(self) -> None:
+        only = "may only call the first-alpha rehearsal of the decided commit"
+        call = "    uses: ./.github/workflows/first-alpha.yml\n"
+        cases = (
+            ("      mode: rehearsal\n", "      mode: release\n"),
+            ("      commit: ${{ needs.decide-rehearse.outputs.head }}\n", "      commit: ${{ github.sha }}\n"),
+            ("      version: ${{ needs.decide-rehearse.outputs.version }}\n", "      version: ''\n"),
+            (call, "    uses: ./.github/workflows/release.yml\n"),
+            (call, call + "    secrets:\n      AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY: x\n"),
+            (call + "    permissions:\n      contents: read\n", call + "    permissions:\n      contents: write\n"),
+            (call, call + "    environment: release-prepare\n"),
+            ("    if: ${{ needs.decide-rehearse.outputs.decision == 'rehearse' }}\n", "    if: ${{ always() }}\n"),
+        )
+        for old, new in cases:
+            with self.subTest(mutation=new[:60]):
+                completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(only, completed.stderr)
+
+    def test_the_release_train_record_job_writes_one_issue_and_nothing_else(self) -> None:
+        only = "only its record job may write issues"
+        grants = "      actions: read\n      # The one write"
+        cases = (
+            ("      issues: write\n", "      issues: write\n      contents: write\n", only),
+            ("      issues: write\n", "      issues: write\n      pull-requests: write\n", only),
+            ("      issues: write\n", "", only),
+            ("      actions: read\n      # The one write of the whole workflow", "      actions: write\n      # The one write of the whole workflow", only),
+            ("    needs: [decide-rehearse, rehearse]\n", "    needs: decide-rehearse\n", "depending on the decision and the rehearsal"),
+            ("    if: ${{ always() && needs.decide-rehearse.result == 'success' }}\n", "    if: ${{ always() }}\n",
+             "runs after every outcome of a decided rehearsal"),
+            ("          RESULT: ${{ needs.rehearse.result }}\n", "          RESULT: success\n", "told how the rehearsal ended"),
+            ("python3 code/tools/ci/train_rehearsal.py record ", "python3 main/tools/ci/train_rehearsal.py record ",
+             "from the code checkout"),
+            ("          GH_TOKEN: ${{ github.token }}\n          RESULT",
+             "          GH_TOKEN: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}\n          RESULT",
+             "record job may not use an environment or a secret"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, mutation=old[:48]):
+                completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
     def test_a_job_added_to_or_reordered_in_the_release_train_is_refused(self) -> None:
         completed = self.run_checker_with_replacement("\n  prepare:\n", "\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n\n  prepare:\n",
                                                       "release-train.yml")
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("exactly the plan, smoke, prepare jobs, in that order", completed.stderr)
+        self.assertIn("exactly the plan, smoke, prepare, decide-rehearse, rehearse, record jobs, in that order",
+                      completed.stderr)
 
     def test_only_the_release_train_smoke_and_prepare_jobs_may_use_an_environment_and_one_secret(self) -> None:
         reason = "may use the release-prepare environment and its one App private key secret"
@@ -1173,24 +1251,24 @@ class FreePlanContractTests(unittest.TestCase):
         trigger = "  workflow_run: # zizmor: ignore[dangerous-triggers]"
         cases = (
             (
-                "    workflows: [CI, First alpha release]\n",
-                "    workflows: [CI, First alpha release, Stable release]\n",
-                "a trigger limited to completed CI and first-alpha release runs",
+                "    workflows: [CI, First alpha release, Release train]\n",
+                "    workflows: [CI, First alpha release, Release train, Stable release]\n",
+                "a trigger limited to completed CI, first-alpha release and release train runs",
             ),
             (
+                "    workflows: [CI, First alpha release, Release train]\n",
                 "    workflows: [CI, First alpha release]\n",
-                "    workflows: [CI]\n",
-                "a trigger limited to completed CI and first-alpha release runs",
+                "a trigger limited to completed CI, first-alpha release and release train runs",
             ),
             (
                 "    types: [completed]\n",
                 "    types: [requested]\n",
-                "a trigger limited to completed CI and first-alpha release runs",
+                "a trigger limited to completed CI, first-alpha release and release train runs",
             ),
             (
                 "  workflow_dispatch:\n    inputs:",
                 "  pull_request_target:\n  workflow_dispatch:\n    inputs:",
-                "only after a CI or first-alpha run",
+                "only after a CI, first-alpha or release train run",
             ),
             ("permissions: {}\n", "permissions:\n  contents: read\n", "empty workflow-level permission set"),
             ("      actions: write\n", "      actions: read\n", "Actions write, checks read and contents read"),
@@ -1290,6 +1368,13 @@ class FreePlanContractTests(unittest.TestCase):
         )
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("must keep the name First alpha release", completed.stderr)
+
+    def test_the_release_train_keeps_the_name_the_capacity_retry_reacts_to(self) -> None:
+        completed = self.run_checker_with_replacement(
+            "name: Release train\n", "name: Weekly train\n", "release-train.yml"
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("must keep the name Release train", completed.stderr)
 
     def test_main_policy_matches_the_policy_steps_of_ci(self) -> None:
         import yaml

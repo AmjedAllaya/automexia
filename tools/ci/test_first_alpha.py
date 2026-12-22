@@ -117,6 +117,40 @@ class FirstAlphaTests(unittest.TestCase):
             with self.subTest(refused=overrides), self.assertRaises(ValueError):
                 alpha.resolve_run(**self.request(mode='rehearsal', **overrides))
 
+    def test_a_rehearsal_may_build_the_train_branch_tip_called_from_the_tip_of_main_and_nothing_else(self):
+        candidate, caller, other = 'c' * 40, 'a' * 40, 'b' * 40
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'Cargo.toml').write_text('[workspace.package]\nversion = "0.0.9-alpha"\n')
+            request = dict(self.request(mode='rehearsal', sha=caller, main=caller, commit=candidate, train=candidate),
+                           root=root)
+            expected = {'commit': candidate, 'version': '0.0.9-alpha', 'tag': 'v0.0.9-alpha', 'channel': 'alpha',
+                        'mode': 'rehearsal', 'bundle': 'rehearsal-bundle-0.0.9-alpha'}
+            for overrides in (dict(), dict(event='schedule', actor='github-actions[bot]'), dict(actor='amjedallaya'),
+                              dict(version='0.0.9-alpha'), dict(channel='alpha')):
+                with self.subTest(accepted=overrides):
+                    self.assertEqual(alpha.resolve_run(**{**request, **overrides}), expected)
+            refused = [dict(train=''), dict(train=other), dict(train=caller), dict(commit=other),
+                       dict(main=other), dict(sha=other), dict(ref='refs/heads/train/0.0.9-alpha'),
+                       dict(ref='refs/heads/feature'), dict(ref=''), dict(mode='release'), dict(mode=''),
+                       dict(commit='C' * 40, train='C' * 40), dict(commit='c' * 39, train='c' * 39),
+                       dict(commit=candidate + '\n', train=candidate + '\n'), dict(acknowledgement=''),
+                       dict(actor='someone-else'), dict(event='push'), dict(event='pull_request'),
+                       dict(version='0.0.1-alpha'), dict(version='0.0.9'), dict(channel='stable'),
+                       dict(sha='a' * 39, main='a' * 39)]
+            for overrides in refused:
+                with self.subTest(refused=overrides), self.assertRaises(ValueError):
+                    alpha.resolve_run(**{**request, **overrides})
+            # The version is the candidate's own: a candidate that is not an alpha cannot be rehearsed.
+            for version in ('0.0.9', '0.0.9-beta'):
+                (root / 'Cargo.toml').write_text(f'[workspace.package]\nversion = "{version}"\n')
+                with self.subTest(candidate_version=version), self.assertRaises(ValueError):
+                    alpha.resolve_run(**request)
+            # Naming the caller's own commit is the ordinary rehearsal again, whatever the root holds.
+            (root / 'Cargo.toml').write_text('[workspace.package]\nversion = "0.0.9-alpha"\n')
+            ordinary = {**request, 'commit': caller}
+            self.assertEqual(alpha.resolve_run(**ordinary)['commit'], caller)
+
     def test_only_a_rehearsal_may_leave_main_and_a_release_never_does(self):
         version = alpha.current_alpha()[0]
         sha = 'a' * 40
@@ -218,6 +252,29 @@ class FirstAlphaTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout), (1, ''))
                 self.assertTrue(result.stderr.startswith('first_alpha: '))
                 self.assertNotIn(value, result.stderr)
+
+    def test_the_command_line_reads_the_version_of_the_checkout_it_is_given(self):
+        import subprocess
+        import sys
+        caller, candidate = 'a' * 40, 'c' * 40
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'Cargo.toml').write_text('[workspace.package]\nversion = "0.0.9-alpha"\n')
+            tool = str(ROOT / 'tools/ci/first_alpha.py')
+            result = subprocess.run([sys.executable, tool, 'train-ref', '--root', str(root)],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual((result.returncode, result.stdout.strip(), result.stderr),
+                             (0, 'refs/heads/train/0.0.9-alpha', ''))
+            arguments = [sys.executable, tool, 'resolve', '--event', 'schedule', '--actor', '', '--owner', 'owner',
+                         '--ref', 'refs/heads/main', '--sha', caller, '--main', caller, '--train', candidate,
+                         '--commit', candidate, '--version', '0.0.9-alpha', '--channel', '', '--mode', 'rehearsal',
+                         '--acknowledgement', 'unsigned-first-alpha', '--root', str(root)]
+            result = subprocess.run(arguments, capture_output=True, text=True, timeout=30)
+            self.assertEqual((result.returncode, result.stderr), (0, ''))
+            self.assertEqual(result.stdout.splitlines()[:2], [f'commit={candidate}', 'version=0.0.9-alpha'])
+            wrong = [*arguments[:-1], str(ROOT)]
+            result = subprocess.run(wrong, capture_output=True, text=True, timeout=30)
+            self.assertEqual((result.returncode, result.stdout), (1, ''))
 
     def test_publication_requires_exact_main_and_explicit_acknowledgement(self):
         alpha.authorize('a'*40, 'a'*40, 'refs/heads/main', 'unsigned-first-alpha')
@@ -470,6 +527,9 @@ class FirstAlphaTests(unittest.TestCase):
             'an actor guard on a build job': setter(
                 ('jobs', 'build', 'if'), "github.actor == 'someone'"),
             'inherited secrets': setter(('jobs', 'native-platform-qa', 'secrets'), 'inherit'),
+            'native QA not told which commit to test': drop(('jobs', 'native-platform-qa', 'with')),
+            'native QA testing the triggering commit': setter(
+                ('jobs', 'native-platform-qa', 'with'), {'ref': '${{ github.sha }}'}),
         }
         for label, mutate in mutations.items():
             with self.subTest(drift=label):
@@ -533,7 +593,8 @@ class FirstAlphaTests(unittest.TestCase):
         self.assertEqual(flags['ref'], 'GITHUB_REF')
         self.assertEqual(flags['main'], 'main_commit')
         self.assertEqual(flags['train'], 'train_commit')
-        self.assertEqual(set(flags), set(expected_env) | {'sha', 'ref', 'main', 'train'})
+        self.assertEqual(flags['root'], 'source')
+        self.assertEqual(set(flags), set(expected_env) | {'sha', 'ref', 'main', 'train', 'root'})
         self.assertIn('git/ref/heads/main', step['run'])
         outputs = workflow['jobs']['preflight']['outputs']
         self.assertEqual({k: v.replace(' ', '') for k, v in outputs.items()},
@@ -625,6 +686,10 @@ class FirstAlphaTests(unittest.TestCase):
                 {'run': step('preflight', 'first_alpha.py resolve')['run'].replace('git ls-remote', 'git rev-parse')}),
             'a preflight that drops the train tip': lambda: step('preflight', 'first_alpha.py resolve').update(
                 {'run': step('preflight', 'first_alpha.py resolve')['run'].replace(' --train "$train_commit"', '')}),
+            'a preflight that reads a candidate version from main': lambda: step('preflight', 'first_alpha.py resolve').update(
+                {'run': step('preflight', 'first_alpha.py resolve')['run'].replace(' --root "$source"', '')}),
+            'a preflight that never checks out the candidate': lambda: step('preflight', 'first_alpha.py resolve').update(
+                {'run': step('preflight', 'first_alpha.py resolve')['run'].replace('git worktree add --detach', 'git worktree list')}),
         }
         for label, mutate in mutations.items():
             with self.subTest(drift=label):

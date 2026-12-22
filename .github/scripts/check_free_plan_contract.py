@@ -578,11 +578,12 @@ if re.search(r'\bcargo\s+(?:build|check|test|clippy|run|install|doc|bench)\b|\br
     errors.append('dependency watch must stay compile-free')
 
 # The release train: a Friday plan that decides and reports, a smoke test of its GitHub App,
-# and a prepare job that turns the owner's go-ahead into one bot-owned branch and one pull
-# request. Later steps add cron lines and jobs, each in the same change as the reviewed values
-# below, so the contract always describes the file.
-RELEASE_TRAIN_CRONS = ('41 14 * * 5',)
-RELEASE_TRAIN_JOBS = ['plan', 'smoke', 'prepare']
+# a prepare job that turns the owner's go-ahead into one bot-owned branch and one pull
+# request, and a Saturday rehearsal of that pull request whose outcome goes into one comment
+# on the week's train issue. Later steps add cron lines and jobs, each in the same change as
+# the reviewed values below, so the contract always describes the file.
+RELEASE_TRAIN_CRONS = ('41 14 * * 5', '43 5 * * 6')
+RELEASE_TRAIN_JOBS = ['plan', 'smoke', 'prepare', 'decide-rehearse', 'rehearse', 'record']
 train = (wf/'release-train.yml').read_text(encoding='utf-8')
 train_live = '\n'.join(line for line in train.splitlines() if not line.lstrip().startswith('#'))
 train_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', train_live)
@@ -597,8 +598,9 @@ if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', train_jobs.group('body') if trai
         != RELEASE_TRAIN_JOBS):
     errors.append('the release train must contain exactly the ' + ', '.join(RELEASE_TRAIN_JOBS) + ' jobs, in that order')
 train_off_switch = (
-    "    if: ${{ (github.event_name != 'schedule' || vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only'"
-    " || vars.AUTOMEXIA_RELEASE_TRAIN == 'on') && (github.event_name != 'pull_request'"
+    "    if: ${{ (github.event_name != 'schedule' || (github.event.schedule == '41 14 * * 5'"
+    " && (vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on')))"
+    " && (github.event_name != 'pull_request'"
     " || github.event.pull_request.head.repo.full_name == github.repository)"
     " && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan' || inputs.mode == 'prepare') }}\n"
 )
@@ -607,12 +609,45 @@ train_prepare_condition = (
     " && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') || (github.event_name == 'workflow_dispatch'"
     " && inputs.mode == 'prepare' && inputs.now == '')) }}\n"
 )
+train_rehearsal_condition = (
+    "    if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'schedule'"
+    " && github.event.schedule == '43 5 * * 6' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on')"
+    " || (github.event_name == 'workflow_dispatch' && inputs.mode == 'rehearse')) }}\n"
+)
+# The whole job that builds the candidate, so nothing can be added to it: no secret, no
+# other mode, no other commit, no other permission.
+train_rehearse_job = (
+    '    name: Rehearsal\n'
+    '    needs: decide-rehearse\n'
+    "    if: ${{ needs.decide-rehearse.outputs.decision == 'rehearse' }}\n"
+    '    uses: ./.github/workflows/first-alpha.yml\n'
+    '    permissions:\n      contents: read\n      actions: read\n'
+    '    with:\n'
+    '      version: ${{ needs.decide-rehearse.outputs.version }}\n'
+    '      commit: ${{ needs.decide-rehearse.outputs.head }}\n'
+    '      mode: rehearsal\n'
+    '      acknowledgement: unsigned-first-alpha\n\n'
+)
 for required, boundary, *count in (
     ('  pull_request:\n    branches: [main]\n    paths:\n      - .github/workflows/release-train.yml\n'
      '      - tools/ci/release_train.py\npermissions:\n', 'a pull-request trigger limited to its own files'),
-    ('concurrency:\n  group: release-train\n  cancel-in-progress: false\n', 'a single in-flight run that never cancels'),
+    ('concurrency:\n  group: release-train-${{ (github.event.schedule == \'43 5 * * 6\' || inputs.mode == \'rehearse\')'
+     " && 'rehearsal' || 'plan' }}\n  cancel-in-progress: false\n",
+     'one in-flight run per kind that never cancels, so a rehearsal does not hold up a plan'),
     (train_off_switch, 'its fail-safe repository-variable off switch that also skips fork pull requests'),
     (train_prepare_condition, 'a prepare job that never runs for a pull request or a simulated clock and, on a schedule, only when the variable is on'),
+    (train_rehearsal_condition, 'a rehearsal that runs only from main, on its Saturday cron when the variable is on or on dispatch'),
+    ('    needs: [decide-rehearse, rehearse]\n', 'the record job depending on the decision and the rehearsal'),
+    ("    if: ${{ always() && needs.decide-rehearse.result == 'success' }}\n",
+     'a record that runs after every outcome of a decided rehearsal'),
+    ('python3 code/tools/ci/train_rehearsal.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"',
+     'the rehearsal decision written to the job summary'),
+    ('python3 code/tools/ci/train_rehearsal.py record ', 'the outcome recorded by the tool from the code checkout'),
+    ('          RESULT: ${{ needs.rehearse.result }}\n', 'the record told how the rehearsal ended'),
+    ('    permissions:\n      contents: read\n      checks: read\n      pull-requests: read\n    steps:\n',
+     'the rehearsal decision\'s three read-only permissions'),
+    ('    permissions:\n      contents: read\n      actions: read\n      issues: write\n    steps:\n',
+     'the record job\'s two read permissions and its one issue write'),
     ('    needs: plan\n', 'the prepare job depending on the plan'),
     ('permissions:\n  contents: read\nconcurrency:', 'read-only workflow permissions'),
     ('    permissions:\n      contents: read\n      actions: read\n      checks: read\n      issues: read\n'
@@ -630,7 +665,7 @@ for required, boundary, *count in (
 ):
     if train_live.count(required) != (count[0] if count else 1):
         errors.append(f'the release train is missing {boundary}')
-if (train_live.count('    runs-on: ubuntu-24.04\n') != 3 or train_live.count('    timeout-minutes: 10\n') != 2
+if (train_live.count('    runs-on: ubuntu-24.04\n') != 5 or train_live.count('    timeout-minutes: 10\n') != 4
         or train_live.count('    timeout-minutes: 15\n') != 1):
     errors.append('the release train jobs must run on the GitHub-Free Ubuntu runner with their reviewed timeouts')
 if train_live.count('persist-credentials: false') != train_live.count('uses: actions/checkout@'):
@@ -638,23 +673,28 @@ if train_live.count('persist-credentials: false') != train_live.count('uses: act
 if re.search(r'(?m)^\s*(?:continue-on-error|workflow_run|pull_request_target)\b|\bself-hosted\b|secrets:\s*inherit',
              train_live):
     errors.append('the release train must stay hosted, unable to ignore failures and free of privileged triggers')
-train_split = re.split(r'(?m)^  (plan|smoke|prepare):\n', train_live.split('\njobs:\n', 1)[-1])
+train_split = re.split(r'(?m)^  (plan|smoke|prepare|decide-rehearse|rehearse|record):\n', train_live.split('\njobs:\n', 1)[-1])
 train_job_texts = dict(zip(train_split[1::2], train_split[2::2]))
 if set(train_job_texts) != set(RELEASE_TRAIN_JOBS):
     errors.append('the release train jobs could not be read')
 else:
     write_grants = {name: re.findall(r'(?m)^\s*([a-z-]+):\s*write\b', text) for name, text in train_job_texts.items()}
-    if (write_grants['plan'] or write_grants['smoke']
-            or write_grants['prepare'] != ['permission-contents', 'permission-pull-requests', 'permission-issues']):
-        errors.append('only the release train prepare job may write, and only through its three App token permissions')
+    if (write_grants['plan'] or write_grants['smoke'] or write_grants['decide-rehearse'] or write_grants['rehearse']
+            or write_grants['prepare'] != ['permission-contents', 'permission-pull-requests', 'permission-issues']
+            or write_grants['record'] != ['issues']):
+        errors.append('only the release train prepare job may write through its three App token permissions, '
+                      'and only its record job may write issues')
     if re.findall(r'(?m)^\s*permission-(?!administration: read|contents: write|pull-requests: write|issues: write)',
                   train_live):
         errors.append('the release train may request no App permission beyond Administration read and the three prepare writes')
+    if train_job_texts['rehearse'] != train_rehearse_job:
+        errors.append('the release train rehearsal job may only call the first-alpha rehearsal of the decided commit')
     for name, text in train_job_texts.items():
-        if re.search(r'(?m)^\s*permissions:\s*\n(?:\s+[a-z-]+: (?:read)\n)*\s+[a-z-]+: (?:write|admin)', text):
+        if name != 'record' and re.search(r'(?m)^\s*permissions:\s*\n(?:\s+[a-z-]+: (?:read)\n)*\s+[a-z-]+: (?:write|admin)', text):
             errors.append(f'the release train {name} job may not widen its GITHUB_TOKEN permissions')
-    if re.search(r'(?m)^\s*environment\s*:|\bsecrets\.', train_job_texts['plan']):
-        errors.append('the release train plan job may not use an environment or a secret')
+    for name in ('plan', 'decide-rehearse', 'rehearse', 'record'):
+        if re.search(r'(?m)^\s*environment\s*:|\bsecrets\b', train_job_texts[name]):
+            errors.append(f'the release train {name} job may not use an environment or a secret')
     for name in ('smoke', 'prepare'):
         text = train_job_texts[name]
         if (len(re.findall(r'(?m)^    environment: release-prepare$', text)) != 1
@@ -761,14 +801,14 @@ capacity_retry_live = re.sub(
 capacity_retry_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
 if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', capacity_retry_triggers.group('body')) if capacity_retry_triggers else ())
         != {'workflow_run', 'workflow_dispatch'}):
-    errors.append('runner capacity retry must run only after a CI or first-alpha run and by manual dispatch')
+    errors.append('runner capacity retry must run only after a CI, first-alpha or release train run and by manual dispatch')
 capacity_retry_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
 if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', capacity_retry_jobs.group('body') if capacity_retry_jobs else '')
         != ['retry']):
     errors.append('runner capacity retry must contain exactly one job')
 for required, boundary in (
-    ('  workflow_run:\n    workflows: [CI, First alpha release]\n    types: [completed]\n',
-     'a trigger limited to completed CI and first-alpha release runs'),
+    ('  workflow_run:\n    workflows: [CI, First alpha release, Release train]\n    types: [completed]\n',
+     'a trigger limited to completed CI, first-alpha release and release train runs'),
     ('permissions: {}\n', 'an empty workflow-level permission set'),
     ('    permissions:\n      actions: write\n      checks: read\n      contents: read\n',
      'exactly the Actions write, checks read and contents read job permissions'),
@@ -811,10 +851,18 @@ if not re.search(r'(?m)^name: First alpha release$', (wf/'first-alpha.yml').read
         'runner capacity retry reacts to the first-alpha build by name, '
         'so first-alpha.yml must keep the name First alpha release'
     )
+if not re.search(r'(?m)^name: Release train$', (wf/'release-train.yml').read_text(encoding='utf-8')):
+    errors.append(
+        'runner capacity retry reacts to the release train by name, '
+        'so release-train.yml must keep the name Release train'
+    )
 
 native_accessibility = (wf/'accessibility-native.yml').read_text(encoding='utf-8')
 trigger = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', native_accessibility)
-if not trigger or trigger.group('body').strip() != 'workflow_call:\n  workflow_dispatch:':
+expected_trigger = ('workflow_call:\n    inputs:\n      ref:\n'
+                    "        description: Commit to test; empty means the commit this run started from\n"
+                    "        type: string\n        required: false\n        default: ''\n  workflow_dispatch:")
+if not trigger or trigger.group('body').strip() != expected_trigger:
     errors.append('native accessibility assurance must remain manual or release-reusable only')
 # Another Mac job may use the same matrix. It cannot stand in for missing AX
 # runners, commands or bounds in the job that actually owns native AX evidence.
@@ -839,6 +887,9 @@ checkouts = re.findall(r'(?ms)^      - uses: actions/checkout@[^\n]+\n(.*?)(?=^ 
 if not checkouts or any(re.findall(r'(?m)^          persist-credentials: *([^\n]+)', checkout) != ['false']
                         for checkout in checkouts):
     errors.append('native accessibility assurance requires disabled credential persistence for every checkout')
+if any(re.findall(r'(?m)^          ref: *([^\n]+)', checkout) != ['${{ inputs.ref || github.sha }}']
+       for checkout in checkouts):
+    errors.append('native accessibility assurance must test the commit its caller names')
 
 contract = json.loads((root/'repository-protection.json').read_text(encoding='utf-8'))
 if contract.get('mode') != 'github-free-private':

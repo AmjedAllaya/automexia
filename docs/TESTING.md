@@ -3049,6 +3049,18 @@ head commit), which must be an error and not a skip. Consistency tests keep the
 check names, the pull-request-only gate, the dependency-watch issue title and the
 workflow file names the rules read in step with the workflows themselves.
 
+`test_train_rehearsal.py` proves the Saturday decision and record against an in-memory
+GitHub that applies the real client's path allowlist. The decision is refused with a
+named reason for no release pull request or two, a fork or look-alike branch, a
+version or head of the wrong shape, a branch behind the default branch or one whose
+position GitHub did not report, and a gate that never ran, has not finished or did not
+pass; hostile branch names are cleaned, bounded and shown only in code spans. The record
+creates the week's issue once, updates its one comment in place, writes nothing when
+nothing changed, ignores a comment by anyone but the workflow's bot or one that only
+quotes the marker, walks several pages, and puts no unvalidated decision or result on
+the issue. Invalid evidence is an error, while a missing record says the run stopped
+before its evidence job.
+
 The release train workflow's boundary is frozen by `test_free_plan_contract.py`:
 mutations of the cron line, an extra cron line, a changed trigger, a widened pull
 request path, a cancelling concurrency group, a weakened or removed off switch, the
@@ -3138,6 +3150,10 @@ refused), that a release never leaves `main`, that the bundle name and manifest
 channel differ between the modes and an unknown mode is refused, and that the
 real workflow keeps the release signing key in a step that runs only in release
 mode and a generated, removed key in a step that runs only in rehearsal mode.
+A rehearsal called from the tip of `main` for the tip of the train branch is accepted,
+and a different caller, a stale tip, another branch, a malformed hash or a release is
+refused; the version is read from the candidate checkout, and native platform QA is
+told which commit to test.
 Twenty-nine single drifts of the workflow around the signing steps, the manifest
 mode, the evidence job (its name, condition, needs, permissions, retention and
 secrets) and the train-branch lookup each fail the structure check.
