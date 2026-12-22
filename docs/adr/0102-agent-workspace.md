@@ -121,6 +121,105 @@ Windows console launcher carrying a hook's pipes, the exact Codex `apply_patch`
 input shape, and real agents end to end on each platform. These must be run and
 reported before the feature is described as supported on those paths.
 
+## 2026-12-22 amendment: interrupted turns and event coverage
+
+Hook formats were checked against both vendors' current documentation. Their
+approval answers and the Codex `apply_patch` input still match what the adapters
+send and read. Two things were missing.
+
+A turn the user interrupts ends with an `Interrupt` event, not with `Stop`, so a
+pane could show `working` until the next prompt or the six-hour silence expiry.
+Both agents now register `Interrupt`; the pane goes to `idle`. When a turn ends
+by `Stop`, `StopFailure`, `Interrupt`, `SessionStart` or `SessionEnd`, any
+approval card of that pane is withdrawn, because the agent no longer waits for
+it. The hook that waited gets "no opinion", the audit log records the card as
+`defer` with source `cancelled`, and an interrupt is recorded as
+`turn.interrupted`. Other panes and ordinary events leave cards alone.
+
+Claude Code also sends notifications when a tool asks the user a question
+(`elicitation_dialog`, `elicitation_url_dialog`) or a background agent needs
+input (`agent_needs_input`); these now count as waiting for the user like a
+permission or idle prompt. Codex gives `SessionEnd` and `Interrupt` hooks one
+second by default and at most three, which a hook that first starts PowerShell
+can exceed; the installer now writes `timeout = 3` for those two. Codex has no
+hook for a failed turn or a question, so its panes cannot show `failed` or a
+question; this is stated in the user guide.
+
+The new event kind is added to the spool vocabulary without a protocol version
+change: an older host that reads a request with an unknown kind rejects that one
+request and counts it, and the hook has already answered "no opinion". Existing
+installs pick up the new hooks by running `automexia agent hooks install` again;
+`automexia agent doctor` reports the missing ones. This is covered by unit tests
+only; real agent sessions have not been run, see the evidence section.
+
+## 2026-12-22 amendment: alerts from the board
+
+The board already knew when a card waited, but nothing told the person unless
+the board was the pane in front. It now writes standard terminal sequences that
+Automexia already understands, so no core change or new hosting point was
+needed: a window title with the number of waiting cards (OSC 2), a bell, and a
+desktop notification request (OSC 777, ADR 0111). The core still decides
+whether to show a requested notification (window in the background, at most
+three in five seconds, `notifications.from-output` off switch). A card is
+announced once; answering or expiry updates the title only. The text is the
+agent's display name and a bounded, sanitized tool name, never a command, path
+or directory, and `;` and control characters are removed so it cannot end its
+sequence or add parameters. Nothing is written unless the board draws to a
+terminal, and `--no-alerts` turns all three off.
+
+One-key answers were considered and not built. Reading single keypresses needs
+raw terminal mode on every platform, and a stray `a` typed into the wrong pane
+would approve a command. The line plus Enter stays the deliberate confirmation.
+
+A card drawn by Automexia itself, outside any pane, would need a new hosting
+point in the extension API, a renderer overlay with keyboard, mouse and
+accessibility handling, and the footer exception ADR 0008 forbids. It is still
+open and still needs native rendering evidence; see Follow-ups.
+
+## 2026-12-22 amendment: guided setup
+
+Connecting an agent took five manual steps. `automexia agent setup` runs the
+existing ones in order: it finds each agent's program on the `PATH`, plans the
+hook installation exactly as `hooks install` does, plans a starter rule file
+only where none exists, prints that list, and asks before writing. It adds no
+new way to edit a settings file: the same installer, the same backup, and a
+file that is not valid JSON is reported and left alone while the other agents
+are still connected. Without a terminal it refuses to write unless `--yes` is
+given, so a script cannot change files by accident; `--dry-run` never writes. An
+agent that is not found is skipped unless named with `--agent`, because
+changing the settings of a program that is not there helps nobody. The
+workspace being off does not stop setup, it only adds the way to turn it on to
+the list of next steps.
+
+The flow takes the machine as a value (search path, settings locations,
+whether a person can answer), so its tests describe a machine in a temporary
+folder and never touch the real one. It still has not been run against real
+agent settings on Windows, macOS or inside WSL.
+
+## 2026-12-22 amendment: real-session workflow
+
+The unit tests above cannot show that a vendor's agent accepts the installed
+configuration and obeys the answer, so a manual workflow, `Real agent sessions`,
+starts the real Claude Code and Codex on Linux, Windows and macOS. The owner chose
+API-key sessions on hosted runners over a session on their own computer: nothing
+runs on a workstation, the agents run in a throwaway configuration folder, and
+each vendor key reaches only the step and the process of its own agent. The
+workflow is manual because it spends credit, and the owner-only condition keeps
+a fork from starting it.
+
+Each agent runs four sessions with one `mkdir` call, under rules that allow it,
+deny it, or leave it to a card that the test approves or denies. The result is
+read from three witnesses that do not depend on one another: the marker folder,
+a trace written by the hook process (what the agent sent and was answered), and
+the audit log, which must verify. The hook is an example target in this crate
+that calls the same `hook::serve` as `amx`, so the run needs no application
+build. Claude Code documents that a `PermissionRequest` hook answers a prompt
+in `claude -p`, so its card path is required; Codex documents no approval in
+`codex exec`, so that path is only observed until a run shows what happens.
+
+No run has been made yet. The "Not yet verified natively" list above stands until
+one passes; then this section records the date, agent versions and platforms.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is

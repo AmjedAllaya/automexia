@@ -1,17 +1,24 @@
 use std::path::Path;
 
+#[cfg(feature = "planned-operations")]
 use automexia_connectivity::connections::{
-    AuthState, EnvironmentRisk, OpaqueReference, ProviderCapsule, ProviderKind,
-    ProviderProvenanceKind, CONNECTION_SCHEMA_VERSION,
+    AuthState, ProviderCapsule, CONNECTION_SCHEMA_VERSION,
 };
+use automexia_connectivity::connections::{
+    EnvironmentRisk, OpaqueReference, ProviderKind, ProviderProvenanceKind,
+};
+#[cfg(feature = "planned-operations")]
 use automexia_devops_kubernetes::{
     auth_state_for_failure, build_authentication_check, build_context_inspection,
-    build_context_template, build_exec, build_provider_quick_action,
-    kubectl_compatibility, kubectl_supports_native_exec_policy, merge_sources,
-    parse_private_transient_source, revalidate_reviewed_source, review_exec_plugin,
-    review_granted_source, ExactExecPluginGrant, ExecPluginPolicy, KubeAdapterErrorCode,
-    KubeClientCompatibility, KubeProviderRelation, KubePublicFailure,
-    KubeconfigSourceGrant, KUBECTL_EXECUTABLE_ID, MANIFEST, MAX_KUBECONFIG_BYTES,
+    build_exec, build_provider_quick_action, kubectl_compatibility,
+    kubectl_supports_native_exec_policy, review_exec_plugin, ExactExecPluginGrant,
+    KubeClientCompatibility, KubePublicFailure, KUBECTL_EXECUTABLE_ID,
+};
+use automexia_devops_kubernetes::{
+    build_context_template, merge_sources, parse_private_transient_source,
+    revalidate_reviewed_source, review_granted_source, ExecPluginPolicy,
+    KubeAdapterErrorCode, KubeProviderRelation, KubeconfigSourceGrant, MANIFEST,
+    MAX_KUBECONFIG_BYTES,
 };
 use automexia_extension_api::Capability;
 
@@ -69,6 +76,7 @@ fn transient(
     .unwrap()
 }
 
+#[cfg(feature = "planned-operations")]
 fn capsule() -> ProviderCapsule {
     let merged = merge_sources(vec![transient(
         "prod",
@@ -397,6 +405,7 @@ fn merge_preserves_source_order_and_rejects_collisions_and_ambiguity() {
     );
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn capsule_pins_public_context_and_non_mutating_exact_cli_plans() {
     let capsule = capsule();
@@ -490,6 +499,7 @@ fn capsule_pins_public_context_and_non_mutating_exact_cli_plans() {
         .any(|args| args == ["use-context", "prod"]));
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn exact_exec_review_is_capsule_bound_and_stays_nonactivated() {
     let source = transient("prod", "cluster", "user", "payments");
@@ -537,6 +547,7 @@ fn exact_exec_review_is_capsule_bound_and_stays_nonactivated() {
     );
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn version_and_failure_states_are_explicit() {
     assert_eq!(

@@ -1,0 +1,46 @@
+{
+  "bump": "patch",
+  "candidate_version": "0.0.7-alpha",
+  "channel": "alpha",
+  "decision": "skip",
+  "facts": {
+    "cargo_version": "0.0.6-alpha",
+    "fragments": {
+      "breaking": 0,
+      "categories": {
+        "Added": 0,
+        "Changed": 0,
+        "Deprecated": 0,
+        "Fixed": 0,
+        "Removed": 0,
+        "Security": 0
+      },
+      "entries": 0,
+      "fragments": 0,
+      "problems": [],
+      "user_visible": false
+    },
+    "previous_release": {
+      "published_at": "2026-12-21T10:37:00Z",
+      "tag": "v0.0.6-alpha",
+      "version": "0.0.6-alpha"
+    }
+  },
+  "flags": [],
+  "head": "9f3c2a1b7d5e4f60a8b9c0d1e2f3a4b5c6d7e8f9",
+  "kind": "plan",
+  "now": "2026-12-25T14:41:00Z",
+  "reasons": [
+    {
+      "detail": "changes/ holds no fragment since the last release",
+      "rule": "fragments",
+      "status": "fail"
+    }
+  ],
+  "release_date": "2026-12-27",
+  "schema": 1,
+  "state_digest": "sha256:8b39e2165a6dffcf889f932c0ae97ce018274adc21b344f79237f9ba4269dab5",
+  "summary": "**Train 2026-W52: skip.** Nothing is released for Sunday 2026-12-27. Reasons:\n- fragments: changes/ holds no fragment since the last release\nThe version it would have released: 0.0.7-alpha.\n",
+  "train": "2026-W52",
+  "version": null
+}

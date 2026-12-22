@@ -281,3 +281,67 @@ fn neighbouring_modes_stay_unknown() {
         vec!["\x1b[?46;0$y", "\x1b[?1046;0$y", "\x1b[?1050;0$y"]
     );
 }
+
+// Each screen has its own kitty keyboard flags stack. `mode` mirrors the active
+// screen's top entry, and key encoding reads it, so a switch has to follow the
+// swapped stack: otherwise keys keep the other screen's encoding until the next
+// push or pop.
+
+fn kitty_bits(term: &Crosswords<Recorder>) -> u32 {
+    (term.mode & Mode::KITTY_KEYBOARD_PROTOCOL).bits()
+}
+
+#[test]
+fn every_screen_mode_follows_the_kitty_keyboard_flags_of_the_active_screen() {
+    for (enter, leave) in [
+        (&b"\x1b[?1049h"[..], &b"\x1b[?1049l"[..]),
+        (b"\x1b[?47h", b"\x1b[?47l"),
+        (b"\x1b[?1047h", b"\x1b[?1047l"),
+    ] {
+        let (mut term, mut parser, _) = terminal();
+        // The primary screen asks for disambiguated escape codes.
+        parser.advance(&mut term, b"\x1b[>1u");
+        assert_eq!(kitty_bits(&term), Mode::DISAMBIGUATE_ESC_CODES.bits());
+
+        // The alternate screen starts with no flags of its own.
+        parser.advance(&mut term, enter);
+        assert!(on_alt(&term), "{enter:?}");
+        assert_eq!(kitty_bits(&term), 0, "{enter:?}");
+        assert_eq!(term.keyboard_mode().bits(), 0, "{enter:?}");
+
+        // What it pushes stays on its stack.
+        parser.advance(&mut term, b"\x1b[>3u");
+        assert_eq!(
+            kitty_bits(&term),
+            (Mode::DISAMBIGUATE_ESC_CODES | Mode::REPORT_EVENT_TYPES).bits(),
+            "{enter:?}"
+        );
+
+        // Leaving gives the primary screen its flags back, not the program's.
+        parser.advance(&mut term, leave);
+        assert!(!on_alt(&term), "{enter:?}");
+        assert_eq!(
+            kitty_bits(&term),
+            Mode::DISAMBIGUATE_ESC_CODES.bits(),
+            "{enter:?}"
+        );
+        assert_eq!(
+            term.keyboard_mode().bits(),
+            KeyboardModes::DISAMBIGUATE_ESC_CODES.bits(),
+            "{enter:?}"
+        );
+    }
+}
+
+#[test]
+fn a_screen_with_no_kitty_flags_clears_the_mode_bits_on_entry() {
+    let (mut term, mut parser, _) = terminal();
+    // Only the alternate screen asks for flags; the primary screen has none.
+    parser.advance(&mut term, b"\x1b[?1049h\x1b[>1u");
+    assert_eq!(kitty_bits(&term), Mode::DISAMBIGUATE_ESC_CODES.bits());
+    parser.advance(&mut term, b"\x1b[?1049l");
+    assert_eq!(kitty_bits(&term), 0);
+    // Entering again finds the stack the program left behind.
+    parser.advance(&mut term, b"\x1b[?1049h");
+    assert_eq!(kitty_bits(&term), Mode::DISAMBIGUATE_ESC_CODES.bits());
+}

@@ -34,6 +34,11 @@ contents:
     expand: true
     file_info:
       mode: 0755
+  - src: ${AUTOMEXIA_UPDATE_HELPER_BINARY}
+    dst: /usr/bin/automexia-update-helper
+    expand: true
+    file_info:
+      mode: 0755
   - src: packaging/linux/automexia-terminal.desktop
     dst: /usr/share/applications/automexia-terminal.desktop
     file_info:
@@ -73,6 +78,22 @@ contents:
   - src: shell-integration/
     dst: /usr/share/automexia/shell-integration
     type: tree
+  - src: ${AUTOMEXIA_DEB_RECEIPT}
+    dst: /usr/share/automexia/install-receipt.json
+    expand: true
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: ${AUTOMEXIA_RPM_RECEIPT}
+    dst: /usr/share/automexia/install-receipt.json
+    expand: true
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: packaging/linux/io.github.AmjedAllaya.AutomexiaTerminal.policy
+    dst: /usr/share/polkit-1/actions/io.github.AmjedAllaya.AutomexiaTerminal.policy
+    file_info:
+      mode: 0644
   - src: ${AUTOMEXIA_TERMINFO_ROOT}/
     dst: /usr/share/terminfo
     type: tree

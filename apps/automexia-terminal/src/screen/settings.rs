@@ -26,7 +26,8 @@ impl Screen<'_> {
         let fallback =
             crate::renderer::ui_theme::UiTheme::from_colors(&self.renderer.named_colors)
                 .blue;
-        let current = self.context_manager.custom_color(index).unwrap_or(fallback);
+        let custom = self.context_manager.custom_color(index);
+        let current = custom.unwrap_or(fallback);
         let mut entry = SettingDescriptor::boolean(
             id,
             Section::Appearance,
@@ -46,7 +47,8 @@ impl Screen<'_> {
             return;
         };
         self.open_settings_view(catalog);
-        self.settings_view.open_tab_color_editor(target);
+        self.settings_view
+            .open_tab_color_editor(target, custom.is_some());
         self.fit_settings_view();
         self.mark_dirty();
     }

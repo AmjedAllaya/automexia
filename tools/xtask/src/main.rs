@@ -1,5 +1,6 @@
 mod chrome_contract;
 mod completion;
+mod install_receipt;
 mod keybindings;
 mod launch_copies;
 mod launch_profile;
@@ -18,7 +19,7 @@ use process_wrap::std::JobObject;
 #[cfg(unix)]
 use process_wrap::std::ProcessGroup;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -233,12 +234,17 @@ fn dispatch(args: Vec<String>) -> TaskResult {
         [command, flag, version] if command == "release" && flag == "--version" => {
             release(version)
         }
+        [command, scope, changelog_args @ ..]
+            if command == "changelog" && scope == "assemble" =>
+        {
+            changelog_assemble(changelog_args)
+        }
         _ => Err(usage()),
     }
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <dev [-- APP_ARGS...]|ready|run [-- APP_ARGS...]|doctor|completion COMMAND [OPTIONS]|storage|cache <status [--warn-gib N]|gc [--scope automatic|tools|worktrees|all] [--grace-hours N] [--apply]>|visual-diff --expected PATH --actual PATH --config PATH --diff PATH --report PATH [--expected-metadata PATH --actual-metadata PATH]|visual-diff --validate-metadata PATH --image PATH|visual-diff --compare-receipts --expected-metadata PATH --actual-metadata PATH --actual PATH --report PATH|check|ci|assurance <check-policy|install-tools|initialize-vet|install-hook|audit-history-secrets|pre-push|release-local|deep-source>|qa --full [--bundle]|verify architecture|verify identity|verify provenance|verify keybindings|verify all|generate keybindings <--version 1.3.1|--check>|test keybindings|test conformance|test ssh-integration|test resize-stress [--native-gui]|test image-rendering [--native-gui]|test image-decoder-fuzz [--seconds N]|test session-clone [--native-windows|--native-wsl]|package --check|package --target TARGET|release --version VERSION>".into()
+    "usage: cargo xtask <dev [-- APP_ARGS...]|ready|run [-- APP_ARGS...]|doctor|completion COMMAND [OPTIONS]|storage|cache <status [--warn-gib N]|gc [--scope automatic|tools|worktrees|all] [--grace-hours N] [--apply]>|visual-diff --expected PATH --actual PATH --config PATH --diff PATH --report PATH [--expected-metadata PATH --actual-metadata PATH]|visual-diff --validate-metadata PATH --image PATH|visual-diff --compare-receipts --expected-metadata PATH --actual-metadata PATH --actual PATH --report PATH|check|ci|assurance <check-policy|install-tools|initialize-vet|install-hook|audit-history-secrets|pre-push|release-local|deep-source>|qa --full [--bundle]|verify architecture|verify identity|verify provenance|verify keybindings|verify all|generate keybindings <--version 1.3.1|--check>|test keybindings|test conformance|test ssh-integration|test resize-stress [--native-gui]|test image-rendering [--native-gui]|test image-decoder-fuzz [--seconds N]|test session-clone [--native-windows|--native-wsl]|changelog assemble --version VERSION [--date YYYY-MM-DD] [--dry-run|--check|--json|--notes-section|--strict]|package --check|package --target TARGET|release --version VERSION>".into()
 }
 
 fn cache(arguments: &[String]) -> TaskResult {
@@ -2960,6 +2966,7 @@ fn verify_architecture() -> TaskResult {
             "automexia-connectivity",
             &[
                 "automexia-extension-api",
+                "automexia-strict-json",
                 "base64",
                 "blake3",
                 "criterion",
@@ -3090,6 +3097,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ecosystem",
             &[
+                "automexia-strict-json",
                 "criterion",
                 "proptest",
                 "serde",
@@ -4686,7 +4694,7 @@ fn package_check() -> TaskResult {
     Ok(())
 }
 
-fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 4] {
+fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 5] {
     let suffix = if target.contains("windows") {
         ".exe"
     } else {
@@ -4697,6 +4705,7 @@ fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 4] {
         binary.with_file_name(format!("amx{suffix}")),
         binary.with_file_name(format!("automexia-suggestion-helper{suffix}")),
         binary.with_file_name(format!("automexia-ssh-helper{suffix}")),
+        binary.with_file_name(format!("automexia-update-helper{suffix}")),
     ]
 }
 
@@ -4904,6 +4913,7 @@ fn portable_archive(
         128,
         32 * 1024 * 1024,
     )?;
+    install_receipt::write_portable_receipt(&staging, target)?;
     let archive = output.join(format!(
         "{}-{}-{target}.{extension}",
         identity.package_name, identity.version
@@ -5051,6 +5061,9 @@ fn package_linux(
     } else {
         return Err(format!("unsupported Linux package architecture: {target}"));
     };
+    let [deb_receipt, rpm_receipt] =
+        install_receipt::write_system_receipts(output, target)?;
+
     for format in ["deb", "rpm"] {
         let mut nfpm = Command::new("nfpm");
         nfpm.args([
@@ -5077,6 +5090,12 @@ fn package_linux(
             "AUTOMEXIA_SSH_HELPER_BINARY",
             binary.with_file_name("automexia-ssh-helper"),
         )
+        .env(
+            "AUTOMEXIA_UPDATE_HELPER_BINARY",
+            binary.with_file_name("automexia-update-helper"),
+        )
+        .env("AUTOMEXIA_DEB_RECEIPT", &deb_receipt)
+        .env("AUTOMEXIA_RPM_RECEIPT", &rpm_receipt)
         .env("AUTOMEXIA_MANPAGE", &manpage)
         .env("AUTOMEXIA_CHANGELOG", &changelog)
         .env("AUTOMEXIA_DEBIAN_CHANGELOG", &debian_changelog)
@@ -5143,12 +5162,13 @@ fn release(version: &str) -> TaskResult {
         version == identity.version,
         &format!("release version must match workspace {}", identity.version),
     )?;
-    if assemble_changelog(version)? {
-        return Err(
-            "CHANGELOG.md was assembled and consumed fragments; review and commit those release-preparation changes before tagging"
-                .into(),
-        );
-    }
+    changelog_assemble(&["--check".into(), "--version".into(), version.into()]).map_err(
+        |error| {
+            format!(
+                "{error}; run `cargo xtask changelog assemble --version {version}`, then review and commit the release-preparation changes before tagging"
+            )
+        },
+    )?;
     package_check()?;
     let brand = read(&root().join("assets/brand/ASSET-MANIFEST.toml"))?;
     let brand: toml::Value = toml::from_str(&brand)
@@ -5194,128 +5214,58 @@ fn release(version: &str) -> TaskResult {
     Ok(())
 }
 
-fn assemble_changelog(version: &str) -> TaskResult<bool> {
-    const CATEGORIES: [&str; 6] = [
-        "Added",
-        "Changed",
-        "Fixed",
-        "Security",
-        "Deprecated",
-        "Removed",
-    ];
-    let directory = root().join("changes");
-    let mut fragments = fs::read_dir(&directory)
-        .map_err(|error| format!("could not read {}: {error}", directory.display()))?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension().and_then(OsStr::to_str) == Some("md")
-                && path.file_name().and_then(OsStr::to_str) != Some("README.md")
-        })
-        .collect::<Vec<_>>();
-    fragments.sort();
-
-    let changelog_path = root().join("CHANGELOG.md");
-    let changelog = read(&changelog_path)?;
-    let version_heading = format!("## [{version}]");
-    if fragments.is_empty() {
-        require(
-            changelog.contains(&version_heading),
-            "release has neither changelog fragments nor an assembled version section",
-        )?;
-        return Ok(false);
-    }
-    require(
-        !changelog.contains(&version_heading),
-        "release version is already assembled but unconsumed fragments remain",
-    )?;
-
-    let marker = "## [Unreleased]\n";
-    let marker_index = changelog
-        .find(marker)
-        .ok_or("CHANGELOG.md is missing the Unreleased heading")?;
-    let after_marker = marker_index + marker.len();
-    let next_section = changelog[after_marker..]
-        .find("\n## [")
-        .map(|offset| after_marker + offset)
-        .unwrap_or(changelog.len());
-    require(
-        changelog[after_marker..next_section].trim().is_empty(),
-        "move Unreleased changelog text into reviewed fragments before assembly",
-    )?;
-
-    let mut grouped: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for path in &fragments {
-        let content = read(path)?;
-        let mut lines = content.lines();
-        let heading = lines.next().unwrap_or_default().trim();
-        let category = CATEGORIES
-            .iter()
-            .copied()
-            .find(|category| *category == heading)
-            .ok_or_else(|| {
-                format!(
-                    "{} has invalid changelog category {heading:?}",
-                    display_relative(path)
-                )
-            })?;
-        let body = lines.collect::<Vec<_>>().join("\n").trim().to_owned();
-        require(
-            body.starts_with("- "),
-            &format!(
-                "{} must contain Markdown bullet entries",
-                display_relative(path)
-            ),
-        )?;
-        grouped.entry(category).or_default().push(body);
-    }
-    let date = env::var("AUTOMEXIA_RELEASE_DATE").unwrap_or_else(|_| {
-        Command::new("git")
-            .args(["show", "-s", "--format=%cs", "HEAD"])
-            .current_dir(root())
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "DATE-REQUIRED".to_owned())
-    });
-    require(
-        date.len() == 10 && date.as_bytes()[4] == b'-' && date.as_bytes()[7] == b'-',
-        "AUTOMEXIA_RELEASE_DATE must use YYYY-MM-DD",
-    )?;
-
-    let mut release_notes = format!("\n## [{version}] - {date}\n");
-    for category in CATEGORIES {
-        let Some(entries) = grouped.get(category) else {
-            continue;
-        };
-        release_notes.push_str(&format!("\n### {category}\n\n"));
-        release_notes.push_str(&entries.join("\n"));
-        release_notes.push('\n');
-    }
-    let assembled = format!(
-        "{}{}{}{}",
-        &changelog[..after_marker],
-        release_notes,
-        if changelog[next_section..].starts_with('\n') {
-            ""
-        } else {
-            "\n"
-        },
-        &changelog[next_section..]
-    );
-    fs::write(&changelog_path, assembled).map_err(|error| {
-        format!("could not write {}: {error}", changelog_path.display())
-    })?;
-    for path in fragments {
-        fs::remove_file(&path)
-            .map_err(|error| format!("could not consume {}: {error}", path.display()))?;
+/// `cargo xtask changelog assemble` only delegates: the weekly release train runs the
+/// same Python tool, so exactly one implementation assembles the changelog everywhere.
+fn changelog_assemble(arguments: &[String]) -> TaskResult {
+    let program =
+        python_program().ok_or("Python 3 is required to assemble the changelog")?;
+    let mut forwarded = arguments.to_vec();
+    if changelog_needs_default_date(&forwarded) {
+        forwarded.push("--date".into());
+        forwarded.push(release_date()?);
     }
     println!(
-        "PASS: assembled {version} changelog; commit before creating the release tag"
+        "+ {program} tools/ci/changelog_assemble.py {}",
+        forwarded.join(" ")
     );
-    Ok(true)
+    let mut command = Command::new(program);
+    command
+        .arg("tools/ci/changelog_assemble.py")
+        .args(&forwarded)
+        .current_dir(root());
+    run_command(command, "changelog assembly")
+}
+
+/// A write or a dry run needs a date. `--check`, `--json` and `--notes-section` do not,
+/// and an explicit `--date` always wins.
+fn changelog_needs_default_date(arguments: &[String]) -> bool {
+    let has = |flag: &str| arguments.iter().any(|argument| argument == flag);
+    has("--version")
+        && !has("--date")
+        && !has("--check")
+        && !has("--json")
+        && !has("--notes-section")
+}
+
+/// The release date comes from `AUTOMEXIA_RELEASE_DATE` or else from the committer date
+/// of HEAD, so the same commit always assembles the same changelog.
+fn release_date() -> TaskResult<String> {
+    if let Ok(date) = env::var("AUTOMEXIA_RELEASE_DATE") {
+        if !date.trim().is_empty() {
+            return Ok(date.trim().to_owned());
+        }
+    }
+    Command::new("git")
+        .args(["show", "-s", "--format=%cs", "HEAD"])
+        .current_dir(root())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            "no release date: pass --date YYYY-MM-DD or set AUTOMEXIA_RELEASE_DATE".into()
+        })
 }
 
 fn run_python(script: &str) -> TaskResult {
@@ -5463,6 +5413,7 @@ mod tests {
         assert!(usage().contains("test image-decoder-fuzz [--seconds N]"));
         assert!(usage().contains("test session-clone [--native-windows|--native-wsl]"));
         assert!(usage().contains("release --version"));
+        assert!(usage().contains("changelog assemble --version VERSION"));
         assert!(usage().contains("verify all"));
     }
 
@@ -5953,6 +5904,35 @@ mod tests {
     }
 
     #[test]
+    fn changelog_assembly_adds_a_default_date_only_when_it_needs_one() {
+        let arguments = |items: &[&str]| -> Vec<String> {
+            items.iter().map(|item| (*item).to_owned()).collect()
+        };
+        assert!(changelog_needs_default_date(&arguments(&[
+            "--version",
+            "0.0.7-alpha"
+        ])));
+        assert!(changelog_needs_default_date(&arguments(&[
+            "--dry-run",
+            "--version",
+            "0.0.7-alpha"
+        ])));
+        for covered in [
+            &["--version", "0.0.7-alpha", "--date", "2026-12-27"][..],
+            &["--check", "--version", "0.0.7-alpha"][..],
+            &["--json", "--version", "0.0.7-alpha"][..],
+            &["--notes-section", "--version", "0.0.7-alpha"][..],
+            &["--json"][..],
+            &[][..],
+        ] {
+            assert!(
+                !changelog_needs_default_date(&arguments(covered)),
+                "{covered:?}"
+            );
+        }
+    }
+
+    #[test]
     fn release_signing_backends_are_explicit_and_least_privilege() {
         let azure = windows_signing_requirements("azure-artifact-signing").unwrap();
         assert_eq!(azure.len(), 6);
@@ -5976,6 +5956,7 @@ mod tests {
         if env::var_os("GIT_CONFIG_COUNT").is_some() {
             return;
         }
+        use std::collections::BTreeMap;
         let command = cargo_deny_command();
         let environment = command
             .get_envs()

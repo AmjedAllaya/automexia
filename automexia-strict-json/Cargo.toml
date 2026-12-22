@@ -1,0 +1,17 @@
+[package]
+name = "automexia-strict-json"
+description = "Private strict JSON decoding for Automexia: no duplicate member names, no trailing data, bounded size, depth and strings."
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
