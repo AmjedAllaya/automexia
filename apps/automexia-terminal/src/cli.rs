@@ -179,6 +179,36 @@ pub enum CliCommand {
     Migrate(MigrationCommand),
     /// Inspect and manage declarative multi-environment workspaces.
     Workspaces(WorkspacesCommand),
+    /// Check a configuration file without opening a window or changing anything.
+    Config(ConfigCommand),
+}
+
+#[derive(Args, Debug)]
+pub struct ConfigCommand {
+    #[clap(subcommand)]
+    pub action: ConfigAction,
+}
+
+#[derive(Subcommand)]
+pub enum ConfigAction {
+    /// Report whether a configuration file loads and which settings are ignored.
+    Check {
+        /// File to check instead of the one Automexia loads.
+        #[clap(value_hint = ValueHint::FilePath)]
+        file: Option<PathBuf>,
+        /// Also fail when the file holds settings that nothing reads.
+        #[clap(long)]
+        strict: bool,
+    },
+}
+
+impl std::fmt::Debug for ConfigAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self::Check { strict, .. } = self;
+        f.debug_struct("Check")
+            .field("strict", strict)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Args)]
@@ -1109,6 +1139,7 @@ mod tests {
                 vec!["automexia", "edit", "--help"],
                 vec!["automexia", "actions", "--help"],
                 vec!["automexia", "workspaces", "put", "--help"],
+                vec!["automexia", "config", "check", "--help"],
             ] {
                 let error = Cli::command()
                     .term_width(width)
