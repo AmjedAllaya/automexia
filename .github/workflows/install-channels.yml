@@ -353,7 +353,7 @@ jobs:
             Where-Object { $_ -and (Test-Path (Join-Path $_ 'amx.exe')) } | Select-Object -First 1
           $version = "$(& (Join-Path $directory 'amx.exe') --version)"
           if ($version -ne "automexia $env:AUTOMEXIA_VERSION") { throw "unexpected version: $version" }
-          Invoke-Winget uninstall --manifest $manifest --silent --disable-interactivity
+          Invoke-Winget uninstall --manifest $manifest --silent --accept-source-agreements --disable-interactivity
       - name: Install and remove with the Scoop manifest
         shell: pwsh
         run: |
