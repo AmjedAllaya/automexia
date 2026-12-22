@@ -76,8 +76,10 @@ Facts that shape the design, all verified against the repository:
    `Automexia/<version> (<os>; <arch>)`. No telemetry is added
    ([ADR 0113](0113-weekly-release-train.md) already rules it out).
 6. **Apply with the platform's own installer, one confirmation at most.**
-   - Windows MSI: a finisher copied to a temporary folder runs the verified MSI
-     through an elevated `msiexec`. The person sees one UAC prompt.
+   - Windows MSI: a copy of the helper in a private folder verifies the package
+     again, holds it open so that it cannot be changed, and runs `msiexec`,
+     which asks for elevation itself. The person sees one UAC prompt. There is
+     no one-step rollback, because the installer refuses older versions.
    - Windows ZIP, Linux tarball: the helper replaces the files the archive
      ships, one by one behind a journal, and keeps the replaced ones inside the
      installation. Swapping the whole folder was rejected: a portable folder can

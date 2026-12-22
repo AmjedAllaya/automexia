@@ -11,6 +11,7 @@ use automexia_update::{
 };
 
 use crate::check::{newest_verified, Fetch, Problem};
+use crate::installer;
 use crate::portable::Format;
 
 /// What only the installed program knows: how it was delivered and where a
@@ -34,6 +35,19 @@ pub trait Installation {
 
     /// The files last given to [`Installation::keep_proof`].
     fn proof(&self) -> io::Result<Option<Proof>>;
+
+    /// The waiting download, held so that nobody can change it while it is read
+    /// by another program, with the path to give that program.
+    fn held(&self, name: &str) -> io::Result<Option<Held>>;
+
+    /// A private folder for the copy of the helper that runs an installer.
+    fn finisher_folder(&self) -> io::Result<PathBuf>;
+}
+
+/// A download that another program is about to read.
+pub struct Held {
+    pub path: PathBuf,
+    pub file: Box<dyn Stored>,
 }
 
 /// A kept download, read more than once from the same open file.
@@ -98,7 +112,7 @@ fn run(
     // Without a receipt this build does not know what would replace it, and it
     // downloads only what it can also install.
     let Some(artifact) = package(installation)
-        .filter(|package| Format::of(*package).is_some())
+        .filter(|package| supported(*package))
         .and_then(|package| found.release.package(package))
     else {
         return Ok(StageResult::Manual { version });
@@ -112,7 +126,12 @@ fn run(
 
 /// Whether this copy was delivered as a package the helper can install over.
 pub fn installs_itself(installation: &dyn Installation) -> bool {
-    package(installation).is_some_and(|package| Format::of(package).is_some())
+    package(installation).is_some_and(supported)
+}
+
+/// Whether the helper can install a package of this kind.
+pub(crate) fn supported(package: Package) -> bool {
+    Format::of(package).is_some() || installer::takes(package)
 }
 
 pub(crate) fn package(installation: &dyn Installation) -> Option<Package> {

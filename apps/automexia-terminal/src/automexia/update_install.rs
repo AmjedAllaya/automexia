@@ -2,7 +2,7 @@
 //! replaces files; this starts it, one step at a time, and says what happened.
 
 use std::ffi::OsStr;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -107,6 +107,15 @@ fn install_with<W: Write>(ask: Ask, running: &str, output: &mut W) -> io::Result
             )?;
             Ok(0)
         }
+        ApplyResult::Installer { version } => {
+            writeln!(
+                output,
+                "The Windows installer for Automexia {version} is starting. Approve it \
+                 when Windows asks. If it says Automexia is in use, close those windows \
+                 so it can finish."
+            )?;
+            Ok(0)
+        }
         ApplyResult::Failed { failure } => {
             writeln!(output, "Could not install the update: {failure}.")?;
             Ok(1)
@@ -158,7 +167,8 @@ fn rollback_with<W: Write>(ask: Ask, running: &str, output: &mut W) -> io::Resul
         ApplyResult::Manual => {
             writeln!(
                 output,
-                "This installation is updated by hand. Earlier versions: {RELEASES_PAGE}"
+                "Automexia cannot go back by itself on this installation. Uninstall it, \
+                 then install the earlier release from {RELEASES_PAGE}"
             )?;
             Ok(1)
         }
@@ -166,7 +176,9 @@ fn rollback_with<W: Write>(ask: Ask, running: &str, output: &mut W) -> io::Resul
             writeln!(output, "Could not go back: {failure}.")?;
             Ok(1)
         }
-        ApplyResult::Applied { .. } => unusable(Unusable::NoAnswer, output),
+        ApplyResult::Applied { .. } | ApplyResult::Installer { .. } => {
+            unusable(Unusable::NoAnswer, output)
+        }
     }
 }
 
@@ -215,11 +227,10 @@ fn ask(helper: &Path, argument: &str) -> Option<Vec<u8>> {
     }
     let mut child = command.spawn().ok()?;
     let mut answer = Vec::new();
-    let read = child
-        .stdout
-        .take()?
-        .take(MAX_REPORT_BYTES as u64 + 1)
-        .read_to_end(&mut answer);
+    // The report is one line. Reading to the end would also wait for a program
+    // the helper started, which on Windows can keep the pipe open.
+    let report = child.stdout.take()?.take(MAX_REPORT_BYTES as u64 + 1);
+    let read = BufReader::new(report).read_until(b'\n', &mut answer);
     // The pipe is closed by now, so a helper that says too much cannot block.
     let status = child.wait().ok()?;
     (read.is_ok() && status.success()).then_some(answer)
@@ -290,6 +301,23 @@ mod tests {
     }
 
     #[test]
+    fn an_installer_copy_is_told_what_happens_next() {
+        let (code, text) = said(
+            install_with,
+            &[
+                STAGED,
+                ("apply", r#""result":"installer","version":"0.0.7-alpha""#),
+            ],
+        );
+        assert_eq!(code, 0, "{text}");
+        assert!(
+            text.contains("Windows installer for Automexia 0.0.7-alpha"),
+            "{text}"
+        );
+        assert!(!text.contains("rollback"), "{text}");
+    }
+
+    #[test]
     fn nothing_is_applied_unless_a_package_was_staged() {
         for (stage, code, expected) in [
             (r#""result":"current""#, 0, "is up to date"),
@@ -356,7 +384,7 @@ mod tests {
                 "0.0.5-alpha is back",
             ),
             (r#""result":"nothing""#, 1, "no earlier version"),
-            (r#""result":"manual""#, 1, "updated by hand"),
+            (r#""result":"manual""#, 1, "cannot go back by itself"),
             (
                 r#""result":"failed","failure":"busy""#,
                 1,

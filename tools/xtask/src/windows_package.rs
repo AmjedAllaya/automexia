@@ -182,6 +182,13 @@ pub(super) fn package_windows_arm64(
     command.args(["-d", &define("ReadmePath", &workspace.join("README.md"))]);
     command.args([
         "-d",
+        &define(
+            "InstallReceiptPath",
+            &workspace.join("packaging/windows/install-receipt-arm64.json"),
+        ),
+    ]);
+    command.args([
+        "-d",
         &define("ShellIntegrationRoot", &workspace.join("shell-integration")),
     ]);
     command.args(["-o"]);

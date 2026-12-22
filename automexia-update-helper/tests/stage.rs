@@ -107,7 +107,7 @@ fn an_installation_that_is_updated_by_hand_downloads_nothing() {
         Some(r#"{"schema":9}"#),
         // Kinds that are not installed this way yet, and one the release lacks.
         Some(r#"{"schema":1,"package":"macos-dmg"}"#),
-        Some(r#"{"schema":1,"package":"windows-msi","arch":"x64"}"#),
+        Some(r#"{"schema":1,"package":"windows-msi","arch":"arm64"}"#),
         Some(r#"{"schema":1,"package":"linux-portable","arch":"arm64"}"#),
     ] {
         let memory = release();

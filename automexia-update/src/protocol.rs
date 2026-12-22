@@ -69,6 +69,8 @@ pub enum Failure {
     BadPackage,
     /// The new version did not start, so it was not installed.
     Unstartable,
+    /// Windows Installer could not be started.
+    Installer,
 }
 
 impl fmt::Display for Failure {
@@ -94,6 +96,7 @@ impl fmt::Display for Failure {
             }
             Self::BadPackage => "the package could not be unpacked safely",
             Self::Unstartable => "the new version did not start",
+            Self::Installer => "Windows Installer could not be started",
         })
     }
 }
@@ -157,9 +160,9 @@ impl ApplyReport {
         let report: Self = read(bytes)?;
         let well_formed = accepted(report.protocol, &report.installed)
             && match &report.result {
-                ApplyResult::Applied { version } | ApplyResult::Restored { version } => {
-                    Version::parse(version).is_ok()
-                }
+                ApplyResult::Applied { version }
+                | ApplyResult::Installer { version }
+                | ApplyResult::Restored { version } => Version::parse(version).is_ok(),
                 ApplyResult::Nothing
                 | ApplyResult::Manual
                 | ApplyResult::Failed { .. } => true,
@@ -173,6 +176,10 @@ impl ApplyReport {
 pub enum ApplyResult {
     /// The new version is in place; the previous one is kept.
     Applied {
+        version: String,
+    },
+    /// Windows Installer was started and finishes the job.
+    Installer {
         version: String,
     },
     /// The previous version is back in place.

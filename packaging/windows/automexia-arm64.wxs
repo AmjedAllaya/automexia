@@ -150,6 +150,9 @@
           <Component Id="AutomexiaReadmeComponent" Guid="*" Bitness="always64">
             <File Id="AutomexiaReadme" Source="$(var.ReadmePath)" Name="README.md" KeyPath="yes" />
           </Component>
+          <Component Id="AutomexiaInstallReceiptComponent" Guid="*" Bitness="always64">
+            <File Id="AutomexiaInstallReceipt" Source="$(var.InstallReceiptPath)" Name="install-receipt.json" KeyPath="yes" />
+          </Component>
           <Directory Id="AutomexiaShellIntegrationFolder" Name="shell-integration">
             <Component Id="AutomexiaShellFileAmxToolBridgePyComponent" Guid="*" Bitness="always64">
               <File Id="AutomexiaShellFileAmxToolBridgePy" Source="$(var.ShellIntegrationRoot)\amx-tool-bridge.py" Name="amx-tool-bridge.py" KeyPath="yes" />
@@ -304,6 +307,7 @@
       <ComponentRef Id="AutomexiaNoticeComponent" />
       <ComponentRef Id="AutomexiaThirdPartyComponent" />
       <ComponentRef Id="AutomexiaReadmeComponent" />
+      <ComponentRef Id="AutomexiaInstallReceiptComponent" />
       <ComponentRef Id="AutomexiaShellFileAmxToolBridgePyComponent" />
       <ComponentRef Id="AutomexiaShellBashComponent" />
       <ComponentRef Id="AutomexiaShellFileBashLoginSessionBashComponent" />

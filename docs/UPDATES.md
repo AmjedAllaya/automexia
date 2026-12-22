@@ -40,7 +40,7 @@ updater is delivery step 11.
 | 2 | The pure update library: version ordering, signature, checksum and manifest verification, and package selection | Available |
 | 3 | Release notes in a signed `update-info.json` file | Not implemented (planned, step 3) |
 | 4 | The update helper and `amx update check`, without applying anything | Available |
-| 5 | Applying and rollback for Windows packages, with the install receipt they carry | Implemented in source for the ZIP; the installer is not implemented (planned, step 5) |
+| 5 | Applying and rollback for Windows packages, with the install receipt they carry | Implemented in source; the installer has no rollback |
 | 6 | Applying and rollback for macOS | Not implemented (planned, step 6) |
 | 7 | Applying and rollback for Linux packages and portable archives | Implemented in source for the tarball; DEB and RPM are not implemented (planned, step 7) |
 | 8 | The Updates page, indicator and "What's new" | Not implemented (planned, step 8) |
@@ -74,15 +74,22 @@ reached, that the certificate was not trusted, or how long GitHub asked to wait.
 
 ## Installing an update
 
-Status: Implemented in source (portable ZIP and tarball only)
+Status: Implemented in source (portable ZIP, tarball and Windows installer)
 
 Installing is switched off until the whole update path has passed on every
 platform. To try it before then, set `AUTOMEXIA_UPDATE_PREVIEW=1`.
 
 `amx update install` downloads the newest release, verifies it, and replaces the
 files of this installation. Windows that are already open keep running the old
-version until you restart them. An installation from the Windows installer, a
-Mac disk image or a Linux package is told to download the release by hand.
+version until you restart them. An installation from a Mac disk image or a Linux
+package is told to download the release by hand.
+
+On an installation from the Windows installer, the helper gives the verified
+package to Windows Installer. Windows shows its progress and asks you to approve
+it. If Automexia is in use, Windows Installer says so; close those windows to
+finish. The new program is not started first, because an installer package
+cannot be tried without installing it; Windows Installer undoes an install that
+fails.
 
 - A package says how it was delivered in an `install-receipt.json` beside the
   program, for example `{"schema":1,"package":"linux-portable","arch":"x64"}`.
@@ -116,10 +123,13 @@ machines arrives in step 10.
 
 Status: Implemented in source (portable ZIP and tarball only)
 
-`amx update rollback` puts back the files the last install replaced. There is one
-step to go back. It does nothing if another version has been installed over the
-updated one since. A new version that does not start is never installed, so there
-is nothing to roll back in that case.
+On an installation from the Windows installer, going back means uninstalling it
+and installing the earlier release: the installer refuses older versions.
+
+For a portable installation, `amx update rollback` puts back the files the last
+install replaced. There is one step to go back. It does nothing if another
+version has been installed over the updated one since. A new version that does
+not start is never installed, so there is nothing to roll back in that case.
 
 ## Known limits
 

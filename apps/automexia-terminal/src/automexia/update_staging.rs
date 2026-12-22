@@ -8,12 +8,16 @@ use std::path::{Path, PathBuf};
 use automexia_update::checksums::{is_plain_file_name, MAX_CHECKSUMS_BYTES};
 use automexia_update::release::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES};
 use automexia_update::{MAX_RECEIPT_BYTES, RECEIPT_FILE};
-use automexia_update_helper::{Download, Installation, Proof, Stored};
+use automexia_update_helper::{
+    open_unchangeable, Download, Held, Installation, Proof, Stored,
+};
 
 use super::private_fs::{self, PrivateFsError, WriteLock};
 
 const FOLDER: &str = "updates";
 const LOCK: &str = "staging.lock";
+/// Holds the copy of the helper that runs a Windows installer.
+const FINISHER: &str = "finisher";
 /// Every release asset starts with this, so only downloads are ever cleared.
 const ASSET_PREFIX: &str = "automexia-";
 /// The signed files of the waiting release, and their size limits.
@@ -128,6 +132,28 @@ impl Installation for ThisCopy {
                 manifest,
             },
         ))
+    }
+
+    fn held(&self, name: &str) -> io::Result<Option<Held>> {
+        let path = self.folder()?.join(plain(name)?);
+        // First refuse a link, and a file that others could change.
+        if private_fs::open_private_file(&path)
+            .map_err(refused)?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let file = open_unchangeable(&path)?;
+        Ok(Some(Held {
+            path,
+            file: Box::new(file),
+        }))
+    }
+
+    fn finisher_folder(&self) -> io::Result<PathBuf> {
+        let folder = self.folder()?.join(FINISHER);
+        private_fs::ensure_private_child_directory(&folder).map_err(refused)?;
+        Ok(folder)
     }
 }
 
@@ -280,12 +306,33 @@ mod tests {
     }
 
     #[test]
+    fn an_installer_package_is_held_and_its_copy_has_a_folder_of_its_own() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = copy(root.path());
+        assert!(copy.held(NAME).unwrap().is_none());
+        download(&copy, NAME, b"package").keep().unwrap();
+
+        let mut held = copy.held(NAME).unwrap().unwrap();
+        assert_eq!(held.path.file_name().unwrap(), NAME);
+        let mut bytes = Vec::new();
+        held.file.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"package");
+
+        let finisher = copy.finisher_folder().unwrap();
+        fs::write(finisher.join("automexia-update-helper.exe"), b"copy").unwrap();
+        // A new download clears packages, not the folder of a running copy.
+        download(&copy, NAME, b"again").keep().unwrap();
+        assert!(finisher.join("automexia-update-helper.exe").is_file());
+    }
+
+    #[test]
     fn names_that_could_leave_the_folder_are_refused() {
         let root = tempfile::tempdir().unwrap();
         let copy = copy(root.path());
         for name in ["", "..", "../up", "a/b", "a\\b", ".hidden"] {
             assert!(copy.create(name).is_err(), "{name}");
             assert!(copy.staged(name).is_err(), "{name}");
+            assert!(copy.held(name).is_err(), "{name}");
         }
     }
 

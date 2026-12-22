@@ -11,7 +11,9 @@ use std::rc::Rc;
 
 use automexia_update::discovery::{RELEASES_API_URL, SIGNED_FILES};
 use automexia_update::ReleaseKey;
-use automexia_update_helper::{Download, Fetch, FetchError, Installation, Proof, Stored};
+use automexia_update_helper::{
+    Download, Fetch, FetchError, Held, Installation, Proof, Stored,
+};
 
 #[derive(Default)]
 pub struct Memory {
@@ -68,7 +70,7 @@ impl Fetch for Memory {
 // A tiny release of two portable archives, signed with a throwaway key that was
 // discarded after signing.
 pub const KEYS: &[ReleaseKey] = &[ReleaseKey {
-    public_key: "RWQlQ6DaEb/xxvXW9+CzUFjDJ9KOEIf4X/aKp8LC3TpHtjzmgLNrlc1K",
+    public_key: "RWQwcPJRCdQYI3EcVzXagaDPbEyWsE6TUlzRBofYvk8ACSh1pg8+3J4y",
     first_version: "1.0.0-alpha",
     last_version: None,
     revoked: false,
@@ -87,6 +89,11 @@ pub const ZIP: &str = "automexia-1.2.3-alpha-windows-x64-portable.zip";
 pub const ZIP_BYTES: &[u8] = include_bytes!(
     "../fixtures/throwaway-release/automexia-1.2.3-alpha-windows-x64-portable.zip"
 );
+pub const MSI: &str = "automexia-1.2.3-alpha-windows-x64-installer.msi";
+pub const MSI_BYTES: &[u8] = include_bytes!(
+    "../fixtures/throwaway-release/automexia-1.2.3-alpha-windows-x64-installer.msi"
+);
+pub const INSTALLER: &str = r#"{"schema":1,"package":"windows-msi","arch":"x64"}"#;
 pub const LINUX: &str = r#"{"schema":1,"package":"linux-portable","arch":"x64"}"#;
 pub const WINDOWS: &str = r#"{"schema":1,"package":"windows-portable","arch":"x64"}"#;
 
@@ -111,6 +118,7 @@ pub fn release() -> Memory {
     }
     memory.serve(&url(TARBALL), TARBALL_BYTES);
     memory.serve(&url(ZIP), ZIP_BYTES);
+    memory.serve(&url(MSI), MSI_BYTES);
     memory
 }
 
@@ -127,6 +135,8 @@ pub struct Installed {
     pub created: RefCell<usize>,
     pub create_error: Option<io::ErrorKind>,
     pub keep_error: bool,
+    /// Where a helper copy for the installer may be put.
+    pub finisher: Option<PathBuf>,
 }
 
 impl Installed {
@@ -191,6 +201,19 @@ impl Installation for Installed {
 
     fn proof(&self) -> io::Result<Option<Proof>> {
         Ok(self.proof.borrow().clone())
+    }
+
+    fn held(&self, name: &str) -> io::Result<Option<Held>> {
+        Ok(self.staged(name)?.map(|file| Held {
+            path: PathBuf::from(name),
+            file,
+        }))
+    }
+
+    fn finisher_folder(&self) -> io::Result<PathBuf> {
+        self.finisher
+            .clone()
+            .ok_or_else(|| io::ErrorKind::PermissionDenied.into())
     }
 }
 

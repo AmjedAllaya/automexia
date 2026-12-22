@@ -1,10 +1,10 @@
-//! Install a waiting package over a portable installation, or take it back.
+//! Install a waiting package over this installation, or take it back.
 //!
 //! Nothing from the staging folder is trusted because it is there: the signed
 //! files are verified again, the package is hashed again, and the new program has
 //! to start before a single file is replaced.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 use automexia_update::protocol::{ApplyReport, ApplyResult, Failure};
 use automexia_update::{verify_release, Channel, ReleaseKey, Version};
 
+use crate::installer;
 use crate::portable::{Folder, Format};
-use crate::stage::{matches_signature, package, Installation};
+use crate::stage::{matches_signature, package, supported, Installation};
 
 /// How long the new program may take to say its version.
 const START_LIMIT: Duration = Duration::from_secs(30);
@@ -22,14 +23,23 @@ const START_LIMIT: Duration = Duration::from_secs(30);
 /// Answers the version a program reports, or `None` if it does not start.
 pub type VersionOf<'a> = &'a dyn Fn(&Path) -> Option<Version>;
 
+/// What installing needs from the system, passed in so that it can be tested.
+pub struct System<'a> {
+    pub version_of: VersionOf<'a>,
+    /// The running helper, a copy of which runs a Windows installer.
+    pub helper: &'a Path,
+    /// Starts a program that keeps running after this one has ended.
+    pub start: &'a dyn Fn(&Path, &str) -> io::Result<()>,
+}
+
 /// Replaces this installation with the waiting package.
 pub fn apply(
     installation: &dyn Installation,
     installed: Version,
     keys: &[ReleaseKey],
-    version_of: VersionOf,
+    system: &System,
 ) -> ApplyReport {
-    let result = try_apply(installation, installed, keys, version_of)
+    let result = try_apply(installation, installed, keys, system)
         .unwrap_or_else(|failure| ApplyResult::Failed { failure });
     ApplyReport::new(installed, result)
 }
@@ -52,11 +62,9 @@ fn try_apply(
     installation: &dyn Installation,
     installed: Version,
     keys: &[ReleaseKey],
-    version_of: VersionOf,
+    system: &System,
 ) -> Result<ApplyResult, Failure> {
-    let (Some((program, format)), Some(kind)) =
-        (portable(installation), package(installation))
-    else {
+    let Some(kind) = package(installation).filter(|kind| supported(*kind)) else {
         return Ok(ApplyResult::Manual);
     };
     let Some(proof) = installation.proof().map_err(|_| Failure::Storage)? else {
@@ -80,13 +88,23 @@ fn try_apply(
     if !matches_signature(&mut waiting, artifact) {
         return Err(Failure::DownloadMismatch);
     }
+    if installer::takes(kind) {
+        drop(waiting);
+        installer::hand_over(installation, system.helper, system.start)?;
+        return Ok(ApplyResult::Installer {
+            version: version.to_string(),
+        });
+    }
+    let Some((program, format)) = portable(installation) else {
+        return Ok(ApplyResult::Manual);
+    };
     let folder = Folder::open(&program)?;
     // The same open file that was just checked is the one unpacked.
     waiting
         .seek(SeekFrom::Start(0))
         .map_err(|_| Failure::Storage)?;
     let swapped = folder.unpack(format, &mut waiting).and_then(|files| {
-        if version_of(&folder.unpacked_program(format)) != Some(version) {
+        if (system.version_of)(&folder.unpacked_program(format)) != Some(version) {
             return Err(Failure::Unstartable);
         }
         folder.swap(installed, version, files)

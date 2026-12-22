@@ -1,5 +1,6 @@
 """Keep runtime companions reachable in each declarative package format."""
 
+import json
 from pathlib import Path
 import re
 import tomllib
@@ -46,6 +47,36 @@ class PackageContentsTests(unittest.TestCase):
         writer = (ROOT / "tools/xtask/src/install_receipt.rs").read_text(encoding="utf-8")
         name = re.search(r'staging\.join\("([^"]+)"\)', writer).group(1)
         self.assertIn(f"'{name}'", listed.group(1))
+
+    def test_windows_installers_carry_the_receipt_of_their_architecture(self):
+        for name, namespace, source, arch in (
+            ("automexia.wxs", "http://schemas.microsoft.com/wix/2006/wi",
+             "$(env.CARGO_PACKAGER_AUTOMEXIA_RECEIPT)", "x64"),
+            ("automexia-arm64.wxs", "http://wixtoolset.org/schemas/v4/wxs",
+             "$(var.InstallReceiptPath)", "arm64"),
+        ):
+            with self.subTest(installer=name):
+                document = ET.parse(ROOT / "packaging/windows" / name)
+                ns = {"w": namespace}
+                matches = [(component, file)
+                           for component in document.findall(".//w:Component", ns)
+                           for file in component.findall("w:File", ns)
+                           if file.attrib.get("Name") == "install-receipt.json"]
+                self.assertEqual(len(matches), 1)
+                component, file = matches[0]
+                self.assertEqual(file.attrib["Source"], source)
+                references = [item.attrib["Id"]
+                              for item in document.findall(".//w:ComponentRef", ns)]
+                self.assertEqual(references.count(component.attrib["Id"]), 1)
+                receipt = ROOT / "packaging/windows" / f"install-receipt-{arch}.json"
+                self.assertEqual(json.loads(receipt.read_text(encoding="utf-8")),
+                                 {"schema": 1, "package": "windows-msi", "arch": arch})
+        # The packager that builds the x64 installer is told where its receipt is,
+        # and the ARM64 build is given its own.
+        packager = (ROOT / "tools/ci/release_identity.py").read_text(encoding="utf-8")
+        self.assertIn('"install-receipt-x64.json"', packager)
+        arm64 = (ROOT / "tools/xtask/src/windows_package.rs").read_text(encoding="utf-8")
+        self.assertIn('"packaging/windows/install-receipt-arm64.json"', arm64)
 
     def test_windows_installers_register_one_sign_in_warm_up(self):
         source = (ROOT / "apps/automexia-terminal/src/automexia/wsl/keep_warm.rs").read_text(encoding="utf-8")
@@ -114,6 +145,7 @@ class PackageContentsTests(unittest.TestCase):
                    if key.upper() in ("SYSTEMROOT", "TMP", "TEMP")}
             env["CARGO_PACKAGER_AUTOMEXIA_CONPTY_ROOT"] = str(root / "vendor runtime")
             env["CARGO_PACKAGER_AUTOMEXIA_EDITOR_ROOT"] = str(root / "editor runtime")
+            env["CARGO_PACKAGER_AUTOMEXIA_RECEIPT"] = str(root / "install-receipt.json")
             output = root / "fragment.wixobj"
             result = subprocess.run([executable, "-arch", "x64", "-out", str(output),
                                      str(ROOT / "packaging/windows/automexia.wxs")],

@@ -637,6 +637,26 @@ jobs:
           cargo test -p automexia-update -p automexia-update-helper --locked
           if ($LASTEXITCODE -ne 0) { throw 'native Windows updater tests failed' }
 
+      # The only check that Windows Installer accepts what the updater gives it.
+      # The runner is elevated and disposable; the space in the name is deliberate.
+      - name: Install a test package the way the updater does
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'updater msi'
+          New-Item -ItemType Directory -Force $work | Out-Null
+          $marker = Join-Path $work 'marker.txt'
+          Set-Content -LiteralPath $marker -Value 'installed'
+          $object = Join-Path $work 'test.wixobj'
+          $msi = Join-Path $work 'updater test.msi'
+          & (Join-Path $env:WIX 'bin/candle.exe') -nologo -arch x64 "-dMarker=$marker" -out $object automexia-update-helper/tests/installer/test.wxs
+          if ($LASTEXITCODE -ne 0) { throw 'candle failed' }
+          & (Join-Path $env:WIX 'bin/light.exe') -nologo -sval -out $msi $object
+          if ($LASTEXITCODE -ne 0) { throw 'light failed' }
+          $env:AUTOMEXIA_TEST_MSI = $msi
+          $env:AUTOMEXIA_TEST_MSI_INSTALLS = Join-Path $env:ProgramFiles 'Automexia updater test/marker.txt'
+          cargo test -p automexia-update-helper --test installer --locked -- --ignored
+          if ($LASTEXITCODE -ne 0) { throw 'the installer test failed' }
+
   macos-compile:
     name: macOS compile check
     runs-on: macos-26

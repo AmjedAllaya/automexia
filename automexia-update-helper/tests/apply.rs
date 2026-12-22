@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use automexia_update::protocol::{ApplyResult, Failure};
 use automexia_update::Version;
-use automexia_update_helper::{apply, rollback, stage, VersionOf};
+use automexia_update_helper::{apply, rollback, stage, System, VersionOf};
 use common::*;
 
 const INSTALLED: &str = "1.2.2-alpha";
@@ -70,7 +70,12 @@ fn staged(copy: &Installed) {
 
 fn install(copy: &Installed, installed: &str, version_of: VersionOf) -> ApplyResult {
     let installed = Version::parse(installed).unwrap();
-    apply(copy, installed, KEYS, version_of).result
+    let system = System {
+        version_of,
+        helper: Path::new("automexia-update-helper"),
+        start: &|_, _| panic!("a portable package starts no installer"),
+    };
+    apply(copy, installed, KEYS, &system).result
 }
 
 fn take_back(copy: &Installed, installed: &str) -> ApplyResult {
@@ -236,7 +241,7 @@ fn nothing_is_installed_unless_something_newer_is_waiting() {
     copy.kept.borrow_mut().clear();
     assert_eq!(install(&copy, INSTALLED, &says), ApplyResult::Nothing);
 
-    copy.receipt = Some(r#"{"schema":1,"package":"windows-msi","arch":"x64"}"#);
+    copy.receipt = Some(r#"{"schema":1,"package":"macos-dmg"}"#);
     assert_eq!(install(&copy, INSTALLED, &says), ApplyResult::Manual);
     assert_eq!(take_back(&copy, INSTALLED), ApplyResult::Manual);
     copy.receipt = None;

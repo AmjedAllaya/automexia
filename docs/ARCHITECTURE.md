@@ -848,9 +848,11 @@ report from another version is refused.
 
 A check writes nothing. `automexia update install` runs the helper twice:
 `stage` downloads one package and keeps it only if it has the signed size and
-checksum, and `apply` verifies it again, tries the new program and replaces the
-portable installation's own files, behind a journal that `rollback` and recovery
-read. The helper does not open the staging folder itself: the executable lends it
+checksum, and `apply` verifies it again. For a portable installation it tries the
+new program and replaces the installation's own files, behind a journal that
+`rollback` and recovery read. For a Windows installer installation it starts a
+copy of itself from a private folder, which holds the verified package open and
+runs Windows Installer. The helper does not open the staging folder itself: the executable lends it
 storage built on the terminal's private file adapter (`update_staging.rs`), so
 links and permissions there are handled in one place. Applying the other package
 kinds is a later step. See [ADR 0114](adr/0114-in-app-updates.md) and the
