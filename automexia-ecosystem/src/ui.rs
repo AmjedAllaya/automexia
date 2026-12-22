@@ -328,19 +328,7 @@ fn visible_preview(value: &str) -> String {
             '\n' => '↵',
             '\r' => '↵',
             '\t' => '⇥',
-            value
-                if value.is_control()
-                    || matches!(
-                        value,
-                        '\u{061c}'
-                            | '\u{200e}'
-                            | '\u{200f}'
-                            | '\u{202a}'..='\u{202e}'
-                            | '\u{2066}'..='\u{2069}'
-                    ) =>
-            {
-                '�'
-            }
+            value if automexia_text::is_forbidden_in_shown_text(value) => '�',
             value => value,
         })
         .collect()

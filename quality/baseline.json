@@ -6,7 +6,6 @@
     "assets/gallery/kubernetes-colors.png",
     "assets/gallery/panes-and-tabs.png",
     "assets/gallery/tabs.png",
-    "extensions/automexia-video-step-14-portable-interchange-source-candidate-v0.14.0-alpha.2-3e4f87747cff7f31.zip",
     "rio-fonts/resources/SymbolsNerdFontMono/SymbolsNerdFontMono-Regular.ttf",
     "sugarloaf/src/font/resources/CascadiaCode/CascadiaCodeNF.ttf",
     "sugarloaf/src/font/resources/CascadiaCode/CascadiaCodeNFItalic.ttf",
@@ -30,12 +29,12 @@
     "apps/automexia-terminal": {
       "allow_dead_code": 30,
       "expect": 41,
-      "long_files": 17,
-      "long_functions": 198,
-      "os_cfg": 829,
+      "long_files": 18,
+      "long_functions": 201,
+      "os_cfg": 839,
       "panic": 5,
       "print_calls": 135,
-      "unsafe_keywords": 201,
+      "unsafe_keywords": 202,
       "unwrap": 142
     },
     "automexia-command-productivity": {
@@ -148,7 +147,29 @@
       "unsafe_keywords": 0,
       "unwrap": 0
     },
+    "automexia-strict-json": {
+      "allow_dead_code": 0,
+      "expect": 0,
+      "long_files": 0,
+      "long_functions": 0,
+      "os_cfg": 0,
+      "panic": 0,
+      "print_calls": 0,
+      "unsafe_keywords": 0,
+      "unwrap": 0
+    },
     "automexia-terminal-protocol": {
+      "allow_dead_code": 0,
+      "expect": 0,
+      "long_files": 0,
+      "long_functions": 0,
+      "os_cfg": 0,
+      "panic": 0,
+      "print_calls": 0,
+      "unsafe_keywords": 0,
+      "unwrap": 0
+    },
+    "automexia-text": {
       "allow_dead_code": 0,
       "expect": 0,
       "long_files": 0,
@@ -169,6 +190,28 @@
       "print_calls": 0,
       "unsafe_keywords": 0,
       "unwrap": 0
+    },
+    "automexia-update": {
+      "allow_dead_code": 0,
+      "expect": 0,
+      "long_files": 0,
+      "long_functions": 0,
+      "os_cfg": 0,
+      "panic": 0,
+      "print_calls": 0,
+      "unsafe_keywords": 0,
+      "unwrap": 0
+    },
+    "automexia-update-helper": {
+      "allow_dead_code": 0,
+      "expect": 0,
+      "long_files": 0,
+      "long_functions": 1,
+      "os_cfg": 9,
+      "panic": 0,
+      "print_calls": 5,
+      "unsafe_keywords": 0,
+      "unwrap": 11
     },
     "corcovado": {
       "allow_dead_code": 2,
@@ -394,7 +437,7 @@
       "allow_dead_code": 0,
       "expect": 4,
       "long_files": 1,
-      "long_functions": 12,
+      "long_functions": 13,
       "os_cfg": 78,
       "panic": 0,
       "print_calls": 79,

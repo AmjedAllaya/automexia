@@ -371,7 +371,10 @@ impl automexia::ecosystem::suggestion::Host for HostState {
         if bytes == 0
             || bytes > Limits::OUTPUT_BYTES
             || self.published_bytes.saturating_add(bytes) > Limits::OUTPUT_BYTES
-            || value.text.chars().any(unsafe_guest_character)
+            || value.text.chars().any(|character| {
+                character != '\r'
+                    && automexia_text::is_forbidden_in_shown_lines(character)
+            })
         {
             return Err("suggestion output is empty, oversized, or unsafe".into());
         }
@@ -385,7 +388,10 @@ impl automexia::ecosystem::suggestion::Host for HostState {
         }
         if value.is_empty()
             || value.len() > Limits::HOST_TRANSFER_BYTES
-            || value.chars().any(unsafe_guest_character)
+            || value.chars().any(|character| {
+                character != '\r'
+                    && automexia_text::is_forbidden_in_shown_lines(character)
+            })
         {
             return Err("structured operation is empty, oversized, or unsafe".into());
         }
@@ -406,25 +412,16 @@ impl automexia::ecosystem::diagnostic::Host for HostState {
         if bytes == 0
             || bytes > Limits::LOG_BYTES
             || self.diagnostic_bytes.saturating_add(bytes) > Limits::LOG_BYTES
-            || message.chars().any(unsafe_guest_character)
+            || message.chars().any(|character| {
+                character != '\r'
+                    && automexia_text::is_forbidden_in_shown_lines(character)
+            })
         {
             return Err("diagnostic output is empty, oversized, or unsafe".into());
         }
         self.diagnostic_bytes = self.diagnostic_bytes.saturating_add(bytes);
         Ok(())
     }
-}
-
-fn unsafe_guest_character(character: char) -> bool {
-    (character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
 }
 
 fn run_component(

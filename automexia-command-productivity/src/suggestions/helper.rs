@@ -7,8 +7,7 @@
 use std::fmt;
 
 use super::{
-    has_bidi_control, is_grapheme_boundary, validate_span, QuoteContext, ReplacementSpan,
-    SuggestionLimits,
+    is_grapheme_boundary, validate_span, QuoteContext, ReplacementSpan, SuggestionLimits,
 };
 
 pub const HELPER_MAGIC: [u8; 4] = *b"AXSH";
@@ -134,8 +133,7 @@ impl HelperRequest {
         for candidate in &self.native_candidates {
             if candidate.is_empty()
                 || candidate.len() > SuggestionLimits::CANDIDATE_BYTES
-                || candidate.chars().any(char::is_control)
-                || has_bidi_control(candidate)
+                || candidate.chars().any(automexia_text::is_forbidden)
             {
                 return Err(HelperRecordError::InvalidPayload);
             }
@@ -214,8 +212,7 @@ impl HelperReplace {
             || self.replacement_span.start > self.replacement_span.end
             || self.insertion.is_empty()
             || self.insertion.len() > SuggestionLimits::CANDIDATE_BYTES
-            || self.insertion.chars().any(char::is_control)
-            || has_bidi_control(&self.insertion)
+            || self.insertion.chars().any(automexia_text::is_forbidden)
         {
             Err(HelperRecordError::InvalidPayload)
         } else {

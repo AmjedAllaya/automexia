@@ -27,8 +27,17 @@ class ReleaseDownloadsTests(unittest.TestCase):
                          "Alpine/musl", "Source code", "SHA256SUMS", "without installing"):
                 self.assertIn(term, guide)
 
+    def test_each_version_has_its_own_notes_file_and_nothing_can_escape_the_folder(self):
+        self.assertEqual(downloads.notes_path("0.0.7-alpha"), "docs/public-release/notes/0.0.7-alpha.md")
+        self.assertEqual(downloads.notes_path("1.2.3"), "docs/public-release/notes/1.2.3.md")
+        for hostile in ("", "../../etc/passwd", "0.0.7-alpha/../x", "0.0.7-alpha\n", "latest", "0.0.7_alpha", "v0.0.7-alpha"):
+            with self.subTest(version=hostile):
+                with self.assertRaises(ValueError):
+                    downloads.notes_path(hostile)
+
     def test_note_replacement_retains_signing_and_limitations_verbatim(self):
-        source = (ROOT / "docs/public-release/FIRST-ALPHA-NOTES.md").read_text(encoding="utf-8")
+        notes = sorted((ROOT / "docs/public-release/notes").glob("[0-9]*.md"))
+        source = notes[0].read_text(encoding="utf-8")
         result = downloads.replace_download_guide(source, "0.0.1-alpha")
         self.assertEqual(result.split("## Signing and verification", 1)[1],
                          source.split("## Signing and verification", 1)[1])

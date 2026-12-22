@@ -1,5 +1,6 @@
 mod chrome_contract;
 mod completion;
+mod install_receipt;
 mod keybindings;
 mod launch_copies;
 mod launch_profile;
@@ -2943,6 +2944,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ssh-integration",
             &[
+                "automexia-text",
                 "automexia-connectivity",
                 "automexia-terminal-protocol",
                 "base64",
@@ -2955,7 +2957,13 @@ fn verify_architecture() -> TaskResult {
         ),
         (
             "automexia-extension-api",
-            &["criterion", "serde", "serde_json", "unicode-segmentation"],
+            &[
+                "automexia-text",
+                "criterion",
+                "serde",
+                "serde_json",
+                "unicode-segmentation",
+            ],
         ),
         (
             "automexia-extension-runtime",
@@ -2964,7 +2972,9 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-connectivity",
             &[
+                "automexia-text",
                 "automexia-extension-api",
+                "automexia-strict-json",
                 "base64",
                 "blake3",
                 "criterion",
@@ -2976,6 +2986,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-command-productivity",
             &[
+                "automexia-text",
                 "automexia-connectivity",
                 "automexia-extension-api",
                 "blake3",
@@ -2990,6 +3001,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops",
             &[
+                "automexia-text",
                 "automexia-extension-api",
                 "dirs",
                 "libc",
@@ -3005,6 +3017,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-ssh",
             &[
+                "automexia-text",
                 "automexia-extension-api",
                 "glob",
                 "libc",
@@ -3020,6 +3033,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-aws",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3032,6 +3046,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-azure",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3043,6 +3058,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-gcp",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3055,6 +3071,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-kubernetes",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3070,6 +3087,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-openshift",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-devops-kubernetes",
@@ -3081,6 +3099,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-teleport",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3095,6 +3114,8 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ecosystem",
             &[
+                "automexia-strict-json",
+                "automexia-text",
                 "criterion",
                 "proptest",
                 "serde",
@@ -3106,6 +3127,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ecosystem-runtime",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-ecosystem",
                 "base64",
@@ -3128,6 +3150,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ui-model",
             &[
+                "automexia-text",
                 "accesskit",
                 "loom",
                 "proptest",
@@ -4691,7 +4714,7 @@ fn package_check() -> TaskResult {
     Ok(())
 }
 
-fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 4] {
+fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 5] {
     let suffix = if target.contains("windows") {
         ".exe"
     } else {
@@ -4702,6 +4725,7 @@ fn package_runtime_binaries(binary: &Path, target: &str) -> [PathBuf; 4] {
         binary.with_file_name(format!("amx{suffix}")),
         binary.with_file_name(format!("automexia-suggestion-helper{suffix}")),
         binary.with_file_name(format!("automexia-ssh-helper{suffix}")),
+        binary.with_file_name(format!("automexia-update-helper{suffix}")),
     ]
 }
 
@@ -4909,6 +4933,7 @@ fn portable_archive(
         128,
         32 * 1024 * 1024,
     )?;
+    install_receipt::write_portable_receipt(&staging, target)?;
     let archive = output.join(format!(
         "{}-{}-{target}.{extension}",
         identity.package_name, identity.version
@@ -5056,6 +5081,9 @@ fn package_linux(
     } else {
         return Err(format!("unsupported Linux package architecture: {target}"));
     };
+    let [deb_receipt, rpm_receipt] =
+        install_receipt::write_system_receipts(output, target)?;
+
     for format in ["deb", "rpm"] {
         let mut nfpm = Command::new("nfpm");
         nfpm.args([
@@ -5082,6 +5110,12 @@ fn package_linux(
             "AUTOMEXIA_SSH_HELPER_BINARY",
             binary.with_file_name("automexia-ssh-helper"),
         )
+        .env(
+            "AUTOMEXIA_UPDATE_HELPER_BINARY",
+            binary.with_file_name("automexia-update-helper"),
+        )
+        .env("AUTOMEXIA_DEB_RECEIPT", &deb_receipt)
+        .env("AUTOMEXIA_RPM_RECEIPT", &rpm_receipt)
         .env("AUTOMEXIA_MANPAGE", &manpage)
         .env("AUTOMEXIA_CHANGELOG", &changelog)
         .env("AUTOMEXIA_DEBIAN_CHANGELOG", &debian_changelog)
@@ -6509,7 +6543,10 @@ fn verify_ssh_planning_dependency(dependency: &serde_json::Value) -> TaskResult 
     let accepted = matches!(
         (name, kind),
         (
-            "automexia-connectivity" | "automexia-terminal-protocol" | "base64",
+            "automexia-connectivity"
+                | "automexia-terminal-protocol"
+                | "automexia-text"
+                | "base64",
             None
         ) | ("proptest", Some("dev"))
     );

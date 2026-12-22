@@ -125,8 +125,7 @@ fn canonical_proxy_jump_hop(value: &str) -> Option<String> {
         || value.len() > MAX_DISPLAY_BYTES
         || value.starts_with('-')
         || value.chars().any(char::is_whitespace)
-        || value.chars().any(char::is_control)
-        || value.chars().any(is_unsafe_format_character)
+        || value.chars().any(automexia_text::is_forbidden)
         || value.contains("://")
     {
         return None;
@@ -284,23 +283,13 @@ pub struct InventorySnapshot {
 fn validate_text(name: &str, value: &str) -> Result<(), InventoryError> {
     if value.trim().is_empty()
         || value.len() > MAX_DISPLAY_BYTES
-        || value.chars().any(char::is_control)
-        || value.chars().any(is_unsafe_format_character)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return Err(InventoryError::InvalidMetadata(format!(
             "{name} violates the public metadata bounds"
         )));
     }
     Ok(())
-}
-
-fn is_unsafe_format_character(character: char) -> bool {
-    let codepoint = character as u32;
-    codepoint == 0x061c
-        || (0x200b..=0x200f).contains(&codepoint)
-        || (0x202a..=0x202e).contains(&codepoint)
-        || (0x2060..=0x206f).contains(&codepoint)
-        || codepoint == 0xfeff
 }
 
 #[cfg(test)]

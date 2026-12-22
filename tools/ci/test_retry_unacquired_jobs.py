@@ -272,6 +272,68 @@ class FirstAlphaDecisionTests(unittest.TestCase):
         self.assertFalse(self.decide(FIRST_ALPHA_RUN, jobs, annotations_for=no_signature).retry)
 
 
+TRAIN = ".github/workflows/release-train.yml"
+TRAIN_RUN = {**RUN, "id": 4003, "path": TRAIN, "event": "schedule"}
+
+
+class ReleaseTrainDecisionTests(unittest.TestCase):
+    """The Saturday rehearsal is the release build called from the train."""
+
+    def decide(self, run: dict, jobs: list[dict], **overrides: object) -> retry.Decision:
+        return DecisionTests().decide(run, jobs, **overrides)
+
+    def lost(self, name: str) -> list[dict]:
+        return [job("Train plan", "success", job_id=2), unacquired(job_id=9, name=name)]
+
+    def test_a_rehearsal_that_lost_a_runner_is_retried_with_the_gates_that_followed(self) -> None:
+        jobs = self.lost("Rehearsal / Verify ad-hoc universal DMG on Apple Silicon") + [
+            job(f"Rehearsal / {FINAL_GATE}", "failure", job_id=20),
+            job(f"Rehearsal / {EVIDENCE_JOB}", "failure", job_id=21),
+            job("Train report", "skipped", job_id=22),
+        ]
+        decision = self.decide(TRAIN_RUN, jobs)
+        self.assertTrue(decision.retry, decision.reason)
+        self.assertEqual(decision.jobs, ["Rehearsal / Verify ad-hoc universal DMG on Apple Silicon"])
+
+    def test_the_upgrade_check_is_retried(self) -> None:
+        for name in ("Upgrade check (macos)", "Upgrade check inputs"):
+            with self.subTest(name=name):
+                self.assertTrue(self.decide(TRAIN_RUN, self.lost(name)).retry)
+
+    def test_the_train_jobs_that_write_are_never_retried(self) -> None:
+        for name in ("Train plan", "Open the release pull request", "Start the weekly deep assurance",
+                     "Record the rehearsal on the train issue", "Train report"):
+            with self.subTest(name=name):
+                jobs = [unacquired(job_id=9, name=name), job("Rehearsal / Build", "success", job_id=2)]
+                decision = self.decide(TRAIN_RUN, jobs)
+                self.assertFalse(decision.retry)
+                self.assertIn(name, decision.reason)
+
+    def test_one_job_outside_the_rehearsal_stops_the_retry(self) -> None:
+        jobs = self.lost("Rehearsal / Build") + [
+            {**unacquired(job_id=9, name="Train report"), "id": 9}]
+        self.assertFalse(self.decide(TRAIN_RUN, jobs).retry)
+
+    def test_the_first_alpha_gate_names_are_not_excused_without_the_rehearsal_prefix(self) -> None:
+        jobs = self.lost("Rehearsal / Build") + [job(FINAL_GATE, "failure", job_id=20)]
+        self.assertFalse(self.decide(TRAIN_RUN, jobs).retry)
+
+    def test_the_train_has_three_attempts(self) -> None:
+        jobs = self.lost("Rehearsal / Build")
+        results = [self.decide({**TRAIN_RUN, "run_attempt": attempt}, jobs).retry for attempt in (1, 2, 3)]
+        self.assertEqual(results, [True, True, False])
+
+    def test_the_named_jobs_exist_in_the_workflows(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        train = (root / TRAIN).read_text(encoding="utf-8")
+        build = (root / FIRST_ALPHA).read_text(encoding="utf-8")
+        self.assertIn("\n    name: Rehearsal\n", train)
+        for prefix in retry.RETRYABLE_JOB_PREFIXES[TRAIN][1:]:
+            self.assertIn(f"\n    name: {prefix}", train)
+        for name in retry.AGGREGATE_JOBS[TRAIN]:
+            self.assertIn(f"\n    name: {name.removeprefix('Rehearsal / ')}\n", build)
+
+
 class FakeApi:
     def __init__(self, run: dict, jobs: list[dict], total: int | None = None) -> None:
         self.run, self.jobs = run, jobs
