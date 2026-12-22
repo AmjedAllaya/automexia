@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -707,25 +708,32 @@ class RepositoryValidationTests(unittest.TestCase):
                     self.validate({**FRAGMENTS, name: text})
                 self.assertIn(name, str(caught.exception))
 
-    def test_warnings_do_not_fail_the_validation_while_the_backlog_is_pending(self) -> None:
-        self.assertEqual(self.validate({**FRAGMENTS, "unreleased/stray.md": "No category\n"}), len(FRAGMENTS))
+    def test_a_warning_fails_the_validation_because_nothing_is_grandfathered_any_more(self) -> None:
+        for name, text in (("unreleased/stray.md", "No category\n"), ("notes.txt", "x"),
+                           ("heading.md", "Added\n\n- one\n\n### Fixed\n\n- two\n")):
+            with self.subTest(name=name):
+                with self.assertRaises(tool.ChangelogError) as caught:
+                    self.validate({**FRAGMENTS, name: text})
+                self.assertIn(name.split("/")[0], str(caught.exception))
 
 
 class RealRepositoryTests(unittest.TestCase):
     """The format is proven against the fragments this repository actually carries."""
 
-    ALLOWED_WARNING_MARKERS = ("is a folder with", "has a heading inside its body")
-
-    def test_every_top_level_fragment_parses_and_the_only_warnings_are_the_known_ones(self) -> None:
+    def test_every_top_level_fragment_parses_with_no_problem_and_no_warning(self) -> None:
         fragments, problems, warnings = tool.load_fragments(REPOSITORY)
         result = tool.scan(fragments, problems, warnings)
-        self.assertEqual(result.problems, [])
-        for warning in result.warnings:
-            with self.subTest(warning=warning):
-                self.assertTrue(any(marker in warning for marker in self.ALLOWED_WARNING_MARKERS), warning)
-        self.assertLessEqual(sum("is a folder with" in w for w in result.warnings), 1)
+        self.assertEqual((result.problems, result.warnings), ([], []))
         listed = sorted(p.name for p in (REPOSITORY / "changes").glob("*.md") if p.name != "README.md")
         self.assertEqual(sorted(f.name for f in fragments), listed)
+
+    def test_the_older_fragments_were_assembled_once_into_one_historical_section(self) -> None:
+        text = (REPOSITORY / "CHANGELOG.md").read_text(encoding="utf-8")
+        label = "0.0.1-alpha through 0.0.6-alpha"
+        self.assertEqual(len(re.findall(rf"^## \[{re.escape(label)}\] - ", text, re.MULTILINE)), 1)
+        self.assertLess(text.index("All notable changes"), text.index("## [Unreleased]"))
+        self.assertLess(text.index("## [Unreleased]"), text.index(f"## [{label}]"))
+        self.assertEqual(len(re.findall(r"^## ", text, re.MULTILINE)) - len(re.findall(r"^## \[", text, re.MULTILINE)), 0)
 
     def test_a_dry_run_on_the_real_folder_changes_nothing(self) -> None:
         before = {

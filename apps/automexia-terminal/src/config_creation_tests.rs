@@ -75,7 +75,7 @@ fn welcome_creation_publishes_complete_file_and_result_before_wake() {
         completion.outcome.unwrap().unwrap(),
         CreateConfigOutcome::Created
     );
-    assert_eq!(std::fs::read(&destination).unwrap(), b"# See the configuration reference: https://github.com/AmjedAllaya/automexia-terminal/tree/main/docs\n\n");
+    assert_eq!(std::fs::read(&destination).unwrap(), b"# See the configuration reference: https://github.com/AmjedAllaya/automexia/tree/main/docs\n\n");
     assert!(owner.shutdown_timeout(Duration::from_secs(2)));
 }
 

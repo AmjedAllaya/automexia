@@ -32,7 +32,7 @@ Pushing a tag alone does not publish. Merge release infrastructure changes
 separately first: the release PR gate rejects changes to workflows, packaging,
 release helpers and shell integration. That production channel retains its
 independent review, provenance and signing requirements. Owner-authorized alphas use the explicitly
-unsigned [first-alpha channel](docs/public-release/FIRST-ALPHA-NOTES.md) in
+unsigned [first-alpha channel](docs/public-release/notes/) in
 `.github/workflows/first-alpha.yml`. It requires native quality, packaging and
 reproducibility gates, publishes only the alpha that the workspace version names, and cannot publish a
 stable version. Windows is unsigned; macOS uses ad-hoc code signatures for execution
@@ -90,21 +90,15 @@ clarifications can make those downloads clearer without replacing them.
 ### Update information
 
 Each alpha also carries `update-info.json`, which lists what the release changes
-in a form software can read. `tools/ci/update_info.py` generates it from the
-[release notes](docs/public-release/FIRST-ALPHA-NOTES.md) before the checksums, so
+in a form software can read. `tools/ci/update_info.py` generates it from that
+version's [release notes](docs/public-release/notes) before the checksums, so
 `SHA256SUMS` and its signature cover it, and the owner publisher refuses a bundle
 whose file is missing or describes another version or commit.
 
-Write the notes for it:
-
-- The title is `# Automexia Terminal <version>`. A release build fails when it
-  names another version; a rehearsal only warns.
-- The paragraphs before the first change are the summary.
-- Each change is one paragraph that starts with a short bold title, such as
-  `**New themes.** ...`. Plain paragraphs after the first change, and everything
-  from the first `##` heading, are left out.
-- Keep it plain: links and code marks are removed, and control or invisible
-  characters fail the build.
+It takes the introduction as the summary and the highlights as the changes. A
+release build fails when the title names another version or a highlight is still
+marked `DRAFT`; a rehearsal only warns. Links and code marks are removed, and
+control or invisible characters fail the build.
 
 ## Release preparation
 

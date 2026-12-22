@@ -261,6 +261,35 @@ class SetTests(Fixture):
         updated = (self.root / self.metainfo()).read_text(encoding="utf-8")
         self.assertEqual(updated, original_metainfo.replace("<releases>", "<releases>" + release, 1))
 
+    def test_the_debian_bullets_can_come_from_the_highlights_of_the_release_notes(self) -> None:
+        notes = self.root / "docs/public-release/notes" / f"{NEW}.md"
+        notes.parent.mkdir(parents=True)
+        notes.write_text(
+            f"# Automexia Terminal {NEW}\n\n## Highlights\n\n<!-- DRAFT: review -->\n\n"
+            "- DRAFT: Add a thing.\n- Fix another thing.\n\n## Choose your download\n", encoding="utf-8")
+        code, _, err = run(self.root, "set", NEW, "--date", DATE, "--no-git-tags", "--from-release-notes")
+        self.assertEqual((code, err), (0, ""))
+        entry = (self.root / bump.CHANGELOG).read_text(encoding="utf-8").split("\n\n -- ", 1)[0]
+        self.assertIn("  * Add a thing.\n  * Fix another thing.", entry)
+        self.assertNotIn("DRAFT", entry)
+
+    def test_the_release_notes_flag_refuses_a_missing_file_a_second_source_and_no_highlights(self) -> None:
+        before = snapshot(self.root)
+        code, _, err = run(self.root, "set", NEW, "--date", DATE, "--no-git-tags", "--from-release-notes")
+        self.assertEqual(code, 1)
+        self.assertIn("could not read the highlights of the release notes", err)
+        code, _, err = run(self.root, *bump_arguments(NEW, DATE, (NOTE,), "--from-release-notes"))
+        self.assertEqual(code, 1)
+        self.assertIn("either --note or --from-release-notes", err)
+        notes = self.root / "docs/public-release/notes" / f"{NEW}.md"
+        notes.parent.mkdir(parents=True)
+        notes.write_text(f"# Automexia Terminal {NEW}\n\n## Highlights\n\n## Choose your download\n", encoding="utf-8")
+        before[f"docs/public-release/notes/{NEW}.md"] = hashlib.sha256(notes.read_bytes()).hexdigest()
+        code, _, err = run(self.root, "set", NEW, "--date", DATE, "--no-git-tags", "--from-release-notes")
+        self.assertEqual(code, 1)
+        self.assertIn("between 1 and", err)
+        self.assertEqual(snapshot(self.root), before)
+
     def test_set_leaves_the_release_pages_version_free(self) -> None:
         pages = {relative: (self.root / relative).read_bytes() for relative in bump.VERSION_FREE_DOCUMENTS}
         self.assertEqual(run(self.root, *bump_arguments())[0], 0)

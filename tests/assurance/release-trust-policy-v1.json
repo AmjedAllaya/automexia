@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "product": "Automexia Terminal",
-  "repository": "AmjedAllaya/automexia-terminal",
+  "repository": "AmjedAllaya/automexia",
   "package_prefix": "automexia-terminal",
   "chunk_bytes": 1048576,
   "sbom": {

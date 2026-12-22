@@ -34,7 +34,7 @@ Create the WSL checkout from a WSL shell:
 
 ```bash
 mkdir -p ~/src
-git clone https://github.com/AmjedAllaya/automexia-terminal ~/src/automexia-terminal
+git clone https://github.com/AmjedAllaya/automexia ~/src/automexia-terminal
 cd ~/src/automexia-terminal
 git switch <branch>
 cargo xtask doctor

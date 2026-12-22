@@ -1089,7 +1089,7 @@ jobs:
         python tools/ci/first_alpha.py manifest --mode "$BUILD_MODE" --file release-assets/release-manifest.json
         python tools/ci/update_info.py build --mode "$BUILD_MODE" \
           --version "$AUTOMEXIA_VERSION" --commit "$AUTOMEXIA_COMMIT" \
-          --notes docs/public-release/FIRST-ALPHA-NOTES.md \
+          --notes "docs/public-release/notes/$AUTOMEXIA_VERSION.md" \
           --linux-glibc "$AUTOMEXIA_LINUX_GLIBC_MAX" \
           --output release-assets/update-info.json
         if [[ "$BUILD_MODE" == rehearsal ]]; then

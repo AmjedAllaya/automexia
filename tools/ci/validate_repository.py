@@ -20,6 +20,7 @@ import yaml
 from markdown_anchors import markdown_anchors
 from version_bump import check as check_version_sources
 from changelog_assemble import ChangelogError, load_fragments, scan as scan_changelog_fragments
+from release_notes import check_all as check_release_notes
 
 from check_command_productivity import (
     validate_repository as validate_command_productivity,
@@ -99,14 +100,13 @@ ACTION_USE = re.compile(r"^\s*-\s+uses:\s*([^\s#]+)", re.MULTILINE)
 def validate_changelog_fragments() -> int:
     """Fail a pull request whose own fragment is malformed, not the release that assembles it.
 
-    Only problems fail; warnings (a fragment in a subfolder, a heading inside a body)
-    are shown by `changelog_assemble.py --dry-run`, which keeps this check green while the
-    one-time backlog assembly is pending.
+    A warning fails too (a fragment hidden in a subfolder, a heading inside a body):
+    the one-time assembly of the older fragments is done, so nothing is grandfathered.
     """
     fragments, problems, warnings = load_fragments(ROOT)
     result = scan_changelog_fragments(fragments, problems, warnings)
-    if result.problems:
-        raise ChangelogError(result.problems[:20])
+    if result.problems or result.warnings:
+        raise ChangelogError([*result.problems, *result.warnings][:20])
     return result.fragments
 
 
@@ -363,6 +363,7 @@ def validate() -> None:
     counts["version-bearing files"] = check_version_sources(ROOT)
 
     counts["changelog fragments"] = validate_changelog_fragments()
+    counts["release notes"] = check_release_notes(ROOT)
 
     stable_release_policy = load_stable_release_policy()
     validate_stable_release_policy(stable_release_policy)

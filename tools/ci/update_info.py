@@ -15,6 +15,7 @@ import plistlib
 import re
 import sys
 
+import release_notes
 from release_identity import release_tag
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,15 +57,33 @@ def _bounded(value: str, maximum: int, label: str) -> str:
     return value
 
 
-def parse_notes(markdown: str, version: str, *, strict_title: bool = True) -> dict:
-    """The summary and the bold-titled paragraphs of the notes, before any `##` section.
+def _highlights(markdown: str, strict: bool) -> list[dict]:
+    """The reviewed highlights of generated notes, as changes without a title."""
+    section = dict(release_notes.sections_of(markdown)[0]).get("Highlights", "")
+    if release_notes.DRAFT.search(section):
+        if strict:
+            raise UpdateInfoError("the highlights are still drafts; review them first")
+        print("::warning::the release highlights are still drafts", file=sys.stderr)
+    changes = [{"title": None, "text": _bounded(_plain(text), MAX_TEXT, "highlight")}
+               for text in release_notes.highlights_of(markdown)]
+    if not changes:
+        raise UpdateInfoError("the release notes list no highlight")
+    return changes
 
-    Paragraphs before the first bold title are the summary. A paragraph that opens
-    with a bold title is one change. Plain paragraphs after the first title are
-    release housekeeping and are left out.
+
+def parse_notes(markdown: str, version: str, *, strict_title: bool = True) -> dict:
+    """The summary and the changes of one release's notes.
+
+    The summary is the prose between the title and the first change. In generated
+    notes the changes are the reviewed highlights. In older notes each paragraph
+    before the first `##` section that opens with a bold title is one change, and
+    plain paragraphs after the first title are housekeeping and left out.
     """
-    head = markdown.replace("\r\n", "\n").split("\n## ", 1)[0]
-    paragraphs = [part.strip() for part in re.split(r"\n[ \t]*\n", head) if part.strip()]
+    markdown = markdown.replace("\r\n", "\n")
+    head = markdown.split("\n## ", 1)[0]
+    generated = release_notes.FORMAT_MARKER in head
+    paragraphs = [part.strip() for part in re.split(r"\n[ \t]*\n", head)
+                  if part.strip() and not part.strip().startswith("<!--")]
     if not paragraphs or not paragraphs[0].startswith("# "):
         raise UpdateInfoError("release notes must start with a title")
     expected = f"# Automexia Terminal {version}"
@@ -83,6 +102,8 @@ def parse_notes(markdown: str, version: str, *, strict_title: bool = True) -> di
             })
         elif not sections:
             summary.append(_plain(paragraph))
+    if generated:
+        sections = _highlights(markdown, strict_title)
     if len(sections) > MAX_SECTIONS:
         raise UpdateInfoError(f"release notes have more than {MAX_SECTIONS} changes")
     return {"summary": _bounded(" ".join(summary), MAX_SUMMARY, "release summary"), "sections": sections}
@@ -150,7 +171,9 @@ def validate(data: bytes, *, version: str, commit: str) -> dict:
     for section in notes["sections"]:
         if not isinstance(section, dict) or set(section) != {"title", "text"}:
             raise UpdateInfoError(f"{NAME} has a malformed change")
-        texts.extend([(section["title"], MAX_TITLE), (section["text"], MAX_TEXT)])
+        if section["title"] is not None:
+            texts.append((section["title"], MAX_TITLE))
+        texts.append((section["text"], MAX_TEXT))
     if any(not isinstance(text, str) or not 0 < len(text) <= limit or not text.isprintable()
            for text, limit in texts):
         raise UpdateInfoError(f"{NAME} has missing, oversized or unprintable text")

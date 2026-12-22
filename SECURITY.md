@@ -10,8 +10,9 @@ release metadata.
 
 Do not open a public issue for a vulnerability or include credentials, real
 host data, private infrastructure, terminal history, or exploit details in a
-public artifact. Use the project's private security-reporting channel and
-include a minimal redacted reproduction, affected version, platform, impact,
+public artifact. Use the project's private security-reporting channel,
+[GitHub's private vulnerability reporting form](https://github.com/AmjedAllaya/automexia/security/advisories/new),
+and include a minimal redacted reproduction, affected version, platform, impact,
 and safe contact information.
 
 ## Security model

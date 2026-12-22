@@ -10,10 +10,11 @@ import sys
 import tempfile
 import unittest
 
+import release_notes
 import update_info
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTES = ROOT / "docs/public-release/FIRST-ALPHA-NOTES.md"
+NOTES_DIRECTORY = ROOT / release_notes.NOTES_DIRECTORY
 COMMIT = "a" * 40
 SAMPLE = """# Automexia Terminal 1.2.3
 
@@ -30,6 +31,22 @@ Housekeeping about older releases stays out.
 ## Choose your download
 
 **Not a change.** Below the first section.
+"""
+GENERATED = f"""# Automexia Terminal 1.2.3
+
+{release_notes.FORMAT_MARKER}
+
+An alpha for
+testing.
+
+## Highlights
+
+- Adds `obsidian` [themes](https://example.invalid/t).
+- Fixes one crash.
+
+## Changes by category
+
+- Not a highlight.
 """
 
 
@@ -52,13 +69,37 @@ class NotesTests(unittest.TestCase):
         self.assertEqual(update_info.parse_notes(SAMPLE.replace("\n", "\r\n"), "1.2.3"),
                          update_info.parse_notes(SAMPLE, "1.2.3"))
 
-    def test_published_notes_parse_under_their_own_title(self):
-        text = NOTES.read_text(encoding="utf-8")
-        version = re.match(r"# Automexia Terminal (\S+)", text).group(1)
-        notes = update_info.parse_notes(text, version)
-        self.assertGreater(len(notes["sections"]), 0)
-        self.assertNotIn("](", json.dumps(notes))
-        update_info.validate(build(text, version=version), version=version, commit=COMMIT)
+    def test_every_published_notes_file_parses(self):
+        files = [path for path in NOTES_DIRECTORY.glob("*.md") if path.name != release_notes.TEMPLATE]
+        self.assertGreater(len(files), 0)
+        for path in files:
+            with self.subTest(path=path.name):
+                text, version = path.read_text(encoding="utf-8"), path.name.removesuffix(".md")
+                notes = update_info.parse_notes(text, version, strict_title=False)
+                self.assertGreater(len(notes["sections"]), 0)
+                self.assertNotIn("](", json.dumps(notes))
+                update_info.validate(build(text, version=version, strict_title=False),
+                                     version=version, commit=COMMIT)
+
+    def test_generated_notes_give_their_highlights(self):
+        notes = update_info.parse_notes(GENERATED, "1.2.3")
+        self.assertEqual(notes, {"summary": "An alpha for testing.", "sections": [
+            {"title": None, "text": "Adds obsidian themes."},
+            {"title": None, "text": "Fixes one crash."},
+        ]})
+        update_info.validate(build(GENERATED), version="1.2.3", commit=COMMIT)
+
+    def test_draft_highlights_fail_a_release_and_warn_a_rehearsal(self):
+        draft = GENERATED.replace("- Fixes", "- DRAFT: Fixes")
+        with self.assertRaisesRegex(update_info.UpdateInfoError, "drafts"):
+            update_info.parse_notes(draft, "1.2.3")
+        notes = update_info.parse_notes(draft, "1.2.3", strict_title=False)
+        self.assertEqual(notes["sections"][1]["text"], "Fixes one crash.")
+
+    def test_generated_notes_without_a_highlight_are_refused(self):
+        empty = GENERATED.replace("- Adds `obsidian` [themes](https://example.invalid/t).\n- Fixes one crash.\n", "")
+        with self.assertRaises(update_info.UpdateInfoError):
+            update_info.parse_notes(empty, "1.2.3")
 
     def test_a_title_for_another_version_fails_a_release_and_warns_a_rehearsal(self):
         with self.assertRaises(update_info.UpdateInfoError):
