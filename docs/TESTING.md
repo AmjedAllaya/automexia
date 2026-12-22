@@ -67,6 +67,11 @@ Benchmark iterations assert exact scores and action identities on a 1,024-action
 inventory and a maximum-length candidate. Same-host setup/search measurements
 do not certify native input-to-frame latency or provider/network performance.
 
+In the application, the search worker answers whatever query is latest once its
+short coalescing window closes, so a paused typist can get an intermediate
+result. Its latest-query test therefore holds the worker while the queries
+arrive instead of relying on how fast the machine submits them.
+
 ## Shortcut editor assurance
 
 Current source adds palette badge double-click and contextual F2 editing. Owners
