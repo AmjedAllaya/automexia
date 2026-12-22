@@ -85,6 +85,22 @@ pub enum ActionTemplate {
         shell: ShellKind,
         text: String,
     },
+    /// A shortcut to a host saved in the SSH manager (the Connection Hub).
+    ///
+    /// The action keeps only an opaque reference to the host, never its name,
+    /// address, user, port or key. The command is built when the action is used,
+    /// from the host as the SSH manager holds it, so the host is kept in one
+    /// place and a change there reaches every shortcut. See ADR 0114.
+    SshHost {
+        /// Identifier of the saved host. Absent means the person is asked which
+        /// saved host to use each time.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
+        /// The line the remote shell runs, written exactly as typed there.
+        /// Absent means an ordinary interactive login.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remote_command: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
