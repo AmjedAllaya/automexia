@@ -12,24 +12,28 @@
 //! Automexia starts it as soon as it opens, the installer's sign-in entry
 //! starts it at Windows sign-in for people who opened Automexia with keep-warm
 //! on in the last two weeks, and a later use switches it to the distribution
-//! used. It ends at sign-out, after `wsl --shutdown`, or when keep-warm is
-//! turned off. A `wsl --shutdown` typed at an integrated PowerShell prompt ends
-//! it, and Automexia's own anchor, before the command runs, and nothing warms
-//! WSL again until its next use in Automexia. See [`background`]. When it
-//! cannot start, Automexia keeps WSL warm itself while it runs.
+//! used. It ends at sign-out, after `wsl --shutdown`, when keep-warm is
+//! turned off, or, when a time after closing is chosen, that long after the
+//! last Automexia closes. WSL then stops on its own; nothing here stops it. A
+//! `wsl --shutdown` typed at an integrated PowerShell prompt ends it, and
+//! Automexia's own anchor, before the command runs, and nothing warms WSL again
+//! until its next use in Automexia. See [`background`]. When it cannot start,
+//! Automexia keeps WSL warm itself while it runs.
 //!
-//! Two small records are persisted in Automexia's private state directory: the
-//! last WSL use (a format line, a time and a distribution name) and the last
-//! time Automexia opened with keep-warm on. In Automexia, all work runs on one
-//! bounded worker, never on input, PTY, resize, render or startup paths.
+//! Three small records are persisted in Automexia's private state directory: the
+//! last WSL use (a format line, a time and a distribution name), the last time
+//! Automexia opened with keep-warm on, and the time after closing chosen in
+//! Settings. In Automexia, all work runs on one bounded worker, never on input,
+//! PTY, resize, render or startup paths.
 // Only Windows launches WSL. Other hosts build the records and the anchor
 // lifecycle for tests.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use super::valid_distribution_name;
 use crate::automexia::private_fs;
+use crate::automexia::wsl_resources::after_close::AfterClose;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(windows)]
 mod background;
@@ -38,7 +42,8 @@ mod background;
 pub use background::dispatch as dispatch_warm_up;
 #[cfg(windows)]
 pub use service::{
-    finish_shutdown, note_used, release_for_stop, request_shutdown, set_enabled, start,
+    after_close_choice, choose_after_close, finish_shutdown, note_used, release_for_stop,
+    request_shutdown, set_configured_after_close, set_enabled, start,
 };
 
 /// The argument that starts the background warm-up in `automexia.exe`.
@@ -50,6 +55,9 @@ const RECORD_LIMIT: usize = 192;
 const OPENED_FORMAT: &str = "automexia-wsl-opened-v1";
 const OPENED_FILE: &str = "wsl-opened-v1";
 const OPENED_LIMIT: usize = 64;
+const AFTER_CLOSE_FORMAT: &str = "automexia-wsl-after-close-v1";
+const AFTER_CLOSE_FILE: &str = "wsl-after-close-v1";
+const AFTER_CLOSE_LIMIT: usize = 64;
 /// A use this recent picks the distribution to warm, and an open this recent
 /// lets the sign-in warm-up run.
 const RECENT: Duration = Duration::from_secs(14 * 24 * 60 * 60);
@@ -212,6 +220,58 @@ fn read_opened(root: &Path) -> bool {
         .is_some_and(|bytes| opened_recently(&bytes, SystemTime::now()))
 }
 
+/// The time after closing chosen in Settings, when the record is well formed.
+fn read_after_close(root: &Path) -> Option<AfterClose> {
+    let bytes = read_state(root, AFTER_CLOSE_FILE, AFTER_CLOSE_LIMIT)?;
+    let body = std::str::from_utf8(&bytes).ok()?.strip_suffix('\n')?;
+    let (format, choice) = body.split_once('\n')?;
+    (format == AFTER_CLOSE_FORMAT).then(|| AfterClose::parse(choice))?
+}
+
+/// Save the Settings choice; None removes it, so the configuration applies.
+fn write_after_close(root: &Path, choice: Option<AfterClose>) -> bool {
+    let Some(choice) = choice else {
+        let (state, path) = state_location(root, AFTER_CLOSE_FILE);
+        return private_fs::inspect_directory(&state).is_err()
+            || match std::fs::remove_file(path) {
+                Ok(()) => true,
+                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+            };
+    };
+    let bytes = format!("{AFTER_CLOSE_FORMAT}\n{}\n", choice.encode());
+    write_state(
+        root,
+        AFTER_CLOSE_FILE,
+        bytes.as_bytes(),
+        AFTER_CLOSE_LIMIT,
+        ".wsl-after-close-",
+    )
+}
+
+/// How long the background warm-up holds WSL once no Automexia is open: the
+/// Settings choice, else the configuration. None is until sign-out.
+fn after_close_limit(root: &Path, configured: Option<u32>) -> Option<Duration> {
+    read_after_close(root)
+        .unwrap_or_else(|| AfterClose::from_minutes(configured))
+        .minutes()
+        .map(|minutes| Duration::from_secs(u64::from(minutes) * 60))
+}
+
+/// Whether the time after the last Automexia closed has run out. `closed_since`
+/// keeps, from one check to the next, when none was first found.
+fn closed_long_enough(
+    closed_since: &mut Option<Instant>,
+    open: bool,
+    now: Instant,
+    limit: Duration,
+) -> bool {
+    if open {
+        *closed_since = None;
+        return false;
+    }
+    now.saturating_duration_since(*closed_since.get_or_insert(now)) >= limit
+}
+
 /// The distribution to warm: the one used in Automexia in the last two weeks,
 /// or else WSL's default distribution.
 fn warm_target(root: &Path) -> Target {
@@ -228,12 +288,16 @@ fn warm_up_target(root: &Path, keep_warm: bool) -> Option<Target> {
 /// points are Windows-specific, so the lifecycle is also tested on other hosts.
 #[cfg(any(windows, test))]
 mod service {
-    use super::{warm_target, write_opened, write_record, Target};
+    use super::{
+        read_after_close, warm_target, write_after_close, write_opened, write_record,
+        Target,
+    };
     use crate::automexia::cli_process::{retry_retirement, Lease};
+    use crate::automexia::wsl_resources::after_close::AfterClose;
     use std::io;
     use std::path::{Path, PathBuf};
     use std::sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex,
     };
     use std::time::{Duration, Instant};
@@ -275,6 +339,21 @@ mod service {
         /// The latest use. A full worker queue already holds a wake that reads it.
         used: Mutex<Option<Target>>,
         anchor: Mutex<Anchor>,
+        /// The time after closing chosen in Settings. Locked only to copy it,
+        /// never across a file operation.
+        after_close: Mutex<Saved>,
+        /// `[wsl] keep-warm-after-close-minutes`; `u64::MAX` when unset.
+        configured_after_close: AtomicU64,
+        /// The background warm-up must read the time after closing again.
+        settings_changed: AtomicBool,
+    }
+
+    /// A Settings choice and whether it has been read or still has to be saved.
+    #[derive(Clone, Copy, Default)]
+    struct Saved {
+        choice: Option<AfterClose>,
+        read: bool,
+        unsaved: bool,
     }
 
     impl Shared {
@@ -296,6 +375,68 @@ mod service {
                 open_recorded: AtomicBool::new(false),
                 used: Mutex::new(None),
                 anchor: Mutex::new(Anchor::default()),
+                after_close: Mutex::new(Saved::default()),
+                configured_after_close: AtomicU64::new(u64::MAX),
+                settings_changed: AtomicBool::new(false),
+            }
+        }
+
+        fn after_close(&self) -> Option<AfterClose> {
+            self.after_close.lock().ok().and_then(|saved| saved.choice)
+        }
+
+        /// Keep a Settings choice; the worker saves it.
+        fn choose_after_close(&self, choice: Option<AfterClose>) {
+            if let Ok(mut saved) = self.after_close.lock() {
+                *saved = Saved {
+                    choice,
+                    read: true,
+                    unsaved: true,
+                };
+            }
+        }
+
+        /// Notes the configured time; true when it changed and the worker must
+        /// run.
+        fn set_configured_after_close(&self, minutes: Option<u32>) -> bool {
+            let value = minutes.map_or(u64::MAX, u64::from);
+            let changed =
+                self.configured_after_close.swap(value, Ordering::AcqRel) != value;
+            if changed {
+                self.settings_changed.store(true, Ordering::Release);
+            }
+            changed
+        }
+
+        /// Reads the saved choice once and saves a new one, then asks the
+        /// background warm-up to follow a change. Only the worker calls it.
+        fn sync_after_close(&self) {
+            let Ok(saved) = self.after_close.lock().map(|mut saved| {
+                let before = *saved;
+                saved.unsaved = false;
+                before
+            }) else {
+                return;
+            };
+            if saved.unsaved {
+                if !write_after_close(&self.root, saved.choice) {
+                    tracing::debug!(
+                        "WSL keep-warm could not save the time after closing"
+                    );
+                }
+                self.settings_changed.store(true, Ordering::Release);
+            } else if !saved.read {
+                let choice = read_after_close(&self.root);
+                if let Ok(mut now) = self.after_close.lock() {
+                    // A choice made meanwhile wins.
+                    if !now.read {
+                        now.choice = choice;
+                        now.read = true;
+                    }
+                }
+            }
+            if self.settings_changed.swap(false, Ordering::AcqRel) {
+                (self.background.retarget)();
             }
         }
 
@@ -401,6 +542,7 @@ mod service {
         let Ok(mut anchor) = shared.anchor.lock() else {
             return;
         };
+        shared.sync_after_close();
         let used = shared.used.lock().ok().and_then(|mut used| used.take());
         if shared.stopping.load(Ordering::Acquire) {
             // The background warm-up outlives Automexia, so its next start
@@ -464,7 +606,8 @@ mod service {
 
     #[cfg(windows)]
     pub use process::{
-        finish_shutdown, note_used, release_for_stop, request_shutdown, set_enabled,
+        after_close_choice, choose_after_close, finish_shutdown, note_used,
+        release_for_stop, request_shutdown, set_configured_after_close, set_enabled,
         start,
     };
 
@@ -473,6 +616,7 @@ mod service {
         use super::super::{anchor_arguments, background, Target};
         use super::{run, Background, Shared};
         use crate::automexia::cli_process::Lease;
+        use crate::automexia::wsl_resources::after_close::AfterClose;
         use automexia_extension_runtime::BoundedWorker;
         use std::io;
         use std::path::{Path, PathBuf};
@@ -489,7 +633,7 @@ mod service {
             })?;
             // Without a registered distribution, `wsl.exe` explains or offers
             // installation instead of starting Linux. Keep-warm never prompts.
-            if !default_distribution_registered() {
+            if !crate::automexia::wsl::default_distribution_registered() {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
                     "WSL has no registered distribution",
@@ -500,38 +644,11 @@ mod service {
             Lease::spawn(command)
         }
 
-        fn default_distribution_registered() -> bool {
-            use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-            use windows_sys::Win32::System::Registry::{
-                RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ,
-            };
-            let wide =
-                |value: &str| value.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-            let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Lxss");
-            let name = wide("DefaultDistribution");
-            let mut value = [0u16; 64];
-            let mut bytes = std::mem::size_of_val(&value) as u32;
-            // SAFETY: predefined read-only hive, NUL-terminated constant names,
-            // and a live aligned buffer whose byte capacity is passed to
-            // RegGetValueW.
-            let result = unsafe {
-                RegGetValueW(
-                    HKEY_CURRENT_USER,
-                    key.as_ptr(),
-                    name.as_ptr(),
-                    RRF_RT_REG_SZ,
-                    std::ptr::null_mut(),
-                    value.as_mut_ptr().cast(),
-                    &mut bytes,
-                )
-            };
-            // One character and its terminator; the identifier itself is unused.
-            result == ERROR_SUCCESS && bytes >= 4
-        }
-
         struct Service {
             worker: BoundedWorker<()>,
             shared: Arc<Shared>,
+            /// While held, the background warm-up sees an Automexia open.
+            _open: Option<std::os::windows::io::OwnedHandle>,
         }
 
         static SERVICE: OnceLock<Service> = OnceLock::new();
@@ -556,7 +673,8 @@ mod service {
                         // Without a registered distribution nothing could
                         // warm, so no process starts.
                         start: Box::new(|| {
-                            default_distribution_registered() && background::start()
+                            crate::automexia::wsl::default_distribution_registered()
+                                && background::start()
                         }),
                         retarget: Box::new(background::retarget),
                         stop: Box::new(background::stop),
@@ -566,6 +684,8 @@ mod service {
                 Service {
                     worker: BoundedWorker::new("wsl-keep-warm", 1, move |()| run(&owner)),
                     shared,
+                    // Before the worker can start the warm-up.
+                    _open: background::presence(),
                 }
             });
             // Off, the worker still ends this session's background warm-up.
@@ -577,6 +697,29 @@ mod service {
         pub fn set_enabled(enabled: bool) {
             if let Some(service) = SERVICE.get() {
                 if service.shared.set_enabled(enabled) {
+                    wake(service);
+                }
+            }
+        }
+
+        /// The time after closing chosen in Settings, if any.
+        pub fn after_close_choice() -> Option<AfterClose> {
+            SERVICE.get()?.shared.after_close()
+        }
+
+        /// Keep a Settings choice, or drop it with None so that the
+        /// configuration applies. The worker saves it.
+        pub fn choose_after_close(choice: Option<AfterClose>) {
+            if let Some(service) = SERVICE.get() {
+                service.shared.choose_after_close(choice);
+                wake(service);
+            }
+        }
+
+        /// Cheap enough to call on every loop turn, like [`set_enabled`].
+        pub fn set_configured_after_close(minutes: Option<u32>) {
+            if let Some(service) = SERVICE.get() {
+                if service.shared.set_configured_after_close(minutes) {
                     wake(service);
                 }
             }
@@ -632,6 +775,9 @@ mod service {
         fn calls_before_start_never_launch_wsl() {
             // Tests never start the process-wide service.
             set_enabled(true);
+            set_configured_after_close(Some(5));
+            choose_after_close(Some(AfterClose::UntilSignOut));
+            assert_eq!(after_close_choice(), None);
             note_used(Target::Default);
             release_for_stop();
             request_shutdown();
@@ -642,7 +788,7 @@ mod service {
 
     #[cfg(test)]
     mod tests {
-        use super::super::{read_opened, read_recent};
+        use super::super::{read_after_close, read_opened, read_recent};
         use super::*;
         use std::process::Command;
         use std::sync::{atomic::AtomicUsize, Arc};
@@ -795,6 +941,43 @@ mod service {
             // Closing Automexia leaves it running for the next start.
             stop(&shared);
             assert_eq!(Log::count(&log.background_stops), 0);
+        }
+
+        #[test]
+        fn a_time_after_closing_is_saved_by_the_worker_and_passed_on() {
+            let root = tempfile::tempdir().unwrap();
+            let log = Log::with_background();
+            let shared = shared_at(root.path(), true, Program::WaitsForEof, &log);
+            run(&shared);
+            assert_eq!(shared.after_close(), None);
+            let mut retargets = Log::count(&log.retargets);
+            let mut passed_on = |shared: &Shared| {
+                run(shared);
+                retargets += 1;
+                assert_eq!(Log::count(&log.retargets), retargets);
+            };
+
+            // Known at once, then written and passed on by the worker.
+            let choice = AfterClose::Minutes(15);
+            shared.choose_after_close(Some(choice));
+            assert_eq!(shared.after_close(), Some(choice));
+            assert_eq!(read_after_close(root.path()), None);
+            passed_on(&shared);
+            assert_eq!(read_after_close(root.path()), Some(choice));
+
+            // So is a change in config.toml, once.
+            assert!(shared.set_configured_after_close(Some(5)));
+            assert!(!shared.set_configured_after_close(Some(5)));
+            passed_on(&shared);
+
+            // The next start reads the choice, and can remove it.
+            let next = shared_at(root.path(), true, Program::WaitsForEof, &log);
+            run(&next);
+            assert_eq!(next.after_close(), Some(choice));
+            next.choose_after_close(None);
+            run(&next);
+            assert_eq!(next.after_close(), None);
+            assert_eq!(read_after_close(root.path()), None);
         }
 
         #[test]
@@ -1225,5 +1408,52 @@ mod tests {
         let (_, opened) = state_location(root.path(), OPENED_FILE);
         std::fs::write(&opened, stale).unwrap();
         assert_eq!(warm_up_target(root.path(), true), None);
+    }
+
+    #[test]
+    fn the_time_after_closing_runs_only_while_no_automexia_is_open() {
+        let limit = Duration::from_secs(15 * 60);
+        let start = Instant::now();
+        let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        let mut closed = None;
+        assert!(!closed_long_enough(&mut closed, true, at(0), limit));
+        assert!(!closed_long_enough(&mut closed, false, at(1), limit));
+        assert!(!closed_long_enough(&mut closed, false, at(15), limit));
+        // Opening starts the time over.
+        assert!(!closed_long_enough(&mut closed, true, at(16), limit));
+        assert!(!closed_long_enough(&mut closed, false, at(17), limit));
+        assert!(!closed_long_enough(&mut closed, false, at(31), limit));
+        assert!(closed_long_enough(&mut closed, false, at(32), limit));
+        // Stop on close: at the first check that finds none open.
+        assert!(closed_long_enough(&mut None, false, at(0), Duration::ZERO));
+    }
+
+    #[test]
+    fn the_settings_choice_wins_over_the_configured_time() {
+        let root = tempfile::tempdir().unwrap();
+        let limit = |configured| after_close_limit(root.path(), configured);
+        let minutes = |minutes: u64| Some(Duration::from_secs(minutes * 60));
+        assert_eq!(limit(None), None);
+        assert_eq!(limit(Some(2)), minutes(2));
+
+        assert!(write_after_close(
+            root.path(),
+            Some(AfterClose::UntilSignOut)
+        ));
+        assert_eq!(limit(Some(2)), None);
+        assert!(write_after_close(
+            root.path(),
+            Some(AfterClose::Minutes(60))
+        ));
+        assert_eq!(limit(Some(2)), minutes(60));
+        let (_, record) = state_location(root.path(), AFTER_CLOSE_FILE);
+        private_fs::inspect_private_file(&record).unwrap();
+
+        // A damaged record is ignored, and removing the choice twice is fine.
+        std::fs::write(&record, format!("{AFTER_CLOSE_FORMAT}\nsoon\n")).unwrap();
+        assert_eq!(limit(Some(2)), minutes(2));
+        assert!(write_after_close(root.path(), None));
+        assert!(!record.exists());
+        assert!(write_after_close(root.path(), None));
     }
 }

@@ -1,7 +1,8 @@
 # ADR 0101: keep WSL warm from Automexia launch and Windows sign-in
 
 Status: accepted for implementation, amended to keep WSL warm after Automexia
-closes; native Windows sign-in, upgrade, and sign-out evidence pending.
+closes and to let a person limit that time; native Windows sign-in, upgrade,
+sign-out, and time-after-closing evidence pending.
 
 ## Failure
 
@@ -46,10 +47,11 @@ sign-in entry.
   per-session event and the helper reads the record again; it starts the new
   anchor before it ends the old one.
 - The helper enters below-normal priority and background mode, trims its
-  working set, and blocks, without a timer, on the anchor process, the two
-  per-session named events, and a hidden window's messages. It exits when the
-  anchor exits, when Automexia turns keep-warm off and signals the stop event,
-  or when sign-out or the installer's Restart Manager closes the window. A
+  working set, and blocks on the anchor process, the two per-session named
+  events, and a hidden window's messages, without a timer unless a time after
+  closing is set. It exits when the anchor exits, when Automexia turns
+  keep-warm off and signals the stop event, when that time runs out, or when
+  sign-out or the installer's Restart Manager closes the window. A
   second helper in the same session finds the stop event already present and
   exits.
 - The helper registers for application restart, so an upgrade that closes it
@@ -82,6 +84,32 @@ are not recognized. Their effect is the former one: the anchor and the helper
 exit when WSL stops them. Recognizing more forms needs a reliable accepted-line
 signal in that host and its own proof of a person's Enter; guessing from output
 would let a program in the pane release the hold.
+
+## A time after closing
+
+Some people want WSL's memory back once they have closed Automexia. Staying
+warm until sign-out remains the default. A person can choose a time in
+**Settings > Shell** or set `[wsl] keep-warm-after-close-minutes`; the Settings
+choice wins.
+
+- Automexia only releases its own hold. WSL's idle stop then applies, so a
+  distribution another program uses stays up, no WSL setting is changed, and
+  the choice works with every WSL version.
+- Every open Automexia holds a handle to one per-session named event, which
+  Windows removes with the last handle, however the process ended. With a time
+  set, the helper looks for it once a minute, or every ten seconds for zero,
+  and counts from the first look that finds none. A signal from an open
+  Automexia starts the count over.
+- When the time runs out, the helper gives up its stop event before a last
+  look, so an Automexia opening at that moment is either seen or starts its own
+  helper.
+- `keep_warm` owns the Settings choice in the private, bounded
+  `state/wsl-after-close-v1`. Its worker writes it and then signals the helper.
+- Earlier versions ignore the state file. They reject the configuration key.
+
+Unit tests cover the count, which choice wins, the record, and the worker
+saving the choice and signaling the helper. The presence event and the helper's
+timed wait are Windows code that CI compiles but does not run.
 
 ## Verification and servicing
 

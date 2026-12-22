@@ -1838,7 +1838,6 @@ pub fn parse_direct_openssh_agent_identities(
             && !raw_comment.contains('/')
             && !raw_comment.contains('\\')
             && !raw_comment.contains(':')
-            && !raw_comment.chars().any(char::is_control)
             && !raw_comment.chars().any(contains_hostile_format))
         .then(|| raw_comment.to_owned());
         identities.push(DirectOpenSshPublicIdentity {

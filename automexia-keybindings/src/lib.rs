@@ -3,6 +3,8 @@
 //! This private crate deliberately owns no filesystem, process, PTY, window,
 //! renderer, clipboard, environment, credential, or network authority.
 
+#![forbid(unsafe_code)]
+
 mod action;
 mod binding;
 mod compiler;

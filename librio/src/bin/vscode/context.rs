@@ -219,15 +219,9 @@ impl SessionContext {
 fn safe_text(value: &str, max_bytes: usize) -> bool {
     value.len() <= max_bytes
         && !value.trim().is_empty()
-        && !value.chars().any(|character| {
-            character.is_control()
-                || matches!(
-                    character,
-                    '\u{061c}' | '\u{200e}'..='\u{200f}'
-                        | '\u{2028}'..='\u{202e}'
-                        | '\u{2066}'..='\u{206f}'
-                )
-        })
+        && !value
+            .chars()
+            .any(automexia_text::is_forbidden_in_shown_text)
 }
 
 fn bounded_cwd(value: Option<String>) -> Option<String> {

@@ -37,8 +37,10 @@ pub const DISCOVERY_ENV_KEYS: [&str; 24] = [
 ];
 
 fn valid_text(value: &str, limit: usize) -> bool {
-    value.len() <= limit && !value.chars().any(|c| c.is_control() || matches!(c,
-        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+    value.len() <= limit
+        && !value
+            .chars()
+            .any(automexia_text::is_forbidden_in_shown_text)
 }
 fn decimal(value: &str) -> Result<u64, Error> {
     if value.is_empty()

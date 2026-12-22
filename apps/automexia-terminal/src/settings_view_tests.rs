@@ -10824,3 +10824,126 @@ fn the_tag_list_sits_right_under_the_sample_tags_with_no_hole_between() {
         );
     }
 }
+
+#[test]
+fn wsl_profile_confirmation_waits_for_a_yes_and_never_clips_its_buttons() {
+    use crate::automexia::wsl_resources::{
+        config::ConfigFile, profile::Record, ConfigState, Ready, Snapshot,
+    };
+    let snapshot = Snapshot::Ready(Box::new(Ready {
+        version: [2, 4, 13],
+        distributions: 1,
+        running: 1,
+        host_bytes: Some(34_000_000_000),
+        config: ConfigState::Loaded {
+            exists: false,
+            file: ConfigFile::default(),
+        },
+        record: Record::default(),
+    }));
+    let row = SettingId::new("shell.wsl.low-memory").unwrap();
+    let mut view = SettingsView::default();
+    view.fit(960.0, 620.0, 16.0);
+    view.open(
+        Catalog::new(
+            1,
+            crate::settings_wsl::rows(&snapshot, &wsl_warm(), None).unwrap(),
+        )
+        .unwrap(),
+    );
+
+    view.activate_target(Target::Control(row.clone(), 1));
+    assert!(
+        view.take_edit().is_none(),
+        "nothing is written before a yes"
+    );
+
+    // Tall enough for a short question, too narrow and short for this one.
+    view.fit(320.0, 240.0, 16.0);
+    view.paint(&mut Raster::new(1.0), theme());
+    settings_letter(&mut view, "y");
+    assert!(view.confirmation.is_some() && view.take_edit().is_none());
+
+    view.fit(960.0, 620.0, 16.0);
+    view.paint(&mut Raster::new(1.0), theme());
+    let geometry = view.confirmation_geometry;
+    assert!(
+        geometry.accept.y + geometry.accept.height
+            <= geometry.card.y + geometry.card.height
+    );
+    settings_letter(&mut view, "y");
+    assert_eq!(
+        view.take_edit(),
+        Some(Edit {
+            revision: 1,
+            id: row,
+            change: Change::Activate
+        })
+    );
+}
+
+#[test]
+fn wsl_memory_limit_is_picked_in_steps_and_reset_without_a_question() {
+    use crate::automexia::wsl_resources::{
+        config::ConfigFile, profile::Record, ConfigState, Ready, Snapshot,
+    };
+    let snapshot = Snapshot::Ready(Box::new(Ready {
+        version: [2, 4, 13],
+        distributions: 1,
+        running: 0,
+        host_bytes: Some(34_000_000_000),
+        config: ConfigState::Loaded {
+            exists: false,
+            file: ConfigFile::default(),
+        },
+        record: Record::default(),
+    }));
+    let row = SettingId::new("shell.wsl.low-memory-limit").unwrap();
+    let rows = crate::settings_wsl::rows(&snapshot, &wsl_warm(), None).unwrap();
+    let mut view = SettingsView::default();
+    view.fit(960.0, 620.0, 16.0);
+    view.open(Catalog::new(1, rows).unwrap());
+
+    view.activate_target(Target::Control(row.clone(), 1));
+    let change = view.take_edit().unwrap();
+    assert_eq!(change.id, row);
+    assert_eq!(change.change, Change::Set(SettingValue::Number(9.0)));
+    assert!(view.confirmation.is_none(), "picking a size writes nothing");
+
+    view.activate_target(Target::Reset);
+    assert!(view.confirmation.is_none());
+    assert_eq!(view.take_edit().unwrap().change, Change::Reset);
+}
+
+#[test]
+fn wsl_time_after_closing_changes_and_resets_without_a_question() {
+    use crate::automexia::wsl_resources::{Snapshot, Unsupported};
+    // An installed WSL too old for profiles still has a time after closing.
+    let snapshot = Snapshot::Unsupported(Unsupported::OldWsl(Some([1, 2, 5])));
+    let row = SettingId::new("shell.wsl.after-close").unwrap();
+    let rows = crate::settings_wsl::rows(&snapshot, &wsl_warm(), None).unwrap();
+    let mut view = SettingsView::default();
+    view.fit(960.0, 620.0, 16.0);
+    view.open(Catalog::new(1, rows).unwrap());
+
+    view.activate_target(Target::Control(row.clone(), 1));
+    let change = view.take_edit().unwrap();
+    assert_eq!(change.id, row);
+    assert_eq!(
+        change.change,
+        Change::Set(SettingValue::Choice("240".into()))
+    );
+    assert!(view.confirmation.is_none());
+
+    view.activate_target(Target::Reset);
+    assert!(view.confirmation.is_none());
+    assert_eq!(view.take_edit().unwrap().change, Change::Reset);
+}
+
+fn wsl_warm() -> crate::settings_wsl::Warm {
+    crate::settings_wsl::Warm {
+        keep_warm: true,
+        configured: None,
+        chosen: None,
+    }
+}
