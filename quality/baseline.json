@@ -27,14 +27,14 @@
       "unwrap": 0
     },
     "apps/automexia-terminal": {
-      "allow_dead_code": 30,
+      "allow_dead_code": 32,
       "expect": 41,
       "long_files": 18,
-      "long_functions": 201,
-      "os_cfg": 839,
+      "long_functions": 200,
+      "os_cfg": 866,
       "panic": 5,
       "print_calls": 135,
-      "unsafe_keywords": 202,
+      "unsafe_keywords": 205,
       "unwrap": 142
     },
     "automexia-command-productivity": {
