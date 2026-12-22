@@ -1,18 +1,25 @@
+use automexia_connectivity::connections::AuthState;
+#[cfg(feature = "planned-operations")]
 use automexia_connectivity::connections::{
-    AuthState, EnvironmentRisk, OpaqueReference, ProviderCapsule, ProviderKind,
+    EnvironmentRisk, OpaqueReference, ProviderCapsule, ProviderKind,
     CONNECTION_SCHEMA_VERSION,
 };
+#[cfg(feature = "planned-operations")]
 use automexia_devops_kubernetes::{
     build_context_template, merge_sources, parse_private_transient_source,
     KubeProviderRelation,
 };
 use automexia_devops_openshift::{
-    auth_state_for_failure, build_project_inspection, build_provider_quick_action,
-    build_rsh, build_web_login, openshift_versions_match, OpenShiftPublicFailure,
-    MANIFEST,
+    auth_state_for_failure, OpenShiftPublicFailure, MANIFEST,
+};
+#[cfg(feature = "planned-operations")]
+use automexia_devops_openshift::{
+    build_project_inspection, build_provider_quick_action, build_rsh, build_web_login,
+    openshift_versions_match,
 };
 use automexia_extension_api::Capability;
 
+#[cfg(feature = "planned-operations")]
 fn capsule(session_id: u64) -> ProviderCapsule {
     let bytes = br#"apiVersion: v1
 kind: Config
@@ -59,6 +66,7 @@ users:
     }
 }
 
+#[cfg(feature = "planned-operations")]
 fn login(session_id: u64) -> automexia_devops_openshift::OpenShiftCliPlan {
     build_web_login(
         &capsule(session_id),
@@ -80,6 +88,7 @@ fn manifest_is_independent_disabled_and_least_privilege() {
     );
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn web_login_is_visible_isolated_and_nonactivated() {
     let plan = login(11);
@@ -97,6 +106,7 @@ fn web_login_is_visible_isolated_and_nonactivated() {
     assert!(!plan.execution_enabled());
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn project_inspection_and_rsh_never_mutate_global_project() {
     let inspection = build_project_inspection(&capsule(11)).unwrap();
@@ -158,6 +168,7 @@ fn project_inspection_and_rsh_never_mutate_global_project() {
     assert!(!rsh.execution_enabled());
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn plans_are_session_bound_and_versions_must_match_server_minor() {
     assert_ne!(login(11).session_id(), login(12).session_id());

@@ -1,9 +1,12 @@
+#[cfg(feature = "planned-operations")]
 use automexia_connectivity::connections::{
     review_provider_auth_operation, AuthState, EnvironmentRisk, OpaqueReference,
     ProviderCapsule, ProviderKind, TransportDescriptor, CONNECTION_SCHEMA_VERSION,
 };
 use automexia_devops_teleport::*;
-use automexia_extension_api::{BoundedText, Capability, OperationId};
+use automexia_extension_api::Capability;
+#[cfg(feature = "planned-operations")]
+use automexia_extension_api::{BoundedText, OperationId};
 
 const PROFILE: &str = r#"{
   "profile_url": "https://proxy.example.com:443",
@@ -22,6 +25,7 @@ fn status_document(active: &str, profiles: &str, environment: &str) -> String {
     format!(r#"{{"active":{active},"profiles":{profiles},"environment":{environment}}}"#)
 }
 
+#[cfg(feature = "planned-operations")]
 fn context() -> automexia_connectivity::connections::ProviderContextTemplate {
     context_from_selection(
         &TeleportContextSelection::new(
@@ -39,6 +43,7 @@ fn context() -> automexia_connectivity::connections::ProviderContextTemplate {
     .unwrap()
 }
 
+#[cfg(feature = "planned-operations")]
 fn capsule() -> ProviderCapsule {
     ProviderCapsule {
         schema_version: CONNECTION_SCHEMA_VERSION,
@@ -50,6 +55,7 @@ fn capsule() -> ProviderCapsule {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 fn arguments(
     operation: &automexia_connectivity::connections::ProviderAuthOperation,
 ) -> Vec<&str> {
@@ -189,6 +195,7 @@ fn hostile_oversized_ambient_and_secret_status_fail_closed() {
     );
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn profile_duplicates_and_expiry_are_explicit() {
     let duplicate = status_document(PROFILE, &format!("[{PROFILE}]"), "{}");
@@ -215,6 +222,7 @@ fn profile_duplicates_and_expiry_are_explicit() {
     ));
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn observed_context_requires_exact_proxy_cluster_user_and_fresh_certificate() {
     let document = status_document(PROFILE, "[]", "{}");
@@ -260,6 +268,7 @@ fn observed_context_requires_exact_proxy_cluster_user_and_fresh_certificate() {
     );
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn version_and_status_plans_are_local_exact_and_agent_isolated() {
     assert_eq!(build_version_plan().arguments(), ["version", "--client"]);
@@ -326,6 +335,7 @@ fn version_and_status_plans_are_local_exact_and_agent_isolated() {
     );
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn login_flows_are_exact_capsule_scoped_and_leave_mfa_to_tsh() {
     let capsule = capsule();
@@ -375,6 +385,7 @@ fn login_flows_are_exact_capsule_scoped_and_leave_mfa_to_tsh() {
     assert!(arguments(manual.operation()).contains(&"--browser=none"));
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn ssh_is_exact_nonactivated_and_disables_surprise_auth_or_access_requests() {
     let capsule = capsule();
@@ -410,6 +421,7 @@ fn ssh_is_exact_nonactivated_and_disables_surprise_auth_or_access_requests() {
     validate_ssh_plan(&plan, &capsule).unwrap();
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn ssh_plan_rejects_proxy_revision_and_session_changes() {
     let capsule = capsule();
@@ -451,6 +463,7 @@ fn ssh_plan_rejects_proxy_revision_and_session_changes() {
     );
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn logout_revocation_and_public_failures_are_explicit() {
     let capsule = capsule();
@@ -490,6 +503,7 @@ fn logout_revocation_and_public_failures_are_explicit() {
     ));
 }
 
+#[cfg(feature = "planned-operations")]
 #[test]
 fn plans_and_errors_do_not_debug_print_public_arguments() {
     let capsule = capsule();
