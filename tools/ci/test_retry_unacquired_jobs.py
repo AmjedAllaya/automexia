@@ -136,7 +136,13 @@ class DecisionTests(unittest.TestCase):
                 self.assertFalse(self.decide({**RUN, "run_attempt": attempt}, [unacquired()]).retry)
 
     def test_other_workflows_and_forks_are_never_re_run_automatically(self) -> None:
-        for path in (".github/workflows/release.yml", ".github/workflows/first-alpha.yml", "", None):
+        for path in (
+            ".github/workflows/release.yml",
+            ".github/workflows/runner-capacity-retry.yml",
+            ".github/workflows/first-alpha-rehearsal.yml",
+            "",
+            None,
+        ):
             with self.subTest(path=path):
                 self.assertFalse(self.decide({**RUN, "path": path}, [unacquired()]).retry)
         for head in ({"full_name": "someone-else/example-repo"}, None, {}):
@@ -177,6 +183,93 @@ class DecisionTests(unittest.TestCase):
         before = deepcopy((RUN, jobs))
         self.decide(RUN, jobs)
         self.assertEqual((RUN, jobs), before)
+
+
+FIRST_ALPHA = ".github/workflows/first-alpha.yml"
+FINAL_GATE = "Require every first-alpha platform and quality gate"
+EVIDENCE_JOB = "Record rehearsal evidence"
+FIRST_ALPHA_RUN = {**RUN, "id": 4002, "path": FIRST_ALPHA, "event": "workflow_dispatch"}
+
+
+class FirstAlphaDecisionTests(unittest.TestCase):
+    """The weekly release build is the one long workflow that may be re-run automatically."""
+
+    def decide(self, run: dict, jobs: list[dict], **overrides: object) -> retry.Decision:
+        return DecisionTests().decide(run, jobs, **overrides)
+
+    def run_with_lost_macos(self, *extra: dict) -> list[dict]:
+        return [
+            job("Build the release candidate", "success", job_id=2),
+            unacquired(job_id=9, name="Verify ad-hoc universal DMG on Apple Silicon"),
+            job(FINAL_GATE, "failure", job_id=20),
+            *extra,
+        ]
+
+    def test_the_release_build_is_on_the_allow_list_with_its_own_budget(self) -> None:
+        self.assertIn(FIRST_ALPHA, retry.ALLOWED_WORKFLOW_PATHS)
+        self.assertEqual(retry.ATTEMPT_BUDGETS[retry.CI_WORKFLOW], retry.MAX_ATTEMPTS)
+        self.assertEqual(retry.ATTEMPT_BUDGETS[FIRST_ALPHA], 5)
+        self.assertEqual(tuple(retry.ATTEMPT_BUDGETS), retry.ALLOWED_WORKFLOW_PATHS)
+
+    def test_a_lost_runner_and_the_aggregate_gate_that_followed_it_are_retried_together(self) -> None:
+        decision = self.decide(FIRST_ALPHA_RUN, self.run_with_lost_macos())
+        self.assertTrue(decision.retry, decision.reason)
+        # Only the job that never ran is named; the aggregate is re-run with it but is no cause.
+        self.assertEqual(decision.jobs, ["Verify ad-hoc universal DMG on Apple Silicon"])
+
+    def test_the_aggregate_gate_alone_is_a_real_failure(self) -> None:
+        # With no job that lost its runner, a failed gate means a needed job really failed.
+        decision = self.decide(FIRST_ALPHA_RUN, [job("Build the release candidate", "success"), job(FINAL_GATE, "failure", job_id=20)])
+        self.assertFalse(decision.retry)
+        self.assertIn(FINAL_GATE, decision.reason)
+
+    def test_a_real_failure_next_to_a_lost_runner_is_never_retried(self) -> None:
+        for conclusion in ("failure", "timed_out", "cancelled"):
+            with self.subTest(conclusion=conclusion):
+                real = job("Package the Windows installer", conclusion, job_id=3)
+                decision = self.decide(FIRST_ALPHA_RUN, self.run_with_lost_macos(real))
+                self.assertFalse(decision.retry)
+                self.assertIn("Package the Windows installer", decision.reason)
+
+    def test_only_the_named_aggregate_jobs_and_only_when_failed_are_excused(self) -> None:
+        for name, conclusion in (
+            ("Some other final job", "failure"),
+            (FINAL_GATE, "cancelled"),
+            (FINAL_GATE, "timed_out"),
+        ):
+            with self.subTest(name=name, conclusion=conclusion):
+                jobs = [unacquired(), job(name, conclusion, job_id=20)]
+                decision = self.decide(FIRST_ALPHA_RUN, jobs)
+                self.assertFalse(decision.retry)
+                self.assertIn(name, decision.reason)
+
+    def test_the_rehearsal_evidence_job_is_excused_in_the_same_way(self) -> None:
+        jobs = [unacquired(), job(FINAL_GATE, "failure", job_id=20), job(EVIDENCE_JOB, "failure", job_id=21)]
+        self.assertTrue(self.decide(FIRST_ALPHA_RUN, jobs).retry)
+        self.assertFalse(self.decide(FIRST_ALPHA_RUN, [job(EVIDENCE_JOB, "failure", job_id=21)]).retry)
+
+    def test_an_aggregate_name_means_nothing_in_the_ci_workflow(self) -> None:
+        # The same job names must not be excused outside the workflow that owns them.
+        decision = self.decide(RUN, [unacquired(), job(FINAL_GATE, "failure", job_id=20)])
+        self.assertFalse(decision.retry)
+        self.assertIn(FINAL_GATE, decision.reason)
+
+    def test_the_budgets_are_per_workflow(self) -> None:
+        jobs = self.run_with_lost_macos()
+        results = [self.decide({**FIRST_ALPHA_RUN, "run_attempt": attempt}, jobs).retry for attempt in (1, 2, 3, 4, 5, 6)]
+        self.assertEqual(results, [True, True, True, True, False, False])
+        ci = [self.decide({**RUN, "run_attempt": attempt}, [unacquired()]).retry for attempt in (1, 2, 3)]
+        self.assertEqual(ci, [True, True, False])
+        self.assertFalse(self.decide({**FIRST_ALPHA_RUN, "run_attempt": 1}, jobs, max_attempts=1).retry)
+
+    def test_the_other_safeguards_still_hold_for_the_release_build(self) -> None:
+        jobs = self.run_with_lost_macos()
+        self.assertFalse(self.decide({**FIRST_ALPHA_RUN, "head_repository": {"full_name": "someone-else/example-repo"}}, jobs).retry)
+        self.assertFalse(self.decide({**FIRST_ALPHA_RUN, "status": "in_progress", "conclusion": None}, jobs).retry)
+        self.assertFalse(self.decide({**FIRST_ALPHA_RUN, "conclusion": "success"}, jobs).retry)
+        self.assertFalse(self.decide(FIRST_ALPHA_RUN, jobs, jobs_complete=False).retry)
+        no_signature = lambda item: []  # noqa: E731 - a job without the capacity annotation did not lose its runner
+        self.assertFalse(self.decide(FIRST_ALPHA_RUN, jobs, annotations_for=no_signature).retry)
 
 
 class FakeApi:
