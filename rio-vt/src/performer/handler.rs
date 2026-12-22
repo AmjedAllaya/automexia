@@ -150,11 +150,14 @@ pub trait Handler {
     /// OSC to set current directory.
     fn set_current_directory(&mut self, _: std::path::PathBuf) {}
 
-    /// OSC 133: mark the cursor row as a semantic prompt row.
+    /// OSC 133 `A` and `P`: mark the cursor row as a semantic prompt row.
+    /// `starts_line` is true for `A`, which opens a prompt on a new line; `P`
+    /// also repaints rows of a prompt that is already on screen.
     fn set_semantic_prompt(
         &mut self,
         _: crate::crosswords::grid::row::SemanticPrompt,
         _: Option<u64>,
+        _starts_line: bool,
     ) {
     }
 
@@ -1345,7 +1348,10 @@ impl<U: Handler> Perform for Performer<'_, U> {
             // OSC 133 - semantic prompt zones (shell integration).
             b"133" => {
                 if let Some((mark, prompt_id)) = osc::parse_semantic_prompt(params) {
-                    self.handler.set_semantic_prompt(mark, prompt_id);
+                    let starts_line =
+                        params.get(1).is_some_and(|kind| kind.starts_with(b"A"));
+                    self.handler
+                        .set_semantic_prompt(mark, prompt_id, starts_line);
                 } else if let Some(command) = osc::parse_semantic_command(params) {
                     match command {
                         osc::SemanticCommand::Input { wsl_capability } => {
@@ -2709,7 +2715,12 @@ mod tests {
             fn set_progress_report(&mut self, report: crate::event::ProgressReport) {
                 self.progress.push((report.state, report.progress));
             }
-            fn set_semantic_prompt(&mut self, mark: SemanticPrompt, id: Option<u64>) {
+            fn set_semantic_prompt(
+                &mut self,
+                mark: SemanticPrompt,
+                id: Option<u64>,
+                _: bool,
+            ) {
                 self.prompts.push((mark, id));
             }
         }

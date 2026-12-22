@@ -118,6 +118,9 @@ audio = true
 [notifications]
 from-output = false
 
+[updates]
+check-automatically = true
+
 [effects]
 custom-mouse-cursor = true
 trail-cursor = true

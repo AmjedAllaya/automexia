@@ -49,6 +49,37 @@ it opens no window and writes nothing. It exits with `0` when the file loads (or
 there is none) and `1` when it would not load or, with `--strict`, when it has a
 warning. See [Check a configuration file](CONFIGURATION.md#check-a-configuration-file).
 
+## Update check
+
+```text
+automexia update check
+```
+
+Asks GitHub whether a newer release is published, verifies its signature, and
+prints the version with its release page and, on a portable installation with
+installing switched on, the command that installs it. It installs nothing and opens no
+window. It exits with `0` when the check answered and `1` when it could not.
+The network request is made by the separate `automexia-update-helper` program.
+See [Checking for updates](UPDATES.md#checking-for-updates).
+
+## Update install and rollback
+
+```text
+automexia update install
+automexia update rollback
+```
+
+`install` downloads the newest release, verifies it and replaces the files of
+this installation. It is switched off by default: set
+`AUTOMEXIA_UPDATE_PREVIEW=1` to use it before the updater is complete.
+`rollback` puts back what the last install replaced. `install` works for every
+published package: the portable ZIP and tarball, the Windows installer, the
+Linux DEB and RPM and the macOS disk image. A copy built from source is told to
+download a release by hand. `rollback` works for the ZIP, the tarball and the
+disk image. They exit with `0` on success, or when there is nothing newer to
+install, and with `1` otherwise. See
+[Installing an update](UPDATES.md#installing-an-update).
+
 ## Go to a place
 
 `automexia cd [place[/subfolder]]` lists the named places (home, desktop,

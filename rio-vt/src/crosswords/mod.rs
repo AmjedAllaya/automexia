@@ -2273,6 +2273,18 @@ impl<U: EventListener> Crosswords<U> {
         }
     }
 
+    /// A prompt that starts at the first column is on a line of its own, so a
+    /// soft wrap from the row above ends there. Otherwise a wider window joins
+    /// the prompt onto output that did not end in a newline, as happens after
+    /// zsh's `PROMPT_SP` padding.
+    fn end_soft_wrap_into_cursor_line(&mut self) {
+        let cursor = self.grid.cursor.pos;
+        if cursor.col != Column(0) || (cursor.row.0 == 0 && self.history_size() == 0) {
+            return;
+        }
+        self.end_soft_wrap(cursor.row - 1);
+    }
+
     /// Keep soft wraps honest after IL, DL, SU, SD or RI moved the rows of
     /// `origin..scroll_region.end` by `lines`.
     ///
@@ -5540,6 +5552,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         &mut self,
         mark: crate::crosswords::grid::row::SemanticPrompt,
         prompt_id: Option<u64>,
+        starts_line: bool,
     ) {
         // Fish 4 also emits unnumbered A/B markers around its native prompt
         // and redisplays. Our identified spacer already owns this editing
@@ -5562,6 +5575,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 == Some("fish");
         if fish_native_prompt {
             return;
+        }
+        // Before anything below moves the cursor.
+        if starts_line {
+            self.end_soft_wrap_into_cursor_line();
         }
         let prompt_id = self.scope_prompt_identity(
             prompt_id,
@@ -8934,7 +8951,7 @@ mod tests {
         // Three prompts, each followed by two lines of output. The
         // 4-row screen pushes earlier prompts into scrollback.
         for prompt_id in 0..3 {
-            cw.set_semantic_prompt(SemanticPrompt::Prompt, Some(prompt_id));
+            cw.set_semantic_prompt(SemanticPrompt::Prompt, Some(prompt_id), true);
             cw.linefeed();
             cw.linefeed();
             cw.linefeed();
@@ -9029,7 +9046,7 @@ mod tests {
 
         let mut cw = make_crosswords();
         for prompt_id in 0..4 {
-            cw.set_semantic_prompt(SemanticPrompt::Prompt, Some(prompt_id));
+            cw.set_semantic_prompt(SemanticPrompt::Prompt, Some(prompt_id), true);
             for _ in 0..4 {
                 cw.linefeed();
             }
@@ -14953,3 +14970,5 @@ mod checksum_tests;
 mod emoji_data_tests;
 #[cfg(test)]
 mod origin_mode_tests;
+#[cfg(test)]
+mod prompt_wrap_tests;

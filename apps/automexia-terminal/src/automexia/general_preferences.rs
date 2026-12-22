@@ -100,6 +100,7 @@ general_preferences! {
         scrollbar => enable_scroll_bar;
         audio_bell => bell.audio;
         output_notifications => notifications.from_output;
+        check_updates => updates.check_automatically;
         cursor_blink => cursor.blinking;
         alt_escape => keyboard.disable_ctlseqs_alt;
         ime_position => keyboard.ime_cursor_positioning;

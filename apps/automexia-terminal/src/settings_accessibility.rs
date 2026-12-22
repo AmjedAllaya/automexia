@@ -1,4 +1,5 @@
 //! Native semantics reuse the settings sheet's painted rectangles and focus.
+use super::color_picker::swatch_selected;
 use super::*;
 use accesskit::{Node, Role, Toggled};
 use automexia_ui_model::accessibility::{
@@ -118,7 +119,10 @@ impl SettingsView {
                 Role::TextInput,
                 label,
                 &editor.draft,
-                "Enter applies; Escape cancels",
+                editor
+                    .feedback
+                    .as_deref()
+                    .unwrap_or("Enter applies; Escape cancels"),
                 self.color_geometry.input,
                 editor.focus == ColorFocus::Hex,
                 true,
@@ -163,9 +167,9 @@ impl SettingsView {
                     ColorFocus::FavoriteToggle => (
                         if editor_value(editor).is_some_and(|v| matches!(v, SettingValue::Color(c) if self.color_favorites.contains(&c))) { "Remove favorite" } else { "Save favorite" }.to_owned(), Role::Button, false),
                     ColorFocus::Swatch(i) => {
-                        let Some([r,g,b,a]) = colors.get(i) else { continue; };
+                        let Some(&[r,g,b,a]) = colors.get(i) else { continue; };
                         (format!("Color #{r:02X}{g:02X}{b:02X}{a:02X}"), Role::RadioButton,
-                            parse_color(&editor.draft, editor.alpha) == colors.get(i).copied())
+                            swatch_selected([r, g, b, a], &colors, editor))
                     }
                     _ => continue,
                 };

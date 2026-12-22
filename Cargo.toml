@@ -7,7 +7,10 @@ members = [
     "automexia-ecosystem-runtime",
     "automexia-connectivity",
     "automexia-ssh-integration",
+    "automexia-update",
+    "automexia-update-helper",
     "automexia-terminal-protocol",
+    "automexia-strict-json",
     "automexia-command-productivity",
     "automexia-devops",
     "extensions/agent-workspace",
@@ -88,6 +91,7 @@ automexia-ecosystem-runtime = { path = "automexia-ecosystem-runtime", version = 
 automexia-connectivity = { path = "automexia-connectivity", version = "0.0.6-alpha" }
 automexia-ssh-integration = { path = "automexia-ssh-integration", version = "0.0.6-alpha" }
 automexia-terminal-protocol = { path = "automexia-terminal-protocol", version = "0.0.6-alpha" }
+automexia-strict-json = { path = "automexia-strict-json", version = "0.0.6-alpha" }
 automexia-command-productivity = { path = "automexia-command-productivity", version = "0.0.6-alpha" }
 automexia-process-test-fixture = { path = "tests/support/process-fixture", version = "0.0.6-alpha" }
 automexia-devops = { path = "automexia-devops", version = "0.0.6-alpha" }
@@ -100,6 +104,8 @@ automexia-devops-teleport = { path = "extensions/devops-teleport", version = "0.
 automexia-devops-ssh = { path = "extensions/devops-ssh", version = "0.0.6-alpha" }
 automexia-image = { path = "automexia-image", version = "0.0.6-alpha" }
 automexia-ui-model = { path = "automexia-ui-model", version = "0.0.6-alpha" }
+automexia-update = { path = "automexia-update", version = "0.0.6-alpha" }
+automexia-update-helper = { path = "automexia-update-helper", version = "0.0.6-alpha" }
 
 # Note: https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#multiple-locations
 # Sugarloaf example uses path when used locally, but uses
@@ -172,10 +178,16 @@ url = "2.5.9"
 criterion = { version = "0.8.2", features = ["html_reports"] }
 insta = { version = "1.48.0", features = ["json", "redactions"] }
 loom = "0.7.2"
+minisign-verify = "0.3.2"
 proptest = "1.11.0"
+# Only the update helper opens a network connection. The provider is ring, not the
+# default aws-lc, and certificates are checked by the operating system.
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier", "win-system-proxy"] }
 dashmap = "6.2.1"
 # Keep PNG's miniz_oxide 0.8 family; 1.1.10 adds a second compression engine.
 flate2 = "=1.1.9"
+tar = { version = "=0.4.47", default-features = false }
 configparser = { version = "3.2.0", default-features = false }
 time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
 zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }

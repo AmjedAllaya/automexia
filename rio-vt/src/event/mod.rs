@@ -482,6 +482,9 @@ pub enum RioEvent {
         body: String,
     },
 
+    /// The update check's timer ticked.
+    UpdateCheckTick,
+
     /// Shutdown request.
     Exit,
 
@@ -578,6 +581,7 @@ impl Debug for RioEvent {
             RioEvent::DesktopNotification { title, body } => {
                 write!(f, "DesktopNotification({title}, {body})")
             }
+            RioEvent::UpdateCheckTick => write!(f, "UpdateCheckTick"),
             RioEvent::Exit => write!(f, "Exit"),
             RioEvent::Quit => write!(f, "Quit"),
             RioEvent::CloseTerminal(route) => write!(f, "CloseTerminal {route}"),

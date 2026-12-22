@@ -24,6 +24,7 @@ pub mod provenance;
 pub mod renderer;
 pub mod theme;
 pub mod title;
+pub mod updates;
 pub mod window;
 
 use crate::ansi::CursorShape;
@@ -38,6 +39,7 @@ use crate::config::notifications::Notifications;
 use crate::config::platform::{Platform, PlatformConfig};
 use crate::config::renderer::Renderer;
 use crate::config::title::Title;
+use crate::config::updates::Updates;
 use crate::config::window::Window;
 use colors::Colors;
 use serde::{Deserialize, Serialize};
@@ -331,6 +333,8 @@ pub struct Config {
     pub bell: Bell,
     #[serde(default = "Notifications::default")]
     pub notifications: Notifications,
+    #[serde(default = "Updates::default")]
+    pub updates: Updates,
     /// Tables that belong to optional extensions, such as `[agents]`. The core
     /// keeps a bounded copy and never interprets it; each extension reads its
     /// own table. Never written back by the core.
@@ -854,6 +858,7 @@ impl Default for Config {
             hints: Hints::default(),
             bell: Bell::default(),
             notifications: Notifications::default(),
+            updates: Updates::default(),
             extension_tables: extension_tables::ExtensionTables::default(),
             enable_scroll_bar: true,
             scrollback_history_limit: default_scrollback_history_limit(),

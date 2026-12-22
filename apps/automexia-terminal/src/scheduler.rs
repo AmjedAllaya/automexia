@@ -30,6 +30,7 @@ pub enum Topic {
     CursorBlinking,
     UpdateTitles,
     SelectionScrolling,
+    UpdateCheck,
     #[cfg(windows)]
     WslSetup,
 }
