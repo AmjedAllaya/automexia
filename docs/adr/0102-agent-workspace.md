@@ -196,6 +196,30 @@ whether a person can answer), so its tests describe a machine in a temporary
 folder and never touch the real one. It still has not been run against real
 agent settings on Windows, macOS or inside WSL.
 
+## 2026-12-22 amendment: real-session workflow
+
+The unit tests above cannot show that a vendor's agent accepts the installed
+configuration and obeys the answer, so a manual workflow, `Real agent sessions`,
+starts the real Claude Code and Codex on Linux, Windows and macOS. The owner chose
+API-key sessions on hosted runners over a session on their own computer: nothing
+runs on a workstation, the agents run in a throwaway configuration folder, and
+each vendor key reaches only the step and the process of its own agent. The
+workflow is manual because it spends credit, and the owner-only condition keeps
+a fork from starting it.
+
+Each agent runs four sessions with one `mkdir` call, under rules that allow it,
+deny it, or leave it to a card that the test approves or denies. The result is
+read from three witnesses that do not depend on one another: the marker folder,
+a trace written by the hook process (what the agent sent and was answered), and
+the audit log, which must verify. The hook is an example target in this crate
+that calls the same `hook::serve` as `amx`, so the run needs no application
+build. Claude Code documents that a `PermissionRequest` hook answers a prompt
+in `claude -p`, so its card path is required; Codex documents no approval in
+`codex exec`, so that path is only observed until a run shows what happens.
+
+No run has been made yet. The "Not yet verified natively" list above stands until
+one passes; then this section records the date, agent versions and platforms.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is
