@@ -723,22 +723,27 @@ impl Processor {
     where
         H: Handler,
     {
-        if self.state.sync_state.timeout.pending_timeout() {
-            // Cap synchronized-update latency for embedders that do not
-            // drive the timeout externally: once the deadline has passed,
-            // flush the buffered update before processing new bytes. Event
-            // loops that poll `sync_timeout()` (like Rio's machine) flush at
-            // the deadline itself and never reach this branch.
-            if self.state.sync_state.timeout.expired() {
-                self.stop_sync(handler);
-                let mut performer = Performer::new(&mut self.state, handler);
-                self.parser.advance(&mut performer, bytes);
+        // Cap synchronized-update latency for embedders that do not drive the
+        // timeout externally: once the deadline has passed, flush the buffered
+        // update before processing new bytes. Event loops that poll
+        // `sync_timeout()` (like Rio's machine) flush at the deadline itself
+        // and never reach this branch.
+        if self.state.sync_state.timeout.expired() {
+            self.stop_sync(handler);
+        }
+
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let consumed = if self.state.sync_state.timeout.pending_timeout() {
+                self.advance_sync(handler, rest)
             } else {
-                self.advance_sync(handler, bytes);
-            }
-        } else {
-            let mut performer = Performer::new(&mut self.state, handler);
-            self.parser.advance(&mut performer, bytes);
+                // Stops right after a begin marker, so that the rest of this
+                // read is held back instead of reaching the screen early.
+                let mut performer = Performer::new(&mut self.state, handler);
+                performer.stop_at_sync_begin = true;
+                self.parser.advance_until_terminated(&mut performer, rest)
+            };
+            rest = &rest[consumed..];
         }
         handler.finish_pty_batch();
     }
@@ -804,9 +809,12 @@ impl Processor {
         self.state.sync_state.buffer.len()
     }
 
-    /// Process a new byte during a synchronized update.
+    /// Hold bytes that arrive during a synchronized update.
+    ///
+    /// Returns how many bytes were taken: all of them, or none when they do not
+    /// fit, in which case the update has ended and the caller parses them.
     #[cold]
-    fn advance_sync<H>(&mut self, handler: &mut H, bytes: &[u8])
+    fn advance_sync<H>(&mut self, handler: &mut H, bytes: &[u8]) -> usize
     where
         H: Handler,
     {
@@ -821,13 +829,11 @@ impl Processor {
         {
             // Terminate the synchronized update.
             self.stop_sync_internal(handler, None);
-
-            // Just parse the bytes normally.
-            let mut performer = Performer::new(&mut self.state, handler);
-            self.parser.advance(&mut performer, bytes);
+            0
         } else {
             self.state.sync_state.buffer.extend(bytes);
             self.advance_sync_csi(handler, bytes.len());
+            bytes.len()
         }
     }
 
@@ -877,6 +883,10 @@ impl Processor {
 struct Performer<'a, H: Handler> {
     state: &'a mut ProcessorState,
     handler: &'a mut H,
+    /// Set for live PTY input, where a begin marker must stop the parser. A
+    /// replay of held bytes runs through any markers inside it.
+    stop_at_sync_begin: bool,
+    terminated: bool,
 }
 
 impl<'a, H: Handler + 'a> Performer<'a, H> {
@@ -886,7 +896,12 @@ impl<'a, H: Handler + 'a> Performer<'a, H> {
         state: &'b mut ProcessorState,
         handler: &'b mut H,
     ) -> Performer<'b, H> {
-        Performer { state, handler }
+        Performer {
+            state,
+            handler,
+            stop_at_sync_begin: false,
+            terminated: false,
+        }
     }
 
     /// Process the accumulated APC buffer.
@@ -1107,6 +1122,11 @@ impl<'a, H: Handler + 'a> Performer<'a, H> {
 }
 
 impl<U: Handler> Perform for Performer<'_, U> {
+    #[inline]
+    fn terminated(&self) -> bool {
+        self.terminated
+    }
+
     fn print(&mut self, c: char) {
         self.handler.input(c);
         self.state.preceding_char = Some(c);
@@ -1183,6 +1203,7 @@ impl<U: Handler> Perform for Performer<'_, U> {
                             .set_timeout(SYNC_UPDATE_TIMEOUT);
                         self.handler
                             .set_private_mode(NamedPrivateMode::SyncUpdate.into());
+                        self.terminated = self.stop_at_sync_begin;
                     }
                     2 => {
                         self.state.sync_state.timeout.clear_timeout();
@@ -1551,6 +1572,7 @@ impl<U: Handler> Perform for Performer<'_, U> {
                             .sync_state
                             .timeout
                             .set_timeout(SYNC_UPDATE_TIMEOUT);
+                        self.terminated = self.stop_at_sync_begin;
                     }
 
                     handler.set_private_mode(PrivateMode::new(param))
