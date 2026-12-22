@@ -1,10 +1,8 @@
 # ADR 0115: Workspace areas, ratchets and cleanup decisions
 
-Status: Accepted (2026-12-21) for decisions 1 to 8 below. Decisions 9 to 11
-are open and need the owner; until they are answered, nothing in the
-repository depends on them. The mechanisms named here are delivered in
-separate pull requests, and the documentation of each states which of them
-exist.
+Status: Accepted (2026-12-21); the owner confirmed decisions 9 to 11 on
+2026-12-22. The mechanisms named here are delivered in separate pull requests,
+and the documentation of each states which of them exist.
 
 ## Context
 
@@ -59,22 +57,19 @@ this from getting worse, so each clean-up could be undone by the next feature.
    protects. A script that guards a finished milestone is retired with a
    recorded reason. Nothing is retired in bulk.
 
-## Open decisions
-
-9. **Untrusted-text policy.** The recommendation is the strictest set found in
-   the code as the default, including the full bidirectional control range
-   U+2066 to U+206F that one copy does not filter, with named relaxations for
-   multi-line text. This changes what is rejected, so the owner confirms it
-   before the shared text crate lands.
-10. **Where the visual baselines live.** About 3,700 baseline images make up
-    most of the working tree. The recommendation is a separate store fetched by
-    a manifest of hashes. Moving them changes how the visual check obtains its
-    inputs and cannot be undone for existing clones, so it waits for the owner.
-11. **Unwired provider functions and the unread documentation.** Provider
-    functions that nothing runs are either gated behind a feature when they have
-    a near-term use, or deleted. Change notes and documents that are generated
-    or superseded are pruned only when the owner says which they are. Neither
-    is touched before that.
+9. **Untrusted-text policy.** The strictest set found in the code is the
+   default everywhere, including the full range U+2066 to U+206F that one copy
+   does not filter. A caller that needs to keep line breaks or tabs asks for a
+   named relaxation; no caller defines its own character set.
+10. **Visual baselines.** The reference images move out of the working tree to
+    a separate store and are fetched by digest, so the reviewed receipts in this
+    repository still decide which pixels are accepted. Existing history keeps
+    the old bytes; it is not rewritten.
+11. **Unwired provider functions and unread documentation.** A provider function
+    that nothing runs stays only when it has a near-term use, behind a feature
+    that is off by default; the others are deleted. Change notes and documents
+    that look generated or superseded are listed first, and only the ones the
+    owner approves are deleted.
 
 ## Consequences
 
