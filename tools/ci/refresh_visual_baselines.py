@@ -184,7 +184,7 @@ class Plan:
         self.runner, self.receipts, self.images, self.kept, self.reused = runner, receipts, images, kept, reused
 
 
-def plan_runner(runner: str, root: Path, baselines: Path, optimize: Optimizer | None) -> Plan:
+def plan_runner(runner: str, root: Path, baselines: Path, store: Path, optimize: Optimizer | None) -> Plan:
     """Compute one runner's new receipts and the images the store is missing."""
     scenes, paths = load_candidates(root)
     previous = read_receipts(baselines / f'{runner}.json')
@@ -192,7 +192,6 @@ def plan_runner(runner: str, root: Path, baselines: Path, optimize: Optimizer | 
     identity = next(iter(scenes.values()))['identity']
     if previous and names != {(identity['platform'], identity['architecture'])}:
         raise ValueError('candidates come from another platform or architecture than this runner\'s references')
-    store = baselines / 'images'
     new_images: dict[str, bytes] = {}
     stored: dict[str, str] = {}
     receipts, kept = {}, 0
@@ -228,8 +227,7 @@ def referenced_digests(baselines: Path, overlay: dict[str, dict[str, dict]]) -> 
     return {metadata['image_sha256'] for captures in inventories for metadata in captures.values()}
 
 
-def unreferenced_images(baselines: Path, overlay: dict[str, dict[str, dict]]) -> list[Path]:
-    store = baselines / 'images'
+def unreferenced_images(baselines: Path, store: Path, overlay: dict[str, dict[str, dict]]) -> list[Path]:
     keep = referenced_digests(baselines, overlay)
     return sorted(path for path in store.glob('*.png')
                   if DIGEST.fullmatch(path.stem) and path.is_file() and not path.is_symlink() and path.stem not in keep)
@@ -251,7 +249,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('candidates', nargs='*', metavar='RUNNER=DIRECTORY',
                         help='reviewed candidate artifact of one runner, extracted to DIRECTORY')
-    parser.add_argument('--baselines', type=Path, default=BASELINES, help='receipt and image-store directory')
+    parser.add_argument('--baselines', type=Path, default=BASELINES, help='receipt directory')
+    parser.add_argument('--images', type=Path,
+                        help='image store directory (default: the store fetched by visual_store.py)')
     parser.add_argument('--recompress', action='store_true',
                         help='store new images losslessly recompressed when the optional pyoxipng module is installed')
     parser.add_argument('--prune', action='store_true', help='remove store images no receipt references any more')
@@ -260,6 +260,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args.candidates and not args.prune:
         parser.error('name at least one RUNNER=DIRECTORY, or use --prune')
     baselines = args.baselines.resolve()
+    if args.images is None and not (visual.STORE / '.git').is_dir():
+        print('FAIL: run "python tools/ci/visual_store.py fetch" first; nothing was written.', file=sys.stderr)
+        return 1
+    store = (args.images or visual.STORE / 'images').resolve()
     optimize = None
     if args.recompress:
         optimize = lossless_optimizer()
@@ -273,20 +277,20 @@ def main(argv: list[str] | None = None) -> int:
         plans = []
         for runner, directory in runners:  # Validate everything before the first write.
             try:
-                plans.append(plan_runner(runner, directory, baselines, optimize))
+                plans.append(plan_runner(runner, directory, baselines, store, optimize))
             except (ValueError, OSError) as error:
                 raise ValueError(f'{runner}: {message(error)}') from None
         overlay = {plan.runner: plan.receipts for plan in plans}
-        removable = unreferenced_images(baselines, overlay) if args.prune else []
+        removable = unreferenced_images(baselines, store, overlay) if args.prune else []
         for plan in plans:
             added = sum(len(data) for data in plan.images.values())
             print(f'{plan.runner}: {len(plan.receipts)} scenes ({plan.kept} unchanged, {len(plan.receipts) - plan.kept} refreshed); '
                   f'{len(plan.images)} new images ({added / 1048576:.1f} MiB); {plan.reused} scenes reuse stored images.')
             if args.dry_run:
                 continue
-            (baselines / 'images').mkdir(parents=True, exist_ok=True)
+            store.mkdir(parents=True, exist_ok=True)
             for digest, data in plan.images.items():  # Images first: a receipt never names a missing file.
-                write_atomically(baselines / 'images' / f'{digest}.png', data)
+                write_atomically(store / f'{digest}.png', data)
             data = json.dumps({'schema': 1, 'captures': plan.receipts}, indent=2, sort_keys=True).encode() + b'\n'
             if len(data) > RECEIPT_LIMIT:
                 raise ValueError(f'{plan.runner}: receipt inventory exceeds its bound')
@@ -301,6 +305,9 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, OSError) as error:
         print(f'FAIL: {message(error)}; nothing further was written.', file=sys.stderr)
         return 1
+    if not args.dry_run and args.images is None:
+        print('Commit and push the image changes in artifacts/visual-store, then run '
+              '"python tools/ci/visual_store.py pin".')
     print('Review the result, then run the native workflow on the commit to verify every platform.')
     return 0
 

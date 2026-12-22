@@ -129,6 +129,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: '& tests/integration/windows-process-ownership-tests.ps1'
+      - name: Fetch and verify the pinned reference images
+        run: |
+          python tools/ci/visual_store.py fetch
+
       - name: Capture actual grid and UI primitives and prove mutation detection
         id: visual
         shell: bash
@@ -156,7 +160,7 @@ jobs:
             cargo test -p sugarloaf --lib --locked joined_emoji_ui_preserves_composite_parts_without_painting_joiners
             cargo test -p automexia-terminal --bin automexia --features visual-test-hooks --locked joined_emoji_grid_preserves_composite_parts_without_painting_joiners
           fi
-          python tools/ci/visual_quality.py --build --xtask "$comparator" --output artifacts/visual-quality --baseline-receipts "tests/fixtures/visual-baselines/${{ matrix.runner }}.json" --baseline-images tests/fixtures/visual-baselines/images --require-baseline
+          python tools/ci/visual_quality.py --build --xtask "$comparator" --output artifacts/visual-quality --baseline-receipts "tests/fixtures/visual-baselines/${{ matrix.runner }}.json" --baseline-images artifacts/visual-store/images --require-baseline
       - name: Native Linux window pixels and AT-SPI projection
         if: always() && !cancelled() && runner.os == 'Linux' && steps.visual.outcome != 'skipped'
         shell: bash

@@ -31,6 +31,8 @@ import qa_process
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / 'tests/assurance/visual-diff-policy-v1.json'
+# Ignored checkout of the separate reference-image store (tools/ci/visual_store.py).
+STORE = ROOT / 'artifacts/visual-store'
 # One capture campaign is 130 scenes per built-in theme plus 23 shared ones, so a
 # new theme needs headroom here. Each scene adds about 1.7 KB to a runner's
 # reference receipt, which stays under its 2 MiB read limit up to this many

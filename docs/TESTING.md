@@ -1977,14 +1977,28 @@ counts or a diff when the expected PNG is unavailable. Retain that PNG privately
 or as a CI artifact when pixel-level diagnosis is needed. An encoding-only
 change also fails and requires review. Missing receipts retain validated
 candidates and verify source stability, then fail; they never approve themselves.
-CI additionally supplies `--baseline-images tests/fixtures/visual-baselines/images`.
-This shared store contains reviewed PNGs named by their SHA-256, deduplicating
-byte-identical captures across runner inventories. The driver validates stored
-bytes, preserves expected images and invokes the existing full pixel/geometry
-comparator (schema 2). This mode compares decoded pixels, so a lossless encoding
-change alone is not a visual regression. Failed runs retain expected, actual
-and diff images even after previous workflow artifacts expire. Missing or corrupt
-stored images fail; none are silently replaced or fetched from an untrusted URL.
+CI additionally supplies `--baseline-images artifacts/visual-store/images`.
+That directory is a checkout of the reference-image store, a separate public
+repository that keeps the PNGs out of this one so that clones and checkouts stay
+small. Images are named by their SHA-256, which deduplicates byte-identical
+captures across runner inventories. `tools/ci/visual-baseline-store.json` pins
+one store commit, and this command downloads it and verifies that every receipt
+of every runner has a stored image with matching bytes:
+
+```sh
+python tools/ci/visual_store.py fetch
+```
+
+It needs Git and, for the first download or a new pin, network access to the
+store. Set `AUTOMEXIA_VISUAL_STORE` to another Git URL or a local clone to use a
+fork or a mirror; the pinned commit and the receipt digests still apply, so a
+substitute cannot change what is accepted. Nothing else in the build or the test
+suite needs the store. The driver validates stored bytes, preserves expected
+images and invokes the existing full pixel/geometry comparator (schema 2). This
+mode compares decoded pixels, so a lossless encoding change alone is not a visual
+regression. Failed runs retain expected, actual and diff images even after
+previous workflow artifacts expire. Missing or corrupt stored images fail; none
+are silently replaced.
 Inspect the expected, actual and diff images before approving any replacement.
 Keep local native screenshots and diagnostics private: they can show shell or
 machine information. Controlled fixtures contain fictional public data.
@@ -2019,6 +2033,9 @@ Linux fails regular CI as soon as pixels change. Windows and both macOS
 architectures are checked only by the manual workflow, so their references lag
 until someone refreshes them. CI never approves a replacement; a reviewer does,
 using the candidates the failed jobs retain.
+
+Start with `python tools/ci/visual_store.py fetch`, so that the helper can reuse
+the stored images.
 
 1. Run **Native accessibility API assurance** on the commit that should become
    the reference (Actions, Run workflow, or `gh workflow run accessibility-native.yml --ref BRANCH`).
@@ -2066,7 +2083,24 @@ using the candidates the failed jobs retain.
    bit depth or color type differs; without it the captured PNGs are stored
    unchanged. The helper reads local files only and does not replace the strict
    comparator.
-4. Commit the receipts and new images, open a pull request, and run the workflow
+4. Publish the images before the receipts that name them. Commit the changes in
+   `artifacts/visual-store` on top of the store's `main` branch, push them, and
+   record the published commit:
+
+   ```sh
+   git -C artifacts/visual-store fetch --depth=1 origin main
+   git -C artifacts/visual-store switch -C refresh origin/main
+   git -C artifacts/visual-store add images
+   git -C artifacts/visual-store commit --message "Add reviewed references"
+   git -C artifacts/visual-store push origin HEAD:main
+   python tools/ci/visual_store.py pin
+   ```
+
+   `pin` refuses uncommitted or unpublished images and a store that lacks a
+   referenced digest. Never rewrite the store's history: older commits of this
+   repository pin older store commits. Without push access to the store, push to
+   a fork and ask a maintainer to publish the images before the pin changes.
+5. Commit the receipts and the new pin, open a pull request, and run the workflow
    again on that branch. Every runner passing the strict comparator against the
    committed references is the evidence that the refresh is correct, including any
    lossless recompression.
