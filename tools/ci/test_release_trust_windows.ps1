@@ -133,6 +133,7 @@ function Expand-TrustedPortableArchive {
             'NOTICE.md',
             'README.md',
             'THIRD_PARTY_NOTICES.md',
+            'install-receipt.json',
             'shell-integration/bash/automexia.bash',
             'shell-integration/cmd/automexia-ls.cmd',
             'shell-integration/cmd/automexia-ls.ps1',

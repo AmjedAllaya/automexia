@@ -39,6 +39,14 @@ class PackageContentsTests(unittest.TestCase):
                     self.assertIsNotNone(root.find(f"w:Directory[@Name='{arch}']/w:Component/w:File[@Name='OpenConsole.exe']", ns))
                 self.assertIsNone(root.find("w:Component/w:File[@Name='OpenConsole.exe']", ns))
 
+    def test_release_trust_expects_the_receipt_the_portable_zip_carries(self):
+        script = (ROOT / "tools/ci/test_release_trust_windows.ps1").read_text(encoding="utf-8")
+        listed = re.search(r"\$expectedFiles\s*=\s*@\((.*?)\n\s*\)", script, re.DOTALL)
+        self.assertIsNotNone(listed)
+        writer = (ROOT / "tools/xtask/src/install_receipt.rs").read_text(encoding="utf-8")
+        name = re.search(r'staging\.join\("([^"]+)"\)', writer).group(1)
+        self.assertIn(f"'{name}'", listed.group(1))
+
     def test_windows_installers_register_one_sign_in_warm_up(self):
         source = (ROOT / "apps/automexia-terminal/src/automexia/wsl/keep_warm.rs").read_text(encoding="utf-8")
         match = re.search(r'pub const WARM_UP_FLAG: &str = "([^"]+)";', source)
