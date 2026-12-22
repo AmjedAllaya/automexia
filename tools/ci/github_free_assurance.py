@@ -29,6 +29,7 @@ import urllib.request
 import zipfile
 from dataclasses import dataclass
 from typing import Any, Iterable
+from source_map import SourceTree
 
 
 _DEV_CACHE_SPEC = importlib.util.spec_from_file_location(
@@ -41,7 +42,7 @@ sys.modules[_DEV_CACHE_SPEC.name] = dev_cache
 _DEV_CACHE_SPEC.loader.exec_module(dev_cache)
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 POLICY_PATH = ROOT / "tests" / "assurance" / "github-free-assurance-policy-v1.json"
 READINESS_RUNNER_PATH = ROOT / "tools" / "xtask" / "src" / "main.rs"
 MAX_POLICY_BYTES = 32 * 1024

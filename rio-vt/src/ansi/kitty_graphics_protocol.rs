@@ -45,9 +45,19 @@ pub struct KittyGraphicsState {
     /// not collide with client-supplied IDs (which clients typically
     /// pick from `1..0x80000000`).
     next_auto_image_id: u32,
+
+    /// The image produced by the last parsed command, when it was sent
+    /// without `i=` or `I=`.
+    anonymous_image: Option<u32>,
 }
 
 impl KittyGraphicsState {
+    /// The id of the image the last command transmitted, if the client gave it
+    /// none and so cannot refer to it again.
+    pub(crate) fn take_anonymous_image(&mut self) -> Option<u32> {
+        self.anonymous_image.take()
+    }
+
     pub(crate) fn pending_deadline(&self) -> Option<Instant> {
         self.incomplete_images
             .values()
@@ -727,6 +737,7 @@ pub fn parse(
                 "Graphic data created successfully: {}x{}",
                 graphic_data.width, graphic_data.height
             );
+            state.anonymous_image = cmd.implicit_id.then_some(cmd.image_id);
             let response = if cmd.implicit_id {
                 None
             } else {
