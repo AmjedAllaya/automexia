@@ -632,6 +632,14 @@ impl Folders {
     }
 }
 
+/// `AgentKind` may grow; an agent this driver does not know has no scenarios.
+fn unsupported(agent: AgentKind) -> ! {
+    panic!(
+        "the real-session driver does not know {}",
+        agent.display_name()
+    )
+}
+
 fn hook_style() -> CommandStyle {
     // What the product chooses by default on each platform.
     if cfg!(windows) {
@@ -646,6 +654,7 @@ fn install_hooks(agent: AgentKind, config: &Path) {
     let file = match agent {
         AgentKind::ClaudeCode => "settings.json",
         AgentKind::Codex => "hooks.json",
+        other => unsupported(other),
     };
     let path = config.join(file);
     let plan = installer::plan_install(None, agent, hook_style())
@@ -694,6 +703,7 @@ fn agent_arguments(
             }
             arguments.push(scenario.prompt().into());
         }
+        other => unsupported(other),
     }
     arguments
 }
@@ -734,6 +744,7 @@ fn spawn_agent(
                 .env("CODEX_API_KEY", &tools.key)
                 .env("CODEX_HOME", &folders.config);
         }
+        other => unsupported(other),
     }
     command.spawn()
 }
@@ -896,6 +907,7 @@ fn run_agent(agent: AgentKind) {
     let (key_variable, model_variable, program) = match agent {
         AgentKind::ClaudeCode => (CLAUDE_KEY_ENV, CLAUDE_MODEL_ENV, "claude"),
         AgentKind::Codex => (CODEX_KEY_ENV, CODEX_MODEL_ENV, "codex"),
+        other => unsupported(other),
     };
     let key = required_variable(key_variable);
     let path = env::var_os("PATH").expect("PATH is set");
