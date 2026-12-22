@@ -208,7 +208,18 @@ impl SettingsView {
         canvas: &mut impl Canvas,
         theme: UiTheme,
     ) {
+        if self
+            .color_editor
+            .as_ref()
+            .is_some_and(|editor| editor.text_limits.is_some())
+        {
+            self.paint_text_editor(canvas, theme);
+            return;
+        }
         self.update_color_suggestions(theme);
+        if !self.paint_editor_card(canvas, theme, "Choose a color") {
+            return;
+        }
         let Some(editor) = &self.color_editor else {
             return;
         };
@@ -220,214 +231,81 @@ impl SettingsView {
             return;
         };
         let g = self.color_geometry;
-        let viewport = self.geometry.viewport;
         let font = self.font.max(10.0);
-        let line = font * 1.45;
-        rounded_surface(canvas, g.card, theme.surface, viewport);
-        label(
-            canvas,
-            g.title,
-            if editor.text_limits.is_some() {
-                "Edit text"
-            } else {
-                "Choose a color"
-            },
-            font,
-            theme.text,
-            true,
-            g.card,
-        );
-        let opts = DrawOpts {
-            font_size: font,
-            color: color_u8(theme.text),
-            ..DrawOpts::default()
-        };
-        let mut names = wrapped(&entry.label, g.name.width - 8.0, canvas.text(), &opts);
-        if names.len() > 2 {
-            names.truncate(2);
-            if let Some(last) = names.last_mut() {
-                while !last.is_empty()
-                    && canvas.text().measure(&format!("{last}…"), &opts)
-                        > g.name.width - 8.0
-                {
-                    let end = last
-                        .grapheme_indices(true)
-                        .next_back()
-                        .map_or(0, |(start, _)| start);
-                    last.truncate(end);
-                }
-                last.push('…');
-            }
-        }
-        for (index, name) in names.iter().enumerate() {
-            label(
-                canvas,
-                Rect {
-                    y: g.name.y + index as f32 * line,
-                    height: line,
-                    ..g.name
-                },
-                name,
-                font,
-                theme.text,
-                false,
-                g.name,
-            );
-        }
-        control(
-            canvas,
-            g.input,
-            editor.focus == ColorFocus::Hex,
-            theme,
-            g.card,
-        );
-        let display = format!(
-            "{}{}{}",
-            &editor.draft[..editor.caret],
-            self.preedit,
-            &editor.draft[editor.caret..]
-        );
-        let caret_width = canvas.text().measure(&editor.draft[..editor.caret], &opts);
-        let shift = (caret_width - (g.input.width - 16.0)).max(0.0);
-        self.caret_rect = Rect {
-            x: g.input.x + 8.0 + caret_width - shift,
-            y: g.input.y + 3.0,
-            width: 1.0,
-            height: g.input.height - 6.0,
-        };
-        if let Some(anchor) = editor.anchor.filter(|anchor| *anchor != editor.caret) {
-            let left = canvas
-                .text()
-                .measure(&editor.draft[..anchor.min(editor.caret)], &opts);
-            let right = canvas
-                .text()
-                .measure(&editor.draft[..anchor.max(editor.caret)], &opts);
-            rect(
-                canvas,
-                Rect {
-                    x: g.input.x + 8.0 + left - shift,
-                    y: g.input.y + 3.0,
-                    width: right - left,
-                    height: g.input.height - 6.0,
-                },
-                theme.raised,
-                g.input,
-            );
-        }
-        canvas.text().draw_clipped(
-            g.input.x + 8.0 - shift,
-            g.input.y + 2.0,
-            &display,
-            &opts,
-            g.input.array(),
-        );
-        if editor.focus == ColorFocus::Hex && self.preedit.is_empty() {
-            rect(canvas, self.caret_rect, theme.outline, g.input);
-        }
         let draft = editor_value(editor);
-        if editor.text_limits.is_some() {
+        let SettingValue::Color(color) = entry.value else {
+            return;
+        };
+        let current = editor.original.is_some().then_some(color);
+        let draft_color = draft
+            .as_ref()
+            .and_then(|value| match value {
+                SettingValue::Color(color) => Some(*color),
+                _ => None,
+            })
+            .or(editor.last_valid_color);
+        for (index, (value, caption)) in [
+            (
+                current,
+                if current.is_some() {
+                    "Current"
+                } else {
+                    "No color"
+                },
+            ),
+            (
+                draft_color,
+                if draft.is_some() {
+                    "Draft"
+                } else if draft_color.is_some() {
+                    "Last valid draft"
+                } else {
+                    "No draft"
+                },
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let split = g.preview.x > g.input.x + g.input.width;
+            let section = if split {
+                Rect {
+                    y: g.preview.y + index as f32 * g.preview.height * 0.5,
+                    height: g.preview.height * 0.5,
+                    ..g.preview
+                }
+            } else {
+                Rect {
+                    x: g.preview.x + index as f32 * g.preview.width * 0.5,
+                    width: g.preview.width * 0.5,
+                    ..g.preview
+                }
+            };
+            if let Some(value) = value {
+                self.paint_color_graphic(
+                    canvas,
+                    section,
+                    editor.id.as_str(),
+                    value,
+                    theme,
+                );
+            }
             label(
                 canvas,
-                g.preview,
-                if self.profiles.is_some() {
-                    "Saved text · no shell expansion"
-                } else {
-                    "Display text only · never evaluated"
+                Rect {
+                    x: section.x + 4.0,
+                    width: (section.width - 8.0).max(0.0),
+                    ..section
                 },
-                font * 0.85,
+                caption,
+                (font * 0.58).max(8.0),
                 theme.muted_text,
                 false,
                 g.preview,
             );
-        } else {
-            let SettingValue::Color(color) = entry.value else {
-                return;
-            };
-            let current = editor.original.is_some().then_some(color);
-            let draft_color = draft
-                .as_ref()
-                .and_then(|value| match value {
-                    SettingValue::Color(color) => Some(*color),
-                    _ => None,
-                })
-                .or(editor.last_valid_color);
-            for (index, (value, caption)) in [
-                (
-                    current,
-                    if current.is_some() {
-                        "Current"
-                    } else {
-                        "No color"
-                    },
-                ),
-                (
-                    draft_color,
-                    if draft.is_some() {
-                        "Draft"
-                    } else if draft_color.is_some() {
-                        "Last valid draft"
-                    } else {
-                        "No draft"
-                    },
-                ),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let split = g.preview.x > g.input.x + g.input.width;
-                let section = if split {
-                    Rect {
-                        y: g.preview.y + index as f32 * g.preview.height * 0.5,
-                        height: g.preview.height * 0.5,
-                        ..g.preview
-                    }
-                } else {
-                    Rect {
-                        x: g.preview.x + index as f32 * g.preview.width * 0.5,
-                        width: g.preview.width * 0.5,
-                        ..g.preview
-                    }
-                };
-                if let Some(value) = value {
-                    self.paint_color_graphic(
-                        canvas,
-                        section,
-                        editor.id.as_str(),
-                        value,
-                        theme,
-                    );
-                }
-                label(
-                    canvas,
-                    Rect {
-                        x: section.x + 4.0,
-                        width: (section.width - 8.0).max(0.0),
-                        ..section
-                    },
-                    caption,
-                    (font * 0.58).max(8.0),
-                    theme.muted_text,
-                    false,
-                    g.preview,
-                );
-            }
         }
-        let text_help = editor.text_limits.map(|(max, allow_empty)| {
-            let prompt = if allow_empty {
-                "Optional text."
-            } else {
-                "Enter text."
-            };
-            format!("{prompt} Up to {max} UTF-8 bytes.")
-        });
         let help = if let Some(feedback) = editor.feedback.as_deref() {
             feedback
-        } else if let Some(text_help) = text_help.as_deref() {
-            if draft.is_none() {
-                "Text is too long or contains a control character. Apply unavailable."
-            } else {
-                text_help
-            }
         } else if draft.is_none() && editor.original.is_none() && editor.draft.is_empty()
         {
             "This tab has no color. Type one or pick a swatch."
@@ -444,77 +322,9 @@ impl SettingsView {
         } else {
             "#RRGGBB uses an opaque color."
         };
-        for (index, value) in wrapped(help, g.help.width - 8.0, canvas.text(), &opts)
-            .iter()
-            .take(2)
-            .enumerate()
-        {
-            label(
-                canvas,
-                Rect {
-                    y: g.help.y + index as f32 * line,
-                    height: line,
-                    ..g.help
-                },
-                value,
-                font * 0.85,
-                theme.muted_text,
-                false,
-                g.help,
-            );
-        }
-        if editor.text_limits.is_none() {
-            self.paint_color_palette(canvas, theme);
-        }
-        for (bounds, focus, caption, key) in [
-            (
-                g.apply,
-                ColorFocus::Apply,
-                if editor.id.as_str().starts_with("configuration.") {
-                    "Export patch"
-                } else {
-                    "Apply"
-                },
-                if editor.palette_browsing {
-                    "Esc→A"
-                } else {
-                    "A"
-                },
-            ),
-            (
-                g.cancel,
-                ColorFocus::Cancel,
-                "Cancel",
-                if editor.palette_browsing {
-                    "Esc×2"
-                } else {
-                    "Esc"
-                },
-            ),
-            (
-                g.reset,
-                ColorFocus::Reset,
-                "Reset",
-                if editor.palette_browsing {
-                    "Esc→R"
-                } else {
-                    "R"
-                },
-            ),
-        ] {
-            action_button(
-                canvas,
-                bounds,
-                (caption, key),
-                font,
-                (
-                    editor.focus == focus,
-                    focus != ColorFocus::Apply || draft.is_some(),
-                ),
-                theme,
-                g.card,
-            );
-        }
+        self.paint_editor_help(canvas, theme, help);
+        self.paint_color_palette(canvas, theme);
+        self.paint_editor_buttons(canvas, theme, draft.is_some());
     }
 
     pub(in crate::settings_view) fn paint_color_graphic(

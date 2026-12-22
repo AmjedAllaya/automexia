@@ -37,6 +37,11 @@ pub(crate) use font_picker::FontPickerIntent;
 use font_picker::{FontPicker, FontPickerTarget};
 #[path = "settings_color_picker/mod.rs"]
 mod color_picker;
+#[path = "settings_editor_card.rs"]
+mod editor_card;
+#[path = "settings_text_editor.rs"]
+mod text_editor;
+use text_editor::safe_editor_text;
 
 #[path = "settings_accessibility.rs"]
 mod accessibility;
@@ -149,15 +154,6 @@ fn numeric_fragment(value: &str) -> bool {
     value.len() <= MAX_NUMERIC_BYTES
         && value.bytes().all(|byte| {
             byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'+' | b'e' | b'E')
-        })
-}
-
-fn safe_editor_text(value: &str, max_bytes: usize, allow_empty: bool) -> bool {
-    value.len() <= max_bytes
-        && (allow_empty || !value.trim().is_empty())
-        && !value.chars().any(|ch| {
-            ch.is_control()
-                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         })
 }
 
@@ -2166,14 +2162,8 @@ impl SettingsView {
                 .and_then(|catalog| catalog.get(&editor.id))
                 .map_or("Value", |entry| entry.label.as_str());
             let valid = editor_value(editor).is_some();
-            if editor.text_limits.is_some()
-                && editor.id.as_str().starts_with("configuration.")
-            {
-                return format!("Edit TOML patch. {name}. Draft: {}. Enter exports a validated patch to the clipboard. Merge it in config.toml; no file is changed automatically. Tab: controls. Escape: cancel.", editor.draft);
-            }
             if editor.text_limits.is_some() {
-                return format!("Edit text. {name}. Draft: {}. {}. Tab changes focus between text, Apply, Cancel and Reset. Escape cancels the draft.", editor.draft,
-                    if valid { "Ready to apply" } else { "Invalid text; Apply unavailable" });
+                return self.text_editor_summary(editor, name);
             }
             let state = if valid {
                 "Ready to apply"
