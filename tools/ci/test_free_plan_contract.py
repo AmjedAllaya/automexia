@@ -1142,7 +1142,9 @@ class FreePlanContractTests(unittest.TestCase):
              "without a simulated clock"),
             ('          if [ "$WRITE" != true ]; then\n            args+=(--dry-run)\n          fi\n', "",
              "a dry run of the report"),
-            ("    needs: [plan, prepare, decide-rehearse, rehearse, record]\n", "    needs: [plan]\n", "waiting for every job"),
+            ("    needs: [plan, prepare, decide-rehearse, rehearse, record, upgrade]\n", "    needs: [plan]\n",
+             "waiting for every job"),
+            ("          AUTOMEXIA_UPGRADE_GATE: ${{ vars.AUTOMEXIA_UPGRADE_GATE }}\n", "", "whether the upgrade check blocks"),
             (block, block + "      contents: write\n", only),
             (block, "      issues: write\n      pull-requests: write\n", only),
             (block, "      pull-requests: read\n", only),
@@ -1162,8 +1164,43 @@ class FreePlanContractTests(unittest.TestCase):
         completed = self.run_checker_with_replacement("\n  prepare:\n", "\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n\n  prepare:\n",
                                                       "release-train.yml")
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("exactly the plan, smoke, prepare, decide-rehearse, rehearse, record, report jobs, in that order",
-                      completed.stderr)
+        self.assertIn("exactly the plan, smoke, prepare, decide-rehearse, rehearse, upgrade-inputs, upgrade, record, "
+                      "report jobs, in that order", completed.stderr)
+
+    def test_the_release_train_upgrade_check_only_reads_and_warns_until_told_to_block(self) -> None:
+        runners = "three standard hosted runners"
+        only = "only the release train prepare job may write"
+        permissions = "    permissions:\n      contents: read\n      actions: read\n    steps:\n"
+        cases = (
+            ("    name: Upgrade check inputs\n    needs: [decide-rehearse, rehearse]\n"
+             "    if: ${{ needs.decide-rehearse.outputs.decision == 'rehearse' }}\n",
+             "    name: Upgrade check inputs\n    needs: [decide-rehearse, rehearse]\n    if: ${{ always() }}\n",
+             "only after a rehearsal that succeeded"),
+            ("    needs: [decide-rehearse, upgrade-inputs]\n", "    needs: decide-rehearse\n", "verified packages"),
+            ("      fail-fast: false\n", "      fail-fast: true\n", runners),
+            ("            runner: windows-2025\n", "            runner: self-hosted\n", runners),
+            ("            runner: macos-26\n", "            runner: macos-26-xlarge\n", runners),
+            ("    runs-on: ${{ matrix.runner }}\n", "    runs-on: ${{ inputs.mode }}\n", runners),
+            (permissions, "    permissions:\n      contents: write\n      actions: read\n    steps:\n", only),
+            (permissions, "    permissions:\n      contents: read\n    steps:\n",
+             "two read permissions of the upgrade jobs"),
+            ('python3 code/tools/ci/config_roundtrip.py "${args[@]}"',
+             'python3 candidate/tools/ci/config_roundtrip.py "${args[@]}"', "verified by the tool from the code checkout"),
+            ("python code/tools/ci/config_roundtrip.py run ", "python candidate/tools/ci/config_roundtrip.py run ",
+             "platform check run by the tool from the code checkout"),
+            ("vars.AUTOMEXIA_UPGRADE_GATE == 'block' && 'block' || 'warn'", "'block'", "only warns until the owner"),
+            ("          GH_TOKEN: ${{ github.token }}\n          TAG:",
+             "          GH_TOKEN: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}\n          TAG:",
+             "upgrade-inputs job may not use an environment or a secret"),
+            ("          PLATFORM: ${{ matrix.platform }}\n",
+             "          PLATFORM: ${{ matrix.platform }}\n          KEY: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}\n",
+             "upgrade job may not use an environment or a secret"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, mutation=old[:48]):
+                completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
 
     def test_only_the_release_train_smoke_and_prepare_jobs_may_use_an_environment_and_one_secret(self) -> None:
         reason = "may use the release-prepare environment and its one App private key secret"
