@@ -51,6 +51,8 @@ pub fn next_state(
         }
         EventKind::Stop | EventKind::SessionEnd => AgentState::Finished,
         EventKind::StopFailure => AgentState::Failed,
+        // The turn is over and the agent waits for the next prompt.
+        EventKind::Interrupt => AgentState::Idle,
         EventKind::Other => current,
     }
 }
@@ -243,6 +245,8 @@ mod tests {
             (EventKind::UserPrompt, AgentState::Working),
             (EventKind::StopFailure, AgentState::Failed),
             (EventKind::Other, AgentState::Failed),
+            (EventKind::UserPrompt, AgentState::Working),
+            (EventKind::Interrupt, AgentState::Idle),
         ];
         for (kind, expected) in steps {
             registry

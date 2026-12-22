@@ -121,6 +121,37 @@ Windows console launcher carrying a hook's pipes, the exact Codex `apply_patch`
 input shape, and real agents end to end on each platform. These must be run and
 reported before the feature is described as supported on those paths.
 
+## 2026-12-22 amendment: interrupted turns and event coverage
+
+Hook formats were checked against both vendors' current documentation. Their
+approval answers and the Codex `apply_patch` input still match what the adapters
+send and read. Two things were missing.
+
+A turn the user interrupts ends with an `Interrupt` event, not with `Stop`, so a
+pane could show `working` until the next prompt or the six-hour silence expiry.
+Both agents now register `Interrupt`; the pane goes to `idle`. When a turn ends
+by `Stop`, `StopFailure`, `Interrupt`, `SessionStart` or `SessionEnd`, any
+approval card of that pane is withdrawn, because the agent no longer waits for
+it. The hook that waited gets "no opinion", the audit log records the card as
+`defer` with source `cancelled`, and an interrupt is recorded as
+`turn.interrupted`. Other panes and ordinary events leave cards alone.
+
+Claude Code also sends notifications when a tool asks the user a question
+(`elicitation_dialog`, `elicitation_url_dialog`) or a background agent needs
+input (`agent_needs_input`); these now count as waiting for the user like a
+permission or idle prompt. Codex gives `SessionEnd` and `Interrupt` hooks one
+second by default and at most three, which a hook that first starts PowerShell
+can exceed; the installer now writes `timeout = 3` for those two. Codex has no
+hook for a failed turn or a question, so its panes cannot show `failed` or a
+question; this is stated in the user guide.
+
+The new event kind is added to the spool vocabulary without a protocol version
+change: an older host that reads a request with an unknown kind rejects that one
+request and counts it, and the hook has already answered "no opinion". Existing
+installs pick up the new hooks by running `automexia agent hooks install` again;
+`automexia agent doctor` reports the missing ones. This is covered by unit tests
+only; real agent sessions have not been run, see the evidence section.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is
