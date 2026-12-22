@@ -96,7 +96,7 @@ pub(super) fn ask(
 }
 
 /// `installable` says whether `update install` works on this copy.
-fn report(
+pub(super) fn report(
     answer: &Answer,
     running: &str,
     installable: bool,

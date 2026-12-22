@@ -100,6 +100,11 @@ installs it while you keep working, and then says what to do next, usually to
 restart. "Later", `L`, `Escape` and `Enter` put it off for a day. Nothing is
 installed unless you choose "Update now". This needs automatic checks to be on.
 
+"Update Automexia" in the command palette checks at once and offers what it
+finds, whether or not automatic checks are on. When there is nothing to offer, it
+says why. Its key is `Ctrl+Shift+F6` (`Cmd+Shift+F6` on macOS), the
+`CheckForUpdates` action.
+
 ## Installing an update
 
 Status: Implemented in source

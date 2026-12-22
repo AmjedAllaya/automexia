@@ -101,6 +101,51 @@ pub fn postpone() {
     record_outcome(&folder, false, now);
 }
 
+/// What a check that the person asked for came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Looked {
+    /// A release that this copy can install.
+    Offer(String),
+    /// Anything else, as `amx update check` says it.
+    Said(String),
+}
+
+/// Check now, whether or not a check is due. A release that was put off is
+/// offered again, because the person asked.
+pub fn check_now(cancelled: impl Fn() -> bool) -> Looked {
+    let copy = ThisCopy::current();
+    let running = env!("CARGO_PKG_VERSION");
+    let answer = match helper() {
+        Some(helper) => update_check::ask(&helper, update_check::DEADLINE, cancelled),
+        None => Answer::Missing,
+    };
+    if let (Ok(folder), Some(now)) = (copy.staging_folder(), now()) {
+        let mut state = state(&folder);
+        state.record(&answer, running, now);
+        state.remind_after = 0;
+        // Losing this only means the next automatic check comes sooner.
+        let _ = write(&folder, &folder.join(STATE_FILE), &state);
+    }
+    looked(&answer, running, installs_itself(&copy))
+}
+
+fn looked(answer: &Answer, running: &str, installable: bool) -> Looked {
+    if let Answer::Report(report) = answer {
+        if let CheckResult::Available { version, .. } = &report.result {
+            if installable && report.installed == running {
+                if let Ok(version) = Version::parse(version) {
+                    return Looked::Offer(version.to_string());
+                }
+            }
+        }
+    }
+    let mut said = Vec::new();
+    // The install is offered on a card, never as a command to type.
+    let _ = update_check::report(answer, running, false, &mut said);
+    let said = String::from_utf8_lossy(&said);
+    Looked::Said(said.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// What came of installing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
@@ -497,6 +542,27 @@ mod tests {
             let mut preferences = UserPreferences::default();
             preferences.general.check_updates = Some(choice);
             assert!(choice_made(&silent, &preferences));
+        }
+    }
+
+    #[test]
+    fn a_check_asked_for_offers_or_says_what_it_found() {
+        let found = newer("0.0.7-alpha");
+        assert_eq!(
+            looked(&found, RUNNING, true),
+            Looked::Offer("0.0.7-alpha".to_owned())
+        );
+        for (answer, installable, expected) in [
+            (found, false, "releases/tag/v0.0.7-alpha"),
+            (answered(CheckResult::Current), true, "is up to date"),
+            (failed(None), true, "Could not check for updates"),
+            (Answer::Missing, true, "does not include the update helper"),
+        ] {
+            let Looked::Said(said) = looked(&answer, RUNNING, installable) else {
+                panic!("{answer:?} offered");
+            };
+            assert!(said.contains(expected), "{said}");
+            assert!(!said.contains('\n'), "{said}");
         }
     }
 

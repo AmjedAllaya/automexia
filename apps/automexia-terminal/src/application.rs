@@ -1885,6 +1885,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             RioEventType::Rio(RioEvent::ApplyShortcutEdit) => {
                 self.apply_shortcut_edit(window_id)
             }
+            RioEventType::Rio(RioEvent::CheckForUpdates) => {
+                self.look_for_update_now(window_id);
+            }
             RioEventType::Rio(RioEvent::UpdateCheckTick) => {
                 if let Some(checks) = &self.update_checks {
                     checks.tick(self.config.updates.check_automatically);

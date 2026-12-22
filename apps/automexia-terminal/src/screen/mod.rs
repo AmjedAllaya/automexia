@@ -2855,6 +2855,14 @@ impl Screen<'_> {
                     }
                     Act::OpenThemeGallery => self.context_manager.open_theme_gallery(),
                     Act::OpenProfiles => self.context_manager.open_profiles(),
+                    Act::CheckForUpdates => {
+                        if crate::automexia::update_background::switched_on() {
+                            self.context_manager.check_for_updates();
+                        } else {
+                            // The terminal program keeps the key.
+                            ignore_chars = Some(false);
+                        }
+                    }
                     Act::ConfigEditor => {
                         self.context_manager.switch_to_settings();
                         self.resize_top_or_bottom_line();
@@ -6506,6 +6514,7 @@ impl Screen<'_> {
             }
             PaletteAction::OpenThemeGallery => self.context_manager.open_theme_gallery(),
             PaletteAction::OpenProfiles => self.context_manager.open_profiles(),
+            PaletteAction::CheckForUpdates => self.context_manager.check_for_updates(),
             PaletteAction::OpenTerminalAppearance => {
                 self.context_manager.open_terminal_appearance()
             }

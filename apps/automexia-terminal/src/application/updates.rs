@@ -7,10 +7,11 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use automexia_extension_runtime::{BoundedWorker, RefreshSubmission};
+use rio_backend::event::WindowId;
 use rio_window::event_loop::ActiveEventLoop;
 
 use super::{Application, EventProxy, RioEvent, RioEventType};
-use crate::automexia::update_background::{self, Installed, Notice};
+use crate::automexia::update_background::{self, Installed, Looked, Notice};
 use crate::router::routes::RoutePath;
 use crate::router::{Route, Router};
 
@@ -19,6 +20,8 @@ const QUEUE: usize = 4;
 
 enum Work {
     Check,
+    /// A check the person asked for.
+    Now,
     Offer,
     Postpone,
     Install,
@@ -26,6 +29,7 @@ enum Work {
 
 enum Outcome {
     Notice(Notice),
+    Looked(Looked),
     Offer(String),
     Installed(Installed),
 }
@@ -41,6 +45,8 @@ pub(super) struct UpdateChecks {
     look_up: bool,
     /// A release waiting for a window that can show the offer.
     offer: Option<String>,
+    /// The person asked for that offer, so it does not depend on the setting.
+    requested: bool,
     installing: bool,
     /// Set once this run installed a release, after which it checks no more:
     /// the helper on disk is then newer than the running terminal.
@@ -63,6 +69,9 @@ impl UpdateChecks {
                 Work::Check => {
                     update_background::check_if_due(cancelled).map(Outcome::Notice)
                 }
+                Work::Now => {
+                    Some(Outcome::Looked(update_background::check_now(cancelled)))
+                }
                 Work::Offer => update_background::offer().map(Outcome::Offer),
                 Work::Postpone => {
                     update_background::postpone();
@@ -72,10 +81,7 @@ impl UpdateChecks {
             };
             if outcome.is_some_and(|outcome| sender.try_send(outcome).is_ok()) {
                 // Only wakes the loop, which then takes the outcome.
-                proxy.send_event(
-                    RioEventType::Rio(RioEvent::Render),
-                    rio_backend::event::WindowId::from(0),
-                );
+                proxy.send_event(RioEventType::Rio(RioEvent::Render), WindowId::from(0));
             }
         });
         Some(Self {
@@ -86,6 +92,7 @@ impl UpdateChecks {
             ask: true,
             look_up: true,
             offer: None,
+            requested: false,
             installing: false,
             installed: false,
         })
@@ -134,17 +141,45 @@ fn free_window<'a, 'r>(router: &'r mut Router<'a>) -> Option<&'r mut Route<'a>> 
     })
 }
 
-fn banner(router: &mut Router, text: String) {
+fn banner(router: &mut Router, text: impl Into<String>) {
     let id = router
         .get_focused_route()
         .or_else(|| router.routes.keys().next().copied());
-    if let Some(route) = id.and_then(|id| router.routes.get_mut(&id)) {
-        route.window.screen.renderer.confirm_quit.notice(text);
+    if let Some(id) = id {
+        banner_in(router, id, text);
+    }
+}
+
+fn banner_in(router: &mut Router, id: WindowId, text: impl Into<String>) {
+    if let Some(route) = router.routes.get_mut(&id) {
+        route
+            .window
+            .screen
+            .renderer
+            .confirm_quit
+            .notice(text.into());
         route.request_overlay_redraw();
     }
 }
 
 impl Application<'_> {
+    /// "Update Automexia": say at once that it was heard, then what was found.
+    pub(super) fn look_for_update_now(&mut self, window: WindowId) {
+        let Some(checks) = &mut self.update_checks else {
+            return;
+        };
+        let said = if checks.installing {
+            "Automexia is already updating."
+        } else if checks.installed {
+            "Restart Automexia to finish updating."
+        } else if checks.submit(Work::Now) {
+            "Looking for a newer release…"
+        } else {
+            "Still busy. Try again in a moment."
+        };
+        banner_in(&mut self.router, window, said);
+    }
+
     /// Called whenever the loop is about to wait.
     pub(super) fn finish_update_checks(&mut self, event_loop: &ActiveEventLoop) {
         let Some(checks) = &mut self.update_checks else {
@@ -152,9 +187,15 @@ impl Application<'_> {
         };
         let mut notice = None;
         let mut installed = None;
+        let mut said = None;
         while let Ok(outcome) = checks.outcomes.try_recv() {
             match outcome {
                 Outcome::Notice(found) => notice = Some(found),
+                Outcome::Looked(Looked::Offer(version)) => {
+                    checks.offer = Some(version);
+                    checks.requested = true;
+                }
+                Outcome::Looked(Looked::Said(text)) => said = Some(text),
                 Outcome::Offer(version) => checks.offer = Some(version),
                 Outcome::Installed(done) => {
                     checks.installing = false;
@@ -175,7 +216,7 @@ impl Application<'_> {
                 checks.installing = true;
                 banner(
                     &mut self.router,
-                    "Updating Automexia. You can keep working.".to_owned(),
+                    "Updating Automexia. You can keep working.",
                 );
             }
             Some(false) => {
@@ -206,9 +247,10 @@ impl Application<'_> {
             if checks.look_up && enabled {
                 checks.look_up = !checks.submit(Work::Offer);
             }
-            if enabled && checks.offer.is_some() {
+            if (enabled || checks.requested) && checks.offer.is_some() {
                 if let Some(route) = free_window(&mut self.router) {
                     if let Some(version) = checks.offer.take() {
+                        checks.requested = false;
                         route
                             .window
                             .screen
@@ -221,6 +263,9 @@ impl Application<'_> {
             }
         }
 
+        if let Some(said) = said {
+            banner(&mut self.router, said);
+        }
         if let Some(notice) = notice {
             self.handle_desktop_notification(&notice.title, &notice.body);
         }

@@ -158,6 +158,8 @@ impl ConfirmQuit {
     /// Offer to install a release, with the harmless answer selected.
     pub(crate) fn show_update_offer(&mut self, version: String) {
         self.offered = version;
+        // The card says more than a banner that led up to it.
+        self.notice = None;
         self.ask(Question::Offer, false);
     }
     fn ask(&mut self, question: Question, loading: bool) {

@@ -301,6 +301,7 @@ enum CommandIcon {
     Image,
     History,
     WorkspaceRestore,
+    Update,
     HistoryNext,
     CommandActions,
     ClearScreen,
@@ -450,6 +451,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
         ToggleFullscreen => RowPresentation {
             icon: CommandIcon::Fullscreen,
             accent: UiAccent::Blue,
+        },
+        CheckForUpdates => RowPresentation {
+            icon: CommandIcon::Update,
+            accent: UiAccent::Success,
         },
         OpenThemeGallery => RowPresentation {
             icon: CommandIcon::ThemeGallery,
@@ -688,6 +693,11 @@ const COMMANDS: &[Command] = &[
         title: "Settings",
         shortcut: SHORTCUT_FULL_SETTINGS,
         action: PaletteAction::OpenSettings,
+    },
+    Command {
+        title: "Update Automexia",
+        shortcut: "Enter",
+        action: PaletteAction::CheckForUpdates,
     },
     Command {
         title: "Edit Configuration File",
@@ -1528,6 +1538,14 @@ fn draw_command_icon(
             canvas.line(1.0, 12.0, 7.0, 12.0);
             canvas.chevron_left(1.0, 12.0, 2.0);
         }
+        CommandIcon::Update => {
+            canvas.line(11.0, 2.5, 11.0, 13.0);
+            canvas.line(7.0, 9.5, 11.0, 13.5);
+            canvas.line(15.0, 9.5, 11.0, 13.5);
+            canvas.line(3.0, 13.0, 3.0, 19.0);
+            canvas.line(3.0, 19.0, 19.0, 19.0);
+            canvas.line(19.0, 13.0, 19.0, 19.0);
+        }
         CommandIcon::ClearScreen => {
             canvas.outline(2.0, 3.0, 18.0, 14.0, 2.5);
             canvas.line(7.0, 19.5, 15.0, 19.5);
@@ -1670,6 +1688,8 @@ pub struct CommandPalette {
     pub selected_index: usize,
     scroll_offset: usize,
     pub has_adaptive_theme: bool,
+    /// Whether this run can update at all.
+    pub offers_updates: bool,
     /// Effective labels built at construction/reload, never on the input path.
     /// The immutable typed registry and legacy adapter remain the only owners.
     registry_shortcuts: Vec<(PaletteAction, String)>,
@@ -1705,6 +1725,7 @@ impl Default for CommandPalette {
             selected_index: 0,
             scroll_offset: 0,
             has_adaptive_theme: false,
+            offers_updates: crate::automexia::update_background::switched_on(),
             registry_shortcuts: Vec::new(),
             shortcut_editor: None,
             shortcut_change: None,
@@ -2685,6 +2706,7 @@ impl CommandPalette {
                         .collect();
                 }
                 let has_adaptive = self.has_adaptive_theme;
+                let updates = self.offers_updates;
                 COMMANDS
                     .iter()
                     .filter(|cmd| {
@@ -2697,6 +2719,9 @@ impl CommandPalette {
                         }
                         if cmd.action == PaletteAction::ToggleAppearanceTheme {
                             return has_adaptive;
+                        }
+                        if cmd.action == PaletteAction::CheckForUpdates {
+                            return updates;
                         }
                         true
                     })
@@ -4082,6 +4107,21 @@ mod tests {
     }
 
     #[test]
+    fn the_update_command_is_listed_only_when_this_run_can_update() {
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        for offered in [false, true] {
+            palette.offers_updates = offered;
+            palette.set_query("Update Automexia".into());
+            let listed = palette
+                .filtered_rows()
+                .iter()
+                .any(|(_, row)| row.action() == Some(PaletteAction::CheckForUpdates));
+            assert_eq!(listed, offered);
+        }
+    }
+
+    #[test]
     fn palette_shortcuts_are_complete_and_unique() {
         let mut shortcuts = std::collections::HashMap::new();
         for command in COMMANDS {
@@ -4100,6 +4140,7 @@ mod tests {
                         | PaletteAction::OpenThemeGallery
                         | PaletteAction::RestorePreviousSession
                         | PaletteAction::OpenProfiles
+                        | PaletteAction::CheckForUpdates
                 ));
                 continue;
             }
