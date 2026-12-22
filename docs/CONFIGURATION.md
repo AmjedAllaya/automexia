@@ -1175,9 +1175,10 @@ its ownership.
 ## Automatic update checks
 
 Automexia can ask once a day whether a newer release is published, and shows one
-desktop notification when there is one. It installs nothing. The check is off
-until you turn it on, with Settings > Advanced > Check for updates
-automatically, or:
+desktop notification when there is one. It installs nothing. It asks you once
+whether to do this and stays off until you say yes. You can change the answer in
+Settings > Advanced > Check for updates automatically, or set it here, which
+also means you are not asked:
 
 ```toml
 [updates]
@@ -1185,7 +1186,8 @@ check-automatically = true
 ```
 
 While in-app updates are being completed, the check also needs
-`AUTOMEXIA_UPDATE_PREVIEW=1`, and the setting is not shown without it. See
+`AUTOMEXIA_UPDATE_PREVIEW=1`, and neither the question nor the setting is shown
+without it. See
 [Updating](UPDATES.md#checking-automatically).
 
 ## Agent workspace

@@ -1636,9 +1636,11 @@
       },
       "quality": {
         "accessibility": {
-          "level": "not_applicable",
-          "evidence": [],
-          "rationale": "Plain command output, a helper that prints JSON, one system notification and one switch in the Settings view's shared accessibility tree; the Updates page that will use them owns accessibility evidence."
+          "level": "pr",
+          "evidence": [
+            "apps/automexia-terminal/src/renderer/confirm_quit.rs"
+          ],
+          "rationale": "The one question is the shared confirmation card: both answers are named buttons in its accessibility surface and are reachable by keyboard and pointer. The rest is command output, one system notification and one switch in Settings."
         },
         "correctness": {
           "level": "pr",
@@ -1669,7 +1671,8 @@
             "automexia-update-helper/src/bundle.rs",
             "automexia-update-helper/tests/bundle.rs",
             "tools/xtask/src/portable_package_tests.rs",
-            "apps/automexia-terminal/src/automexia/update_background.rs"
+            "apps/automexia-terminal/src/automexia/update_background.rs",
+            "apps/automexia-terminal/src/renderer/confirm_quit.rs"
           ]
         },
         "security": {

@@ -14,8 +14,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use automexia_update::protocol::CheckResult;
 use automexia_update::Version;
 use automexia_update_helper::{installs_itself, Installation};
+use rio_backend::config::Config;
 use serde::{Deserialize, Serialize};
 
+use super::preferences::UserPreferences;
 use super::private_fs;
 use super::update_check::{self, Answer, HELPER, RELEASES_PAGE};
 use super::update_staging::{self, ThisCopy};
@@ -37,6 +39,15 @@ const DAY: u64 = 24 * HOUR;
 /// whole update path has passed on every platform.
 pub fn switched_on() -> bool {
     super::update_install::switched_on()
+}
+
+/// Whether the person has said whether to check, in their configuration file or
+/// in Settings. Until they have, they are asked once.
+pub fn choice_made(configured: &Config, preferences: &UserPreferences) -> bool {
+    configured
+        .setting_sources
+        .configured("updates.check-automatically")
+        || preferences.general.check_updates.is_some()
 }
 
 /// How long after the start the first check may run. It differs from start to
@@ -337,6 +348,22 @@ mod tests {
         assert!(said.body.contains("amx update install"), "{}", said.body);
         let said = notice(version, false);
         assert!(said.body.contains(RELEASES_PAGE), "{}", said.body);
+    }
+
+    #[test]
+    fn a_choice_from_the_file_or_from_settings_is_not_asked_again() {
+        let none = UserPreferences::default();
+        let silent = Config::default();
+        assert!(!choice_made(&silent, &none));
+        for line in ["check-automatically = true", "check-automatically = false"] {
+            let chosen = Config::parse(&format!("[updates]\n{line}")).unwrap();
+            assert!(choice_made(&chosen, &none), "{line}");
+        }
+        for choice in [true, false] {
+            let mut preferences = UserPreferences::default();
+            preferences.general.check_updates = Some(choice);
+            assert!(choice_made(&silent, &preferences));
+        }
     }
 
     #[test]

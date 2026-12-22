@@ -44,7 +44,7 @@ updater is delivery step 11.
 | 6 | Applying and rollback for macOS | Implemented in source |
 | 7 | Applying and rollback for Linux packages and portable archives | Implemented in source; the DEB and RPM packages have no rollback |
 | 8 | The Updates page, indicator and "What's new" | Not implemented (planned, step 8) |
-| 9 | The scheduler topic, the first-run question, settings and opt-outs | Implemented in source; the first-run question is missing |
+| 9 | The scheduler topic, the first-run question, settings and opt-outs | Implemented in source |
 | 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Not implemented (planned, step 10) |
 | 11 | The first release that contains the updater | Not implemented (planned, step 11) |
 
@@ -76,10 +76,13 @@ reached, that the certificate was not trusted, or how long GitHub asked to wait.
 
 Status: Implemented in source
 
-Automexia can make the same check by itself. It is off until you turn it on:
-Settings > Advanced > Check for updates automatically, or
-`[updates] check-automatically = true` in the configuration file. While in-app
-updates are being completed, it also needs `AUTOMEXIA_UPDATE_PREVIEW=1`.
+Automexia can make the same check by itself. It asks you once whether to, with
+checking selected: Enter or `Y` turns it on, and `Escape`, `N` or "Don't check"
+leaves it off. Nothing is checked until you answer. You can change the answer
+in Settings > Advanced > Check for updates automatically, or set
+`[updates] check-automatically` in the configuration file, which also means you
+are not asked. While in-app updates are being completed, the question, the
+setting and the check need `AUTOMEXIA_UPDATE_PREVIEW=1`.
 
 - The first check runs one to five minutes after the start, at a different moment
   each time, and then once a day.
@@ -152,11 +155,11 @@ previous build.
 
 Status: Implemented in source
 
-Automatic checks are off unless you turn them on with the setting described in
+Automatic checks are off unless you turn them on, by answering the question or
+with the setting described in
 [Checking automatically](#checking-automatically). With checks off, the product
 makes no update requests of its own; `amx update check` still asks when you run
-it. A first-run question arrives in step 9, and a policy file for managed
-machines in step 10.
+it. A policy file for managed machines arrives in step 10.
 
 ## Rolling back
 

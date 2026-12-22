@@ -952,7 +952,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     route.window.winit_window.set_visible(true);
                     route.window.winit_window.set_minimized(false);
                     route.window.winit_window.focus_window();
-                    if !route.window.screen.renderer.confirm_quit.is_active() {
+                    if !route.window.screen.renderer.confirm_quit.is_confirming() {
                         route.confirm_quit();
                     }
                     return;
@@ -1401,7 +1401,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         if close_requires_confirmation(
                             CloseIntent::Application,
                             self.config.confirm_before_quit,
-                        ) && !route.window.screen.renderer.confirm_quit.is_active()
+                        ) && !route.window.screen.renderer.confirm_quit.is_confirming()
                         {
                             route.confirm_quit();
                             false
@@ -2152,7 +2152,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     return;
                 }
                 if route.window.screen.renderer.confirm_quit.is_active() {
-                    if route.window.screen.renderer.confirm_quit.is_recovery() {
+                    if route.window.screen.renderer.confirm_quit.is_question() {
                         if state == ElementState::Released && button == MouseButton::Left
                         {
                             let scale = route.window.screen.sugarloaf.scale_factor();
@@ -2164,7 +2164,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                     (size.width, size.height, scale),
                                 )
                             {
-                                route.window.screen.renderer.confirm_quit.choose_recovery(
+                                route.window.screen.renderer.confirm_quit.choose(
                                     action == crate::renderer::confirm_quit::ConfirmQuitAction::Quit);
                                 route.request_redraw();
                             }
@@ -3837,13 +3837,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_font_preparation(event_loop);
         self.finish_theme_work(event_loop);
         self.finish_profile_work(event_loop);
-        if let Some(notice) = self
-            .update_checks
-            .as_ref()
-            .and_then(updates::UpdateChecks::take_notice)
-        {
-            self.handle_desktop_notification(&notice.title, &notice.body);
-        }
+        self.finish_update_checks(event_loop);
         #[cfg(windows)]
         self.finish_wsl_setup();
         #[cfg(windows)]
