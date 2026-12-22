@@ -70,6 +70,19 @@ fn mnemonic_letter(logical_key: &Key, physical_key: PhysicalKey) -> Option<char>
     }
 }
 
+/// The saved-connection list action a plain letter selects while no field is
+/// taking text: `N` adds a connection and `D` duplicates the selected one.
+fn saved_list_letter_action(
+    letter: Option<char>,
+) -> Option<crate::automexia::connections::ProfileAction> {
+    use crate::automexia::connections::ProfileAction;
+    match letter? {
+        'n' => Some(ProfileAction::Add),
+        'd' => Some(ProfileAction::Duplicate),
+        _ => None,
+    }
+}
+
 /// The letter printed on a US keyboard at this physical position.
 fn physical_letter(physical_key: PhysicalKey) -> Option<char> {
     let PhysicalKey::Code(code) = physical_key else {
@@ -835,13 +848,12 @@ impl Screen<'_> {
                         && editor.draft.is_none()
                         && !modifiers.control_key()
                         && !modifiers.alt_key()
-                        && !modifiers.super_key()
-                        && mnemonic_letter(
-                            &key_event.logical_key,
-                            key_event.physical_key,
-                        ) == Some('n') =>
+                        && !modifiers.super_key() =>
                 {
-                    Some(Action::Add)
+                    saved_list_letter_action(mnemonic_letter(
+                        &key_event.logical_key,
+                        key_event.physical_key,
+                    ))
                 }
                 Key::Character(value)
                     if !modifiers.super_key()
@@ -852,11 +864,11 @@ impl Screen<'_> {
                 {
                     if typing {
                         Some(Action::Append(value.to_string()))
-                    } else if editor.draft.is_none()
-                        && mnemonic_letter(&key_event.logical_key, key_event.physical_key)
-                            == Some('n')
-                    {
-                        Some(Action::Add)
+                    } else if editor.draft.is_none() {
+                        saved_list_letter_action(mnemonic_letter(
+                            &key_event.logical_key,
+                            key_event.physical_key,
+                        ))
                     } else {
                         None
                     }
@@ -2400,6 +2412,48 @@ mod tests {
             PhysicalKey::Code(KeyCode::Enter),
             ModifiersState::CONTROL
         ));
+    }
+
+    #[test]
+    fn saved_list_letters_add_and_duplicate_on_any_layout() {
+        use crate::automexia::connections::ProfileAction;
+        for (key, code, expected) in [
+            (
+                Key::Character("n".into()),
+                KeyCode::KeyN,
+                Some(ProfileAction::Add),
+            ),
+            (
+                Key::Character("N".into()),
+                KeyCode::KeyN,
+                Some(ProfileAction::Add),
+            ),
+            (
+                Key::Character("d".into()),
+                KeyCode::KeyD,
+                Some(ProfileAction::Duplicate),
+            ),
+            // A Russian layout types its own letter on the same physical key.
+            (
+                Key::Character("в".into()),
+                KeyCode::KeyD,
+                Some(ProfileAction::Duplicate),
+            ),
+            (
+                Key::Character("т".into()),
+                KeyCode::KeyN,
+                Some(ProfileAction::Add),
+            ),
+            (Key::Character("x".into()), KeyCode::KeyX, None),
+            (Key::Character("dd".into()), KeyCode::KeyD, None),
+        ] {
+            assert_eq!(
+                saved_list_letter_action(mnemonic_letter(&key, PhysicalKey::Code(code))),
+                expected,
+                "{key:?}"
+            );
+        }
+        assert_eq!(saved_list_letter_action(None), None);
     }
 
     #[test]

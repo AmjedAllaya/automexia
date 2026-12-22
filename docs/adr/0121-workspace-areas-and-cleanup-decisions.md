@@ -1,4 +1,4 @@
-# ADR 0115: Workspace areas, ratchets and cleanup decisions
+# ADR 0121: Workspace areas, ratchets and cleanup decisions
 
 Status: Accepted (2026-12-21); the owner confirmed decisions 9 to 11 on
 2026-12-22. The mechanisms named here are delivered in separate pull requests,
