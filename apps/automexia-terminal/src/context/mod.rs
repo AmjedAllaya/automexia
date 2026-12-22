@@ -6,6 +6,9 @@ pub mod launch_broker;
 pub(crate) mod paste;
 mod recovery;
 pub mod renderable;
+mod start_folder;
+#[cfg(test)]
+mod start_folder_tests;
 pub mod title;
 #[cfg(any(windows, test))]
 mod wsl_preflight;
@@ -27,7 +30,7 @@ use launch::{LiveSessionMetadata, SessionLaunchDescriptor};
 use renderable::Cursor;
 use renderable::RenderableContent;
 use rio_backend::config::layout::Margin;
-use rio_backend::config::Shell;
+use rio_backend::config::{working_dir, Shell};
 use smallvec::{smallvec, SmallVec};
 
 use rio_backend::crosswords::{Crosswords, MIN_COLUMNS, MIN_LINES};
@@ -423,6 +426,13 @@ struct RestoredTopLevel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TabColorTarget(Vec<usize>);
 
+#[cfg(test)]
+impl TabColorTarget {
+    pub(crate) fn for_test(routes: Vec<usize>) -> Self {
+        Self(routes)
+    }
+}
+
 pub struct ContextManager<T: EventListener> {
     contexts: SmallVec<[ContextGrid<T>; DEFAULT_CONTEXT_CAPACITY]>,
     current_index: usize,
@@ -442,6 +452,16 @@ pub struct ContextManager<T: EventListener> {
     restored_topologies: VecDeque<RestoredTopLevel>,
     #[cfg(windows)]
     wsl_preflight: wsl_preflight::WslPreflight,
+}
+
+/// Take the folder of the running program, unless it has since been removed or
+/// cannot be entered. The configured folder then stays.
+#[cfg(not(target_os = "windows"))]
+fn inherit_folder(configured: &mut Option<String>, running: &std::path::Path) {
+    let running = running.to_string_lossy();
+    if working_dir::is_usable(&running) {
+        *configured = Some(running.into_owned());
+    }
 }
 
 pub fn create_dead_context<T: rio_backend::event::EventListener>(
@@ -880,14 +900,22 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             cfg!(windows),
         );
 
-        let launch_descriptor = SessionLaunchDescriptor::new(
+        let starting_directory = config
+            .working_dir
+            .as_deref()
+            // An empty setting is an unset one.
+            .filter(|directory| !directory.is_empty())
+            .map(|directory| {
+                working_dir::expand_home(directory, dirs::home_dir().as_deref())
+            });
+        let mut launch_descriptor = SessionLaunchDescriptor::new(
             launch_program,
             launch_args,
             launch_environment,
             config.profile_identity.clone(),
-            config.working_dir.clone(),
+            starting_directory,
         );
-        let environment_capsule =
+        let mut environment_capsule =
             launch_descriptor.environment_capsule(SessionId::new(route_id as u64), 1)?;
         let _launch_contract = launch_descriptor.launch_contract(
             OperationId::new(route_id as u64),
@@ -912,6 +940,16 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                 return Err("Invalid recovered display history".into());
             }
             return Ok(context);
+        }
+
+        // No process can start in a folder that is not there. The session then
+        // starts as if none had been asked for.
+        if let Some(directory) = launch_descriptor.starting_directory() {
+            if !working_dir::is_usable(directory) {
+                start_folder::explain(directory, &event_proxy, window_id);
+                launch_descriptor.clear_starting_directory();
+                environment_capsule.cwd = None;
+            }
         }
 
         // Capacity is reserved before native process creation, including errors
@@ -2560,7 +2598,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                     *current_context.main_fd,
                     current_context.shell_pid,
                 ) {
-                    working_dir = Some(path.to_string_lossy().to_string());
+                    inherit_folder(&mut working_dir, &path);
                 }
             }
 
@@ -2990,7 +3028,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
                     *current_context.main_fd,
                     current_context.shell_pid,
                 ) {
-                    working_dir = Some(path.to_string_lossy().to_string());
+                    inherit_folder(&mut working_dir, &path);
                 }
             }
 

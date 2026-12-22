@@ -38,12 +38,7 @@ pub fn validate_workflow_steps(steps: &[WorkflowStep]) -> Result<(), &'static st
     for step in steps {
         if step.command.trim().is_empty()
             || step.command.len() > super::MAX_STRING_BYTES
-            || step.command.chars().any(|c| {
-                c.is_control()
-                    || matches!(c,
-                '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}' |
-                '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-            })
+            || step.command.chars().any(automexia_text::is_forbidden)
         {
             return Err("Each step needs one command line without control characters (up to 4096 bytes).");
         }

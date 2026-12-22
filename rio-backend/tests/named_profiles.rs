@@ -184,3 +184,29 @@ fn configured_directory_behavior_and_profile_limits_are_preserved() {
     profile.icon = Some("long".into());
     assert_eq!(profile.validate(), Err(ProfileError::Invalid));
 }
+
+#[test]
+fn profile_resolution_expands_a_leading_tilde_in_the_folder() {
+    use rio_backend::config::{profiles::*, Config};
+    use std::path::Path;
+    let home = Path::new("/home/fixture");
+    let base = Config {
+        working_dir: Some("~/configured".into()),
+        ..Config::default()
+    };
+    let folder = |profile: &NamedProfile| {
+        profile
+            .resolve(&base, ProfilePlatform::Linux, None, home.to_str(), |_| None)
+            .unwrap()
+            .working_dir
+    };
+    let mut profile = NamedProfile::new("work".into(), "Work".into());
+    assert_eq!(
+        folder(&profile).as_deref(),
+        home.join("configured").to_str()
+    );
+    profile.directory = ProfileDirectory::Fixed {
+        path: "~/fixed".into(),
+    };
+    assert_eq!(folder(&profile).as_deref(), home.join("fixed").to_str());
+}

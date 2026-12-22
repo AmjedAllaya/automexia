@@ -12,6 +12,7 @@ use automexia_extension_api::{
 use unicode_segmentation::UnicodeSegmentation;
 
 pub mod accessibility;
+pub mod color;
 pub mod connection_hub;
 pub mod information_bar;
 pub mod os_brand;
@@ -168,10 +169,7 @@ pub fn immediate_session_segments(session: &SessionFacts) -> Vec<Segment> {
         session.shell_integration
             && user.len() <= 384
             && !user.trim().is_empty()
-            && !user.chars().any(|ch| {
-                ch.is_control()
-                    || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-            })
+            && !user.chars().any(automexia_text::is_forbidden)
     }) {
         segments.push(Segment {
             os_brand: None,

@@ -276,7 +276,8 @@ impl UiTheme {
             0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2]
                 > 0.5;
         let mut tint = if light { 0.0 } else { 1.0 };
-        let mut raised = over(background, [tint, tint, tint, 0.06]);
+        let (surface_lift, raised_lift) = chrome_lift(background);
+        let mut raised = over(background, [tint, tint, tint, raised_lift]);
         let dark_ink = [0.0, 0.0, 0.0, 1.0];
         let light_ink = [1.0; 4];
         let anchor = if automexia_ui_model::contrast_ratio(dark_ink, background)
@@ -290,9 +291,9 @@ impl UiTheme {
         // Shade away from the readable ink so every surface shares safe labels.
         if automexia_ui_model::contrast_ratio(anchor, raised) < MIN_TEXT_CONTRAST + 0.05 {
             tint = 1.0 - anchor[0];
-            raised = over(background, [tint, tint, tint, 0.06]);
+            raised = over(background, [tint, tint, tint, raised_lift]);
         }
-        let surface = over(background, [tint, tint, tint, 0.025]);
+        let surface = over(background, [tint, tint, tint, surface_lift]);
         let label = |color| {
             let candidate = chrome_label(color, raised);
             let minimum = |color| {
@@ -334,6 +335,26 @@ impl UiTheme {
             warning: label(BRAND_AMBER),
             danger: label(BRAND_RED),
         }
+    }
+}
+
+/// A canvas this close to pure black (below 1.06:1 against it, about `#0a0a0a`)
+/// is an OLED canvas. The usual 2.5% and 6% lift leaves its cards, control
+/// borders and selected rows at 1.04:1 and 1.10:1 against the canvas, so the
+/// hierarchy of canvas, card and raised row nearly disappears. Such canvases get
+/// a firmer 5% and 10% lift (1.08:1 and 1.19:1), which still leaves the muted
+/// label 5.5:1 on the raised row; every other palette keeps the original one.
+const TRUE_BLACK_CONTRAST: f32 = 1.06;
+
+/// Opacity of the tint over the canvas for the card (`surface`) and for raised
+/// rows and control borders (`raised`).
+fn chrome_lift(background: [f32; 4]) -> (f32, f32) {
+    if automexia_ui_model::contrast_ratio(background, [0.0, 0.0, 0.0, 1.0])
+        < TRUE_BLACK_CONTRAST
+    {
+        (0.05, 0.10)
+    } else {
+        (0.025, 0.06)
     }
 }
 

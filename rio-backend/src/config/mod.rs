@@ -24,7 +24,9 @@ pub mod provenance;
 pub mod renderer;
 pub mod theme;
 pub mod title;
+pub mod updates;
 pub mod window;
+pub mod working_dir;
 
 use crate::ansi::CursorShape;
 use crate::config::bell::Bell;
@@ -38,6 +40,7 @@ use crate::config::notifications::Notifications;
 use crate::config::platform::{Platform, PlatformConfig};
 use crate::config::renderer::Renderer;
 use crate::config::title::Title;
+use crate::config::updates::Updates;
 use crate::config::window::Window;
 use colors::Colors;
 use serde::{Deserialize, Serialize};
@@ -226,11 +229,18 @@ pub struct Wsl {
     /// Keep a WSL distribution running in the background while Automexia is
     /// open and, with the installed version, from Windows sign-in.
     pub keep_warm: bool,
+    /// How many minutes keep-warm holds WSL once no Automexia is open. None
+    /// holds it until the person signs out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_warm_after_close_minutes: Option<u32>,
 }
 
 impl Default for Wsl {
     fn default() -> Self {
-        Self { keep_warm: true }
+        Self {
+            keep_warm: true,
+            keep_warm_after_close_minutes: None,
+        }
     }
 }
 
@@ -328,6 +338,8 @@ pub struct Config {
     pub bell: Bell,
     #[serde(default = "Notifications::default")]
     pub notifications: Notifications,
+    #[serde(default = "Updates::default")]
+    pub updates: Updates,
     /// Tables that belong to optional extensions, such as `[agents]`. The core
     /// keeps a bounded copy and never interprets it; each extension reads its
     /// own table. Never written back by the core.
@@ -850,6 +862,7 @@ impl Default for Config {
             hints: Hints::default(),
             bell: Bell::default(),
             notifications: Notifications::default(),
+            updates: Updates::default(),
             extension_tables: extension_tables::ExtensionTables::default(),
             enable_scroll_bar: true,
             scrollback_history_limit: default_scrollback_history_limit(),
@@ -883,6 +896,19 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use sugarloaf::font::fonts::parse_unicode;
+
+    #[test]
+    fn keep_warm_after_close_is_unset_until_a_number_of_minutes_is_given() {
+        let unset = create_temporary_config("wsl-after-close-unset", "[wsl]\n");
+        assert_eq!(unset.wsl, Wsl::default());
+        assert_eq!(unset.wsl.keep_warm_after_close_minutes, None);
+        let set = create_temporary_config(
+            "wsl-after-close-set",
+            "[wsl]\nkeep-warm-after-close-minutes = 45\n",
+        );
+        assert!(set.wsl.keep_warm);
+        assert_eq!(set.wsl.keep_warm_after_close_minutes, Some(45));
+    }
 
     #[test]
     fn extension_tables_are_kept_for_their_extension_and_never_interpreted() {

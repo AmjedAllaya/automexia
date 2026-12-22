@@ -34,6 +34,7 @@ definitions! {
     scrollbar, "enable-scroll-bar", Terminal, Immediate, "Show scrollbar", "Show the terminal history scrollbar.";
     audio_bell, "bell.audio", Terminal, Immediate, "Audible bell", "Allow applications to ring the system bell.";
     output_notifications, "notifications.from-output", Terminal, Immediate, "Program notifications", "Let programs show desktop notifications while the window is in the background.";
+    check_updates, "updates.check-automatically", Advanced, Immediate, "Check for updates automatically", "Once a day, ask GitHub whether a newer release is published. Nothing is installed without a click.";
     cursor_blink, "cursor.blinking", Terminal, Immediate, "Blinking cursor", "Animate the input cursor.";
     cursor_interval, "cursor.blinking-interval", Terminal, Immediate, "Cursor blink interval", "Milliseconds between cursor blink changes; 350–1200 ms.";
     scroll_multiplier, "scroll.multiplier", Terminal, Immediate, "Scroll speed", "Multiplier for terminal mouse-wheel scrolling.";
@@ -61,8 +62,19 @@ pub(crate) fn descriptors(
     base: &Config,
     preferences: &UserPreferences,
 ) -> Result<Vec<SettingDescriptor>, SettingsError> {
+    let updates = crate::automexia::update_background::switched_on();
+    descriptors_for(base, preferences, updates)
+}
+
+/// `updates` says whether this run checks for updates at all. A control that
+/// could do nothing is not offered.
+fn descriptors_for(
+    base: &Config,
+    preferences: &UserPreferences,
+    updates: bool,
+) -> Result<Vec<SettingDescriptor>, SettingsError> {
     let effective = preferences.apply_to(base);
-    DEFINITIONS.iter().map(|definition| {
+    DEFINITIONS.iter().filter(|definition| updates || definition.key != "check_updates").map(|definition| {
         let value = GeneralPreferences::value(definition.key, &effective)
             .ok_or(SettingsError::InvalidDescriptor)?;
         let kind = match value {
@@ -182,6 +194,31 @@ mod tests {
             row.id.as_str(),
             "general.clickable_tabs" | "general.terminal_title"
         )));
+    }
+
+    #[test]
+    fn the_update_check_is_offered_only_when_it_can_run_and_starts_off() {
+        let base = Config::default();
+        let preferences = UserPreferences::default();
+        let named = |rows: &[SettingDescriptor]| {
+            rows.iter()
+                .find(|row| row.id.as_str() == "general.check_updates")
+                .cloned()
+        };
+        let hidden = descriptors_for(&base, &preferences, false).unwrap();
+        assert_eq!(named(&hidden), None);
+        let offered = descriptors_for(&base, &preferences, true).unwrap();
+        assert_eq!(offered.len(), hidden.len() + 1);
+        let row = named(&offered).unwrap();
+        assert_eq!(row.value, SettingValue::Boolean(false));
+        let turn_on = Edit {
+            revision: 1,
+            id: row.id.clone(),
+            change: Change::Set(SettingValue::Boolean(true)),
+        };
+        let saved = apply(&preferences, &turn_on).unwrap();
+        assert!(saved.apply_to(&base).updates.check_automatically);
+        assert!(!base.updates.check_automatically);
     }
 
     #[test]

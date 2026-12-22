@@ -97,6 +97,9 @@
                        Value="&quot;[!Path]&quot; --automexia-wsl-warm-up"
                        KeyPath="yes" />
       </Component>
+      <Component Id="AutomexiaInstallReceipt" Guid="*" Win64="yes">
+        <File Id="AutomexiaInstallReceiptFile" Source="$(env.CARGO_PACKAGER_AUTOMEXIA_RECEIPT)" Name="install-receipt.json" KeyPath="yes" />
+      </Component>
     </DirectoryRef>
     <ComponentGroup Id="AutomexiaContextMenuComponents">
       <ComponentRef Id="AutomexiaPowerShellEditor" />
@@ -113,6 +116,7 @@
       <ComponentRef Id="AutomexiaDirectoryContextMenu" />
       <ComponentRef Id="AutomexiaBackgroundContextMenu" />
       <ComponentRef Id="AutomexiaWslWarmUp" />
+      <ComponentRef Id="AutomexiaInstallReceipt" />
     </ComponentGroup>
   </Fragment>
 </Wix>

@@ -350,6 +350,11 @@ Theme Gallery shares the existing palette parser and Settings color/text editor.
 Five distinct palettes include light mode; tests cover preview without saved
 edits, Apply, Escape restoration, copy isolation, malformed/oversized files,
 canonical import/export, strict version-10 migration and bounded worker cleanup.
+The shared color picker tests keep the draft through focus loss, keep a draft's
+opacity when a swatch is chosen, write nothing for an unchanged Apply, open a tab
+without a color as empty, fill only free favorite slots from typed colors, and
+read pasted `#RGB`, bare hex, `rgb()` and `hsl()` forms while refusing
+out-of-range or translucent input with a visible and accessible message.
 The native Windows `ThemeGalleryOnly` fixture exercises real arrows, pointer,
 Apply, copy and configuration restoration on CPU/WGPU. Compare preference and
 configuration bytes and inspect fresh captures; native Linux/macOS desktop and
@@ -1646,3 +1651,16 @@ Optional parts missing (an agent, Git, a managed folder, the workspace itself)
 must be notes, not failures. Folder permission checks exist on Unix only;
 Windows, macOS, WSL and real agent sessions under a managed policy remain
 external evidence.
+
+### in-app-update-verification
+
+Update verification decides which downloaded bytes the product will ever offer to
+install. Treat every release file as hostile until the signature over the
+checksum list verifies: prove the chain on a real published release, then prove
+that changing the list, the signed comment, the signature form or the manifest
+refuses it, as do an unpinned, revoked or out-of-range key and every oversized,
+truncated or malformed input. Prove with shared vectors that the library and the
+release tooling order versions, name tags and name packages the same way, and
+that only a strictly newer release is an update. The library performs no I/O, so
+native Windows and macOS execution arrives with the steps that download and apply
+updates and remains external evidence until then.

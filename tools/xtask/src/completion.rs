@@ -903,9 +903,12 @@ fn validate_generated_output(output: &[u8]) -> TaskResult {
     }) {
         return Err("completion generator emitted unsupported control characters".into());
     }
-    if text.chars().any(is_bidi_control) {
+    if text.chars().any(|character| {
+        character != '\r' && automexia_text::is_forbidden_in_lines(character)
+    }) {
         return Err(
-            "completion generator emitted bidirectional control characters".into(),
+            "completion generator emitted hidden or bidirectional control characters"
+                .into(),
         );
     }
     Ok(())
@@ -940,23 +943,12 @@ fn summarize_version(output: &str) -> String {
     sanitize_diagnostic(&summary, 512)
 }
 
-fn is_bidi_control(character: char) -> bool {
-    matches!(
-        character,
-        '\u{061c}'
-            | '\u{200e}'
-            | '\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}'
-    )
-}
-
 fn sanitize_diagnostic(value: &str, maximum_chars: usize) -> String {
     value
         .chars()
         .take(maximum_chars)
         .map(|character| {
-            if character.is_control() || is_bidi_control(character) {
+            if automexia_text::is_forbidden(character) {
                 '\u{fffd}'
             } else {
                 character
