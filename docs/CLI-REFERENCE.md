@@ -12,7 +12,7 @@ automexia [OPTIONS] [COMMAND]
 | Option | Meaning |
 |---|---|
 | `-e, --command <PROGRAM> [ARGS...]` | Launch a program instead of the configured shell. It is final because remaining values are program arguments. |
-| `-w, --working-dir <PATH>` | Start in an existing directory; invalid paths fall back safely with a warning. |
+| `-w, --working-dir <PATH>` | Start in an existing directory; a leading `~` is your home folder. Invalid paths fall back safely with a warning. |
 | `--write-config [PATH]` | Create starter configuration without overwriting an existing file. |
 | `--enable-log-file` | Enable a launch log under the Automexia configuration root; review before sharing. |
 | `--title-placeholder <TEXT>` | Set the initial title placeholder. |
