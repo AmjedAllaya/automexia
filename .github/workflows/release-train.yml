@@ -1,5 +1,6 @@
 name: Release train
-# The weekly release train starts here. Every Friday it collects the repository's
+# The weekly release train starts here. Every Thursday it previews what would
+# ship in the week's train issue, every Friday it collects the repository's
 # facts, runs the tested decision tool (tools/ci/release_train.py) and writes the
 # week's plan to the job summary and to the train-plan artifact. Only when the
 # owner turns the train fully on does a second job act on a "prepare" decision: it
@@ -10,11 +11,14 @@ name: Release train
 # Every Saturday, and on a manual "rehearse" dispatch, it rehearses that pull
 # request's exact head commit with the first-alpha workflow (a throwaway key, so
 # the result can never be published) and writes the outcome, or why nothing was
-# rehearsed, into one comment on the week's train issue.
+# rehearsed, into one comment on the week's train issue. After the plan and
+# after the rehearsal, a report job rebuilds the week's go/no-go report
+# (tools/ci/train_report.py) and keeps it in that issue.
 #
 # The off-switch fails safe. A scheduled run plans when the repository variable
-# AUTOMEXIA_RELEASE_TRAIN is plan-only or on, and also prepares and rehearses
-# only when it is on; unset, off or anything else does nothing. A manual dispatch
+# AUTOMEXIA_RELEASE_TRAIN is plan-only or on, and also prepares, rehearses and
+# writes the train issue only when it is on; unset, off or anything else does
+# nothing, and plan-only reports in the job summary alone. A manual dispatch
 # always works (mode prepare needs the release bot App and the release-prepare
 # environment), and a pull request that changes this file or the plan tool runs
 # the same plan against the live repository and prepares nothing.
@@ -26,6 +30,7 @@ name: Release train
 # docs/RELEASE-TRAIN.md.
 on:
   schedule:
+    - cron: '41 14 * * 4'
     - cron: '41 14 * * 5'
     - cron: '43 5 * * 6'
   workflow_dispatch:
@@ -61,7 +66,7 @@ concurrency:
 jobs:
   plan:
     name: Train plan
-    if: ${{ (github.event_name != 'schedule' || (github.event.schedule == '41 14 * * 5' && (vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on'))) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan' || inputs.mode == 'prepare') }}
+    if: ${{ (github.event_name != 'schedule' || ((github.event.schedule == '41 14 * * 4' || github.event.schedule == '41 14 * * 5') && (vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on'))) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan' || inputs.mode == 'prepare') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -221,7 +226,7 @@ jobs:
     needs: plan
     # Never for a pull request, never for a simulated clock, and for a schedule
     # only when the owner set the variable to on. The decision must be prepare.
-    if: ${{ needs.plan.outputs.decision == 'prepare' && ((github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'prepare' && inputs.now == '')) }}
+    if: ${{ needs.plan.outputs.decision == 'prepare' && ((github.event_name == 'schedule' && github.event.schedule == '41 14 * * 5' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'prepare' && inputs.now == '')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # The App's private key lives only in this environment, which the owner
@@ -458,3 +463,98 @@ jobs:
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --evidence "$RUNNER_TEMP/evidence/rehearsal-evidence.json" \
             --text | tee -a "$GITHUB_STEP_SUMMARY"
+
+  report:
+    name: Train report
+    needs: [plan, prepare, decide-rehearse, rehearse, record]
+    # After the Thursday preview and the Friday plan (and the release pull request
+    # when one was opened), and after the Saturday rehearsal. Never for a pull
+    # request.
+    if: ${{ always() && github.event_name != 'pull_request' && (needs.plan.result == 'success' || needs.decide-rehearse.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      # The other write without the release bot: the report, the labels and the
+      # finished issues of the train.
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Check out the default branch head the report reads
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch || github.ref_name }}
+          path: main
+          persist-credentials: false
+
+      - name: Look for the evidence this rehearsal wrote
+        id: evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECISION: ${{ needs.decide-rehearse.outputs.decision }}
+          VERSION: ${{ needs.decide-rehearse.outputs.version }}
+        run: |
+          set -euo pipefail
+          found=false
+          if [ "$DECISION" = rehearse ]; then
+            count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100&name=rehearsal-evidence-$VERSION" --jq '.total_count')"
+            if [ "$count" -ge 1 ]; then
+              found=true
+            fi
+          fi
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+
+      - name: Download the evidence
+        if: ${{ steps.evidence.outputs.found == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rehearsal-evidence-${{ needs.decide-rehearse.outputs.version }}
+          path: ${{ runner.temp }}/evidence
+
+      - name: Collect the facts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMEXIA_RELEASE_TRAIN: ${{ vars.AUTOMEXIA_RELEASE_TRAIN }}
+          AUTOMEXIA_TRAIN_SKIP: ${{ vars.AUTOMEXIA_TRAIN_SKIP }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/report"
+          mkdir -p "$out"
+          python3 code/tools/ci/release_train.py collect --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --root main --state-out "$out/state.json"
+
+      # The issue is written only when the train is fully on, or when a person
+      # dispatched the run without a simulated clock. Otherwise the report is
+      # only in the job summary and the artifact.
+      - name: Write the report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WRITE: ${{ (github.event_name == 'workflow_dispatch' && inputs.now == '') || (github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/report"
+          args=(publish --state "$out/state.json" --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --root main
+                --evidence "$RUNNER_TEMP/evidence/rehearsal-evidence.json" --out "$out/train-report.json" --text)
+          if [ "$WRITE" != true ]; then
+            args+=(--dry-run)
+          fi
+          python3 code/tools/ci/train_report.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the report and the facts it came from
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: train-report
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: ignore
+          retention-days: 30

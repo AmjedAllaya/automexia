@@ -1,0 +1,36 @@
+name: Release blocker
+description: Something that must be fixed before the next release can go out.
+title: 'fix(release): '
+labels: [release-blocker]
+body:
+  - type: dropdown
+    attributes:
+      label: Severity
+      description: p1 is a crash, data loss or security problem, p2 breaks a main feature, p3 has a workaround.
+      options: [p1, p2, p3]
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version or commit
+      placeholder: the release version or commit that shows it
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Platform
+      options: [All, Windows, macOS, Linux, BSD, WSL]
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Evidence
+      description: Steps, output or a failing run. Remove secrets and personal paths.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Workaround
+      description: Write "none" if there is none.
+    validations:
+      required: true

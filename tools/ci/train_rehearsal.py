@@ -31,45 +31,27 @@ import changelog_assemble as changelog
 import github_state_audit as audit
 import release_train
 import rehearsal_evidence
-import train_prepare
+import train_issue
 from release_identity import split_version
 from release_train import TrainError, clean, code_span
 
 SCHEMA = 1
 BRANCH_PREFIX = release_train.TRAIN_BRANCH_PREFIX
-LABEL = release_train.TRAIN_LABEL
-GATE_CHECK = "Train pull request gate"
+GATE_CHECK = train_issue.GATE_CHECK
 MARKER = "<!-- automexia-train:rehearsal -->"
-BOT_LOGIN = "github-actions[bot]"
-ISSUE_TITLE = "Release train {week}"
-ISSUE_BODY = (
-    "The release train created this issue for {week}. It keeps one comment, updated in place, "
-    "that says what happened to the rehearsal of the release pull request.\n"
-)
-MAX_PAGES = 5
-PAGE_SIZE = 100
 MAX_COMMENT_CHARS = 20000
 RESULTS = ("success", "failure", "cancelled", "skipped")
 SHA = release_train.SHA_SHAPE
 
 
-class Github(train_prepare.Client):
-    """The train's API client with the read and issue paths this module needs and no others."""
+class Github(train_issue.Github):
+    """The train's client narrowed to what the rehearsal needs: it cannot edit an issue or a label."""
 
-    def __init__(self, api_url: str, token: str, repository: str, opener: Any | None = None) -> None:
+    def __init__(self, api_url: str, token: str, repository: str, opener: Any = None) -> None:
         super().__init__(api_url, token, repository, opener)
         base = re.escape(f"/repos/{repository}")
-        self._allowed = {
-            "GET": re.compile(
-                base + r"/(?:pulls\?[A-Za-z0-9=&:%._/-]+"
-                r"|compare/[A-Za-z0-9._%-]+\.\.\.[0-9a-f]{40}"
-                r"|commits/[0-9a-f]{40}/check-runs\?[A-Za-z0-9=&._-]+"
-                r"|issues\?[A-Za-z0-9=&:%._,/+-]+"
-                r"|issues/[0-9]+/comments\?[A-Za-z0-9=&._-]+)"
-            ),
-            "POST": re.compile(base + r"/(?:issues|issues/[0-9]+/comments)"),
-            "PATCH": re.compile(base + r"/issues/comments/[0-9]+"),
-        }
+        self._allowed["PATCH"] = re.compile(base + r"/issues/comments/[0-9]+")
+        self._allowed["POST"] = re.compile(base + r"/(?:issues|issues/[0-9]+/comments)")
 
 
 # ---------------------------------------------------------------------------------------
@@ -77,40 +59,25 @@ class Github(train_prepare.Client):
 # ---------------------------------------------------------------------------------------
 
 
-def _get(client: Github, path: str, what: str) -> Any:
-    return train_prepare.checked(client.request("GET", f"/repos/{client.repository}/{path}"), what)
-
-
 def decide(client: Github, default_branch: str, version: str | None = None) -> dict[str, Any]:
     """Whether the release pull request is ready to rehearse, with every reason it is not."""
     if version is not None:
         split_version(version)
-    query = urllib.parse.urlencode({"state": "open", "base": default_branch, "per_page": PAGE_SIZE})
-    found = _get(client, f"pulls?{query}", "listing the open pull requests")
-    if not isinstance(found, list):
-        raise TrainError("GitHub returned the pull request list in an unexpected shape")
-    candidates = []
-    for item in found:
-        head = item.get("head") if isinstance(item, dict) else None
-        ref = head.get("ref") if isinstance(head, dict) else None
-        repo = (head.get("repo") or {}).get("full_name") if isinstance(head, dict) else None
-        if isinstance(ref, str) and ref.startswith(BRANCH_PREFIX) and repo == client.repository \
-                and isinstance(item.get("number"), int):
-            candidates.append((item["number"], ref, head.get("sha")))
+    candidates, cut_short = train_issue.release_pull_requests(client, default_branch)
     if version is not None:
-        candidates = [item for item in candidates if item[1] == BRANCH_PREFIX + version]
+        candidates = [item for item in candidates if item["ref"] == BRANCH_PREFIX + version]
     reasons: list[str] = []
-    if len(found) >= PAGE_SIZE and not candidates:
+    if cut_short and not candidates:
         reasons.append("the list of open pull requests may be cut short, so no release pull request could be ruled out")
     if not candidates and not reasons:
         reasons.append("no release pull request is open" + (f" for {version}" if version else ""))
     if len(candidates) > 1:
-        reasons.append("more than one release pull request is open: " + ", ".join(f"#{item[0]}" for item in candidates))
+        reasons.append("more than one release pull request is open: " + ", ".join(f"#{item['number']}" for item in candidates))
     result: dict[str, Any] = {"schema": SCHEMA, "kind": "rehearsal-decision", "decision": "skip", "version": None,
                               "head": None, "pull_request": None, "reasons": reasons}
     if len(candidates) != 1:
         return finish(result)
-    number, ref, head_sha = candidates[0]
+    number, ref, head_sha = candidates[0]["number"], candidates[0]["ref"], candidates[0]["head"]
     candidate_version = ref[len(BRANCH_PREFIX):]
     try:
         split_version(candidate_version)
@@ -122,27 +89,23 @@ def decide(client: Github, default_branch: str, version: str | None = None) -> d
         return finish(result)
     result.update({"version": candidate_version, "head": head_sha, "pull_request": number})
 
-    comparison = _get(client, f"compare/{urllib.parse.quote(default_branch, safe='')}...{head_sha}",
-                      "comparing the release branch with the default branch")
+    comparison = train_issue.get(client, f"compare/{urllib.parse.quote(default_branch, safe='')}...{head_sha}",
+                                 "comparing the release branch with the default branch")
     behind = comparison.get("behind_by") if isinstance(comparison, dict) else None
     if not isinstance(behind, int) or isinstance(behind, bool) or behind < 0:
         result["reasons"].append("GitHub did not say whether the release branch is behind the default branch")
     elif behind:
         result["reasons"].append(f"the release branch is {behind} commit{'s' if behind != 1 else ''} behind the default branch")
 
-    checks = _get(client, f"commits/{head_sha}/check-runs?per_page={PAGE_SIZE}", "reading the checks of the release branch")
-    runs = checks.get("check_runs") if isinstance(checks, dict) else None
-    if not isinstance(runs, list):
+    gate = train_issue.check_result(client, head_sha, GATE_CHECK)["state"]
+    if gate == "unlisted":
         result["reasons"].append("GitHub did not list the checks of the release branch")
-    else:
-        gate = sorted((run for run in runs if isinstance(run, dict) and run.get("name") == GATE_CHECK
-                       and isinstance(run.get("id"), int)), key=lambda run: run["id"])
-        if not gate:
-            result["reasons"].append(f"the {code_span(GATE_CHECK)} check has not run on the release branch")
-        elif gate[-1].get("status") != "completed":
-            result["reasons"].append(f"the {code_span(GATE_CHECK)} check has not finished")
-        elif gate[-1].get("conclusion") != "success":
-            result["reasons"].append(f"the {code_span(GATE_CHECK)} check did not pass")
+    elif gate == "missing":
+        result["reasons"].append(f"the {code_span(GATE_CHECK)} check has not run on the release branch")
+    elif gate == "pending":
+        result["reasons"].append(f"the {code_span(GATE_CHECK)} check has not finished")
+    elif gate != "success":
+        result["reasons"].append(f"the {code_span(GATE_CHECK)} check did not pass")
     return finish(result)
 
 
@@ -234,28 +197,6 @@ def fit(text: str) -> str:
     return text
 
 
-def _pages(client: Github, path: str, what: str) -> list[Any]:
-    items: list[Any] = []
-    separator = "&" if "?" in path else "?"
-    for page in range(1, MAX_PAGES + 1):
-        body = _get(client, f"{path}{separator}per_page={PAGE_SIZE}&page={page}", what)
-        if not isinstance(body, list):
-            raise TrainError(f"GitHub returned {what} in an unexpected shape")
-        items.extend(body)
-        if len(body) < PAGE_SIZE:
-            return items
-    raise TrainError(f"{what} is longer than the train reads; close old issues or comments")
-
-
-def find_issue(client: Github, title: str) -> int | None:
-    query = urllib.parse.urlencode({"state": "all", "labels": LABEL})
-    for item in _pages(client, f"issues?{query}", "the train issues"):
-        if isinstance(item, dict) and item.get("title") == title and "pull_request" not in item \
-                and isinstance(item.get("number"), int):
-            return item["number"]
-    return None
-
-
 def record(client: Github, decision: Mapping[str, Any], result: str, run_url: str | None,
            evidence: Mapping[str, Any] | None, moment: datetime.datetime) -> dict[str, Any]:
     """Put the rehearsal's outcome in the one marked comment of this week's train issue."""
@@ -263,35 +204,17 @@ def record(client: Github, decision: Mapping[str, Any], result: str, run_url: st
     if result not in RESULTS:
         raise TrainError("the rehearsal result must be success, failure, cancelled or skipped")
     week = release_train.week_label(moment.astimezone(datetime.timezone.utc).date())
-    title = ISSUE_TITLE.format(week=week)
-    root = f"/repos/{client.repository}"
     actions: list[str] = []
-    number = find_issue(client, title)
-    if number is None:
-        created = train_prepare.checked(client.request("POST", f"{root}/issues", {
-            "title": title, "body": ISSUE_BODY.format(week=week), "labels": [LABEL]}), "creating the train issue")
-        number = created.get("number") if isinstance(created, dict) else None
-        if not isinstance(number, int):
-            raise TrainError("GitHub did not return the new train issue's number")
+    number, created = train_issue.ensure_issue(client, week)
+    if created:
         actions.append("created the train issue")
-    body = render_comment(decision, result, run_url, evidence, moment)
-    existing = None
-    for item in _pages(client, f"issues/{number}/comments", "the train issue comments"):
-        user = item.get("user") if isinstance(item, dict) else None
-        if isinstance(item, dict) and isinstance(item.get("body"), str) and item["body"].startswith(MARKER) \
-                and isinstance(user, dict) and user.get("login") == BOT_LOGIN and isinstance(item.get("id"), int):
-            existing = item
-            break
-    if existing is None:
-        train_prepare.checked(client.request("POST", f"{root}/issues/{number}/comments", {"body": body}),
-                          "writing the rehearsal comment")
-        actions.append("wrote the rehearsal comment")
-    elif existing["body"] != body:
-        train_prepare.checked(client.request("PATCH", f"{root}/issues/comments/{existing['id']}", {"body": body}),
-                          "updating the rehearsal comment")
-        actions.append("updated the rehearsal comment")
+    action = train_issue.upsert_comment(client, number, MARKER,
+                                        render_comment(decision, result, run_url, evidence, moment), "rehearsal")
+    if action:
+        actions.append(action)
     said = ", ".join(actions) if actions else "already up to date, nothing changed"
-    return {"schema": SCHEMA, "kind": "rehearsal-record", "issue": number, "title": title, "actions": actions,
+    return {"schema": SCHEMA, "kind": "rehearsal-record", "issue": number,
+            "title": train_issue.ISSUE_TITLE.format(week=week), "actions": actions,
             "summary": f"**Train issue #{number} ({week})**: {said}.\n"}
 
 
