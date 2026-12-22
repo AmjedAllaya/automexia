@@ -37,6 +37,7 @@ EXPECTED_WORKFLOWS = {
     "linux-early-access.yml": "Linux Early Access release",
     "main-policy.yml": "Main policy",
     "nightly.yml": "Deep assurance (manual)",
+    "release-train.yml": "Release train",
     "release.yml": "Stable release",
     "runner-capacity-retry.yml": "Runner capacity retry",
     "first-alpha.yml": "First alpha release",

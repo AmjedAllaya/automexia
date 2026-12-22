@@ -3049,6 +3049,18 @@ head commit), which must be an error and not a skip. Consistency tests keep the
 check names, the pull-request-only gate, the dependency-watch issue title and the
 workflow file names the rules read in step with the workflows themselves.
 
+The release train workflow's boundary is frozen by `test_free_plan_contract.py`:
+mutations of the cron line, an extra cron line, a changed trigger, a widened pull
+request path, a cancelling concurrency group, a weakened or removed off switch, the
+fork exclusion, any write permission (at workflow, job or App token level), missing
+credential persistence settings, a changed timeout or runner, `continue-on-error`,
+a second environment, an environment or secret outside the smoke job, and an
+environment in any other workflow each fail the contract with a named reason.
+`test_release_train.py` also proves that the plan can be required to prepare an
+exact version, and that the smoke check passes only when the audit report shows the
+administration-only settings as readable: the recorded administrator token passes,
+the recorded metadata-only token fails, and a missing row is never a pass.
+
 `test_release_manifest.py` rejects missing/duplicate/wrong-platform assets,
 vendor-only SBOMs, version drift and private scanner paths. Platform mutation
 tests reject missing QA/reproducibility targets or unbound package inputs.

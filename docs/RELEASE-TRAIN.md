@@ -109,9 +109,21 @@ A release is started and published by the repository owner:
   exits with status 2, so a broken token is loud and is never mistaken for a skip.
   Issue titles, branch names and check names are untrusted: they are cleaned and
   bounded, and the summary shows them only inside code spans. The rules are
-  described under [Skip rules](#skip-rules). No workflow calls the tool yet.
-- Nothing runs on a schedule for releases yet; the first scheduled use is the
-  Friday plan of the orchestrator.
+  described under [Skip rules](#skip-rules).
+- `.github/workflows/release-train.yml` runs the tool every Friday, but only when
+  the owner has set `AUTOMEXIA_RELEASE_TRAIN` to `plan-only` or `on`. It collects
+  the facts, writes the week's plan to the job summary and to the `train-plan`
+  artifact, and creates nothing else: no branch, pull request, issue, tag or
+  release. The owner can dispatch it at any time with `mode` set to `plan`, an
+  optional `version` that the plan must prepare for the run to pass, and an
+  optional `now` to simulate another time. A pull request that changes the workflow
+  or the tool runs the same plan against the live repository. Its other mode,
+  `smoke`, checks the release bot GitHub App without changing anything and says
+  `App not configured` when the App's client ID variable is not set. See
+  [Release train plan](CI-ASSURANCE.md#release-train-plan) for its cost, permissions
+  and the contract that freezes them.
+- Nothing prepares a release, rehearses one or opens a pull request yet; those are
+  later steps of the delivery plan.
 - [Release trust](RELEASE-TRUST.md) and
   [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
   trust and distribution contracts that every release keeps.
@@ -155,8 +167,8 @@ Status: Available
 [ADR 0113](adr/0113-weekly-release-train.md#decision) fixes the conditions under
 which a week is skipped. `python3 tools/ci/release_train.py plan` implements them
 and collects every reason that applies, not only the first, in this fixed order.
-No workflow runs it yet; the Friday plan of the orchestrator is step 13, so until
-then it is run by hand against a collected state.
+The Friday plan workflow runs it; it can also be run by hand against a collected
+state.
 
 | Rule | Reads | The week is skipped when |
 |---|---|---|
@@ -202,11 +214,27 @@ it without prior knowledge of the train:
 
 ## Turning the train off
 
-Status: Not implemented (planned, step 13)
+Status: Available
 
 The repository variable `AUTOMEXIA_RELEASE_TRAIN=off` stops every scheduled
-action of the train. This section will say where to set it, what keeps working
-while it is off, and how to turn the train back on.
+action of the train, and the switch fails safe: a scheduled run acts only when the
+variable is `plan-only` or `on`, so an unset variable, a typo or a deleted variable
+leaves the train silent.
+
+- Set it under the repository's Settings, Secrets and variables, Actions,
+  Variables. Create it as `plan-only` to start the Friday plan, which reports and
+  creates nothing, and as `on` when later steps add more; today the two behave the
+  same. Set it to `off`, or delete it, to stop the schedule.
+- To skip one week without stopping the train, put the ISO week in
+  `AUTOMEXIA_TRAIN_SKIP`, for example `2026-W52`, or a list such as
+  `2026-W52, 2027-W01`. The plan then skips that week and says so. Setting it to
+  `off` pauses every train until the variable is cleared.
+- What keeps working while the train is off: a manual dispatch of the Release
+  train workflow still runs, and so does a pull request check that changes the
+  workflow or the tool. Releasing by hand follows [Releasing](../RELEASING.md) and
+  is unaffected.
+- To turn the train back on, set the variable to `plan-only` or `on`. The next
+  Friday run plans the week from the live repository; nothing needs catching up.
 
 ## Break-glass
 

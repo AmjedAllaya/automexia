@@ -45,6 +45,7 @@ repository has since become public, which removes that plan limit; see
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
+| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports and creates nothing, plus a manual smoke test of the release bot App; see [Release train plan](#release-train-plan) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
 | `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI or first-alpha build run whose only failures are hosted jobs that never received a runner (and the first-alpha gate that follows them), within a per-workflow attempt budget; see [Runner capacity retry](#runner-capacity-retry) |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
@@ -77,8 +78,8 @@ a scope on purpose, so a new job cannot silently join the cheap scopes.
 The manual deep workflow is the only place the performance fixes' benchmarks
 used to run, and only when someone dispatched it, so nothing noticed a fix
 getting lost between releases. `.github/workflows/performance-trend.yml` is one
-of the two scheduled workflows in this edition (the other is the
-[dependency watch](#dependency-watch)) and runs the same `perf_trend.py run`
+of the three scheduled workflows in this edition (the others are the
+[dependency watch](#dependency-watch) and the [release train plan](#release-train-plan)) and runs the same `perf_trend.py run`
 command as the deep workflow's `performance-trend` job. It exists to answer one
 question regularly: is each performance fix still doing its job?
 
@@ -183,9 +184,47 @@ up in the watch first. A difference between the two ignore lists would still sho
 first on a pull request.
 
 `check_free_plan_contract.py` and its mutation tests freeze the boundary: it is
-one of the two workflows allowed to run on a schedule (the other is the
-performance trend), it runs exactly once a day, it keeps the off switch and the pull-request exception, it may write only its
+one of the three workflows allowed to run on a schedule (the others are the
+performance trend and the release train), it runs exactly once a day, it keeps the off switch and the pull-request exception, it may write only its
 tracking issue, and it must stay compile-free.
+
+## Release train plan
+
+`.github/workflows/release-train.yml` is the third scheduled workflow. Its first
+version only decides and reports: every Friday it checks out the code that runs and
+the head of the default branch, runs `release_train.py collect` and `plan`, writes the
+week's decision to the job summary and keeps `state.json` and `train-plan.json` in the
+`train-plan` artifact. It creates no branch, pull request, issue, tag or release. The
+decision rules are described in the [release train runbook](RELEASE-TRAIN.md#skip-rules).
+
+| Property | Value |
+|---|---|
+| Schedule | Fridays at 14:41 UTC, plus manual dispatch and a dry run for pull requests that change the workflow or the tool |
+| Cost | One hosted Linux job of a few minutes, hard-stopped at 10 minutes |
+| Permissions | `contents`, `actions`, `checks`, `issues` and `pull-requests`, all read-only; no secrets in the plan job, no write access anywhere |
+| Off switch | The repository variable `AUTOMEXIA_RELEASE_TRAIN`. A scheduled run acts only when it is `plan-only` or `on`; unset, `off` or anything else does nothing. A manual dispatch always runs, and a pull request from this repository runs the same plan against the live repository |
+| Owner marks | The repository variable `AUTOMEXIA_TRAIN_SKIP` names the ISO weeks to skip, such as `2026-W52`, or is `off` to pause every train |
+| Single flight | One run at a time in the `release-train` group, never cancelled |
+
+A manual dispatch takes three inputs: `mode` (`plan` or `smoke`), `version` (plan
+only; the run fails unless the plan prepares exactly that version) and `now` (plan
+only; decide as if it were that UTC time, which is how a week is simulated). Every
+value a person types reaches the shell through the environment.
+
+The `smoke` mode checks the release bot App without changing anything. Its job is the
+only one in the repository that uses a GitHub environment, `release-prepare`, and the
+only one that can read the App's private key. It says `App not configured` and
+succeeds when the repository variable `AUTOMEXIA_RELEASE_APP_CLIENT_ID` is not set;
+otherwise it mints a one-hour token for this repository with only the Administration
+read permission, runs the settings audit with it and passes only when the
+administration-only settings were readable.
+
+`check_free_plan_contract.py` and its mutation tests freeze the boundary: the exact
+cron line, the triggers, the paths of the pull request trigger, the off switch and the
+fork exclusion, the permissions of both jobs, the absence of any write permission, the
+single environment and the single secret in the smoke job, and the rule that no other
+workflow may use an environment. A later step that adds a cron line or a job changes
+the reviewed values in the same pull request.
 
 ## Main policy
 

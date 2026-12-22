@@ -1,0 +1,177 @@
+name: Release train
+# The weekly release train starts here. This first version only decides and
+# reports: every Friday it collects the repository's facts, runs the tested
+# decision tool (tools/ci/release_train.py) and writes the week's plan to the job
+# summary and to the train-plan artifact. It creates no branch, pull request,
+# issue, tag or release, so nothing it does can change what ships.
+#
+# The off-switch fails safe. A scheduled run acts only when the repository
+# variable AUTOMEXIA_RELEASE_TRAIN is plan-only or on; unset, off or anything
+# else does nothing. A manual dispatch always works, and a pull request that
+# changes this file or the tool runs the same plan against the live repository.
+#
+# Scheduled workflows run only from the default branch, can be delayed or dropped
+# under load, and are attributed to whoever last edited the cron line, so nothing
+# here trusts the actor. Later steps add the other cron lines as their jobs
+# arrive, so no cron ever fires an empty run. See docs/RELEASE-TRAIN.md.
+on:
+  schedule:
+    - cron: '41 14 * * 5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan decides and reports; smoke checks that the release bot App can be used'
+        type: choice
+        options:
+          - plan
+          - smoke
+        default: plan
+      version:
+        description: 'Plan only. Optional: fail unless the plan prepares exactly this version'
+        type: string
+        required: false
+      now:
+        description: 'Plan only. Optional: decide as if it were this UTC time, such as 2026-12-25T14:41:00Z'
+        type: string
+        required: false
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/release-train.yml
+      - tools/ci/release_train.py
+permissions:
+  contents: read
+concurrency:
+  group: release-train
+  cancel-in-progress: false
+jobs:
+  plan:
+    name: Train plan
+    if: ${{ (github.event_name != 'schedule' || vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Read access is all the plan needs: branches, tags and releases, the
+      # checks of the head commit, open issues and pull requests, and the latest
+      # workflow runs.
+      contents: read
+      actions: read
+      checks: read
+      issues: read
+      pull-requests: read
+    steps:
+      # The code that runs: the default branch for a schedule, the branch that
+      # was dispatched, or the merge of a pull request that changes the tool.
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      # The facts the plan reads: always the head of the default branch, so a
+      # pull request or a dispatched branch is judged against what would ship.
+      - name: Check out the default branch head the plan reads
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: main
+          persist-credentials: false
+
+      # Every value that a person can type reaches the shell through the
+      # environment, never through the script text.
+      - name: Collect the facts and decide the week
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMEXIA_RELEASE_TRAIN: ${{ vars.AUTOMEXIA_RELEASE_TRAIN }}
+          AUTOMEXIA_TRAIN_SKIP: ${{ vars.AUTOMEXIA_TRAIN_SKIP }}
+          SIMULATED_NOW: ${{ github.event_name == 'workflow_dispatch' && inputs.now || '' }}
+          EXPECTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/train"
+          mkdir -p "$out"
+          tool=code/tools/ci/release_train.py
+          python3 "$tool" collect --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --root main --state-out "$out/state.json"
+          args=(plan --state "$out/state.json" --out "$out/train-plan.json" --text)
+          if [ -n "$SIMULATED_NOW" ]; then
+            args+=(--now "$SIMULATED_NOW")
+          fi
+          if [ -n "$EXPECTED_VERSION" ]; then
+            args+=(--expect-version "$EXPECTED_VERSION")
+          fi
+          python3 "$tool" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the plan and the facts it came from
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: train-plan
+          path: ${{ runner.temp }}/train/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  smoke:
+    name: Release bot smoke test
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'smoke' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The App's private key lives only in this environment, which the owner
+    # limits to the default branch, and no other job can read it.
+    environment: release-prepare
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Check whether the release bot App is configured
+        id: configured
+        shell: bash
+        env:
+          CLIENT_ID: ${{ vars.AUTOMEXIA_RELEASE_APP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CLIENT_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=App not configured::The repository variable AUTOMEXIA_RELEASE_APP_CLIENT_ID is not set, so the release bot was not tested."
+            echo "**App not configured.** The repository variable \`AUTOMEXIA_RELEASE_APP_CLIENT_ID\` is not set, so the release bot was not tested. See the release bot section of docs/RELEASE-TRAIN.md." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # One hour, this repository only, and only the permission the check needs.
+      # The action revokes the token when the job ends.
+      - name: Create a one-hour token for this repository
+        id: app
+        if: ${{ steps.configured.outputs.configured == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.AUTOMEXIA_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-administration: read
+
+      # The audit exits with status 2 when some settings are not readable, which
+      # the App's small permission set expects. The check asks only whether the
+      # administration-only settings were readable.
+      - name: Read the administration settings with the token
+        if: ${{ steps.configured.outputs.configured == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/smoke"
+          mkdir -p "$out"
+          status=0
+          python3 code/tools/ci/github_state_audit.py --json --output "$out/audit.json" || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "::error title=Settings audit failed::The audit stopped with status $status before it could read the settings."
+            exit 1
+          fi
+          python3 code/tools/ci/release_train.py app-smoke --audit "$out/audit.json" --out "$out/smoke.json" --text | tee -a "$GITHUB_STEP_SUMMARY"

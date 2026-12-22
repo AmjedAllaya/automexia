@@ -837,6 +837,96 @@ class CommandLineTests(unittest.TestCase):
             self.assertIsNone(train.git_head(repository))
 
 
+def audit_report(name: str) -> dict:
+    """The JSON report of the settings audit replayed from a recorded fixture."""
+    out = io.StringIO()
+    code = audit.main(["--replay", str(REPOSITORY_ROOT / "tests" / "fixtures" / "github-audit" / name), "--json"],
+                      environ={}, stdout=out, stderr=io.StringIO())
+    assert code in (audit.EXIT_COMPLETE, audit.EXIT_INCOMPLETE)
+    return json.loads(out.getvalue())
+
+
+class PlanExpectationAndSmokeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.work = Path(directory.name)
+        self.state = baseline(self)
+        self.state_path = self.work / "state.json"
+        self.state_path.write_text(train.render(self.state), encoding="utf-8")
+
+    def run_cli(self, *argv: str):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = train.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_expected_version_must_be_exactly_what_the_plan_prepares(self) -> None:
+        code, out, err = self.run_cli("plan", "--state", str(self.state_path), "--expect-version", "0.0.7-alpha")
+        self.assertEqual((code, err, json.loads(out)["version"]), (0, "", "0.0.7-alpha"))
+        code, out, err = self.run_cli("plan", "--state", str(self.state_path), "--expect-version", "0.0.8-alpha")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["decision"], "prepare")  # the plan is still printed in full
+        self.assertIn("does not prepare 0.0.8-alpha (decision: prepare, version: 0.0.7-alpha)", err)
+        skipped = json.loads(self.state_path.read_text(encoding="utf-8"))
+        skipped["variables"]["AUTOMEXIA_TRAIN_SKIP"] = "off"
+        self.state_path.write_text(train.render(skipped), encoding="utf-8")
+        code, _, err = self.run_cli("plan", "--state", str(self.state_path), "--expect-version", "0.0.7-alpha")
+        self.assertEqual(code, 1)
+        self.assertIn("(decision: skip, version: none)", err)
+
+    def test_a_malformed_expected_version_is_a_usage_error(self) -> None:
+        for value in ("latest", "0.0.7-beta", "../x", ""):
+            with self.subTest(value=value):
+                code, out, err = self.run_cli("plan", "--state", str(self.state_path), "--expect-version", value)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("--expect-version must be a release version", err)
+
+    def test_a_token_that_reads_administration_settings_passes_the_smoke_check(self) -> None:
+        result = train.app_smoke(audit_report("public-administrator.json"))
+        self.assertTrue(result["ok"])
+        self.assertEqual([item["status"] for item in result["checked"]], ["read", "read"])
+        self.assertIn("can read the administration settings (2 of 2", result["summary"])
+
+    def test_a_metadata_only_token_fails_the_smoke_check_and_says_what_to_check(self) -> None:
+        result = train.app_smoke(audit_report("public-metadata-only-token.json"))
+        self.assertFalse(result["ok"])
+        self.assertEqual([item["status"] for item in result["checked"]], ["unreadable", "unreadable"])
+        self.assertIn("cannot read the administration settings", result["summary"])
+        self.assertIn("Administration read permission", result["summary"])
+
+    def test_a_missing_row_is_never_a_pass(self) -> None:
+        report = audit_report("public-administrator.json")
+        for section in report["sections"]:
+            section["rows"] = [row for row in section["rows"] if row["setting"] != "Classic branch protection on main"]
+        result = train.app_smoke(report)
+        self.assertEqual((result["ok"], result["checked"][1]), (False, {"setting": "Classic branch protection on main", "status": "missing"}))
+
+    def test_a_malformed_audit_report_is_an_error(self) -> None:
+        for report in (None, [], {}, {"sections": "x"}, {"sections": [5]}, {"sections": [{"rows": "x"}]},
+                       {"sections": [{"rows": []}] * (train.MAX_LIST + 1)}):
+            with self.subTest(report=str(report)[:30]), self.assertRaises(train.TrainError):
+                train.app_smoke(report)
+        self.assertFalse(train.app_smoke({"sections": [{"rows": [5, {"setting": 1}]}]})["ok"])
+
+    def test_the_smoke_command_exits_zero_only_when_the_token_could_read(self) -> None:
+        for name, expected in (("public-administrator.json", 0), ("public-metadata-only-token.json", 1)):
+            with self.subTest(name):
+                path = self.work / name
+                path.write_text(json.dumps(audit_report(name)), encoding="utf-8")
+                code, out, _ = self.run_cli("app-smoke", "--audit", str(path))
+                self.assertEqual((code, json.loads(out)["ok"]), (expected, expected == 0))
+                code, out, _ = self.run_cli("app-smoke", "--audit", str(path), "--text")
+                self.assertEqual(code, expected)
+                self.assertTrue(out.startswith("The release bot token"))
+        code, out, err = self.run_cli("app-smoke", "--audit", str(self.work / "missing.json"))
+        self.assertEqual((code, out), (2, ""))
+        (self.work / "big.json").write_bytes(b" " * (train.MAX_AUDIT_BYTES + 1))
+        self.assertEqual(self.run_cli("app-smoke", "--audit", str(self.work / "big.json"))[0], 2)
+        (self.work / "bad.json").write_text("{", encoding="utf-8")
+        self.assertEqual(self.run_cli("app-smoke", "--audit", str(self.work / "bad.json"))[0], 2)
+
+
 class RepositoryConsistencyTests(unittest.TestCase):
     """The rules name checks, issues and workflows that live elsewhere; keep the names in step."""
 
