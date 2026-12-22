@@ -783,6 +783,8 @@ where
     /// ConPTY may repaint a blank viewport to its bottom before asking the
     /// shell for a new prompt. Rehome that prompt once, after a confirmed erase.
     shell_clear_rehome_deadline: Option<std::time::Instant>,
+    /// A program erased the scrollback (`CSI 3 J`) and has not printed since.
+    history_just_erased: bool,
     worker_resize_metrics: Option<(f32, f32)>,
     pub graphics: Graphics,
     /// Per-session registry of glyphs registered over Glyph Protocol
@@ -943,6 +945,7 @@ impl<U: EventListener> Crosswords<U> {
             active_prompt_follow: false,
             shell_clear_deadline: None,
             shell_clear_rehome_deadline: None,
+            history_just_erased: false,
             worker_resize_metrics: None,
             graphics: Graphics::new(&dimensions),
             #[cfg(feature = "graphics")]
@@ -1297,6 +1300,7 @@ impl<U: EventListener> Crosswords<U> {
     pub fn clear_saved_history(&mut self) {
         self.touch_display();
         self.clear_screen(ClearMode::Saved);
+        self.history_just_erased = false;
     }
 
     /// Clear the visible screen and all scrollback as one terminal action.
@@ -1305,6 +1309,7 @@ impl<U: EventListener> Crosswords<U> {
         self.touch_display();
         self.clear_screen(ClearMode::All);
         self.clear_screen(ClearMode::Saved);
+        self.history_just_erased = false;
     }
 
     /// Tell the terminal that Automexia forwarded its built-in clear shortcut
@@ -5297,6 +5302,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn reset_state(&mut self) {
+        self.history_just_erased = false;
         self.invalidate_command_actions();
         self.active_prompt_follow = false;
         if self.mode.contains(Mode::ALT_SCREEN) {
@@ -5989,6 +5995,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
             Some(w) => w as usize,
             None => return,
         };
+        self.history_just_erased = false;
         if self.semantic_command_started.is_some() {
             self.semantic_command_output_observed = true;
         }
@@ -6147,6 +6154,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     fn input_codepoints(&mut self, codepoints: &[u32]) {
         if !codepoints.is_empty() {
+            self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
         }
         // Insert mode falls back: cell-rotation is per-char and the cost of
@@ -6259,6 +6267,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // mode still defer to the scalar path.
         debug_assert!(s.is_ascii());
         if !s.is_empty() {
+            self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
         }
         let active = self.grid.cursor.charsets[self.active_charset];
@@ -6583,6 +6592,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
         let screen_lines = self.grid.screen_lines();
 
+        if matches!(mode, ClearMode::Saved) && !self.mode.contains(Mode::ALT_SCREEN) {
+            self.history_just_erased = true;
+        }
+
         match mode {
             ClearMode::Above => {
                 let cursor = self.grid.cursor.pos;
@@ -6638,7 +6651,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 );
             }
             ClearMode::All => {
-                if self.mode.contains(Mode::ALT_SCREEN) {
+                // macOS `clear` sends `CSI 3 J CSI H CSI 2 J`. Scrolling the
+                // screen away here would put it straight back into the
+                // history that was just erased, so erase it in place.
+                let history_stays_empty = std::mem::take(&mut self.history_just_erased)
+                    && self.history_size() == 0;
+                if self.mode.contains(Mode::ALT_SCREEN) || history_stays_empty {
                     self.grid.reset_region(..);
                     let columns = self.grid.columns();
                     self.clip_atlas_placements(0, screen_lines as i32, 0, columns);
@@ -14881,3 +14899,5 @@ mod checksum_tests;
 mod emoji_data_tests;
 #[cfg(test)]
 mod origin_mode_tests;
+#[cfg(test)]
+mod screen_erase_history_tests;
