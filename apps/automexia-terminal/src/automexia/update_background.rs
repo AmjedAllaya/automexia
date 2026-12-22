@@ -1,0 +1,349 @@
+//! When to look for a newer release without being asked, and what to say about
+//! it ([ADR 0114](../../../../docs/adr/0114-in-app-updates.md)).
+//!
+//! The terminal's scheduler ticks and a worker thread calls [`check_if_due`].
+//! It decides whether a check is due, runs the helper, and remembers the answer
+//! in the private update folder, so that a restart neither asks again nor
+//! repeats a notice. Nothing is downloaded and nothing is installed.
+
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use automexia_update::protocol::CheckResult;
+use automexia_update::Version;
+use automexia_update_helper::{installs_itself, Installation};
+use serde::{Deserialize, Serialize};
+
+use super::private_fs;
+use super::update_check::{self, Answer, HELPER, RELEASES_PAGE};
+use super::update_staging::{self, ThisCopy};
+
+/// How often the terminal asks whether anything is due. Most ticks do nothing.
+pub const TICK: Duration = Duration::from_secs(60);
+/// The first check waits at least this long after the start, and up to
+/// `FIRST_SPREAD` longer, so that it never competes with opening a window.
+const FIRST_WAIT: Duration = Duration::from_secs(60);
+const FIRST_SPREAD: Duration = Duration::from_secs(4 * 60);
+
+const STATE_FILE: &str = "last-check.json";
+const MAX_STATE_BYTES: usize = 1024;
+const SCHEMA: u32 = 1;
+const HOUR: u64 = 60 * 60;
+const DAY: u64 = 24 * HOUR;
+
+/// Automatic checks stay behind the preview switch, like installing, until the
+/// whole update path has passed on every platform.
+pub fn switched_on() -> bool {
+    super::update_install::switched_on()
+}
+
+/// How long after the start the first check may run. It differs from start to
+/// start, so that many machines do not ask at the same moment.
+pub fn first_wait() -> Duration {
+    // Randomly keyed for each process, which is all the spread this needs.
+    let random = RandomState::new().build_hasher().finish();
+    FIRST_WAIT + Duration::from_secs(random % FIRST_SPREAD.as_secs())
+}
+
+/// What to tell the person, once, about a newer release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub title: String,
+    pub body: String,
+}
+
+/// Check for a newer release if one is due. This reads and writes a file and
+/// waits for the helper, so it belongs on a worker thread.
+pub fn check_if_due(cancelled: impl Fn() -> bool) -> Option<Notice> {
+    let copy = ThisCopy::current();
+    let folder = copy.staging_folder().ok()?;
+    let helper = update_staging::running_program()
+        .ok()?
+        .with_file_name(HELPER);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let found = due_check(&folder, env!("CARGO_PKG_VERSION"), now, || {
+        let answer = update_check::ask(&helper, update_check::DEADLINE, &cancelled);
+        (!cancelled()).then_some(answer)
+    })?;
+    Some(notice(found, installs_itself(&copy)))
+}
+
+fn notice(version: Version, installable: bool) -> Notice {
+    Notice {
+        title: format!("Automexia {version} is available"),
+        body: if installable {
+            "To install it, run: amx update install".to_owned()
+        } else {
+            format!("Download it from {RELEASES_PAGE}")
+        },
+    }
+}
+
+/// What is remembered between checks.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct State {
+    schema: u32,
+    /// Seconds since 1970.
+    next_check: u64,
+    /// Checks in a row that could not answer.
+    failures: u32,
+    /// The release the person was last told about.
+    announced: Option<String>,
+}
+
+impl State {
+    /// A file that cannot be read says nothing, so it cannot stop checking.
+    fn read(bytes: Option<&[u8]>) -> Self {
+        bytes
+            .and_then(|bytes| serde_json::from_slice::<Self>(bytes).ok())
+            .filter(|state| state.schema == SCHEMA)
+            .unwrap_or_else(|| Self {
+                schema: SCHEMA,
+                ..Self::default()
+            })
+    }
+
+    /// Due when its time has come. A time far beyond any wait that is written
+    /// here means the clock was moved back, so it is due too.
+    fn due(&self, now: u64) -> bool {
+        now >= self.next_check || self.next_check - now > DAY
+    }
+
+    /// Record what the helper said, and return a release to announce.
+    fn record(&mut self, answer: &Answer, running: &str, now: u64) -> Option<Version> {
+        let result = match answer {
+            Answer::Report(report) if report.installed == running => &report.result,
+            _ => return self.failed(None, now),
+        };
+        match result {
+            CheckResult::Current => {
+                self.answered(now);
+                None
+            }
+            CheckResult::Available { version, .. } => {
+                let Ok(version) = Version::parse(version) else {
+                    return self.failed(None, now);
+                };
+                self.answered(now);
+                let name = version.to_string();
+                if self.announced.as_ref() == Some(&name) {
+                    return None;
+                }
+                self.announced = Some(name);
+                Some(version)
+            }
+            CheckResult::Failed {
+                retry_after_seconds,
+                ..
+            } => self.failed(*retry_after_seconds, now),
+        }
+    }
+
+    fn answered(&mut self, now: u64) {
+        self.failures = 0;
+        self.next_check = now.saturating_add(DAY);
+    }
+
+    /// Wait an hour, then twice as long each time, up to a day, and never less
+    /// than GitHub asked for.
+    fn failed(&mut self, asked: Option<u64>, now: u64) -> Option<Version> {
+        self.failures = self.failures.saturating_add(1);
+        let backoff = (HOUR << (self.failures - 1).min(5)).min(DAY);
+        let wait = backoff.max(asked.unwrap_or(0).min(DAY));
+        self.next_check = now.saturating_add(wait);
+        None
+    }
+}
+
+/// `ask` returns `None` when the terminal is closing, so nothing is recorded.
+fn due_check(
+    folder: &Path,
+    running: &str,
+    now: u64,
+    ask: impl FnOnce() -> Option<Answer>,
+) -> Option<Version> {
+    let path = folder.join(STATE_FILE);
+    let bytes = private_fs::read_bounded_regular(&path, MAX_STATE_BYTES)
+        .ok()
+        .flatten();
+    let mut state = State::read(bytes.as_deref());
+    if !state.due(now) {
+        return None;
+    }
+    // Take this turn before asking, so that another Automexia started now, or
+    // one that is closed while it waits, does not ask again at once. Without
+    // the record every tick would ask, so then nothing is asked at all.
+    state.next_check = now.saturating_add(HOUR);
+    write(folder, &path, &state)?;
+    let answer = ask()?;
+    let found = state.record(&answer, running, now);
+    write(folder, &path, &state)?;
+    found
+}
+
+fn write(folder: &Path, path: &Path, state: &State) -> Option<()> {
+    let bytes = serde_json::to_vec(state).ok()?;
+    private_fs::atomic_write_private(folder, path, &bytes, MAX_STATE_BYTES, ".check-")
+        .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use automexia_update::protocol::{CheckReport, Failure};
+
+    const RUNNING: &str = "0.0.6-alpha";
+    const START: u64 = 1_800_000_000;
+
+    fn answered(result: CheckResult) -> Answer {
+        Answer::Report(CheckReport::new(Version::parse(RUNNING).unwrap(), result))
+    }
+
+    fn newer(version: &str) -> Answer {
+        answered(CheckResult::Available {
+            version: version.to_owned(),
+            source_commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+        })
+    }
+
+    fn failed(retry_after_seconds: Option<u64>) -> Answer {
+        answered(CheckResult::Failed {
+            failure: Failure::Unreachable,
+            retry_after_seconds,
+        })
+    }
+
+    fn folder() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        private_fs::ensure_private_child_directory(&root.path().join("updates")).unwrap();
+        root
+    }
+
+    /// One tick. `None` means the helper was not run.
+    fn tick(
+        root: &tempfile::TempDir,
+        now: u64,
+        answer: Answer,
+    ) -> (bool, Option<String>) {
+        let mut asked = false;
+        let found = due_check(&root.path().join("updates"), RUNNING, now, || {
+            asked = true;
+            Some(answer)
+        });
+        (asked, found.map(|version| version.to_string()))
+    }
+
+    #[test]
+    fn a_check_runs_once_a_day_and_a_release_is_announced_once() {
+        let root = folder();
+        let found = Some("0.0.7-alpha".to_owned());
+        assert_eq!(tick(&root, START, newer("0.0.7-alpha")), (true, found));
+        for later in [1, HOUR, DAY - 1] {
+            let (asked, _) = tick(&root, START + later, newer("0.0.8-alpha"));
+            assert!(!asked, "{later}");
+        }
+        assert_eq!(tick(&root, START + DAY, newer("0.0.7-alpha")), (true, None));
+        assert_eq!(
+            tick(&root, START + 2 * DAY, newer("0.0.8-alpha")),
+            (true, Some("0.0.8-alpha".to_owned()))
+        );
+        assert_eq!(
+            tick(&root, START + 3 * DAY, answered(CheckResult::Current)),
+            (true, None)
+        );
+    }
+
+    #[test]
+    fn failures_wait_longer_each_time_up_to_a_day() {
+        let mut state = State::read(None);
+        let waits: Vec<u64> = (0..7)
+            .map(|_| {
+                state.record(&failed(None), RUNNING, START);
+                (state.next_check - START) / HOUR
+            })
+            .collect();
+        assert_eq!(waits, [1, 2, 4, 8, 16, 24, 24]);
+        state.record(&answered(CheckResult::Current), RUNNING, START);
+        assert_eq!((state.failures, state.next_check), (0, START + DAY));
+        // A wait that GitHub asked for is kept, but never beyond a day.
+        state.record(&failed(Some(3 * HOUR)), RUNNING, START);
+        assert_eq!(state.next_check, START + 3 * HOUR);
+        state.record(&failed(Some(u64::MAX)), RUNNING, START);
+        assert_eq!(state.next_check, START + DAY);
+    }
+
+    #[test]
+    fn answers_that_cannot_be_used_count_as_failures() {
+        let other = Answer::Report(CheckReport::new(
+            Version::parse("0.0.5-alpha").unwrap(),
+            CheckResult::Current,
+        ));
+        for answer in [other, Answer::Missing, Answer::None, newer("not-a-version")] {
+            let mut state = State::read(None);
+            assert_eq!(state.record(&answer, RUNNING, START), None);
+            assert_eq!(state.failures, 1, "{answer:?}");
+            assert_eq!(state.announced, None);
+        }
+    }
+
+    #[test]
+    fn a_damaged_future_or_far_off_record_does_not_stop_checking() {
+        for damaged in [
+            &b"not json"[..],
+            br#"{"schema":2,"next_check":99999999999,"failures":0,"announced":null}"#,
+            br#"{"schema":1,"next_check":99999999999,"failures":0,"announced":null,"x":1}"#,
+        ] {
+            let state = State::read(Some(damaged));
+            assert!(state.due(START), "{}", String::from_utf8_lossy(damaged));
+        }
+        // The clock was moved back.
+        let root = folder();
+        tick(&root, START + 100 * DAY, answered(CheckResult::Current));
+        let (asked, _) = tick(&root, START, answered(CheckResult::Current));
+        assert!(asked);
+    }
+
+    #[test]
+    fn a_turn_is_taken_before_asking_and_nothing_is_recorded_on_closing() {
+        let root = folder();
+        let updates = root.path().join("updates");
+        let found = due_check(&updates, RUNNING, START, || None);
+        assert_eq!(found, None);
+        let (asked, _) = tick(&root, START + HOUR - 1, newer("0.0.7-alpha"));
+        assert!(!asked, "the turn was taken");
+        let found = Some("0.0.7-alpha".to_owned());
+        assert_eq!(
+            tick(&root, START + HOUR, newer("0.0.7-alpha")),
+            (true, found)
+        );
+    }
+
+    #[test]
+    fn nothing_is_asked_when_the_record_cannot_be_written() {
+        let root = tempfile::tempdir().unwrap();
+        let absent = root.path().join("absent");
+        let found = due_check(&absent, RUNNING, START, || panic!("asked"));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn the_notice_says_how_to_get_the_release() {
+        let version = Version::parse("0.0.7-alpha").unwrap();
+        let said = notice(version, true);
+        assert_eq!(said.title, "Automexia 0.0.7-alpha is available");
+        assert!(said.body.contains("amx update install"), "{}", said.body);
+        let said = notice(version, false);
+        assert!(said.body.contains(RELEASES_PAGE), "{}", said.body);
+    }
+
+    #[test]
+    fn the_first_check_waits_and_is_spread_out() {
+        for _ in 0..100 {
+            let wait = first_wait();
+            assert!((FIRST_WAIT..FIRST_WAIT + FIRST_SPREAD).contains(&wait));
+        }
+    }
+}

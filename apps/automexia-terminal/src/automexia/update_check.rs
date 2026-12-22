@@ -22,7 +22,7 @@ pub(super) const HELPER: &str = if cfg!(windows) {
     "automexia-update-helper"
 };
 /// The longest a check may take before the helper is ended.
-const DEADLINE: Duration = Duration::from_secs(60);
+pub(super) const DEADLINE: Duration = Duration::from_secs(60);
 pub(super) const RELEASES_PAGE: &str =
     "https://github.com/AmjedAllaya/automexia/releases";
 
@@ -34,7 +34,7 @@ pub fn execute(command: &UpdateCommand) -> io::Result<u8> {
     let mut output = io::stdout().lock();
     let code = match command.action {
         UpdateAction::Check => {
-            let answer = ask(&helper, DEADLINE);
+            let answer = ask(&helper, DEADLINE, || false);
             let installable = super::update_install::switched_on()
                 && installs_itself(&ThisCopy::current());
             report(&answer, running, installable, &mut output)?
@@ -52,7 +52,7 @@ pub fn execute(command: &UpdateCommand) -> io::Result<u8> {
 }
 
 #[derive(Debug, PartialEq)]
-enum Answer {
+pub(super) enum Answer {
     Report(CheckReport),
     /// The helper is not part of this installation.
     Missing,
@@ -60,7 +60,12 @@ enum Answer {
     None,
 }
 
-fn ask(helper: &Path, deadline: Duration) -> Answer {
+/// `cancelled` ends the helper early, for a terminal that is closing.
+pub(super) fn ask(
+    helper: &Path,
+    deadline: Duration,
+    cancelled: impl Fn() -> bool,
+) -> Answer {
     if !helper.is_file() {
         return Answer::Missing;
     }
@@ -73,9 +78,9 @@ fn ask(helper: &Path, deadline: Duration) -> Answer {
     };
     // On Windows the helper must not open a console window of its own.
     #[cfg(windows)]
-    let captured = cli_process::capture_background(command, limits, || false);
+    let captured = cli_process::capture_background(command, limits, cancelled);
     #[cfg(not(windows))]
-    let captured = cli_process::capture(command, limits, || false);
+    let captured = cli_process::capture(command, limits, cancelled);
     match captured {
         Ok(captured) if captured.status.success() => {
             CheckReport::parse(&captured.stdout).map_or(Answer::None, Answer::Report)
@@ -246,7 +251,7 @@ mod tests {
     fn an_absent_helper_is_not_started() {
         let directory = tempfile::tempdir().unwrap();
         let absent = directory.path().join(HELPER);
-        assert_eq!(ask(&absent, DEADLINE), Answer::Missing);
+        assert_eq!(ask(&absent, DEADLINE, || false), Answer::Missing);
     }
 
     /// A helper stood in for by a shell script.
@@ -257,7 +262,7 @@ mod tests {
         let path = directory.path().join(HELPER);
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-        ask(&path, deadline)
+        ask(&path, deadline, || false)
     }
 
     #[cfg(unix)]

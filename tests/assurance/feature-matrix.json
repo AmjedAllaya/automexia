@@ -1622,6 +1622,7 @@
       "documentation": {
         "guide": [
           "docs/UPDATES.md#checking-for-updates",
+          "docs/UPDATES.md#checking-automatically",
           "docs/UPDATES.md#installing-an-update",
           "docs/UPDATES.md#rolling-back"
         ],
@@ -1637,7 +1638,7 @@
         "accessibility": {
           "level": "not_applicable",
           "evidence": [],
-          "rationale": "Plain command output and a helper that prints JSON, with no interface; the Updates page that will use them owns accessibility evidence."
+          "rationale": "Plain command output, a helper that prints JSON, one system notification and one switch in the Settings view's shared accessibility tree; the Updates page that will use them owns accessibility evidence."
         },
         "correctness": {
           "level": "pr",
@@ -1667,7 +1668,8 @@
             "automexia-update-helper/tests/system_package.rs",
             "automexia-update-helper/src/bundle.rs",
             "automexia-update-helper/tests/bundle.rs",
-            "tools/xtask/src/portable_package_tests.rs"
+            "tools/xtask/src/portable_package_tests.rs",
+            "apps/automexia-terminal/src/automexia/update_background.rs"
           ]
         },
         "security": {
@@ -1708,9 +1710,10 @@
             "automexia-update/tests/published_release.rs",
             "automexia-update-helper/src/https.rs",
             "apps/automexia-terminal/src/automexia/update_staging.rs",
-            "automexia-update-helper/src/portable.rs"
+            "automexia-update-helper/src/portable.rs",
+            "apps/automexia-terminal/src/automexia/update_background.rs"
           ],
-          "rationale": "Every input has a fixed byte and entry limit, every request and the trial start of a new program a time limit, at most one download is kept and unpacked files are bounded. The helper is a short-lived process."
+          "rationale": "Every input has a fixed byte and entry limit, every request and the trial start of a new program a time limit, at most one download is kept and unpacked files are bounded. The helper is a short-lived process. The automatic check runs on one bounded worker and asks at most once an hour."
         },
         "storage_hygiene": {
           "level": "pr",
@@ -1718,9 +1721,10 @@
             "apps/automexia-terminal/src/automexia/update_staging.rs",
             "automexia-update-helper/tests/stage.rs",
             "automexia-update-helper/src/portable.rs",
-            "automexia-update-helper/tests/apply.rs"
+            "automexia-update-helper/tests/apply.rs",
+            "apps/automexia-terminal/src/automexia/update_background.rs"
           ],
-          "rationale": "A check writes nothing. Staging keeps one private, verified package. Installing keeps one earlier version inside the installation; a file still in use stays until a later update."
+          "rationale": "`amx update check` writes nothing, and the automatic check keeps one bounded record. Staging keeps one private, verified package. Installing keeps one earlier version inside the installation; a file still in use stays until a later update."
         },
         "resilience": {
           "level": "pr",

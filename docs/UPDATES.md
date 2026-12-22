@@ -44,7 +44,7 @@ updater is delivery step 11.
 | 6 | Applying and rollback for macOS | Implemented in source |
 | 7 | Applying and rollback for Linux packages and portable archives | Implemented in source; the DEB and RPM packages have no rollback |
 | 8 | The Updates page, indicator and "What's new" | Not implemented (planned, step 8) |
-| 9 | The scheduler topic, the first-run question, settings and opt-outs | Not implemented (planned, step 9) |
+| 9 | The scheduler topic, the first-run question, settings and opt-outs | Implemented in source; the first-run question is missing |
 | 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Not implemented (planned, step 10) |
 | 11 | The first release that contains the updater | Not implemented (planned, step 11) |
 
@@ -53,7 +53,7 @@ updater is delivery step 11.
 Status: Available
 
 `amx update check` (or `automexia update check`) says whether a newer release is
-published. It installs nothing. Automexia does not check by itself yet.
+published. It installs nothing.
 
 The check runs in a separate program, `automexia-update-helper`, so the terminal
 opens no connection. The helper asks GitHub over HTTPS, using your system's
@@ -71,6 +71,25 @@ key is the one the release notes publish.
 
 A check that cannot answer says why, for example that GitHub could not be
 reached, that the certificate was not trusted, or how long GitHub asked to wait.
+
+## Checking automatically
+
+Status: Implemented in source
+
+Automexia can make the same check by itself. It is off until you turn it on:
+Settings > Advanced > Check for updates automatically, or
+`[updates] check-automatically = true` in the configuration file. While in-app
+updates are being completed, it also needs `AUTOMEXIA_UPDATE_PREVIEW=1`.
+
+- The first check runs one to five minutes after the start, at a different moment
+  each time, and then once a day.
+- After a check that could not answer, the next one waits an hour, then twice as
+  long each time, up to a day, or as long as GitHub asked.
+- A newer release raises one desktop notification. It is not repeated for that
+  release. Nothing is downloaded or installed.
+- When the next check is due, and the last release announced, are kept in
+  `updates/last-check.json` in the configuration folder. Several copies of
+  Automexia share it, so they do not each ask.
 
 ## Installing an update
 
@@ -131,11 +150,13 @@ previous build.
 
 ## Turning updates off
 
-Status: Not implemented (planned, step 9)
+Status: Implemented in source
 
-Planned behavior: a first-run choice and a setting turn automatic checks off.
-With checks off, the product makes no update requests. A policy file for managed
-machines arrives in step 10.
+Automatic checks are off unless you turn them on with the setting described in
+[Checking automatically](#checking-automatically). With checks off, the product
+makes no update requests of its own; `amx update check` still asks when you run
+it. A first-run question arrives in step 9, and a policy file for managed
+machines in step 10.
 
 ## Rolling back
 
