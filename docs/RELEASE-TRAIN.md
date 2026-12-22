@@ -169,6 +169,10 @@ A release is started and published by the repository owner:
   creating the issue when it is missing and updating the same comment on later
   runs. Rehearsal jobs run in their own queue, so a long build does not hold up
   Friday's plan.
+- When a rehearsal fails only because a hosted job never received a runner, the
+  [runner capacity retry](CI-ASSURANCE.md#runner-capacity-retry) re-runs those
+  jobs, within three attempts in total, and the record job writes the new outcome
+  into the same comment. A real failure is never re-run.
 - Nothing reports go/no-go or publishes from CI yet; those are later steps of the
   delivery plan.
 - [Release trust](RELEASE-TRUST.md) and

@@ -801,14 +801,14 @@ capacity_retry_live = re.sub(
 capacity_retry_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
 if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', capacity_retry_triggers.group('body')) if capacity_retry_triggers else ())
         != {'workflow_run', 'workflow_dispatch'}):
-    errors.append('runner capacity retry must run only after a CI or first-alpha run and by manual dispatch')
+    errors.append('runner capacity retry must run only after a CI, first-alpha or release train run and by manual dispatch')
 capacity_retry_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
 if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', capacity_retry_jobs.group('body') if capacity_retry_jobs else '')
         != ['retry']):
     errors.append('runner capacity retry must contain exactly one job')
 for required, boundary in (
-    ('  workflow_run:\n    workflows: [CI, First alpha release]\n    types: [completed]\n',
-     'a trigger limited to completed CI and first-alpha release runs'),
+    ('  workflow_run:\n    workflows: [CI, First alpha release, Release train]\n    types: [completed]\n',
+     'a trigger limited to completed CI, first-alpha release and release train runs'),
     ('permissions: {}\n', 'an empty workflow-level permission set'),
     ('    permissions:\n      actions: write\n      checks: read\n      contents: read\n',
      'exactly the Actions write, checks read and contents read job permissions'),
@@ -850,6 +850,11 @@ if not re.search(r'(?m)^name: First alpha release$', (wf/'first-alpha.yml').read
     errors.append(
         'runner capacity retry reacts to the first-alpha build by name, '
         'so first-alpha.yml must keep the name First alpha release'
+    )
+if not re.search(r'(?m)^name: Release train$', (wf/'release-train.yml').read_text(encoding='utf-8')):
+    errors.append(
+        'runner capacity retry reacts to the release train by name, '
+        'so release-train.yml must keep the name Release train'
     )
 
 native_accessibility = (wf/'accessibility-native.yml').read_text(encoding='utf-8')

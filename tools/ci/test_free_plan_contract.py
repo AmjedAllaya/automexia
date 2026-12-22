@@ -1251,24 +1251,24 @@ class FreePlanContractTests(unittest.TestCase):
         trigger = "  workflow_run: # zizmor: ignore[dangerous-triggers]"
         cases = (
             (
-                "    workflows: [CI, First alpha release]\n",
-                "    workflows: [CI, First alpha release, Stable release]\n",
-                "a trigger limited to completed CI and first-alpha release runs",
+                "    workflows: [CI, First alpha release, Release train]\n",
+                "    workflows: [CI, First alpha release, Release train, Stable release]\n",
+                "a trigger limited to completed CI, first-alpha release and release train runs",
             ),
             (
+                "    workflows: [CI, First alpha release, Release train]\n",
                 "    workflows: [CI, First alpha release]\n",
-                "    workflows: [CI]\n",
-                "a trigger limited to completed CI and first-alpha release runs",
+                "a trigger limited to completed CI, first-alpha release and release train runs",
             ),
             (
                 "    types: [completed]\n",
                 "    types: [requested]\n",
-                "a trigger limited to completed CI and first-alpha release runs",
+                "a trigger limited to completed CI, first-alpha release and release train runs",
             ),
             (
                 "  workflow_dispatch:\n    inputs:",
                 "  pull_request_target:\n  workflow_dispatch:\n    inputs:",
-                "only after a CI or first-alpha run",
+                "only after a CI, first-alpha or release train run",
             ),
             ("permissions: {}\n", "permissions:\n  contents: read\n", "empty workflow-level permission set"),
             ("      actions: write\n", "      actions: read\n", "Actions write, checks read and contents read"),
@@ -1368,6 +1368,13 @@ class FreePlanContractTests(unittest.TestCase):
         )
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("must keep the name First alpha release", completed.stderr)
+
+    def test_the_release_train_keeps_the_name_the_capacity_retry_reacts_to(self) -> None:
+        completed = self.run_checker_with_replacement(
+            "name: Release train\n", "name: Weekly train\n", "release-train.yml"
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("must keep the name Release train", completed.stderr)
 
     def test_main_policy_matches_the_policy_steps_of_ci(self) -> None:
         import yaml
