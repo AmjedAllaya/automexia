@@ -132,6 +132,9 @@ pub fn plan_install(
                     Value::String(hook_command(agent, CommandStyle::PowerShell));
             }
         }
+        if let Some(seconds) = registration.timeout_seconds {
+            handler["timeout"] = json!(seconds);
+        }
         let mut group = Map::new();
         if let Some(matcher) = registration.matcher {
             group.insert("matcher".into(), Value::String(matcher.to_owned()));
@@ -348,6 +351,36 @@ mod tests {
                     )
                 );
             }
+        }
+    }
+
+    #[test]
+    fn timeouts_are_written_only_where_an_agent_needs_one() {
+        let codex = value(&installed(AgentKind::Codex));
+        for event in ["Interrupt", "SessionEnd"] {
+            assert_eq!(
+                codex["hooks"][event][0]["hooks"][0]["timeout"], 3,
+                "{event}"
+            );
+        }
+        let json = value(&installed(AgentKind::ClaudeCode));
+        for registration in adapter_for(AgentKind::ClaudeCode).registrations() {
+            assert!(
+                json["hooks"][registration.event][0]["hooks"][0]
+                    .get("timeout")
+                    .is_none(),
+                "{}",
+                registration.event
+            );
+        }
+        for registration in adapter_for(AgentKind::Codex).registrations() {
+            let handler = &codex["hooks"][registration.event][0]["hooks"][0];
+            assert_eq!(
+                handler.get("timeout").is_some(),
+                registration.timeout_seconds.is_some(),
+                "{}",
+                registration.event
+            );
         }
     }
 

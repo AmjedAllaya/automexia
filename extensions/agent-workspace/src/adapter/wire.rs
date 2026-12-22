@@ -8,6 +8,17 @@ use crate::event::{EventKind, HookEvent, Outcome, ToolCall};
 use crate::{MAX_COMMAND_BYTES, MAX_FIELD_BYTES, MAX_MESSAGE_BYTES};
 
 const MAX_PATHS: usize = 32;
+
+/// Notification types that mean the agent waits for the user. Claude Code
+/// sends many others (sign-in results, quota messages, plugin notices); those
+/// are not a reason to ask for attention.
+pub(super) const NEEDS_INPUT_NOTIFICATIONS: [&str; 5] = [
+    "permission_prompt",
+    "idle_prompt",
+    "elicitation_dialog",
+    "elicitation_url_dialog",
+    "agent_needs_input",
+];
 const MAX_REASON_CHARS: usize = 500;
 
 /// Parse a payload into the fields every agent shares.
@@ -35,9 +46,12 @@ pub(super) fn parse(
         "PostToolUseFailure" => EventKind::ToolFailed,
         "Stop" => EventKind::Stop,
         "StopFailure" => EventKind::StopFailure,
+        "Interrupt" => EventKind::Interrupt,
         "SessionEnd" => EventKind::SessionEnd,
         "Notification" => match object.get("notification_type").and_then(Value::as_str) {
-            Some("permission_prompt" | "idle_prompt") => EventKind::NeedsInput,
+            Some(notification) if NEEDS_INPUT_NOTIFICATIONS.contains(&notification) => {
+                EventKind::NeedsInput
+            }
             _ => EventKind::Other,
         },
         _ => EventKind::Other,
