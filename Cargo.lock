@@ -562,6 +562,7 @@ name = "automexia-connectivity"
 version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
+ "automexia-strict-json",
  "base64",
  "blake3",
  "criterion",
@@ -687,6 +688,7 @@ dependencies = [
 name = "automexia-ecosystem"
 version = "0.0.6-alpha"
 dependencies = [
+ "automexia-strict-json",
  "criterion",
  "proptest",
  "serde",
@@ -778,6 +780,15 @@ dependencies = [
  "automexia-terminal-protocol",
  "base64",
  "proptest",
+]
+
+[[package]]
+name = "automexia-strict-json"
+version = "0.0.6-alpha"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
