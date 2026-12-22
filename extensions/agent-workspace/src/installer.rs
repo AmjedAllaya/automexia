@@ -132,6 +132,9 @@ pub fn plan_install(
                     Value::String(hook_command(agent, CommandStyle::PowerShell));
             }
         }
+        if let Some(seconds) = registration.timeout_seconds {
+            handler["timeout"] = json!(seconds);
+        }
         let mut group = Map::new();
         if let Some(matcher) = registration.matcher {
             group.insert("matcher".into(), Value::String(matcher.to_owned()));
@@ -352,12 +355,48 @@ mod tests {
     }
 
     #[test]
+    fn timeouts_are_written_only_where_an_agent_needs_one() {
+        let codex = value(&installed(AgentKind::Codex));
+        for event in ["Interrupt", "SessionEnd"] {
+            assert_eq!(
+                codex["hooks"][event][0]["hooks"][0]["timeout"], 3,
+                "{event}"
+            );
+        }
+        let json = value(&installed(AgentKind::ClaudeCode));
+        for registration in adapter_for(AgentKind::ClaudeCode).registrations() {
+            assert!(
+                json["hooks"][registration.event][0]["hooks"][0]
+                    .get("timeout")
+                    .is_none(),
+                "{}",
+                registration.event
+            );
+        }
+        for registration in adapter_for(AgentKind::Codex).registrations() {
+            let handler = &codex["hooks"][registration.event][0]["hooks"][0];
+            assert_eq!(
+                handler.get("timeout").is_some(),
+                registration.timeout_seconds.is_some(),
+                "{}",
+                registration.event
+            );
+        }
+    }
+
+    #[test]
     fn claude_notifications_are_limited_to_the_prompts_that_need_the_user() {
         let json = value(&installed(AgentKind::ClaudeCode));
-        assert_eq!(
-            json["hooks"]["Notification"][0]["matcher"],
-            "permission_prompt|idle_prompt"
-        );
+        let matcher = json["hooks"]["Notification"][0]["matcher"]
+            .as_str()
+            .unwrap();
+        let types: Vec<_> = matcher.split('|').collect();
+        for needs_the_user in ["permission_prompt", "idle_prompt", "elicitation_dialog"] {
+            assert!(types.contains(&needs_the_user), "{needs_the_user}");
+        }
+        for informational in ["auth_success", "agent_completed", "plugin_notification"] {
+            assert!(!types.contains(&informational), "{informational}");
+        }
         assert!(json["hooks"]["PreToolUse"][0].get("matcher").is_none());
         assert!(json["hooks"]["PreToolUse"][0]["hooks"][0]
             .get("commandWindows")

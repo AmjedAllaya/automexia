@@ -1,0 +1,345 @@
+# A configuration that sets as much as Automexia reads, each to a value that is
+# not its default on Linux. The release upgrade gate gives it to the next build
+# to prove that a person's settings still load and are still read.
+#
+# Add a new setting here together with its documentation. The tests of
+# `rio-backend/src/config/check.rs` fail when a documented setting is missing,
+# when one here is no longer read, and when one only repeats the default.
+
+confirm-before-quit = false
+copy-on-select = true
+draw-bold-text-with-light-colors = true
+enable-scroll-bar = false
+env-vars = ["AUTOMEXIA_ROUNDTRIP=1"]
+force-theme = "light"
+hide-mouse-cursor-when-typing = true
+ignore-selection-foreground-color = true
+line-height = 1.5
+margin = [4.0]
+option-as-alt = "both"
+scrollback-history-limit = 20000
+theme = "obsidian-mist"
+use-fork = false
+working-dir = "roundtrip-working-directory"
+adaptive-theme = { light = "arctic-day", dark = "aurora-night" }
+
+[cursor]
+shape = "Beam"
+blinking = true
+blinking-interval = 500
+
+[navigation]
+mode = "Plain"
+clickable = true
+color-automation = [{ program = "vim", color = "#ff0000" }]
+current-working-directory = false
+use-terminal-title = true
+hide-if-single = true
+use-split = false
+open-config-with-split = false
+unfocused-split-opacity = 0.5
+unfocused-split-fill = "#00111f"
+max-tab-width = 200
+
+[panel]
+margin = [4]
+padding = [8]
+row-gap = 2
+column-gap = 2
+border-width = 3
+border-radius = 4
+
+[window]
+width = 900
+height = 600
+columns = 120
+rows = 30
+mode = "Maximized"
+opacity = 0.9
+opacity-cells = true
+blur = true
+background-image = { path = "roundtrip.png", opacity = 0.25 }
+decorations = "Enabled"
+macos-use-unified-titlebar = true
+macos-use-shadow = false
+macos-traffic-light-position-x = 12.0
+macos-traffic-light-position-y = 14.0
+initial-title = "roundtrip"
+windows-use-undecorated-shadow = true
+windows-use-no-redirection-bitmap = true
+windows-corner-preference = "Round"
+colorspace = "DisplayP3"
+quake-width-percentage = 0.8
+quake-height-percentage = 0.5
+
+[shell]
+program = "pwsh"
+args = ["-NoLogo"]
+
+[editor]
+program = "code"
+args = ["--wait"]
+
+[scroll]
+multiplier = 5.0
+divider = 2.0
+
+[title]
+placeholder = "roundtrip"
+content = "{{ TITLE }}"
+
+[keyboard]
+binding-profile = "ghostty-1.3"
+binding-strict = false
+disable-ctlseqs-alt = true
+ime-cursor-positioning = false
+forward-to-ime-modifier-mask = ["shift"]
+
+[bindings]
+keys = [{ key = "F5", with = "control | shift", action = "ReloadConfig" }]
+keybinds = ["ctrl+shift+t=new_tab:inherit"]
+
+[developer]
+enable-fps-counter = true
+log-level = "INFO"
+enable-log-file = true
+
+[renderer]
+backend = "Webgpu"
+disable-unfocused-render = true
+disable-occluded-render = true
+strategy = "Game"
+use-cpu = true
+
+[bell]
+audio = true
+
+[notifications]
+from-output = false
+
+[updates]
+check-automatically = true
+
+[effects]
+custom-mouse-cursor = true
+trail-cursor = true
+
+[session-recovery]
+enabled = false
+startup-prompt = "never"
+save-history = false
+excluded-profiles = ["roundtrip"]
+
+[wsl]
+keep-warm = false
+
+[fonts]
+size = 17.5
+hinting = false
+features = ["calt=1", "liga=1"]
+family = "Cascadia Code"
+use-drawable-chars = false
+disable-warnings-not-found = true
+additional-dirs = ["roundtrip-fonts"]
+symbol-map = [{ start = "E000", end = "E100", font-family = "Symbols" }]
+
+[fonts.regular]
+family = "Cascadia Code"
+style = "Medium"
+weight = 500
+
+[fonts.bold]
+weight = 800
+
+[fonts.italic]
+style = "Italic"
+
+[fonts.bold-italic]
+weight = 900
+
+[hints]
+alphabet = "abcdefghij"
+
+[[hints.rules]]
+regex = "https://[^ ]+"
+hyperlinks = true
+post-processing = true
+persist = false
+action = "Copy"
+mouse = { enabled = true, mods = ["Alt"] }
+binding = { key = "O", mods = ["Control", "Alt"], mode = [] }
+
+[colors]
+background = "#00111f"
+foreground = "#d9e7f2"
+cursor = "#2df0a0"
+selection-background = "#164b70"
+selection-foreground = "#ffffff"
+
+[platform.windows.shell]
+program = "pwsh"
+args = ["-NoLogo"]
+
+[platform.linux.window]
+decorations = "Enabled"
+
+[platform.macos.renderer]
+backend = "Metal"
+
+[presentation]
+inline-tables = false
+output-highlighting = false
+output-structure = false
+command-output-highlighting = false
+kubernetes-highlighting = false
+command-timestamps = false
+
+[presentation.spacing]
+between-commands = 2
+below-information-bar = 1
+above-timestamp = 1
+
+[presentation.structure]
+headings = false
+values = false
+status = false
+diffs = false
+emphasis = false
+dim-zero = false
+icons = false
+
+[presentation.tables]
+banding = "columns"
+border-style = "dotted"
+border-weight = "thick"
+row-lines = true
+column-lines = true
+outer-border = false
+header-separator = false
+header-bold = false
+overflow = "wrap"
+semantic-colors = false
+border-color = "#60708080"
+header-foreground = "#ffffff"
+header-background = "#243848ff"
+body-foreground = "#d9e7f2"
+body-background = "#10182080"
+alternate-foreground = "#e5edf5"
+alternate-background = "#20304080"
+
+[presentation.tags]
+enabled = false
+style = "plain"
+opacity = 24
+kubernetes-label = "context-and-namespace"
+cloud-label = "region"
+git-changes = "tracked"
+
+[presentation.tags.colors]
+kubernetes = "#48c7ef"
+
+[presentation.highlight]
+style = "background"
+error-background = "#690c1956"
+success-background = "#09572e4e"
+
+[presentation.highlight.colors]
+error = "#ff1261"
+
+[presentation.command-output]
+success = "#00d08019"
+failure = "#f0406019"
+neutral = "#5080d019"
+pulse = false
+
+[presentation.kubernetes]
+style = "foreground"
+
+[presentation.kubernetes.colors]
+warning = "#ffd166"
+success = "#06d6a0"
+
+[presentation.timestamps]
+date-format = "day-month-year"
+date-separator = "slash"
+time-format = "12-hour"
+precision = "milliseconds"
+timezone = "utc"
+weekday = true
+zone-label = true
+date-position = "left"
+time-position = "left"
+result-position = "left"
+order = "date-time-result"
+separator = "pipe"
+date-time-separator = "space"
+show-status = false
+show-duration = false
+show-exit-code = true
+failure-exit-code = false
+duration-format = "clock"
+size = "large"
+bold = true
+status-colors = false
+date-color = "#d9e7f2"
+time-color = "#d9e7f2"
+result-color = "#2df0a0"
+background = "#101a24ff"
+
+[presentation.window-controls]
+style = "glass"
+
+[presentation.window-controls.glass]
+size = "large"
+spacing = "airy"
+roundness = 40
+icon-size = "compact"
+icon-weight = "bold"
+hover-strength = 30
+inactive-opacity = 50
+minimize = "#ffd166"
+maximize = "#06d6a0"
+close = "#ff1261"
+background = "#101a24ff"
+border = "#314553ff"
+
+[presentation.interface.footer]
+visible = false
+height = 40
+padding = 10
+font-size = 14
+bold = true
+background = "#101a24ff"
+text = "#e5edf5"
+muted-text = "#a7bac9"
+border = "#314553ff"
+border-width = 2
+show-clock = false
+show-dimensions = false
+show-encoding = false
+show-line-ending = false
+show-pane = false
+show-tab = false
+show-context = false
+show-selection = false
+
+[presentation.interface.header]
+height = 48
+background = "#101a24ff"
+border = "#314553ff"
+border-width = 2
+text = "#e5edf5"
+inactive-text = "#a7bac9"
+active-tab = "#263d50ff"
+inactive-tab = "#142330ff"
+tab-radius = 6
+tab-gap = 4
+font-size = 16
+
+[profiles]
+version = 1
+profiles = [{ id = "roundtrip", name = "Roundtrip", program = "pwsh", args = ["-NoLogo"] }]
+
+[agents]
+enabled = true
+on-error = "deny"

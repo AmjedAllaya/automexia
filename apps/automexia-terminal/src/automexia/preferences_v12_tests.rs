@@ -20,6 +20,26 @@ fn color_favorites_are_exact_bounded_deduplicated_and_do_not_change_config() {
 }
 
 #[test]
+fn typed_colors_only_fill_free_favorite_slots() {
+    let mut prefs = UserPreferences::default();
+    prefs.remember_color([1, 1, 1, 255]);
+    assert!(prefs.remember_typed_color([2, 2, 2, 255]));
+    assert_eq!(
+        prefs.color_favorites,
+        [[1, 1, 1, 255], [2, 2, 2, 255]],
+        "a typed color never moves ahead of a saved one"
+    );
+    assert!(!prefs.remember_typed_color([1, 1, 1, 255]));
+    for value in 10..24 {
+        assert!(prefs.remember_typed_color([value, 0, 0, 255]));
+    }
+    assert_eq!(prefs.color_favorites.len(), MAX_COLOR_FAVORITES);
+    let full = prefs.color_favorites.clone();
+    assert!(!prefs.remember_typed_color([3, 3, 3, 255]));
+    assert_eq!(prefs.color_favorites, full);
+}
+
+#[test]
 fn color_favorites_migrate_v11_without_rewriting_rollback_and_recover_previous() {
     let root = tempfile::tempdir().unwrap();
     let state = ensure_state_root(root.path()).unwrap();

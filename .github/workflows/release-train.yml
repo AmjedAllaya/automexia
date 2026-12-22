@@ -1,0 +1,775 @@
+name: Release train
+# The weekly release train starts here. Every Thursday it previews what would
+# ship in the week's train issue and, with the train fully on, starts the Deep
+# assurance workflow (nightly.yml) so that the report has a result of this week;
+# AUTOMEXIA_TRAIN_DEEP=off stops only that. Every Friday it collects the repository's
+# facts, runs the tested decision tool (tools/ci/release_train.py) and writes the
+# week's plan to the job summary and to the train-plan artifact. Only when the
+# owner turns the train fully on does a second job act on a "prepare" decision: it
+# builds the release preparation in memory with the repository's own generators
+# (tools/ci/train_prepare.py), commits it to the bot-owned branch train/<version>
+# through the Git Data API and opens or refreshes one pull request. It never
+# merges, tags, publishes or touches a workflow, so a person still decides.
+# Every Saturday, and on a manual "rehearse" dispatch, it rehearses that pull
+# request's exact head commit with the first-alpha workflow (a throwaway key, so
+# the result can never be published) and writes the outcome, or why nothing was
+# rehearsed, into one comment on the week's train issue. A rehearsal that built
+# its packages is followed by the upgrade check (tools/ci/config_roundtrip.py):
+# on Linux, Windows and macOS the previous release and the candidate read each
+# other's settings. It only warns until the repository variable
+# AUTOMEXIA_UPGRADE_GATE is block. After the plan and after the rehearsal, a
+# report job rebuilds the week's go/no-go report (tools/ci/train_report.py) and
+# keeps it in that issue.
+#
+# The off-switch fails safe. A scheduled run plans when the repository variable
+# AUTOMEXIA_RELEASE_TRAIN is plan-only or on, and also prepares, rehearses and
+# writes the train issue only when it is on; unset, off or anything else does
+# nothing, and plan-only reports in the job summary alone. A manual dispatch
+# always works (mode prepare needs the release bot App and the release-prepare
+# environment), and a pull request that changes this file or the plan tool runs
+# the same plan against the live repository and prepares nothing.
+#
+# Scheduled workflows run only from the default branch, can be delayed or dropped
+# under load, and are attributed to whoever last edited the cron line, so nothing
+# here trusts the actor. Each job names the cron line it answers, so a cron never
+# fires an empty run. Later steps add lines as their jobs arrive. See
+# docs/RELEASE-TRAIN.md.
+on:
+  schedule:
+    - cron: '41 14 * * 4'
+    - cron: '37 18 * * 4'
+    - cron: '41 14 * * 5'
+    - cron: '43 5 * * 6'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan decides and reports; prepare also opens or refreshes the release pull request; rehearse builds that pull request with a throwaway key; smoke checks that the release bot App can be used'
+        type: choice
+        options:
+          - plan
+          - prepare
+          - rehearse
+          - smoke
+        default: plan
+      version:
+        description: 'Optional. Plan and prepare: fail unless the plan prepares exactly this version. Rehearse: rehearse only this version'
+        type: string
+        required: false
+      now:
+        description: 'Plan only. Optional: decide as if it were this UTC time, such as 2026-12-25T14:41:00Z. Not allowed with prepare'
+        type: string
+        required: false
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/release-train.yml
+      - tools/ci/release_train.py
+permissions:
+  contents: read
+concurrency:
+  # A rehearsal builds for hours, so it must not hold up a plan or a preparation.
+  group: release-train-${{ (github.event.schedule == '43 5 * * 6' || inputs.mode == 'rehearse') && 'rehearsal' || 'plan' }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    name: Train plan
+    if: ${{ (github.event_name != 'schedule' || ((github.event.schedule == '41 14 * * 4' || github.event.schedule == '41 14 * * 5') && (vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on'))) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan' || inputs.mode == 'prepare') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      decision: ${{ steps.decision.outputs.decision }}
+      head: ${{ steps.decision.outputs.head }}
+    permissions:
+      # Read access is all the plan needs: branches, tags and releases, the
+      # checks of the head commit, open issues and pull requests, and the latest
+      # workflow runs.
+      contents: read
+      actions: read
+      checks: read
+      issues: read
+      pull-requests: read
+    steps:
+      # The code that runs: the default branch for a schedule, the branch that
+      # was dispatched, or the merge of a pull request that changes the tool.
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      # The facts the plan reads: always the head of the default branch, so a
+      # pull request or a dispatched branch is judged against what would ship.
+      - name: Check out the default branch head the plan reads
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: main
+          persist-credentials: false
+
+      # Every value that a person can type reaches the shell through the
+      # environment, never through the script text.
+      - name: Collect the facts and decide the week
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMEXIA_RELEASE_TRAIN: ${{ vars.AUTOMEXIA_RELEASE_TRAIN }}
+          AUTOMEXIA_TRAIN_SKIP: ${{ vars.AUTOMEXIA_TRAIN_SKIP }}
+          SIMULATED_NOW: ${{ github.event_name == 'workflow_dispatch' && inputs.now || '' }}
+          EXPECTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/train"
+          mkdir -p "$out"
+          tool=code/tools/ci/release_train.py
+          python3 "$tool" collect --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --root main --state-out "$out/state.json"
+          args=(plan --state "$out/state.json" --out "$out/train-plan.json" --text)
+          if [ -n "$SIMULATED_NOW" ]; then
+            args+=(--now "$SIMULATED_NOW")
+          fi
+          if [ -n "$EXPECTED_VERSION" ]; then
+            args+=(--expect-version "$EXPECTED_VERSION")
+          fi
+          python3 "$tool" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Only a decision and the commit it was made from leave this job, each
+      # checked for its exact shape before another job can read it.
+      - name: Hand the decision to the next job
+        id: decision
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/train/train-plan.json"
+          decision="$(jq -r '.decision' "$plan")"
+          head="$(jq -r '.head // ""' "$plan")"
+          case "$decision" in
+            prepare | skip) ;;
+            *) echo "::error title=Unexpected decision::The plan did not say prepare or skip."; exit 1 ;;
+          esac
+          if [ "$decision" = prepare ] && ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=Unexpected head::A prepare decision must name the 40-character commit it was made from."
+            exit 1
+          fi
+          {
+            echo "decision=$decision"
+            echo "head=$head"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Keep the plan and the facts it came from
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: train-plan
+          path: ${{ runner.temp }}/train/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  smoke:
+    name: Release bot smoke test
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'smoke' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The App's private key lives only in this environment, which the owner
+    # limits to the default branch, and no other job can read it.
+    environment: release-prepare
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Check whether the release bot App is configured
+        id: configured
+        shell: bash
+        env:
+          CLIENT_ID: ${{ vars.AUTOMEXIA_RELEASE_APP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CLIENT_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=App not configured::The repository variable AUTOMEXIA_RELEASE_APP_CLIENT_ID is not set, so the release bot was not tested."
+            echo "**App not configured.** The repository variable \`AUTOMEXIA_RELEASE_APP_CLIENT_ID\` is not set, so the release bot was not tested. See the release bot section of docs/RELEASE-TRAIN.md." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # One hour, this repository only, and only the permission the check needs.
+      # The action revokes the token when the job ends.
+      - name: Create a one-hour token for this repository
+        id: app
+        if: ${{ steps.configured.outputs.configured == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.AUTOMEXIA_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-administration: read
+
+      # The audit exits with status 2 when some settings are not readable, which
+      # the App's small permission set expects. The check asks only whether the
+      # administration-only settings were readable.
+      - name: Read the administration settings with the token
+        if: ${{ steps.configured.outputs.configured == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/smoke"
+          mkdir -p "$out"
+          status=0
+          python3 code/tools/ci/github_state_audit.py --json --output "$out/audit.json" || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "::error title=Settings audit failed::The audit stopped with status $status before it could read the settings."
+            exit 1
+          fi
+          python3 code/tools/ci/release_train.py app-smoke --audit "$out/audit.json" --out "$out/smoke.json" --text | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # nightly.yml has no schedule of its own: its weekly run is started here, so
+  # every schedule of the train is in one file. It runs as its own workflow, and
+  # the report reads its result like that of any run of it.
+  deep-assurance:
+    name: Start the weekly deep assurance
+    if: ${{ github.event_name == 'schedule' && github.event.schedule == '37 18 * * 4' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on' && vars.AUTOMEXIA_TRAIN_DEEP != 'off' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # Starting a workflow needs this. The job does nothing else.
+      actions: write
+    steps:
+      - name: Start Deep assurance on the default branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/dispatches" \
+            -f "ref=$BRANCH" -f 'inputs[scope]=all'
+          echo "Started Deep assurance (nightly.yml, scope all) on the default branch." >> "$GITHUB_STEP_SUMMARY"
+
+  prepare:
+    name: Open the release pull request
+    needs: plan
+    # Never for a pull request, never for a simulated clock, and for a schedule
+    # only when the owner set the variable to on. The decision must be prepare.
+    if: ${{ needs.plan.outputs.decision == 'prepare' && ((github.event_name == 'schedule' && github.event.schedule == '41 14 * * 5' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'prepare' && inputs.now == '')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The App's private key lives only in this environment, which the owner
+    # limits to the default branch, so a dispatch from any other branch cannot
+    # reach it. A missing App fails this job loudly: the plan said to prepare.
+    environment: release-prepare
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      # The exact commit the plan was made from, so the preparation is built
+      # from what was planned even if the default branch has moved since.
+      - name: Check out the planned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.head }}
+          path: main
+          persist-credentials: false
+
+      - name: Download the plan and the facts it came from
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: train-plan
+          path: ${{ runner.temp }}/train
+
+      - name: Check that the release bot App is configured
+        shell: bash
+        env:
+          CLIENT_ID: ${{ vars.AUTOMEXIA_RELEASE_APP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error title=App not configured::The plan decided to prepare a release, but the repository variable AUTOMEXIA_RELEASE_APP_CLIENT_ID is not set. See the release bot section of docs/RELEASE-TRAIN.md."
+            exit 1
+          fi
+
+      # One hour, this repository only, and only the three permissions the
+      # preparation writes with. The action revokes the token when the job ends.
+      - name: Create a one-hour token for this repository
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.AUTOMEXIA_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Build the release preparation and open or refresh the pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/prepare"
+          mkdir -p "$out"
+          python3 code/tools/ci/train_prepare.py publish \
+            --plan "$RUNNER_TEMP/train/train-plan.json" \
+            --state "$RUNNER_TEMP/train/state.json" \
+            --root main --out "$out/prepare.json" --text | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the result of the preparation
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: train-prepare
+          path: ${{ runner.temp }}/prepare/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  decide-rehearse:
+    name: Decide the Saturday rehearsal
+    # Only the Saturday cron with the train fully on, or a dispatch from the
+    # default branch: the rehearsal below is authorized only from the tip of main.
+    if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && github.event.schedule == '43 5 * * 6' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'rehearse')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      decision: ${{ steps.decision.outputs.decision }}
+      version: ${{ steps.decision.outputs.version }}
+      head: ${{ steps.decision.outputs.head }}
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Decide whether the release pull request can be rehearsed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}
+          EXPECTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rehearsal"
+          mkdir -p "$out"
+          args=(decide --default-branch "$DEFAULT_BRANCH" --out "$out/decision.json" --text)
+          if [ -n "$EXPECTED_VERSION" ]; then
+            args+=(--version "$EXPECTED_VERSION")
+          fi
+          python3 code/tools/ci/train_rehearsal.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Only a shape-checked version and commit leave this job, and only when the
+      # decision is to rehearse.
+      - name: Hand the decision to the next jobs
+        id: decision
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/rehearsal/decision.json"
+          decision="$(jq -r '.decision' "$file")"
+          version=''
+          head=''
+          case "$decision" in
+            rehearse)
+              version="$(jq -r '.version // ""' "$file")"
+              head="$(jq -r '.head // ""' "$file")"
+              if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+                echo "::error title=Unexpected candidate::A rehearsal must name a release version and a 40-character commit."
+                exit 1
+              fi
+              ;;
+            skip) ;;
+            *) echo "::error title=Unexpected decision::The rehearsal decision did not say rehearse or skip."; exit 1 ;;
+          esac
+          {
+            echo "decision=$decision"
+            echo "version=$version"
+            echo "head=$head"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Keep the decision
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: train-rehearsal-decision
+          path: ${{ runner.temp }}/rehearsal/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  rehearse:
+    name: Rehearsal
+    needs: decide-rehearse
+    if: ${{ needs.decide-rehearse.outputs.decision == 'rehearse' }}
+    # No secrets: a rehearsal signs with a throwaway key and can never publish.
+    uses: ./.github/workflows/first-alpha.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      version: ${{ needs.decide-rehearse.outputs.version }}
+      commit: ${{ needs.decide-rehearse.outputs.head }}
+      mode: rehearsal
+      acknowledgement: unsigned-first-alpha
+
+  # The upgrade check needs the packages the rehearsal built. This job fetches
+  # them and the previous release's, verifies both and lays them out per platform.
+  upgrade-inputs:
+    name: Upgrade check inputs
+    needs: [decide-rehearse, rehearse]
+    if: ${{ needs.decide-rehearse.outputs.decision == 'rehearse' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Download the rehearsal bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rehearsal-bundle-${{ needs.decide-rehearse.outputs.version }}
+          path: ${{ runner.temp }}/candidate
+
+      - name: Find the release the upgrade starts from
+        id: previous
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.decide-rehearse.outputs.version }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/upgrade"
+          mkdir -p "$out"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$out/releases.json"
+          python3 code/tools/ci/config_roundtrip.py previous \
+            --releases "$out/releases.json" --candidate "$VERSION" --out "$out/previous.json"
+          version="$(jq -r '.version' "$out/previous.json")"
+          tag="$(jq -r '.tag' "$out/previous.json")"
+          if ! [[ "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ ]]; then
+            echo "::error title=Unexpected tag::The previous release's tag is not one that can be checked out."
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      # The settings the previous release was tested with, if it shipped them.
+      - name: Check out the previous release's settings
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/tags/${{ steps.previous.outputs.tag }}
+          path: previous-source
+          sparse-checkout: tests/fixtures/config-roundtrip
+          persist-credentials: false
+
+      - name: Download the previous release's packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.previous.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/previous" \
+            --pattern SHA256SUMS --pattern SHA256SUMS.minisig \
+            --pattern '*.tar.gz' --pattern '*.zip' --pattern '*.dmg'
+
+      - name: Install minisign from the distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+
+      - name: Verify both releases and lay out their packages
+        shell: bash
+        env:
+          VERSION: ${{ needs.decide-rehearse.outputs.version }}
+          HEAD_COMMIT: ${{ needs.decide-rehearse.outputs.head }}
+          PREVIOUS: ${{ steps.previous.outputs.version }}
+        run: |
+          set -euo pipefail
+          args=(prepare --previous "$RUNNER_TEMP/previous" --previous-version "$PREVIOUS"
+                --candidate "$RUNNER_TEMP/candidate" --candidate-version "$VERSION"
+                --commit "$HEAD_COMMIT" --out "$RUNNER_TEMP/inputs")
+          fixture=previous-source/tests/fixtures/config-roundtrip/maximal.toml
+          if [ -f "$fixture" ]; then
+            args+=(--previous-fixture "$fixture")
+          fi
+          python3 code/tools/ci/config_roundtrip.py "${args[@]}"
+
+      - name: Keep the packages for the platform checks
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: upgrade-inputs
+          path: ${{ runner.temp }}/inputs/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  upgrade:
+    name: Upgrade check (${{ matrix.platform }})
+    needs: [decide-rehearse, upgrade-inputs]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: windows-x64
+            runner: windows-2025
+          - platform: macos
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      # The candidate's own settings, and what it declares as a deliberate break.
+      - name: Check out the candidate's settings
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.decide-rehearse.outputs.head }}
+          path: candidate
+          sparse-checkout: tests/fixtures/config-roundtrip
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: upgrade-inputs
+          path: ${{ runner.temp }}/inputs
+
+      # Each release writes and reads settings in throwaway directories only.
+      - name: Read each release's settings with the other one
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          MODE: ${{ vars.AUTOMEXIA_UPGRADE_GATE == 'block' && 'block' || 'warn' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/upgrade-result"
+          mkdir -p "$out"
+          python code/tools/ci/config_roundtrip.py run \
+            --inputs "$RUNNER_TEMP/inputs" --platform "$PLATFORM" \
+            --compat candidate/tests/fixtures/config-roundtrip/compat.json \
+            --fixture candidate/tests/fixtures/config-roundtrip/maximal.toml \
+            --mode "$MODE" --out "$out/upgrade-$PLATFORM.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: upgrade-result-${{ matrix.platform }}
+          path: ${{ runner.temp }}/upgrade-result/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  record:
+    name: Record the rehearsal on the train issue
+    needs: [decide-rehearse, rehearse]
+    # Also after a failed, cancelled or skipped rehearsal: that is what there is
+    # to record.
+    if: ${{ always() && needs.decide-rehearse.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      # The one write of the whole workflow without the release bot: the single
+      # marked comment on the week's train issue (and the issue if it is missing).
+      issues: write
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Download the decision
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: train-rehearsal-decision
+          path: ${{ runner.temp }}/rehearsal
+
+      # A run that stopped before its evidence job has none, and saying so is the
+      # record; so the artifact is looked for before it is downloaded.
+      - name: Look for the evidence this rehearsal wrote
+        id: evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECISION: ${{ needs.decide-rehearse.outputs.decision }}
+          VERSION: ${{ needs.decide-rehearse.outputs.version }}
+        run: |
+          set -euo pipefail
+          found=false
+          if [ "$DECISION" = rehearse ]; then
+            count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100&name=rehearsal-evidence-$VERSION" --jq '.total_count')"
+            if [ "$count" -ge 1 ]; then
+              found=true
+            fi
+          fi
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+
+      - name: Download the evidence
+        if: ${{ steps.evidence.outputs.found == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rehearsal-evidence-${{ needs.decide-rehearse.outputs.version }}
+          path: ${{ runner.temp }}/evidence
+
+      - name: Write the rehearsal's outcome on the train issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.rehearse.result }}
+        run: |
+          set -euo pipefail
+          python3 code/tools/ci/train_rehearsal.py record \
+            --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --decision "$RUNNER_TEMP/rehearsal/decision.json" \
+            --result "$RESULT" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --evidence "$RUNNER_TEMP/evidence/rehearsal-evidence.json" \
+            --text | tee -a "$GITHUB_STEP_SUMMARY"
+
+  report:
+    name: Train report
+    needs: [plan, prepare, decide-rehearse, rehearse, record, upgrade]
+    # After the Thursday preview and the Friday plan (and the release pull request
+    # when one was opened), and after the Saturday rehearsal. Never for a pull
+    # request.
+    if: ${{ always() && github.event_name != 'pull_request' && (needs.plan.result == 'success' || needs.decide-rehearse.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      # The other write without the release bot: the report, the labels and the
+      # finished issues of the train.
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Check out the code that runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: code
+          persist-credentials: false
+
+      - name: Check out the default branch head the report reads
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch || github.ref_name }}
+          path: main
+          persist-credentials: false
+
+      - name: Look for the evidence this rehearsal wrote
+        id: evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECISION: ${{ needs.decide-rehearse.outputs.decision }}
+          VERSION: ${{ needs.decide-rehearse.outputs.version }}
+        run: |
+          set -euo pipefail
+          found=false
+          if [ "$DECISION" = rehearse ]; then
+            count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100&name=rehearsal-evidence-$VERSION" --jq '.total_count')"
+            if [ "$count" -ge 1 ]; then
+              found=true
+            fi
+          fi
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+
+      - name: Download the evidence
+        if: ${{ steps.evidence.outputs.found == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rehearsal-evidence-${{ needs.decide-rehearse.outputs.version }}
+          path: ${{ runner.temp }}/evidence
+
+      - name: Download the upgrade check results
+        if: ${{ needs.upgrade.result == 'success' || needs.upgrade.result == 'failure' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: upgrade-result-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/upgrade
+
+      - name: Collect the facts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMEXIA_RELEASE_TRAIN: ${{ vars.AUTOMEXIA_RELEASE_TRAIN }}
+          AUTOMEXIA_TRAIN_SKIP: ${{ vars.AUTOMEXIA_TRAIN_SKIP }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/report"
+          mkdir -p "$out"
+          python3 code/tools/ci/release_train.py collect --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --root main --state-out "$out/state.json"
+
+      # The issue is written only when the train is fully on, or when a person
+      # dispatched the run without a simulated clock. Otherwise the report is
+      # only in the job summary and the artifact.
+      - name: Write the report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMEXIA_RELEASE_TRAIN: ${{ vars.AUTOMEXIA_RELEASE_TRAIN }}
+          AUTOMEXIA_TRAIN_SKIP: ${{ vars.AUTOMEXIA_TRAIN_SKIP }}
+          AUTOMEXIA_FREEZE_PIPELINE_START: ${{ vars.AUTOMEXIA_FREEZE_PIPELINE_START }}
+          AUTOMEXIA_FREEZE_CUT: ${{ vars.AUTOMEXIA_FREEZE_CUT }}
+          AUTOMEXIA_FREEZE_DEADLINE: ${{ vars.AUTOMEXIA_FREEZE_DEADLINE }}
+          AUTOMEXIA_UPGRADE_GATE: ${{ vars.AUTOMEXIA_UPGRADE_GATE }}
+          WRITE: ${{ (github.event_name == 'workflow_dispatch' && inputs.now == '') || (github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/report"
+          args=(publish --state "$out/state.json" --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --root main
+                --evidence "$RUNNER_TEMP/evidence/rehearsal-evidence.json" --upgrade "$RUNNER_TEMP/upgrade"
+                --out "$out/train-report.json" --text)
+          if [ "$WRITE" != true ]; then
+            args+=(--dry-run)
+          fi
+          python3 code/tools/ci/train_report.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the report and the facts it came from
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: train-report
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: ignore
+          retention-days: 30

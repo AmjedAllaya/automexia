@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use crate::adapter::{adapter_for, SettingsLocation};
 use crate::agent::AgentKind;
+use crate::alert::{Alerter, Waiting};
 use crate::audit::{
     verify_log, AuditEntry, AuditError, AuditLimits, AuditSink, FileAuditLog,
 };
@@ -35,6 +36,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
 use serde::Serialize;
 
 use super::facts::HostFacts;
+use super::setup::{run_setup, SetupArgs};
 use super::tools::{
     run_doctor, run_export, run_policy, run_worktree, DoctorArgs, ExportArgs,
     PolicyCommand, WorktreeCommand,
@@ -67,6 +69,8 @@ pub enum Action {
     Board(BoardArgs),
     /// Print what the running board shows, once.
     Status(StatusArgs),
+    /// Connect the agents on this machine in one guided step.
+    Setup(SetupArgs),
     /// Connect an agent to Automexia by adding or removing its hooks.
     Hooks(HooksCommand),
     /// Create, check or locate the rule file that answers approvals.
@@ -137,6 +141,10 @@ pub struct BoardArgs {
     /// Folder with a signed managed policy; defaults to the system-wide one.
     #[arg(long, value_hint = ValueHint::DirPath)]
     pub managed_dir: Option<PathBuf>,
+    /// Do not set the window title, ring the bell or ask for a desktop
+    /// notification when an approval starts to wait.
+    #[arg(long)]
+    pub no_alerts: bool,
 }
 
 #[derive(Args, Debug)]
@@ -276,6 +284,7 @@ fn run(host: &HostFacts, command: &Command) -> Result<(), Box<dyn Error>> {
         }
         Action::Board(args) => run_board(host, args),
         Action::Status(args) => run_status(host, args),
+        Action::Setup(args) => run_setup(host, args),
         Action::Hooks(command) => run_hooks(command),
         Action::Rules(command) => run_rules(host, command),
         Action::Audit(command) => run_audit(host, command),
@@ -338,7 +347,7 @@ enum Input {
 
 /// One line of input, at most `max` bytes long; the rest of a longer line is
 /// discarded. `None` at the end of the input.
-fn read_bounded_line(
+pub(super) fn read_bounded_line(
     reader: &mut impl BufRead,
     max: usize,
 ) -> io::Result<Option<String>> {
@@ -402,6 +411,29 @@ fn open_audit(host: &HostFacts, args: &BoardArgs) -> Result<BoardAudit, Box<dyn 
     Ok(BoardAudit(Some(log)))
 }
 
+/// Tell the person about cards that started to wait, and keep the title's
+/// count right. A write that fails is not worth stopping the board for; the
+/// next draw reports a closed terminal.
+fn raise_alerts<A: AuditSink, C: Clock + Clone>(
+    alerter: &mut Alerter,
+    session: &Host<A, C>,
+    out: &mut impl Write,
+) {
+    let pending = session.workspace().pending();
+    let waiting: Vec<Waiting<'_>> = pending
+        .iter()
+        .map(|approval| Waiting {
+            id: approval.id.0,
+            agent: approval.fields.agent,
+            tool: &approval.fields.tool,
+        })
+        .collect();
+    let bytes = alerter.update(&waiting);
+    if !bytes.is_empty() {
+        let _ = out.write_all(&bytes).and_then(|()| out.flush());
+    }
+}
+
 fn draw(
     out: &mut impl Write,
     frame: &str,
@@ -460,11 +492,15 @@ fn run_board(host: &HostFacts, args: &BoardArgs) -> Result<(), Box<dyn Error>> {
     let mut needs_draw = true;
     let mut cadence = PumpCadence::default();
     let mut active = false;
+    // Alerts are terminal control sequences, so they only make sense when the
+    // board draws to a terminal; piped output stays plain text.
+    let mut alerter = Alerter::new(interactive && !args.no_alerts);
     loop {
         if session.pump() {
             needs_draw = true;
             active = true;
         }
+        raise_alerts(&mut alerter, &session, &mut out);
         if needs_draw || (interactive && last_draw.elapsed() >= BOARD_REDRAW_EVERY) {
             let frame = session.render((host.terminal_width)());
             if draw(&mut out, &frame, feedback.take().as_deref(), interactive).is_err() {
@@ -482,6 +518,7 @@ fn run_board(host: &HostFacts, args: &BoardArgs) -> Result<(), Box<dyn Error>> {
                 BoardCommand::Quit => break,
                 command => {
                     feedback = session.command(command);
+                    raise_alerts(&mut alerter, &session, &mut out);
                     needs_draw = true;
                     active = true;
                 }
@@ -588,7 +625,7 @@ pub(super) fn default_settings_path(agent: AgentKind) -> Option<PathBuf> {
     )
 }
 
-fn default_style() -> CommandStyle {
+pub(super) fn default_style() -> CommandStyle {
     if cfg!(windows) {
         CommandStyle::PowerShell
     } else {
@@ -598,7 +635,7 @@ fn default_style() -> CommandStyle {
 
 /// The file to read: absent is fine (nothing installed yet), anything that is
 /// not a reasonably small regular file is refused.
-fn read_settings(path: &Path) -> io::Result<Option<String>> {
+pub(super) fn read_settings(path: &Path) -> io::Result<Option<String>> {
     match fs::metadata(path) {
         Ok(metadata) if !metadata.is_file() => Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -619,7 +656,7 @@ fn read_settings(path: &Path) -> io::Result<Option<String>> {
 
 /// Where a write must land. A settings file that is a link (many people keep
 /// theirs in a dotfile repository) is edited in place and stays a link.
-fn write_target(path: &Path) -> PathBuf {
+pub(super) fn write_target(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
@@ -711,7 +748,7 @@ fn run_hooks(command: &HooksCommand) -> Result<(), Box<dyn Error>> {
 }
 
 /// Say what is still needed before the agent uses the hooks.
-fn after_install_note(agent: AgentKind) -> String {
+pub(super) fn after_install_note(agent: AgentKind) -> String {
     format!(
         "{} They report to Automexia only in panes that Automexia started with the agent workspace turned on (Extensions in the command palette, or [agents] enabled = true).",
         adapter_for(agent).activation_note()
@@ -737,7 +774,7 @@ fn read_rules(path: &Path) -> Result<String, Box<dyn Error>> {
 
 /// Write `text` to `path` without ever leaving a half-written file. An
 /// existing file is kept, once, as `<name>.automexia-backup`.
-fn write_rules(path: &Path, text: &str, force: bool) -> io::Result<()> {
+pub(super) fn write_rules(path: &Path, text: &str, force: bool) -> io::Result<()> {
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -1193,6 +1230,75 @@ mod tests {
         let big = directory.path().join("big.toml");
         fs::write(&big, vec![b'#'; MAX_RULE_FILE_BYTES + 1]).unwrap();
         assert!(read_rules(&big).is_err());
+    }
+
+    #[test]
+    fn the_board_alerts_once_when_a_card_starts_to_wait() {
+        use crate::agent::PaneId;
+        use crate::audit::MemoryAuditLog;
+        use crate::event::{EventKind, HookEvent, ToolCall};
+        use crate::protocol::HookRequest;
+
+        let directory = tempfile::tempdir().unwrap();
+        let spool = Spool::new(directory.path().join("spool"));
+        let workspace =
+            Workspace::new(RuleSet::default(), MemoryAuditLog::default(), SystemClock);
+        let mut host =
+            Host::start(spool.clone(), workspace, SystemClock, 1, None).unwrap();
+        let mut alerter = Alerter::new(true);
+        let mut out = Vec::new();
+
+        raise_alerts(&mut alerter, &host, &mut out);
+        assert!(out.is_empty(), "nothing waits yet");
+
+        let request = HookRequest::new(
+            PaneId::new("inst-1").unwrap(),
+            HookEvent {
+                agent: AgentKind::Codex,
+                kind: EventKind::PermissionRequest,
+                session_id: None,
+                cwd: Some("/work/secret-project".into()),
+                tool: Some(ToolCall {
+                    name: "Bash".into(),
+                    command: Some("deploy --to production".into()),
+                    paths: vec![],
+                }),
+            },
+        );
+        spool.submit(&request).unwrap();
+        host.pump();
+        raise_alerts(&mut alerter, &host, &mut out);
+        let told = String::from_utf8(std::mem::take(&mut out)).unwrap();
+        assert!(told.contains("● 1 waiting") && told.contains("Codex asks to run Bash"));
+        assert!(
+            !told.contains("deploy") && !told.contains("secret-project"),
+            "a notification carries no command or directory: {told:?}"
+        );
+
+        raise_alerts(&mut alerter, &host, &mut out);
+        assert!(out.is_empty(), "a card is announced once");
+
+        host.command(BoardCommand::Approve(None));
+        raise_alerts(&mut alerter, &host, &mut out);
+        assert_eq!(out, b"\x1b]2;Automexia agents\x07");
+    }
+
+    #[test]
+    fn alerts_can_be_switched_off_on_the_board() {
+        assert!(matches!(
+            action(&["board", "--no-alerts"]),
+            Action::Board(BoardArgs {
+                no_alerts: true,
+                ..
+            })
+        ));
+        assert!(matches!(
+            action(&["board"]),
+            Action::Board(BoardArgs {
+                no_alerts: false,
+                ..
+            })
+        ));
     }
 
     #[test]

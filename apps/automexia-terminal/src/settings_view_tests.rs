@@ -1990,7 +1990,7 @@ fn color_editor_graphic_tracks_valid_unsaved_draft_and_keeps_last_valid_on_error
         SettingValue::Color(theme_error_tint),
         "the unsaved draft leaves the stored color at the theme's tint"
     );
-    assert!(replace_color(&mut view, "#123"));
+    assert!(replace_color(&mut view, "#12"));
     let mut invalid = Raster::new(1.0);
     view.paint(&mut invalid, theme());
     assert!(
@@ -6627,6 +6627,206 @@ fn shared_color_picker_keyboard_shortcuts_respect_modifiers_ime_and_text_editors
     assert_eq!(text.color_editor.as_ref().unwrap().focus, ColorFocus::Apply);
 }
 
+fn draft_of(view: &SettingsView) -> String {
+    view.color_editor.as_ref().unwrap().draft.clone()
+}
+
+#[test]
+fn shared_color_picker_paste_reads_other_color_notations() {
+    let mut view = opened_color(false);
+    for (pasted, expected) in [
+        ("#F80", "#FF8800"),
+        ("ff8800", "#FF8800"),
+        ("  #00ff80 \r\n", "#00ff80"),
+        ("rgb(1, 2, 3)", "#010203"),
+        ("hsl(0, 100%, 50%);", "#FF0000"),
+        ("rgba(4, 5, 6, 1)", "#040506"),
+    ] {
+        assert!(replace_color(&mut view, pasted), "{pasted:?}");
+        assert_eq!(draft_of(&view), expected, "{pasted:?}");
+    }
+    let before = draft_of(&view);
+    for (pasted, reason) in [
+        ("tomato soup please", "Could not read that color."),
+        (" \r\n ", "Could not read that color."),
+        ("rgb(300, 0, 0)", "Could not read that color."),
+        ("rgba(1, 2, 3, 0.5)", "cannot be transparent here."),
+    ] {
+        assert!(!replace_color(&mut view, pasted), "{pasted:?}");
+        assert_eq!(draft_of(&view), before, "{pasted:?}");
+        assert!(view.accessibility_summary().contains(reason), "{pasted:?}");
+    }
+    assert!(replace_color(&mut view, "#112233"));
+    assert!(!view.accessibility_summary().contains("Could not read"));
+
+    let mut alpha = opened_color(true);
+    assert!(replace_color(&mut alpha, "rgb(1 2 3 / 50%)"));
+    assert_eq!(draft_of(&alpha), "#01020380");
+}
+
+#[test]
+fn shared_color_picker_paste_keeps_ordinary_editing_for_fragments() {
+    let mut view = opened_color(false);
+    assert!(replace_color(&mut view, "#1122"));
+    assert!(view.paste("33"));
+    assert_eq!(draft_of(&view), "#112233");
+    // Three digits added to a partly typed value are not read as `#RGB`.
+    assert!(replace_color(&mut view, "#1122"));
+    assert!(view.paste("333"));
+    assert_eq!(draft_of(&view), "#1122333");
+    // A whole color replaces a partly typed one.
+    assert!(view.paste("rgb(9, 8, 7)"));
+    assert_eq!(draft_of(&view), "#090807");
+}
+
+#[test]
+fn shared_color_picker_swatches_keep_the_draft_opacity() {
+    let pick = |view: &mut SettingsView, tab: ColorFocus| {
+        view.paint(&mut Raster::new(1.0), theme());
+        view.activate_color(tab);
+        let swatch = view.color_palette_colors()[0];
+        view.activate_color(ColorFocus::Swatch(0));
+        swatch
+    };
+    let mut view = opened_color(true);
+    assert!(replace_color(&mut view, "#11223380"));
+    let [red, green, blue, _] = pick(&mut view, ColorFocus::Suggested);
+    assert_eq!(
+        editor_value(view.color_editor.as_ref().unwrap()),
+        Some(SettingValue::Color([red, green, blue, 0x80]))
+    );
+    view.paint(&mut Raster::new(1.0), theme());
+    let editor = view.color_editor.as_ref().unwrap();
+    let colors = view.color_palette_colors();
+    assert!(color_picker::swatch_selected(colors[0], &colors, editor));
+
+    // A saved translucent color brings its own opacity with it.
+    view.set_color_favorites(&[[9, 8, 7, 64]]);
+    pick(&mut view, ColorFocus::Favorites);
+    assert_eq!(draft_of(&view), "#09080740");
+
+    // Nothing visible to keep from a fully transparent draft.
+    let mut clear = opened_color(true);
+    assert!(replace_color(&mut clear, "#11223300"));
+    let [.., alpha] = {
+        pick(&mut clear, ColorFocus::Suggested);
+        match editor_value(clear.color_editor.as_ref().unwrap()) {
+            Some(SettingValue::Color(color)) => color,
+            other => panic!("unexpected draft {other:?}"),
+        }
+    };
+    assert_eq!(alpha, 255);
+}
+
+#[test]
+fn shared_color_picker_apply_without_a_change_writes_nothing() {
+    for alpha in [false, true] {
+        let mut view = opened_color(alpha);
+        named(&mut view, NamedKey::Enter);
+        assert!(view.color_editor.is_none());
+        assert!(view.is_open());
+        assert!(view.take_edit().is_none());
+        assert!(view.take_color_favorite_intent().is_none());
+    }
+    // Typing the value it already had is not a change either.
+    let mut view = opened_color(false);
+    assert!(replace_color(&mut view, "#112233"));
+    named(&mut view, NamedKey::Enter);
+    assert!(view.color_editor.is_none());
+    assert!(view.take_edit().is_none());
+    assert!(view.take_color_favorite_intent().is_none());
+}
+
+fn tab_color_view(has_color: bool) -> SettingsView {
+    let mut entry = SettingDescriptor::boolean(
+        SettingId::new("tab.color").unwrap(),
+        Section::Appearance,
+        "Tab color",
+        "Choose a tab accent.",
+        true,
+        true,
+    );
+    entry.kind = SettingKind::Color { alpha: false };
+    entry.value = SettingValue::Color([10, 20, 30, 255]);
+    entry.default = SettingValue::Color([10, 20, 30, 255]);
+    let mut view = SettingsView::default();
+    view.fit(720.0, 560.0, 14.0);
+    view.open(Catalog::new(1, vec![entry]).unwrap());
+    view.open_tab_color_editor(
+        crate::context::TabColorTarget::for_test(vec![7]),
+        has_color,
+    );
+    assert!(view.color_editor.is_some());
+    view
+}
+
+#[test]
+fn tab_without_a_color_opens_empty_and_can_take_the_theme_accent() {
+    let mut view = tab_color_view(false);
+    assert_eq!(draft_of(&view), "");
+    assert!(view.accessibility_summary().contains("No color set"));
+    view.paint(&mut Raster::new(1.0), theme());
+    named(&mut view, NamedKey::Enter);
+    assert!(view.color_editor.is_some(), "nothing to apply yet");
+    assert!(view.take_tab_color_edit().is_none());
+    // The accent that used to be preselected is now an explicit choice.
+    assert!(view.paste("#0A141E"));
+    named(&mut view, NamedKey::Enter);
+    assert_eq!(
+        view.take_tab_color_edit().map(|(_, color)| color),
+        Some(Some([10, 20, 30, 255]))
+    );
+    assert!(!view.is_open());
+}
+
+#[test]
+fn tab_color_unchanged_apply_and_reset_of_no_color_write_nothing() {
+    let mut colored = tab_color_view(true);
+    assert_eq!(draft_of(&colored), "#0A141E");
+    named(&mut colored, NamedKey::Enter);
+    assert!(colored.take_tab_color_edit().is_none());
+    assert!(!colored.is_open());
+
+    let mut empty = tab_color_view(false);
+    empty.activate_color(ColorFocus::Reset);
+    assert!(empty.confirmation.is_none());
+    assert!(empty.take_tab_color_edit().is_none());
+    assert!(!empty.is_open());
+}
+
+#[test]
+#[ignore = "same-host color editor paint benchmark; run explicitly with --ignored"]
+fn color_editor_paint_benchmark() {
+    let mut view = opened_color(true);
+    let favorites: Vec<[u8; 4]> =
+        (0..16).map(|value| [value * 15, 40, 80, 255]).collect();
+    view.set_color_favorites(&favorites);
+    assert!(replace_color(&mut view, "#01020380"));
+    let mut raster = Raster::new(1.0);
+    view.paint(&mut raster, theme());
+    view.activate_color(ColorFocus::Favorites);
+    let mut reports = Vec::new();
+    for (width, height) in [(720.0, 560.0), (1920.0, 1080.0)] {
+        view.fit(width, height, 16.0);
+        let mut samples = Vec::new();
+        for iteration in 0..220 {
+            raster.rects.clear();
+            raster.shapes.clear();
+            raster.text.clear();
+            let start = std::time::Instant::now();
+            view.paint(std::hint::black_box(&mut raster), theme());
+            let elapsed = start.elapsed().as_nanos();
+            assert_eq!(view.color_palette_colors().len(), 16);
+            if iteration >= 20 {
+                samples.push(elapsed);
+            }
+        }
+        samples.sort_unstable();
+        reports.push(serde_json::json!({"viewport": [width, height], "samples": samples.len(), "warmup": 20, "paint_ns": {"p50": samples[99], "p95": samples[189]}, "scope": "color editor draw emission with 16 favorites; excludes GPU/present"}));
+    }
+    println!("{}", serde_json::json!({"color_editor": reports}));
+}
+
 #[test]
 fn shared_color_picker_keyboard_offers_swatches_without_implicit_apply() {
     let mut view = opened_color(false);
@@ -6774,20 +6974,14 @@ fn color_editor_repeats_and_invalid_or_oversized_drafts_never_apply() {
     }
     assert!(view.color_editor.is_some());
     assert!(view.take_edit().is_none());
-    for invalid in ["", "#123", "#GG1122", "112233", "#11223380", "##11223"] {
+    for invalid in ["", "#12", "#GG1122", "1122", "#11223380", "##11223"] {
         assert!(replace_color(&mut view, invalid));
         named(&mut view, NamedKey::Enter);
         assert!(view.take_edit().is_none());
         assert!(view.color_editor.is_some());
         assert!(view.accessibility_summary().contains("Apply unavailable"));
     }
-    for rejected in [
-        "#112233\n",
-        "#112233\u{202e}",
-        "界",
-        "#112233445566",
-        "#112233 ",
-    ] {
+    for rejected in ["#112233\u{202e}", "界", "#112233445566"] {
         let before = view.color_editor.as_ref().unwrap().draft.clone();
         assert!(!replace_color(&mut view, rejected));
         assert_eq!(view.color_editor.as_ref().unwrap().draft, before);
@@ -6996,8 +7190,10 @@ fn color_editor_pointer_requires_current_geometry_and_matching_release_and_cance
     assert!(view.is_open());
     assert!(view.take_edit().is_none());
     named(&mut view, NamedKey::Enter);
+    assert!(replace_color(&mut view, "#0A0B0C"));
     view.event(&WindowEvent::Focused(false), ModifiersState::empty(), 1.25);
-    assert!(view.color_editor.is_none());
+    assert_eq!(view.color_editor.as_ref().unwrap().draft, "#0A0B0C");
+    assert!(view.take_edit().is_none());
     assert!(view.pressed.is_none());
 }
 
@@ -9358,7 +9554,7 @@ fn shared_color_picker_custom_apply_favorites_cancel_reset_and_invalid_are_disti
         if action == ColorFocus::Apply {
             assert!(matches!(
                 view.take_color_favorite_intent(),
-                Some(ColorFavoriteIntent::Remember([18, 52, 86, 120]))
+                Some(ColorFavoriteIntent::RememberTyped([18, 52, 86, 120]))
             ));
             assert!(view.take_edit().is_some());
         } else {
@@ -9564,13 +9760,13 @@ fn shared_color_picker_selection_keeps_swatch_pixels_and_small_windows_keep_hex(
         false,
     );
     assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
-    assert!(replace_color(&mut view, "#112233"));
+    assert!(replace_color(&mut view, "#112234"));
     named(&mut view, NamedKey::ArrowDown);
     assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
     named(&mut view, NamedKey::Enter);
     assert!(matches!(
         view.take_edit().unwrap().change,
-        Change::Set(SettingValue::Color([17, 34, 51, 255]))
+        Change::Set(SettingValue::Color([17, 34, 52, 255]))
     ));
 }
 
@@ -9846,6 +10042,40 @@ fn interface_header_tabs_sections_are_ordered_searchable_and_do_not_steal_focus(
         view.paint(&mut Raster::new(scale), theme());
         assert_eq!(view.title(), "Terminal Appearance");
         assert!(view.rows.iter().all(|row| row.section.is_none()));
+    }
+}
+
+#[test]
+fn command_spacing_rows_are_grouped_and_found_by_search_on_the_background_page() {
+    let base = rio_backend::config::Config::default();
+    for (width, height, scale) in [(360.0, 540.0, 1.0), (960.0, 740.0, 1.5)] {
+        let mut view = dependent_settings_view(
+            &base,
+            &Default::default(),
+            "interface.background.opacity",
+        );
+        view.fit(width, height, 16.0);
+        view.paint(&mut Raster::new(scale), theme());
+        let headings: Vec<_> = view.rows.iter().filter_map(|row| row.section).collect();
+        assert_eq!(
+            headings.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+            ["Command spacing"]
+        );
+        view.focus = Focus::Search;
+        assert!(view.paste("vertical spacing"));
+        view.paint(&mut Raster::new(scale), theme());
+        assert_eq!(
+            view.rows
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "interface.background.spacing-between-commands",
+                "interface.background.spacing-below-information-bar",
+                "interface.background.spacing-above-timestamp",
+            ]
+        );
+        assert_eq!(view.rows[0].section.unwrap().0, "Command spacing");
     }
 }
 

@@ -953,7 +953,7 @@ def run_step(policy: dict[str, Any], step: str) -> None:
             run(["cargo", "+nightly-2026-08-25", "test", "-p", "rio-vt", "--lib", "--no-default-features", "-Zbuild-std", "--target", "x86_64-unknown-linux-gnu", "--locked"], f"{sanitizer} sanitizer rio-vt", policy, timeout=30 * 60, extra_environment=environment)
     elif step == "fuzz":
         require_linux_deep_profile()
-        for target in ("vt_parser", "osc_metadata", "control_string_bounds", "image_decoder", "openssh_inventory", "config_migration", "semantic_classification", "label_sanitization", "quick_action_projection", "quick_action_packs", "quick_action_imports", "connection_planning", "ecosystem_bundle", "ghostty_keybindings", "ghostty_migration", "semantic_surfaces"):
+        for target in ("vt_parser", "osc_metadata", "control_string_bounds", "image_decoder", "openssh_inventory", "config_migration", "semantic_classification", "label_sanitization", "quick_action_projection", "quick_action_packs", "quick_action_imports", "connection_planning", "ecosystem_bundle", "ghostty_keybindings", "ghostty_migration", "semantic_surfaces", "update_release_metadata"):
             corpora = [f"fuzz/corpus/{target}", f"fuzz/seeds/{target}"] if target in ("semantic_surfaces", "vt_parser") else []
             if corpora:
                 (ROOT / corpora[0]).mkdir(parents=True, exist_ok=True)

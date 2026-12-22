@@ -6,22 +6,27 @@ name: Runner capacity retry
 # check until somebody re-runs it by hand.
 #
 # A running workflow cannot re-run itself, so this small workflow reacts to the
-# finished CI run. tools/ci/retry_unacquired_jobs.py re-runs the failed jobs only
-# when every job that did not pass never received a runner; a real failure, a
-# newer push, a person's cancellation and fork runs are never retried. A run gets
-# at most three attempts in total. It checks out nothing from the pull request:
-# it runs the script from the default branch and only calls the Actions API.
+# finished CI run, and to the finished first-alpha release build, whose six
+# macOS jobs lose a runner far more often, and to the release train, for the
+# same build rehearsed on Saturday and the upgrade check behind it. tools/ci/retry_unacquired_jobs.py
+# re-runs the failed jobs only when every job that did not pass never received a
+# runner (the release build's own final gate, which fails because of such a job,
+# is re-run with it); a real failure, a newer push, a person's cancellation and
+# fork runs are never retried. A CI or release train run gets at most three
+# attempts in total and the release build five. It checks out nothing from the pull request or from
+# the dispatched branch: it runs the script from the default branch and only
+# calls the Actions API. It never publishes anything.
 # Set the repository variable AUTOMEXIA_CI_CAPACITY_RETRY to `off` to stop it.
-# `workflow_dispatch` reports the decision for any CI run id without changing
-# anything unless `apply` is set. See docs/CI-ASSURANCE.md.
+# `workflow_dispatch` reports the decision for any allow-listed run id without
+# changing anything unless `apply` is set. See docs/CI-ASSURANCE.md.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] reads only the run id and calls the Actions API; nothing from the pull request is checked out or executed
-    workflows: [CI]
+    workflows: [CI, First alpha release, Release train]
     types: [completed]
   workflow_dispatch:
     inputs:
       run_id:
-        description: Numeric id of the CI run to inspect
+        description: Numeric id of the CI, first-alpha or release train run to inspect
         required: true
         type: string
       apply:
