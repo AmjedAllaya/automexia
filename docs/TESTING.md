@@ -3004,6 +3004,25 @@ read all leave the changelog and every fragment as they were. A real-data test
 parses every fragment in `changes/`, and the repository validation runs the same
 format check so a malformed fragment fails its own pull request.
 
+`test_release_notes.py` proves that `tools/ci/release_notes.py` drafts the notes of a
+synthetic next version from the template and fragments with the fixed sections in
+order, the generated download guide, the shared signing and verification text,
+absolute links at the release tag, the compare link and carried-forward known
+issues, and that generation is repeatable and never overwrites a reviewed file. It
+bounds the highlights to five, one sentence and 300 characters each, so one large
+fragment cannot fill the list, and orders them security, breaking changes, added,
+fixed, changed, removed. The `check` command is mutation tested: a leftover `DRAFT`
+marker (accepted only by `--allow-draft`), a missing or reordered section, zero or
+six highlights, an over-long highlight, a wrong download link, an edited signing,
+key or upgrade text, a relative, plain-http or credentialed link, a local path, a
+placeholder, a byte-order mark, Windows line endings, control and bidirectional
+characters, an oversized file, a wrong title and a compare link to another tag each
+fail with a named reason, while legacy notes without the format marker pass only
+under `--all`. A real-data test checks every notes file in the repository, and the
+publisher tests prove that the per-version file is read first, that a commit from
+before the folder existed falls back to the single file, and that the pointer left
+at the old path can never be published.
+
 `test_release_manifest.py` rejects missing/duplicate/wrong-platform assets,
 vendor-only SBOMs, version drift and private scanner paths. Platform mutation
 tests reject missing QA/reproducibility targets or unbound package inputs.
