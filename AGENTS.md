@@ -146,6 +146,16 @@ A shared directory is not exclusive ownership. Identify task-owned files/contrac
 
 ## Git, integration, and publication
 
+### Git flow
+
+1. One change per branch and pull request, with its tests and, where users are affected, documentation and a changelog fragment.
+2. Bring the branch up to date with `main` and let every required check pass on that head. A skipped, cancelled or queued required check has not passed.
+3. Squash-merge one pull request at a time with `python3 tools/ci/merge_gate.py merge <number>`. Once the repository owner has authorized this flow, a passing gate needs no further approval.
+4. Retest the merged result with `python3 tools/ci/merge_gate.py verify <number> --wait 180`. It deletes the branch only after the checks pass.
+5. While `main` is red, merge only the fix or revert (`--repairs-main`).
+
+This flow covers merging and deleting merged branches, not releases or publishing.
+
 ### No AI-assistant attribution
 
 Work is credited to the people responsible for it, never to the assistant that helped write it. No label or approval turns this rule off.

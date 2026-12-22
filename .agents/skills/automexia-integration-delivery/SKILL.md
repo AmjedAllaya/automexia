@@ -31,6 +31,8 @@ Re-read task-owned content immediately before staging or conflict resolution.
 
 ## Conflict resolution
 
+Merge only through the Git flow in `AGENTS.md`, using `tools/ci/merge_gate.py`; merging needs the same authorization as any other delivery step.
+
 Use [references/conflict-resolution.md](references/conflict-resolution.md) only when actual conflicts exist. For each unmerged path, inspect the base, ours/theirs, contributing intent as needed, authoritative owner, important callers/tests, and coupled generated/configuration owners. Avoid wholesale ours/theirs replacement without evidence.
 
 After resolution, verify no unmerged entries/conflict markers remain, compare only the affected result against relevant parents/base, and run the gates invalidated by the resolved change.

@@ -193,4 +193,8 @@ server-enforce; the authenticated release audit therefore fails closed until
 the required external governance is in place. Maintainers squash-merge and delete
 the source branch; force pushes to `main` are prohibited.
 
+Maintainers merge through the [merge gate](docs/CI-ASSURANCE.md#merge-gate),
+which refuses a branch that is behind `main` or not fully green, retests the
+merged result and only then deletes the branch.
+
 Security reports must follow `SECURITY.md`, not public issues.

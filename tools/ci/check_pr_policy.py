@@ -45,6 +45,8 @@ PROTECTED_EXACT_PATHS = {
     ".github/repository-protection.json",
     ".claude/settings.json",
     "tools/ci/check_attribution.py",
+    "tools/ci/merge_gate.py",
+    "tools/ci/test_merge_gate.py",
     "tools/ci/test_attribution.py",
     "docs/SESSION-LAUNCH-BROKER.md",
     "tools/ci/check_pr_policy.py",
