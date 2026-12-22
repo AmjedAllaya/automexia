@@ -358,6 +358,12 @@ permissions and that the tools run from the code checkout. `test_train_report.py
 every row, the decision, the page against golden files and the writes against an in-memory
 GitHub with the same path allowlist as the real client.
 
+The report also reads the releases, the merged pull requests, the incident and train issues,
+the runs of the release build and of CI on `main`, and the open issues, for its
+[delivery metrics](RELEASE-TRAIN.md#delivery-metrics). These are bounded, read-only requests
+within the permissions above. A failed read is shown in the report and changes no decision.
+`test_release_metrics.py` holds one test for each definition.
+
 ## Release freeze check
 
 `.github/workflows/release-freeze.yml` runs on the pull request events that can change the
