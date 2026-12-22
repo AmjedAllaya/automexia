@@ -342,7 +342,9 @@ pub fn validate_model_response(
         || response.text.is_empty()
         || response.text.len() > Limits::MODEL_RESPONSE_BYTES
         || response.text.nfc().ne(response.text.chars())
-        || response.text.chars().any(is_output_control)
+        || response.text.chars().any(|character| {
+            character != '\r' && automexia_text::is_forbidden_in_lines(character)
+        })
     {
         return Err(ModelSuggestionError::InvalidResponse);
     }
@@ -413,11 +415,6 @@ fn hex_digest(bytes: &[u8]) -> String {
         output.push(char::from(HEX[usize::from(byte & 0x0f)]));
     }
     output
-}
-
-fn is_output_control(character: char) -> bool {
-    (character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
-        || matches!(character, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 #[derive(Debug)]

@@ -220,10 +220,7 @@ fn normalize_inventory(names: Vec<String>) -> (Vec<String>, bool) {
         .into_iter()
         .take(MAX_INSTALLED_FAMILIES * 4)
         .filter(|name| {
-            valid_family(name)
-                && !name.chars().any(
-                    |c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'),
-                )
+            valid_family(name) && !name.chars().any(automexia_text::is_forbidden)
         })
         .map(|name| (name.to_lowercase(), name))
         .collect();

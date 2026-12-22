@@ -412,10 +412,7 @@ impl CredentialEditor {
                 }
             }
             CredentialAction::Append(value) if self.text_focused() => {
-                if value
-                    .chars()
-                    .any(super::controller::unsafe_metadata_character)
-                {
+                if value.chars().any(automexia_text::is_forbidden) {
                     self.notice = Some(TEXT_NOT_ALLOWED);
                     return CredentialEffect::None;
                 }

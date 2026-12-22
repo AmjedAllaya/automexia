@@ -918,7 +918,7 @@ fn validate_public_text(
 ) -> Result<(), ProviderActionError> {
     if (required && value.is_empty())
         || value.len() > MAX_STRING_BYTES
-        || value.chars().any(unsafe_character)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return Err(ProviderActionError::new(
             ProviderActionErrorCode::UnsafePublicText,
@@ -949,18 +949,6 @@ fn validate_identifier(
         ));
     }
     Ok(())
-}
-
-fn unsafe_character(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}'
-                | '\u{feff}'
-        )
 }
 
 pub const fn provider_slug(provider: ProviderKind) -> &'static str {

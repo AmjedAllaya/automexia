@@ -10044,6 +10044,40 @@ fn interface_header_tabs_sections_are_ordered_searchable_and_do_not_steal_focus(
 }
 
 #[test]
+fn command_spacing_rows_are_grouped_and_found_by_search_on_the_background_page() {
+    let base = rio_backend::config::Config::default();
+    for (width, height, scale) in [(360.0, 540.0, 1.0), (960.0, 740.0, 1.5)] {
+        let mut view = dependent_settings_view(
+            &base,
+            &Default::default(),
+            "interface.background.opacity",
+        );
+        view.fit(width, height, 16.0);
+        view.paint(&mut Raster::new(scale), theme());
+        let headings: Vec<_> = view.rows.iter().filter_map(|row| row.section).collect();
+        assert_eq!(
+            headings.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+            ["Command spacing"]
+        );
+        view.focus = Focus::Search;
+        assert!(view.paste("vertical spacing"));
+        view.paint(&mut Raster::new(scale), theme());
+        assert_eq!(
+            view.rows
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "interface.background.spacing-between-commands",
+                "interface.background.spacing-below-information-bar",
+                "interface.background.spacing-above-timestamp",
+            ]
+        );
+        assert_eq!(view.rows[0].section.unwrap().0, "Command spacing");
+    }
+}
+
+#[test]
 fn tag_style_font_picker_is_keyboard_accessible_and_returns_to_owning_row() {
     for single in [false, true] {
         let mut view = workflow_tag_view();
@@ -10668,5 +10702,128 @@ fn the_tag_list_sits_right_under_the_sample_tags_with_no_hole_between() {
             list.y + list.height <= panel.y + panel.height,
             "{width}x{height}: the list stays inside the preview panel"
         );
+    }
+}
+
+#[test]
+fn wsl_profile_confirmation_waits_for_a_yes_and_never_clips_its_buttons() {
+    use crate::automexia::wsl_resources::{
+        config::ConfigFile, profile::Record, ConfigState, Ready, Snapshot,
+    };
+    let snapshot = Snapshot::Ready(Box::new(Ready {
+        version: [2, 4, 13],
+        distributions: 1,
+        running: 1,
+        host_bytes: Some(34_000_000_000),
+        config: ConfigState::Loaded {
+            exists: false,
+            file: ConfigFile::default(),
+        },
+        record: Record::default(),
+    }));
+    let row = SettingId::new("shell.wsl.low-memory").unwrap();
+    let mut view = SettingsView::default();
+    view.fit(960.0, 620.0, 16.0);
+    view.open(
+        Catalog::new(
+            1,
+            crate::settings_wsl::rows(&snapshot, &wsl_warm(), None).unwrap(),
+        )
+        .unwrap(),
+    );
+
+    view.activate_target(Target::Control(row.clone(), 1));
+    assert!(
+        view.take_edit().is_none(),
+        "nothing is written before a yes"
+    );
+
+    // Tall enough for a short question, too narrow and short for this one.
+    view.fit(320.0, 240.0, 16.0);
+    view.paint(&mut Raster::new(1.0), theme());
+    settings_letter(&mut view, "y");
+    assert!(view.confirmation.is_some() && view.take_edit().is_none());
+
+    view.fit(960.0, 620.0, 16.0);
+    view.paint(&mut Raster::new(1.0), theme());
+    let geometry = view.confirmation_geometry;
+    assert!(
+        geometry.accept.y + geometry.accept.height
+            <= geometry.card.y + geometry.card.height
+    );
+    settings_letter(&mut view, "y");
+    assert_eq!(
+        view.take_edit(),
+        Some(Edit {
+            revision: 1,
+            id: row,
+            change: Change::Activate
+        })
+    );
+}
+
+#[test]
+fn wsl_memory_limit_is_picked_in_steps_and_reset_without_a_question() {
+    use crate::automexia::wsl_resources::{
+        config::ConfigFile, profile::Record, ConfigState, Ready, Snapshot,
+    };
+    let snapshot = Snapshot::Ready(Box::new(Ready {
+        version: [2, 4, 13],
+        distributions: 1,
+        running: 0,
+        host_bytes: Some(34_000_000_000),
+        config: ConfigState::Loaded {
+            exists: false,
+            file: ConfigFile::default(),
+        },
+        record: Record::default(),
+    }));
+    let row = SettingId::new("shell.wsl.low-memory-limit").unwrap();
+    let rows = crate::settings_wsl::rows(&snapshot, &wsl_warm(), None).unwrap();
+    let mut view = SettingsView::default();
+    view.fit(960.0, 620.0, 16.0);
+    view.open(Catalog::new(1, rows).unwrap());
+
+    view.activate_target(Target::Control(row.clone(), 1));
+    let change = view.take_edit().unwrap();
+    assert_eq!(change.id, row);
+    assert_eq!(change.change, Change::Set(SettingValue::Number(9.0)));
+    assert!(view.confirmation.is_none(), "picking a size writes nothing");
+
+    view.activate_target(Target::Reset);
+    assert!(view.confirmation.is_none());
+    assert_eq!(view.take_edit().unwrap().change, Change::Reset);
+}
+
+#[test]
+fn wsl_time_after_closing_changes_and_resets_without_a_question() {
+    use crate::automexia::wsl_resources::{Snapshot, Unsupported};
+    // An installed WSL too old for profiles still has a time after closing.
+    let snapshot = Snapshot::Unsupported(Unsupported::OldWsl(Some([1, 2, 5])));
+    let row = SettingId::new("shell.wsl.after-close").unwrap();
+    let rows = crate::settings_wsl::rows(&snapshot, &wsl_warm(), None).unwrap();
+    let mut view = SettingsView::default();
+    view.fit(960.0, 620.0, 16.0);
+    view.open(Catalog::new(1, rows).unwrap());
+
+    view.activate_target(Target::Control(row.clone(), 1));
+    let change = view.take_edit().unwrap();
+    assert_eq!(change.id, row);
+    assert_eq!(
+        change.change,
+        Change::Set(SettingValue::Choice("240".into()))
+    );
+    assert!(view.confirmation.is_none());
+
+    view.activate_target(Target::Reset);
+    assert!(view.confirmation.is_none());
+    assert_eq!(view.take_edit().unwrap().change, Change::Reset);
+}
+
+fn wsl_warm() -> crate::settings_wsl::Warm {
+    crate::settings_wsl::Warm {
+        keep_warm: true,
+        configured: None,
+        chosen: None,
     }
 }

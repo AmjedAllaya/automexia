@@ -368,24 +368,10 @@ fn is_grapheme_boundary(value: &str, offset: usize) -> bool {
             .any(|(candidate, _)| candidate == offset)
 }
 
-fn has_bidi_control(value: &str) -> bool {
-    value.chars().any(|character| {
-        matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
-    })
-}
-
 fn bounded_plain(value: &str, maximum: usize, allow_empty: bool) -> bool {
     value.len() <= maximum
         && (allow_empty || !value.trim().is_empty())
-        && !value.chars().any(char::is_control)
-        && !has_bidi_control(value)
+        && !value.chars().any(automexia_text::is_forbidden)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -610,7 +596,7 @@ impl Candidate {
         if self.insertion.len() > SuggestionLimits::CANDIDATE_BYTES
             || self.insertion.is_empty()
             || self.insertion.contains(['\0', '\r', '\n'])
-            || has_bidi_control(&self.insertion)
+            || self.insertion.chars().any(automexia_text::is_forbidden)
             || !bounded_plain(&self.display, SuggestionLimits::CANDIDATE_BYTES, false)
             || !bounded_plain(
                 &self.description,
@@ -766,7 +752,7 @@ impl NativeEditorReplacement {
         if self.insertion.is_empty()
             || self.insertion.len() > SuggestionLimits::CANDIDATE_BYTES
             || self.insertion.contains(['\0', '\r', '\n'])
-            || has_bidi_control(&self.insertion)
+            || self.insertion.chars().any(automexia_text::is_forbidden)
             || self.replacement_span.start > self.replacement_span.end
             || self.execute
         {

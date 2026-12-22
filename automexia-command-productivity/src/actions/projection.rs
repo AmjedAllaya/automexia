@@ -1193,7 +1193,7 @@ fn command_tokens(
 
 fn ps_quote(value: &str) -> Result<String, ProjectionReason> {
     if value.chars().any(|character| {
-        projection_control(character)
+        automexia_text::is_forbidden(character)
             || matches!(character, '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}')
     }) {
         return Err(ProjectionReason::UnrepresentableLiteral);
@@ -1202,21 +1202,21 @@ fn ps_quote(value: &str) -> Result<String, ProjectionReason> {
 }
 
 fn bash_quote(value: &str) -> Result<String, ProjectionReason> {
-    if value.chars().any(projection_control) {
+    if value.chars().any(automexia_text::is_forbidden) {
         return Err(ProjectionReason::UnrepresentableLiteral);
     }
     Ok(format!("'{}'", value.replace('\'', "'\\''")))
 }
 
 fn zsh_quote(value: &str) -> Result<String, ProjectionReason> {
-    if value.chars().any(projection_control) {
+    if value.chars().any(automexia_text::is_forbidden) {
         return Err(ProjectionReason::UnrepresentableLiteral);
     }
     Ok(format!("'{}'", value.replace('\'', "'\\''")))
 }
 
 fn fish_quote(value: &str) -> Result<String, ProjectionReason> {
-    if value.chars().any(projection_control) {
+    if value.chars().any(automexia_text::is_forbidden) {
         return Err(ProjectionReason::UnrepresentableLiteral);
     }
     Ok(format!(
@@ -1227,7 +1227,7 @@ fn fish_quote(value: &str) -> Result<String, ProjectionReason> {
 
 fn cmd_quote(value: &str) -> Result<String, ProjectionReason> {
     if value.chars().any(|character| {
-        projection_control(character)
+        automexia_text::is_forbidden(character)
             || matches!(
                 character,
                 '%' | '!' | '^' | '&' | '|' | '<' | '>' | '(' | ')' | '"'
@@ -1413,7 +1413,7 @@ fn is_digest(value: &str) -> bool {
 fn safe_label(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_STRING_BYTES
-        && !value.chars().any(projection_control)
+        && !value.chars().any(automexia_text::is_forbidden)
 }
 
 fn safe_inventory_name(value: &str) -> bool {
@@ -1436,16 +1436,4 @@ fn executable_id(value: &str) -> bool {
         && value.bytes().all(|byte| {
             byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-')
         })
-}
-
-fn projection_control(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
 }

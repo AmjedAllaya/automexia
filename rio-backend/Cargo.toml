@@ -59,3 +59,6 @@ wayland = ["rio-vt/wayland", "rio-window?/wayland"]
 # native Vulkan/Metal backends aren't available, and as an opt-in for
 # librashader CRT/scanline filters on Linux/macOS). Implies `renderer`.
 wgpu = ["renderer", "dep:wgpu", "sugarloaf/wgpu", "rio-vt/wgpu"]
+
+[lints]
+workspace = true

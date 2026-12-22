@@ -378,10 +378,7 @@ pub struct SessionFacts {
 pub fn valid_os_name(value: &str) -> bool {
     value.len() <= 256
         && !value.trim().is_empty()
-        && !value.chars().any(|ch| {
-            ch.is_control()
-                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
+        && !value.chars().any(automexia_text::is_forbidden)
 }
 
 impl fmt::Debug for SessionFacts {

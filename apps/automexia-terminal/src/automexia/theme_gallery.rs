@@ -45,10 +45,7 @@ impl ThemeSelection {
 pub fn valid_name(name: &str) -> bool {
     !name.trim().is_empty()
         && name.len() <= MAX_NAME_BYTES
-        && !name.chars().any(|ch| {
-            ch.is_control()
-                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
+        && !name.chars().any(automexia_text::is_forbidden)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
