@@ -1286,13 +1286,14 @@ pub struct TunnelReviewView {
     pub blocking: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectionReviewView {
     pub layout: HubLayout,
     /// The name the person knows this connection by, or empty when the review
-    /// has none.
-    #[serde(default)]
+    /// has none. It can be a private alias from the ssh config, so it is for
+    /// the screen only: it is never serialized and `Debug` leaves it out.
+    #[serde(skip)]
     pub title: String,
     pub sections: Vec<ReviewSectionView>,
     #[serde(default)]
@@ -1305,6 +1306,24 @@ pub struct ConnectionReviewView {
     #[serde(default)]
     pub allow_session_enabled: bool,
     pub accessibility_tree: Vec<AccessibilityNode>,
+}
+
+impl fmt::Debug for ConnectionReviewView {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConnectionReviewView")
+            .field("layout", &self.layout)
+            .field("sections", &self.sections)
+            .field("tunnels", &self.tunnels)
+            .field("changed_fields", &self.changed_fields)
+            .field("warnings", &self.warnings)
+            .field("primary_label", &self.primary_label)
+            .field("execution_enabled", &self.execution_enabled)
+            .field("approval_action_enabled", &self.approval_action_enabled)
+            .field("allow_session_enabled", &self.allow_session_enabled)
+            .field("accessibility_tree", &self.accessibility_tree)
+            .finish_non_exhaustive()
+    }
 }
 
 pub fn project_connection_review(
