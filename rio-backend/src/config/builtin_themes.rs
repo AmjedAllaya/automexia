@@ -105,8 +105,8 @@ mod tests {
     fn every_bundled_theme_states_every_color_with_a_fixed_default() {
         // Colors left out of a theme take defaults (dark) or a light palette's
         // values; a bundled theme never relies on either.
-        let defaults = toml::Value::try_from(crate::config::colors::Colors::default())
-            .unwrap();
+        let defaults =
+            toml::Value::try_from(crate::config::colors::Colors::default()).unwrap();
         for builtin in BUILTIN_THEMES {
             let document: toml::Table = toml::from_str(builtin.source).unwrap();
             let colors = document["colors"].as_table().unwrap();
