@@ -3020,6 +3020,27 @@ the macOS image is named from the resolved version. The behavioral proof is a
 regression dispatch of the workflow from `main`, which builds and signs a bundle
 and never publishes.
 
+Rehearsal mode adds its own checks. `test_first_alpha.py` pins that a rehearsal
+builds only the current tip of `main` or of the train branch that carries the
+checkout's own version (another version's branch, a longer or shorter ref name,
+a stale or missing tip, a malformed hash and a wrong acknowledgement are each
+refused), that a release never leaves `main`, that the bundle name and manifest
+channel differ between the modes and an unknown mode is refused, and that the
+real workflow keeps the release signing key in a step that runs only in release
+mode and a generated, removed key in a step that runs only in rehearsal mode.
+Twenty-nine single drifts of the workflow around the signing steps, the manifest
+mode, the evidence job (its name, condition, needs, permissions, retention and
+secrets) and the train-branch lookup each fail the structure check.
+`test_rehearsal_evidence.py` builds a rehearsal bundle of eleven packages and both
+SBOMs and asserts the exact record, then removes the marker, the throwaway key, a
+package or an SBOM, swaps in a release manifest, a stable channel or another
+version, and feeds malformed job lists and duplicate keys; each is refused without
+echoing the input. A failed gate yields a `failed` record with no bundle, and the
+tool's expected job list is compared with the workflow's. `test_first_alpha_publish.py`
+asserts that the owner's publisher refuses a run whose evidence job ran, a bundle
+with the marker or the throwaway key, and a manifest on any channel but the
+release channel.
+
 These tests are local preparation evidence. Native Windows installer lifecycle,
 macOS Gatekeeper/notarization and the required controlled hardware jobs must
 still pass for the exact release source before publication.

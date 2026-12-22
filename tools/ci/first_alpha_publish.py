@@ -104,8 +104,10 @@ def validate_run(run: dict, jobs: list[dict], commit: str, run_id: int) -> None:
             raise ValueError("native job evidence is duplicate or incomplete")
         seen.add(job.get("id"))
         names.add(job.get("name"))
-        if job.get("name") == LEGACY_PUBLISHER and job.get("conclusion") == "skipped":
-            continue  # The original build-only workflow intentionally defers publication.
+        if job.get("name") == alpha.REHEARSAL_EVIDENCE_JOB and job.get("conclusion") != "skipped":
+            raise ValueError("a rehearsal run can never be published")
+        if job.get("name") in (LEGACY_PUBLISHER, alpha.REHEARSAL_EVIDENCE_JOB) and job.get("conclusion") == "skipped":
+            continue  # The original build-only workflow defers publication; a release skips the rehearsal record.
         if job.get("conclusion") != "success":
             raise ValueError("a required native job failed, was cancelled, or was skipped")
     for prefix, expected in REQUIRED_JOBS.items():
@@ -138,6 +140,8 @@ def validate_bundle(bundle: Path, wsl_distro: str | None = None) -> tuple[dict, 
     if bundle.is_symlink() or not bundle.is_dir():
         raise ValueError("bundle must be a real directory")
     paths = list(bundle.iterdir())
+    if any(path.name in (alpha.REHEARSAL_MARKER, "rehearsal.minisign.pub") for path in paths):
+        raise ValueError("a rehearsal bundle can never be published")
     if len(paths) != 16:
         raise ValueError("bundle must contain exactly 11 packages, 2 SBOMs, manifest, checksums and signature")
     names = [path.name for path in paths]
