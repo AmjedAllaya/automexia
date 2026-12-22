@@ -11,6 +11,7 @@ pub mod checksums;
 pub mod discovery;
 pub mod keys;
 pub mod protocol;
+pub mod receipt;
 pub mod release;
 pub mod version;
 
@@ -18,7 +19,8 @@ pub use artifact::{Arch, Package};
 pub use checksums::Checksums;
 pub use discovery::{newest_update, Candidate, ListingError};
 pub use keys::{ReleaseKey, RELEASE_KEYS};
+pub use receipt::{parse_receipt, ReceiptError, MAX_RECEIPT_BYTES, RECEIPT_FILE};
 pub use release::{
-    verify_release, Artifact, SignedRelease, VerifiedRelease, VerifyError,
+    verify_release, Artifact, ArtifactCheck, SignedRelease, VerifiedRelease, VerifyError,
 };
 pub use version::{Channel, Version};

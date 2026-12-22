@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "project": "automexia-terminal",
+  "version": "1.2.3-alpha",
+  "tag": "v1.2.3-alpha",
+  "source_commit": "0123456789abcdef0123456789abcdef01234567",
+  "source_repository": "https://github.com/AmjedAllaya/automexia",
+  "artifacts": [
+    {
+      "file": "automexia-1.2.3-alpha-windows-x64-installer.msi",
+      "sha256": "693eb43c1f5234e2e5db370a427e3fedea2393fff2ce8e6e8a3796ae47bfbf32",
+      "size": 17
+    },
+    {
+      "file": "automexia-1.2.3-alpha-linux-debian-ubuntu-x64.deb",
+      "sha256": "f46ed56922b881235bea694d06c5e366954607fd25526c9dbf56ffefa67830b9",
+      "size": 17
+    }
+  ]
+}

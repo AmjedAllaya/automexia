@@ -86,6 +86,9 @@ pub mod theme_gallery_io;
 pub mod ui;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod update_check;
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub mod update_staging;
 #[cfg(feature = "visual-test-hooks")]
 pub mod visual_test_hooks;
 #[cfg(windows)]

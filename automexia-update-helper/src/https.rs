@@ -3,6 +3,7 @@
 //! Redirects are followed here, one at a time, so every address is checked before
 //! it is contacted.
 
+use std::io::{self, Read, Write};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -24,6 +25,8 @@ const MAX_REDIRECTS: usize = 3;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// One request, from name lookup to the last byte.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// One package download, which is far larger than any other answer.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// The only identifying data a check sends: version, operating system, processor.
 pub fn user_agent() -> String {
@@ -89,24 +92,60 @@ fn github_over_https(uri: &Uri) -> bool {
         })
 }
 
-impl Fetch for Https {
-    fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, FetchError> {
+impl Https {
+    /// The successful answer for `url`, after following allowed redirects.
+    fn answer(
+        &self,
+        url: &str,
+        timeout: Option<Duration>,
+    ) -> Result<Response<Body>, FetchError> {
         let mut uri: Uri = url.parse().map_err(|_| FetchError::Refused)?;
         for _ in 0..=MAX_REDIRECTS {
             if !(self.allowed)(&uri) {
                 return Err(FetchError::Refused);
             }
-            let response = self.agent.get(uri.clone()).call().map_err(classify)?;
+            let mut request = self.agent.get(uri.clone());
+            if timeout.is_some() {
+                request = request.config().timeout_global(timeout).build();
+            }
+            let response = request.call().map_err(classify)?;
             let status = response.status();
             if status.is_redirection() {
                 uri = redirect_target(&uri, response.headers())?;
             } else if status == StatusCode::OK {
-                return read(response, limit);
+                return Ok(response);
             } else {
                 return Err(refusal(status, response.headers(), SystemTime::now()));
             }
         }
         Err(FetchError::Refused)
+    }
+}
+
+impl Fetch for Https {
+    fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, FetchError> {
+        read(self.answer(url, None)?, limit)
+    }
+
+    fn download(
+        &self,
+        url: &str,
+        limit: u64,
+        sink: &mut dyn Write,
+    ) -> Result<(), FetchError> {
+        let mut response = self.answer(url, Some(DOWNLOAD_TIMEOUT))?;
+        let mut body = response.body_mut().with_config().limit(limit).reader();
+        let mut buffer = [0; 64 * 1024];
+        loop {
+            let read = match body.read(&mut buffer) {
+                Ok(0) => return Ok(()),
+                Ok(read) => read,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(classify(error.into())),
+            };
+            sink.write_all(buffer.get(..read).unwrap_or_default())
+                .map_err(|_| FetchError::Storage)?;
+        }
     }
 }
 
@@ -334,6 +373,53 @@ mod tests {
         // A server that does not say how much it will send is bounded as well.
         let endless = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n123456789";
         assert_eq!(get(vec![endless.to_owned()], 8), Err(FetchError::TooLarge));
+    }
+
+    #[test]
+    fn a_download_streams_up_to_the_limit_and_follows_redirects() {
+        let download = |responses: Vec<String>, limit| {
+            let (base, _requests) = serve(responses);
+            let mut sink = Vec::new();
+            client(Duration::from_secs(10))
+                .download(&format!("{base}/package"), limit, &mut sink)
+                .map(|()| sink)
+        };
+        let moved = response("302 Found", "Location: /elsewhere\r\n", "");
+        let answer = response("200 OK", "", "12345678");
+        assert_eq!(
+            download(vec![moved, answer.clone()], 8).unwrap(),
+            b"12345678"
+        );
+        assert_eq!(download(vec![answer], 7), Err(FetchError::TooLarge));
+        let endless = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n123456789";
+        assert_eq!(
+            download(vec![endless.to_owned()], 8),
+            Err(FetchError::TooLarge)
+        );
+        let missing = response("404 Not Found", "", "no");
+        assert_eq!(download(vec![missing], 8), Err(FetchError::Status(404)));
+    }
+
+    #[test]
+    fn a_sink_that_cannot_take_the_bytes_is_a_storage_failure() {
+        struct Full;
+        impl Write for Full {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::StorageFull.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (base, _requests) = serve(vec![response("200 OK", "", "data")]);
+        assert_eq!(
+            client(Duration::from_secs(10)).download(
+                &format!("{base}/package"),
+                16,
+                &mut Full
+            ),
+            Err(FetchError::Storage)
+        );
     }
 
     #[test]

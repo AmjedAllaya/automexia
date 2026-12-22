@@ -1,69 +1,110 @@
 //! One update check: list releases, pick a candidate, verify its signed files.
 
+use std::io::Write;
+
 use automexia_update::checksums::MAX_CHECKSUMS_BYTES;
 use automexia_update::discovery::{MAX_LISTING_BYTES, RELEASES_API_URL};
 use automexia_update::protocol::{CheckReport, CheckResult, Failure};
 use automexia_update::release::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES};
 use automexia_update::{
-    newest_update, Candidate, Channel, ReleaseKey, SignedRelease, Version,
+    newest_update, Candidate, Channel, ReleaseKey, SignedRelease, VerifiedRelease,
+    Version,
 };
 
 /// Where bytes come from: HTTPS in the helper, memory in tests.
 pub trait Fetch {
     /// The whole body at `url`, refused when longer than `limit` bytes.
     fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, FetchError>;
+
+    /// Writes the body at `url` into `sink` as it arrives, refused when longer
+    /// than `limit` bytes.
+    fn download(
+        &self,
+        url: &str,
+        limit: u64,
+        sink: &mut dyn Write,
+    ) -> Result<(), FetchError>;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FetchError {
     Unreachable,
     UntrustedConnection,
-    RateLimited { retry_after_seconds: Option<u64> },
+    RateLimited {
+        retry_after_seconds: Option<u64>,
+    },
     Refused,
     TooLarge,
     Status(u16),
+    /// The download could not be written to its sink.
+    Storage,
 }
 
-impl From<FetchError> for CheckResult {
+/// Why a check or a download could not finish.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Problem {
+    pub failure: Failure,
+    pub retry_after_seconds: Option<u64>,
+}
+
+impl From<Failure> for Problem {
+    fn from(failure: Failure) -> Self {
+        Self {
+            failure,
+            retry_after_seconds: None,
+        }
+    }
+}
+
+impl From<FetchError> for Problem {
     fn from(error: FetchError) -> Self {
-        let (failure, retry_after_seconds) = match error {
-            FetchError::Unreachable => (Failure::Unreachable, None),
-            FetchError::UntrustedConnection => (Failure::UntrustedConnection, None),
+        let failure = match error {
+            FetchError::Unreachable => Failure::Unreachable,
+            FetchError::UntrustedConnection => Failure::UntrustedConnection,
             FetchError::RateLimited {
                 retry_after_seconds,
-            } => (Failure::RateLimited, retry_after_seconds),
-            FetchError::Refused => (Failure::Refused, None),
-            FetchError::TooLarge => (Failure::TooLarge, None),
-            FetchError::Status(_) => (Failure::ServerError, None),
+            } => {
+                return Self {
+                    failure: Failure::RateLimited,
+                    retry_after_seconds,
+                }
+            }
+            FetchError::Refused => Failure::Refused,
+            FetchError::TooLarge => Failure::TooLarge,
+            FetchError::Status(_) => Failure::ServerError,
+            FetchError::Storage => Failure::Storage,
         };
-        Self::Failed {
-            failure,
-            retry_after_seconds,
-        }
+        failure.into()
     }
 }
 
 /// Answers whether a verified release newer than `installed` is published.
 pub fn check(fetch: &dyn Fetch, installed: Version, keys: &[ReleaseKey]) -> CheckReport {
-    let result = run(fetch, installed, keys).unwrap_or_else(|result| result);
+    let result = match newest_verified(fetch, installed, keys) {
+        Ok(None) => CheckResult::Current,
+        Ok(Some((_, release))) => CheckResult::Available {
+            version: release.version().to_string(),
+            source_commit: release.source_commit().to_owned(),
+        },
+        Err(problem) => CheckResult::Failed {
+            failure: problem.failure,
+            retry_after_seconds: problem.retry_after_seconds,
+        },
+    };
     CheckReport::new(installed, result)
 }
 
-fn run(
+/// The newest release that is an update and whose signed files verify.
+pub(crate) fn newest_verified(
     fetch: &dyn Fetch,
     installed: Version,
     keys: &[ReleaseKey],
-) -> Result<CheckResult, CheckResult> {
+) -> Result<Option<(Candidate, VerifiedRelease)>, Problem> {
     let listing = fetch.get(RELEASES_API_URL, MAX_LISTING_BYTES)?;
-    let candidate =
-        newest_update(&listing, installed, Channel::of(installed)).map_err(|_| {
-            CheckResult::Failed {
-                failure: Failure::BadListing,
-                retry_after_seconds: None,
-            }
-        })?;
+    let candidate = newest_update(&listing, installed, Channel::of(installed))
+        .map_err(|_| Failure::BadListing)?;
     let Some(candidate) = candidate else {
-        return Ok(CheckResult::Current);
+        return Ok(None);
     };
     let checksums = asset(fetch, candidate, "SHA256SUMS", MAX_CHECKSUMS_BYTES)?;
     let signature = asset(fetch, candidate, "SHA256SUMS.minisig", MAX_SIGNATURE_BYTES)?;
@@ -82,11 +123,8 @@ fn run(
                 manifest: &manifest,
             },
         )
-        .map_err(|_| unverified())?;
-    Ok(CheckResult::Available {
-        version: verified.version().to_string(),
-        source_commit: verified.source_commit().to_owned(),
-    })
+        .map_err(|_| Failure::VerificationFailed)?;
+    Ok(Some((candidate, verified)))
 }
 
 fn asset(
@@ -94,14 +132,9 @@ fn asset(
     candidate: Candidate,
     name: &str,
     limit: usize,
-) -> Result<Vec<u8>, CheckResult> {
-    let url = candidate.asset_url(name).ok_or_else(unverified)?;
+) -> Result<Vec<u8>, Problem> {
+    let url = candidate
+        .asset_url(name)
+        .ok_or(Failure::VerificationFailed)?;
     Ok(fetch.get(&url, limit)?)
-}
-
-fn unverified() -> CheckResult {
-    CheckResult::Failed {
-        failure: Failure::VerificationFailed,
-        retry_after_seconds: None,
-    }
 }

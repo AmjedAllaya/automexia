@@ -57,6 +57,12 @@ pub enum Failure {
     ServerError,
     BadListing,
     VerificationFailed,
+    /// The download is not the file the release signed.
+    DownloadMismatch,
+    /// The download could not be written, for example because the disk is full.
+    Storage,
+    /// Another copy of the helper is already downloading.
+    Busy,
 }
 
 impl fmt::Display for Failure {
@@ -74,8 +80,49 @@ impl fmt::Display for Failure {
             Self::VerificationFailed => {
                 "the newest release did not pass signature checks"
             }
+            Self::DownloadMismatch => "the download did not match its signed checksum",
+            Self::Storage => "the download could not be saved",
+            Self::Busy => "another download is already running",
         })
     }
+}
+
+/// What `stage` prints: whether a verified package is waiting to be installed.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct StageReport {
+    pub protocol: u32,
+    pub installed: String,
+    #[serde(flatten)]
+    pub result: StageResult,
+}
+
+impl StageReport {
+    pub fn new(installed: Version, result: StageResult) -> Self {
+        Self {
+            protocol: PROTOCOL_VERSION,
+            installed: installed.to_string(),
+            result,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum StageResult {
+    Current,
+    /// Downloaded, verified and waiting to be installed.
+    Staged {
+        version: String,
+    },
+    /// A newer release exists, but this installation is updated by hand.
+    Manual {
+        version: String,
+    },
+    Failed {
+        failure: Failure,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retry_after_seconds: Option<u64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

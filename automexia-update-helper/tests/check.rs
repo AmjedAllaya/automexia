@@ -1,13 +1,13 @@
 //! A whole check against files held in memory, using a published release's own
 //! signed files.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+mod common;
 
 use automexia_update::discovery::{RELEASES_API_URL, SIGNED_FILES};
 use automexia_update::protocol::{CheckReport, CheckResult, Failure};
 use automexia_update::{Version, RELEASE_KEYS};
-use automexia_update_helper::{check, Fetch, FetchError};
+use automexia_update_helper::{check, FetchError};
+use common::Memory;
 
 const CHECKSUMS: &[u8] =
     include_bytes!("../../automexia-update/tests/fixtures/v0.0.6-alpha/SHA256SUMS");
@@ -18,59 +18,24 @@ const MANIFEST: &[u8] = include_bytes!(
     "../../automexia-update/tests/fixtures/v0.0.6-alpha/release-manifest.json"
 );
 
-#[derive(Default)]
-struct Memory {
-    files: HashMap<String, Result<Vec<u8>, FetchError>>,
-    asked: RefCell<Vec<String>>,
-}
-
-impl Memory {
-    /// A listing of one release, serving the v0.0.6-alpha files under its tag.
-    fn publishing(tag: &str) -> Self {
-        let assets: Vec<String> = SIGNED_FILES
-            .iter()
-            .map(|name| format!(r#"{{"name":"{name}","state":"uploaded"}}"#))
-            .collect();
-        let listing = format!(
-            r#"[{{"tag_name":"{tag}","draft":false,"assets":[{}]}}]"#,
-            assets.join(",")
-        );
-        let mut memory = Self::default();
-        memory.serve(RELEASES_API_URL, listing.as_bytes());
-        let base =
-            format!("https://github.com/AmjedAllaya/automexia/releases/download/{tag}");
-        for (name, bytes) in SIGNED_FILES.iter().zip([CHECKSUMS, SIGNATURE, MANIFEST]) {
-            memory.serve(&format!("{base}/{name}"), bytes);
-        }
-        memory
+/// A listing of one release, serving the v0.0.6-alpha files under its tag.
+fn publishing(tag: &str) -> Memory {
+    let assets: Vec<String> = SIGNED_FILES
+        .iter()
+        .map(|name| format!(r#"{{"name":"{name}","state":"uploaded"}}"#))
+        .collect();
+    let listing = format!(
+        r#"[{{"tag_name":"{tag}","draft":false,"assets":[{}]}}]"#,
+        assets.join(",")
+    );
+    let mut memory = Memory::default();
+    memory.serve(RELEASES_API_URL, listing.as_bytes());
+    let base =
+        format!("https://github.com/AmjedAllaya/automexia/releases/download/{tag}");
+    for (name, bytes) in SIGNED_FILES.iter().zip([CHECKSUMS, SIGNATURE, MANIFEST]) {
+        memory.serve(&format!("{base}/{name}"), bytes);
     }
-
-    fn serve(&mut self, url: &str, bytes: &[u8]) {
-        self.files.insert(url.to_owned(), Ok(bytes.to_vec()));
-    }
-
-    fn fail(&mut self, url_end: &str, error: FetchError) {
-        for (url, answer) in &mut self.files {
-            if url.ends_with(url_end) {
-                *answer = Err(error);
-            }
-        }
-    }
-}
-
-impl Fetch for Memory {
-    fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, FetchError> {
-        self.asked.borrow_mut().push(url.to_owned());
-        let body = self
-            .files
-            .get(url)
-            .cloned()
-            .unwrap_or(Err(FetchError::Status(404)))?;
-        if body.len() > limit {
-            return Err(FetchError::TooLarge);
-        }
-        Ok(body)
-    }
+    memory
 }
 
 fn run(memory: &Memory, installed: &str) -> CheckResult {
@@ -91,7 +56,7 @@ fn failed(failure: Failure) -> CheckResult {
 
 #[test]
 fn a_newer_signed_release_is_reported() {
-    let memory = Memory::publishing("v0.0.6-alpha");
+    let memory = publishing("v0.0.6-alpha");
     let CheckResult::Available {
         version,
         source_commit,
@@ -108,7 +73,7 @@ fn a_newer_signed_release_is_reported() {
 
 #[test]
 fn a_current_build_downloads_only_the_list() {
-    let memory = Memory::publishing("v0.0.6-alpha");
+    let memory = publishing("v0.0.6-alpha");
     assert_eq!(run(&memory, "0.0.6-alpha"), CheckResult::Current);
     assert_eq!(*memory.asked.borrow(), [RELEASES_API_URL]);
 }
@@ -116,13 +81,13 @@ fn a_current_build_downloads_only_the_list() {
 #[test]
 fn a_release_that_does_not_verify_is_not_offered() {
     // The list claims a version the signed files are not.
-    let replayed = Memory::publishing("v0.0.9-alpha");
+    let replayed = publishing("v0.0.9-alpha");
     assert_eq!(
         run(&replayed, "0.0.5-alpha"),
         failed(Failure::VerificationFailed)
     );
 
-    let mut altered = Memory::publishing("v0.0.6-alpha");
+    let mut altered = publishing("v0.0.6-alpha");
     let mut manifest = MANIFEST.to_vec();
     manifest.push(b' ');
     altered.serve(
@@ -148,12 +113,12 @@ fn network_failures_are_reported_as_what_they_were() {
         (FetchError::Status(500), Failure::ServerError),
     ];
     for (error, failure) in cases {
-        let mut memory = Memory::publishing("v0.0.6-alpha");
+        let mut memory = publishing("v0.0.6-alpha");
         memory.fail("per_page=10", error);
         assert_eq!(run(&memory, "0.0.5-alpha"), failed(failure), "{error:?}");
     }
 
-    let mut limited = Memory::publishing("v0.0.6-alpha");
+    let mut limited = publishing("v0.0.6-alpha");
     limited.fail(
         "SHA256SUMS.minisig",
         FetchError::RateLimited {

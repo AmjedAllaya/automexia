@@ -1,0 +1,269 @@
+//! What the update helper may know and touch: this copy's install receipt, and
+//! one private folder where a downloaded package waits.
+
+use std::fs::{self, File, TryLockError};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+use automexia_update::checksums::is_plain_file_name;
+use automexia_update::{MAX_RECEIPT_BYTES, RECEIPT_FILE};
+use automexia_update_helper::{Download, Installation};
+
+use super::private_fs::{self, PrivateFsError, WriteLock};
+
+const FOLDER: &str = "updates";
+const LOCK: &str = "staging.lock";
+/// Every release asset starts with this, so only downloads are ever cleared.
+const ASSET_PREFIX: &str = "automexia-";
+
+/// The copy of Automexia that the running executable belongs to.
+pub struct ThisCopy {
+    program: Option<PathBuf>,
+    data: Option<PathBuf>,
+}
+
+impl ThisCopy {
+    pub fn current() -> Self {
+        Self {
+            program: std::env::current_exe()
+                .ok()
+                .and_then(|executable| executable.parent().map(Path::to_path_buf)),
+            data: rio_backend::config::product::try_config_dir_path(),
+        }
+    }
+
+    /// The staging folder, made private. The person's configuration folder may
+    /// itself be a link to somewhere they chose; what is inside it may not.
+    fn folder(&self) -> io::Result<PathBuf> {
+        let data = self.data.as_deref().ok_or(io::ErrorKind::NotFound)?;
+        fs::create_dir_all(data)?;
+        let folder = fs::canonicalize(data)?.join(FOLDER);
+        private_fs::ensure_private_child_directory(&folder).map_err(refused)?;
+        Ok(folder)
+    }
+}
+
+impl Installation for ThisCopy {
+    fn receipt(&self) -> io::Result<Option<Vec<u8>>> {
+        let Some(program) = &self.program else {
+            return Ok(None);
+        };
+        private_fs::read_bounded_untrusted_regular(
+            &program.join(RECEIPT_FILE),
+            MAX_RECEIPT_BYTES,
+        )
+        .map_err(refused)
+    }
+
+    fn staged(&self, name: &str) -> io::Result<Option<Box<dyn Read>>> {
+        let path = self.folder()?.join(plain(name)?);
+        let file = private_fs::open_private_file(&path).map_err(refused)?;
+        Ok(file.map(|file| Box::new(file) as Box<dyn Read>))
+    }
+
+    fn create(&self, name: &str) -> io::Result<Box<dyn Download>> {
+        let name = plain(name)?;
+        let folder = self.folder()?;
+        let lock = private_fs::open_private_lock(&folder.join(LOCK)).map_err(refused)?;
+        let lock = WriteLock::try_acquire(lock).map_err(|error| match error {
+            TryLockError::WouldBlock => io::ErrorKind::WouldBlock.into(),
+            TryLockError::Error(error) => error,
+        })?;
+        // One package waits at a time, so the folder stays bounded.
+        clear(&folder)?;
+        let partial = folder.join(format!("{name}.partial"));
+        let file = private_fs::create_private_file(&partial).map_err(refused)?;
+        Ok(Box::new(Pending {
+            file,
+            partial,
+            kept: folder.join(name),
+            folder,
+            _lock: lock,
+        }))
+    }
+}
+
+/// A download that is not yet verified. It disappears unless it is kept.
+struct Pending {
+    file: File,
+    partial: PathBuf,
+    kept: PathBuf,
+    folder: PathBuf,
+    _lock: WriteLock,
+}
+
+impl Write for Pending {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.file.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Download for Pending {
+    fn keep(self: Box<Self>) -> io::Result<()> {
+        self.file.sync_all()?;
+        fs::rename(&self.partial, &self.kept)?;
+        private_fs::sync_directory(&self.folder).map_err(refused)
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        // After `keep` there is nothing left under this name.
+        let _ = fs::remove_file(&self.partial);
+    }
+}
+
+/// Removes earlier downloads, finished or not. A link is removed, not followed.
+fn clear(folder: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(ASSET_PREFIX)
+            && !entry.file_type()?.is_dir()
+        {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn plain(name: &str) -> io::Result<&str> {
+    is_plain_file_name(name)
+        .then_some(name)
+        .ok_or_else(|| io::ErrorKind::InvalidInput.into())
+}
+
+fn refused(_: PrivateFsError) -> io::Error {
+    io::Error::other("the update file or folder was refused")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NAME: &str = "automexia-9.9.9-linux-x64-portable.tar.gz";
+
+    fn copy(root: &Path) -> ThisCopy {
+        ThisCopy {
+            program: Some(root.join("program")),
+            data: Some(root.join("data")),
+        }
+    }
+
+    fn staged(copy: &ThisCopy, name: &str) -> Option<Vec<u8>> {
+        let mut bytes = Vec::new();
+        copy.staged(name).unwrap()?.read_to_end(&mut bytes).unwrap();
+        Some(bytes)
+    }
+
+    fn download(copy: &ThisCopy, name: &str, bytes: &[u8]) -> Box<dyn Download> {
+        let mut pending = copy.create(name).unwrap();
+        pending.write_all(bytes).unwrap();
+        pending
+    }
+
+    #[test]
+    fn only_a_kept_download_is_left_behind() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = copy(root.path());
+        assert_eq!(staged(&copy, NAME), None);
+
+        drop(download(&copy, NAME, b"unverified"));
+        assert_eq!(staged(&copy, NAME), None);
+        assert_eq!(folder_names(root.path()), [LOCK]);
+
+        download(&copy, NAME, b"verified").keep().unwrap();
+        assert_eq!(staged(&copy, NAME).unwrap(), b"verified");
+        assert_eq!(folder_names(root.path()), [NAME, LOCK]);
+    }
+
+    #[test]
+    fn a_new_download_replaces_the_earlier_one_and_nothing_else() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = copy(root.path());
+        download(&copy, NAME, b"old").keep().unwrap();
+        let folder = root.path().join("data").join(FOLDER);
+        fs::write(folder.join("notes.txt"), b"mine").unwrap();
+        fs::write(folder.join("automexia-1.0.0.msi.partial"), b"stopped").unwrap();
+
+        let next = "automexia-10.0.0-linux-x64-portable.tar.gz";
+        download(&copy, next, b"new").keep().unwrap();
+        assert_eq!(folder_names(root.path()), [next, "notes.txt", LOCK]);
+    }
+
+    #[test]
+    fn a_second_download_waits_for_the_first() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = copy(root.path());
+        let first = download(&copy, NAME, b"first");
+        let second = copy.create(NAME).err().expect("two downloads at once");
+        assert_eq!(second.kind(), io::ErrorKind::WouldBlock);
+        first.keep().unwrap();
+        assert!(copy.create(NAME).is_ok());
+    }
+
+    #[test]
+    fn names_that_could_leave_the_folder_are_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = copy(root.path());
+        for name in ["", "..", "../up", "a/b", "a\\b", ".hidden"] {
+            assert!(copy.create(name).is_err(), "{name}");
+            assert!(copy.staged(name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_receipt_is_read_from_beside_the_program_and_bounded() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = copy(root.path());
+        assert_eq!(copy.receipt().unwrap(), None);
+        let program = root.path().join("program");
+        fs::create_dir(&program).unwrap();
+        fs::write(program.join(RECEIPT_FILE), b"{}").unwrap();
+        assert_eq!(copy.receipt().unwrap().unwrap(), b"{}");
+        fs::write(program.join(RECEIPT_FILE), vec![0; MAX_RECEIPT_BYTES + 1]).unwrap();
+        assert!(copy.receipt().is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_configuration_folder_works_but_a_linked_download_does_not() {
+        use std::os::unix::fs::{symlink, PermissionsExt as _};
+        let root = tempfile::tempdir().unwrap();
+        let chosen = root.path().join("dotfiles");
+        fs::create_dir(&chosen).unwrap();
+        symlink(&chosen, root.path().join("data")).unwrap();
+        let copy = copy(root.path());
+        download(&copy, NAME, b"verified").keep().unwrap();
+
+        let folder = chosen.join(FOLDER);
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode();
+        assert_eq!(mode(&folder) & 0o777, 0o700);
+        assert_eq!(mode(&folder.join(NAME)) & 0o777, 0o600);
+
+        let outside = root.path().join("outside");
+        fs::write(&outside, b"elsewhere").unwrap();
+        fs::remove_file(folder.join(NAME)).unwrap();
+        symlink(&outside, folder.join(NAME)).unwrap();
+        assert!(copy.staged(NAME).is_err());
+        // Replacing it removes the link, not the file it points to.
+        download(&copy, NAME, b"again").keep().unwrap();
+        assert_eq!(fs::read(&outside).unwrap(), b"elsewhere");
+        assert_eq!(staged(&copy, NAME).unwrap(), b"again");
+    }
+
+    fn folder_names(root: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(root.join("data").join(FOLDER))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+}

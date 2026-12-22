@@ -69,7 +69,7 @@ impl Checksums {
 }
 
 /// A name that cannot leave a folder: no separators, no leading dot.
-pub(crate) fn is_plain_file_name(name: &str) -> bool {
+pub fn is_plain_file_name(name: &str) -> bool {
     name.len() <= MAX_NAME_BYTES
         && name.starts_with(|first: char| first.is_ascii_alphanumeric())
         && name

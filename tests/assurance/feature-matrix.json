@@ -1652,7 +1652,11 @@
             "automexia-update-helper/src/check.rs",
             "automexia-update-helper/tests/check.rs",
             "apps/automexia-terminal/src/automexia/update_check.rs",
-            "tools/ci/test_update_conformance.py"
+            "tools/ci/test_update_conformance.py",
+            "automexia-update/src/receipt.rs",
+            "automexia-update-helper/src/stage.rs",
+            "automexia-update-helper/tests/stage.rs",
+            "apps/automexia-terminal/src/automexia/update_staging.rs"
           ]
         },
         "security": {
@@ -1661,6 +1665,8 @@
             "automexia-update/src/release.rs",
             "automexia-update/src/keys.rs",
             "automexia-update-helper/src/https.rs",
+            "automexia-update-helper/tests/stage.rs",
+            "apps/automexia-terminal/src/automexia/update_staging.rs",
             "supply-chain/reviews/2026-12-update-https-client.md",
             "automexia-update/tests/published_release.rs",
             "fuzz/fuzz_targets/update_release_metadata.rs",
@@ -1683,23 +1689,28 @@
             "automexia-update/src/release.rs",
             "automexia-update/src/checksums.rs",
             "automexia-update/tests/published_release.rs",
-            "automexia-update-helper/src/https.rs"
+            "automexia-update-helper/src/https.rs",
+            "apps/automexia-terminal/src/automexia/update_staging.rs"
           ],
-          "rationale": "Every input has a fixed byte and entry limit, and every request a time limit. The library holds no handles or threads; the helper is a short-lived process."
+          "rationale": "Every input has a fixed byte and entry limit, every request a time limit, and at most one download is kept. The library holds no handles or threads; the helper is a short-lived process."
         },
         "storage_hygiene": {
-          "level": "not_applicable",
-          "evidence": [],
-          "rationale": "Neither the library nor the helper writes a file."
+          "level": "pr",
+          "evidence": [
+            "apps/automexia-terminal/src/automexia/update_staging.rs",
+            "automexia-update-helper/tests/stage.rs"
+          ],
+          "rationale": "A check writes nothing. Staging writes one private, verified package and removes earlier and unfinished ones."
         },
         "resilience": {
           "level": "pr",
           "evidence": [
             "automexia-update/src/release.rs",
             "automexia-update/tests/published_release.rs",
-            "automexia-update-helper/tests/check.rs"
+            "automexia-update-helper/tests/check.rs",
+            "automexia-update-helper/tests/stage.rs"
           ],
-          "rationale": "Every refusal is a typed result; a truncated, altered or unsigned release is never offered."
+          "rationale": "Every refusal is a typed result; a truncated, altered or unsigned release is never offered, and such a download is never kept."
         },
         "visual_quality": {
           "level": "not_applicable",

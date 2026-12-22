@@ -840,12 +840,19 @@ manifest agrees with both. Only strictly newer releases are updates.
 `automexia-update-helper` is a separate process and the only owner of update
 network access. It talks HTTPS to GitHub, checks certificates through the
 operating system, checks every redirect before following it, bounds each answer
-and the time it takes, and writes nothing to disk. It prints one versioned JSON
-report with no server-supplied text. The terminal does not link the HTTP or TLS
-libraries. Every package ships the helper beside the application, and only
+and the time it takes, and prints one versioned JSON report with no
+server-supplied text. The terminal does not link the HTTP or TLS libraries. Every
+package ships the helper beside the application, and only
 `automexia update check` starts it. It gets 60 seconds and 4 KiB of output; a
-report from another version is refused. Applying a release is a later step. See [ADR 0114](adr/0114-in-app-updates.md) and the
-[updates guide](UPDATES.md).
+report from another version is refused.
+
+A check writes nothing. The helper's `stage` command, which nothing in the
+product starts yet, downloads one package and keeps it only if it has the signed
+size and checksum. The helper does not open files itself: the executable lends it
+storage built on the terminal's private file adapter
+(`update_staging.rs`), so links and permissions are handled in one place.
+Applying a release is a later step. See [ADR 0114](adr/0114-in-app-updates.md)
+and the [updates guide](UPDATES.md).
 
 ## SSH integration ownership
 

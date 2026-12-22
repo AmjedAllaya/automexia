@@ -114,6 +114,36 @@ impl Artifact {
     pub fn size(&self) -> u64 {
         self.size
     }
+
+    /// Starts checking downloaded bytes against the signed size and digest.
+    pub fn check(&self) -> ArtifactCheck {
+        ArtifactCheck {
+            hasher: Sha256::new(),
+            seen: 0,
+            sha256: self.sha256,
+            size: self.size,
+        }
+    }
+}
+
+/// The running check of one download, fed in the order the bytes arrive.
+pub struct ArtifactCheck {
+    hasher: Sha256,
+    seen: u64,
+    sha256: Digest,
+    size: u64,
+}
+
+impl ArtifactCheck {
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.seen = self.seen.saturating_add(bytes.len() as u64);
+        self.hasher.update(bytes);
+    }
+
+    /// Whether exactly the signed bytes were seen.
+    pub fn matches(self) -> bool {
+        self.seen == self.size && Digest::from(self.hasher.finalize()) == self.sha256
+    }
 }
 
 /// A release whose signature, identity and file list all agree. It can only be
@@ -377,6 +407,26 @@ mod tests {
             bind(&manifest(), &other),
             Err(VerifyError::ArtifactMismatch)
         );
+    }
+
+    #[test]
+    fn only_the_signed_bytes_pass_the_download_check() {
+        let artifact = Artifact {
+            name: FILE.to_owned(),
+            sha256: Sha256::digest(b"package").into(),
+            size: 7,
+        };
+        let passes = |parts: &[&[u8]]| {
+            let mut check = artifact.check();
+            parts.iter().for_each(|part| check.update(part));
+            check.matches()
+        };
+        assert!(passes(&[b"package"]));
+        assert!(passes(&[b"pack", b"", b"age"]));
+        assert!(!passes(&[b"packag"]));
+        assert!(!passes(&[b"packages"]));
+        assert!(!passes(&[b"Package"]));
+        assert!(!passes(&[]));
     }
 
     #[test]

@@ -128,25 +128,28 @@ pub(crate) fn read_bounded_untrusted_regular(
     read_bounded_regular_with_policy(path, maximum, false)
 }
 
-fn read_bounded_regular_with_policy(
+/// Opens an existing private file for reading without following links, or
+/// `None` when there is none. The caller bounds how much it reads.
+pub(crate) fn open_private_file(path: &Path) -> Result<Option<File>, PrivateFsError> {
+    Ok(open_regular(path, true)?.map(|(file, _)| file))
+}
+
+/// Opens one regular file and proves that the handle is the file at `path`.
+fn open_regular(
     path: &Path,
-    maximum: usize,
     require_private_permissions: bool,
-) -> Result<Option<Vec<u8>>, PrivateFsError> {
+) -> Result<Option<(File, Metadata)>, PrivateFsError> {
     let before = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(PrivateFsError::io(error)),
     };
     validate_regular(&before)?;
-    if before.len() > maximum as u64 {
-        return Err(PrivateFsError::new(PrivateFsErrorCode::SourceTooLarge));
-    }
 
     let mut options = OpenOptions::new();
     options.read(true);
     apply_no_follow(&mut options);
-    let mut file = options.open(path).map_err(PrivateFsError::io)?;
+    let file = options.open(path).map_err(PrivateFsError::io)?;
     let opened = file.metadata().map_err(PrivateFsError::io)?;
     validate_regular(&opened)?;
     if require_private_permissions && !private_permissions_are_safe(path, &opened)? {
@@ -155,6 +158,18 @@ fn read_bounded_regular_with_policy(
     if !same_identity(&before, &opened) || !opened_file_matches_path(&file, path)? {
         return Err(PrivateFsError::new(PrivateFsErrorCode::SourceChanged));
     }
+    Ok(Some((file, opened)))
+}
+
+fn read_bounded_regular_with_policy(
+    path: &Path,
+    maximum: usize,
+    require_private_permissions: bool,
+) -> Result<Option<Vec<u8>>, PrivateFsError> {
+    let Some((mut file, opened)) = open_regular(path, require_private_permissions)?
+    else {
+        return Ok(None);
+    };
     if opened.len() > maximum as u64 {
         return Err(PrivateFsError::new(PrivateFsErrorCode::SourceTooLarge));
     }

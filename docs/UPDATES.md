@@ -77,6 +77,18 @@ Planned behavior: one click stages the update, verifies it again, asks for the
 platform's single confirmation where one is unavoidable, applies it, starts the
 new build as a smoke test, and keeps the previous build for rollback.
 
+The staging half is built, and nothing in the product starts it yet:
+
+- A package says how it was delivered in an `install-receipt.json` beside the
+  program, for example `{"schema":1,"package":"windows-msi","arch":"x64"}`. No
+  package carries one yet. A copy without a readable receipt is updated by hand,
+  and nothing is downloaded for it.
+- `automexia-update-helper stage` picks the release's package for that receipt,
+  downloads it, and keeps it only if its size and checksum match the signed list.
+- The package waits in the `updates` folder inside the configuration folder,
+  readable only by the current user. At most one package is kept, an unfinished
+  download is removed, and a second download started at the same time is refused.
+
 ## Turning updates off
 
 Status: Not implemented (planned, step 9)
