@@ -53,12 +53,9 @@ pub fn sanitize(text: &str, max: usize) -> String {
     for c in text.chars() {
         let mapped = match c {
             '\n' | '\r' | '\t' => ' ',
-            // Direction overrides and isolates can reorder text on screen.
-            '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{200e}'
-            | '\u{200f}' => continue,
+            // Hidden and reordering characters are dropped; other controls show.
             c if c.is_control() => '·',
+            c if automexia_text::is_forbidden_in_shown_text(c) => continue,
             c => c,
         };
         if count == max {

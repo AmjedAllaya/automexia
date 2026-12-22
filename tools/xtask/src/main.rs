@@ -2938,6 +2938,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ssh-integration",
             &[
+                "automexia-text",
                 "automexia-connectivity",
                 "automexia-terminal-protocol",
                 "base64",
@@ -2950,7 +2951,13 @@ fn verify_architecture() -> TaskResult {
         ),
         (
             "automexia-extension-api",
-            &["criterion", "serde", "serde_json", "unicode-segmentation"],
+            &[
+                "automexia-text",
+                "criterion",
+                "serde",
+                "serde_json",
+                "unicode-segmentation",
+            ],
         ),
         (
             "automexia-extension-runtime",
@@ -2987,6 +2994,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops",
             &[
+                "automexia-text",
                 "automexia-extension-api",
                 "dirs",
                 "libc",
@@ -3056,6 +3064,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-kubernetes",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3071,6 +3080,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-openshift",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-devops-kubernetes",
@@ -3097,6 +3107,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ecosystem",
             &[
+                "automexia-text",
                 "criterion",
                 "proptest",
                 "serde",
@@ -3108,6 +3119,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ecosystem-runtime",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-ecosystem",
                 "base64",
@@ -3130,6 +3142,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-ui-model",
             &[
+                "automexia-text",
                 "accesskit",
                 "loom",
                 "proptest",
@@ -6549,7 +6562,10 @@ fn verify_ssh_planning_dependency(dependency: &serde_json::Value) -> TaskResult 
     let accepted = matches!(
         (name, kind),
         (
-            "automexia-connectivity" | "automexia-terminal-protocol" | "base64",
+            "automexia-connectivity"
+                | "automexia-terminal-protocol"
+                | "automexia-text"
+                | "base64",
             None
         ) | ("proptest", Some("dev"))
     );

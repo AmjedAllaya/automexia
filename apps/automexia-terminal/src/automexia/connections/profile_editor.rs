@@ -417,10 +417,7 @@ impl ProfileEditor {
             }
             ProfileAction::SelectAll if self.text_focused() => self.replace_text = true,
             ProfileAction::Append(value) if self.text_focused() => {
-                if value
-                    .chars()
-                    .any(super::controller::unsafe_metadata_character)
-                {
+                if value.chars().any(automexia_text::is_forbidden) {
                     self.notice = Some(TEXT_NOT_ALLOWED);
                     return ProfileEffect::None;
                 }

@@ -527,6 +527,7 @@ name = "automexia-agent-workspace"
 version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
+ "automexia-text",
  "clap",
  "criterion",
  "dirs 7.0.0",
@@ -577,6 +578,7 @@ name = "automexia-devops"
 version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
+ "automexia-text",
  "criterion",
  "dirs 7.0.0",
  "libc",
@@ -636,6 +638,7 @@ dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
  "automexia-extension-api",
+ "automexia-text",
  "criterion",
  "libc",
  "serde",
@@ -653,6 +656,7 @@ dependencies = [
  "automexia-connectivity",
  "automexia-devops-kubernetes",
  "automexia-extension-api",
+ "automexia-text",
  "serde",
  "serde_json",
 ]
@@ -694,6 +698,7 @@ dependencies = [
 name = "automexia-ecosystem"
 version = "0.0.6-alpha"
 dependencies = [
+ "automexia-text",
  "criterion",
  "proptest",
  "serde",
@@ -708,6 +713,7 @@ version = "0.0.6-alpha"
 dependencies = [
  "automexia-command-productivity",
  "automexia-ecosystem",
+ "automexia-text",
  "base64",
  "criterion",
  "ed25519-dalek",
@@ -728,6 +734,7 @@ dependencies = [
 name = "automexia-extension-api"
 version = "0.0.6-alpha"
 dependencies = [
+ "automexia-text",
  "criterion",
  "serde",
  "serde_json",
@@ -783,6 +790,7 @@ version = "0.0.6-alpha"
 dependencies = [
  "automexia-connectivity",
  "automexia-terminal-protocol",
+ "automexia-text",
  "base64",
  "proptest",
 ]
@@ -815,6 +823,7 @@ dependencies = [
  "automexia-keybindings",
  "automexia-process-test-fixture",
  "automexia-ssh-integration",
+ "automexia-text",
  "automexia-ui-model",
  "base64",
  "bitflags 2.13.2",
@@ -892,6 +901,7 @@ dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
  "automexia-extension-api",
+ "automexia-text",
  "criterion",
  "loom",
  "proptest",
@@ -3560,6 +3570,7 @@ name = "librio"
 version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
+ "automexia-text",
  "automexia-ui-model",
  "bitflags 2.13.2",
  "corcovado",
@@ -7891,6 +7902,7 @@ name = "xtask"
 version = "0.4.0"
 dependencies = [
  "automexia-keybindings",
+ "automexia-text",
  "fs2",
  "image",
  "process-wrap",

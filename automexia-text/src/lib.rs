@@ -32,9 +32,30 @@ pub const fn is_forbidden_in_lines(character: char) -> bool {
     !matches!(character, '\t' | '\n') && is_forbidden(character)
 }
 
+/// The zero-width joiner and non-joiner. They shape emoji sequences and Persian and
+/// Indic words, so real file names and real output contain them.
+const fn is_joiner(character: char) -> bool {
+    matches!(character, '\u{200c}' | '\u{200d}')
+}
+
+/// [`is_forbidden`], except that the joiners are kept, for file paths and for text
+/// that is only shown to a person. Names, identities and commands use
+/// [`is_forbidden`].
+pub const fn is_forbidden_in_shown_text(character: char) -> bool {
+    !is_joiner(character) && is_forbidden(character)
+}
+
+/// [`is_forbidden_in_shown_text`] that also keeps tabs and line feeds.
+pub const fn is_forbidden_in_shown_lines(character: char) -> bool {
+    !is_joiner(character) && is_forbidden_in_lines(character)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{is_forbidden, is_forbidden_in_lines};
+    use super::{
+        is_forbidden, is_forbidden_in_lines, is_forbidden_in_shown_lines,
+        is_forbidden_in_shown_text,
+    };
 
     /// The set this crate replaced, as most copies spelled it.
     fn previous_rule(character: char) -> bool {
@@ -76,6 +97,21 @@ mod tests {
             })
             .collect();
         assert_eq!(kept, ['\t', '\n']);
+    }
+
+    #[test]
+    fn shown_text_keeps_only_the_two_joiners() {
+        let kept = |strict: fn(char) -> bool, shown: fn(char) -> bool| {
+            every_character()
+                .filter(|&character| strict(character) != shown(character))
+                .collect::<Vec<char>>()
+        };
+        let joiners = ['\u{200c}', '\u{200d}'];
+        assert_eq!(kept(is_forbidden, is_forbidden_in_shown_text), joiners);
+        assert_eq!(
+            kept(is_forbidden_in_lines, is_forbidden_in_shown_lines),
+            joiners
+        );
     }
 
     #[test]

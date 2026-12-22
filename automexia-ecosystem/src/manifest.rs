@@ -225,7 +225,7 @@ pub fn safe_relative_path(value: &str) -> bool {
         || value.contains('\\')
         || value.contains(':')
         || value.nfc().ne(value.chars())
-        || value.chars().any(is_unsafe_char)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return false;
     }
@@ -241,7 +241,7 @@ pub fn safe_text(value: &str, allow_empty: bool) -> bool {
     (allow_empty || !value.trim().is_empty())
         && value.len() <= Limits::MANIFEST_STRING_BYTES
         && value.nfc().eq(value.chars())
-        && !value.chars().any(is_unsafe_char)
+        && !value.chars().any(automexia_text::is_forbidden)
 }
 
 fn valid_version(value: &str) -> bool {
@@ -268,18 +268,6 @@ fn windows_reserved(segment: &str) -> bool {
             .is_some_and(|number| {
                 matches!(number, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
             })
-}
-
-fn is_unsafe_char(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
 }
 
 #[cfg(test)]

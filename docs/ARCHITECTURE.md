@@ -835,12 +835,19 @@ behavior. Optional discovery or review cannot become a second launch owner.
 Automexia may not contain: controls, line and paragraph separators,
 bidirectional marks, embeddings, overrides and isolates, zero-width and
 invisible format characters, and the byte-order mark. A caller rejects, drops
-or replaces such a character and does not define its own set. The one named
-relaxation keeps tabs and line feeds for text that is laid out in lines.
+or replaces such a character and does not define its own set.
 
-Connection models, the provider adapters, the OpenSSH inventory and provider
-quick actions use it. Other filters move to it in later changes, which make some
-of them stricter.
+There are two named relaxations:
+
+- tabs and line feeds are kept for text that is laid out in lines;
+- the zero-width joiner and non-joiner are kept for file paths and for text that
+  is only shown to a person, because emoji and Persian and Indic words need
+  them. Names, identities and commands do not keep them.
+
+A caller that must also keep carriage returns says so where it calls the rule.
+
+The vendored engine crates (`rio-vt`, `rio-backend`) keep their own filters,
+because the engine does not depend on Automexia crates.
 
 ## SSH integration ownership
 

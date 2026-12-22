@@ -10,6 +10,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+automexia-text = { workspace = true }
 serde = { workspace = true }
 unicode-segmentation = { workspace = true }
 

@@ -125,7 +125,10 @@ pub(super) fn display_text(value: &str, max: usize) -> Result<(), ContractError>
             maximum: max,
         });
     }
-    if value.chars().any(|c| c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+    if value
+        .chars()
+        .any(automexia_text::is_forbidden_in_shown_text)
+    {
         return Err(ContractError::InvalidCharacter("surface text"));
     }
     Ok(())
