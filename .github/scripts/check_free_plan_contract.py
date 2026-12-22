@@ -494,6 +494,12 @@ for required, boundary in (
 if re.search(r'(?m)^    (?:needs|continue-on-error):', pr_policy):
     errors.append('ci.yml pr-policy must run independently of other jobs and must not ignore failure')
 
+# A group named for the commit keeps a newer merge from cancelling the run that
+# retests an older one; a newer push to a pull request still replaces its run.
+if ("concurrency:\n  group: ci-${{ github.event.pull_request.number || github.sha }}\n"
+        "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n") not in ci:
+    errors.append('ci.yml must give every commit on main its own run that a newer merge cannot cancel')
+
 nightly = (wf/'nightly.yml').read_text(encoding='utf-8')
 if re.search(r'^\s*schedule:\s*$', nightly, re.MULTILINE):
     errors.append('deep/nightly assurance must be manual-only on the Free/private edition')
@@ -860,10 +866,10 @@ if re.search(r'(?m)^\s*(?:continue-on-error|workflow_run|pull_request_target|env
              gate_live):
     errors.append('the train pull request gate must be hosted, read-only, secret-free and unable to ignore failures')
 
-# Main policy: ci.yml shares one concurrency group per branch, so a run of main
-# that a newer merge replaces is cancelled and its failure is never reported on
-# its own commit. This second automatic workflow runs the cheap Python policy
-# suite for every main commit in a group of its own, and compiles nothing.
+# Main policy: the full CI run of a main commit can wait a long time for hosted
+# runners. This second automatic workflow runs the cheap Python policy suite for
+# every main commit on Linux only, so a bad merge is reported early. It compiles
+# nothing.
 main_policy = (wf/'main-policy.yml').read_text(encoding='utf-8')
 main_policy_live = '\n'.join(line for line in main_policy.splitlines() if not line.lstrip().startswith('#'))
 main_policy_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', main_policy_live)

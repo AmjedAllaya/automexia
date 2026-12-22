@@ -112,7 +112,7 @@ impl std::fmt::Display for RioErrorType {
             RioErrorType::IgnoredReport => write!(f, ""),
             // The dialog shows one line per line and cuts long ones short.
             RioErrorType::WorkingDirectoryUnavailable(directory) => {
-                write!(f, "Automexia could not open this folder:\n\n")?;
+                write!(f, "Could not open this folder:\n\n")?;
                 for line in folder_lines(directory) {
                     writeln!(f, "{line}")?;
                 }
@@ -172,6 +172,14 @@ mod tests {
         assert!(long.contains("/end") && long.contains('…'), "{long}");
 
         assert!(!show("a\u{1b}b").contains('\u{1b}'));
+    }
+
+    #[test]
+    fn folder_warning_opens_with_the_problem_like_the_other_load_warnings() {
+        let warning = RioErrorType::WorkingDirectoryUnavailable("/fixture".to_owned());
+        assert!(warning
+            .to_string()
+            .starts_with("Could not open this folder:\n\n/fixture\n"));
     }
 
     #[test]
