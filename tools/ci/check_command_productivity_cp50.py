@@ -415,7 +415,8 @@ def validate_sources(root: Path = ROOT) -> dict[str, int]:
             "command-productivity-cp50-research",
             "CP5-AUTOCOMPLETE-RESEARCH.md",
         },
-        "changes/0.5.0-cp50-autocomplete-research.md": {
+        # The fragment was assembled into the historical changelog section.
+        "CHANGELOG.md": {
             "# CP5.0 native autocomplete research",
             "No user configuration or migration is required",
         },

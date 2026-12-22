@@ -96,9 +96,12 @@ For local release preparation, run the helper with the workspace version, which
 cargo xtask release --version <workspace version>
 ```
 
-On its first invocation for a version, this command assembles reviewed
-`changes/` fragments into `CHANGELOG.md` and asks the maintainer to commit the
-result before release. Once the changelog is prepared it is a preflight, not a publisher.
+Before it runs, the changelog must already be assembled and committed: run
+`cargo xtask changelog assemble --version <workspace version>` (add `--dry-run`
+first to preview), review the section it writes into `CHANGELOG.md` and the
+fragments it consumed, and commit both. The release command only checks that the
+version is assembled and no fragment remains, so it never edits the changelog.
+It is a preflight, not a publisher.
 It requires a clean full CI gate, final approved brand assets under the process
 in `docs/BRANDING.md`, the private
 conduct contact, Windows Authenticode credentials, and Apple Developer

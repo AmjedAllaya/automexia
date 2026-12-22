@@ -2,6 +2,7 @@ use crate::config::navigation;
 use crate::config::renderer;
 use crate::config::window;
 use crate::config::Shell;
+use serde::de::{Deserializer, IntoDeserializer};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq, Clone)]
@@ -84,7 +85,7 @@ pub struct PlatformWindow {
 /// Platform-specific navigation config with optional fields for selective override
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq, Clone)]
 pub struct PlatformNavigation {
-    #[serde(default = "Option::default")]
+    #[serde(default = "Option::default", deserialize_with = "navigation_mode")]
     pub mode: Option<navigation::NavigationMode>,
     #[serde(default = "Option::default", rename = "color-automation")]
     pub color_automation: Option<Vec<navigation::ColorAutomation>>,
@@ -112,10 +113,40 @@ pub struct PlatformNavigation {
     pub unfocused_split_fill: Option<crate::config::colors::ColorArray>,
 }
 
+fn navigation_mode<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<navigation::NavigationMode>, D::Error> {
+    unless_only_on_macos(deserializer, &["NativeTab", "nativetab"])
+}
+
+fn renderer_backend<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<renderer::Backend>, D::Error> {
+    unless_only_on_macos(deserializer, &["Metal", "metal"])
+}
+
+/// Read a value of a `[platform.<system>]` table, where some values exist only
+/// on macOS. A configuration shared between computers may name one, so other
+/// systems ignore it instead of failing to load the whole file.
+fn unless_only_on_macos<'de, D, T>(
+    deserializer: D,
+    only_on_macos: &[&str],
+) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let name = String::deserialize(deserializer)?;
+    if !cfg!(target_os = "macos") && only_on_macos.contains(&name.as_str()) {
+        return Ok(None);
+    }
+    T::deserialize(name.into_deserializer()).map(Some)
+}
+
 /// Platform-specific renderer config with optional fields for selective override
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq, Clone)]
 pub struct PlatformRenderer {
-    #[serde(default = "Option::default")]
+    #[serde(default = "Option::default", deserialize_with = "renderer_backend")]
     pub backend: Option<renderer::Backend>,
     #[serde(default = "Option::default", rename = "disable-unfocused-render")]
     pub disable_unfocused_render: Option<bool>,
@@ -126,4 +157,58 @@ pub struct PlatformRenderer {
     pub filters: Option<Vec<sugarloaf::Filter>>,
     #[serde(default = "Option::default")]
     pub strategy: Option<renderer::RendererStategy>,
+}
+
+#[cfg(test)]
+mod macos_only_tests {
+    use super::*;
+
+    fn platform(content: &str) -> Result<Platform, toml::de::Error> {
+        toml::from_str(content)
+    }
+
+    #[test]
+    fn a_shared_file_may_name_what_only_macos_has() {
+        let shared = platform(
+            "[macos.renderer]\nbackend = \"Metal\"\n[macos.navigation]\nmode = \"NativeTab\"\n",
+        )
+        .unwrap();
+        let macos = shared.macos.unwrap();
+        let backend = macos.renderer.unwrap().backend;
+        let mode = macos.navigation.unwrap().mode;
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(backend, Some(renderer::Backend::Metal));
+            assert_eq!(mode, Some(navigation::NavigationMode::NativeTab));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_eq!(backend, None);
+            assert_eq!(mode, None);
+        }
+    }
+
+    #[test]
+    fn other_values_are_read_and_wrong_ones_still_fail() {
+        let read = platform(
+            "[linux.renderer]\nbackend = \"vulkan\"\n[linux.navigation]\nmode = \"Plain\"\n",
+        )
+        .unwrap();
+        let linux = read.linux.unwrap();
+        assert_eq!(
+            linux.renderer.unwrap().backend,
+            Some(renderer::Backend::Vulkan)
+        );
+        assert_eq!(
+            linux.navigation.unwrap().mode,
+            Some(navigation::NavigationMode::Plain)
+        );
+        for wrong in [
+            "[linux.renderer]\nbackend = \"metall\"\n",
+            "[linux.renderer]\nbackend = 1\n",
+            "[macos.navigation]\nmode = \"Nothing\"\n",
+        ] {
+            assert!(platform(wrong).is_err(), "{wrong}");
+        }
+    }
 }

@@ -592,13 +592,14 @@ capacity_retry_live = re.sub(
 capacity_retry_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
 if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', capacity_retry_triggers.group('body')) if capacity_retry_triggers else ())
         != {'workflow_run', 'workflow_dispatch'}):
-    errors.append('runner capacity retry must run only after a CI run and by manual dispatch')
+    errors.append('runner capacity retry must run only after a CI or first-alpha run and by manual dispatch')
 capacity_retry_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
 if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', capacity_retry_jobs.group('body') if capacity_retry_jobs else '')
         != ['retry']):
     errors.append('runner capacity retry must contain exactly one job')
 for required, boundary in (
-    ('  workflow_run:\n    workflows: [CI]\n    types: [completed]\n', 'a trigger limited to completed CI runs'),
+    ('  workflow_run:\n    workflows: [CI, First alpha release]\n    types: [completed]\n',
+     'a trigger limited to completed CI and first-alpha release runs'),
     ('permissions: {}\n', 'an empty workflow-level permission set'),
     ('    permissions:\n      actions: write\n      checks: read\n      contents: read\n',
      'exactly the Actions write, checks read and contents read job permissions'),
@@ -636,6 +637,11 @@ if re.search(r'\bcargo\b|\brustup\b|\bRUSTUP_TOOLCHAIN\b', capacity_retry_live):
     errors.append('runner capacity retry must stay compile-free')
 if not re.search(r'(?m)^name: CI$', ci):
     errors.append('runner capacity retry reacts to the CI workflow by name, so ci.yml must keep the name CI')
+if not re.search(r'(?m)^name: First alpha release$', (wf/'first-alpha.yml').read_text(encoding='utf-8')):
+    errors.append(
+        'runner capacity retry reacts to the first-alpha build by name, '
+        'so first-alpha.yml must keep the name First alpha release'
+    )
 
 native_accessibility = (wf/'accessibility-native.yml').read_text(encoding='utf-8')
 trigger = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', native_accessibility)

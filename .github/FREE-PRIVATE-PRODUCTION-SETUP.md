@@ -166,13 +166,13 @@ Upload directly through stdin; do not print secret bytes or copy them into chat,
 logs, repository files, or screenshots. PowerShell upload example:
 
 ```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes('.\automexia-release.key')) | gh secret set AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY --repo AmjedAllaya/automexia-terminal
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('.\automexia-release.key')) | gh secret set AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY --repo AmjedAllaya/automexia
 ```
 
 Linux upload example (GNU `base64`):
 
 ```bash
-base64 -w0 automexia-release.key | gh secret set AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY --repo AmjedAllaya/automexia-terminal
+base64 -w0 automexia-release.key | gh secret set AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY --repo AmjedAllaya/automexia
 ```
 
 The release workflow reconstructs the key only in a dedicated read-only signing job, signs `SHA256SUMS`, verifies the signature using the public key, deletes the temporary key, and publishes `SHA256SUMS.minisig`. The final publication job never receives the minisign secret.

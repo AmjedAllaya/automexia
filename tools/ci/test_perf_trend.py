@@ -467,6 +467,45 @@ class AssessTests(unittest.TestCase):
         _, assessment = self.assessed(500.0, recorded(10.0, 10.0, 10.0))
         self.assertEqual(assessment["rules"][0]["status"], "steady")
 
+    def test_the_drift_line_is_a_share_of_the_baseline(self):
+        _, assessment = self.assessed(9.0, recorded(10.0, 10.0, 10.0))
+        self.assertAlmostEqual(assessment["rules"][0]["limit"], 6.0)
+        _, assessment = self.assessed(9.0, recorded(10.0))
+        self.assertIsNone(assessment["rules"][0]["limit"])
+
+    def test_a_baseline_far_above_the_floor_is_capped_so_timer_noise_is_not_drift(self):
+        # The recovery rule measured 95,600x, 171,000x and 187,000x on one commit:
+        # its fast side is a few hundred nanoseconds, so the ratio swings by 2x.
+        document = trend_document({"recovery": 95600.0})
+        document["rules"][0]["min_speedup"] = 100.0
+        assessment = trend.assess_trend(document, {"schema": 1, "kind": "performance-trend-history", "records": [
+            {"commit": f"{index:040x}", "measured_on": "2026-01-05", "speedups": {"recovery": value}, "metrics": {}}
+            for index, value in enumerate((95600.0, 171000.0, 187000.0), 1)]})
+        row = assessment["rules"][0]
+        self.assertEqual((row["status"], row["baseline"]), ("steady", 171000.0))
+        self.assertAlmostEqual(row["limit"], 100.0 * trend.DRIFT_CAP_FACTOR * trend.DRIFT_FRACTION)
+
+    def test_a_capped_baseline_still_catches_a_fast_side_that_became_much_slower(self):
+        history = recorded(1.0e5, 1.0e5, 1.0e5)
+        line = 2.0 * trend.DRIFT_CAP_FACTOR * trend.DRIFT_FRACTION   # the fixture rule's floor is 2x
+        _, assessment = self.assessed(line - 0.001, history)
+        self.assertEqual(assessment["rules"][0]["status"], "drift")
+        _, assessment = self.assessed(line, history)
+        self.assertEqual(assessment["rules"][0]["status"], "steady")
+
+    def test_the_cap_follows_each_rules_own_floor(self):
+        for floor, speedup, status in ((0.5, 14.0, "drift"), (0.5, 15.0, "steady"),
+                                       (4.0, 119.0, "drift"), (4.0, 120.0, "steady")):
+            document = trend_document({"rule-one": speedup})
+            document["rules"][0]["min_speedup"] = floor
+            assessment = trend.assess_trend(document, recorded(1000.0, 1000.0, 1000.0))
+            self.assertEqual(assessment["rules"][0]["status"], status, (floor, speedup))
+
+    def test_a_baseline_below_the_cap_is_not_changed_by_it(self):
+        _, assessment = self.assessed(5.9, recorded(99.0, 99.0, 99.0))
+        self.assertAlmostEqual(assessment["rules"][0]["limit"], 99.0 * trend.DRIFT_FRACTION)
+        self.assertEqual(assessment["rules"][0]["status"], "drift")
+
     def test_the_baseline_is_a_median_so_one_outlier_does_not_move_it(self):
         _, assessment = self.assessed(9.0, recorded(10.0, 10.0, 1000.0, 10.0, 10.0))
         self.assertEqual(assessment["rules"][0]["baseline"], 10.0)
@@ -566,10 +605,26 @@ class AssessCommandTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as captured:
             self.assertEqual(self.assess(2.0, history, "--annotate"), 1)
         self.assertEqual(self.output(), history)
-        self.assertIn("::error title=Performance drift::rule-one speedup 2x is under 60% of its baseline 10x",
+        self.assertIn("::error title=Performance drift::rule-one speedup 2x is under its drift line of 6x (baseline 10x)",
                       captured.getvalue())
         self.assertIn("DRIFT", (self.root / "summary.md").read_text(encoding="utf-8"))
         self.assertIn("not recorded", captured.getvalue())
+
+    def test_the_summary_shows_the_drift_line_next_to_the_baseline(self):
+        self.assertEqual(self.assess(10.0, recorded(10.0, 10.0, 10.0)), 0)
+        text = (self.root / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| Rule | Speedup | Baseline | Drift below | Change | Result |", text)
+        self.assertIn("| `rule-one` | 10x | 10x | 6x | +0% | steady |", text)
+        self.assertIn("at most 50 times the rule's floor", text)
+
+    def test_a_huge_swing_far_above_the_floor_is_recorded_and_a_collapse_is_named(self):
+        history = recorded(1.0e5, 1.0e5, 1.0e5)
+        self.assertEqual(self.assess(3000.0, history), 0)
+        self.assertEqual(len(self.output()["records"]), 4)
+        with redirect_stdout(io.StringIO()) as captured:
+            self.assertEqual(self.assess(59.0, history, "--annotate"), 1)
+        self.assertIn("rule-one speedup 59x is under its drift line of 60x (baseline 1e+05x)", captured.getvalue())
+        self.assertEqual(self.output(), history)
 
     def test_a_failed_rule_fails_and_is_not_recorded(self):
         self.assertEqual(self.assess(1.5, recorded(), status="fail"), 1)

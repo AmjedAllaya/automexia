@@ -1036,12 +1036,25 @@ class FreePlanContractTests(unittest.TestCase):
         trigger = "  workflow_run: # zizmor: ignore[dangerous-triggers]"
         cases = (
             (
-                "    workflows: [CI]\n",
-                "    workflows: [CI, Stable release]\n",
-                "a trigger limited to completed CI runs",
+                "    workflows: [CI, First alpha release]\n",
+                "    workflows: [CI, First alpha release, Stable release]\n",
+                "a trigger limited to completed CI and first-alpha release runs",
             ),
-            ("    types: [completed]\n", "    types: [requested]\n", "a trigger limited to completed CI runs"),
-            ("  workflow_dispatch:\n    inputs:", "  pull_request_target:\n  workflow_dispatch:\n    inputs:", "only after a CI run"),
+            (
+                "    workflows: [CI, First alpha release]\n",
+                "    workflows: [CI]\n",
+                "a trigger limited to completed CI and first-alpha release runs",
+            ),
+            (
+                "    types: [completed]\n",
+                "    types: [requested]\n",
+                "a trigger limited to completed CI and first-alpha release runs",
+            ),
+            (
+                "  workflow_dispatch:\n    inputs:",
+                "  pull_request_target:\n  workflow_dispatch:\n    inputs:",
+                "only after a CI or first-alpha run",
+            ),
             ("permissions: {}\n", "permissions:\n  contents: read\n", "empty workflow-level permission set"),
             ("      actions: write\n", "      actions: read\n", "Actions write, checks read and contents read"),
             ("      checks: read\n", "      checks: write\n", "Actions write, checks read and contents read"),
@@ -1133,6 +1146,13 @@ class FreePlanContractTests(unittest.TestCase):
         completed = self.run_checker_with_replacement("name: CI\n", "name: Continuous integration\n")
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("must keep the name CI", completed.stderr)
+
+    def test_first_alpha_keeps_the_name_the_capacity_retry_reacts_to(self) -> None:
+        completed = self.run_checker_with_replacement(
+            "name: First alpha release\n", "name: First alpha build\n", "first-alpha.yml"
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("must keep the name First alpha release", completed.stderr)
 
     def test_main_policy_matches_the_policy_steps_of_ci(self) -> None:
         import yaml

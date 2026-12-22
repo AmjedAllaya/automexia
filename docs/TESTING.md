@@ -1185,7 +1185,10 @@ read as a pass.
   and keeps a history. `perf_trend.py assess --trend T --history H
   --output-history O` compares a trend file with the median of the newest eight
   recorded runs and exits 1 when a speedup is under 60% of its baseline (drift)
-  or a rule failed. A median time more than 25% above its baseline is only
+  or a rule failed. A baseline counts for at most 50 times its rule's floor, so a
+  ratio dominated by a nanosecond-sized fast side (the idle recovery checkpoint
+  measured 95,600x to 187,000x on one commit) is judged against a line that
+  noise cannot cross. A median time more than 25% above its baseline is only
   reported. The run is appended to the history only when every rule passed and
   nothing drifted, so a regression cannot become the baseline by repeating;
   `--fresh` starts a new baseline after an intended change. The history is
@@ -2980,6 +2983,24 @@ changelog entry and release record, and leaves a new alpha usable by the release
 identity tools without any edit under `tools/ci/`. It also refuses malformed,
 equal, older and not-newer-than-a-tag versions, bad dates and notes, an
 unsupported dependency layout and a failed write, each without changing a file.
+
+`test_changelog_assemble.py` proves that `tools/ci/changelog_assemble.py` turns a
+small changelog and fragments into the exact expected file and notes, in the fixed
+category order and independent of the order the fragments arrive in, and that a
+fragment covering several categories is split instead of leaking a bare heading.
+It refuses, naming every offending fragment rather than the first, an unknown
+category, a missing or non-list body, text that falls out of the bullet list, a
+byte-order mark, Windows line endings, control and bidirectional characters, a
+malformed or missing date, a label that could change the heading, text under
+`## [Unreleased]`, a repeated or missing Unreleased heading, and a version that is
+already assembled while fragments remain. It rewrites links written relative to `changes/` for the page that shows them
+(the changelog at the root, or release notes with `--link-prefix`), reports
+`BREAKING CHANGE:` markers and fragments hidden in a subfolder, bounds file sizes, counts and messages, and proves
+that a failed changelog write, a failed temporary write, a fragment that cannot be
+removed (with and without a failing restore) and a fragment edited after it was
+read all leave the changelog and every fragment as they were. A real-data test
+parses every fragment in `changes/`, and the repository validation runs the same
+format check so a malformed fragment fails its own pull request.
 
 `test_release_manifest.py` rejects missing/duplicate/wrong-platform assets,
 vendor-only SBOMs, version drift and private scanner paths. Platform mutation
