@@ -1714,9 +1714,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "da4d55b48e640b9415e059dd784bcd62af08554de55ee95613a2b49130814f71",
+      "image_sha256": "64bed28cc1ce9eacf187b9c0948a8f246b28446fa659a54ec2bd0d8c51e76adc",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-background-obsidian-mist-125": {
@@ -1768,9 +1768,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "e5ba64bcdad25207f6308ff408e722d6e6c41a9d7bc20db85de43452646304bd",
+      "image_sha256": "f09fbb714cc544497297bed9d3397a20ee5add5ef66806ffcdbe7ed9035be98b",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-background-obsidian-mist-150": {
@@ -1822,9 +1822,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "808417ae5167981301034ff3f7e41132ff9724318e8cfa15884302ca261c150d",
+      "image_sha256": "34393380a5ffcb41b6f04df2fdeae33fbb79d295390471d5bda2a4fe1049b20b",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-background-obsidian-mist-175": {
@@ -1876,9 +1876,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "e6d006d3b8225cf5fb10719655c438f6121ac5e336cc4e043092df9ef7ac1bca",
+      "image_sha256": "2ea40dc2fcdcb3d5c744f899dc0595f5fa925f647466456d599335580368d508",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-background-obsidian-mist-200": {
@@ -1930,9 +1930,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "0f37e22edb15ffd6996e5af256b4abd30a7aecd2387655480f766dfd758881b0",
+      "image_sha256": "f7ae949d21ac50a5fd89badab939ad59fddcbb73539f9c2c7721d03056b18104",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-background-solar-dusk-100": {
@@ -47114,9 +47114,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "8edd98d5c148c07de9b8cf7d6475ba6ca0d2664fd703f670ae4d96106140970b",
+      "image_sha256": "a64ca8dff673e1be67f15190b614ebc745bc9de2f6c6582b3f139c203f1ff306",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-terminal-interface-obsidian-mist-125": {
@@ -47168,9 +47168,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "da66f5febe9c8b00229a51b19f4f54e2f8e26700ad5609bd4ccd5e94d0244895",
+      "image_sha256": "134bb155dbe1841f4daf93054db7a1abc154cec8fc5a6c3f3ece280a7b558280",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-terminal-interface-obsidian-mist-150": {
@@ -47222,9 +47222,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "8c8774920ba3f0f8f7d87d83a6108becfa4978d61dbff69881f55cc28d29355e",
+      "image_sha256": "33a26ac95808f46c76d3643bc1f1cd71238e5f3580f3df373fcb892d8d9290e9",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-terminal-interface-obsidian-mist-175": {
@@ -47276,9 +47276,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "1393efcb9eb9f965e4224f3fc8aeeb13631a4d77b2a81a7675ea3ff1feba74ef",
+      "image_sha256": "7bb313cdbb4819d9de7d152c7f3975d8240972883e593c139a4ca16184bf34c2",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-terminal-interface-obsidian-mist-200": {
@@ -47330,9 +47330,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "401f1bf6fba5f1c147bd16f0847ea6f39ff096e57f17da18aa0f1395862bbfb9",
+      "image_sha256": "0aaf1d2871a0d1e7e5856e64eada4ec99c8169f01e1f00cb34d2354e2b67c1ea",
       "schema": 1,
-      "source_commit": "ee86df708eff65c8bec3d15dbfdb0fb96af3621b",
+      "source_commit": "161f7d5da1a435270ec74d92ca5cdb21fc56035a",
       "source_dirty": false
     },
     "settings-terminal-interface-solar-dusk-100": {
