@@ -223,7 +223,10 @@ mod tests {
             prop_assert_eq!(out.iter().filter(|b| **b == BELL).count(), 3);
             let out = String::from_utf8(out).unwrap();
             prop_assert_eq!(out.matches(';').count(), 4);
-            prop_assert!(!out.contains(['\r', '\n', '\u{9c}', '\u{9b}']));
+            // Bound outside the macro: a brace in the text would be read as a
+            // format placeholder.
+            let breaks_out = out.contains(['\r', '\n', '\u{9c}', '\u{9b}']);
+            prop_assert!(!breaks_out);
         }
     }
 }
