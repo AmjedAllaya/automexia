@@ -1,5 +1,6 @@
 """Keep runtime companions reachable in each declarative package format."""
 
+import json
 from pathlib import Path
 import re
 import tomllib
@@ -10,7 +11,8 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNTIME_BINARIES = ("automexia", "amx", "automexia-suggestion-helper", "automexia-ssh-helper")
+RUNTIME_BINARIES = ("automexia", "amx", "automexia-suggestion-helper", "automexia-ssh-helper",
+                    "automexia-update-helper")
 
 
 class PackageContentsTests(unittest.TestCase):
@@ -37,6 +39,44 @@ class PackageContentsTests(unittest.TestCase):
                 for arch in ("x64", "arm64"):
                     self.assertIsNotNone(root.find(f"w:Directory[@Name='{arch}']/w:Component/w:File[@Name='OpenConsole.exe']", ns))
                 self.assertIsNone(root.find("w:Component/w:File[@Name='OpenConsole.exe']", ns))
+
+    def test_release_trust_expects_the_receipt_the_portable_zip_carries(self):
+        script = (ROOT / "tools/ci/test_release_trust_windows.ps1").read_text(encoding="utf-8")
+        listed = re.search(r"\$expectedFiles\s*=\s*@\((.*?)\n\s*\)", script, re.DOTALL)
+        self.assertIsNotNone(listed)
+        writer = (ROOT / "tools/xtask/src/install_receipt.rs").read_text(encoding="utf-8")
+        name = re.search(r'staging\.join\("([^"]+)"\)', writer).group(1)
+        self.assertIn(f"'{name}'", listed.group(1))
+
+    def test_windows_installers_carry_the_receipt_of_their_architecture(self):
+        for name, namespace, source, arch in (
+            ("automexia.wxs", "http://schemas.microsoft.com/wix/2006/wi",
+             "$(env.CARGO_PACKAGER_AUTOMEXIA_RECEIPT)", "x64"),
+            ("automexia-arm64.wxs", "http://wixtoolset.org/schemas/v4/wxs",
+             "$(var.InstallReceiptPath)", "arm64"),
+        ):
+            with self.subTest(installer=name):
+                document = ET.parse(ROOT / "packaging/windows" / name)
+                ns = {"w": namespace}
+                matches = [(component, file)
+                           for component in document.findall(".//w:Component", ns)
+                           for file in component.findall("w:File", ns)
+                           if file.attrib.get("Name") == "install-receipt.json"]
+                self.assertEqual(len(matches), 1)
+                component, file = matches[0]
+                self.assertEqual(file.attrib["Source"], source)
+                references = [item.attrib["Id"]
+                              for item in document.findall(".//w:ComponentRef", ns)]
+                self.assertEqual(references.count(component.attrib["Id"]), 1)
+                receipt = ROOT / "packaging/windows" / f"install-receipt-{arch}.json"
+                self.assertEqual(json.loads(receipt.read_text(encoding="utf-8")),
+                                 {"schema": 1, "package": "windows-msi", "arch": arch})
+        # The packager that builds the x64 installer is told where its receipt is,
+        # and the ARM64 build is given its own.
+        packager = (ROOT / "tools/ci/release_identity.py").read_text(encoding="utf-8")
+        self.assertIn('"install-receipt-x64.json"', packager)
+        arm64 = (ROOT / "tools/xtask/src/windows_package.rs").read_text(encoding="utf-8")
+        self.assertIn('"packaging/windows/install-receipt-arm64.json"', arm64)
 
     def test_windows_installers_register_one_sign_in_warm_up(self):
         source = (ROOT / "apps/automexia-terminal/src/automexia/wsl/keep_warm.rs").read_text(encoding="utf-8")
@@ -105,6 +145,7 @@ class PackageContentsTests(unittest.TestCase):
                    if key.upper() in ("SYSTEMROOT", "TMP", "TEMP")}
             env["CARGO_PACKAGER_AUTOMEXIA_CONPTY_ROOT"] = str(root / "vendor runtime")
             env["CARGO_PACKAGER_AUTOMEXIA_EDITOR_ROOT"] = str(root / "editor runtime")
+            env["CARGO_PACKAGER_AUTOMEXIA_RECEIPT"] = str(root / "install-receipt.json")
             output = root / "fragment.wixobj"
             result = subprocess.run([executable, "-arch", "x64", "-out", str(output),
                                      str(ROOT / "packaging/windows/automexia.wxs")],
@@ -132,6 +173,7 @@ class PackageContentsTests(unittest.TestCase):
             "${AUTOMEXIA_CLI_BINARY}",
             "${AUTOMEXIA_SUGGESTION_HELPER_BINARY}",
             "${AUTOMEXIA_SSH_HELPER_BINARY}",
+            "${AUTOMEXIA_UPDATE_HELPER_BINARY}",
         )
         self.assertEqual(len(sources), len(RUNTIME_BINARIES))
         for name, source in zip(RUNTIME_BINARIES, sources):
@@ -145,11 +187,38 @@ class PackageContentsTests(unittest.TestCase):
                 self.assertIs(matches[0]["expand"], True)
                 self.assertEqual(matches[0]["file_info"]["mode"], 0o755)
 
+    def test_linux_packages_say_what_they_are_and_name_the_approval(self):
+        package = yaml.safe_load(
+            (ROOT / "packaging/linux/nfpm.yaml").read_text(encoding="utf-8")
+        )
+        receipts = {
+            entry["packager"]: entry["src"] for entry in package["contents"]
+            if entry.get("dst") == "/usr/share/automexia/install-receipt.json"
+        }
+        self.assertEqual(receipts, {
+            "deb": "${AUTOMEXIA_DEB_RECEIPT}", "rpm": "${AUTOMEXIA_RPM_RECEIPT}",
+        })
+        policy = "io.github.AmjedAllaya.AutomexiaTerminal.policy"
+        entries = [
+            entry for entry in package["contents"]
+            if entry.get("dst") == "/usr/share/polkit-1/actions/" + policy
+        ]
+        self.assertEqual([entry["src"] for entry in entries], ["packaging/linux/" + policy])
+        action = ET.parse(ROOT / "packaging/linux" / policy).getroot().find("action")
+        annotations = {entry.attrib["key"]: entry.text for entry in action.findall("annotate")}
+        # The approval is for one command of one program, asked for every time.
+        self.assertEqual(annotations, {
+            "org.freedesktop.policykit.exec.path": "/usr/bin/automexia-update-helper",
+            "org.freedesktop.policykit.exec.argv1": "install-system",
+        })
+        self.assertEqual([entry.text for entry in action.find("defaults")], ["auth_admin"] * 3)
+
     def test_arm64_msi_references_each_companion_component(self):
         document = ET.parse(ROOT / "packaging/windows/automexia-arm64.wxs")
         ns = {"w": "http://wixtoolset.org/schemas/v4/wxs"}
         references = [entry.attrib["Id"] for entry in document.findall(".//w:Feature/w:ComponentRef", ns)]
-        sources = ("BinaryPath", "CliBinaryPath", "SuggestionHelperPath", "SshHelperPath")
+        sources = ("BinaryPath", "CliBinaryPath", "SuggestionHelperPath", "SshHelperPath",
+                   "UpdateHelperPath")
         self.assertEqual(len(sources), len(RUNTIME_BINARIES))
         for name, source in zip(RUNTIME_BINARIES, sources):
             with self.subTest(binary=name):

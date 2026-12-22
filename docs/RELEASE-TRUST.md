@@ -39,7 +39,8 @@ The flat publication directory must contain exactly eleven versioned packages:
 - Linux x86_64 and ARM64 DEB, RPM, and tar.gz packages.
 
 Each Windows ZIP has an exact allowlist: `automexia.exe`, `amx.exe`,
-`automexia-suggestion-helper.exe`, `automexia-ssh-helper.exe`, the application-architecture `conpty.dll`,
+`automexia-suggestion-helper.exe`, `automexia-ssh-helper.exe`, `automexia-update-helper.exe`, the
+application-architecture `conpty.dll`,
 `x64/OpenConsole.exe`, `arm64/OpenConsole.exe`, the four reviewed
 documents, and the complete `shell-integration/` resource tree. Nested paths,
 entry count, expanded size, compression ratio, and traversal are bounded.
@@ -287,6 +288,30 @@ and the expected public publisher. Apple notarization likewise requires Apple
 credentials and a native macOS release host. Local source tests cannot replace
 either external trust decision.
 
+## Release bot
+
+The weekly release train prepares a release with a GitHub App, never with a personal
+token. The trust consequences are these:
+
+- The App's private key exists only as the secret `AUTOMEXIA_RELEASE_APP_PRIVATE_KEY` in
+  the `release-prepare` environment, which the owner limits to the default branch. Only
+  the train's smoke and prepare jobs name it, and the repository contract tests fail if
+  any other workflow does.
+- Each run mints a token that lives for one hour, covers this repository only and asks for
+  the least permission the job needs: Administration read for the smoke test, and
+  Contents, Pull requests and Issues write for the preparation. The App holds no
+  Workflows, Secrets or Actions write permission, so it cannot change a workflow, read a
+  secret or start another one.
+- The preparation commits only versions, the assembled changelog, consumed fragments and
+  one notes file to a `train/<version>` branch and opens a pull request. It cannot merge,
+  tag, publish or sign a release: those stay with a person, the review rules of the
+  default branch and the signing and publication steps described in this document.
+- A pull request gate recomputes every file of the preparation from the commit the
+  branch was cut from and rejects any other changed path, so a reviewer approves the
+  release and nothing else.
+- Compromise response: suspend or uninstall the App, delete the environment secret and
+  delete the key in the App's settings. The train then prepares nothing and says why.
+
 ## Owner-authorized first alpha
 
 The owner-authorized alpha channel uses the explicit unsigned distribution mode
@@ -296,7 +321,8 @@ reproducibility, dependency, accessibility and visual CI gates. Windows
 packages have no publisher signature. The universal macOS application has
 ad-hoc execution signatures and no Apple notarization. Neither is represented
 as OS-trusted. A minisign signature authenticates SHA256SUMS, including the
-manifest with its source identity, asset hashes and signing disclosures.
+manifest with its source identity, asset hashes and signing disclosures, and
+`update-info.json`, the release's changes in a form software can read.
 
 The build authorizes itself rather than trusting how it was started. Its first
 job runs `tools/ci/first_alpha.py resolve`, which accepts a build only from the

@@ -96,9 +96,21 @@ jobs:
         [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
         [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
         main_commit="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+        # A build covers the triggering commit. The one exception is a rehearsal of a
+        # release pull request that has not merged: the weekly train calls it from the
+        # tip of main and names the candidate, whose version is then read from the
+        # candidate's own checkout, never from main. The tool still decides whether the
+        # candidate is the current tip of its version's train branch.
+        source=.
+        if [[ "$REQUESTED_MODE" == rehearsal && -n "$REQUESTED_COMMIT" && "$REQUESTED_COMMIT" != "$GITHUB_SHA" ]]; then
+          [[ "$REQUESTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$REQUESTED_COMMIT^{commit}"
+          source="$RUNNER_TEMP/candidate"
+          git worktree add --detach "$source" "$REQUESTED_COMMIT"
+        fi
         train_commit=''
         if [[ "$REQUESTED_MODE" == rehearsal ]]; then
-          train_ref="$(python tools/ci/first_alpha.py train-ref)"
+          train_ref="$(python tools/ci/first_alpha.py train-ref --root "$source")"
           train_commit="$(git ls-remote --heads origin "$train_ref" | awk -v ref="$train_ref" '$2 == ref { print $1 }')"
         fi
         python tools/ci/first_alpha.py resolve \
@@ -106,12 +118,14 @@ jobs:
           --ref "$GITHUB_REF" --sha "$GITHUB_SHA" --main "$main_commit" --train "$train_commit" \
           --version "$REQUESTED_VERSION" --commit "$REQUESTED_COMMIT" \
           --channel "$REQUESTED_CHANNEL" --mode "$REQUESTED_MODE" \
-          --acknowledgement "$ACKNOWLEDGEMENT" > "$RUNNER_TEMP/first-alpha-identity.txt"
+          --acknowledgement "$ACKNOWLEDGEMENT" --root "$source" > "$RUNNER_TEMP/first-alpha-identity.txt"
         python tools/ci/first_alpha.py brand > "$RUNNER_TEMP/first-alpha-brand.json"
-        python tools/ci/test_release_identity.py -k debian_changelog
+        python "$source/tools/ci/test_release_identity.py" -k debian_changelog
+        identity_commit="$(awk -F= '$1 == "commit" { print $2 }' "$RUNNER_TEMP/first-alpha-identity.txt")"
+        [[ "$identity_commit" =~ ^[0-9a-f]{40}$ ]]
         {
           cat "$RUNNER_TEMP/first-alpha-identity.txt"
-          printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
+          printf 'tree=%s\n' "$(git rev-parse "$identity_commit^{tree}")"
         } >> "$GITHUB_OUTPUT"
       id: identity
       env:
@@ -187,6 +201,8 @@ jobs:
     name: Native platform accessibility, session and visual QA
     needs: preflight
     uses: ./.github/workflows/accessibility-native.yml
+    with:
+      ref: ${{ needs.preflight.outputs.commit }}
     permissions:
       contents: read
   build:
@@ -307,7 +323,7 @@ jobs:
       run: |
         set -euo pipefail
         mkdir -p "dist/${{ matrix.artifact }}"
-        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper; do
+        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper automexia-update-helper; do
           binary="target/${{ matrix.target }}/release/$runtime"
           [[ "$RUNNER_OS" == "Windows" ]] && binary="${binary}.exe"
           test -f "$binary"
@@ -517,7 +533,7 @@ jobs:
         export SOURCE_DATE_EPOCH
         target_dir="target/${{ matrix.target }}/release"
         mkdir -p "$target_dir"
-        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper; do
+        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper automexia-update-helper; do
           binary="staged/${{ matrix.artifact }}/$runtime"
           test -f "$binary"
           cp "$binary" "$target_dir/$runtime"
@@ -577,7 +593,7 @@ jobs:
         set -euo pipefail
         app='dist/Automexia Terminal.app'
         mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper; do
+        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper automexia-update-helper; do
           x64="staged/x86_64/macos-x86_64/$runtime"
           arm="staged/arm64/macos-arm64/$runtime"
           test -f "$x64" && test -f "$arm"
@@ -593,6 +609,7 @@ jobs:
         cp LICENSE NOTICE.md THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
         cp README.md "$app/Contents/Resources/"
         cp -R shell-integration "$app/Contents/Resources/shell-integration"
+        cp packaging/macos/install-receipt.json "$app/Contents/Resources/"
         "$app/Contents/MacOS/automexia" --version | grep -F "$AUTOMEXIA_VERSION"
         "$app/Contents/MacOS/amx" --version | grep -F "$AUTOMEXIA_VERSION"
         tar -C dist -czf "$RUNNER_TEMP/unsigned-macos-app.tar.gz" 'Automexia Terminal.app'
@@ -748,7 +765,7 @@ jobs:
         $ErrorActionPreference = 'Stop'
         $target = "target/${{ matrix.target }}/release"
         New-Item -ItemType Directory -Force -Path $target | Out-Null
-        foreach ($runtime in @('automexia.exe','amx.exe','automexia-suggestion-helper.exe','automexia-ssh-helper.exe')) {
+        foreach ($runtime in @('automexia.exe','amx.exe','automexia-suggestion-helper.exe','automexia-ssh-helper.exe','automexia-update-helper.exe')) {
           Copy-Item -LiteralPath "staged/${{ matrix.artifact }}/$runtime" -Destination (Join-Path $target $runtime)
         }
     - name: Build MSI and portable ZIP with no signing credentials present
@@ -802,7 +819,7 @@ jobs:
         mkdir -p dist packages
         app='dist/Automexia Terminal.app'
         tar -xzf staged/unsigned-macos-app.tar.gz -C dist
-        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper; do
+        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper automexia-update-helper; do
           codesign --force --sign - "$app/Contents/MacOS/$runtime"
         done
         codesign --force --sign - "$app"
@@ -865,7 +882,7 @@ jobs:
         . ./tools/ci/windows_conpty_trust.ps1
         Assert-ConPtyRuntime -Root $portable -Architecture '${{ matrix.arch }}' | Out-Null
         Assert-PowerShellEditorRuntime -Root $portable | Out-Null
-        foreach ($runtime in @('automexia.exe', 'amx.exe', 'automexia-suggestion-helper.exe', 'automexia-ssh-helper.exe')) {
+        foreach ($runtime in @('automexia.exe', 'amx.exe', 'automexia-suggestion-helper.exe', 'automexia-ssh-helper.exe', 'automexia-update-helper.exe')) {
           $exe = Get-Item -LiteralPath (Join-Path $portable $runtime)
           $exeSig = Get-AuthenticodeSignature -LiteralPath $exe.FullName
           if ($exeSig.Status -ne 'NotSigned') { throw "portable executable signature is $($exeSig.Status): $runtime" }
@@ -886,7 +903,7 @@ jobs:
           if (-not $installed) { throw 'installed Automexia executable not found' }
           Assert-ConPtyRuntime -Root $installed.DirectoryName -Architecture '${{ matrix.arch }}' | Out-Null
           Assert-PowerShellEditorRuntime -Root $installed.DirectoryName | Out-Null
-          foreach ($runtime in @('automexia.exe', 'amx.exe', 'automexia-suggestion-helper.exe', 'automexia-ssh-helper.exe')) {
+          foreach ($runtime in @('automexia.exe', 'amx.exe', 'automexia-suggestion-helper.exe', 'automexia-ssh-helper.exe', 'automexia-update-helper.exe')) {
             $exe = Get-Item -LiteralPath (Join-Path $installed.DirectoryName $runtime)
             $installedSig = Get-AuthenticodeSignature -LiteralPath $exe.FullName
             if ($installedSig.Status -ne 'NotSigned') { throw "installed executable signature is $($installedSig.Status): $runtime" }
@@ -975,7 +992,7 @@ jobs:
         test -n "$app"
         codesign --verify --deep --strict --verbose=4 "$app"
         codesign -dv "$app" 2>&1 | grep -F 'Signature=adhoc'
-        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper; do
+        for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper automexia-update-helper; do
           bin="$app/Contents/MacOS/$runtime"
           test -x "$bin"
           lipo "$bin" -verify_arch x86_64 arm64
@@ -1087,6 +1104,11 @@ jobs:
           --commit "${{ needs.preflight.outputs.commit }}" \
           --include-sbom
         python tools/ci/first_alpha.py manifest --mode "$BUILD_MODE" --file release-assets/release-manifest.json
+        python tools/ci/update_info.py build --mode "$BUILD_MODE" \
+          --version "$AUTOMEXIA_VERSION" --commit "$AUTOMEXIA_COMMIT" \
+          --notes "docs/public-release/notes/$AUTOMEXIA_VERSION.md" \
+          --linux-glibc "$AUTOMEXIA_LINUX_GLIBC_MAX" \
+          --output release-assets/update-info.json
         if [[ "$BUILD_MODE" == rehearsal ]]; then
           printf '%s\n' 'REHEARSAL-NOT-A-PUBLIC-RELEASE' \
             "Rehearsal bundle for version $AUTOMEXIA_VERSION built from commit $AUTOMEXIA_COMMIT." \
@@ -1118,6 +1140,7 @@ jobs:
           release-assets/*.cdx.json
           release-assets/SHA256SUMS
           release-assets/release-manifest.json
+          release-assets/update-info.json
           release-assets/REHEARSAL-NOT-A-PUBLIC-RELEASE.txt
         if-no-files-found: error
         retention-days: 7
@@ -1211,6 +1234,7 @@ jobs:
           bundle/SHA256SUMS
           bundle/SHA256SUMS.minisig
           bundle/release-manifest.json
+          bundle/update-info.json
           bundle/REHEARSAL-NOT-A-PUBLIC-RELEASE.txt
           bundle/rehearsal.minisign.pub
         if-no-files-found: error

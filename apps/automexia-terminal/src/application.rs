@@ -39,6 +39,7 @@ mod profiles;
 mod recovery;
 mod settings;
 mod themes;
+mod updates;
 mod wsl_resources;
 #[cfg(windows)]
 mod wsl_setup;
@@ -309,6 +310,7 @@ pub struct Application<'a> {
     pending_profile: Option<profiles::PendingProfile>,
     #[cfg(windows)]
     wsl_setup: wsl_setup::WslSetup,
+    update_checks: Option<updates::UpdateChecks>,
     wsl_resources: wsl_resources::WslResources,
     pending_theme: Option<themes::PendingTheme>,
     theme_preview: Option<themes::ThemeTarget>,
@@ -415,6 +417,7 @@ impl Application<'_> {
             pending_profile: None,
             #[cfg(windows)]
             wsl_setup: wsl_setup::WslSetup::new(event_proxy.clone()),
+            update_checks: updates::UpdateChecks::new(event_proxy.clone()),
             wsl_resources: wsl_resources::WslResources::new(event_proxy.clone()),
             theme_preview: None,
             prepared_font: None,
@@ -952,7 +955,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     route.window.winit_window.set_visible(true);
                     route.window.winit_window.set_minimized(false);
                     route.window.winit_window.focus_window();
-                    if !route.window.screen.renderer.confirm_quit.is_active() {
+                    if !route.window.screen.renderer.confirm_quit.is_confirming() {
                         route.confirm_quit();
                     }
                     return;
@@ -1046,6 +1049,18 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     rio_window::window::WindowId::dummy().into()
                 }),
                 Duration::from_secs(2),
+                true,
+                timer_id,
+            );
+        }
+
+        let timer_id = TimerId::new(Topic::UpdateCheck, 0);
+        if self.update_checks.is_some() && !self.scheduler.scheduled(timer_id) {
+            self.scheduler.schedule(
+                EventPayload::new(RioEventType::Rio(RioEvent::UpdateCheckTick), unsafe {
+                    rio_window::window::WindowId::dummy().into()
+                }),
+                crate::automexia::update_background::TICK,
                 true,
                 timer_id,
             );
@@ -1389,7 +1404,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                         if close_requires_confirmation(
                             CloseIntent::Application,
                             self.config.confirm_before_quit,
-                        ) && !route.window.screen.renderer.confirm_quit.is_active()
+                        ) && !route.window.screen.renderer.confirm_quit.is_confirming()
                         {
                             route.confirm_quit();
                             false
@@ -1873,6 +1888,11 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             RioEventType::Rio(RioEvent::ApplyShortcutEdit) => {
                 self.apply_shortcut_edit(window_id)
             }
+            RioEventType::Rio(RioEvent::UpdateCheckTick) => {
+                if let Some(checks) = &self.update_checks {
+                    checks.tick(self.config.updates.check_automatically);
+                }
+            }
             RioEventType::Rio(RioEvent::PreferencesWritten) => {
                 self.finish_shortcut_writes();
                 self.report_preference_write_failure();
@@ -2135,7 +2155,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     return;
                 }
                 if route.window.screen.renderer.confirm_quit.is_active() {
-                    if route.window.screen.renderer.confirm_quit.is_recovery() {
+                    if route.window.screen.renderer.confirm_quit.is_question() {
                         if state == ElementState::Released && button == MouseButton::Left
                         {
                             let scale = route.window.screen.sugarloaf.scale_factor();
@@ -2147,7 +2167,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                     (size.width, size.height, scale),
                                 )
                             {
-                                route.window.screen.renderer.confirm_quit.choose_recovery(
+                                route.window.screen.renderer.confirm_quit.choose(
                                     action == crate::renderer::confirm_quit::ConfirmQuitAction::Quit);
                                 route.request_redraw();
                             }
@@ -3820,6 +3840,7 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_font_preparation(event_loop);
         self.finish_theme_work(event_loop);
         self.finish_profile_work(event_loop);
+        self.finish_update_checks(event_loop);
         #[cfg(windows)]
         self.finish_wsl_setup();
         #[cfg(windows)]
@@ -3922,6 +3943,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.wsl_resources.request_shutdown();
         #[cfg(windows)]
         crate::automexia::wsl::keep_warm::request_shutdown();
+        if let Some(checks) = &self.update_checks {
+            checks.request_shutdown();
+        }
         let shutdown_requests = self.router.request_pty_shutdown();
         tracing::debug!(shutdown_requests, "final PTY shutdown broadcast completed");
         // Destroy native surfaces before service waits, including backends
@@ -3939,6 +3963,13 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         #[cfg(windows)]
         if !crate::automexia::wsl::keep_warm::finish_shutdown() {
             tracing::warn!("WSL keep-warm did not stop before shutdown");
+        }
+        if self
+            .update_checks
+            .as_ref()
+            .is_some_and(|checks| !checks.finish_shutdown())
+        {
+            tracing::warn!("update check did not stop before shutdown");
         }
         if !self
             .router

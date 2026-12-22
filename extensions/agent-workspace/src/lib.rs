@@ -47,6 +47,7 @@
 
 pub mod adapter;
 pub mod agent;
+pub mod alert;
 pub mod approval;
 pub mod audit;
 pub mod board;

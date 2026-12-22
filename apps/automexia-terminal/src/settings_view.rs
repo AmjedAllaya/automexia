@@ -118,6 +118,8 @@ struct ColorEditor {
     anchor: Option<usize>,
     focus: ColorFocus,
     composing: bool,
+    /// The value shown on opening; `None` while the target has no color.
+    original: Option<SettingValue>,
     last_valid_color: Option<[u8; 4]>,
     show_favorites: bool,
     palette_browsing: bool,
@@ -128,6 +130,8 @@ struct ColorEditor {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ColorFavoriteIntent {
     Remember([u8; 4]),
+    /// Kept only while a favorite slot is free.
+    RememberTyped([u8; 4]),
     Forget([u8; 4]),
 }
 
@@ -1802,7 +1806,11 @@ impl SettingsView {
             | WindowEvent::HoveredFileCancelled => {}
             WindowEvent::Focused(false) => {
                 self.dismiss_confirmation();
-                self.cancel_color();
+                // Keep the color draft: another window is often where the color
+                // to paste comes from. Only an unfinished composition ends.
+                if let Some(editor) = &mut self.color_editor {
+                    editor.composing = false;
+                }
                 self.cancel_numeric();
                 self.preedit.clear();
                 self.pressed = None;
@@ -1988,7 +1996,7 @@ impl SettingsView {
             return false;
         }
         if self.color_editor.is_some() {
-            return self.paste_color(text);
+            return self.paste_color_expression(text);
         }
         if self.numeric_editor.is_some() {
             return self.paste_numeric(text);
@@ -2169,7 +2177,18 @@ impl SettingsView {
                 return format!("Edit text. {name}. Draft: {}. {}. Tab changes focus between text, Apply, Cancel and Reset. Escape cancels the draft.", editor.draft,
                     if valid { "Ready to apply" } else { "Invalid text; Apply unavailable" });
             }
-            return format!("Edit color. {name}. Hex value: {}. {}. F1: Suggested. F2: Favorites. F3: Save or remove draft favorite. Tab visits Suggested, Favorites, Save favorite, Apply, Cancel, Reset and Hex. Inside colors, Tab and arrows wrap; Enter chooses a draft and Escape returns to the palette button. Outside colors, Escape cancels the draft. Reset restores configuration.", editor.draft, if valid { "Ready to apply" } else { "Invalid color; Apply unavailable" });
+            let state = if valid {
+                "Ready to apply"
+            } else if editor.original.is_none() && editor.draft.is_empty() {
+                "No color set; Apply unavailable"
+            } else {
+                "Invalid color; Apply unavailable"
+            };
+            let notice = editor
+                .feedback
+                .as_deref()
+                .map_or_else(String::new, |feedback| format!(" {feedback}"));
+            return format!("Edit color. {name}. Hex value: {}. {state}.{notice} F1: Suggested. F2: Favorites. F3: Save or remove draft favorite. Tab visits Suggested, Favorites, Save favorite, Apply, Cancel, Reset and Hex. Inside colors, Tab and arrows wrap; Enter chooses a draft and Escape returns to the palette button. Outside colors, Escape cancels the draft. Reset restores configuration.", editor.draft);
         }
         let mut text = format!(
             "{}. Search: {}. {}",

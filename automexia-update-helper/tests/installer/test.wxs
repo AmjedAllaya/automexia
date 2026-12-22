@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A one-file package that CI builds and installs to check how the updater calls
+  Windows Installer. It is not part of the product.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Automexia updater test" Language="1033" Version="1.0.0"
+           Manufacturer="Automexia tests"
+           UpgradeCode="7C0B8E5E-3F0A-4C55-9E0B-2D2B1B6D9A41">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Automexia updater test">
+          <Component Id="Marker" Guid="B9E6C2F4-8D1A-4B67-A2C3-51F0E7D94C18" Win64="yes">
+            <File Id="Marker" Source="$(var.Marker)" Name="marker.txt" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Level="1">
+      <ComponentRef Id="Marker" />
+    </Feature>
+  </Product>
+</Wix>

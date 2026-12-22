@@ -115,6 +115,10 @@ pub struct Workspace<A: AuditSink, C: Clock> {
     clock: C,
     audit_errors: u64,
     last_audit_error: Option<String>,
+    /// Answers owed to hook processes whose card went stale. They leave with
+    /// the next [`Workspace::tick`], so [`Workspace::handle`] keeps a single
+    /// reply. The queue's capacity bounds how many can wait here.
+    outbox: Vec<HookResponse>,
 }
 
 impl<A: AuditSink, C: Clock> Workspace<A, C> {
@@ -127,6 +131,7 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
             clock,
             audit_errors: 0,
             last_audit_error: None,
+            outbox: Vec::new(),
         }
     }
 
@@ -181,12 +186,19 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
         let HookRequest {
             id, pane, event, ..
         } = request;
+        // An agent that ended its turn no longer waits for a card of that
+        // turn, whether it finished, failed, was interrupted or went away. The
+        // card is withdrawn first so the pane takes the state the event gives.
+        if ends_turn(event.kind) {
+            self.withdraw_stale(&pane);
+        }
         // A full registry never blocks an answer; the pane simply is not listed.
         let _ = self.registry.observe(&pane, &event, now);
         match event.kind {
             EventKind::SessionStart => self.note("session.started", &pane, &event, None),
             EventKind::SessionEnd => self.note("session.ended", &pane, &event, None),
             EventKind::StopFailure => self.note("turn.failed", &pane, &event, None),
+            EventKind::Interrupt => self.note("turn.interrupted", &pane, &event, None),
             EventKind::PreTool => return self.on_pre_tool(id, &pane, &event),
             EventKind::PermissionRequest => {
                 return self.on_permission_request(id, &pane, event)
@@ -313,15 +325,24 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
         Some(self.finish(resolved))
     }
 
-    /// Expire approvals past their deadline and forget silent panes.
+    /// Answer what became stale and expire approvals past their deadline, and
+    /// forget silent panes.
     pub fn tick(&mut self) -> Vec<HookResponse> {
         let now = self.clock.now_ms();
         self.registry.expire_silent(now, PANE_SILENCE_TTL_MS);
+        let mut responses = std::mem::take(&mut self.outbox);
         let expired = self.queue.expire(now);
-        expired
-            .into_iter()
-            .map(|resolved| self.finish(resolved))
-            .collect()
+        responses.extend(expired.into_iter().map(|resolved| self.finish(resolved)));
+        responses
+    }
+
+    /// Withdraw the cards of a pane whose agent moved on. Each hook process
+    /// that still waits gets "no opinion", exactly as when the host stops.
+    fn withdraw_stale(&mut self, pane: &PaneId) {
+        for resolved in self.queue.cancel_pane(pane) {
+            let response = self.finish(resolved);
+            self.outbox.push(response);
+        }
     }
 
     /// The pane's window went away: cancel its approvals and forget it.
@@ -421,6 +442,19 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
             self.last_audit_error = Some(error.to_string());
         }
     }
+}
+
+/// Events that end the agent's turn or session, so nothing it asked before
+/// them is still open.
+fn ends_turn(kind: EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::SessionStart
+            | EventKind::Stop
+            | EventKind::StopFailure
+            | EventKind::Interrupt
+            | EventKind::SessionEnd
+    )
 }
 
 fn source_of(verdict: &Verdict) -> String {
@@ -746,6 +780,92 @@ reason = "No sudo."
             names,
             vec!["session.started", "turn.failed", "session.ended"]
         );
+    }
+
+    fn pending_card(ws: &mut Workspace<MemoryAuditLog, TestClock>) -> ApprovalId {
+        match ws.handle(request(EventKind::PermissionRequest, Some("make"))) {
+            Handled::Pending(id) => id,
+            other => panic!("expected a card, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ending_a_turn_withdraws_its_cards_and_frees_the_agent() {
+        for kind in [
+            EventKind::Interrupt,
+            EventKind::Stop,
+            EventKind::StopFailure,
+            EventKind::SessionEnd,
+            EventKind::SessionStart,
+        ] {
+            let (mut ws, _) = setup(RULES);
+            let card = pending_card(&mut ws);
+            assert_eq!(ws.pending().len(), 1);
+            assert_eq!(ws.handle(request(kind, None)), Handled::Silent);
+            assert!(ws.pending().is_empty(), "{kind:?} left a card behind");
+            // The hook process that waits for that card is told to stand down.
+            let responses = ws.tick();
+            assert_eq!(responses.len(), 1, "{kind:?}");
+            assert_eq!(responses[0].outcome, Outcome::Defer);
+            assert!(ws.tick().is_empty());
+            // A person who answers late finds nothing to answer.
+            assert!(ws.resolve(card, UserDecision::Approve).is_none());
+            assert!(
+                ws.audit_sink()
+                    .records
+                    .iter()
+                    .any(|r| r.event == "approval.decided"
+                        && r.source.as_deref() == Some("cancelled")),
+                "{kind:?} did not record the withdrawal"
+            );
+        }
+    }
+
+    #[test]
+    fn an_interrupt_leaves_the_pane_idle_and_is_logged() {
+        let (mut ws, _) = setup(RULES);
+        ws.handle(request(EventKind::UserPrompt, None));
+        let _ = pending_card(&mut ws);
+        assert_eq!(
+            ws.panes()[0].state,
+            crate::agent::AgentState::WaitingForUser
+        );
+        ws.handle(request(EventKind::Interrupt, None));
+        let panes = ws.panes();
+        let pane = &panes[0];
+        assert_eq!(pane.state, crate::agent::AgentState::Idle);
+        assert_eq!(pane.pending_approvals, 0);
+        assert!(ws
+            .audit_sink()
+            .records
+            .iter()
+            .any(|r| r.event == "turn.interrupted"));
+    }
+
+    #[test]
+    fn other_panes_and_ordinary_events_keep_their_cards() {
+        let (mut ws, _) = setup(RULES);
+        let _ = pending_card(&mut ws);
+        let other = HookRequest::new(
+            PaneId::new("inst-2").unwrap(),
+            HookEvent {
+                agent: AgentKind::Codex,
+                kind: EventKind::Interrupt,
+                session_id: None,
+                cwd: None,
+                tool: None,
+            },
+        );
+        ws.handle(other);
+        for kind in [
+            EventKind::UserPrompt,
+            EventKind::PreTool,
+            EventKind::PostTool,
+        ] {
+            ws.handle(request(kind, None));
+        }
+        assert_eq!(ws.pending().len(), 1);
+        assert!(ws.tick().is_empty());
     }
 
     struct FailingSink;
