@@ -7,8 +7,7 @@
 use std::fmt;
 
 use super::{
-    is_grapheme_boundary, validate_span, QuoteContext, ReplacementSpan,
-    SuggestionLimits,
+    is_grapheme_boundary, validate_span, QuoteContext, ReplacementSpan, SuggestionLimits,
 };
 
 pub const HELPER_MAGIC: [u8; 4] = *b"AXSH";
