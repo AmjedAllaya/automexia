@@ -97,6 +97,27 @@ the agent the same way.
 `automexia agent status` prints the same view once, and `--json` prints it in a
 machine-readable form.
 
+### Being told when a card waits
+
+You do not have to watch the board. When a card starts to wait, the board
+
+- puts the number of waiting cards in the window title, such as
+  `● 2 waiting · Automexia agents`, and resets it when none wait;
+- rings the terminal bell (audible only if `bell.audio` is on); and
+- asks for a desktop notification, such as "Claude Code asks to run Bash".
+
+Automexia shows a requested notification only while its window is in the
+background, and raises at most three in five seconds (Settings > Terminal >
+Program notifications turns them off; see ADR 0111). A card is announced once.
+The notification names the agent and the tool only, never the command, a path
+or a directory, because it can appear on a locked screen. Start the board with
+`--no-alerts` to silence all three, or when it writes to something other than a
+terminal, in which case it already stays plain text.
+
+A comfortable layout is the agent in one pane and the board in a narrow split
+beside it: the board stays visible, and the title and notification cover the
+moments you look away.
+
 While requests are flowing the board looks for new ones every few milliseconds, and
 it relaxes to twenty times a second two seconds after the last activity. A rule that
 allows or denies a call is therefore answered in a few milliseconds during a burst of
