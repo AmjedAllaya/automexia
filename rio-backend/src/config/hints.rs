@@ -706,6 +706,25 @@ mod tests {
     }
 
     #[test]
+    fn test_default_regex_matches_file_positions() {
+        for (input, expect) in [
+            ("main.c:12:5: error: expected", "main.c:12:5"),
+            ("    main_test.go:12: got 1", "main_test.go:12"),
+            ("src/app.ts(3,9): error TS2304", "src/app.ts(3,9)"),
+            ("Program.cs(14): warning", "Program.cs(14)"),
+        ] {
+            assert_eq!(first_match(input), Some(expect), "input: {input:?}");
+        }
+        for input in [
+            "connect to example.com:443",
+            "listening on localhost:8080",
+            "see printf(3)",
+        ] {
+            assert_eq!(first_match(input), None, "input: {input:?}");
+        }
+    }
+
+    #[test]
     fn test_config_with_hints() {
         use crate::config::Config;
 

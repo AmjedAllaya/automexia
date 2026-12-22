@@ -192,6 +192,32 @@ fn keyboard_links_reject_stale_geometry_output_and_unsafe_open_targets() {
 }
 
 #[test]
+fn file_position_links_are_openable() {
+    for text in [
+        "src/main.rs:42",
+        "src/main.rs:42:7",
+        "./main.c:3",
+        "main_test.go:12",
+        "/srv/app/main.py:3:1",
+        "src/app.ts(12,5)",
+    ] {
+        assert!(safe_open_target(text), "{text}");
+    }
+}
+
+#[test]
+fn keyboard_links_find_positions_in_compiler_output() {
+    let term = fixture(
+        80,
+        4,
+        b"main.c:12:5: error: expected\r\nsrc/app.ts(3,9): error TS2304\r\n",
+    );
+    let state = start(&term, "ab");
+    let targets: Vec<&str> = state.matches().iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(targets, ["main.c:12:5", "src/app.ts(3,9)"]);
+}
+
+#[test]
 fn keyboard_links_bounds_and_custom_action_are_retained() {
     let term = fixture(120, 300, &b"https://example.invalid/a\r\n".repeat(300));
     let state = start(&term, "ab");
