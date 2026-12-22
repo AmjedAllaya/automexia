@@ -706,7 +706,12 @@ cargo, and fails the repository policy check when
   not allow;
 - the workspace dependency graph has a cycle;
 - an engine crate names the product more often than the count recorded in the
-  rules file.
+  rules file;
+- `Cargo.lock` holds more crates in several versions than the count recorded
+  there. `cargo tree --duplicates` shows what brought a second version.
+
+A version that more than one crate asks for belongs in
+`[workspace.dependencies]` in the root manifest, and members inherit it.
 
 Dependencies that break the rules today are listed as exceptions with the
 cleanup step that removes each one. The list can only shrink, because an
