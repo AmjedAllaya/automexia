@@ -7,7 +7,7 @@ use automexia_update::discovery::{MAX_LISTING_BYTES, RELEASES_API_URL};
 use automexia_update::protocol::{CheckReport, CheckResult, Failure};
 use automexia_update::release::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES};
 use automexia_update::{
-    newest_update, Candidate, Channel, ReleaseKey, VerifiedRelease, Version,
+    updates, Candidate, Channel, ReleaseKey, VerifiedRelease, Version,
 };
 
 use crate::stage::Proof;
@@ -100,6 +100,8 @@ pub(crate) struct Found {
     pub candidate: Candidate,
     pub release: VerifiedRelease,
     pub proof: Proof,
+    /// The other releases that are updates, newest first and not yet verified.
+    pub earlier: Vec<Candidate>,
 }
 
 /// The newest release that is an update and whose signed files verify.
@@ -109,11 +111,27 @@ pub(crate) fn newest_verified(
     keys: &[ReleaseKey],
 ) -> Result<Option<Found>, Problem> {
     let listing = fetch.get(RELEASES_API_URL, MAX_LISTING_BYTES)?;
-    let candidate = newest_update(&listing, installed, Channel::of(installed))
-        .map_err(|_| Failure::BadListing)?;
-    let Some(candidate) = candidate else {
+    let mut newer = updates(&listing, installed, Channel::of(installed))
+        .map_err(|_| Failure::BadListing)?
+        .into_iter();
+    let Some(candidate) = newer.next() else {
         return Ok(None);
     };
+    let (release, proof) = verified(fetch, candidate, keys)?;
+    Ok(Some(Found {
+        candidate,
+        release,
+        proof,
+        earlier: newer.collect(),
+    }))
+}
+
+/// One release whose signed files verify, with those files.
+pub(crate) fn verified(
+    fetch: &dyn Fetch,
+    candidate: Candidate,
+    keys: &[ReleaseKey],
+) -> Result<(VerifiedRelease, Proof), Problem> {
     let proof = Proof {
         checksums: asset(fetch, candidate, "SHA256SUMS", MAX_CHECKSUMS_BYTES)?,
         signature: asset(fetch, candidate, "SHA256SUMS.minisig", MAX_SIGNATURE_BYTES)?,
@@ -127,14 +145,10 @@ pub(crate) fn newest_verified(
     let release = candidate
         .verify(keys, proof.release())
         .map_err(|_| Failure::VerificationFailed)?;
-    Ok(Some(Found {
-        candidate,
-        release,
-        proof,
-    }))
+    Ok((release, proof))
 }
 
-fn asset(
+pub(crate) fn asset(
     fetch: &dyn Fetch,
     candidate: Candidate,
     name: &str,

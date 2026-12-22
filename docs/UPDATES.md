@@ -116,6 +116,11 @@ platform. To try it before then, set `AUTOMEXIA_UPDATE_PREVIEW=1`.
 files of this installation. Windows that are already open keep running the old
 version until you restart them.
 
+With the download it keeps the signed notes of the new release and of the ones
+between yours and it, five at most, in `updates/whats-new.json` in the
+configuration folder, so the new version can say what changed. A release without
+readable notes is left out, and that never stops the update.
+
 On an installation from the Windows installer, the helper gives the verified
 package to Windows Installer. Windows shows its progress and asks you to approve
 it. If Automexia is in use, Windows Installer says so; close those windows to
