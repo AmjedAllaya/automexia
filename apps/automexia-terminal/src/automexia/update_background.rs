@@ -15,13 +15,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use automexia_update::notes::parse_kept;
 use automexia_update::protocol::CheckResult;
 use automexia_update::{ReleaseNotes, Version};
-use automexia_update_helper::{installs_itself, Installation};
+use automexia_update_helper::{machine_policy, Installation};
 use rio_backend::config::Config;
 use serde::{Deserialize, Serialize};
 
 use super::preferences::UserPreferences;
 use super::private_fs;
-use super::update_check::{self, Answer, HELPER, RELEASES_PAGE};
+use super::update_check::{self, Answer, Way, HELPER, RELEASES_PAGE};
 use super::update_install;
 use super::update_staging::{self, ThisCopy};
 use super::whats_new::{self, NoteLine};
@@ -42,7 +42,7 @@ const DAY: u64 = 24 * HOUR;
 /// Automatic checks stay behind the preview switch, like installing, until the
 /// whole update path has passed on every platform.
 pub fn switched_on() -> bool {
-    update_install::switched_on()
+    machine_policy().check && update_install::switched_on()
 }
 
 /// Whether the person has said whether to check, in their configuration file or
@@ -80,14 +80,14 @@ pub fn check_if_due(cancelled: impl Fn() -> bool) -> Option<Notice> {
         let answer = update_check::ask(&helper, update_check::DEADLINE, &cancelled);
         (!cancelled()).then_some(answer)
     })?;
-    Some(notice(found, installs_itself(&copy)))
+    Some(notice(found, way(&copy)))
 }
 
 /// The release to offer to install: one the last check found, that this copy
 /// can install, and that the person has not just put off.
 pub fn offer() -> Option<String> {
     let copy = ThisCopy::current();
-    if !installs_itself(&copy) {
+    if way(&copy) != Way::Install {
         return None;
     }
     let folder = copy.staging_folder().ok()?;
@@ -169,7 +169,7 @@ pub fn check_now(cancelled: impl Fn() -> bool) -> Looked {
         // Losing this only means the next automatic check comes sooner.
         let _ = write(&folder, &folder.join(STATE_FILE), &state);
     }
-    let found = looked(&answer, running, installs_itself(&copy));
+    let found = looked(&answer, running, way(&copy));
     match (&answer, Version::parse(running)) {
         (Answer::Report(report), Ok(version))
             if report.installed == running && report.result == CheckResult::Current =>
@@ -193,10 +193,10 @@ fn up_to_date(said: Looked, running: Version, kept: Vec<ReleaseNotes>) -> Looked
     Looked::UpToDate(lines)
 }
 
-fn looked(answer: &Answer, running: &str, installable: bool) -> Looked {
+fn looked(answer: &Answer, running: &str, way: Way) -> Looked {
     if let Answer::Report(report) = answer {
         if let CheckResult::Available { version, .. } = &report.result {
-            if installable && report.installed == running {
+            if way == Way::Install && report.installed == running {
                 if let Ok(version) = Version::parse(version) {
                     return Looked::Offer(version.to_string());
                 }
@@ -205,7 +205,11 @@ fn looked(answer: &Answer, running: &str, installable: bool) -> Looked {
     }
     let mut said = Vec::new();
     // The install is offered on a card, never as a command to type.
-    let _ = update_check::report(answer, running, false, &mut said);
+    let way = match way {
+        Way::Install => Way::Download,
+        other => other,
+    };
+    let _ = update_check::report(answer, running, way, &mut said);
     let said = String::from_utf8_lossy(&said);
     Looked::Said(said.split_whitespace().collect::<Vec<_>>().join(" "))
 }
@@ -266,15 +270,24 @@ fn state(folder: &Path) -> State {
     State::read(bytes.as_deref())
 }
 
-fn notice(version: Version, installable: bool) -> Notice {
+/// Installing from inside is switched on wherever this module runs.
+fn way(copy: &ThisCopy) -> Way {
+    update_check::way(copy, machine_policy(), true)
+}
+
+fn notice(version: Version, way: Way) -> Notice {
     Notice {
         title: format!("Automexia {version} is available"),
-        body: if installable {
-            "Automexia offers to install it when you next start it. Or run: amx \
-             update install"
-                .to_owned()
-        } else {
-            format!("Download it from {RELEASES_PAGE}")
+        body: match way {
+            Way::Install => {
+                "Automexia offers to install it when you next start it. Or run: \
+                 amx update install"
+                    .to_owned()
+            }
+            Way::Download => format!("Download it from {RELEASES_PAGE}"),
+            Way::Administrator => {
+                "Your administrator manages updates on this machine.".to_owned()
+            }
         },
     }
 }
@@ -589,11 +602,13 @@ mod tests {
     #[test]
     fn the_notice_says_how_to_get_the_release() {
         let version = Version::parse("0.0.7-alpha").unwrap();
-        let said = notice(version, true);
+        let said = notice(version, Way::Install);
         assert_eq!(said.title, "Automexia 0.0.7-alpha is available");
         assert!(said.body.contains("amx update install"), "{}", said.body);
-        let said = notice(version, false);
+        let said = notice(version, Way::Download);
         assert!(said.body.contains(RELEASES_PAGE), "{}", said.body);
+        let said = notice(version, Way::Administrator);
+        assert!(said.body.contains("administrator"), "{}", said.body);
     }
 
     #[test]
@@ -616,16 +631,25 @@ mod tests {
     fn a_check_asked_for_offers_or_says_what_it_found() {
         let found = newer("0.0.7-alpha");
         assert_eq!(
-            looked(&found, RUNNING, true),
+            looked(&found, RUNNING, Way::Install),
             Looked::Offer("0.0.7-alpha".to_owned())
         );
-        for (answer, installable, expected) in [
-            (found, false, "releases/tag/v0.0.7-alpha"),
-            (answered(CheckResult::Current), true, "is up to date"),
-            (failed(None), true, "Could not check for updates"),
-            (Answer::Missing, true, "does not include the update helper"),
+        for (answer, way, expected) in [
+            (found.clone(), Way::Download, "releases/tag/v0.0.7-alpha"),
+            (found, Way::Administrator, "Your administrator manages"),
+            (
+                answered(CheckResult::Current),
+                Way::Install,
+                "is up to date",
+            ),
+            (failed(None), Way::Install, "Could not check for updates"),
+            (
+                Answer::Missing,
+                Way::Install,
+                "does not include the update helper",
+            ),
         ] {
-            let Looked::Said(said) = looked(&answer, RUNNING, installable) else {
+            let Looked::Said(said) = looked(&answer, RUNNING, way) else {
                 panic!("{answer:?} offered");
             };
             assert!(said.contains(expected), "{said}");

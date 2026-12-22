@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use automexia_update::protocol::{CheckReport, CheckResult, MAX_REPORT_BYTES};
 use automexia_update::{Candidate, Version};
-use automexia_update_helper::installs_itself;
+use automexia_update_helper::{installs_itself, machine_policy, Policy};
 
 use super::cli_process::{self, Limits};
 use super::update_staging::ThisCopy;
@@ -26,18 +26,60 @@ pub(super) const DEADLINE: Duration = Duration::from_secs(60);
 pub(super) const RELEASES_PAGE: &str =
     "https://github.com/AmjedAllaya/automexia/releases";
 
+/// How a newer release gets onto this copy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Way {
+    /// `update install` works here.
+    Install,
+    /// The person downloads it.
+    Download,
+    /// This machine's policy leaves updates to an administrator.
+    Administrator,
+}
+
+/// `switched_on` says whether installing from inside Automexia is.
+pub(super) fn way(copy: &ThisCopy, policy: Policy, switched_on: bool) -> Way {
+    if !policy.install {
+        Way::Administrator
+    } else if switched_on && installs_itself(copy) {
+        Way::Install
+    } else {
+        Way::Download
+    }
+}
+
+/// Why the policy of this machine does not let `action` run, if it does not.
+fn forbidden(action: &UpdateAction, policy: Policy) -> Option<&'static str> {
+    match action {
+        UpdateAction::Check => {
+            (!policy.check).then_some("This machine's policy turns update checks off.")
+        }
+        UpdateAction::Install | UpdateAction::Rollback => (!policy.install)
+            .then_some("This machine's policy leaves updates to an administrator."),
+    }
+}
+
 /// Run the command and return its exit code: 0 when the check answered, and 1
 /// when it could not.
 pub fn execute(command: &UpdateCommand) -> io::Result<u8> {
     let helper = super::update_staging::running_program()?.with_file_name(HELPER);
     let running = env!("CARGO_PKG_VERSION");
     let mut output = io::stdout().lock();
+    let policy = machine_policy();
+    if let Some(why) = forbidden(&command.action, policy) {
+        writeln!(output, "{why}")?;
+        output.flush()?;
+        return Ok(1);
+    }
     let code = match command.action {
         UpdateAction::Check => {
             let answer = ask(&helper, DEADLINE, || false);
-            let installable = super::update_install::switched_on()
-                && installs_itself(&ThisCopy::current());
-            report(&answer, running, installable, &mut output)?
+            let way = way(
+                &ThisCopy::current(),
+                policy,
+                super::update_install::switched_on(),
+            );
+            report(&answer, running, way, &mut output)?
         }
         UpdateAction::Install => {
             let switched_on = super::update_install::switched_on();
@@ -57,7 +99,7 @@ pub fn execute(command: &UpdateCommand) -> io::Result<u8> {
     Ok(code)
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Answer {
     Report(CheckReport),
     /// The helper is not part of this installation.
@@ -95,11 +137,10 @@ pub(super) fn ask(
     }
 }
 
-/// `installable` says whether `update install` works on this copy.
 pub(super) fn report(
     answer: &Answer,
     running: &str,
-    installable: bool,
+    way: Way,
     output: &mut impl Write,
 ) -> io::Result<u8> {
     let report = match answer {
@@ -142,13 +183,17 @@ pub(super) fn report(
                 "Automexia {version} is available. You have {running}."
             )?;
             let page = Candidate::release_page(version);
-            if installable {
-                writeln!(
+            match way {
+                Way::Install => writeln!(
                     output,
                     "To install it: amx update install\nAbout it: {page}"
-                )?;
-            } else {
-                writeln!(output, "Download it from {page}")?;
+                )?,
+                Way::Download => writeln!(output, "Download it from {page}")?,
+                Way::Administrator => writeln!(
+                    output,
+                    "Your administrator manages updates on this machine.\n\
+                     About it: {page}"
+                )?,
             }
         }
         CheckResult::Failed {
@@ -175,12 +220,12 @@ mod tests {
     const RUNNING: &str = "0.0.6-alpha";
 
     fn said(answer: &Answer) -> (u8, String) {
-        said_of(answer, false)
+        said_of(answer, Way::Download)
     }
 
-    fn said_of(answer: &Answer, installable: bool) -> (u8, String) {
+    fn said_of(answer: &Answer, way: Way) -> (u8, String) {
         let mut output = Vec::new();
-        let code = report(answer, RUNNING, installable, &mut output).unwrap();
+        let code = report(answer, RUNNING, way, &mut output).unwrap();
         (code, String::from_utf8(output).unwrap())
     }
 
@@ -201,9 +246,13 @@ mod tests {
             version: "0.0.7-alpha".to_owned(),
             source_commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
         });
-        let (code, text) = said_of(&newer, true);
+        let (code, text) = said_of(&newer, Way::Install);
         assert_eq!(code, 0);
         assert!(text.contains("amx update install"), "{text}");
+        let (code, text) = said_of(&newer, Way::Administrator);
+        assert_eq!(code, 0);
+        assert!(text.contains("Your administrator manages"), "{text}");
+        assert!(!text.contains("Download it"), "{text}");
         let (code, text) = said(&newer);
         assert_eq!(code, 0);
         assert!(!text.contains("update install"), "{text}");
@@ -214,6 +263,20 @@ mod tests {
             ),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_policy_names_what_it_stops() {
+        let no_install = Policy {
+            check: true,
+            install: false,
+        };
+        assert_eq!(forbidden(&UpdateAction::Check, no_install), None);
+        assert!(forbidden(&UpdateAction::Check, Policy::CLOSED).is_some());
+        for action in [UpdateAction::Install, UpdateAction::Rollback] {
+            assert_eq!(forbidden(&action, Policy::OPEN), None);
+            assert!(forbidden(&action, no_install).is_some());
+        }
     }
 
     #[test]

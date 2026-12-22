@@ -45,7 +45,7 @@ updater is delivery step 11.
 | 7 | Applying and rollback for Linux packages and portable archives | Implemented in source; the DEB and RPM packages have no rollback |
 | 8 | The Updates page, indicator and "What's new" | Implemented in source: the offer to install and "What's new"; the page and indicator are missing |
 | 9 | The scheduler topic, the first-run question, settings and opt-outs | Implemented in source |
-| 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Not implemented (planned, step 10) |
+| 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Implemented in source: the policy file; the rest is not implemented |
 | 11 | The first release that contains the updater | Not implemented (planned, step 11) |
 
 ## Checking for updates
@@ -180,7 +180,32 @@ Automatic checks are off unless you turn them on, by answering the question or
 with the setting described in
 [Checking automatically](#checking-automatically). With checks off, the product
 makes no update requests of its own; `amx update check` still asks when you run
-it. A policy file for managed machines arrives in step 10.
+it.
+
+### For managed machines
+
+An administrator can turn updates off for everyone on a machine. The policy wins
+over each person's setting and covers the commands too. On Linux and BSD it is
+`/etc/automexia/update-policy.toml`, and on macOS
+`/Library/Application Support/Automexia/update-policy.toml`:
+
+```toml
+# No new version is installed from inside Automexia; people are still told.
+install = false
+# No request for updates is made at all. This also stops installing.
+check = false
+```
+
+Set only the line you need; a missing line allows. On Windows, set DWORD values
+`UpdateCheck` or `UpdateInstall` to `0` under
+`HKLM\SOFTWARE\Policies\Automexia`, for example with Group Policy. A policy that
+cannot be read or understood turns updates off.
+
+With `install = false`, a newer version is announced with a note that an
+administrator manages updates, and `amx update install` and `rollback` refuse.
+With `check = false`, the question, the setting, the command and every request
+are gone. The policy limits Automexia's own updater. It does not stop a person
+from installing a release by other means.
 
 ## Rolling back
 
