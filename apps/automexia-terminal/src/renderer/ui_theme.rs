@@ -14,7 +14,11 @@ pub(crate) const BRAND_CORAL: [f32; 4] = [1.0, 0.36, 0.48, 1.0];
 
 // Overlays paint only their opaque cards and local shadows. Keep the live
 // terminal visible outside those bounds; there is no viewport scrim.
-pub(crate) const MODAL_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.52];
+// [`UiTheme::modal_shadow`] softens this for light palettes.
+const MODAL_SHADOW_ALPHA: f32 = 0.52;
+/// A black shadow that reads as depth on a dark canvas reads as a grey frame
+/// on a light one, so light palettes keep only this share of the opacity.
+const LIGHT_SHADOW_SHARE: f32 = 0.3;
 #[cfg(test)]
 pub(crate) const CARD: [f32; 4] = [0.027, 0.047, 0.067, 1.0];
 #[cfg(test)]
@@ -248,6 +252,22 @@ impl UiTheme {
         theme
     }
 
+    /// The shadow under an application-owned overlay. `dark_alpha` is its
+    /// opacity on a dark palette; a light palette gets a fraction of it.
+    pub(crate) fn shadow(self, dark_alpha: f32) -> [f32; 4] {
+        let share = if is_light(self.background) {
+            LIGHT_SHADOW_SHARE
+        } else {
+            1.0
+        };
+        [0.0, 0.0, 0.0, dark_alpha * share]
+    }
+
+    /// The shadow under a modal card.
+    pub(crate) fn modal_shadow(self) -> [f32; 4] {
+        self.shadow(MODAL_SHADOW_ALPHA)
+    }
+
     /// Keep labels legible across the card, input and selected-row surfaces.
     pub(crate) fn label(self, color: [f32; 4]) -> [f32; 4] {
         let candidate = readable_on(color, self.raised);
@@ -274,9 +294,7 @@ impl UiTheme {
         // Keep the selected palette's hue and light/dark character. These are
         // opaque application surfaces, so terminal opacity never makes dialogs transparent.
         let background = over(configured_background, [0.0, 0.0, 0.0, 0.0]);
-        let light =
-            0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2]
-                > 0.5;
+        let light = is_light(background);
         let mut tint = if light { 0.0 } else { 1.0 };
         let (surface_lift, raised_lift) = chrome_lift(background);
         let mut raised = over(background, [tint, tint, tint, raised_lift]);
@@ -338,6 +356,11 @@ impl UiTheme {
             danger: label(BRAND_CORAL),
         }
     }
+}
+
+/// Whether a canvas reads as light, so chrome darkens rather than lightens it.
+fn is_light(background: [f32; 4]) -> bool {
+    0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2] > 0.5
 }
 
 /// A canvas this close to pure black (below 1.06:1 against it, about `#0a0a0a`)

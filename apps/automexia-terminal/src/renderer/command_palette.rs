@@ -10,7 +10,6 @@ use crate::renderer::responsive::{elide_end, elide_start, Viewport};
 use crate::renderer::scrollbar;
 use crate::renderer::ui_theme::{
     color_u8, UiAccent, UiTheme, CARD_RADIUS, CONTROL_RADIUS, KEYCAP_RADIUS,
-    MODAL_SHADOW as SHADOW_COLOR,
 };
 use automexia_ui_model::quick_actions::{
     QuickActionListItem, QuickActionReviewView, QuickActionRisk,
@@ -3125,7 +3124,7 @@ impl CommandPalette {
             palette_y + 5.0,
             palette_width + 16.0,
             palette_height + 12.0,
-            SHADOW_COLOR,
+            theme.modal_shadow(),
             DEPTH_BG,
             PALETTE_CORNER_RADIUS + 7.0,
             ORDER,
