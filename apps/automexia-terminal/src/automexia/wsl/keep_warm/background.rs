@@ -155,7 +155,7 @@ fn warm_up(program: impl FnOnce() -> Option<PathBuf>) {
     let root = rio_backend::config::config_dir_path();
     // Automexia itself falls back to defaults, where keep-warm is on, when its
     // configuration cannot be read.
-    let keep_warm = rio_backend::config::Config::try_load()
+    let keep_warm = rio_backend::config::Config::try_load_settings()
         .ok()
         .is_none_or(|config| config.wsl.keep_warm);
     let Some(mut target) = warm_up_target(&root, keep_warm) else {
