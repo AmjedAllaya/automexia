@@ -740,7 +740,6 @@ impl Processor {
                 // Stops right after a begin marker, so that the rest of this
                 // read is held back instead of reaching the screen early.
                 let mut performer = Performer::new(&mut self.state, handler);
-                performer.stop_at_sync_begin = true;
                 self.parser.advance_until_terminated(&mut performer, rest)
             };
             rest = &rest[consumed..];
@@ -883,9 +882,9 @@ impl Processor {
 struct Performer<'a, H: Handler> {
     state: &'a mut ProcessorState,
     handler: &'a mut H,
-    /// Set for live PTY input, where a begin marker must stop the parser. A
-    /// replay of held bytes runs through any markers inside it.
-    stop_at_sync_begin: bool,
+    /// Set by a synchronized-update begin marker. It stops live PTY input so
+    /// that what follows can be held; a replay of held bytes uses
+    /// [`Parser::advance`], which runs through any markers inside it.
     terminated: bool,
 }
 
@@ -899,7 +898,6 @@ impl<'a, H: Handler + 'a> Performer<'a, H> {
         Performer {
             state,
             handler,
-            stop_at_sync_begin: false,
             terminated: false,
         }
     }
@@ -1203,7 +1201,7 @@ impl<U: Handler> Perform for Performer<'_, U> {
                             .set_timeout(SYNC_UPDATE_TIMEOUT);
                         self.handler
                             .set_private_mode(NamedPrivateMode::SyncUpdate.into());
-                        self.terminated = self.stop_at_sync_begin;
+                        self.terminated = true;
                     }
                     2 => {
                         self.state.sync_state.timeout.clear_timeout();
@@ -1572,7 +1570,7 @@ impl<U: Handler> Perform for Performer<'_, U> {
                             .sync_state
                             .timeout
                             .set_timeout(SYNC_UPDATE_TIMEOUT);
-                        self.terminated = self.stop_at_sync_begin;
+                        self.terminated = true;
                     }
 
                     handler.set_private_mode(PrivateMode::new(param))

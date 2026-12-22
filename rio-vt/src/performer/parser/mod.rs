@@ -195,18 +195,26 @@ impl Parser {
     /// Consumes all of `bytes`, whatever [`Perform::terminated`] reports.
     #[inline]
     pub fn advance<P: Perform>(&mut self, performer: &mut P, bytes: &[u8]) {
-        let mut consumed = 0;
-        while consumed != bytes.len() {
-            consumed += self.advance_until_terminated(performer, &bytes[consumed..]);
-        }
+        self.run::<P, false>(performer, bytes);
     }
 
     /// Advance the parser until `bytes` runs out or [`Perform::terminated`]
     /// reports that the performer wants to stop, and return how many bytes
     /// were consumed. The caller keeps the rest, for example to hold it back
-    /// during a synchronized update. A non-empty input always makes progress.
+    /// during a synchronized update.
     #[inline]
     pub fn advance_until_terminated<P: Perform>(
+        &mut self,
+        performer: &mut P,
+        bytes: &[u8],
+    ) -> usize {
+        self.run::<P, true>(performer, bytes)
+    }
+
+    /// The parser loop. `MAY_STOP` is a constant so that [`Parser::advance`]
+    /// compiles without the termination check.
+    #[inline(always)]
+    fn run<P: Perform, const MAY_STOP: bool>(
         &mut self,
         performer: &mut P,
         bytes: &[u8],
@@ -246,7 +254,7 @@ impl Parser {
                     i += 1;
                 }
             }
-            if performer.terminated() {
+            if MAY_STOP && performer.terminated() {
                 break;
             }
         }
@@ -1916,6 +1924,39 @@ mod tests {
             self.dispatched
                 .push(Sequence::OpaqueEnd(OpaqueSequenceKind::Apc));
         }
+    }
+
+    #[test]
+    fn advance_until_terminated_stops_after_the_sequence_that_asked() {
+        #[derive(Default)]
+        struct StopOnCsi {
+            printed: String,
+            stop: bool,
+        }
+
+        impl Perform for StopOnCsi {
+            fn terminated(&self) -> bool {
+                self.stop
+            }
+
+            fn print(&mut self, c: char) {
+                self.printed.push(c);
+            }
+
+            fn csi_dispatch(&mut self, _: &Params, _: &[u8], _: bool, _: char) {
+                self.stop = true;
+            }
+        }
+
+        let bytes = b"ab\x1b[1mcd";
+        let mut performer = StopOnCsi::default();
+        let consumed = Parser::new().advance_until_terminated(&mut performer, bytes);
+        assert_eq!((consumed, performer.printed.as_str()), (6, "ab"));
+
+        // `advance` consumes everything, whatever the performer reports.
+        let mut performer = StopOnCsi::default();
+        Parser::new().advance(&mut performer, bytes);
+        assert_eq!(performer.printed, "abcd");
     }
 
     #[test]
