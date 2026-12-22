@@ -155,10 +155,9 @@ fn numeric_fragment(value: &str) -> bool {
 fn safe_editor_text(value: &str, max_bytes: usize, allow_empty: bool) -> bool {
     value.len() <= max_bytes
         && (allow_empty || !value.trim().is_empty())
-        && !value.chars().any(|ch| {
-            ch.is_control()
-                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
+        && !value
+            .chars()
+            .any(automexia_text::is_forbidden_in_shown_text)
 }
 
 fn editor_value(editor: &ColorEditor) -> Option<SettingValue> {
@@ -230,7 +229,7 @@ struct SettingsConfirmation {
     action: ConfirmedSettingsAction,
     revision: u64,
     title: String,
-    description: &'static str,
+    description: std::borrow::Cow<'static, str>,
     accept_label: &'static str,
     accept_selected: bool,
 }
@@ -240,6 +239,8 @@ struct ConfirmationGeometry {
     card: Rect,
     cancel: Rect,
     accept: Rect,
+    /// The wrapped text would push the buttons out of the card.
+    cramped: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EventResult {
@@ -2596,6 +2597,20 @@ impl SettingsView {
         };
         match catalog.validate_edit(&edit) {
             Ok(edit) => {
+                // Writing WSL's configuration waits for a yes.
+                let asked = (edit.change == Change::Activate)
+                    .then(|| catalog.get(&edit.id))
+                    .flatten()
+                    .and_then(crate::settings_wsl::confirmation);
+                if let Some(asked) = asked {
+                    self.ask_confirmation(
+                        ConfirmedSettingsAction::Setting(edit),
+                        asked.title,
+                        asked.description,
+                        asked.accept,
+                    );
+                    return;
+                }
                 self.pending = Some(edit);
                 self.status.clear();
             }
@@ -2621,6 +2636,15 @@ impl SettingsView {
         else {
             return;
         };
+        // WSL actions hold no value to reset. Its memory size and time after
+        // closing are Automexia's own picks, so they go back without a question.
+        if let Some(request) = crate::settings_wsl::request(entry.id.as_str()) {
+            use crate::settings_wsl::Request;
+            if matches!(request, Request::Limit | Request::AfterClose) {
+                self.queue(Change::Reset);
+            }
+            return;
+        }
         let edit = Edit {
             revision: catalog.revision(),
             id: entry.id.clone(),
@@ -2644,7 +2668,7 @@ impl SettingsView {
         &mut self,
         action: ConfirmedSettingsAction,
         title: String,
-        description: &'static str,
+        description: impl Into<std::borrow::Cow<'static, str>>,
         accept_label: &'static str,
     ) {
         if self.confirmation.is_some()
@@ -2660,7 +2684,7 @@ impl SettingsView {
             action,
             revision: catalog.revision(),
             title,
-            description,
+            description: description.into(),
             accept_label,
             accept_selected: false,
         });
@@ -2772,7 +2796,8 @@ impl SettingsView {
     }
 
     fn confirmation_fits(&self) -> bool {
-        self.width >= self.font.max(10.0) * 17.0 + 32.0
+        !self.confirmation_geometry.cramped
+            && self.width >= self.font.max(10.0) * 17.0 + 32.0
             && self.height >= self.font.max(10.0) * 1.45 * 8.0 + 48.0
     }
 
@@ -2800,7 +2825,7 @@ impl SettingsView {
             },
         );
         let description_lines = wrapped(
-            confirmation.description,
+            &confirmation.description,
             (width - 48.0).max(1.0),
             canvas.text(),
             &DrawOpts {
@@ -2809,7 +2834,7 @@ impl SettingsView {
             },
         );
         let title_height = title_lines.len().min(2) as f32 * line;
-        let description_height = description_lines.len().min(3) as f32 * line * 0.85;
+        let description_height = description_lines.len().min(6) as f32 * line * 0.85;
         let button_height = (line + 8.0).max(32.0);
         let height = (40.0
             + title_height
@@ -2828,6 +2853,14 @@ impl SettingsView {
         };
         self.confirmation_geometry = ConfirmationGeometry {
             card,
+            // A long description wraps to more lines in a narrow window.
+            cramped: 20.0
+                + title_height
+                + 8.0
+                + description_height
+                + 20.0
+                + button_height
+                > height,
             ..Default::default()
         };
         let card = self.confirmation_geometry.card;
@@ -2879,7 +2912,7 @@ impl SettingsView {
                 card,
             );
         }
-        for (index, text) in description_lines.iter().take(3).enumerate() {
+        for (index, text) in description_lines.iter().take(6).enumerate() {
             label(
                 canvas,
                 Rect {
@@ -3836,11 +3869,16 @@ impl SettingsView {
         let mut rows = Vec::new();
         let mut top = 0.0;
         let mut previous_section = None;
-        let grouped_header = self
+        let grouped_page = self
             .customizations
             .as_ref()
             .and_then(|navigation| navigation.active_key.as_ref())
-            .is_some_and(|key| key.as_str() == "interface.header.background");
+            .is_some_and(|key| {
+                matches!(
+                    key.as_str(),
+                    "interface.header.background" | "interface.background.opacity"
+                )
+            });
         if let Some((view, catalog)) = self.view.as_ref().zip(self.catalog.as_ref()) {
             let is_navigation = |id: &SettingId| {
                 self.is_category_root() || slot_id_from_page(id).is_some()
@@ -3866,7 +3904,7 @@ impl SettingsView {
                 } else {
                     control_caption(entry)
                 };
-                let group = if grouped_header {
+                let group = if grouped_page {
                     crate::settings_catalog::interface_control_section(id.as_str())
                 } else if self.customizations.is_none()
                     && self.profiles.is_none()
@@ -6522,6 +6560,11 @@ fn display_value(entry: &SettingDescriptor) -> String {
         SettingValue::Action if entry.id.as_str() == "profiles.import" => "Import".into(),
         SettingValue::Action if entry.id.as_str() == "profiles.refresh" => {
             "Refresh".into()
+        }
+        SettingValue::Action
+            if entry.id.as_str().starts_with(crate::settings_wsl::PREFIX) =>
+        {
+            crate::settings_wsl::caption(entry.id.as_str()).into()
         }
         SettingValue::Action => "Open".into(),
     }

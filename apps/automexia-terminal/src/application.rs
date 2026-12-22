@@ -40,6 +40,7 @@ mod recovery;
 mod settings;
 mod themes;
 mod updates;
+mod wsl_resources;
 #[cfg(windows)]
 mod wsl_setup;
 
@@ -310,6 +311,7 @@ pub struct Application<'a> {
     #[cfg(windows)]
     wsl_setup: wsl_setup::WslSetup,
     update_checks: Option<updates::UpdateChecks>,
+    wsl_resources: wsl_resources::WslResources,
     pending_theme: Option<themes::PendingTheme>,
     theme_preview: Option<themes::ThemeTarget>,
     prepared_font: Option<(
@@ -364,6 +366,15 @@ impl Application<'_> {
                 matches!(
                     preference_load.source,
                     runtime_preferences::PreferenceSource::Previous
+                        | runtime_preferences::PreferenceSource::Version17Previous
+                        | runtime_preferences::PreferenceSource::Version16Previous
+                        | runtime_preferences::PreferenceSource::Version15Previous
+                        | runtime_preferences::PreferenceSource::Version14Previous
+                        | runtime_preferences::PreferenceSource::Version13Previous
+                        | runtime_preferences::PreferenceSource::Version12Previous
+                        | runtime_preferences::PreferenceSource::Version11Previous
+                        | runtime_preferences::PreferenceSource::Version10Previous
+                        | runtime_preferences::PreferenceSource::Version9Previous
                         | runtime_preferences::PreferenceSource::Version8Previous
                         | runtime_preferences::PreferenceSource::Version7Previous
                         | runtime_preferences::PreferenceSource::Version6Previous
@@ -416,6 +427,7 @@ impl Application<'_> {
             #[cfg(windows)]
             wsl_setup: wsl_setup::WslSetup::new(event_proxy.clone()),
             update_checks: updates::UpdateChecks::new(event_proxy.clone()),
+            wsl_resources: wsl_resources::WslResources::new(event_proxy.clone()),
             theme_preview: None,
             prepared_font: None,
             base_config,
@@ -3841,7 +3853,13 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         #[cfg(windows)]
         self.finish_wsl_setup();
         #[cfg(windows)]
+        self.finish_wsl_resources();
+        #[cfg(windows)]
         crate::automexia::wsl::keep_warm::set_enabled(self.config.wsl.keep_warm);
+        #[cfg(windows)]
+        crate::automexia::wsl::keep_warm::set_configured_after_close(
+            self.config.wsl.keep_warm_after_close_minutes,
+        );
         let scheduled = self.scheduler.update();
         let cleanup = self.router.workers.poll_cleanup();
         let next_wake = scheduled
@@ -3931,6 +3949,8 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         #[cfg(windows)]
         self.wsl_setup.request_shutdown();
         #[cfg(windows)]
+        self.wsl_resources.request_shutdown();
+        #[cfg(windows)]
         crate::automexia::wsl::keep_warm::request_shutdown();
         if let Some(checks) = &self.update_checks {
             checks.request_shutdown();
@@ -3944,6 +3964,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         #[cfg(windows)]
         if !self.wsl_setup.finish_shutdown() {
             tracing::warn!("WSL setup check did not finish before shutdown");
+        }
+        #[cfg(windows)]
+        if !self.wsl_resources.finish_shutdown() {
+            tracing::warn!("WSL resource change did not finish before shutdown");
         }
         #[cfg(windows)]
         if !crate::automexia::wsl::keep_warm::finish_shutdown() {

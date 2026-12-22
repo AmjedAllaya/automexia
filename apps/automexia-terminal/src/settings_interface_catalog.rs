@@ -1,6 +1,8 @@
 //! Terminal appearance pages use the existing catalog, picker and preference writer.
 use super::*;
-use rio_backend::config::presentation::{FooterAppearance, HeaderAppearance, UiPixels};
+use rio_backend::config::presentation::{
+    CommandSpacing, FooterAppearance, HeaderAppearance, SpacingLines, UiPixels,
+};
 
 pub(super) const PAGES: [(&str, &str, &str); 4] = [
     (
@@ -21,7 +23,7 @@ pub(super) const PAGES: [(&str, &str, &str); 4] = [
     (
         "interface.background.opacity",
         "Background & Spacing",
-        "Adjust transparency, blur and space around terminal content.",
+        "Adjust transparency, blur, window padding and space between commands.",
     ),
 ];
 
@@ -653,6 +655,52 @@ pub(super) fn descriptors(
         64.0,
         "Space to the right of terminal content."
     );
+    let (b, c, u) = (
+        base.presentation.spacing,
+        current.presentation.spacing,
+        prefs.visual.spacing,
+    );
+    macro_rules! lines {
+        ($field:ident,$id:literal,$label:literal,$help:literal) => {
+            row!(
+                concat!("interface.background.spacing-", $id),
+                $label,
+                settings::SettingKind::Number {
+                    min: 0.0,
+                    max: f64::from(SpacingLines::MAX),
+                    step: 1.0
+                },
+                SettingValue::Number(c.$field() as f64),
+                SettingValue::Number(b.$field() as f64),
+                u.$field.is_some(),
+                b.$field.is_some(),
+                $help
+            );
+            if let Some(row) = rows.last_mut() {
+                row.keywords = vec![
+                    "vertical line spacing gap blank prompt command timestamp".into(),
+                ];
+            }
+        };
+    }
+    lines!(
+        between_commands,
+        "between-commands",
+        "Space between commands",
+        "Blank lines above each prompt, between it and the previous command."
+    );
+    lines!(
+        below_information_bar,
+        "below-information-bar",
+        "Space below the information bar",
+        "Blank lines between the information tags and the command line."
+    );
+    lines!(
+        above_timestamp,
+        "above-timestamp",
+        "Space above the completion time",
+        "Blank lines between command output and its time and result."
+    );
     for prefix in ["interface.footer", "interface.header"] {
         let id = format!("{prefix}.background");
         if let Some(color) = rows.iter().find(|r| r.id.as_str() == id).cloned() {
@@ -708,6 +756,29 @@ pub(super) fn apply(
     palette: &Colors,
 ) -> Result<UserPreferences, SettingsError> {
     let mut next = prefs.clone();
+    if let Some(field) = edit
+        .id
+        .as_str()
+        .strip_prefix("interface.background.spacing-")
+    {
+        let slot = match field {
+            "between-commands" => &mut next.visual.spacing.between_commands,
+            "below-information-bar" => &mut next.visual.spacing.below_information_bar,
+            "above-timestamp" => &mut next.visual.spacing.above_timestamp,
+            _ => return Err(SettingsError::UnknownSetting),
+        };
+        *slot = match &edit.change {
+            Change::Reset => None,
+            // Whole lines only; a fraction or an out-of-range number is refused.
+            Change::Set(SettingValue::Number(value)) => Some(
+                SpacingLines::new(*value as u8)
+                    .filter(|lines| f64::from(lines.get()) == *value)
+                    .ok_or(SettingsError::InvalidValue)?,
+            ),
+            _ => return Err(SettingsError::InvalidValue),
+        };
+        return Ok(next);
+    }
     let target = &mut next.visual.interface;
     macro_rules! field {
         ($id:literal,$slot:expr,$pattern:pat => $value:expr) => {
@@ -881,6 +952,7 @@ pub(super) fn reset(prefs: &mut UserPreferences, id: &str) -> bool {
             v.inactive_opacity = None;
         }
         "interface.background.opacity" => {
+            prefs.visual.spacing = CommandSpacing::default();
             let v = &mut prefs.visual.interface;
             v.opacity = None;
             v.opacity_cells = None;
@@ -1116,6 +1188,7 @@ mod tests {
         let mut prefs = UserPreferences::default();
         prefs.presentation.inline_tables = Some(false);
         prefs.visual.interface.appearance.footer.visible = Some(false);
+        prefs.visual.spacing.between_commands = SpacingLines::new(2);
         prefs.font_size = Some(19.0);
         prefs.remember_color([1, 2, 3, 255]);
         let terminal = reset_customizations(
@@ -1125,6 +1198,7 @@ mod tests {
         )
         .unwrap();
         assert!(terminal.visual.interface.is_empty());
+        assert!(terminal.visual.spacing.is_empty());
         assert_eq!(terminal.presentation, prefs.presentation);
         assert_eq!(terminal.color_favorites, prefs.color_favorites);
         let workflow = reset_customizations(
@@ -1134,7 +1208,54 @@ mod tests {
         )
         .unwrap();
         assert_eq!(workflow.visual.interface, prefs.visual.interface);
+        assert_eq!(workflow.visual.spacing, prefs.visual.spacing);
         assert_eq!(workflow.font_size, prefs.font_size);
         assert_eq!(workflow.color_favorites, prefs.color_favorites);
+    }
+
+    #[test]
+    fn command_spacing_controls_follow_configuration_and_refuse_partial_lines() {
+        let mut base = Config::default();
+        base.presentation.spacing.between_commands = SpacingLines::new(2);
+        let prefs = UserPreferences::default();
+        let full = catalog(7, &base, &prefs, &[]).unwrap();
+        let snapshot = slot_page_snapshot_with_config(
+            &prefs,
+            &base,
+            &base,
+            &test_installed_extensions(),
+        );
+        let page =
+            interface_page_catalog(&full, &snapshot, "interface.background.opacity")
+                .unwrap();
+        let id = |suffix: &str| {
+            settings::SettingId::new(format!("interface.background.spacing-{suffix}"))
+                .unwrap()
+        };
+        let between = page.get(&id("between-commands")).unwrap();
+        assert_eq!(between.value, SettingValue::Number(2.0));
+        assert_eq!(between.default, SettingValue::Number(2.0));
+        assert_eq!(between.origin, ValueOrigin::Configuration);
+        for suffix in ["below-information-bar", "above-timestamp"] {
+            let row = page.get(&id(suffix)).unwrap();
+            assert_eq!(row.value, SettingValue::Number(0.0));
+            assert_eq!(row.origin, ValueOrigin::Default);
+        }
+        let edit = |value| Edit {
+            revision: 7,
+            id: id("between-commands"),
+            change: Change::Set(SettingValue::Number(value)),
+        };
+        let off = apply_edit(7, &base, &prefs, &[], &edit(0.0)).unwrap();
+        assert_eq!(
+            off.apply_to(&base).presentation.spacing.between_commands(),
+            0
+        );
+        for invalid in [1.5, 5.0, -1.0, f64::NAN] {
+            assert!(
+                apply_edit(7, &base, &prefs, &[], &edit(invalid)).is_err(),
+                "{invalid}"
+            );
+        }
     }
 }
