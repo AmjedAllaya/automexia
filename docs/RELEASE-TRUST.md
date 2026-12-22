@@ -261,6 +261,10 @@ not connected to a network, keep the private half there, and add only the public
 half to `keys.rs`. Without it, a lost signing key leaves every installed copy to
 be replaced by hand.
 
+Protect it with a password. The signing job reads an unencrypted key, so when
+the standby is first needed, remove the password on that machine with
+`minisign -C -W -s <key file>` before storing the key as the signing secret.
+
 ### Planned change
 
 1. Generate the successor. Add it to `keys.rs` with `first_version` set to the
