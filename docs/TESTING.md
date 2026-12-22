@@ -3136,6 +3136,12 @@ and preview text cannot break the table or leave their code block; and the write
 shown to be idempotent, to keep a person's text, to stop on broken markers, to create only
 missing labels and to close only the train's own finished issues.
 
+`test_release_metrics.py` proves each delivery measure from GitHub-shaped answers: a
+normal stretch of weekly releases, a skipped week, a hotfix inside seven days, a withdrawn
+release, recovery from the severity label, fewer than four releasing weeks, the twelve-week
+window, the build time, re-runs and jobs without a runner, the time `main` stayed red and
+the advisory age. No text from GitHub reaches the table.
+
 The release train workflow's boundary is frozen by `test_free_plan_contract.py`:
 mutations of the cron line, an extra cron line, a changed trigger, a widened pull
 request path, a cancelling concurrency group, a weakened or removed off switch, the

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import os
 import re
 import sys
@@ -33,6 +34,7 @@ import config_roundtrip
 import github_state_audit as audit
 import release_train
 import rehearsal_evidence
+import release_metrics
 import train_freeze
 import train_issue
 from release_identity import assert_newer, split_version
@@ -44,6 +46,7 @@ EVIDENCE_WINDOW = datetime.timedelta(days=8)
 # A workflow run that ended this way is a problem found, not merely an absent result.
 FAILED_RUNS = ("failure", "timed_out", "startup_failure")
 CUT_MARKER = "<!-- automexia-train:cut -->"
+METRICS_MARKER = "<!-- automexia-train:metrics -->"
 MAX_PREVIEW_LINES = 200
 MAX_PREVIEW_CHARS = 20000
 MAX_REASONS_IN_A_ROW = 3
@@ -398,11 +401,11 @@ def _cell(text: str) -> str:
     return " ".join(text.split()).replace("|", "\\|")
 
 
-def _fenced(text: str) -> str:
+def _fenced(text: str, language: str = "text") -> str:
     """Plain text in a code block whose fence is longer than any run of backticks inside."""
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * max(3, longest + 1)
-    return f"{fence}text\n{text}\n{fence}"
+    return f"{fence}{language}\n{text}\n{fence}"
 
 
 FREEZE_LINES = {
@@ -456,7 +459,25 @@ def render(report: Mapping[str, Any], preview: str) -> str:
         lines += _freeze_section(report["freeze"])
     lines += ["", "### What ships next", ""]
     lines.append(_fenced(preview) if preview else "No changelog fragment is waiting.")
+    metrics = report.get("metrics")
+    if metrics:
+        lines += ["", "### Delivery metrics", ""]
+        lines.append(f"Not available: {code_span(metrics['error'])}." if "error" in metrics
+                     else release_metrics.table(metrics))
     return "\n".join(lines) + "\n"
+
+
+def delivery_metrics(client: train_issue.Github, now: datetime.datetime) -> dict[str, Any]:
+    """The delivery measures, or why they could not be read. They inform and never decide."""
+    try:
+        return release_metrics.compute(release_metrics.collect(client, now), now)
+    except TrainError as error:
+        return {"error": clean(error, 150)}
+
+
+def metrics_comment(metrics: Mapping[str, Any]) -> str:
+    return (f"{METRICS_MARKER}\nDelivery metrics when this train closed.\n\n"
+            f"{_fenced(json.dumps(metrics, indent=1, sort_keys=True), 'json')}\n")
 
 
 def cut_comment(candidate: Mapping[str, Any]) -> str:
@@ -486,6 +507,7 @@ def publish(client: train_issue.Github, root: Path, state: Mapping[str, Any], ev
     candidate = collect_candidate(client, state["default_branch"])
     report = build(state, candidate, evidence, now, channel, upgrade=upgrade)
     report["freeze"] = freeze_summary(client, environ or {}, state["default_branch"], now)
+    report["metrics"] = delivery_metrics(client, now)
     markdown = render(report, preview_text(root))
     actions: list[str] = []
     number = None
@@ -495,8 +517,12 @@ def publish(client: train_issue.Github, root: Path, state: Mapping[str, Any], ev
             actions.append("created the labels " + ", ".join(created_labels))
         weeks = open_train_weeks(state)
         if weeks is not None:
-            actions += [f"closed the finished train issue #{item}"
-                        for item in train_issue.close_finished(client, report["train"], weeks)]
+            for item in train_issue.close_finished(client, report["train"], weeks):
+                actions.append(f"closed the finished train issue #{item}")
+                # The issue keeps the history; artifacts expire.
+                if "error" not in report["metrics"]:
+                    train_issue.upsert_comment(client, item, METRICS_MARKER, metrics_comment(report["metrics"]),
+                                               "delivery metrics")
         number, created = train_issue.ensure_issue(client, report["train"])
         if created:
             actions.append("created the train issue")
