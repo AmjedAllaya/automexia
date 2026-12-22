@@ -152,6 +152,30 @@ installs pick up the new hooks by running `automexia agent hooks install` again;
 `automexia agent doctor` reports the missing ones. This is covered by unit tests
 only; real agent sessions have not been run, see the evidence section.
 
+## 2026-12-22 amendment: alerts from the board
+
+The board already knew when a card waited, but nothing told the person unless
+the board was the pane in front. It now writes standard terminal sequences that
+Automexia already understands, so no core change or new hosting point was
+needed: a window title with the number of waiting cards (OSC 2), a bell, and a
+desktop notification request (OSC 777, ADR 0111). The core still decides
+whether to show a requested notification (window in the background, at most
+three in five seconds, `notifications.from-output` off switch). A card is
+announced once; answering or expiry updates the title only. The text is the
+agent's display name and a bounded, sanitized tool name, never a command, path
+or directory, and `;` and control characters are removed so it cannot end its
+sequence or add parameters. Nothing is written unless the board draws to a
+terminal, and `--no-alerts` turns all three off.
+
+One-key answers were considered and not built. Reading single keypresses needs
+raw terminal mode on every platform, and a stray `a` typed into the wrong pane
+would approve a command. The line plus Enter stays the deliberate confirmation.
+
+A card drawn by Automexia itself, outside any pane, would need a new hosting
+point in the extension API, a renderer overlay with keyboard, mouse and
+accessibility handling, and the footer exception ADR 0008 forbids. It is still
+open and still needs native rendering evidence; see Follow-ups.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is

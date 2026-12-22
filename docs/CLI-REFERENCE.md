@@ -122,7 +122,7 @@ flow. Write `agent` as the first argument, as the installed hooks do.
 
 | Command | Behavior |
 |---|---|
-| `automexia agent board [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE> \| --no-audit] [--managed-dir <DIR>]` | Show agent panes and their states, list approvals waiting for you, and answer them with `a` (approve) or `d` (deny). Follows the rule file while it runs and appends to the audit log. |
+| `automexia agent board [--spool <DIR>] [--rules <FILE>] [--audit-log <FILE> \| --no-audit] [--managed-dir <DIR>] [--no-alerts]` | Show agent panes and their states, list approvals waiting for you, and answer them with `a` (approve) or `d` (deny). When an approval starts to wait it also puts the count in the window title, rings the bell and asks for a desktop notification, unless `--no-alerts` is given. Follows the rule file while it runs and appends to the audit log. |
 | `automexia agent status [--json] [--spool <DIR>]` | Print what the running board shows, once. |
 | `automexia agent hooks <preview\|install\|uninstall\|status> --agent <claude-code\|codex> [--settings-file <FILE>] [--shell <posix\|powershell>]` | Preview, add, remove or check Automexia's hooks in an agent's settings. Installing keeps a backup of the original file and never touches other settings. |
 | `automexia agent rules <init [--force] [--path <FILE>]\|check [--path <FILE>]\|path>` | Write a commented starter rule file, check one and report what it contains, or print where it lives. |
