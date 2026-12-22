@@ -2588,6 +2588,52 @@ cargo test -p automexia-terminal --lib --locked builtins::
 cargo test -p automexia-terminal --locked --test agent_command --test amx_agent_hook
 ```
 
+### Real agent sessions
+
+Everything above answers hook payloads that were written down from the vendors'
+documentation. The manual `Real agent sessions` workflow
+(`.github/workflows/real-agent-sessions.yml`) starts the real Claude Code and Codex
+on `ubuntu-24.04`, `windows-2022` and `macos-26`, with the hooks `automexia agent
+hooks install` writes, in a fresh temporary configuration folder
+(`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). It spends API credit, so it never runs on a
+push or a schedule, and only the repository owner can start it:
+
+```text
+gh workflow run real-agent-sessions.yml --ref BRANCH
+```
+
+It needs the repository secrets `ANTHROPIC_API_KEY` (Claude Code) and
+`OPENAI_API_KEY` (Codex). An agent without its secret is reported as not run; with
+neither secret the run fails. Each key reaches only the step that runs its agent
+and, inside the test, only that agent's process. Inputs choose the npm versions
+(default `latest`) and the models (default `haiku` for Claude Code, Codex's own
+default); the run records the versions it got.
+
+The driver is `extensions/agent-workspace/tests/real_sessions.rs`; its `#[ignore]`d
+tests are the only ones that need a key, and a missing key, agent or hook program
+fails them instead of skipping. The hook is the `real_session_hook` example, which
+serves the same `agent hook --agent <id>` shape as `amx` through the same
+function and also writes a trace of what the agent sent and was answered. Each agent
+runs four sessions of one `mkdir <marker>` call: a rule allows it, a rule denies it,
+and no rule covers it twice, where the test approves the card once and denies it
+once. Three witnesses are read back: whether the marker folder exists, the trace,
+and the hash-chained audit log, which must verify.
+
+Checks are `must`, which fail the run, or `observed`, which are only reported.
+Whether the hook was called before the tool, Automexia recorded the request, the
+audit chain verifies, and a rule-denied or refused command did not run are `must`
+for both agents. Claude Code documents that a `PermissionRequest` hook answers a
+prompt in `claude -p`, so its card path is `must`; Codex documents no approval in
+`codex exec`, so its card path is `observed` until a run shows what happens. The
+reports (Markdown in the job summary, JSON and the agent's output tail in the
+`real-agent-sessions-<OS>` artifact for seven days) never contain a key.
+
+A pass shows that the agents accept the installed hook configuration, call the hook
+with the payloads the adapters read, and obey the answers. It does not cover an
+interactive session (workspace trust, `/hooks` review), a subscription login, WSL,
+the `amx.exe` launcher on Windows (`amx_agent_hook` covers its wiring), the board's
+terminal screen, or any agent version other than the one installed.
+
 ## Wrapped command information
 
 Run the actual library and binary targets; require a nonzero test count:
