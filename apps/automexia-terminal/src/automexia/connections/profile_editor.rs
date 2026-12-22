@@ -32,6 +32,10 @@ pub enum ProfileFocus {
     Cancel,
 }
 
+/// What a successful save says; every other notice is a problem to fix or a
+/// refusal, and is drawn that way.
+const SAVED_NOTICE: &str = "Connection saved. Saving does not connect or run commands.";
+
 /// The longest connection name, in bytes.
 const NAME_LIMIT: usize = 256;
 
@@ -94,6 +98,8 @@ pub struct ProfileEditor {
     pub confirming_remove: bool,
     pub pending: Option<u64>,
     pub notice: Option<&'static str>,
+    /// The field a refused save is about, until that field is edited.
+    pub problem_field: Option<ProfileFocus>,
     base_revision: u64,
     remove_id: Option<(String, u64)>,
     replace_text: bool,
@@ -108,6 +114,7 @@ impl ProfileEditor {
             confirming_remove: false,
             pending: None,
             notice: None,
+            problem_field: None,
             base_revision: snapshot.revision,
             remove_id: None,
             replace_text: false,
@@ -144,8 +151,7 @@ impl ProfileEditor {
             HubMetadataChangeState::Applied { request, .. } if *request == pending => {
                 self.pending = None;
                 self.reset_draft();
-                self.notice =
-                    Some("Connection saved. Saving does not connect or run commands.");
+                self.notice = Some(SAVED_NOTICE);
             }
             HubMetadataChangeState::Conflict { request, .. } if *request == pending => {
                 self.pending = None;
@@ -196,10 +202,37 @@ impl ProfileEditor {
     }
     fn reset_draft(&mut self) {
         self.draft = None;
+        self.problem_field = None;
         self.confirming_remove = false;
         self.remove_id = None;
         self.replace_text = false;
         self.focus = ProfileFocus::List;
+    }
+    /// True while the notice reports something to fix or a refusal rather than
+    /// a completed save.
+    pub fn notice_is_problem(&self) -> bool {
+        self.notice.is_some_and(|notice| notice != SAVED_NOTICE)
+    }
+    /// Refuse a save, mark the field that needs a change, and put the cursor
+    /// there. Nothing typed is lost.
+    fn refuse_field(
+        &mut self,
+        field: ProfileFocus,
+        notice: &'static str,
+    ) -> ProfileEffect {
+        self.notice = Some(notice);
+        self.problem_field = Some(field);
+        self.focus = field;
+        self.replace_text = false;
+        ProfileEffect::None
+    }
+    /// An accepted edit of the field a refusal named settles that refusal.
+    fn field_edited(&mut self) {
+        clear_text_notice(&mut self.notice);
+        if self.problem_field == Some(self.focus) {
+            self.problem_field = None;
+            self.notice = None;
+        }
     }
     fn editable(profile: &ConnectionProfileV1) -> bool {
         matches!(&profile.transport, TransportDescriptor::OpenSshExplicit { proxy_jump, .. } if proxy_jump.is_empty())
@@ -220,8 +253,7 @@ impl ProfileEditor {
             return ProfileEffect::None;
         };
         if draft.name.trim().is_empty() {
-            self.notice = Some("Enter a connection name.");
-            return ProfileEffect::None;
+            return self.refuse_field(ProfileFocus::Name, "Enter a connection name.");
         }
         let prepared = match prepare_literal_direct_openssh_typed(
             &draft.host,
@@ -230,8 +262,7 @@ impl ProfileEditor {
         ) {
             Ok(prepared) => prepared,
             Err(error) => {
-                self.notice = Some(error.diagnostic());
-                return ProfileEffect::None;
+                return self.refuse_field(error.field(), error.diagnostic());
             }
         };
         let mut profile = draft
@@ -279,10 +310,7 @@ impl ProfileEditor {
         {
             Ok(tunnels) => tunnels,
             Err(error) => {
-                self.notice = Some(error.diagnostic());
-                self.focus = ProfileFocus::Forwards;
-                self.replace_text = false;
-                return ProfileEffect::None;
+                return self.refuse_field(ProfileFocus::Forwards, error.diagnostic());
             }
         };
         profile.display_name = draft.name.clone();
@@ -518,7 +546,12 @@ impl ProfileEditor {
                                         draft.port = port;
                                     }
                                     self.replace_text = false;
+                                    // A pasted destination fills several fields,
+                                    // so it settles whichever one was refused.
                                     clear_text_notice(&mut self.notice);
+                                    if self.problem_field.take().is_some() {
+                                        self.notice = None;
+                                    }
                                     return ProfileEffect::None;
                                 }
                             }
@@ -543,7 +576,7 @@ impl ProfileEditor {
                 if refused {
                     self.notice = Some(TEXT_TOO_LONG);
                 } else {
-                    clear_text_notice(&mut self.notice);
+                    self.field_edited();
                 }
             }
             ProfileAction::Backspace if self.text_focused() => {
@@ -558,7 +591,7 @@ impl ProfileEditor {
                     }
                 }
                 self.replace_text = false;
-                clear_text_notice(&mut self.notice);
+                self.field_edited();
             }
             _ => {}
         }

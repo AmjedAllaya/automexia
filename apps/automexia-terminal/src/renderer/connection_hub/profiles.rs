@@ -25,6 +25,10 @@ struct Control {
     /// The text of a form field, drawn after `label` so a long entry can keep
     /// its end in view while it is being typed.
     value: Option<String>,
+    /// Muted text shown in an empty field that is not being edited.
+    placeholder: &'static str,
+    /// The last save was refused because of this field.
+    problem: bool,
     action: Action,
     focus: Focus,
     selected: bool,
@@ -66,6 +70,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
         rect: bounded_to(close, card),
         label: "Esc Back".into(),
         value: None,
+        placeholder: "",
+        problem: false,
         action: Action::Key(automexia_ui_model::connection_hub::HubKey::Escape),
         focus: Focus::Close,
         selected: false,
@@ -88,6 +94,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             rect: footer(0, 2),
             label: "Cancel".into(),
             value: None,
+            placeholder: "",
+            problem: false,
             action: Action::Cancel,
             focus: Focus::Cancel,
             selected: false,
@@ -96,6 +104,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             rect: footer(1, 2),
             label: "Remove connection".into(),
             value: None,
+            placeholder: "",
+            problem: false,
             action: Action::ConfirmRemove,
             focus: Focus::Remove,
             selected: false,
@@ -113,40 +123,46 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
         };
         let start = focused.saturating_sub(count - 1);
         let row_height = (available / count as f32).min(58.0);
-        for (index, (label, value, focus, action)) in [
+        for (index, (label, value, placeholder, focus, action)) in [
             (
                 "Name",
                 draft.name.clone(),
+                "For example: Staging database",
                 Focus::Name,
                 Action::Focus(Focus::Name),
             ),
             (
                 "Host",
                 draft.host.clone(),
+                "Host, ssh alias, or user@host:port",
                 Focus::Host,
                 Action::Focus(Focus::Host),
             ),
             (
                 "User (optional)",
                 draft.user.clone(),
+                "Optional: ssh chooses when empty",
                 Focus::User,
                 Action::Focus(Focus::User),
             ),
             (
                 "Port (optional)",
                 draft.port.clone(),
+                "Optional: usually 22",
                 Focus::Port,
                 Action::Focus(Focus::Port),
             ),
             (
                 "Port forwards (optional)",
                 draft.forwards.clone(),
+                "Optional: L8080:db.internal:5432 D1080",
                 Focus::Forwards,
                 Action::Focus(Focus::Forwards),
             ),
             (
                 "Credential source",
                 format!("< {} >", editor.source_label()),
+                "",
                 Focus::Source,
                 Action::CycleSource(true),
             ),
@@ -168,6 +184,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                 ),
                 label: label.into(),
                 value: Some(value),
+                placeholder,
+                problem: editor.problem_field == Some(focus),
                 action,
                 focus,
                 selected: false,
@@ -178,6 +196,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             rect: footer(0, 2),
             label: "Save".into(),
             value: None,
+            placeholder: "",
+            problem: false,
             action: Action::Save,
             focus: Focus::Save,
             selected: false,
@@ -186,6 +206,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             rect: footer(1, 2),
             label: "Cancel".into(),
             value: None,
+            placeholder: "",
+            problem: false,
             action: Action::Cancel,
             focus: Focus::Cancel,
             selected: false,
@@ -212,8 +234,19 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                     },
                     card,
                 ),
-                label: format!("{}  ·  {}", source.display_name, source.public_target),
+                label: format!(
+                    "{}  ·  {}{}",
+                    source.display_name,
+                    source.public_target,
+                    match source.tunnels.len() {
+                        0 => String::new(),
+                        1 => "  ·  1 forward".to_owned(),
+                        count => format!("  ·  {count} forwards"),
+                    }
+                ),
                 value: None,
+                placeholder: "",
+                problem: false,
                 action: Action::Select(index),
                 focus: Focus::List,
                 selected: editor.selected == index,
@@ -235,6 +268,8 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
                 rect: footer(index, 4),
                 label: label.into(),
                 value: None,
+                placeholder: "",
+                problem: false,
                 action,
                 focus,
                 selected: false,
@@ -265,6 +300,27 @@ pub(super) fn hit_test(
         })
 }
 
+/// One sentence under the form about the field that has focus.
+fn field_hint(focus: Focus) -> &'static str {
+    match focus {
+        Focus::Name => "A label for the list, such as Staging database. It is only for you.",
+        Focus::Host => {
+            "A host name, an alias from your ssh config, an IP address, or a pasted user@host:port."
+        }
+        Focus::User => "Leave empty to let ssh choose the user.",
+        Focus::Port => "Leave empty to let ssh choose the port, usually 22.",
+        Focus::Forwards => {
+            "L8080:db.internal:5432 reaches a host through the server. R9000:localhost:3000 shares a local port with the server. D1080 starts a SOCKS proxy. Listeners stay on loopback. A connection with forwards ignores your ssh config file."
+        }
+        Focus::Source => {
+            "Left and Right pick where keys come from. Passwords and private keys stay in your external agent."
+        }
+        _ => {
+            "Save connection details only. Add agent sources in Vaults. Managed connection launching is unavailable in this build."
+        }
+    }
+}
+
 pub(super) fn render(
     editor: &ProfileEditor,
     preedit: Option<&str>,
@@ -284,6 +340,9 @@ pub(super) fn render(
     let title = text(18.0, color_u8(theme.text), true);
     let body = text(13.0, color_u8(theme.text), false);
     let muted = text(12.0, color_u8(theme.muted_text), false);
+    let caption = text(11.0, color_u8(theme.muted_text), false);
+    let problem_caption = text(11.0, color_u8(theme.danger), false);
+    let problem_note = text(12.0, color_u8(theme.danger), false);
     sugarloaf.text_mut().draw(
         layout.card.x + 16.0,
         layout.card.y + 18.0,
@@ -296,7 +355,13 @@ pub(super) fn render(
         rounded(
             sugarloaf,
             control.rect,
-            if focused { theme.accent } else { theme.border },
+            if control.problem {
+                theme.danger
+            } else if focused {
+                theme.accent
+            } else {
+                theme.border
+            },
             7.0,
         );
         rounded(
@@ -309,39 +374,76 @@ pub(super) fn render(
             },
             6.0,
         );
-        let maximum = ((control.rect.width - 16.0) / 7.5).max(1.0) as usize;
-        let shown = match &control.value {
+        let maximum = ((control.rect.width - 20.0) / 7.5).max(1.0) as usize;
+        let editing = focused && editor.text_focused();
+        match &control.value {
+            // A field with room shows its name above what is typed, so the
+            // name never competes with the text for width.
+            Some(value) if control.rect.height >= 42.0 => {
+                sugarloaf.text_mut().draw(
+                    control.rect.x + 10.0,
+                    control.rect.y + 7.0,
+                    &truncated(&control.label, maximum),
+                    if control.problem {
+                        &problem_caption
+                    } else {
+                        &caption
+                    },
+                );
+                let (shown, options) = if editing {
+                    // Keep the end of a long entry in view while it is typed.
+                    let entry = format!("{value}{}|", preedit.unwrap_or_default());
+                    (tail_truncated(&entry, maximum), &body)
+                } else if value.is_empty() && !control.placeholder.is_empty() {
+                    (truncated(control.placeholder, maximum), &muted)
+                } else {
+                    (truncated(value, maximum), &body)
+                };
+                sugarloaf.text_mut().draw(
+                    control.rect.x + 10.0,
+                    control.rect.y + 24.0,
+                    &shown,
+                    options,
+                );
+            }
             Some(value) => {
                 let prefix = format!("{}: ", control.label);
                 let budget = maximum
                     .saturating_sub(prefix.graphemes(true).count())
                     .max(1);
-                if focused && editor.text_focused() {
-                    // Keep the end of a long entry in view while it is typed.
+                let shown = if editing {
                     let entry = format!("{value}{}|", preedit.unwrap_or_default());
                     format!("{prefix}{}", tail_truncated(&entry, budget))
                 } else {
                     format!("{prefix}{}", truncated(value, budget))
-                }
+                };
+                sugarloaf.text_mut().draw(
+                    control.rect.x + 8.0,
+                    control.rect.y + (control.rect.height - 13.0) * 0.5,
+                    &shown,
+                    &body,
+                );
             }
-            None => truncated(&control.label, maximum),
-        };
-        sugarloaf.text_mut().draw(
-            control.rect.x + 8.0,
-            control.rect.y + (control.rect.height - 13.0) * 0.5,
-            &shown,
-            &body,
-        );
+            None => {
+                sugarloaf.text_mut().draw(
+                    control.rect.x + 8.0,
+                    control.rect.y + (control.rect.height - 13.0) * 0.5,
+                    &truncated(&control.label, maximum),
+                    &body,
+                );
+            }
+        }
     }
     let message = if editor.confirming_remove {
         "Remove this saved connection? Connections used by a workspace or another connection cannot be removed."
-    } else if editor.draft.is_some() && editor.focus == Focus::Forwards {
-        "L8080:db.internal:5432 reaches a host through the server. R9000:localhost:3000 shares a local port with the server. D1080 starts a SOCKS proxy. Listeners stay on loopback. A connection with forwards ignores your ssh config file."
     } else if editor.draft.is_some() {
-        "Save connection details only. Add agent sources in Vaults. Managed connection launching is unavailable in this build."
+        field_hint(editor.focus)
+    } else if editor.library.profiles.profiles.is_empty() {
+        "No saved connections yet. Press N to add one. Hosts found in your ssh config show up in the main list without saving."
     } else {
         "N: add. Enter: edit. D: duplicate. Delete: remove. Passwords and private keys stay in your external agent."
     };
+    let problem = editor.notice_is_problem();
     let message = editor.notice.unwrap_or(message);
     let line_count = ((layout.bottom - layout.note_y) / 17.0).floor().max(0.0) as usize;
     for (index, line) in wrap_without_truncation(
@@ -356,7 +458,7 @@ pub(super) fn render(
             layout.card.x + 16.0,
             layout.note_y + index as f32 * 17.0,
             line,
-            &muted,
+            if problem { &problem_note } else { &muted },
         );
     }
     crate::renderer::ui_theme::draw_shortcut_hint(
@@ -525,5 +627,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_form_has_room_for_a_label_over_each_value_and_marks_the_refused_field() {
+        let mut editor = ProfileEditor::new(&HubLibrarySnapshot::default());
+        editor.apply(Action::Add);
+        editor.apply(Action::Focus(Focus::Save));
+        editor.apply(Action::Save);
+        let layout = layout(&editor, (1600.0, 950.0, 1.0));
+        let fields = layout
+            .controls
+            .iter()
+            .filter(|control| control.value.is_some())
+            .collect::<Vec<_>>();
+        assert_eq!(fields.len(), 6);
+        assert!(fields.iter().all(|control| control.rect.height >= 42.0));
+        assert!(fields[..5]
+            .iter()
+            .all(|control| !control.placeholder.is_empty()));
+        // No name was given, so only the name field is marked.
+        assert_eq!(fields.iter().filter(|control| control.problem).count(), 1);
+        assert!(fields[0].problem);
+        // There is room below the form for the three lines of the longest hint.
+        assert!(layout.note_y + 3.0 * 17.0 <= layout.bottom);
     }
 }

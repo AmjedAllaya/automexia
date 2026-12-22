@@ -211,6 +211,11 @@ never changed. Tags and favorites belong to one connection and are not copied.
 A connection with advanced settings cannot be duplicated here, for the same reason
 it cannot be edited here.
 
+Each field shows its name above what you type, an example when it is empty, and a
+short sentence about it under the form. When Save is refused, the field to change
+turns red and takes the cursor, and editing it clears the mark; nothing you typed
+is lost.
+
 The host field takes the same names, aliases, IPv6 addresses and pasted
 destinations as the single-host review. Tab and Shift+Tab stay within the form. Left/Right or Enter changes the credential
 source. Focus **Save** and press Enter to save; saving never launches a process.

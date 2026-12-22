@@ -666,3 +666,93 @@ fn duplicate_is_part_of_the_list_focus_order_and_the_accessibility_tree() {
     assert_eq!(node.name, "Duplicate connection");
     assert!(node.selected && node.focusable);
 }
+
+#[test]
+fn a_refused_save_marks_the_field_to_change_and_editing_it_settles_the_refusal() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Add);
+    assert!(editor.problem_field.is_none());
+    assert!(!editor.notice_is_problem());
+
+    // Each refusal names its own field, moves the cursor there and keeps
+    // everything else as typed.
+    for (name, host, user, port, field) in [
+        ("", "shell.example.test", "", "", ProfileFocus::Name),
+        ("Team shell", "", "", "", ProfileFocus::Host),
+        ("Team shell", "bad host;rm", "", "", ProfileFocus::Host),
+        (
+            "Team shell",
+            "shell.example.test",
+            "bad user",
+            "",
+            ProfileFocus::User,
+        ),
+        (
+            "Team shell",
+            "shell.example.test",
+            "",
+            "70000",
+            ProfileFocus::Port,
+        ),
+    ] {
+        enter(&mut editor, ProfileFocus::Name, name);
+        enter(&mut editor, ProfileFocus::Host, host);
+        enter(&mut editor, ProfileFocus::User, user);
+        enter(&mut editor, ProfileFocus::Port, port);
+        editor.apply(ProfileAction::Focus(ProfileFocus::Save));
+        assert!(matches!(
+            editor.apply(ProfileAction::Save),
+            ProfileEffect::None
+        ));
+        assert_eq!(
+            editor.problem_field,
+            Some(field),
+            "{name}/{host}/{user}/{port}"
+        );
+        assert_eq!(editor.focus, field);
+        assert!(editor.notice_is_problem());
+        let draft = editor.draft.as_ref().unwrap();
+        assert_eq!(
+            (
+                &draft.name[..],
+                &draft.host[..],
+                &draft.user[..],
+                &draft.port[..]
+            ),
+            (name, host, user, port)
+        );
+
+        // Typing in another field leaves the mark; typing in this one settles it.
+        let other = if field == ProfileFocus::Name {
+            ProfileFocus::Port
+        } else {
+            ProfileFocus::Name
+        };
+        editor.apply(ProfileAction::Focus(other));
+        editor.apply(ProfileAction::Append("x".into()));
+        editor.apply(ProfileAction::Backspace);
+        assert_eq!(editor.problem_field, Some(field));
+        editor.apply(ProfileAction::Focus(field));
+        editor.apply(ProfileAction::Backspace);
+        assert_eq!(editor.problem_field, None);
+        assert!(editor.notice.is_none());
+    }
+
+    // A completed save is not drawn as a problem, and leaves nothing marked.
+    new_draft(&mut editor);
+    save(&runtime, &mut editor, ProfileAction::Save);
+    assert!(editor.notice.is_some());
+    assert!(!editor.notice_is_problem());
+    assert!(editor.problem_field.is_none());
+
+    // Leaving the form drops a mark with it.
+    editor.apply(ProfileAction::Add);
+    editor.apply(ProfileAction::Focus(ProfileFocus::Save));
+    editor.apply(ProfileAction::Save);
+    assert!(editor.problem_field.is_some());
+    editor.apply(ProfileAction::Cancel);
+    assert!(editor.problem_field.is_none());
+}
