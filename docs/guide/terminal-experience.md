@@ -108,6 +108,15 @@ screen, or touch prompt marks and keyboard-protocol settings. Cursor blinking
 keeps its current setting. The full reset (RIS, `ESC c`) is unchanged and still
 clears everything.
 
+## Clearing the screen
+
+Erasing the whole screen (`CSI 2 J`, as Ctrl+L does in most shells) scrolls what
+was on it into the scrollback, so you can still scroll up to read it. There is one
+exception: when a program has just erased the scrollback (`CSI 3 J`) and has
+printed nothing since, the screen is erased in place. That is the order macOS
+`clear` uses, and it now leaves both the screen and the scrollback empty. It does
+not depend on shell integration.
+
 ## Emoji and variation selectors
 
 Automexia recognises emoji from Unicode 18 data. A variation selector, U+FE0F

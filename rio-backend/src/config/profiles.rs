@@ -1,6 +1,6 @@
 //! Versioned, capability-free terminal launch presets. No environment values are persisted.
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, fmt};
+use std::{collections::BTreeSet, fmt, path::Path};
 
 pub const MAX_PROFILES: usize = 64;
 pub const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
@@ -242,6 +242,13 @@ impl NamedProfile {
             }
             ProfileDirectory::Fixed { path } => Some(path.clone()),
         };
+        config.working_dir = config
+            .working_dir
+            // An empty setting is an unset one.
+            .filter(|directory| !directory.is_empty())
+            .map(|directory| {
+                super::working_dir::expand_home(&directory, home.map(Path::new))
+            });
         if !matches!(self.directory, ProfileDirectory::Configuration) {
             config.setting_sources.mark_profile("working-dir");
         }
