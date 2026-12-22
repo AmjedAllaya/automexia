@@ -22,6 +22,13 @@ pub const DEFAULT_HINTS_ALPHABET: &str = "jfkdls;ahgurieowpq";
 /// 3. **Bare relative paths**: `word/.../name.ext`. A dotted segment is
 ///    required (a trailing dot does not count), and lookbehinds prevent
 ///    matching mid-word starts.
+/// 4. **Bare file names with a position** (Automexia's addition): `main.c:12`,
+///    `main_test.go:12:5`, or `Program.cs(14,9):` as printed by compilers, test
+///    runners and `grep -n`, and build files such as `Makefile:3`. Without a
+///    position a bare name is ordinary text, and `host.com:443` is not a file.
+///
+/// Branches 2 and 3 also take an adjacent `(line)` or `(line,column)`, the form
+/// MSVC and TypeScript print.
 ///
 /// A path never ends in sentence punctuation (`:` `.` `;` `!` `?`), so
 /// `See /etc/hosts.` matches `/etc/hosts`. The dots of a final `.` or `..`
@@ -54,6 +61,7 @@ pub const DEFAULT_URL_REGEX: &str = concat!(
         r"(?:(?<![:;!?]) (?!\w+://)(?!\.{0,2}/)(?!~/)[\w\-.~:/?#@!$&*+;=%]+)*",
         r"(?:(?<![:.;!?])|(?<=/\.)(?!\.)|(?<=/\.\.)(?!\.))",
     ")",
+    r"(?:\(\d+(?:,\d+)?\))?",
     "|",
  // bare relative paths (word/foo.ext). A dot that ends the path does not make
  // it dotted, so `see foo/bar.` is not a file path.
@@ -61,6 +69,23 @@ pub const DEFAULT_URL_REGEX: &str = concat!(
     r"(?<!\$\d*)(?<!\w)[\w][\w\-.]*/",
     r"[\w\-.~:/?#@!$&*+;=%]+",
     r"(?:(?<![:.;!?])|(?<=/\.)(?!\.)|(?<=/\.\.)(?!\.))",
+    r"(?:\(\d+(?:,\d+)?\))?",
+    "|",
+ // bare file name followed by its position
+    r"(?<![\w\-.~/\\:?#@!$&*+;=%])",
+    "(?:",
+        r"[\w][\w\-]*(?:\.[\w\-]+)*\.[A-Za-z]\w*",
+        r"(?<!\.com)(?<!\.net)",
+        "|",
+ // build files without an extension; `file:` inside them is not a URL
+        r"(?:[A-Z][A-Za-z]*file|makefile|justfile)",
+    ")",
+    "(?:",
+        r"(?::\d+){1,2}(?![\w/])",
+        "|",
+ // `name(12):` only, so that code such as `console.log(1)` is not a file.
+        r"\(\d+(?:,\d+)?\)(?= ?: \S)",
+    ")",
 );
 
 /// Hints configuration
@@ -73,6 +98,30 @@ pub struct Hints {
     /// List of hint rules
     #[serde(default = "default_hints_enabled")]
     pub rules: Vec<Hint>,
+
+    /// Editor that the `Open` action uses for `file:line` links. When unset
+    /// they open in the editor `amx edit` uses (`editor` in `amx.toml`).
+    #[serde(default, rename = "open-file", skip_serializing_if = "Option::is_none")]
+    pub open_file: Option<FileEditor>,
+}
+
+/// A user's own editor. It is started with exactly these arguments, never
+/// through a shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileEditor {
+    /// A program name found on `PATH`, or a full path.
+    pub program: String,
+
+    /// `{file}`, `{line}` and `{column}` are replaced in each argument. The file
+    /// is added as the last argument when none names `{file}`.
+    #[serde(default)]
+    pub args: Vec<String>,
+
+    /// Set for an editor that runs in a terminal (vim, helix, nano): it then
+    /// opens in a new split.
+    #[serde(default)]
+    pub terminal: bool,
 }
 
 impl Default for Hints {
@@ -80,6 +129,7 @@ impl Default for Hints {
         Self {
             alphabet: default_hints_alphabet(),
             rules: default_hints_enabled(),
+            open_file: None,
         }
     }
 }
@@ -706,12 +756,36 @@ mod tests {
     }
 
     #[test]
+    fn test_open_file_editor_is_optional_and_keeps_the_default_rule() {
+        assert_eq!(Hints::default().open_file, None);
+        let config: crate::config::Config = toml::from_str(
+            "[hints]\nopen-file = { program = \"zed\", args = [\"{file}:{line}\"] }\n",
+        )
+        .unwrap();
+        assert_eq!(config.hints.rules, Hints::default().rules);
+        assert_eq!(
+            config.hints.open_file,
+            Some(FileEditor {
+                program: "zed".into(),
+                args: vec!["{file}:{line}".into()],
+                terminal: false,
+            })
+        );
+        assert!(toml::from_str::<crate::config::Config>(
+            "[hints]\nopen-file = { program = \"vim\", shell = true }\n",
+        )
+        .is_err());
+    }
+
+    #[test]
     fn test_default_regex_matches_file_positions() {
         for (input, expect) in [
             ("main.c:12:5: error: expected", "main.c:12:5"),
             ("    main_test.go:12: got 1", "main_test.go:12"),
             ("src/app.ts(3,9): error TS2304", "src/app.ts(3,9)"),
             ("Program.cs(14): warning", "Program.cs(14)"),
+            ("Makefile:3: *** missing separator.", "Makefile:3"),
+            ("Dockerfile:12", "Dockerfile:12"),
         ] {
             assert_eq!(first_match(input), Some(expect), "input: {input:?}");
         }

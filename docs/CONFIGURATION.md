@@ -934,8 +934,9 @@ modifier resources are not modelled and their queries are ignored.
 ## Hints
 
 Hints discover URLs/paths without executing terminal text as a shell command.
-The default rule recognizes hyperlinks and local-looking paths and opens them
-through a platform handler with `Ctrl+Alt+O`.
+The default rule recognizes hyperlinks, local-looking paths and file positions
+such as `src/main.rs:42:7`, and opens them with `Ctrl+Alt+O`. URLs and plain
+paths go to the platform handler; positions go to an editor.
 Keyboard labels now select for review; Enter performs the configured action.
 Tab/Shift+Tab navigate, Ctrl+Shift+C copies, Left/Right inspect long destinations,
 and Escape returns without shell input. See [keyboard hyperlinks](user-guide/hyperlinks.md)
@@ -959,6 +960,37 @@ Built-in actions are `Open`, `Copy`, `Paste`, `Select`, and
 `MoveViModeCursor`. A command can be a string or `{ program, args }`, but matched
 terminal content is hostile input: prefer `Open`, which uses exact platform
 handler arguments without shell interpretation.
+
+### Editor for file positions
+
+`Open` sends a `file:line` link to the editor that
+[`amx edit`](user-guide/edit-file.md) uses: VS Code, unless `editor` in
+`amx.toml` names another or disables it. To use any other editor, set
+`open-file` under `[hints]`:
+
+```toml
+[hints]
+open-file = { program = "zed", args = ["{file}:{line}:{column}"] }
+```
+
+| Key | Meaning |
+|---|---|
+| `program` | A program name found on `PATH`, or a full path. A relative path is refused. |
+| `args` | At most 16 arguments of up to 1,024 bytes. `{file}`, `{line}` and `{column}` are replaced in each one. When none contains `{file}`, the file is added last. |
+| `terminal` | `true` for an editor that runs in the terminal. It opens in a new split. Defaults to `false`. |
+
+```toml
+[hints]
+open-file = { program = "nvim", args = ["+{line}"], terminal = true }
+```
+
+The program is started with exactly these arguments, without a shell. Name the
+editor itself rather than `sh`, `cmd` or `powershell`: a shell would read a file
+name as code. On Windows, give a `.cmd` launcher with its extension (for example
+`code.cmd`); it cannot be a `terminal = true` editor. In a WSL pane a terminal
+editor runs inside that distribution with the Linux path, and a desktop editor
+receives the Windows path. Give a full path when a desktop-launched Automexia
+does not see your shell's `PATH`.
 
 ## Custom bindings
 

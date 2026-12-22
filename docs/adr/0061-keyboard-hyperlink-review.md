@@ -54,6 +54,29 @@ integration boundaries; these tests do not certify arbitrary external handlers.
 No automatic migration or new preference store is needed; reverting this
 increment restores earlier keyboard behavior without changing saved data.
 
+## Amendment: file positions (2026-12)
+
+Compiler and test output names positions (`path:line`, `path(line,column)`).
+`Open` treated them as unknown URL schemes and did nothing. They are now parsed
+before any scheme handling and can only reach an editor:
+
+- The platform handler is never used for a position. It cannot take a line number
+  and it would execute a script that the output names.
+- Only an existing regular file on this computer is opened. Remote scopes and
+  paths on other computers are refused before any filesystem call, because
+  reading a network share can send it the user's Windows credentials.
+- The default editor is the `amx edit` preference (ADR 0066). A custom editor is
+  `open-file` under `[hints]` in `config.toml`, which already carries authority to
+  run hint commands. ADR 0066 keeps `amx edit` free of command templates.
+- Programs receive exact arguments. Failures show fixed text, so no path or
+  terminal output reaches a diagnostic.
+
+Mouse hit testing now reads the whole soft-wrapped line by cells. It counted
+bytes of one row before, which missed clicks after multi-byte glyphs.
+
+Plain paths without a position still go to the platform handler; changing that is
+a separate decision.
+
 ## Primary references
 
 - [OSC 8 specification](https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda): explicit URI and anchor identity, file authority semantics.
