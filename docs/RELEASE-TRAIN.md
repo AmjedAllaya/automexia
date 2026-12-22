@@ -134,7 +134,8 @@ A release is started and published by the repository owner:
   one pull request titled `chore(release): <version>` with the `release-train`
   label. A run that finds the branch already at the same tree and parent writes no
   commit, no reference update and no pull request edit, so a second run changes
-  nothing. A closed pull request stays closed (reopen it to resume), a branch that
+  nothing. A pull request closed during its week stays closed (reopen it to resume), and a
+  later week prepares the version again in a new one. A branch that
   holds commits the train did not make is left alone, and a refresh that changes
   the content replaces only the bot's own commit and resets the description.
   The tool's API client can call only the dozen paths it needs; it cannot merge,

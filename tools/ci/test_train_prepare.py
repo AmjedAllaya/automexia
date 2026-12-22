@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import dataclasses
+import datetime
 import hashlib
 import io
 import json
@@ -126,6 +127,7 @@ class FakeGitHub(prepare.Client):
         if method == "POST" and route == "pulls":
             number = len(self.pulls) + 1
             self.pulls.append({"number": number, "state": "open", "title": body["title"], "body": body["body"],
+                               "created_at": f"{fixture.DATE}T14:45:00Z", "merged_at": None,
                                "labels": [], "head": {"ref": body["head"], "repo": {"full_name": REPOSITORY}}})
             return self.reply(201, {"number": number})
         if method == "PATCH" and route.startswith("pulls/"):
@@ -137,6 +139,9 @@ class FakeGitHub(prepare.Client):
             pull["labels"] += [{"name": name} for name in body["labels"]]
             return self.reply(200, pull["labels"])
         raise AssertionError(f"the fake has no route for {method} {path}")
+
+
+WEEK_BEFORE = f"{datetime.date.fromisoformat(fixture.DATE) - datetime.timedelta(days=7)}T14:45:00Z"
 
 
 class Prepared:
@@ -429,6 +434,24 @@ class PublishTests(unittest.TestCase):
         self.assertIn("closed", result["summary"])
         self.assertEqual(self.api.writes(), [])
         self.assertEqual(self.api.refs, before)
+
+    def test_a_later_week_prepares_a_version_again_after_its_pull_request_was_closed(self) -> None:
+        first = self.publish()
+        self.api.pulls[0].update(state="closed", created_at=WEEK_BEFORE)
+        self.api.log.clear()
+        result = self.publish()
+        self.assertEqual(result["actions"], ["opened the pull request", "labeled the pull request"])
+        self.assertNotEqual(result["pull_request"], first["pull_request"])
+        self.assertEqual(self.api.pulls[0]["state"], "closed")
+
+    def test_a_merged_or_undated_old_pull_request_stays_final(self) -> None:
+        self.publish()
+        for change in ({"merged_at": "2026-12-20T09:00:00Z"}, {"created_at": None}):
+            self.api.pulls[0].update(state="closed", created_at=WEEK_BEFORE, merged_at=None)
+            self.api.pulls[0].update(change)
+            self.api.log.clear()
+            self.assertIn("closed", self.publish()["summary"], change)
+            self.assertEqual(self.api.writes(), [], change)
 
     def test_a_branch_with_commits_the_train_did_not_make_is_left_alone_when_a_pull_request_is_open(self) -> None:
         self.publish()

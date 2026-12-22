@@ -3076,8 +3076,9 @@ applies the same path allowlist as the real client and refuses unknown objects: 
 run creates one commit, branch, pull request and label; a second run writes no commit,
 reference update or pull request edit; changed fragments refresh the same branch with a
 forced update and a new description; a reviewer's ticked checklist survives a refresh
-that changes nothing; a closed pull request, a branch with foreign commits and a pull
-request from a fork stay untouched; a moved default branch stops everything before any
+that changes nothing; a pull request closed during its week, a merged one, a branch with
+foreign commits and a pull request from a fork stay untouched, while a later week prepares
+a dropped version again; a moved default branch stops everything before any
 write; and every refusal by the API names the step, the status and the permission to
 check. The client is tested for its allowlist (no delete, merge, tag, release, other
 repository or other branch), its header and body handling, oversized and unreadable

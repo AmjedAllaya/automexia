@@ -316,6 +316,23 @@ def find_pulls(client: Client, branch: str) -> list[dict[str, Any]]:
             and ((item.get("head") or {}).get("repo") or {}).get("full_name") == client.repository]
 
 
+def dropped_in_an_earlier_week(pulls: list[dict[str, Any]], date: str) -> bool:
+    """True when every pull request of this version was closed unmerged and opened before this week.
+
+    Closing one drops the version for its week, and a later week starts fresh. A merged one,
+    or one whose age is unknown, stays final.
+    """
+    week = release_train.week_label(datetime.date.fromisoformat(date))
+    for item in pulls:
+        try:
+            created = release_train.parse_time(item.get("created_at"), "a pull request's creation time")
+        except (TrainError, TypeError):
+            return False
+        if item.get("merged_at") is not None or release_train.week_label(created.date()) >= week:
+            return False
+    return True
+
+
 def outcome(prepared: Prepared, number: int | None, tree: str | None, commit: str | None, actions: list[str],
             note: str = "") -> dict[str, Any]:
     where = f"#{number}" if number is not None else "(none)"
@@ -331,8 +348,9 @@ def outcome(prepared: Prepared, number: int | None, tree: str | None, commit: st
 def publish(client: Client, prepared: Prepared, default_branch: str) -> dict[str, Any]:
     """Write the preparation to GitHub, changing nothing when it is already there.
 
-    A closed pull request stays closed and a branch with commits the train did not make
-    is left alone, so a person's decision or edit is never undone by the next run.
+    A pull request closed in this week's train stays closed, and a branch with commits the
+    train did not make is left alone, so a person's decision or edit is never undone by the
+    next run.
     """
     repository, base, branch = client.repository, prepared.base, prepared.branch
     root = f"/repos/{repository}"
@@ -345,7 +363,7 @@ def publish(client: Client, prepared: Prepared, default_branch: str) -> dict[str
 
     pulls = find_pulls(client, branch)
     open_pulls = [item for item in pulls if item.get("state") == "open"]
-    if pulls and not open_pulls:
+    if pulls and not open_pulls and not dropped_in_an_earlier_week(pulls, prepared.date):
         return outcome(prepared, pulls[0]["number"], None, None, [],
                        " The pull request was closed, so the train leaves it closed; reopen it to resume.")
 

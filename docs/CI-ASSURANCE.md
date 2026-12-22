@@ -243,7 +243,7 @@ does the same after planning, and refuses a simulated clock.
 | Token | A one-hour GitHub App token for this repository with Contents, Pull requests and Issues write and nothing else, minted from the key in the `release-prepare` environment |
 | Writes | One commit on `train/<version>` through the Git Data API, one pull request, one label; the client allows no other path and no merge, tag, release or workflow change |
 | Idempotence | The same plan, fragments and parent produce the same tree; a second run writes no commit, reference update or pull request edit |
-| Safety | A moved default branch stops the run before any write; a closed pull request and a branch with foreign commits are left alone; a missing App fails the job loudly |
+| Safety | A moved default branch stops the run before any write; a pull request closed during its week and a branch with foreign commits are left alone; a missing App fails the job loudly |
 | Evidence | The `train-prepare` artifact and the job summary name the base, the tree and every action taken |
 
 `.github/workflows/train-pr-gate.yml` runs two jobs for pull requests from a `train/`
