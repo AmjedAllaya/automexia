@@ -11,9 +11,10 @@ import sys
 from typing import Any
 
 import yaml
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 WORKFLOW_ROOT = ROOT / ".github" / "workflows"
 MACOS_BUILD_SCRIPT = ROOT / "apps" / "automexia-terminal" / "build.rs"
 WINDOWS_RELEASE_TRUST_SCRIPT = ROOT / "tools" / "ci" / "test_release_trust_windows.ps1"

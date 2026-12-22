@@ -10,9 +10,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 SPEC = importlib.util.spec_from_file_location(
     "check_command_productivity", ROOT / "tools/ci/check_command_productivity.py"
 )

@@ -670,6 +670,40 @@ therefore hide an order- or load-dependent test: it surfaces as a failure that
 names the test, and the override above is the quick way to separate a
 parallelism effect from an ordinary regression.
 
+## Moved source files
+
+Many checks and contracts name a source file by path, so moving code used to mean
+editing every one of those lists. Instead, record a move once in
+[`tools/ci/source-map.toml`](../tools/ci/source-map.toml):
+
+```toml
+[moved]
+"old-crate/src/path.rs" = "shared-crate/src/path.rs"
+```
+
+The left side stays the file's name in the checks and contracts, and the right
+side is where it is now. Cargo and `rustc` do not read this file, so update `mod`
+declarations and manifests as usual. The map only follows `.rs` files.
+
+`validate_repository.py` rejects an entry whose new file is missing, whose old
+path still holds a file, that chains two moves, or that points two names at one
+file. A recorded move needs Python 3.12 or newer, which the hosted runners use.
+
+A new or changed script follows moves when it takes the checkout root from
+`tools/ci/source_map.py`:
+
+- take `REPOSITORY`, or `SourceTree.at(...)`, as the root, then join names onto
+  it as usual;
+- pass a file found by listing a directory through `logical_name` or
+  `logical_path` before comparing it with a checked name;
+- use `find` instead of `glob` for a naming convention, and `copy_tree` to copy
+  sources into a test fixture.
+
+`test_source_map.py` moves five referenced files in a temporary copy, changes
+only the map and runs the repository checks on it. It also rejects a script that
+names a source file and builds its own root. Checks that look for particular text
+inside a file still need that text, wherever the file is.
+
 ## Checker and mutation ownership
 
 - `.github/scripts/check_action_pins.py` bounds workflow count/bytes, rejects
