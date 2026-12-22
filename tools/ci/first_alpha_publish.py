@@ -16,6 +16,7 @@ import subprocess
 import sys
 
 import first_alpha as alpha
+import update_info
 from release_downloads import notes_path, replace_download_guide, upload_argument
 from check_public_release_metadata import PUBLIC_KEY
 
@@ -142,8 +143,8 @@ def validate_bundle(bundle: Path, wsl_distro: str | None = None) -> tuple[dict, 
     paths = list(bundle.iterdir())
     if any(path.name in (alpha.REHEARSAL_MARKER, "rehearsal.minisign.pub") for path in paths):
         raise ValueError("a rehearsal bundle can never be published")
-    if len(paths) != 16:
-        raise ValueError("bundle must contain exactly 11 packages, 2 SBOMs, manifest, checksums and signature")
+    if len(paths) != 17:
+        raise ValueError("bundle must contain exactly 11 packages, 2 SBOMs, manifest, update information, checksums and signature")
     names = [path.name for path in paths]
     if len({name.casefold() for name in names}) != len(names) or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,179}", name) for name in names):
         raise ValueError("bundle contains unsafe or ambiguous filenames")
@@ -159,6 +160,8 @@ def validate_bundle(bundle: Path, wsl_distro: str | None = None) -> tuple[dict, 
     if (manifest.get("schema") != 1 or manifest.get("project") != "automexia-terminal"
             or manifest.get("source_repository") != "https://github.com/" + REPOSITORY):
         raise ValueError("release manifest source identity is invalid")
+    update_info.validate(alpha._bytes(bundle / update_info.NAME, update_info.MAX_BYTES),
+                         version=alpha.ALPHA_VERSION, commit=manifest.get("source_commit"))
     records = {path.name: inventory.digest(path) for path in paths}
     if sum(size for _, size in records.values()) > inventory.MAX_TOTAL_BYTES:
         raise ValueError("release bundle exceeds its total size limit")
@@ -174,7 +177,7 @@ def validate_bundle(bundle: Path, wsl_distro: str | None = None) -> tuple[dict, 
     entries = manifest.get("artifacts")
     if not isinstance(entries, list) or len(entries) != 13:
         raise ValueError("manifest package/SBOM inventory is incomplete")
-    expected = {"release-manifest.json", "SHA256SUMS", "SHA256SUMS.minisig"}
+    expected = {"release-manifest.json", update_info.NAME, "SHA256SUMS", "SHA256SUMS.minisig"}
     for entry in entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
             raise ValueError("invalid manifest artifact record")

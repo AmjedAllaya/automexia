@@ -32,6 +32,7 @@ METADATA_LABELS = {
     "SHA256SUMS": "Verification - SHA-256 checksums (SHA256SUMS)",
     "SHA256SUMS.minisig": "Verification - Checksum signature (SHA256SUMS.minisig)",
     "release-manifest.json": "Verification - Package inventory and source commit (.json)",
+    "update-info.json": "Changes in this release, readable by software (.json)",
     "automexia-terminal.spdx.json": "Dependency inventory - SPDX (.json)",
     "automexia-terminal.cdx.json": "Dependency inventory - CycloneDX (.json)",
 }

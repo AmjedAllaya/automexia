@@ -308,25 +308,32 @@ impl Application<'_> {
                 .settings_view
                 .take_color_favorite_intent()
         }) {
-            match intent {
+            let changed = match intent {
                 crate::settings_view::ColorFavoriteIntent::Remember(color) => {
-                    self.user_preferences.remember_color(color)
+                    self.user_preferences.remember_color(color);
+                    true
+                }
+                crate::settings_view::ColorFavoriteIntent::RememberTyped(color) => {
+                    self.user_preferences.remember_typed_color(color)
                 }
                 crate::settings_view::ColorFavoriteIntent::Forget(color) => {
-                    self.user_preferences.forget_color(color)
+                    self.user_preferences.forget_color(color);
+                    true
                 }
-            }
-            for route in self.router.routes.values_mut() {
-                route
-                    .window
-                    .screen
-                    .settings_view
-                    .set_color_favorites(&self.user_preferences.color_favorites);
-                if route.window.screen.settings_view.is_open() {
-                    route.request_overlay_redraw();
+            };
+            if changed {
+                for route in self.router.routes.values_mut() {
+                    route
+                        .window
+                        .screen
+                        .settings_view
+                        .set_color_favorites(&self.user_preferences.color_favorites);
+                    if route.window.screen.settings_view.is_open() {
+                        route.request_overlay_redraw();
+                    }
                 }
+                self.save_settings_preferences();
             }
-            self.save_settings_preferences();
         }
         if let Some(route) = self.router.routes.get_mut(&window_id) {
             if let Some((target, color)) =

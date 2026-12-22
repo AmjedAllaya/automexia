@@ -1104,6 +1104,12 @@ python tools/ci/validate_repository.py
 git diff --check
 ```
 
+Some extension crates keep operations that no product surface runs yet behind
+the off-by-default `planned-operations` Cargo feature. A default build leaves
+them out, and so do their tests. CI checks and tests with `--all-features`; add
+that flag when you change such a crate, for example
+`cargo test -p automexia-devops-teleport --all-features --locked`.
+
 Use the narrower package and test owner first, then expand to the workspace.
 The contributor command `cargo ready` is the final local gate when applicable.
 Use the complete CI-equivalent command only when the change or policy requires
@@ -2989,6 +2995,8 @@ hardware, OS, toolchain, profile and configuration. This measures catalog,
 visibility, layout and draw emission, not GPU presentation or native compositor
 blur/transparency. Native platform verification remains separate evidence.
 
+`color_editor_paint_benchmark` reports the color editor's draw emission the same
+way, with sixteen saved colors on screen.
 
 The interface tests also exercise the settings publication decision, edit-to-renderer
 updates, header height at 100-300% scale, paint/hit/reservation agreement, grouped
