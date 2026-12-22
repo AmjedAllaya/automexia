@@ -112,7 +112,7 @@ impl std::fmt::Display for RioErrorType {
             RioErrorType::IgnoredReport => write!(f, ""),
             // The dialog shows one line per line and cuts long ones short.
             RioErrorType::WorkingDirectoryUnavailable(directory) => {
-                write!(f, "Automexia could not open this folder:\n\n")?;
+                write!(f, "Could not open this folder:\n\n")?;
                 for line in folder_lines(directory) {
                     writeln!(f, "{line}")?;
                 }
