@@ -189,10 +189,12 @@ def validate_ci(workflow: dict[str, Any]) -> None:
         ),
         "CI pr-policy must collect exact-head approvals and run the pull request policy",
     )
+    # Only the step that runs the policy counts: another step's environment
+    # must not stand in for a value the policy step lost.
+    policy_step = step_for_command(pr_policy, "python3 tools/ci/check_pr_policy.py")
     pr_policy_env = {
         key: str(value)
-        for step in steps(pr_policy)
-        for key, value in (step.get("env") or {}).items()
+        for key, value in ((policy_step or {}).get("env") or {}).items()
     }
     require(
         pr_policy_env.get("PROTECTED_REVIEW_MODE")
