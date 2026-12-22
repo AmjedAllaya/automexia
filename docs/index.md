@@ -59,6 +59,7 @@ These guides cover current behavior, configuration, development, and release sta
 | Testing | [Testing](TESTING.md) |
 | Manual workflows | [Manual feature testing](MANUAL-FEATURE-TESTING.md) |
 | Release trust | [Release trust](RELEASE-TRUST.md) |
+| Signing accounts | [Signing accounts](SIGNING-ACCOUNTS.md) |
 | Weekly release train | [Release train runbook](RELEASE-TRAIN.md) |
 | Linux distribution | [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) |
 

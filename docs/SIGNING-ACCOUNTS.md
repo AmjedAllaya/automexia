@@ -11,7 +11,8 @@ Status:
 - **Stable releases:** `Available, waiting for credentials`. `.github/workflows/release.yml`
   already signs, timestamps and verifies Windows packages, and signs, notarizes
   and staples the macOS disk image. Its `signing-readiness` job stops the
-  release until every value below is set. Nothing is skipped silently.
+  release until every value below is set. Nothing is skipped silently. For
+  Windows, only routes A and B below work today.
 - **Weekly alphas:** `Not implemented`. `first-alpha.yml` builds unsigned
   Windows packages and an ad-hoc-signed macOS app on purpose, behind the typed
   `unsigned-first-alpha` acknowledgement (see [Release trust](RELEASE-TRUST.md)).
@@ -24,13 +25,15 @@ it is saved, so keep your own copy in a password manager.
 
 ## macOS: Apple Developer Program
 
-Apple's program accepts individuals and organizations in most countries. An
-organization needs a D-U-N-S number. Allow from a day to a few weeks for
-enrollment and identity checks.
+Apple's program accepts individuals and organizations in most countries. It
+[costs US$99 a year](https://developer.apple.com/help/account/membership/program-enrollment/),
+or the local price. An individual enrolls under their own legal name, which
+appears in the certificate, and needs no D-U-N-S number; an organization needs
+one. Allow from a day to a few weeks for enrollment and identity checks.
 
 1. Enroll in the [Apple Developer Program](https://developer.apple.com/programs/enroll/)
    with the Apple Account that will own the certificates, and turn on two-factor
-   authentication for that account. Membership is paid yearly.
+   authentication for that account.
 2. Create a **Developer ID Application** certificate. Only the Account Holder
    can create one. Use Xcode (**Settings → Accounts → Manage Certificates**) or
    upload a certificate signing request at
@@ -65,17 +68,22 @@ servers.
 Since 1 June 2023, certificate authorities keep the private key of every new
 publicly trusted code-signing certificate in hardware: a token, a hardware
 security module or a cloud signing service. A new certificate therefore can no
-longer be exported as a `.pfx` file. Choose the first route that applies to you:
+longer be exported as a `.pfx` file. Choose the first route that applies to you.
+
+An individual outside the United States and Canada, for example in the European
+Union, cannot use route A and normally holds no older `.pfx` file. Route C is
+then the dependable choice. Route D is free, but acceptance is not guaranteed.
 
 | Route | Who can use it | Supported by the workflow |
 |---|---|---|
 | A. Microsoft Artifact Signing (formerly Trusted Signing) | Individuals in the United States or Canada, and organizations in the countries on Microsoft's [prerequisites page](https://learn.microsoft.com/azure/artifact-signing/quickstart) | Yes, `azure-artifact-signing` |
 | B. An existing exportable `.pfx` certificate | Only someone who already holds one issued before June 2023 and still valid | Yes, `pfx` |
-| C. SignPath Foundation, free for open-source projects | Public projects under an OSI-approved license (Automexia is MIT), with builds in GitHub Actions. The publisher shown to users is "SignPath Foundation", not you | Not yet: needs a new backend |
-| D. A certificate authority's cloud signing service, such as DigiCert KeyLocker or SSL.com eSigner | Individuals or organizations in most countries; paid yearly | Not yet: needs a new backend |
+| C. Certum Open Source Code Signing | Individual developers with a public open-source project; paid | Not yet: needs a new backend |
+| D. SignPath Foundation, free for open-source projects | Public projects under an OSI-approved license (Automexia is MIT) that SignPath accepts. The publisher shown to users is "SignPath Foundation", not you | Not yet: needs a new backend |
+| E. Another certificate authority's cloud signing service, such as DigiCert KeyLocker or SSL.com eSigner | Individuals or organizations in most countries; paid yearly | Not yet: needs a new backend |
 
-Check eligibility on the provider's own pages before you pay: Microsoft's
-country list changes, and SignPath reviews each project.
+Check eligibility and prices on the provider's own pages before you pay: they
+change, and SignPath reviews each project.
 
 ### Route A: Microsoft Artifact Signing
 
@@ -124,11 +132,59 @@ Set the variable `AUTOMEXIA_WINDOWS_SIGNING_BACKEND` to `pfx` and
 secrets `AUTOMEXIA_WINDOWS_CERTIFICATE` (the `.pfx` file as one line of
 base64) and `AUTOMEXIA_WINDOWS_CERTIFICATE_PASSWORD`.
 
-### Routes C and D
+### Route C: Certum Open Source Code Signing
+
+Certum sells this certificate in two forms in its
+[code signing shop](https://shop.certum.eu/code-signing.html). The prices are
+the ones listed in December 2026; check the shop for tax and shipping.
+
+- **In the cloud, €49.** The key stays in Certum's SimplySign service. You sign
+  on a Windows PC with SimplySign Desktop and approve with a one-time code from
+  the SimplySign phone app. You need no card or reader.
+- **Card set, €69.** The key stays on a smart card, and you sign on the PC that
+  the card reader is plugged into.
+
+Take the cloud form unless you want the key on hardware that you hold.
+
+1. Order the certificate and verify your identity. Certum
+   [asks for](https://support.certum.eu/en/code-signing-required-documents/) an
+   identity check, a utility bill in your name as proof of address, and the web
+   address of a public open-source project that clearly shows your relationship
+   to it. For Automexia that is the address of this repository.
+2. Activate the certificate on the card, or in the cloud through
+   [SimplySign](https://support.certum.eu/en/how-to-activate-code-signing-simplysign/).
+3. Note the certificate's exact subject. It includes `Open Source Developer`
+   and your legal name, which anyone who has a signed package can read.
+4. Tell the maintainers that you chose this route, and leave every Windows
+   signing value unset until the backend exists.
+
+The key cannot be exported, so a GitHub-hosted runner cannot hold it. The
+release workflow also signs twice: the programs and PowerShell scripts before
+packaging, and the installer after it. The new backend therefore has two
+possible designs:
+
+- **Sign on your own PC (recommended).** CI builds the unsigned files, you sign
+  them, and CI verifies the publisher and timestamp before it continues. Each
+  stable release then needs two signing sessions from you.
+- **Log in to SimplySign from CI.** This works only with the cloud form and only
+  by storing the one-time-code seed next to the password, which removes the
+  protection of the second factor.
+
+### Route D: SignPath Foundation
+
+SignPath signs for free. Its [conditions](https://signpath.org/terms) include an
+OSI-approved license, a project that is already released and actively
+maintained, a verifiable reputation for programs, multi-factor authentication,
+a "Code signing policy" section on the project's home and download pages, and a
+manual approval of every release. Acceptance is at SignPath's discretion, so a
+young project can be refused. Apply on their site and tell the maintainers if
+you are accepted. The workflow gains this backend in a separate change.
+
+### Route E: another certificate authority
 
 Apply to the provider first and tell the maintainers which one accepted you.
 The workflow gains that backend in a separate change. Until then, keep the
-Route A and B values unset.
+route A and B values unset.
 
 ## Release checksum signature
 
