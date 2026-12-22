@@ -197,7 +197,8 @@ class RepositoryProtectionTests(unittest.TestCase):
         # so the contract lists them as not adopted rather than as paid.
         self.assertEqual(self.policy["paid_github_features_not_used"], ["larger hosted runners"])
         not_adopted = self.policy["public_repository_features_not_adopted"]
-        self.assertIn("ruleset enforcement", not_adopted)
+        # The ruleset for main is active; see .github/rulesets/main.json.
+        self.assertNotIn("ruleset enforcement", not_adopted)
         self.assertIn("protected-environment reviewers", not_adopted)
         self.assertFalse(
             any("private" in item for item in [*not_adopted, *self.policy["paid_github_features_not_used"]])

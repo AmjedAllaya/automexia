@@ -181,10 +181,12 @@ python tools/ci/test_feature_test_reinforcement.py
 The versioned project policy requires passing checks, resolved conversations,
 one approval, and the applicable CODEOWNERS approval. Protected release,
 signing, security, capability, provenance, policy, and audited-engine-base paths
-require two approvals. Until rulesets are configured on GitHub, these review
-and ruleset requirements are a maintainer convention that GitHub does not
-server-enforce; the authenticated release audit therefore fails closed until
-the required external governance is in place. Maintainers squash-merge and delete
+require two approvals. GitHub enforces the passing checks, an up-to-date branch
+and squash-only merges on `main` through its
+[ruleset](.github/BRANCH-PROTECTION.md#ruleset-for-main). The review
+requirements are a maintainer convention that GitHub does not server-enforce,
+so the authenticated release audit fails closed until the required external
+governance is in place. Maintainers squash-merge and delete
 the source branch; force pushes to `main` are prohibited.
 
 Security reports must follow `SECURITY.md`, not public issues.

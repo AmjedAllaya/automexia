@@ -8,15 +8,14 @@ The source repository is public. The machine-readable local policy is
 On a public repository, GitHub Free offers rulesets, classic branch protection,
 environments with required reviewers, artifact attestations, dependency review,
 code scanning, secret scanning and push protection at no cost. Being available
-is not being enforced. The audit of 2026-12-20 found no ruleset, no classic
-branch protection and no tag rule on GitHub, so nothing in this guide is
-server-enforced yet. The contract lists these controls under
-`public_repository_features_not_adopted`; each one leaves that list in the
-change that adopts it. Server-side rules for `main`, `v*` tags and train
-branches are planned (release-train step 34).
+is not being enforced. A ruleset for `main` was turned on on 2026-12-22 (see
+[below](#ruleset-for-main)); there is no tag rule yet. The contract lists the
+controls still missing under `public_repository_features_not_adopted`; each one
+leaves that list in the change that adopts it. Server-side rules for `v*` tags
+and train branches are planned (release-train step 34).
 
-Until those rules exist, keep repository write and admin access limited to
-people who are trusted with release authority.
+Review approvals are not server-enforced, so keep repository write and admin
+access limited to people who are trusted with release authority.
 
 The release ceremony the repository enforces through its own workflows is:
 
@@ -37,16 +36,17 @@ release publication does not modify its protected metadata branch.
 
 ## Ruleset for `main`
 
-[`rulesets/main.json`](rulesets/main.json) is the ruleset for the default
-branch, ready to import. With it active, GitHub itself refuses a merge unless
-every required check passed on a branch that is up to date with `main`, allows
-only squash merges through a pull request, and blocks force pushes and deletion.
+[`rulesets/main.json`](rulesets/main.json) is the ruleset of the default
+branch, active since 2026-12-22. GitHub itself refuses a merge unless every
+required check passed on a branch that is up to date with `main`, allows only
+squash merges through a pull request, and blocks force pushes and deletion.
 Nobody is on its bypass list.
 
-An administrator imports it under **Settings → Rules → Rulesets → New ruleset →
-Import a ruleset**, then runs the audit below to confirm it. To undo it, set the
-ruleset's enforcement to **Disabled**. The file alone changes nothing on GitHub.
-It does not cover `v*` tags or train branches, which stay planned.
+The file records the live setting; changing it changes nothing on GitHub. To
+apply a change or restore the ruleset, an administrator imports the file under
+**Settings → Rules → Rulesets → New ruleset → Import a ruleset**, then runs the
+audit below. To switch it off, set the ruleset's enforcement to **Disabled**. It
+does not cover `v*` tags or train branches, which stay planned.
 
 ## Re-running the audit
 

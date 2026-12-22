@@ -532,7 +532,6 @@ def validate_github_free_private_policy(policy: dict[str, Any]) -> dict[str, int
             "protected-environment reviewers",
             "dependency review",
             "code scanning result upload",
-            "ruleset enforcement",
         ],
         "public-repository feature adoption inventory drifted",
     )
