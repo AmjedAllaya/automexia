@@ -32,6 +32,7 @@ import changelog_assemble as changelog
 import github_state_audit as audit
 import release_train
 import rehearsal_evidence
+import train_freeze
 import train_issue
 from release_identity import assert_newer, split_version
 from release_train import TrainError, clean, code_span
@@ -321,6 +322,19 @@ def rows_for(state: Mapping[str, Any], candidate: Mapping[str, Any], evidence: M
 # ---------------------------------------------------------------------------------------
 
 
+def freeze_summary(client: train_issue.Github, environ: Mapping[str, str], default_branch: str,
+                   now: datetime.datetime) -> dict[str, Any]:
+    """Which freeze applies now, and which release-fix pull requests went through the release freeze."""
+    table = train_freeze.windows(environ)
+    week = train_freeze.phase_of(now, table)[1]
+    facts = train_freeze.facts(client, environ, default_branch, week)
+    phase, week, reason = train_freeze.current_state(now, table, facts)
+    overrides = []
+    if phase == "release":
+        overrides = train_freeze.merged_overrides(client, train_freeze.cut_time(week, table))
+    return {"phase": phase, "week": week, "reason": reason, "overrides": overrides}
+
+
 def build(state: Mapping[str, Any], candidate: Mapping[str, Any], evidence: Mapping[str, Any] | None,
           now: datetime.datetime, channel: str = release_train.DEFAULT_CHANNEL, *,
           upgrade: Mapping[str, str] | None = None, controlled: Mapping[str, str] | None = None,
@@ -382,6 +396,22 @@ def _fenced(text: str) -> str:
     return f"{fence}text\n{text}\n{fence}"
 
 
+FREEZE_LINES = {
+    "open": "No freeze: {reason}.",
+    "pipeline": ("Pipeline freeze: changes to the workflows, release tooling, packaging and shell integration wait "
+                 "until the {week} train closes."),
+    "release": "Release freeze: every change waits until the {week} train closes.",
+}
+
+
+def _freeze_section(freeze: Mapping[str, Any]) -> list[str]:
+    lines = ["", "### Freeze", "", FREEZE_LINES[freeze["phase"]].format(week=freeze["week"], reason=freeze["reason"])]
+    if freeze["phase"] == "release":
+        overrides = ", ".join(f"#{number}" for number in freeze["overrides"]) or "none"
+        lines.append(f"Release fixes merged during the freeze (the override): {overrides}.")
+    return lines
+
+
 def render(report: Mapping[str, Any], preview: str) -> str:
     """The Markdown page. Data from GitHub only ever appears inside code spans and code blocks."""
     decision = {"go": "GO", "no-go": "NO-GO", "skip": "SKIP"}[report["decision"]]
@@ -413,6 +443,8 @@ def render(report: Mapping[str, Any], preview: str) -> str:
             lines += ["", "### What to do", ""]
             for row in sorted(todo, key=lambda item: not item[blocking]):
                 lines.append(f"- **{row['title']}** ({'blocks' if row[blocking] else 'does not block'}): {row['fix']}")
+    if report.get("freeze"):
+        lines += _freeze_section(report["freeze"])
     lines += ["", "### What ships next", ""]
     lines.append(_fenced(preview) if preview else "No changelog fragment is waiting.")
     return "\n".join(lines) + "\n"
@@ -438,11 +470,13 @@ def open_train_weeks(state: Mapping[str, Any]) -> set[str] | None:
 
 
 def publish(client: train_issue.Github, root: Path, state: Mapping[str, Any], evidence: Mapping[str, Any] | None,
-            now: datetime.datetime, channel: str, write: bool) -> dict[str, Any]:
+            now: datetime.datetime, channel: str, write: bool,
+            environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Build the report and, when allowed, put it in the week's train issue."""
     release_train.validate_state(state)
     candidate = collect_candidate(client, state["default_branch"])
     report = build(state, candidate, evidence, now, channel)
+    report["freeze"] = freeze_summary(client, environ or {}, state["default_branch"], now)
     markdown = render(report, preview_text(root))
     actions: list[str] = []
     number = None
@@ -519,7 +553,8 @@ def run(argv: list[str] | None, environ: Mapping[str, str],
         raise TrainError("the state was collected from another repository")
     now = release_train.parse_time(args.now, "--now")
     client = client_factory(api_url, token, repository)
-    result = publish(client, args.root, state, read_evidence(args.evidence), now, args.channel, not args.dry_run)
+    result = publish(client, args.root, state, read_evidence(args.evidence), now, args.channel, not args.dry_run,
+                     environ)
     release_train.emit(result, args.out, args.text)
     return 0
 

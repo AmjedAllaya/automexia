@@ -368,6 +368,21 @@ class RenderTests(unittest.TestCase):
         self.assertIn("Release pull request: no release pull request is open.", report_tool.render(build(found=NONE), ""))
 
 
+class FreezeSectionTests(unittest.TestCase):
+    def test_each_phase_is_said_in_words_and_only_the_release_freeze_names_overrides(self) -> None:
+        for phase, wording in (("open", "No freeze: the release train is not on."), ("pipeline", "Pipeline freeze:"),
+                               ("release", "Release freeze:")):
+            result = build()
+            result["freeze"] = {"phase": phase, "week": "2026-W52", "reason": "the release train is not on",
+                                "overrides": [12, 15]}
+            page = report_tool.render(result, "")
+            self.assertIn(wording, page)
+            self.assertEqual("(the override): #12, #15." in page, phase == "release", phase)
+        result["freeze"]["overrides"] = []
+        self.assertIn("(the override): none.", report_tool.render(result, ""))
+        self.assertNotIn("### Freeze", report_tool.render(build(), ""))
+
+
 class PreviewTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -508,8 +523,9 @@ class PublishTests(unittest.TestCase):
                 self.assertEqual(self.api.issue(number)["body"], broken)
 
     def test_one_comment_names_the_release_pull_request_and_is_updated_in_place(self) -> None:
-        self.api.pulls = [{"number": 7, "head": {"ref": f"train/{VERSION}", "sha": HEAD,
-                                                  "repo": {"full_name": train_fake.REPOSITORY}}}]
+        self.api.pulls = [{"number": 7, "created_at": "2026-12-25T14:45:00Z",
+                           "head": {"ref": f"train/{VERSION}", "sha": HEAD,
+                                    "repo": {"full_name": train_fake.REPOSITORY}}}]
         number = self.publish()["issue"]
         (comment,) = self.api.comments[number]
         self.assertTrue(comment["body"].startswith(report_tool.CUT_MARKER))
@@ -558,6 +574,29 @@ class PublishTests(unittest.TestCase):
         report_tool.publish(self.api, self.root, self.state, None,
                             datetime.datetime(2027, 1, 4, 10, tzinfo=datetime.timezone.utc), "alpha", True)
         self.assertEqual(old["state"], "closed")
+
+    def test_the_release_freeze_and_its_overrides_are_named(self) -> None:
+        self.api.add_issue(3, "Release train 2026-W52")
+        self.api.pulls = [{"number": 7, "state": "open", "created_at": "2026-12-25T14:45:00Z",
+                           "head": {"ref": f"train/{VERSION}", "sha": HEAD, "repo": {"full_name": train_fake.REPOSITORY}}}]
+        def fix(number: int, merged: str | None) -> dict:
+            return {"number": number, "title": "x", "labels": ["release-fix"], "state": "closed",
+                    "pull_request": {"merged_at": merged}}
+        self.api.issues += [fix(20, "2026-12-26T09:00:00Z"), fix(21, "2026-12-25T10:00:00Z"), fix(22, None),
+                            {"number": 23, "title": "x", "labels": ["release-fix"], "state": "open"}]
+        saturday = datetime.datetime(2026, 12, 26, 12, tzinfo=datetime.timezone.utc)
+        self.state["collected_at"] = "2026-12-26T12:00:00Z"
+        result = report_tool.publish(self.api, self.root, self.state, None, saturday, "alpha", True,
+                                     {"AUTOMEXIA_RELEASE_TRAIN": "on"})
+        self.assertEqual((result["freeze"]["phase"], result["freeze"]["overrides"]), ("release", [20]))
+        self.assertIn("Release freeze: every change waits", self.api.issue(3)["body"])
+        self.assertIn("#20.", self.api.issue(3)["body"])
+
+    def test_a_train_that_is_not_on_freezes_nothing(self) -> None:
+        self.state["collected_at"] = "2026-12-26T12:00:00Z"
+        saturday = datetime.datetime(2026, 12, 26, 12, tzinfo=datetime.timezone.utc)
+        result = report_tool.publish(self.api, self.root, self.state, None, saturday, "alpha", False, {})
+        self.assertEqual(result["freeze"]["phase"], "open")
 
     def test_the_state_must_be_valid(self) -> None:
         self.state["schema"] = 99

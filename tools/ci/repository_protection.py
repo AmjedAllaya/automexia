@@ -39,6 +39,7 @@ EXPECTED_WORKFLOWS = {
     "nightly.yml": "Deep assurance (manual)",
     "release-train.yml": "Release train",
     "release.yml": "Stable release",
+    "release-freeze.yml": "Release freeze",
     "train-pr-gate.yml": "Train pull request gate",
     "runner-capacity-retry.yml": "Runner capacity retry",
     "first-alpha.yml": "First alpha release",

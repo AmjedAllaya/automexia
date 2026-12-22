@@ -1223,6 +1223,32 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 
+    def test_the_release_freeze_check_stays_read_only_and_runs_only_the_base_tool(self) -> None:
+        cases = (
+            ("  pull_request:\n", "  pull_request_target:\n", "run only for pull requests"),
+            ("  pull_request:\n", "  push:\n  pull_request:\n", "run only for pull requests"),
+            ("    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]\n",
+             "    types: [opened]\n", "a pull-request trigger on main"),
+            ("      issues: read\n", "      issues: write\n", "read-only"),
+            ("permissions:\n  contents: read\nconcurrency:", "permissions:\n  contents: write\nconcurrency:", "read-only"),
+            ("    if: ${{ vars.AUTOMEXIA_FREEZE_MODE != 'off' }}\n", "", "its off switch"),
+            ("    timeout-minutes: 5\n", "    timeout-minutes: 60\n", "its off switch"),
+            ("          ref: ${{ github.event.pull_request.base.sha }}\n",
+             "          ref: ${{ github.event.pull_request.head.sha }}\n", "from the base commit"),
+            ("tool=trusted/tools/ci/train_freeze.py", "tool=pr/tools/ci/train_freeze.py", "run from the base commit"),
+            ('--event "$GITHUB_EVENT_PATH"', '--event "$EVENT"', "reading the event file"),
+            ("          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ secrets.TOKEN }}\n", "secret-free"),
+            ("          GH_TOKEN: ${{ github.token }}\n",
+             "          GH_TOKEN: ${{ github.token }}\n          BRANCH: ${{ github.head_ref }}\n", "never read the pull request"),
+            ("    steps:\n", "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n",
+             "only the base commit"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, mutation=new[:48]):
+                completed = self.run_checker_with_replacement(old, new, "release-freeze.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
     def test_no_other_workflow_may_use_the_release_train_exception_for_environments(self) -> None:
         completed = self.run_checker(("workflows/dependency-watch.yml", "\n    environment: release-prepare\n"))
         self.assertNotEqual(completed.returncode, 0)

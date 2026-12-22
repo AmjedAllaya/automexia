@@ -190,6 +190,8 @@ A release is started and published by the repository owner:
   release pull request is gone, so an old issue cannot make the next week skip. A
   dry run, a simulated time and `plan-only` write nothing. Report blockers and
   regressions with the issue forms `Release blocker` and `Regression`.
+- A pull request is told whether it lands in a [freeze](#the-freeze), without being
+  blocked.
 - Nothing publishes from CI yet; that is a later step of the delivery plan.
 - [Release trust](RELEASE-TRUST.md) and
   [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
@@ -219,6 +221,31 @@ request opened by the App starts the same checks as any other.
   secret, then delete the old key in the App's settings. To stop the bot at once,
   suspend or uninstall the App, or delete the secret; the Friday plan keeps
   reporting and the train prepares nothing.
+
+### The freeze
+
+`.github/workflows/release-freeze.yml` runs `tools/ci/train_freeze.py` for every
+pull request on `main` and says whether it lands in a freeze. It reads metadata
+only and runs the tool from the base commit, so a pull request cannot change the
+check that judges it. A week has three phases:
+
+- **Open**, from the approval deadline (Monday 12:00 UTC) until Wednesday 23:59 UTC.
+- **Pipeline freeze**, from Wednesday 23:59 UTC until the Friday cut: changes to
+  `.github/`, `tools/ci/`, `tools/xtask/`, `packaging/` and `shell-integration/`.
+- **Release freeze**, from the Friday cut until the train closes, and at the latest
+  until the approval deadline: every change.
+
+A train that is off, skipped, closed (its issue) or that cut no release pull request
+freezes nothing. The release pull request passes, and so does a pull request with
+the `release-fix` label, which is the owner's override; the train report names the
+release fixes merged during the release freeze. The times are the variables
+`AUTOMEXIA_FREEZE_PIPELINE_START`, `AUTOMEXIA_FREEZE_CUT` and
+`AUTOMEXIA_FREEZE_DEADLINE`, each a weekday and a UTC time such as `fri 14:41`; the
+default cut is the Friday cron, and moving the cut means changing the variable and
+that cron together. `AUTOMEXIA_FREEZE_MODE` is `off`, `report` (the default, which
+says it and never fails) or `enforce`. The check is not a required one yet, so
+enforcing is a later decision. When GitHub cannot be read, `report` says so and
+passes, and `enforce` fails.
 
 ## Calendar
 
