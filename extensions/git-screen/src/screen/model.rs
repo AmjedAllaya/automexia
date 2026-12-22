@@ -1,0 +1,825 @@
+//! What the screen shows and what each key means.
+//!
+//! This is plain data: a key changes it and may ask for one [`Effect`], which
+//! the session carries out. Nothing here touches Git or the terminal, so every
+//! key can be tested without either.
+
+use crate::actions;
+use crate::checks::Findings;
+use crate::diff::Diff;
+use crate::screen::keys::Key;
+use crate::status::{Entry, RepoPath, Status};
+use crate::undo::Step;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Conflicts,
+    Staged,
+    Changes,
+}
+
+/// One line of the list: a file in one of the sections. A file with a staged
+/// and an unstaged change appears in both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub section: Section,
+    pub entry: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Focus {
+    List,
+    Diff,
+}
+
+/// A small editor for a commit message.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TextArea {
+    pub text: String,
+    /// A byte position on a character boundary.
+    pub cursor: usize,
+}
+
+/// Longest commit message typed or pasted here.
+const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+
+impl TextArea {
+    pub fn new(text: String) -> Self {
+        let cursor = text.len();
+        Self { text, cursor }
+    }
+
+    fn before(&self) -> &str {
+        self.text.get(..self.cursor).unwrap_or_default()
+    }
+
+    fn after(&self) -> &str {
+        self.text.get(self.cursor..).unwrap_or_default()
+    }
+
+    pub fn insert(&mut self, added: &str) {
+        let clean: String = added
+            .chars()
+            .map(|character| if character == '\t' { ' ' } else { character })
+            .filter(|character| *character == '\n' || !character.is_control())
+            .collect();
+        if self.text.len() + clean.len() <= MAX_MESSAGE_BYTES {
+            self.text.insert_str(self.cursor, &clean);
+            self.cursor += clean.len();
+        }
+    }
+
+    fn previous(&self) -> Option<usize> {
+        self.before()
+            .chars()
+            .next_back()
+            .map(|character| self.cursor - character.len_utf8())
+    }
+
+    fn next(&self) -> Option<usize> {
+        self.after()
+            .chars()
+            .next()
+            .map(|character| self.cursor + character.len_utf8())
+    }
+
+    /// The line and character column of the cursor.
+    pub fn position(&self) -> (usize, usize) {
+        let before = self.before();
+        let line = before.matches('\n').count();
+        let column = before
+            .rsplit('\n')
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .count();
+        (line, column)
+    }
+
+    fn move_to(&mut self, line: usize, column: usize) {
+        let mut start = 0;
+        for (index, text) in self.text.split('\n').enumerate() {
+            if index == line {
+                let inside: usize = text.chars().take(column).map(char::len_utf8).sum();
+                self.cursor = start + inside;
+                return;
+            }
+            start += text.len() + 1;
+        }
+    }
+
+    pub fn key(&mut self, key: &Key) {
+        let (line, column) = self.position();
+        match key {
+            Key::Char(character) => self.insert(character.encode_utf8(&mut [0; 4])),
+            Key::Paste(text) => self.insert(text),
+            Key::Enter => self.insert("\n"),
+            Key::Backspace => {
+                if let Some(previous) = self.previous() {
+                    self.text.replace_range(previous..self.cursor, "");
+                    self.cursor = previous;
+                }
+            }
+            Key::Delete => {
+                if let Some(next) = self.next() {
+                    self.text.replace_range(self.cursor..next, "");
+                }
+            }
+            Key::Left => self.cursor = self.previous().unwrap_or(self.cursor),
+            Key::Right => self.cursor = self.next().unwrap_or(self.cursor),
+            Key::Up if line > 0 => self.move_to(line - 1, column),
+            Key::Down => self.move_to(line + 1, column),
+            Key::Home => self.move_to(line, 0),
+            Key::End => self.move_to(line, usize::MAX),
+            _ => {}
+        }
+    }
+}
+
+/// Something the session has to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect {
+    Quit,
+    Refresh,
+    Stage(Vec<Entry>),
+    Unstage(Vec<Entry>),
+    /// Mark a conflicted file as solved; `forced` after the person accepted
+    /// that it still holds conflict markers.
+    Resolve {
+        path: RepoPath,
+        forced: bool,
+    },
+    Discard(Entry),
+    Commit {
+        message: String,
+        amend: bool,
+    },
+    /// Open the editor on the last commit's message.
+    BeginAmend,
+    Push,
+    Pull,
+    /// Ask what undoing this step of the journal would change.
+    PreviewUndo(Box<Step>),
+    Undo(Box<Step>),
+    Edit(RepoPath),
+    /// Keep a message that was not committed.
+    KeepDraft(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Browse,
+    Message {
+        area: TextArea,
+        amend: bool,
+    },
+    Confirm {
+        question: String,
+        detail: Vec<String>,
+        effect: Box<Effect>,
+        /// Where "no" returns to.
+        back: Box<Mode>,
+    },
+    /// The journal, newest first.
+    Timeline {
+        selected: usize,
+    },
+    Help {
+        scroll: usize,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Info,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+    pub severity: Severity,
+    pub text: String,
+}
+
+#[derive(Debug)]
+pub struct Model {
+    /// The repository folder's name.
+    pub name: String,
+    pub status: Status,
+    pub findings: Findings,
+    pub rows: Vec<Row>,
+    pub selected: usize,
+    pub diff: Diff,
+    pub diff_scroll: usize,
+    pub focus: Focus,
+    pub mode: Mode,
+    pub notice: Option<Notice>,
+    /// A message written but not committed.
+    pub draft: String,
+    /// The journal, oldest first.
+    pub steps: Vec<Step>,
+    /// Lines a page of the diff moves, set when the screen is drawn.
+    pub page: usize,
+}
+
+fn belongs(entry: &Entry, section: Section) -> bool {
+    match section {
+        Section::Conflicts => entry.conflicted,
+        Section::Staged => entry.index.is_some(),
+        Section::Changes => entry.worktree.is_some(),
+    }
+}
+
+fn rows_of(status: &Status) -> Vec<Row> {
+    [Section::Conflicts, Section::Staged, Section::Changes]
+        .into_iter()
+        .flat_map(|section| {
+            status
+                .entries
+                .iter()
+                .enumerate()
+                .filter(move |(_, entry)| belongs(entry, section))
+                .map(move |(entry, _)| Row { section, entry })
+        })
+        .collect()
+}
+
+impl Model {
+    pub fn new(name: String) -> Self {
+        Self {
+            name,
+            status: Status::default(),
+            findings: Findings::default(),
+            rows: Vec::new(),
+            selected: 0,
+            diff: Diff::default(),
+            diff_scroll: 0,
+            focus: Focus::List,
+            mode: Mode::Browse,
+            notice: None,
+            draft: String::new(),
+            steps: Vec::new(),
+            page: 10,
+        }
+    }
+
+    pub fn say(&mut self, text: impl Into<String>) {
+        self.notice = Some(Notice {
+            severity: Severity::Info,
+            text: text.into(),
+        });
+    }
+
+    pub fn fail(&mut self, text: impl Into<String>) {
+        self.notice = Some(Notice {
+            severity: Severity::Error,
+            text: text.into(),
+        });
+    }
+
+    pub fn row(&self) -> Option<Row> {
+        self.rows.get(self.selected).copied()
+    }
+
+    pub fn entry(&self) -> Option<&Entry> {
+        self.row()
+            .and_then(|row| self.status.entries.get(row.entry))
+    }
+
+    /// The selected file and section, which names one diff.
+    pub fn shown(&self) -> Option<(Section, RepoPath)> {
+        let row = self.row()?;
+        self.entry().map(|entry| (row.section, entry.path.clone()))
+    }
+
+    /// Replace the repository state, keeping the cursor on the same file, or
+    /// on the file that moved into its place within the same section.
+    pub fn update(&mut self, status: Status, findings: Findings) {
+        let previous = self.shown();
+        let ordinal = previous.as_ref().map(|(section, _)| {
+            self.rows
+                .iter()
+                .take(self.selected)
+                .filter(|row| row.section == *section)
+                .count()
+        });
+        self.rows = rows_of(&status);
+        self.status = status;
+        self.findings = findings;
+        let Some((section, path)) = previous else {
+            self.selected = 0;
+            return;
+        };
+        let same = self.rows.iter().position(|row| {
+            row.section == section
+                && self
+                    .status
+                    .entries
+                    .get(row.entry)
+                    .is_some_and(|entry| entry.path == path)
+        });
+        let in_section: Vec<usize> = (0..self.rows.len())
+            .filter(|index| {
+                self.rows
+                    .get(*index)
+                    .is_some_and(|row| row.section == section)
+            })
+            .collect();
+        self.selected = same
+            .or_else(|| {
+                let at = ordinal.unwrap_or(0).min(in_section.len().checked_sub(1)?);
+                in_section.get(at).copied()
+            })
+            .unwrap_or_else(|| self.selected.min(self.rows.len().saturating_sub(1)));
+    }
+
+    fn entries_in(&self, section: Section) -> Vec<Entry> {
+        self.rows
+            .iter()
+            .filter(|row| row.section == section)
+            .filter_map(|row| self.status.entries.get(row.entry).cloned())
+            .collect()
+    }
+
+    /// Files that look like they hold a secret and would be committed.
+    fn staged_secrets(&self) -> Vec<String> {
+        self.findings
+            .secrets
+            .iter()
+            .filter(|path| {
+                self.status
+                    .entries
+                    .iter()
+                    .any(|entry| entry.index.is_some() && entry.path == **path)
+            })
+            .map(RepoPath::shown)
+            .collect()
+    }
+
+    fn confirm(&mut self, question: String, detail: Vec<String>, effect: Effect) {
+        let back = std::mem::replace(&mut self.mode, Mode::Browse);
+        self.mode = Mode::Confirm {
+            question,
+            detail,
+            effect: Box::new(effect),
+            back: Box::new(back),
+        };
+    }
+
+    /// Ask before doing `effect`.
+    pub fn ask(&mut self, question: String, detail: Vec<String>, effect: Effect) {
+        self.mode = Mode::Browse;
+        self.confirm(question, detail, effect);
+    }
+
+    pub fn key(&mut self, key: Key) -> Option<Effect> {
+        match &self.mode {
+            Mode::Browse => self.browse(key),
+            Mode::Message { .. } => self.message(key),
+            Mode::Confirm { .. } => self.answer(key),
+            Mode::Timeline { selected } => self.timeline(key, *selected),
+            Mode::Help { scroll } => {
+                let scroll = *scroll;
+                self.mode = match key {
+                    Key::Char('j') | Key::Down => Mode::Help { scroll: scroll + 1 },
+                    Key::Char('k') | Key::Up => Mode::Help {
+                        scroll: scroll.saturating_sub(1),
+                    },
+                    Key::Char('q' | '?') | Key::Escape | Key::Enter => Mode::Browse,
+                    _ => Mode::Help { scroll },
+                };
+                None
+            }
+        }
+    }
+
+    fn move_to(&mut self, selected: usize) {
+        self.selected = selected.min(self.rows.len().saturating_sub(1));
+    }
+
+    fn scroll_to(&mut self, line: usize) {
+        self.diff_scroll = line.min(self.diff.lines.len().saturating_sub(1));
+    }
+
+    fn browse(&mut self, key: Key) -> Option<Effect> {
+        self.notice = None;
+        let reading = self.focus == Focus::Diff;
+        match key {
+            Key::Char('q') | Key::Control('c') => return Some(Effect::Quit),
+            Key::Escape | Key::Left | Key::BackTab | Key::Char('h') => {
+                self.focus = Focus::List;
+            }
+            Key::Tab if reading => self.focus = Focus::List,
+            Key::Enter | Key::Tab | Key::Right | Key::Char('l')
+                if !self.rows.is_empty() =>
+            {
+                self.focus = Focus::Diff;
+            }
+            Key::Char('j') | Key::Down if reading => {
+                self.scroll_to(self.diff_scroll + 1);
+            }
+            Key::Char('k') | Key::Up if reading => {
+                self.scroll_to(self.diff_scroll.saturating_sub(1));
+            }
+            Key::Char('j') | Key::Down => self.move_to(self.selected + 1),
+            Key::Char('k') | Key::Up => self.move_to(self.selected.saturating_sub(1)),
+            Key::Char('g') | Key::Home if reading => self.scroll_to(0),
+            Key::Char('G') | Key::End if reading => self.scroll_to(usize::MAX),
+            Key::Char('g') | Key::Home => self.move_to(0),
+            Key::Char('G') | Key::End => self.move_to(usize::MAX),
+            Key::PageDown | Key::Control('d') => {
+                self.scroll_to(self.diff_scroll + self.page.max(1));
+            }
+            Key::PageUp | Key::Control('u') => {
+                self.scroll_to(self.diff_scroll.saturating_sub(self.page.max(1)));
+            }
+            Key::Char(' ') => return self.toggle(),
+            Key::Char('a') => return self.toggle_all(),
+            Key::Char('d') => self.discard(),
+            Key::Char('c') => self.begin_commit(),
+            Key::Char('A') => return Some(Effect::BeginAmend),
+            Key::Char('P') => return Some(Effect::Push),
+            Key::Char('p') => return Some(Effect::Pull),
+            Key::Char('z') => {
+                if self.steps.is_empty() {
+                    self.say("Nothing to undo yet. A push cannot be undone.");
+                } else {
+                    self.mode = Mode::Timeline { selected: 0 };
+                }
+            }
+            Key::Char('e') => {
+                return self.entry().map(|entry| Effect::Edit(entry.path.clone()))
+            }
+            Key::Char('R') | Key::Control('l') => return Some(Effect::Refresh),
+            Key::Char('?') => self.mode = Mode::Help { scroll: 0 },
+            Key::Paste(_) => {
+                self.say("Pasted text is ignored here. Press c to write a message.");
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn toggle(&mut self) -> Option<Effect> {
+        let row = self.row()?;
+        let entry = self.entry()?.clone();
+        Some(match row.section {
+            Section::Conflicts => Effect::Resolve {
+                path: entry.path,
+                forced: false,
+            },
+            Section::Staged => Effect::Unstage(vec![entry]),
+            Section::Changes => Effect::Stage(vec![entry]),
+        })
+    }
+
+    /// Stage every change, or, when nothing is left to stage, unstage all.
+    /// Conflicts are never swept up.
+    fn toggle_all(&mut self) -> Option<Effect> {
+        let changes = self.entries_in(Section::Changes);
+        if !changes.is_empty() {
+            return Some(Effect::Stage(changes));
+        }
+        let staged = self.entries_in(Section::Staged);
+        (!staged.is_empty()).then_some(Effect::Unstage(staged))
+    }
+
+    fn discard(&mut self) {
+        let Some(entry) = self.entry().cloned() else {
+            return;
+        };
+        let staged_row = self.row().is_some_and(|row| row.section == Section::Staged);
+        if staged_row {
+            self.say("Unstage it first with space, then discard.");
+            return;
+        }
+        if let Some(reason) = actions::discard_refusal(&entry) {
+            self.say(reason);
+            return;
+        }
+        let name = entry.path.shown();
+        let question = if entry.untracked {
+            format!("Delete the new file {name}?")
+        } else {
+            format!("Discard the unstaged changes to {name}?")
+        };
+        self.confirm(
+            question,
+            vec!["A copy is kept; z brings it back.".to_owned()],
+            Effect::Discard(entry),
+        );
+    }
+
+    fn begin_commit(&mut self) {
+        if self.status.has_conflicts() {
+            self.say("Solve the conflicts first, then press space on each file.");
+        } else if !self.status.has_staged() && self.findings.unfinished != Some("merge") {
+            self.say("Nothing is staged. Press space on a file, or a for all.");
+        } else {
+            self.mode = Mode::Message {
+                area: TextArea::new(self.draft.clone()),
+                amend: false,
+            };
+        }
+    }
+
+    fn message(&mut self, key: Key) -> Option<Effect> {
+        let Mode::Message { area, amend } = &mut self.mode else {
+            return None;
+        };
+        let amend = *amend;
+        match key {
+            Key::Escape | Key::Control('c') => {
+                let text = std::mem::take(&mut area.text);
+                self.mode = Mode::Browse;
+                if amend {
+                    return None;
+                }
+                self.draft.clone_from(&text);
+                return Some(Effect::KeepDraft(text));
+            }
+            Key::Control('s') | Key::ControlEnter => {
+                let message = area.text.clone();
+                if message.trim().is_empty() {
+                    self.say("Write a message first.");
+                    return None;
+                }
+                if !amend {
+                    self.draft.clone_from(&message);
+                }
+                let effect = Effect::Commit { message, amend };
+                let secrets = self.staged_secrets();
+                if secrets.is_empty() {
+                    self.mode = Mode::Browse;
+                    return Some(effect);
+                }
+                self.confirm(
+                    "Commit a possible secret?".to_owned(),
+                    secrets
+                        .iter()
+                        .take(5)
+                        .map(|name| format!("{name} looks like it holds one."))
+                        .collect(),
+                    effect,
+                );
+            }
+            other => {
+                self.notice = None;
+                area.key(&other);
+            }
+        }
+        None
+    }
+
+    fn answer(&mut self, key: Key) -> Option<Effect> {
+        let yes = match key {
+            Key::Char('y' | 'Y') => true,
+            Key::Char('n' | 'N' | 'q') | Key::Escape | Key::Control('c') => false,
+            // Enter does not agree, so an impatient press changes nothing.
+            _ => return None,
+        };
+        let Mode::Confirm { effect, back, .. } =
+            std::mem::replace(&mut self.mode, Mode::Browse)
+        else {
+            return None;
+        };
+        if yes {
+            Some(*effect)
+        } else {
+            self.mode = *back;
+            None
+        }
+    }
+
+    fn timeline(&mut self, key: Key, selected: usize) -> Option<Effect> {
+        let last = self.steps.len().saturating_sub(1);
+        self.mode = match key {
+            Key::Char('j') | Key::Down => Mode::Timeline {
+                selected: (selected + 1).min(last),
+            },
+            Key::Char('k') | Key::Up => Mode::Timeline {
+                selected: selected.saturating_sub(1),
+            },
+            Key::Char('q' | 'z') | Key::Escape | Key::Control('c') => Mode::Browse,
+            Key::Enter if !self.steps.is_empty() => {
+                return self
+                    .steps
+                    .get(last - selected.min(last))
+                    .map(|step| Effect::PreviewUndo(Box::new(step.clone())));
+            }
+            _ => Mode::Timeline { selected },
+        };
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::status::parse;
+    use crate::undo::Record;
+
+    const HASHES: &str = "100644 100644 100644 1111111 2222222";
+
+    fn status(records: &[&str]) -> Status {
+        let text: String = records.iter().map(|record| format!("{record}\0")).collect();
+        parse(text.as_bytes())
+    }
+
+    fn model(records: &[&str]) -> Model {
+        let mut model = Model::new("repo".to_owned());
+        model.update(status(records), Findings::default());
+        model
+    }
+
+    fn names(model: &Model) -> Vec<(Section, String)> {
+        model
+            .rows
+            .iter()
+            .filter_map(|row| {
+                let entry = model.status.entries.get(row.entry)?;
+                Some((row.section, entry.path.shown()))
+            })
+            .collect()
+    }
+
+    fn line(codes: &str, name: &str) -> String {
+        format!("1 {codes} N... {HASHES} {name}")
+    }
+
+    #[test]
+    fn a_file_changed_on_both_sides_is_listed_in_both_sections() {
+        let model = model(&[&line("MM", "both"), "? new", &line("A.", "added")]);
+        use Section::{Changes, Staged};
+        assert_eq!(
+            names(&model),
+            [
+                (Staged, "both".to_owned()),
+                (Staged, "added".to_owned()),
+                (Changes, "both".to_owned()),
+                (Changes, "new".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn after_staging_the_cursor_moves_to_the_next_change() {
+        let mut model = model(&[&line(".M", "a"), &line(".M", "b"), &line(".M", "c")]);
+        model.key(Key::Char('j'));
+        assert_eq!(model.shown(), Some((Section::Changes, RepoPath::new("b"))));
+        model.update(
+            status(&[&line(".M", "a"), &line("M.", "b"), &line(".M", "c")]),
+            Findings::default(),
+        );
+        assert_eq!(model.shown(), Some((Section::Changes, RepoPath::new("c"))));
+        // With the section empty, the cursor stays in range.
+        model.update(status(&[&line("M.", "a")]), Findings::default());
+        assert_eq!(model.shown(), Some((Section::Staged, RepoPath::new("a"))));
+        model.update(status(&[]), Findings::default());
+        assert_eq!(model.shown(), None);
+    }
+
+    #[test]
+    fn space_stages_or_unstages_by_section_and_a_takes_everything() {
+        let mut model = model(&[&line("M.", "s"), &line(".M", "w"), "? n"]);
+        assert!(
+            matches!(model.key(Key::Char(' ')), Some(Effect::Unstage(e)) if e.len() == 1)
+        );
+        assert!(
+            matches!(model.key(Key::Char('a')), Some(Effect::Stage(e)) if e.len() == 2)
+        );
+        model.key(Key::Char('G'));
+        assert!(
+            matches!(model.key(Key::Char(' ')), Some(Effect::Stage(e)) if e.len() == 1)
+        );
+    }
+
+    #[test]
+    fn discard_asks_first_and_enter_does_not_agree() {
+        let mut model = model(&[&line(".M", "w")]);
+        assert_eq!(model.key(Key::Char('d')), None);
+        assert!(matches!(model.mode, Mode::Confirm { .. }));
+        assert_eq!(model.key(Key::Enter), None);
+        assert_eq!(model.key(Key::Paste("y".to_owned())), None);
+        assert_eq!(model.key(Key::Char('n')), None);
+        assert_eq!(model.mode, Mode::Browse);
+        model.key(Key::Char('d'));
+        assert!(matches!(
+            model.key(Key::Char('y')),
+            Some(Effect::Discard(_))
+        ));
+    }
+
+    #[test]
+    fn pasted_text_presses_nothing_outside_the_editor() {
+        let mut model = model(&[&line(".M", "w")]);
+        assert_eq!(model.key(Key::Paste("dyaPq".to_owned())), None);
+        assert_eq!(model.mode, Mode::Browse);
+        assert!(model.notice.is_some());
+    }
+
+    #[test]
+    fn a_message_is_written_kept_and_committed() {
+        let mut model = model(&[&line("M.", "s")]);
+        model.key(Key::Char('c'));
+        for key in [
+            Key::Char('F'),
+            Key::Char('x'),
+            Key::Backspace,
+            Key::Char('é'),
+            Key::Enter,
+            Key::Paste("body\tq".to_owned()),
+        ] {
+            assert_eq!(model.key(key), None);
+        }
+        assert_eq!(
+            model.key(Key::Escape),
+            Some(Effect::KeepDraft("Fé\nbody q".to_owned()))
+        );
+        model.key(Key::Char('c'));
+        assert_eq!(
+            model.key(Key::Control('s')),
+            Some(Effect::Commit {
+                message: "Fé\nbody q".to_owned(),
+                amend: false
+            })
+        );
+        assert_eq!(model.mode, Mode::Browse);
+    }
+
+    #[test]
+    fn nothing_staged_or_a_conflict_stops_a_commit() {
+        let mut unstaged = model(&[&line(".M", "w")]);
+        unstaged.key(Key::Char('c'));
+        assert_eq!(unstaged.mode, Mode::Browse);
+        let mut conflicted = model(&[
+            &line("M.", "s"),
+            "u UU N... 100644 100644 100644 100644 1 2 3 clash",
+        ]);
+        conflicted.key(Key::Char('c'));
+        assert_eq!(conflicted.mode, Mode::Browse);
+        assert!(matches!(
+            conflicted.key(Key::Char(' ')),
+            Some(Effect::Resolve { forced: false, .. })
+        ));
+    }
+
+    #[test]
+    fn a_possible_secret_needs_a_yes_and_no_keeps_the_message() {
+        let mut model = model(&[&line("A.", ".env")]);
+        model.findings.secrets = vec![RepoPath::new(".env")];
+        model.key(Key::Char('c'));
+        model.key(Key::Char('x'));
+        assert_eq!(model.key(Key::Control('s')), None);
+        assert!(matches!(model.mode, Mode::Confirm { .. }));
+        model.key(Key::Char('n'));
+        assert!(matches!(&model.mode, Mode::Message { area, .. } if area.text == "x"));
+        model.key(Key::Control('s'));
+        assert!(matches!(
+            model.key(Key::Char('y')),
+            Some(Effect::Commit { .. })
+        ));
+    }
+
+    #[test]
+    fn the_journal_is_listed_newest_first() {
+        let mut model = model(&[]);
+        model.key(Key::Char('z'));
+        assert_eq!(model.mode, Mode::Browse);
+        let step = |summary: &str| Step {
+            at: 0,
+            record: Record::Commit {
+                previous: None,
+                created: summary.to_owned(),
+                amend: false,
+                summary: summary.to_owned(),
+            },
+        };
+        model.steps = vec![step("old"), step("new")];
+        model.key(Key::Char('z'));
+        assert_eq!(
+            model.key(Key::Enter),
+            Some(Effect::PreviewUndo(Box::new(step("new"))))
+        );
+        model.key(Key::Char('j'));
+        model.key(Key::Char('j'));
+        assert_eq!(
+            model.key(Key::Enter),
+            Some(Effect::PreviewUndo(Box::new(step("old"))))
+        );
+    }
+
+    #[test]
+    fn the_cursor_of_the_editor_moves_by_characters_and_lines() {
+        let mut area = TextArea::new("ab\nçdé".to_owned());
+        assert_eq!(area.position(), (1, 3));
+        area.key(&Key::Up);
+        assert_eq!(area.position(), (0, 2));
+        area.key(&Key::Down);
+        area.key(&Key::Home);
+        area.key(&Key::Delete);
+        assert_eq!(area.text, "ab\ndé");
+        area.key(&Key::Left);
+        assert_eq!(area.position(), (0, 2));
+    }
+}
