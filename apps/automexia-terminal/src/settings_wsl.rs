@@ -1,20 +1,43 @@
 //! The WSL resource rows of the Settings sheet, built from the last reading of
 //! WSL. The application reads WSL and writes `.wslconfig` off the UI thread.
+use crate::automexia::wsl_resources::after_close::AfterClose;
 use crate::automexia::wsl_resources::config::ConfigFile;
 use crate::automexia::wsl_resources::profile::{self, Change, Profile};
 use crate::automexia::wsl_resources::{ConfigState, Ready, Snapshot, Unsupported};
 use automexia_ui_model::settings::{
-    Availability, ChangeScope, Section, SettingDescriptor, SettingId, SettingKind,
-    SettingOwner, SettingValue, SettingsError, ValueOrigin,
+    Availability, ChangeScope, ChoiceOption, Section, SettingDescriptor, SettingId,
+    SettingKind, SettingOwner, SettingValue, SettingsError, ValueOrigin,
 };
 
 pub(crate) const PREFIX: &str = "shell.wsl.";
 const STATUS: &str = "shell.wsl.status";
+const AFTER_CLOSE: &str = "shell.wsl.after-close";
 const BALANCED: &str = "shell.wsl.balanced";
 const FAST: &str = "shell.wsl.fast";
 const LIMIT: &str = "shell.wsl.low-memory-limit";
 const LOW_MEMORY: &str = "shell.wsl.low-memory";
 const UNDO: &str = "shell.wsl.undo";
+/// The times after closing Settings offers; any other number of minutes can be
+/// set in `config.toml`.
+const AFTER_CLOSE_PRESETS: [Option<u32>; 6] =
+    [None, Some(240), Some(60), Some(15), Some(5), Some(0)];
+
+/// What keep-warm does, from the configuration and from Settings.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Warm {
+    pub(crate) keep_warm: bool,
+    /// `[wsl] keep-warm-after-close-minutes`.
+    pub(crate) configured: Option<u32>,
+    /// The time after closing chosen in Settings.
+    pub(crate) chosen: Option<AfterClose>,
+}
+
+impl Warm {
+    fn after_close(&self) -> Option<u32> {
+        self.chosen
+            .map_or(self.configured, |chosen| chosen.minutes())
+    }
+}
 
 /// What activating a row asks the application to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,12 +46,15 @@ pub(crate) enum Request {
     Apply(Profile),
     /// The Low memory size, a number the person adjusts.
     Limit,
+    /// How long keep-warm holds WSL after Automexia closes.
+    AfterClose,
     Undo,
 }
 
 pub(crate) fn request(id: &str) -> Option<Request> {
     Some(match id {
         STATUS => Request::Check,
+        AFTER_CLOSE => Request::AfterClose,
         BALANCED => Request::Apply(Profile::Balanced),
         FAST => Request::Apply(Profile::Fast),
         LIMIT => Request::Limit,
@@ -55,7 +81,7 @@ pub(crate) struct Confirmation {
 /// Writing `.wslconfig` is always confirmed; reading WSL again is not.
 pub(crate) fn confirmation(entry: &SettingDescriptor) -> Option<Confirmation> {
     match request(entry.id.as_str())? {
-        Request::Check | Request::Limit => None,
+        Request::Check | Request::Limit | Request::AfterClose => None,
         Request::Apply(profile) => Some(Confirmation {
             title: format!("Use the {} WSL profile?", profile.label()),
             description: format!(
@@ -159,7 +185,66 @@ fn limit_now(file: &ConfigFile, host_bytes: Option<u64>) -> String {
     }
 }
 
-fn status(ready: &Ready, keep_warm: bool) -> String {
+fn plural(count: u32, unit: &str) -> String {
+    format!("{count} {unit}{}", if count == 1 { "" } else { "s" })
+}
+
+fn duration(minutes: u32) -> String {
+    if minutes >= 60 && minutes.is_multiple_of(60) {
+        plural(minutes / 60, "hour")
+    } else {
+        plural(minutes, "minute")
+    }
+}
+
+fn after_close_label(minutes: Option<u32>) -> String {
+    match minutes {
+        None => "Until sign-out".into(),
+        Some(0) => "Stop on close".into(),
+        Some(minutes) => duration(minutes),
+    }
+}
+
+fn after_close_row(warm: &Warm) -> Result<SettingDescriptor, SettingsError> {
+    let mut times = AFTER_CLOSE_PRESETS.to_vec();
+    for minutes in [warm.configured, warm.after_close()] {
+        if !times.contains(&minutes) {
+            times.push(minutes);
+        }
+    }
+    // Longest first: until sign-out, then the minutes.
+    times.sort_by_key(|minutes| std::cmp::Reverse(minutes.map_or(u64::MAX, u64::from)));
+    let value =
+        |minutes| SettingValue::Choice(AfterClose::from_minutes(minutes).encode());
+    let mut row = row(
+        AFTER_CLOSE,
+        "Keep WSL running after closing".into(),
+        "How long WSL stays ready once Automexia is closed. Then it stops by itself if nothing else uses it, with any Linux program left running, and the next `wsl` waits for it to start."
+            .into(),
+        (!warm.keep_warm).then(|| {
+            "Keep-warm is off in config.toml, so WSL already stops on its own.".into()
+        }),
+    )?;
+    row.kind = SettingKind::Choice {
+        options: times
+            .iter()
+            .map(|minutes| ChoiceOption {
+                value: AfterClose::from_minutes(*minutes).encode(),
+                label: after_close_label(*minutes),
+            })
+            .collect(),
+    };
+    row.value = value(warm.after_close());
+    row.default = value(warm.configured);
+    row.origin = match (warm.chosen, warm.configured) {
+        (Some(_), _) => ValueOrigin::User,
+        (None, Some(_)) => ValueOrigin::Configuration,
+        (None, None) => ValueOrigin::Default,
+    };
+    Ok(row)
+}
+
+fn status(ready: &Ready, warm: &Warm) -> String {
     let limit = match &ready.config {
         ConfigState::Loaded { file, .. } => {
             format!(" {}", limit_now(file, ready.host_bytes))
@@ -185,7 +270,12 @@ fn status(ready: &Ready, keep_warm: bool) -> String {
         version(ready.version),
         ready.running,
         ready.distributions,
-        if keep_warm { "on" } else { "off" },
+        match warm.after_close() {
+            _ if !warm.keep_warm => "off".to_owned(),
+            None => "until sign-out".to_owned(),
+            Some(0) => "until Automexia closes".to_owned(),
+            Some(minutes) => format!("{} after closing", duration(minutes)),
+        },
     )
 }
 
@@ -290,11 +380,12 @@ fn profile_row(
     row(id, label, description, unavailable)
 }
 
-/// One greyed row explains why there is nothing to choose; with a supported
-/// WSL, its state, the profiles and, after a change, Undo.
+/// One greyed row explains why there is nothing to choose. Where a
+/// distribution is installed, the time after closing can be chosen too; with a
+/// supported WSL, its state, the profiles and, after a change, Undo.
 pub(crate) fn rows(
     snapshot: &Snapshot,
-    keep_warm: bool,
+    warm: &Warm,
     chosen_gib: Option<u64>,
 ) -> Result<Vec<SettingDescriptor>, SettingsError> {
     const TITLE: &str = "WSL resources";
@@ -312,7 +403,7 @@ pub(crate) fn rows(
             // A WSL that did not answer can be asked again.
             let retry = *reason == Unsupported::NoAnswer;
             let why = unsupported(reason);
-            return Ok(vec![row(
+            let mut rows = vec![row(
                 STATUS,
                 TITLE.into(),
                 if retry {
@@ -321,10 +412,18 @@ pub(crate) fn rows(
                     "How much memory WSL holds while it runs.".into()
                 },
                 (!retry).then_some(why),
-            )?]);
+            )?];
+            // Keep-warm works with any installed WSL.
+            if matches!(reason, Unsupported::OldWsl(_) | Unsupported::NoAnswer) {
+                rows.push(after_close_row(warm)?);
+            }
+            return Ok(rows);
         }
     };
-    let mut rows = vec![row(STATUS, TITLE.into(), status(ready, keep_warm), None)?];
+    let mut rows = vec![
+        row(STATUS, TITLE.into(), status(ready, warm), None)?,
+        after_close_row(warm)?,
+    ];
     for profile in Profile::ALL {
         if profile == Profile::LowMemory {
             rows.extend(limit_row(ready, chosen_gib)?);
@@ -354,6 +453,12 @@ mod tests {
     use crate::automexia::wsl_resources::profile::{Record, Undo};
     use automexia_ui_model::settings::{Catalog, Change as SettingChange, Edit};
 
+    const ON: Warm = Warm {
+        keep_warm: true,
+        configured: None,
+        chosen: None,
+    };
+
     fn ready(text: &str, record: Record) -> Snapshot {
         Snapshot::Ready(Box::new(Ready {
             version: [2, 4, 13],
@@ -370,7 +475,7 @@ mod tests {
 
     fn catalog(snapshot: &Snapshot) -> Catalog {
         // Every row must pass the catalogue's own bounds.
-        Catalog::new(1, rows(snapshot, true, None).unwrap()).unwrap()
+        Catalog::new(1, rows(snapshot, &ON, None).unwrap()).unwrap()
     }
 
     fn entry<'a>(catalog: &'a Catalog, id: &str) -> &'a SettingDescriptor {
@@ -399,8 +504,14 @@ mod tests {
             ),
         ] {
             let catalog = catalog(&snapshot);
-            assert_eq!(catalog.entries().len(), 1, "{snapshot:?}");
-            let reason = catalog.entries()[0].availability.reason().unwrap();
+            // An installed WSL too old for profiles can still be kept warm.
+            let old = matches!(snapshot, Snapshot::Unsupported(Unsupported::OldWsl(_)));
+            assert_eq!(
+                catalog.entries().len(),
+                1 + usize::from(old),
+                "{snapshot:?}"
+            );
+            let reason = entry(&catalog, STATUS).availability.reason().unwrap();
             assert!(reason.contains(word), "{reason}");
         }
     }
@@ -408,15 +519,18 @@ mod tests {
     #[test]
     fn a_wsl_that_did_not_answer_can_be_asked_again() {
         let catalog = catalog(&Snapshot::Unsupported(Unsupported::NoAnswer));
-        assert_eq!(catalog.entries()[0].availability, Availability::Available);
+        assert_eq!(
+            entry(&catalog, STATUS).availability,
+            Availability::Available
+        );
     }
 
     #[test]
     fn profiles_say_what_they_write_and_which_is_in_use() {
         let catalog = catalog(&ready("", Record::default()));
-        assert!(entry(&catalog, STATUS)
-            .description
-            .contains("WSL 2.4.13. Distributions running: 1 of 2. Keep-warm: on."));
+        assert!(entry(&catalog, STATUS).description.contains(
+            "WSL 2.4.13. Distributions running: 1 of 2. Keep-warm: until sign-out."
+        ));
         let low = entry(&catalog, LOW_MEMORY);
         assert_eq!(low.availability, Availability::Available);
         assert!(
@@ -426,7 +540,7 @@ mod tests {
             "{}",
             low.description
         );
-        assert_eq!(catalog.entries().len(), 5);
+        assert_eq!(catalog.entries().len(), 6);
 
         let fast = self::catalog(&ready(
             "[experimental]\nautoMemoryReclaim=disabled\n",
@@ -444,7 +558,7 @@ mod tests {
         };
         // Windows reports a little less than is installed.
         ready.host_bytes = Some((gib << 30) - (200 << 20));
-        Catalog::new(1, rows(&Snapshot::Ready(ready), true, chosen).unwrap()).unwrap()
+        Catalog::new(1, rows(&Snapshot::Ready(ready), &ON, chosen).unwrap()).unwrap()
     }
 
     fn number(entry: &SettingDescriptor) -> (f64, f64, f64) {
@@ -530,6 +644,70 @@ mod tests {
         assert_eq!(entry(&fresh, UNDO).availability, Availability::Available);
         let edited = catalog(&ready("[wsl2]\nswap=0\n", record));
         assert!(entry(&edited, UNDO).availability.reason().is_some());
+    }
+
+    fn choices(entry: &SettingDescriptor) -> (Vec<&str>, &SettingValue) {
+        let SettingKind::Choice { options } = &entry.kind else {
+            panic!("{entry:?}")
+        };
+        let labels = options.iter().map(|option| option.label.as_str()).collect();
+        (labels, &entry.value)
+    }
+
+    #[test]
+    fn the_time_after_closing_shows_the_choice_over_the_configuration() {
+        let shown = |warm: Warm| {
+            let rows = rows(&ready("", Record::default()), &warm, None).unwrap();
+            Catalog::new(1, rows).unwrap()
+        };
+        let choice = |text: &str| SettingValue::Choice(text.into());
+        let catalog = shown(ON);
+        let row = entry(&catalog, AFTER_CLOSE);
+        assert_eq!(
+            choices(row),
+            (
+                vec![
+                    "Until sign-out",
+                    "4 hours",
+                    "1 hour",
+                    "15 minutes",
+                    "5 minutes",
+                    "Stop on close"
+                ],
+                &choice("sign-out")
+            )
+        );
+        assert_eq!(row.origin, ValueOrigin::Default);
+        assert!(confirmation(row).is_none());
+
+        // Any number from config.toml is offered beside the presets.
+        let catalog = shown(Warm {
+            configured: Some(45),
+            ..ON
+        });
+        let row = entry(&catalog, AFTER_CLOSE);
+        assert!(choices(row).0.contains(&"45 minutes"));
+        assert_eq!(choices(row).1, &choice("45"));
+        assert_eq!(row.origin, ValueOrigin::Configuration);
+        assert!(entry(&catalog, STATUS)
+            .description
+            .contains("Keep-warm: 45 minutes after closing."));
+
+        let catalog = shown(Warm {
+            configured: Some(45),
+            chosen: Some(AfterClose::UntilSignOut),
+            ..ON
+        });
+        let row = entry(&catalog, AFTER_CLOSE);
+        assert_eq!(choices(row).1, &choice("sign-out"));
+        assert_eq!(row.default, choice("45"));
+        assert_eq!(row.origin, ValueOrigin::User);
+
+        let catalog = shown(Warm {
+            keep_warm: false,
+            ..ON
+        });
+        assert!(entry(&catalog, AFTER_CLOSE).availability.reason().is_some());
     }
 
     #[test]

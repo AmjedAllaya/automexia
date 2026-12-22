@@ -7,3 +7,7 @@ Added
   only after you confirm it, can be undone, and applies when WSL next starts.
   Automexia never restarts WSL for it. Where profiles cannot be used, the row
   says why.
+- Settings > Shell can also limit how long WSL stays ready after you close
+  Automexia, from stop on close to 4 hours, and
+  `[wsl] keep-warm-after-close-minutes` takes any number of minutes. The default
+  is unchanged: WSL stays ready until you sign out.

@@ -226,11 +226,18 @@ pub struct Wsl {
     /// Keep a WSL distribution running in the background while Automexia is
     /// open and, with the installed version, from Windows sign-in.
     pub keep_warm: bool,
+    /// How many minutes keep-warm holds WSL once no Automexia is open. None
+    /// holds it until the person signs out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_warm_after_close_minutes: Option<u32>,
 }
 
 impl Default for Wsl {
     fn default() -> Self {
-        Self { keep_warm: true }
+        Self {
+            keep_warm: true,
+            keep_warm_after_close_minutes: None,
+        }
     }
 }
 
@@ -883,6 +890,19 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use sugarloaf::font::fonts::parse_unicode;
+
+    #[test]
+    fn keep_warm_after_close_is_unset_until_a_number_of_minutes_is_given() {
+        let unset = create_temporary_config("wsl-after-close-unset", "[wsl]\n");
+        assert_eq!(unset.wsl, Wsl::default());
+        assert_eq!(unset.wsl.keep_warm_after_close_minutes, None);
+        let set = create_temporary_config(
+            "wsl-after-close-set",
+            "[wsl]\nkeep-warm-after-close-minutes = 45\n",
+        );
+        assert!(set.wsl.keep_warm);
+        assert_eq!(set.wsl.keep_warm_after_close_minutes, Some(45));
+    }
 
     #[test]
     fn extension_tables_are_kept_for_their_extension_and_never_interpreted() {

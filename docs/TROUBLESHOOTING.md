@@ -220,7 +220,10 @@ the last 14 days, so the first `wsl` of the day doesn't wait either. A hidden
 `wsl.exe` process that runs `cat` holds the distro open; `wsl --list --running`
 shows the distro as running. The helper ends when you sign out, run
 `wsl --shutdown`, or set `keep-warm = false` under `[wsl]` in the
-[configuration](CONFIGURATION.md#wsl). A `wsl` run while WSL is still starting,
+[configuration](CONFIGURATION.md#wsl). If you chose a
+[time after closing](CONFIGURATION.md#time-after-closing), it also ends that
+long after you close Automexia, and the next `wsl` after that waits for a boot.
+A `wsl` run while WSL is still starting,
 right after sign-in or right after the first Automexia launch, waits only for
 the rest of that start. `automexia shell-integration doctor --wsl --startup`
 shows how long that start takes and which services slow it down.
@@ -299,8 +302,10 @@ and lets the machine use up to half of the PC's memory.
   [WSL resource profiles](CONFIGURATION.md#wsl-resource-profiles). Low memory
   limits how much the virtual machine may use.
 - With keep-warm on, the virtual machine stays running while you do not use it.
-  Set `keep-warm = false` under `[wsl]` to let WSL stop when idle; the next
-  `wsl` then waits for it to start again.
+  A [time after closing](CONFIGURATION.md#time-after-closing) lets WSL stop once
+  Automexia has been closed for that long, and `keep-warm = false` under `[wsl]`
+  lets it stop whenever it is idle. In both cases the next `wsl` after a stop
+  waits for it to start again.
 
 ## `ls` has no icons or category colors
 

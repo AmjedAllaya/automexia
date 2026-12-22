@@ -3826,6 +3826,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_wsl_resources();
         #[cfg(windows)]
         crate::automexia::wsl::keep_warm::set_enabled(self.config.wsl.keep_warm);
+        #[cfg(windows)]
+        crate::automexia::wsl::keep_warm::set_configured_after_close(
+            self.config.wsl.keep_warm_after_close_minutes,
+        );
         let scheduled = self.scheduler.update();
         let cleanup = self.router.workers.poll_cleanup();
         let next_wake = scheduled

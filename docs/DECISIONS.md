@@ -163,4 +163,7 @@ unusable file leaves the built-in places working and says so.
 opt-in Balanced, Fast and Low memory profiles to Settings for the memory the
 running WSL virtual machine holds. A profile writes only its own keys to
 `.wslconfig`, after confirmation and with undo, and never restarts WSL.
+An amendment to [ADR 0101](adr/0101-wsl-sign-in-warm-up.md) lets a person limit
+how long keep-warm holds WSL after Automexia closes; until sign-out stays the
+default.
 

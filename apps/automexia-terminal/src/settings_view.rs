@@ -2618,10 +2618,11 @@ impl SettingsView {
         else {
             return;
         };
-        // WSL actions hold no value to reset, and its memory size is only a
-        // pick until applied, so it goes back without a question.
+        // WSL actions hold no value to reset. Its memory size and time after
+        // closing are Automexia's own picks, so they go back without a question.
         if let Some(request) = crate::settings_wsl::request(entry.id.as_str()) {
-            if request == crate::settings_wsl::Request::Limit {
+            use crate::settings_wsl::Request;
+            if matches!(request, Request::Limit | Request::AfterClose) {
                 self.queue(Change::Reset);
             }
             return;

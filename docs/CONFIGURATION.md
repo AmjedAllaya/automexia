@@ -1027,8 +1027,9 @@ for profile keys, startup choices, limits and SSH behavior.
 
 ## WSL
 
-`[wsl]` accepts `keep-warm` (default `true`; Windows only). WSL stops a
-distribution seconds after its last process exits, and starting it again waits
+`[wsl]` accepts `keep-warm` (default `true`) and
+`keep-warm-after-close-minutes` (unset by default), both for Windows only. WSL
+stops a distribution seconds after its last process exits, and starting it again waits
 for its init system and your login session. With keep-warm on, Automexia keeps
 one distribution running in the background, so `wsl` skips that wait, including
 the first time and after you close and reopen Automexia:
@@ -1038,10 +1039,10 @@ the first time and after you close and reopen Automexia:
   or tab, or running a plain `wsl` at an integrated PowerShell or CMD prompt,
   switches it to the distribution you used.
 - A small background helper, `automexia.exe --automexia-wsl-warm-up`, keeps that
-  distribution running after Automexia closes. It runs at low priority, waits
-  without polling, and ends when you sign out, run `wsl --shutdown`, or turn
-  keep-warm off. It closes for Automexia upgrades and starts again afterwards.
-  A `wsl --shutdown` typed at an integrated PowerShell prompt ends it, and the
+  distribution running after Automexia closes. It runs at low priority and
+  ends when you sign out, run `wsl --shutdown`, turn keep-warm off, or reach
+  the [time after closing](#time-after-closing), if you chose one. It closes
+  for Automexia upgrades and starts again afterwards. A `wsl --shutdown` typed at an integrated PowerShell prompt ends it, and the
   hidden `wsl.exe` process it keeps, before the command runs, and nothing warms
   WSL again until you next use WSL in Automexia.
 - The installed version also starts the helper when you sign in to Windows, if
@@ -1060,11 +1061,37 @@ keeps using memory, so turn this off if you prefer WSL to stop when idle. See
 [slow `wsl` launches](TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open) for
 what keep-warm does and does not change.
 
+### Time after closing
+
+By default WSL stays ready until you sign out. If you would rather have its
+memory back some time after you close Automexia, choose **Keep WSL running
+after closing** in **Settings > Shell**: until sign-out, 4 hours, 1 hour,
+15 minutes, 5 minutes or stop on close. For another time, set the minutes:
+
+```toml
+[wsl]
+keep-warm-after-close-minutes = 30
+```
+
+- The time starts when no Automexia is open, and starts over if you open one.
+  The helper looks once a minute, or every ten seconds for `0` (stop on
+  close), so it can take that much longer.
+- Automexia then lets go of WSL and does nothing else. WSL stops on its own
+  soon after unless another program uses it, such as another terminal. Linux
+  programs you left running in the background stop with it, and the next `wsl`
+  waits for WSL to start.
+- When the helper starts at Windows sign-in, the time counts from sign-in.
+  With `0`, nothing is warmed at sign-in.
+- A choice made in Settings is saved in `state/wsl-after-close-v1` under the
+  Automexia root and wins over `config.toml`. **Reset** removes it.
+- A version of Automexia without this key cannot read a `config.toml` that
+  sets it, so remove the key before you go back to one.
+
 ### WSL resource profiles
 
 On Windows, **Settings > Shell** shows the WSL version, how many distributions
-are running and whether keep-warm is on, and offers three profiles for the
-memory WSL holds while it runs. No profile stops WSL or changes keep-warm, so
+are running and what keep-warm does, and offers three profiles for the memory
+WSL holds while it runs. No profile stops WSL or changes keep-warm, so
 `wsl` opens as quickly as before. These are not keys of `config.toml`: a
 profile writes WSL's own settings to `%UserProfile%\.wslconfig`, which apply to
 every WSL 2 distribution you have, Docker Desktop's included.

@@ -2,6 +2,7 @@
 //! WSL at a time, and the rows built from its last answer.
 
 use super::*;
+use crate::automexia::wsl_resources::after_close::AfterClose;
 use crate::automexia::wsl_resources::{Snapshot, Unsupported};
 use crate::settings_wsl::Request;
 use automexia_ui_model::settings::{Catalog, SettingsError};
@@ -50,9 +51,17 @@ impl Application<'_> {
         catalog: Result<Catalog, SettingsError>,
     ) -> Result<Catalog, SettingsError> {
         let catalog = catalog?;
+        let warm = crate::settings_wsl::Warm {
+            keep_warm: self.config.wsl.keep_warm,
+            configured: self.config.wsl.keep_warm_after_close_minutes,
+            #[cfg(windows)]
+            chosen: crate::automexia::wsl::keep_warm::after_close_choice(),
+            #[cfg(not(windows))]
+            chosen: None,
+        };
         let Ok(rows) = crate::settings_wsl::rows(
             &self.wsl_resources.snapshot,
-            self.config.wsl.keep_warm,
+            &warm,
             self.wsl_resources.limit_gib,
         ) else {
             return Ok(catalog);
@@ -74,6 +83,22 @@ impl Application<'_> {
             .submit(window_id, worker::Action::Check);
         #[cfg(not(windows))]
         let _ = window_id;
+    }
+
+    /// Choose how long keep-warm holds WSL after closing, or follow the
+    /// configuration with None.
+    pub(super) fn choose_wsl_after_close(
+        &mut self,
+        revision: u64,
+        choice: Option<AfterClose>,
+    ) {
+        if revision == self.settings_revision {
+            #[cfg(windows)]
+            crate::automexia::wsl::keep_warm::choose_after_close(choice);
+            #[cfg(not(windows))]
+            let _ = choice;
+        }
+        self.refresh_settings_catalogs();
     }
 
     /// Pick the Low memory size, or go back to the suggestion with None.

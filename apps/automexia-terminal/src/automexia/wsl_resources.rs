@@ -9,6 +9,7 @@ use profile::{Profile, Record, Undo};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+pub mod after_close;
 pub mod config;
 pub mod profile;
 

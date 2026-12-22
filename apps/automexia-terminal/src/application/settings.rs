@@ -414,6 +414,21 @@ impl Application<'_> {
                 (crate::settings_wsl::Request::Limit, Change::Reset) => {
                     self.choose_wsl_limit(edit.revision, None)
                 }
+                (
+                    crate::settings_wsl::Request::AfterClose,
+                    Change::Set(SettingValue::Choice(value)),
+                ) => {
+                    if let Some(choice) =
+                        crate::automexia::wsl_resources::after_close::AfterClose::parse(
+                            &value,
+                        )
+                    {
+                        self.choose_wsl_after_close(edit.revision, Some(choice));
+                    }
+                }
+                (crate::settings_wsl::Request::AfterClose, Change::Reset) => {
+                    self.choose_wsl_after_close(edit.revision, None)
+                }
                 (_, Change::Activate) => {
                     self.activate_wsl_resources(window_id, edit.revision, request)
                 }
