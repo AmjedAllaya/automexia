@@ -15,20 +15,26 @@ use automexia_command_productivity::actions::{
     ProviderActionSpec, RiskClass,
 };
 use automexia_connectivity::connections::{
-    from_json_slice_without_duplicate_keys, validate_provider_auth_operation,
-    validate_provider_context, AuthState, EnvironmentRisk, OpaqueReference,
-    ProviderAuthOperation, ProviderAuthOperationKind, ProviderBrowserFlow,
-    ProviderBrowserPolicy, ProviderCapsule, ProviderContextFreshness,
-    ProviderContextProvenance, ProviderContextTemplate, ProviderIsolationBinding,
-    ProviderIsolationStrategy, ProviderKind, ProviderProvenanceKind,
-    ProviderScopeBinding, TransportDescriptor, CONNECTION_SCHEMA_VERSION,
+    from_json_slice_without_duplicate_keys, validate_provider_context, AuthState,
+    EnvironmentRisk, OpaqueReference, ProviderCapsule, ProviderContextFreshness,
+    ProviderContextProvenance, ProviderContextTemplate, ProviderKind,
+    ProviderProvenanceKind, ProviderScopeBinding, CONNECTION_SCHEMA_VERSION,
 };
+#[cfg(feature = "planned-operations")]
+use automexia_connectivity::connections::{
+    validate_provider_auth_operation, ProviderAuthOperation, ProviderAuthOperationKind,
+    ProviderBrowserFlow, ProviderBrowserPolicy, ProviderIsolationBinding,
+    ProviderIsolationStrategy, TransportDescriptor,
+};
+#[cfg(feature = "planned-operations")]
 use automexia_extension_api::{
-    BoundedText, Capability, CapabilityRequest, ExecutableId, ExtensionId,
-    ExtensionManifest, OperationId, ResourceScope, SessionId,
+    BoundedText, CapabilityRequest, ExecutableId, ExtensionId, OperationId,
+    ResourceScope, SessionId,
 };
+use automexia_extension_api::{Capability, ExtensionManifest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+#[cfg(feature = "planned-operations")]
 use sha2::{Digest, Sha256};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use url::{Host, Url};
@@ -45,6 +51,7 @@ pub const MAX_PUBLIC_FIELD_BYTES: usize = 4_096;
 pub const EXPIRING_SOON_MS: u64 = 5 * 60 * 1_000;
 pub const MAX_CAPTURED_OUTPUT_BYTES: usize = 256 * 1024;
 pub const SSH_OUTPUT_QUEUE_BYTES: usize = 1024 * 1024;
+#[cfg(feature = "planned-operations")]
 pub const MIN_REVIEWED_TSH_VERSION: TeleportVersion = TeleportVersion {
     major: 18,
     minor: 10,
@@ -158,6 +165,7 @@ fn validate_argument_value(
     Ok(())
 }
 
+#[cfg(feature = "planned-operations")]
 fn validate_ssh_name(
     value: &str,
     field: &'static str,
@@ -611,6 +619,7 @@ fn selection_from_context(
     Ok(selection)
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn apply_active_status(
     expected: &ProviderContextTemplate,
     status: &TeleportPublicStatus,
@@ -657,6 +666,7 @@ pub fn apply_active_status(
     Ok(observed)
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn auth_state_from_status(
     status: &TeleportPublicStatus,
     now_ms: u64,
@@ -680,6 +690,7 @@ pub fn auth_state_from_status(
     })
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TeleportVersion {
     pub major: u32,
@@ -687,6 +698,7 @@ pub struct TeleportVersion {
     pub patch: u32,
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn parse_tsh_version(output: &str) -> Result<TeleportVersion, TeleportAdapterError> {
     if output.is_empty() || output.len() > 4_096 || output.chars().any(unsafe_character) {
         return Err(TeleportAdapterError::new(
@@ -932,6 +944,7 @@ pub fn build_provider_quick_action(
         )
     })
 }
+#[cfg(feature = "planned-operations")]
 fn bounded_arguments(
     arguments: &[String],
 ) -> Result<Vec<BoundedText>, TeleportAdapterError> {
@@ -948,6 +961,7 @@ fn bounded_arguments(
         .collect()
 }
 
+#[cfg(feature = "planned-operations")]
 fn capability_requests(
     operation_id: OperationId,
     capsule: &ProviderCapsule,
@@ -1012,6 +1026,7 @@ fn capability_requests(
     Ok(requests)
 }
 
+#[cfg(feature = "planned-operations")]
 fn auth_operation(
     capsule: &ProviderCapsule,
     operation_id: OperationId,
@@ -1055,12 +1070,14 @@ fn auth_operation(
     Ok(operation)
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TeleportLoginFlow {
     ExternalBrowser,
     ManualBrowser,
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, PartialEq, Eq)]
 pub struct TeleportAuthPlan {
     operation: ProviderAuthOperation,
@@ -1072,6 +1089,7 @@ pub struct TeleportAuthPlan {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl TeleportAuthPlan {
     pub fn operation(&self) -> &ProviderAuthOperation {
         &self.operation
@@ -1096,6 +1114,7 @@ impl TeleportAuthPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 impl fmt::Debug for TeleportAuthPlan {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -1110,6 +1129,7 @@ impl fmt::Debug for TeleportAuthPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_login(
     capsule: &ProviderCapsule,
     operation_id: OperationId,
@@ -1157,6 +1177,7 @@ pub fn build_login(
     })
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_logout(
     capsule: &ProviderCapsule,
     operation_id: OperationId,
@@ -1190,6 +1211,7 @@ pub fn build_logout(
     })
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TeleportSshPlan {
@@ -1212,6 +1234,7 @@ pub struct TeleportSshPlan {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl TeleportSshPlan {
     pub fn arguments(&self) -> &[String] {
         &self.arguments
@@ -1236,6 +1259,7 @@ impl TeleportSshPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 impl fmt::Debug for TeleportSshPlan {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -1252,6 +1276,7 @@ impl fmt::Debug for TeleportSshPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 fn binding_digest(
     capsule: &ProviderCapsule,
     context: &ProviderContextTemplate,
@@ -1281,6 +1306,7 @@ fn binding_digest(
     encoded
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_ssh(
     capsule: &ProviderCapsule,
     target: &str,
@@ -1332,6 +1358,7 @@ pub fn build_ssh(
     Ok((descriptor, plan))
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn validate_ssh_plan(
     plan: &TeleportSshPlan,
     capsule: &ProviderCapsule,

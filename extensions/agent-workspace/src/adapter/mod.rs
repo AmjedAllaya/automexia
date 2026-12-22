@@ -3,7 +3,7 @@
 //! [`Outcome`] back into the answer the agent expects.
 //!
 //! Formats here were checked against the vendors' hook documentation on
-//! 2026-12-08. They change quickly, so every field is read defensively: an
+//! 2026-12-22. They change quickly, so every field is read defensively: an
 //! unexpected shape yields an error, and the hook process then stays silent so
 //! the agent continues with its own prompts.
 
@@ -27,6 +27,37 @@ pub struct HookRegistration {
     /// Regular expression over the tool name or notification type, or `None`
     /// to see every occurrence.
     pub matcher: Option<&'static str>,
+    /// Seconds the agent gives the hook before it cancels it, or `None` to
+    /// keep the agent's own default. Set for events whose default is too short
+    /// for a command that starts a shell first.
+    pub timeout_seconds: Option<u32>,
+}
+
+impl HookRegistration {
+    /// A hook for every occurrence of `event`, with the agent's own timeout.
+    pub const fn new(event: &'static str) -> Self {
+        Self {
+            event,
+            matcher: None,
+            timeout_seconds: None,
+        }
+    }
+
+    /// Only the occurrences whose tool name or notification type matches.
+    pub const fn matching(self, matcher: &'static str) -> Self {
+        Self {
+            matcher: Some(matcher),
+            ..self
+        }
+    }
+
+    /// Give the hook `seconds` before the agent cancels it.
+    pub const fn within(self, seconds: u32) -> Self {
+        Self {
+            timeout_seconds: Some(seconds),
+            ..self
+        }
+    }
 }
 
 /// Where an agent keeps the user-level file that holds its hooks.

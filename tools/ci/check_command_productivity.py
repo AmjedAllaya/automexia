@@ -15,7 +15,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = ROOT / "tests/fixtures/command-productivity/cp0-contract-v1.json"
 THREATS_PATH = ROOT / "tests/fixtures/command-productivity/cp0-threats-v1.json"
-POLICY_DOCUMENT_MAX_BYTES = 262_144
+POLICY_DOCUMENT_MAX_BYTES = 393_216
 SCANNED_SOURCE_MAX_BYTES = 2_097_152
 SCANNED_SOURCE_MAX_FILES = 10_000
 EXPECTED_CONTRACT_SHA256 = (

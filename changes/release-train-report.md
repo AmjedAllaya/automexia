@@ -1,0 +1,3 @@
+Added
+
+- Keep a weekly go/no-go report in one train issue. After the Thursday preview, the Friday plan and the Saturday rehearsal, `tools/ci/train_report.py` rebuilds the report from the repository's data: one row per checklist line with pass, fail, warn, not run or unknown, a fix for every row that is not green, and a decision that never counts missing evidence as a pass. It writes only when the train is fully on or on a dispatch, keeps the text a person adds, creates the labels of `.github/release-labels.json` without editing any, and closes the train's own finished issues. Add the `Release blocker` and `Regression` issue forms, and see [Release train](../docs/RELEASE-TRAIN.md).
