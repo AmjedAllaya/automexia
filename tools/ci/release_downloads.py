@@ -29,6 +29,7 @@ METADATA_LABELS = {
     "SHA256SUMS": "Verification - SHA-256 checksums (SHA256SUMS)",
     "SHA256SUMS.minisig": "Verification - Checksum signature (SHA256SUMS.minisig)",
     "release-manifest.json": "Verification - Package inventory and source commit (.json)",
+    "update-info.json": "Changes in this release, readable by software (.json)",
     "automexia-terminal.spdx.json": "Dependency inventory - SPDX (.json)",
     "automexia-terminal.cdx.json": "Dependency inventory - CycloneDX (.json)",
 }
@@ -86,7 +87,8 @@ def download_guide(version: str) -> str:
         "All Linux packages require GNU libc (glibc) 2.35 or newer and the required desktop, font and audio libraries. "
         "The portable archive does not bypass those requirements. Alpine/musl is not supported by these builds.",
         "", "**Other files:** `SHA256SUMS`, its `.minisig` signature and `release-manifest.json` "
-        "are for verification. The SPDX and CycloneDX JSON files list dependencies. "
+        "are for verification. `update-info.json` lists this release's changes for software. "
+        "The SPDX and CycloneDX JSON files list dependencies. "
         "GitHub's Source code ZIP/tar.gz files contain source, not a ready-to-run app.", "",
     ])
     return "\n".join(rows)

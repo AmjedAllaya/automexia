@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""The signed update information is exact, bounded and built from the notes."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import update_info
+
+ROOT = Path(__file__).resolve().parents[2]
+NOTES = ROOT / "docs/public-release/FIRST-ALPHA-NOTES.md"
+COMMIT = "a" * 40
+SAMPLE = """# Automexia Terminal 1.2.3
+
+A small [release](https://example.invalid/x) of
+two lines.
+
+**New themes.** Adds `obsidian` and
+**bold** text.
+
+**Fixes.** One fix.
+
+Housekeeping about older releases stays out.
+
+## Choose your download
+
+**Not a change.** Below the first section.
+"""
+
+
+def build(notes: str = SAMPLE, **overrides) -> bytes:
+    arguments = {"version": "1.2.3", "commit": COMMIT, "notes": notes, "linux_glibc": "2.35", "macos": "11.0"}
+    arguments.update(overrides)
+    return update_info.build(**arguments)
+
+
+class NotesTests(unittest.TestCase):
+    def test_changes_and_summary_become_plain_text(self):
+        notes = update_info.parse_notes(SAMPLE, "1.2.3")
+        self.assertEqual(notes["summary"], "A small release of two lines.")
+        self.assertEqual(notes["sections"], [
+            {"title": "New themes", "text": "Adds obsidian and bold text."},
+            {"title": "Fixes", "text": "One fix."},
+        ])
+
+    def test_windows_line_endings_give_the_same_result(self):
+        self.assertEqual(update_info.parse_notes(SAMPLE.replace("\n", "\r\n"), "1.2.3"),
+                         update_info.parse_notes(SAMPLE, "1.2.3"))
+
+    def test_published_notes_parse_under_their_own_title(self):
+        text = NOTES.read_text(encoding="utf-8")
+        version = re.match(r"# Automexia Terminal (\S+)", text).group(1)
+        notes = update_info.parse_notes(text, version)
+        self.assertGreater(len(notes["sections"]), 0)
+        self.assertNotIn("](", json.dumps(notes))
+        update_info.validate(build(text, version=version), version=version, commit=COMMIT)
+
+    def test_a_title_for_another_version_fails_a_release_and_warns_a_rehearsal(self):
+        with self.assertRaises(update_info.UpdateInfoError):
+            update_info.parse_notes(SAMPLE, "1.2.4")
+        self.assertEqual(len(update_info.parse_notes(SAMPLE, "1.2.4", strict_title=False)["sections"]), 2)
+
+    def test_negative_and_boundary_notes_are_refused(self):
+        too_many = "# Automexia Terminal 1.2.3\n\nSummary.\n\n" + "\n\n".join(
+            f"**Change {index}.** Text." for index in range(update_info.MAX_SECTIONS + 1))
+        cases = {
+            "no title": "Just text.",
+            "no summary": "# Automexia Terminal 1.2.3\n\n**Change.** Text.",
+            "empty change": "# Automexia Terminal 1.2.3\n\nSummary.\n\n**Change.**",
+            "control character": "# Automexia Terminal 1.2.3\n\nSum\x1bmary.",
+            "invisible override": "# Automexia Terminal 1.2.3\n\nSum\u202emary.",
+            "long summary": "# Automexia Terminal 1.2.3\n\n" + "a" * (update_info.MAX_SUMMARY + 1),
+            "long change": "# Automexia Terminal 1.2.3\n\nSummary.\n\n**T.** " + "a" * (update_info.MAX_TEXT + 1),
+            "too many changes": too_many,
+        }
+        for name, text in cases.items():
+            with self.subTest(name=name), self.assertRaises(update_info.UpdateInfoError):
+                update_info.parse_notes(text, "1.2.3")
+
+
+class FileTests(unittest.TestCase):
+    def test_the_same_inputs_give_the_same_bytes_and_validate(self):
+        data = build()
+        self.assertEqual(data, build())
+        document = update_info.validate(data, version="1.2.3", commit=COMMIT)
+        self.assertEqual(document["tag"], "v1.2.3")
+        self.assertEqual(document["urgency"], "normal")
+        self.assertEqual(document["requires"],
+                         {"previous_version": None, "linux_glibc": "2.35", "macos": "11.0"})
+
+    def test_bad_inputs_are_refused(self):
+        for overrides in ({"commit": "a" * 39}, {"commit": "A" * 40}, {"urgency": "now"},
+                          {"linux_glibc": "two"}, {"macos": ""}, {"version": "1.2"}):
+            with self.subTest(**overrides), self.assertRaises(ValueError):
+                build(**overrides)
+
+    def test_another_release_or_a_changed_shape_is_refused(self):
+        document = json.loads(build())
+        changes = {
+            "version": "1.2.4", "tag": "v1.2.4", "source_commit": "b" * 40, "schema": 2,
+            "product": "other", "urgency": "now", "extra": True,
+            "requires": {"previous_version": None}, "notes": {"summary": "x"},
+        }
+        for key, value in changes.items():
+            altered = {**document, key: value}
+            with self.subTest(key=key), self.assertRaises(update_info.UpdateInfoError):
+                update_info.validate(json.dumps(altered).encode(), version="1.2.3", commit=COMMIT)
+        bad_section = {**document, "notes": {"summary": "s", "sections": [{"title": "t\n", "text": "x"}]}}
+        for data in (json.dumps(bad_section).encode(), b"\xff", b"[]", b'{"schema":1,"schema":1}',
+                     b" " * (update_info.MAX_BYTES + 1)):
+            with self.assertRaises(update_info.UpdateInfoError):
+                update_info.validate(data, version="1.2.3", commit=COMMIT)
+
+    def test_the_command_writes_once_and_never_replaces_a_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            notes = root / "notes.md"
+            notes.write_text(SAMPLE, encoding="utf-8")
+            output = root / update_info.NAME
+            command = [sys.executable, str(ROOT / "tools/ci/update_info.py"), "build",
+                       "--version", "1.2.3", "--commit", COMMIT, "--notes", str(notes),
+                       "--linux-glibc", "2.35", "--output", str(output)]
+            subprocess.run(command, check=True, capture_output=True)
+            first = output.read_bytes()
+            update_info.validate(first, version="1.2.3", commit=COMMIT)
+            self.assertEqual(json.loads(first)["requires"]["macos"], update_info.macos_minimum())
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            self.assertEqual(output.read_bytes(), first)
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.workflow = (ROOT / ".github/workflows/first-alpha.yml").read_text(encoding="utf-8")
+
+    def test_the_file_is_built_before_the_checksums_that_sign_it(self):
+        built = self.workflow.index("update_info.py build")
+        self.assertLess(built, self.workflow.index("xargs -0 sha256sum"))
+
+    def test_the_file_travels_with_both_bundles(self):
+        for path in ("release-assets/update-info.json", "bundle/update-info.json"):
+            self.assertIn(path, self.workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -296,7 +296,8 @@ reproducibility, dependency, accessibility and visual CI gates. Windows
 packages have no publisher signature. The universal macOS application has
 ad-hoc execution signatures and no Apple notarization. Neither is represented
 as OS-trusted. A minisign signature authenticates SHA256SUMS, including the
-manifest with its source identity, asset hashes and signing disclosures.
+manifest with its source identity, asset hashes and signing disclosures, and
+`update-info.json`, the release's changes in a form software can read.
 
 The build authorizes itself rather than trusting how it was started. Its first
 job runs `tools/ci/first_alpha.py resolve`, which accepts a build only from the
