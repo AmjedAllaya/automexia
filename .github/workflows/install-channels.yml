@@ -228,6 +228,7 @@ jobs:
           test ! -e "/Applications/Automexia Terminal.app"
           test ! -e "$HOME/.local/bin/automexia"
       - name: Install and remove with the Homebrew cask
+        timeout-minutes: 15
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
@@ -237,7 +238,12 @@ jobs:
           mkdir -p "$tap/Casks"
           cp "$RUNNER_TEMP/channels/homebrew/Casks/automexia.rb" "$tap/Casks/"
           brew trust automexia/local
-          brew style automexia/local
+          # Homebrew has no bottles for Intel macOS, where `brew style` compiles
+          # its linters for longer than the job may run. Both runners render the
+          # same cask, so Apple Silicon checks its style.
+          if [ "$RUNNER_ARCH" = ARM64 ]; then
+            brew style automexia/local
+          fi
           brew install --cask automexia/local/automexia
           app="/Applications/Automexia Terminal.app"
           test -d "$app"
