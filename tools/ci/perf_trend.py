@@ -59,6 +59,12 @@ HISTORY_LIMIT = 52          # records kept: a year of weekly runs
 BASELINE_WINDOW = 8         # newest records a baseline is taken from
 MIN_BASELINE = 3            # records a baseline needs before drift can be called
 DRIFT_FRACTION = 0.6        # a speedup under this share of its baseline is drift
+# A baseline counts for at most this many times its rule's floor. A speedup that
+# far above its floor comes from a fast side so small that timer resolution moves
+# it by a factor of two between runs on the same commit, so judging it against
+# its own median would call noise drift. Capped, the line still catches a fast
+# side that has become many times slower, which the floor alone would not.
+DRIFT_CAP_FACTOR = 50.0
 
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 CARGO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -284,19 +290,23 @@ def render_assessment(assessment: dict, note: str, recorded: bool, reason: str, 
     if note:
         lines += [note, ""]
     lines += [f"Baseline: the median of the newest {BASELINE_WINDOW} recorded runs, at least {MIN_BASELINE} needed. "
-              f"A speedup under {DRIFT_FRACTION:.0%} of its baseline is drift and fails the run. "
+              f"A speedup under {DRIFT_FRACTION:.0%} of its baseline is drift and fails the run; "
+              f"a baseline counts for at most {DRIFT_CAP_FACTOR:g} times the rule's floor, because a ratio "
+              "that large is mostly timer noise. "
               f"A median time more than {SLOWER_PERCENT:g}% above its baseline is only listed, "
               "because shared runners are noisy.", "",
               f"Recorded runs in the baseline window: {assessment['records']}.", ""]
-    lines += ["| Rule | Speedup | Baseline | Change | Result |", "| --- | ---: | ---: | ---: | --- |"]
+    lines += ["| Rule | Speedup | Baseline | Drift below | Change | Result |",
+              "| --- | ---: | ---: | ---: | ---: | --- |"]
     for row in assessment["rules"]:
         speedup = "n/a" if row["speedup"] is None else f"{row['speedup']:.3g}x"
         baseline = "n/a" if row["baseline"] is None else f"{row['baseline']:.3g}x"
+        limit = "n/a" if row["limit"] is None else f"{row['limit']:.3g}x"
         change = "n/a" if row["change_percent"] is None else f"{row['change_percent']:+.0f}%"
         result = {"steady": "steady", "drift": "DRIFT: well below its baseline",
                   "unmeasured": "no measurement",
                   "collecting": f"collecting ({row['samples']} of {MIN_BASELINE} runs)"}[row["status"]]
-        lines.append(f"| `{row['id']}` | {speedup} | {baseline} | {change} | {result} |")
+        lines.append(f"| `{row['id']}` | {speedup} | {baseline} | {limit} | {change} | {result} |")
     lines += ["", "| Benchmark | Median | Baseline | Change | |", "| --- | ---: | ---: | ---: | --- |"]
     for row in assessment["metrics"]:
         baseline = "n/a" if row["baseline_ns"] is None else human(row["baseline_ns"])
@@ -316,7 +326,7 @@ def annotations(assessment: dict) -> list[str]:
     for row in assessment["rules"]:
         if row["status"] == "drift":
             found.append(f"::error title=Performance drift::{row['id']} speedup {row['speedup']:.3g}x is "
-                         f"under {DRIFT_FRACTION:.0%} of its baseline {row['baseline']:.3g}x")
+                         f"under its drift line of {row['limit']:.3g}x (baseline {row['baseline']:.3g}x)")
     for row in assessment["metrics"]:
         if row["slower"]:
             found.append(f"::warning title=Slower median::{row['benchmark']} median {human(row['median_ns'])} "
@@ -428,7 +438,8 @@ def assess_trend(document: dict, history: dict) -> dict:
     """Judge a run against the median of the newest recorded runs.
 
     Statuses: ``collecting`` (too few earlier records for a baseline), ``steady``,
-    ``drift`` (a speedup under ``DRIFT_FRACTION`` of its baseline) and
+    ``drift`` (a speedup under its ``limit``: ``DRIFT_FRACTION`` of its baseline,
+    the baseline counted at most ``DRIFT_CAP_FACTOR`` times the rule's floor) and
     ``unmeasured`` (the run produced no speedup for the rule). Median times
     carry the same baseline and are only reported as ``slower``.
     """
@@ -437,11 +448,13 @@ def assess_trend(document: dict, history: dict) -> dict:
     for rule in document["rules"]:
         past = [item["speedups"][rule["id"]] for item in recent if rule["id"] in item["speedups"]]
         row = {"id": rule["id"], "speedup": rule["speedup"], "samples": len(past), "baseline": None,
-               "change_percent": None, "status": "unmeasured" if rule["speedup"] is None else "collecting"}
+               "limit": None, "change_percent": None,
+               "status": "unmeasured" if rule["speedup"] is None else "collecting"}
         if rule["speedup"] is not None and len(past) >= MIN_BASELINE:
             row["baseline"] = statistics.median(past)
+            row["limit"] = min(row["baseline"], rule["min_speedup"] * DRIFT_CAP_FACTOR) * DRIFT_FRACTION
             row["change_percent"] = (rule["speedup"] / row["baseline"] - 1.0) * 100.0
-            row["status"] = "drift" if rule["speedup"] < row["baseline"] * DRIFT_FRACTION else "steady"
+            row["status"] = "drift" if rule["speedup"] < row["limit"] else "steady"
         rules.append(row)
     metrics = []
     for name, value in sorted(document["metrics"].items()):

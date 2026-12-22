@@ -1,0 +1,25 @@
+[package]
+name = "automexia-update"
+description = "Pure rules for in-app updates: version ordering and verification of signed release metadata."
+publish = false
+build = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+minisign-verify = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+criterion = { workspace = true }
+
+[[bench]]
+name = "verify_release"
+harness = false

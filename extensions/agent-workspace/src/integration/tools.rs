@@ -120,7 +120,7 @@ pub struct DoctorArgs {
     pub json: bool,
 }
 
-fn path_extensions() -> Vec<String> {
+pub(super) fn path_extensions() -> Vec<String> {
     if !cfg!(windows) {
         return Vec::new();
     }

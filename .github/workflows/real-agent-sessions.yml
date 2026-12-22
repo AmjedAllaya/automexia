@@ -1,0 +1,176 @@
+name: Real agent sessions
+
+# Starts a real Claude Code and a real Codex with the hooks Automexia installs,
+# on Linux, Windows and macOS, and records what each one did. It runs only when
+# someone starts it by hand, because it spends the agents' vendors' API credit.
+#
+# Repository secrets (Settings, Secrets and variables, Actions):
+#   ANTHROPIC_API_KEY  a Claude API key, for Claude Code
+#   OPENAI_API_KEY     an OpenAI API key, for Codex
+# An agent whose secret is missing is reported as not run; with neither secret
+# the run fails, because it would check nothing.
+#
+# Each secret is handed only to the single step that runs its agent, after the
+# build, and the test gives the agent process only its own key. The agents run
+# in a fresh temporary configuration folder with a fixed prompt that makes one
+# `mkdir` call, so a session costs a few cents with the default small model.
+# See docs/TESTING.md, "Real agent sessions".
+
+on:
+  workflow_dispatch:
+    inputs:
+      claude_code_version:
+        description: Claude Code version from npm, such as 2.1.350, or latest
+        type: string
+        required: false
+        default: latest
+      codex_version:
+        description: Codex version from npm, such as 0.140.0, or latest
+        type: string
+        required: false
+        default: latest
+      claude_model:
+        description: Claude model name or alias; the small default keeps the cost low
+        type: string
+        required: false
+        default: haiku
+      codex_model:
+        description: Codex model name; empty uses Codex's own default
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: '1.96.1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '2'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+jobs:
+  sessions:
+    name: Real sessions (${{ matrix.runner }})
+    if: github.repository == 'AmjedAllaya/automexia' && github.actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2022, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - name: Check the inputs and which keys exist
+        id: plan
+        shell: bash
+        env:
+          CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
+          CODEX_VERSION: ${{ inputs.codex_version }}
+          CLAUDE_MODEL: ${{ inputs.claude_model }}
+          CODEX_MODEL: ${{ inputs.codex_model }}
+          HAS_ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          version='^(latest|[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)$'
+          model='^[A-Za-z0-9._:/-]{0,64}$'
+          [[ "$CLAUDE_CODE_VERSION" =~ $version ]] || { echo "::error::claude_code_version must be latest or a version number"; exit 1; }
+          [[ "$CODEX_VERSION" =~ $version ]] || { echo "::error::codex_version must be latest or a version number"; exit 1; }
+          [[ "$CLAUDE_MODEL" =~ $model ]] || { echo "::error::claude_model has characters a model name does not use"; exit 1; }
+          [[ "$CODEX_MODEL" =~ $model ]] || { echo "::error::codex_model has characters a model name does not use"; exit 1; }
+          echo "claude=$HAS_ANTHROPIC_KEY" >> "$GITHUB_OUTPUT"
+          echo "codex=$HAS_OPENAI_KEY" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_ANTHROPIC_KEY" != true ] && [ "$HAS_OPENAI_KEY" != true ]; then
+            echo "::error::Add a repository secret named ANTHROPIC_API_KEY or OPENAI_API_KEY; without one this run would check nothing."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify the repository toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          python tools/ci/rust_toolchain.py verify --kind development
+          cargo --version
+      - name: Build the hook program and the test, and run its checks that need no agent
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build -p automexia-agent-workspace --example real_session_hook --locked
+          cargo test -p automexia-agent-workspace --test real_sessions --locked
+      - name: Put npm's global programs on PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$(npm prefix --global)"
+          if [ "$RUNNER_OS" != Windows ]; then bin="$bin/bin"; fi
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Install Claude Code
+        if: steps.plan.outputs.claude == 'true'
+        shell: bash
+        env:
+          CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
+        run: |
+          set -euo pipefail
+          npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+      - name: Install Codex
+        if: steps.plan.outputs.codex == 'true'
+        shell: bash
+        env:
+          CODEX_VERSION: ${{ inputs.codex_version }}
+        run: |
+          set -euo pipefail
+          npm install --global --no-fund --no-audit "@openai/codex@${CODEX_VERSION}"
+      - name: Run real Claude Code sessions
+        if: steps.plan.outputs.claude == 'true'
+        shell: bash
+        env:
+          AUTOMEXIA_REAL_SESSION_ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AUTOMEXIA_REAL_SESSION_CLAUDE_MODEL: ${{ inputs.claude_model }}
+          AUTOMEXIA_REAL_SESSION_REPORT_DIR: ${{ runner.temp }}/real-agent-sessions
+        run: |
+          set -euo pipefail
+          cargo test -p automexia-agent-workspace --test real_sessions --locked -- --ignored --exact claude_code_runs_the_installed_hooks
+      - name: Run real Codex sessions
+        if: always() && steps.plan.outputs.codex == 'true'
+        shell: bash
+        env:
+          AUTOMEXIA_REAL_SESSION_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY }}
+          AUTOMEXIA_REAL_SESSION_CODEX_MODEL: ${{ inputs.codex_model }}
+          AUTOMEXIA_REAL_SESSION_REPORT_DIR: ${{ runner.temp }}/real-agent-sessions
+        run: |
+          set -euo pipefail
+          cargo test -p automexia-agent-workspace --test real_sessions --locked -- --ignored --exact codex_runs_the_installed_hooks
+      - name: Summarize what each agent did
+        if: always()
+        shell: bash
+        env:
+          CLAUDE_RAN: ${{ steps.plan.outputs.claude }}
+          CODEX_RAN: ${{ steps.plan.outputs.codex }}
+        run: |
+          dir="$RUNNER_TEMP/real-agent-sessions"
+          {
+            echo "## Real agent sessions on $RUNNER_OS"
+            echo
+            if [ "$CLAUDE_RAN" != true ]; then echo "Claude Code was **not run**: there is no ANTHROPIC_API_KEY repository secret."; echo; fi
+            if [ "$CODEX_RAN" != true ]; then echo "Codex was **not run**: there is no OPENAI_API_KEY repository secret."; echo; fi
+            found=false
+            for report in "$dir"/*.md; do
+              if [ -f "$report" ]; then found=true; cat "$report"; fi
+            done
+            if [ "$found" != true ]; then echo "No report was written; the step logs say why."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: real-agent-sessions-${{ runner.os }}
+          path: ${{ runner.temp }}/real-agent-sessions/
+          if-no-files-found: warn
+          retention-days: 7

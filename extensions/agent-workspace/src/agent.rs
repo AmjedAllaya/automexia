@@ -121,7 +121,8 @@ pub enum AgentState {
     /// The agent is recognized but sends no events, so its state is not known.
     #[default]
     Unknown,
-    /// A session started and no prompt has been given yet.
+    /// A session started and no prompt has been given yet, or the user
+    /// interrupted the turn and the agent waits for the next prompt.
     Idle,
     /// The agent is running a turn or a tool.
     Working,
