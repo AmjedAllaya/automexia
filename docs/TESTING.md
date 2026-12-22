@@ -1104,6 +1104,12 @@ python tools/ci/validate_repository.py
 git diff --check
 ```
 
+Some extension crates keep operations that no product surface runs yet behind
+the off-by-default `planned-operations` Cargo feature. A default build leaves
+them out, and so do their tests. CI checks and tests with `--all-features`; add
+that flag when you change such a crate, for example
+`cargo test -p automexia-devops-teleport --all-features --locked`.
+
 Use the narrower package and test owner first, then expand to the workspace.
 The contributor command `cargo ready` is the final local gate when applicable.
 Use the complete CI-equivalent command only when the change or policy requires
@@ -2980,6 +2986,8 @@ hardware, OS, toolchain, profile and configuration. This measures catalog,
 visibility, layout and draw emission, not GPU presentation or native compositor
 blur/transparency. Native platform verification remains separate evidence.
 
+`color_editor_paint_benchmark` reports the color editor's draw emission the same
+way, with sixteen saved colors on screen.
 
 The interface tests also exercise the settings publication decision, edit-to-renderer
 updates, header height at 100-300% scale, paint/hit/reservation agreement, grouped
@@ -3136,6 +3144,12 @@ and preview text cannot break the table or leave their code block; and the write
 shown to be idempotent, to keep a person's text, to stop on broken markers, to create only
 missing labels and to close only the train's own finished issues.
 
+`test_release_metrics.py` proves each delivery measure from GitHub-shaped answers: a
+normal stretch of weekly releases, a skipped week, a hotfix inside seven days, a withdrawn
+release, recovery from the severity label, fewer than four releasing weeks, the twelve-week
+window, the build time, re-runs and jobs without a runner, the time `main` stayed red and
+the advisory age. No text from GitHub reaches the table.
+
 The release train workflow's boundary is frozen by `test_free_plan_contract.py`:
 mutations of the cron line, an extra cron line, a changed trigger, a widened pull
 request path, a cancelling concurrency group, a weakened or removed off switch, the
@@ -3143,6 +3157,7 @@ fork exclusion, any write permission (at workflow, job or App token level), miss
 credential persistence settings, a changed timeout or runner, `continue-on-error`,
 a second environment, an environment or secret outside the smoke and prepare jobs, an
 upgrade check that loses its rehearsal condition, a runner or its warn-only default, a
+deep assurance start that loses a condition or starts another workflow, a
 prepare job that loses its decision, variable or simulated-clock condition, an App
 token that asks for a fourth permission or loses one of its three, a pull request gate
 that runs code from the pull request or stops skipping other branches and forks, and an

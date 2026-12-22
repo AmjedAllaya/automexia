@@ -90,6 +90,7 @@ pub extension_tables: ExtensionTables,
             "shell-integration",
             "ssh",
             "ssh-integration",
+            "update",
             "workspaces",
         }
         assert_reviewed_commands(

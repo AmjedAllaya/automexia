@@ -170,6 +170,12 @@ A release is started and published by the repository owner:
   creating the issue when it is missing and updating the same comment on later
   runs. Rehearsal jobs run in their own queue, so a long build does not hold up
   Friday's plan.
+- Every Thursday at 18:37 UTC, with the variable `on`, the train starts the Deep
+  assurance workflow ([`nightly.yml`](../.github/workflows/nightly.yml): fuzzing,
+  Miri, sanitizers, benchmark compilation, terminal conformance and the unsigned
+  package builds) on the default branch, so the report has a result of the week.
+  The report shows it as a warning for alpha releases and requires it for stable
+  ones.
 - A rehearsal that built its packages is followed by the upgrade check,
   `tools/ci/config_roundtrip.py`. It takes the newest published release older than
   the candidate, checks its signed `SHA256SUMS` against the public release key and
@@ -200,7 +206,8 @@ A release is started and published by the repository owner:
   check that has not happened is not run, and neither counts as a pass: a blocking
   row that is not a pass makes the decision no-go. The upgrade and configuration
   round trip is the exception while it only warns: its row then never stops a
-  release. The report informs a person and publishes nothing. Text written in the issue outside the
+  release. The report informs a person and publishes nothing, and ends with the
+  [delivery metrics](#delivery-metrics). Text written in the issue outside the
   train's markers is kept. With the variable `on` (or on a dispatch) the run also
   creates the labels of [`.github/release-labels.json`](../.github/release-labels.json)
   that are missing, never editing or deleting one, keeps one comment naming the
@@ -264,6 +271,47 @@ that cron together. `AUTOMEXIA_FREEZE_MODE` is `off`, `report` (the default, whi
 says it and never fails) or `enforce`. The check is not a required one yet, so
 enforcing is a later decision. When GitHub cannot be read, `report` says so and
 passes, and `enforce` fails.
+
+### Delivery metrics
+
+The weekly report ends with DORA's five delivery measures and a few supporting
+ones over the last twelve ISO weeks. `tools/ci/release_metrics.py` computes them
+from GitHub's own records; it can also be run by hand with `--repo OWNER/NAME`
+and a read token in `GH_TOKEN`, and `--json` prints the releases, issues and runs
+behind each number. Nothing is measured from the product, and no person is named.
+The measures inform and never change the go/no-go decision. When they cannot be
+read, the report says why.
+
+| Measure | How it is counted | Target |
+|---|---|---|
+| Deployment frequency | Published releases per week, from the first release in the window. Drafts do not count. | 1 per week |
+| Change lead time | The median from a pull request's merge into `main` to the publication of the first release that contains it. A release contains what merged up to the time of its tagged commit. | 5 days or less |
+| Failed deployment recovery time | For issues labelled `p1` or `p2`, the median from the first time the issue got the label to the publication of the first release that contains its closing. An issue closed as not planned does not count. An open issue and a fix that is not released yet are shown as awaiting a release. | p1 24 h, p2 72 h |
+| Change fail rate | The share of releases that were withdrawn, or received a hotfix within seven days. | 10% or less |
+| Deployment rework rate | The share of releases that were hotfixes. | 10% or less |
+| Trains released on a Sunday | Of the weeks that have a train issue and released something, those that released on a Sunday (UTC). | all |
+| Portable package size | The change of each portable package since the release before. | no surprise growth |
+
+A release is a hotfix when its notes have a line that starts
+`Hotfix for <version>:`, and it is withdrawn when they say
+`Withdrawn, do not install`. Until four weeks of the window released something,
+the rates and the build time say "not enough data".
+
+The supporting measures have no target:
+
+| Supporting measure | How it is counted |
+|---|---|
+| Release build time | The median wall-clock time of the successful first-alpha run of each release's commit. |
+| Re-runs, and jobs that got no runner | Extra attempts of those runs, and their jobs that ended before any runner took them. |
+| Time for a red `main` to pass again | The median from a failed CI run of a push to `main` to the next run that passed. Cancelled runs say nothing, and a failure fixed by re-running the same run is not seen. |
+| Open dependency advisory | The age of the dependency watch's open issue. |
+
+Two measures of the plan are not collected: the change in startup time between
+releases, because the performance trend writes it only to its run summary, and
+install or antivirus reports, which have no label of their own yet.
+
+When the train closes a finished week's issue, it adds one comment with the
+measures as a JSON block, so the history stays after the artifacts expire.
 
 ## Calendar
 
@@ -365,6 +413,8 @@ leaves the train silent.
   request after a `prepare` decision and rehearse it on Saturday. Set it to `off`, or delete it, to stop the schedule. The Saturday
   rehearsal costs hosted runner time on every platform, so leave the variable at
   `plan-only` until the release pull request is wanted.
+- To stop only the weekly deep assurance, set `AUTOMEXIA_TRAIN_DEEP` to `off`.
+  Its row in the report then needs a manual run of the workflow.
 - To cancel one prepared release, close its pull request: the train leaves a closed
   pull request closed. Reopen it to resume.
 - To skip one week without stopping the train, put the ISO week in

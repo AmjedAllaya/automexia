@@ -162,6 +162,13 @@ pub(super) fn package_windows_arm64(
     command.args([
         "-d",
         &define(
+            "UpdateHelperPath",
+            &binary.with_file_name("automexia-update-helper.exe"),
+        ),
+    ]);
+    command.args([
+        "-d",
+        &define(
             "IconPath",
             &workspace.join("assets/brand/automexia-terminal.ico"),
         ),
@@ -173,6 +180,13 @@ pub(super) fn package_windows_arm64(
         &define("ThirdPartyPath", &workspace.join("THIRD_PARTY_NOTICES.md")),
     ]);
     command.args(["-d", &define("ReadmePath", &workspace.join("README.md"))]);
+    command.args([
+        "-d",
+        &define(
+            "InstallReceiptPath",
+            &workspace.join("packaging/windows/install-receipt-arm64.json"),
+        ),
+    ]);
     command.args([
         "-d",
         &define("ShellIntegrationRoot", &workspace.join("shell-integration")),

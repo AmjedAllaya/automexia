@@ -580,6 +580,40 @@ class PublishTests(unittest.TestCase):
         for issue in (open_pr_week, later, human, other, pull):
             self.assertEqual(issue["state"], "open", issue["title"])
 
+    def releases(self) -> None:
+        for number, day in enumerate(("2026-11-29", "2026-12-06", "2026-12-13", "2026-12-20"), 1):
+            self.api.releases.append({"tag_name": f"v1.4.{number}-alpha", "published_at": f"{day}T18:00:00Z",
+                                      "body": "Notes", "assets": []})
+            self.api.tag_dates[f"v1.4.{number}-alpha"] = f"{day}T06:00:00Z"
+
+    def test_the_report_shows_the_delivery_measures(self) -> None:
+        self.releases()
+        result = self.publish()
+        body = self.api.issue(result["issue"])["body"]
+        self.assertIn("### Delivery metrics", body)
+        self.assertIn("| Deployment frequency | 1.0 releases per week |", body)
+        self.assertEqual(result["metrics"]["releasing_weeks"], 4)
+        self.assertEqual(self.publish()["actions"], [])
+
+    def test_a_closed_train_issue_keeps_its_measures(self) -> None:
+        self.releases()
+        old = self.api.add_issue(3, "Release train 2026-W50")
+        self.publish()
+        self.assertEqual(old["state"], "closed")
+        (comment,) = self.api.comments[3]
+        self.assertTrue(comment["body"].startswith(report_tool.METRICS_MARKER))
+        block = comment["body"].split("```json\n", 1)[1].split("\n```", 1)[0]
+        self.assertEqual(json.loads(block)["releasing_weeks"], 4)
+
+    def test_measures_that_cannot_be_read_do_not_stop_the_report(self) -> None:
+        self.api.faults.append(("GET", "/releases?", 500))
+        old = self.api.add_issue(3, "Release train 2026-W50")
+        result = self.publish()
+        body = self.api.issue(result["issue"])["body"]
+        self.assertIn("### Delivery metrics\n\nNot available: ", body)
+        self.assertIn("**Decision: NO-GO**", body)
+        self.assertEqual((old["state"], self.api.comments.get(3)), ("closed", None))
+
     def test_nothing_is_closed_when_the_open_pull_requests_are_not_known(self) -> None:
         old = self.api.add_issue(3, "Release train 2026-W50")
         for pulls in (None, {"train": [], "truncated": True}):
