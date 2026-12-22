@@ -1974,48 +1974,26 @@ fn notes_button_label(count: usize, compact: bool) -> String {
 
 fn hub_tabs(layout: &Layout) -> (Rect, Rect, Rect, Rect, Rect) {
     let gap = 6.0;
-    let width = if layout.compact { 34.0 } else { 92.0 };
-    let credentials = bounded_to(
-        Rect {
-            x: layout.close.x - gap - width,
-            y: layout.close.y,
-            width,
-            height: layout.close.height,
-        },
-        layout.card,
-    );
-    let providers = bounded_to(
-        Rect {
-            x: credentials.x - gap - width,
-            ..credentials
-        },
-        layout.card,
-    );
-    let workspaces = bounded_to(
-        Rect {
-            x: providers.x - gap - width,
-            y: providers.y,
-            width,
-            height: providers.height,
-        },
-        layout.card,
-    );
-    let connections = bounded_to(
-        Rect {
-            x: workspaces.x - gap - width,
-            y: workspaces.y,
-            width,
-            height: workspaces.height,
-        },
-        layout.card,
-    );
-    let profiles = bounded_to(
-        Rect {
-            x: connections.x - gap - width,
-            ..connections
-        },
-        layout.card,
-    );
+    // Each tab is wide enough for its label and shortcut key, so a long label
+    // such as "Connections" never runs into its neighbour.
+    let width = |wide: f32| if layout.compact { 34.0 } else { wide };
+    let before = |next: Rect, wide: f32| {
+        let width = width(wide);
+        bounded_to(
+            Rect {
+                x: next.x - gap - width,
+                y: next.y,
+                width,
+                height: next.height,
+            },
+            layout.card,
+        )
+    };
+    let credentials = before(layout.close, 80.0);
+    let providers = before(credentials, 98.0);
+    let workspaces = before(providers, 104.0);
+    let connections = before(workspaces, 112.0);
+    let profiles = before(connections, 72.0);
     (connections, workspaces, providers, credentials, profiles)
 }
 
@@ -4372,6 +4350,39 @@ mod tests {
             scan_note_count: 0,
             scan_notes: None,
             scan_notes_cursor: 0,
+        }
+    }
+
+    #[test]
+    fn section_tabs_hold_their_labels_without_overlapping() {
+        let presentation = presentation();
+        for width in [900.0, 1280.0] {
+            let layout = ConnectionHub::layout(&presentation, (width, 800.0, 1.0));
+            assert!(!layout.compact);
+            let (connections, workspaces, providers, vaults, saved) = hub_tabs(&layout);
+            // A 12 px label advances about 7.2 px a letter, followed by a gap
+            // and the 20 px shortcut key.
+            for (rect, label) in [
+                (connections, "Connections"),
+                (workspaces, "Workspaces"),
+                (providers, "Providers"),
+                (vaults, "Vaults"),
+                (saved, "Saved"),
+            ] {
+                assert!(rect.width >= label.len() as f32 * 7.2 + 27.0, "{label}");
+                assert!(rect.x >= layout.card.x, "{label}");
+            }
+            let row = [
+                saved,
+                connections,
+                workspaces,
+                providers,
+                vaults,
+                layout.close,
+            ];
+            for pair in row.windows(2) {
+                assert!(pair[0].x + pair[0].width <= pair[1].x, "{width}");
+            }
         }
     }
 
