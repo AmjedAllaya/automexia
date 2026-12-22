@@ -10040,6 +10040,40 @@ fn interface_header_tabs_sections_are_ordered_searchable_and_do_not_steal_focus(
 }
 
 #[test]
+fn command_spacing_rows_are_grouped_and_found_by_search_on_the_background_page() {
+    let base = rio_backend::config::Config::default();
+    for (width, height, scale) in [(360.0, 540.0, 1.0), (960.0, 740.0, 1.5)] {
+        let mut view = dependent_settings_view(
+            &base,
+            &Default::default(),
+            "interface.background.opacity",
+        );
+        view.fit(width, height, 16.0);
+        view.paint(&mut Raster::new(scale), theme());
+        let headings: Vec<_> = view.rows.iter().filter_map(|row| row.section).collect();
+        assert_eq!(
+            headings.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+            ["Command spacing"]
+        );
+        view.focus = Focus::Search;
+        assert!(view.paste("vertical spacing"));
+        view.paint(&mut Raster::new(scale), theme());
+        assert_eq!(
+            view.rows
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "interface.background.spacing-between-commands",
+                "interface.background.spacing-below-information-bar",
+                "interface.background.spacing-above-timestamp",
+            ]
+        );
+        assert_eq!(view.rows[0].section.unwrap().0, "Command spacing");
+    }
+}
+
+#[test]
 fn tag_style_font_picker_is_keyboard_accessible_and_returns_to_owning_row() {
     for single in [false, true] {
         let mut view = workflow_tag_view();
