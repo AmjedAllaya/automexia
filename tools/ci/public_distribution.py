@@ -22,7 +22,10 @@ from release_identity import is_alpha
 
 
 PUBLIC_REPOSITORY = "AmjedAllaya/automexia-releases"
-SOURCE_REPOSITORY = "AmjedAllaya/automexia-terminal"
+# The source repository was renamed when it became public. Authorization
+# compares names exactly, so this pin follows the current name; GitHub's
+# redirect from a former name is never treated as the same repository.
+SOURCE_REPOSITORY = "AmjedAllaya/automexia"
 RELEASE_OWNER = "AmjedAllaya"
 MAX_RELEASE_EVENT_BYTES = 1024 * 1024
 ROOT = Path(__file__).resolve().parents[2]

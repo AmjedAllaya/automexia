@@ -46,7 +46,7 @@ repository has since become public, which removes that plan limit; see
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
-| `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI run whose only failures are hosted jobs that never received a runner, at most twice; see [Runner capacity retry](#runner-capacity-retry) |
+| `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI or first-alpha build run whose only failures are hosted jobs that never received a runner (and the first-alpha gate that follows them), within a per-workflow attempt budget; see [Runner capacity retry](#runner-capacity-retry) |
 | `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
 | `.github/workflows/performance-trend.yml` | Weekly hosted Linux run of the same-run speedup rules, with the trend history and drift check (also manual) |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
@@ -97,7 +97,13 @@ Each run does three things:
 2. Compares each speedup with the median of the newest eight recorded runs
    (`perf_trend.py assess`). A speedup under 60% of that baseline is drift: the
    fix is still above its floor but has lost most of its margin, so the run
-   fails and names the rule in the job summary and as an error annotation.
+   fails and names the rule in the job summary and as an error annotation. A
+   baseline counts for at most 50 times the rule's own floor: a ratio that far
+   above its floor comes from a fast side of a few hundred nanoseconds, where
+   timer resolution alone moves the ratio by a factor of two between runs on the
+   same commit, so comparing it with its own median would turn noise into red
+   runs. The summary's "Drift below" column shows the line each rule is judged
+   against, and a fast side that became many times slower still crosses it.
    Median times are listed with the same baseline, and a median more than 25%
    above it is only a warning, because shared runners are noisy and a single
    machine generation change can move every absolute time. A baseline needs at
@@ -226,14 +232,19 @@ Nothing was compiled, so the red check says nothing about the change, yet it
 stayed red until someone re-ran it by hand.
 
 A running workflow cannot re-run itself, so `runner-capacity-retry.yml` reacts to
-the finished `CI` run and `tools/ci/retry_unacquired_jobs.py` makes the decision.
-It re-runs the failed jobs of that run only when all of these hold:
+the finished `CI` run and to the finished `First alpha release` build, and
+`tools/ci/retry_unacquired_jobs.py` makes the decision. It re-runs the failed
+jobs of that run only when all of these hold:
 
-- the workflow is on the reviewed allow-list (`.github/workflows/ci.yml` only;
-  release and publication workflows are never re-run automatically) and the run
+- the workflow is on the reviewed allow-list (`.github/workflows/ci.yml` and
+  `.github/workflows/first-alpha.yml`; the owner's publication step, the stable
+  release and every other workflow are never re-run automatically) and the run
   came from this repository, so a fork's run is left for a maintainer;
-- the run finished as `failure` or `cancelled` and has fewer than three attempts,
-  which allows the original attempt plus at most two automatic re-runs;
+- the run finished as `failure` or `cancelled` and has fewer attempts than its
+  workflow's budget: three for `CI` (the original attempt plus at most two
+  automatic re-runs) and five for the first-alpha build, whose six macOS jobs
+  run for hours and lost a runner in three of the four attempts of the first
+  proof run on 2026-12-21;
 - every job that did not succeed or skip is `cancelled` or `failed`, ran no step,
   never held a runner, and has a failure-level annotation containing the
   signature above. The GitHub notice "jobs targeting macOS arm64 runners may
@@ -242,7 +253,19 @@ It re-runs the failed jobs of that run only when all of these hold:
 One job that did run and did not pass therefore prevents the re-run, and so does
 a job cancelled by a newer push or by a person, because neither carries the
 annotation. A real test, policy or compile failure is never retried or hidden;
-the job list is also refused when it is truncated. Each decision is printed as one
+the job list is also refused when it is truncated.
+
+The first-alpha build has one more kind of job: `Require every first-alpha
+platform and quality gate` and, in a rehearsal, `Record rehearsal evidence` run
+even when a job they wait for did not run, and then fail only because of it. When
+at least one job never received a runner, these two named jobs may be among the
+failures; they are re-run with it and are never the reason for the retry. On
+their own, with any other job that did run and fail, or in any other workflow,
+they are an ordinary failure and prevent the re-run. If a gate fails again for a
+real reason, the next attempt stops the retry, and the attempt budget bounds the
+cost either way. The re-run builds and signs the same commit with the same
+secret as the first attempt and never publishes: publication stays the owner's
+separate step. Each decision is printed as one
 JSON line and added to the job summary, including why a run was not re-run.
 
 - The workflow checks out only the default branch and calls the Actions API. It
@@ -253,27 +276,32 @@ JSON line and added to the job summary, including why a run was not re-run.
   `zizmor: ignore[dangerous-triggers]` comment, on that trigger, and rejects
   `ref`, `repository`, artifact, cache and secret use.
 - The cost is bounded: each automatic attempt waits at most the same 15 minutes for
-  a runner, so a run that never gets a macOS runner stops after three attempts
-  with the failure still visible, and a run that does get one finishes in about
-  four minutes. A macOS job that eventually runs bills the same as a first try.
+  a runner, so a `CI` run that never gets a macOS runner stops after three
+  attempts and a first-alpha run after five, with the failure still visible. A
+  `CI` run that does get one finishes in about four minutes. A macOS job that
+  eventually runs bills the same as a first try, and a first-alpha re-run repeats
+  only the failed jobs and the jobs that wait for them.
 - Setting the repository variable `AUTOMEXIA_CI_CAPACITY_RETRY` to `off` skips the
   workflow; removing the variable turns it back on.
-- Manual dispatch with a CI `run_id` reports the decision for any run without
+- Manual dispatch with a `CI` or first-alpha `run_id` reports the decision for any run without
   changing anything. Tick `apply` to let it re-run. This is also the way to check
   the behavior after a change, because a `workflow_run` workflow cannot run from
   a pull request: GitHub uses the copy on the default branch.
 - `test_retry_unacquired_jobs.py` pins the decision with the real API shapes of a
   capacity failure: re-run, mixed failure, newer-push cancellation, notice-only
-  annotation, attempt budget, fork, other workflow, truncated list, malformed
-  input and API failure. `check_free_plan_contract.py` freezes the trigger,
-  permissions, off switch, `APPLY` rule, timeout, single job, and the absence of
-  pull request code, secrets, and compilation.
+  annotation, attempt budget per workflow, fork, other workflow, truncated list,
+  malformed input and API failure, and for the first-alpha build the aggregate
+  gate that follows a lost runner, the same gate on its own, beside a real
+  failure, or in `CI`. `check_free_plan_contract.py` freezes the two-workflow
+  trigger, both workflow names, permissions, off switch, `APPLY` rule, timeout,
+  single job, and the absence of pull request code, secrets, and compilation.
 
 The 15-minute wait and the notice are GitHub's, so this does not make a missing
 runner available; it removes the manual step and the unread red check. A pull
-request whose macOS job still fails after three attempts, or from a fork, needs
-**Re-run failed jobs** from the Checks tab after capacity returns. Do not merge
-it with that job red and never treat the cancellation as a pass.
+request whose macOS job still fails after three attempts, a release build that
+still fails after five, or a run from a fork, needs **Re-run failed jobs** from
+the Checks tab after capacity returns. Do not merge it with that job red and
+never treat the cancellation as a pass.
 
 ## Build performance and artifact isolation
 
@@ -905,6 +933,29 @@ the three security settings with the repository's own settings API calls.
 | Collaborators and pending invitations | one collaborator (the owner, administrator), no pending invitations; the `CODEOWNERS` user has push access | A second reviewer is release-train step 35 |
 | Rulesets and tag rules | none on `main` or `v*` | Planned: release-train step 34 |
 
+A maintenance session read the repository again at 22:06 UTC the same day with
+its own token. Secret scanning, push protection and private vulnerability
+reporting read back as enabled, Dependabot and immutable releases stayed
+enabled, and there were still no rulesets, tag rules or classic protection, so
+the owner's changes held and nothing else had moved.
+
+Ten rows need a repository administrator's token, such as the owner's GitHub
+CLI login. A maintenance session's token reports them as not readable, and the
+audit says so instead of guessing. Re-read them with an administrator's token
+after changing any of these settings:
+
+- Actions policy, default `GITHUB_TOKEN` permissions, and approval before
+  outside contributors' workflows run.
+- Repository secret names and repository variable names.
+- Environments and their protection rules.
+- Code scanning results uploaded.
+- Collaborators, pending invitations, and whether every `CODEOWNERS` user has
+  push access.
+
+Every row the owner's run read on 2026-12-21 is either already fine or listed
+above with the release-train step that changes it, so no administrator row is
+waiting for a reading.
+
 Stale claims corrected in the same change: this document, both guides in
 `.github/` that described a private repository, `.github/SECURITY-BOUNDARIES.md`,
 `GOVERNANCE.md`, `CONTRIBUTING.md`, the feature lists in
@@ -919,8 +970,20 @@ Stale claims left for the step that changes their owner:
 |---|---|---|
 | The contract mode is named `github-free-private`, and the stable-release finding `github-free-private-manual-governance` carries the same name | `.github/repository-protection.json`, `.github/scripts/check_free_plan_contract.py`, `tools/ci/stable_release.py` | Release-train step 34, which rewrites the contract when enforcement turns on |
 | The free-plan contract rejects artifact attestations, dependency review and environments as paid-only private features | `.github/scripts/check_free_plan_contract.py` | Lifted by the steps that adopt each feature: 26, 32 and 23 |
-| The source repository is named `AmjedAllaya/automexia-terminal`; the Linux Early Access authorizer compares the live repository name with it | `tools/ci/public_distribution.py`, `tests/assurance/release-trust-policy-v1.json`, `Cargo.toml` package metadata, the configuration starter link | Release-train step 4, which already edits `public_distribution.py` |
 | Releases are described as produced under the private plan without attestations | `docs/RELEASE-TRUST.md` | Release-train step 26 |
+
+The source repository's former name, which this table first assigned to
+release-train step 4, was corrected on 2026-12-21 because step 4 shipped
+without it. The Linux Early Access authorizer now pins `AmjedAllaya/automexia`
+and rejects the former name, and the release trust policy, the `Cargo.toml`
+package links, the documentation link in the application and in new
+configuration files, the security-report link in the issue chooser and
+`SECURITY.md`, the WSL clone command and the secret upload commands name the
+current repository. `tools/ci/test_source_repository_identity.py` keeps every
+pinned copy equal to `EXPECTED_REPOSITORY` in
+`tools/ci/repository_protection.py` and fails when a tracked file outside
+accepted ADRs, dated research audits and links to past workflow runs names the
+former repository.
 
 Accepted ADRs and dated research audits keep their historical wording; a later
 ADR records a changed decision.

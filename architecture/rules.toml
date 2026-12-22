@@ -124,7 +124,7 @@ reason = "The VT state carries the product's terminal protocol types."
 # not listed has none. Lower the number when the count drops.
 
 [engine_product_references]
-rio-backend = 31
+rio-backend = 32
 rio-vt = 90
 rio-window = 5
 sugarloaf = 6
