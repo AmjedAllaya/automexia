@@ -471,6 +471,13 @@ desktop program starting; confirm in the process list that no second
 `automexia.exe` appears per gated call, and that the delay before an answer
 feels immediate.
 
+The agent half of this round trip (the real agent runs the installed hook, and an
+allow rule, a deny rule and an approved or refused card each decide as described)
+is automated for API-key sessions by the manual `Real agent sessions` workflow;
+see [Real agent sessions](TESTING.md#real-agent-sessions). What stays manual is the
+board in its own pane, Codex's interactive hook trust, and the `amx.exe` process
+list and latency on Windows.
+
 ### AGENT-02 — agent in WSL, board on Windows
 
 Run the board on Windows and an agent inside WSL, with its hooks installed using

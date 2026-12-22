@@ -425,6 +425,16 @@ def plan(tree: Tree, version: str, date: datetime.date, notes: list[str], tags: 
     return changes
 
 
+def highlights_from_release_notes(root: Path, version: str) -> list[str]:
+    """The release highlights, one line each, so the Debian changelog says what the notes say."""
+    from release_notes import NotesError, highlights_of, read_notes
+
+    try:
+        return highlights_of(read_notes(root, version))
+    except (NotesError, ValueError) as error:
+        raise VersionError(f"could not read the highlights of the release notes: {error}") from None
+
+
 def write_all(root: Path, changes: dict[str, str]) -> None:
     """Replace every changed file, restoring the originals if any replacement fails."""
     originals: dict[str, bytes] = {}
@@ -454,6 +464,9 @@ def main(argv: list[str] | None = None) -> int:
     change.add_argument("version")
     change.add_argument("--date", required=True, help="release date, YYYY-MM-DD")
     change.add_argument("--note", action="append", default=[], help="a Debian changelog bullet; repeat for more")
+    change.add_argument("--from-release-notes", action="store_true",
+                        help="take the Debian changelog bullets from the highlights of the new version's release notes "
+                             "(docs/public-release/notes/<version>.md) instead of --note")
     change.add_argument("--published-tag", action="append", default=[],
                         help="a tag that already exists; repeat for more. Local git tags are read too, "
                              "so fetch tags first, or list them here, for the check to see every release")
@@ -467,7 +480,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"PASS: {check(root)} version-bearing files agree with the workspace version")
         else:
             tree = Tree(root)
-            changes = plan(tree, args.version, parse_date(args.date, "--date"), args.note,
+            notes = args.note
+            if args.from_release_notes:
+                if notes:
+                    raise VersionError("give either --note or --from-release-notes, not both")
+                notes = highlights_from_release_notes(root, args.version)
+            changes = plan(tree, args.version, parse_date(args.date, "--date"), notes,
                            published_tags(root, args.published_tag, not args.no_git_tags))
             write_all(root, changes)
             print(f"Set the workspace version to {args.version}; updated {len(changes)} files:")

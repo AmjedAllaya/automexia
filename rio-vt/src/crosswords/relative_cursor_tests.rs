@@ -266,3 +266,65 @@ fn moves_without_a_region_still_cover_the_whole_screen() {
     parser.advance(&mut term, b"\x1b[99F");
     assert_eq!(cursor(&term), (0, 0));
 }
+
+// CBT (`CSI Z`) goes back to the previous tab stop, or to the first column when
+// no stop comes before the cursor, and it drops a pending wrap like any other
+// cursor move. The default stops include column one, so a screen needs its
+// stops cleared (TBC) for the second case to happen.
+
+/// A twenty column screen with tab stops at columns 5 and 10 only (1-based).
+fn with_two_tab_stops() -> (Crosswords<VoidListener>, Processor) {
+    let (mut term, mut parser) = terminal(20, 3);
+    parser.advance(&mut term, b"\x1b[3g\x1b[1;5H\x1bH\x1b[1;10H\x1bH");
+    (term, parser)
+}
+
+#[test]
+fn cbt_moves_to_the_previous_tab_stop() {
+    let (mut term, mut parser) = with_two_tab_stops();
+    parser.advance(&mut term, b"\x1b[1;8H\x1b[Z");
+    assert_eq!(cursor(&term), (0, 4));
+}
+
+#[test]
+fn cbt_with_no_stop_before_the_cursor_goes_to_the_first_column() {
+    let (mut term, mut parser) = with_two_tab_stops();
+    parser.advance(&mut term, b"\x1b[1;4H\x1b[Z");
+    assert_eq!(cursor(&term), (0, 0));
+
+    // With every stop cleared it still reaches the edge.
+    let (mut term, mut parser) = terminal(20, 3);
+    parser.advance(&mut term, b"\x1b[3g\x1b[1;12H\x1b[Z");
+    assert_eq!(cursor(&term), (0, 0));
+}
+
+#[test]
+fn cbt_counts_each_stop_and_ends_at_the_first_column() {
+    let (mut term, mut parser) = with_two_tab_stops();
+    parser.advance(&mut term, b"\x1b[1;13H\x1b[2Z");
+    assert_eq!(cursor(&term), (0, 4));
+
+    let (mut term, mut parser) = with_two_tab_stops();
+    parser.advance(&mut term, b"\x1b[1;13H\x1b[3Z");
+    assert_eq!(cursor(&term), (0, 0));
+
+    let (mut term, mut parser) = with_two_tab_stops();
+    parser.advance(&mut term, b"\x1b[1;13H\x1b[99Z");
+    assert_eq!(cursor(&term), (0, 0));
+}
+
+#[test]
+fn cbt_drops_a_pending_wrap() {
+    let (mut term, mut parser) = with_two_tab_stops();
+    parser.advance(&mut term, b"\x1b[1;1H01234567890123456789");
+    assert!(term.grid.cursor.should_wrap);
+
+    parser.advance(&mut term, b"\x1b[Z");
+    assert_eq!(cursor(&term), (0, 9));
+    assert!(!term.grid.cursor.should_wrap);
+
+    // The next character lands at the stop instead of wrapping to the next row.
+    parser.advance(&mut term, b"X");
+    assert_eq!(term.grid[Line(0)][Column(9)].c(), 'X');
+    assert_eq!(cursor(&term), (0, 10));
+}

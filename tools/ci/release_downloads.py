@@ -8,6 +8,9 @@ from pathlib import Path
 
 from release_identity import release_tag
 
+REPOSITORY_URL = "https://github.com/AmjedAllaya/automexia"
+NOTES_DIRECTORY = "docs/public-release/notes"
+
 
 # Slots match the manifest owner's eleven-package matrix. Native build filenames
 # stay internal; public names are assigned before SBOM/checksum generation.
@@ -29,6 +32,7 @@ METADATA_LABELS = {
     "SHA256SUMS": "Verification - SHA-256 checksums (SHA256SUMS)",
     "SHA256SUMS.minisig": "Verification - Checksum signature (SHA256SUMS.minisig)",
     "release-manifest.json": "Verification - Package inventory and source commit (.json)",
+    "update-info.json": "Changes in this release, readable by software (.json)",
     "automexia-terminal.spdx.json": "Dependency inventory - SPDX (.json)",
     "automexia-terminal.cdx.json": "Dependency inventory - CycloneDX (.json)",
 }
@@ -55,10 +59,16 @@ def is_windows_package(filename: str) -> bool:
     return filename.endswith((*suffixes, "-pc-windows-msvc.zip", "-pc-windows-msvc.msi"))
 
 
+def notes_path(version: str) -> str:
+    """Where the notes of one release live in the repository; one file per version, kept forever."""
+    release_tag(version)  # rejects anything that is not a well-formed release version
+    return f"{NOTES_DIRECTORY}/{version}.md"
+
+
 def download_guide(version: str) -> str:
     tag = release_tag(version)
     names = package_names(version)
-    base = f"https://github.com/AmjedAllaya/automexia/releases/download/{tag}/"
+    base = f"{REPOSITORY_URL}/releases/download/{tag}/"
     rows = ["## Choose your download", "", "| Download | Use this when |", "|---|---|"]
     descriptions = {
         "Windows x64 MSI": "Install on an Intel or AMD 64-bit Windows PC (most PCs).",
