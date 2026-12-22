@@ -1,6 +1,7 @@
 pub mod bell;
 pub mod bindings;
 pub mod builtin_themes;
+pub mod check;
 // `colors` and `ConfigError` moved to the `rio-vt` core crate; re-export
 // so `rio_backend::config::{colors, ConfigError}` keep resolving.
 pub use rio_vt::config::{colors, ConfigError};

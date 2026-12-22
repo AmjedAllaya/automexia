@@ -1,0 +1,40 @@
+{
+  "bump": "patch",
+  "candidate_version": "0.0.7-alpha",
+  "channel": "alpha",
+  "decision": "prepare",
+  "facts": {
+    "cargo_version": "0.0.6-alpha",
+    "fragments": {
+      "breaking": 0,
+      "categories": {
+        "Added": 1,
+        "Changed": 0,
+        "Deprecated": 0,
+        "Fixed": 1,
+        "Removed": 0,
+        "Security": 0
+      },
+      "entries": 2,
+      "fragments": 2,
+      "problems": [],
+      "user_visible": true
+    },
+    "previous_release": {
+      "published_at": "2026-12-21T10:37:00Z",
+      "tag": "v0.0.6-alpha",
+      "version": "0.0.6-alpha"
+    }
+  },
+  "flags": [],
+  "head": "9f3c2a1b7d5e4f60a8b9c0d1e2f3a4b5c6d7e8f9",
+  "kind": "plan",
+  "now": "2026-12-25T14:41:00Z",
+  "reasons": [],
+  "release_date": "2026-12-27",
+  "schema": 1,
+  "state_digest": "sha256:26a056477b173c8a71f33603088699376125f163e17feda1da4770c635f6add2",
+  "summary": "**Train 2026-W52: prepare 0.0.7-alpha** (patch bump) from ` 9f3c2a1 `, the head of the default branch, for Sunday 2026-12-27.\n",
+  "train": "2026-W52",
+  "version": "0.0.7-alpha"
+}

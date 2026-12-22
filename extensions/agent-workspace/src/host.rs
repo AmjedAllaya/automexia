@@ -517,6 +517,28 @@ mod tests {
     }
 
     #[test]
+    fn an_interrupted_turn_releases_the_hook_that_waits_for_its_card() {
+        let mut f = fixture(None);
+        let request = bash_request(EventKind::PermissionRequest, "make");
+        f.spool.submit(&request).unwrap();
+        f.host.pump();
+        assert_eq!(f.host.workspace().pending().len(), 1);
+        let mut interrupt = bash_request(EventKind::Interrupt, "");
+        interrupt.event.tool = None;
+        f.spool.submit(&interrupt).unwrap();
+        assert!(f.host.pump());
+        // The card is gone, the hook is told to stand down, and an answer typed
+        // afterwards finds nothing to answer.
+        assert!(f.host.workspace().pending().is_empty());
+        assert_eq!(answer(&f.spool, &request), Outcome::Defer);
+        assert!(f
+            .host
+            .command(BoardCommand::Approve(Some(1)))
+            .unwrap()
+            .contains("No approval"));
+    }
+
+    #[test]
     fn the_heartbeat_is_refreshed_on_schedule() {
         let mut f = fixture(None);
         let before = f.host.last_heartbeat_ms;

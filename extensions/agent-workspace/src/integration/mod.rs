@@ -29,6 +29,7 @@ mod console;
 mod environment;
 mod facts;
 mod settings;
+mod setup;
 mod tools;
 
 use std::ffi::OsString;

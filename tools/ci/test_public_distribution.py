@@ -29,12 +29,15 @@ SPEC.loader.exec_module(DISTRIBUTION)
 VERSION = "1.2.3"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 REPOSITORY = "AmjedAllaya/automexia-releases"
+# The source repository's former name, built from parts so the scan in
+# test_source_repository_identity.py does not count this negative case.
+RETIRED_SOURCE = "AmjedAllaya/" + "automexia-terminal"
 
 
 def owner_release_event() -> dict:
     # Public project identities are intentional; no live account/event is copied.
     owner = {"login": "AmjedAllaya", "type": "User"}
-    repo = {"full_name": "AmjedAllaya/automexia-terminal"}
+    repo = {"full_name": "AmjedAllaya/automexia"}
     return {
         "action": "closed", "repository": copy.deepcopy(repo),
         "sender": copy.deepcopy(owner),
@@ -52,7 +55,7 @@ def owner_release_event() -> dict:
 class OwnerReleaseAuthorizationTests(unittest.TestCase):
     def authorize(self, payload: object, **overrides: str) -> str:
         arguments = {
-            "event_name": "pull_request", "repository": "AmjedAllaya/automexia-terminal",
+            "event_name": "pull_request", "repository": "AmjedAllaya/automexia",
             "actor": "AmjedAllaya", "triggering_actor": "AmjedAllaya",
             "commit": COMMIT, "current_main": COMMIT,
         }
@@ -66,7 +69,11 @@ class OwnerReleaseAuthorizationTests(unittest.TestCase):
         for name, values in {
             "actor": ("alice", "AmjedAllaya[bot]", ""),
             "triggering_actor": ("alice", "AmjedAllaya[bot]", ""),
-            "repository": ("alice/automexia-terminal", "AmjedAllaya/automexia-releases", ""),
+            "repository": (
+                "alice/automexia", "AmjedAllaya/automexia-releases",
+                # The former name of the source repository is not the source.
+                RETIRED_SOURCE, "",
+            ),
             "event_name": ("workflow_dispatch", "pull_request_target", "push", ""),
             "commit": ("a" * 40, "0" * 40, "bad", ""),
             "current_main": ("a" * 40, "0" * 40, "bad", ""),
@@ -79,7 +86,9 @@ class OwnerReleaseAuthorizationTests(unittest.TestCase):
     def test_untrusted_event_mutations_never_authorize(self) -> None:
         mutations = {
             ("action",): ("opened", "synchronize", None),
-            ("repository", "full_name"): ("alice/automexia-terminal", None),
+            ("repository", "full_name"): (
+                "alice/automexia", RETIRED_SOURCE, None,
+            ),
             ("sender", "login"): ("alice", "", "AmjedAllaya\n"),
             ("sender", "type"): ("Bot", None),
             ("pull_request", "user", "login"): ("alice", None),
@@ -92,8 +101,8 @@ class OwnerReleaseAuthorizationTests(unittest.TestCase):
             ("pull_request", "merge_commit_sha"): ("a" * 40, "0" * 40, COMMIT + "\n", None),
             ("pull_request", "head", "sha"): ("", "0" * 40, "b" * 39, "b" * 41, None),
             ("pull_request", "base", "ref"): ("release", "main\n", None),
-            ("pull_request", "head", "repo", "full_name"): ("alice/automexia-terminal", None),
-            ("pull_request", "base", "repo", "full_name"): ("alice/automexia-terminal", None),
+            ("pull_request", "head", "repo", "full_name"): ("alice/automexia", None),
+            ("pull_request", "base", "repo", "full_name"): ("alice/automexia", None),
             ("pull_request", "head", "ref"): (
                 "release/1.2.3", "release/linux/1.2.3-rc.1", "release/linux/01.2.3",
                 "release/linux/1.2.3\necho bad", "release/linux/" + "1" * 100, None,
@@ -196,7 +205,7 @@ class OwnerReleaseAuthorizationTests(unittest.TestCase):
             event = Path(temporary) / "event.json"
             event.write_text(json.dumps(owner_release_event()), encoding="utf-8")
             argv = ["authorize-release", "--event", str(event), "--event-name", "pull_request",
-                    "--repository", "AmjedAllaya/automexia-terminal", "--actor", "AmjedAllaya",
+                    "--repository", "AmjedAllaya/automexia", "--actor", "AmjedAllaya",
                     "--triggering-actor", "AmjedAllaya", "--commit", COMMIT, "--current-main", COMMIT]
             stdout, stderr = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):

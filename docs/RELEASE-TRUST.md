@@ -287,6 +287,30 @@ and the expected public publisher. Apple notarization likewise requires Apple
 credentials and a native macOS release host. Local source tests cannot replace
 either external trust decision.
 
+## Release bot
+
+The weekly release train prepares a release with a GitHub App, never with a personal
+token. The trust consequences are these:
+
+- The App's private key exists only as the secret `AUTOMEXIA_RELEASE_APP_PRIVATE_KEY` in
+  the `release-prepare` environment, which the owner limits to the default branch. Only
+  the train's smoke and prepare jobs name it, and the repository contract tests fail if
+  any other workflow does.
+- Each run mints a token that lives for one hour, covers this repository only and asks for
+  the least permission the job needs: Administration read for the smoke test, and
+  Contents, Pull requests and Issues write for the preparation. The App holds no
+  Workflows, Secrets or Actions write permission, so it cannot change a workflow, read a
+  secret or start another one.
+- The preparation commits only versions, the assembled changelog, consumed fragments and
+  one notes file to a `train/<version>` branch and opens a pull request. It cannot merge,
+  tag, publish or sign a release: those stay with a person, the review rules of the
+  default branch and the signing and publication steps described in this document.
+- A pull request gate recomputes every file of the preparation from the commit the
+  branch was cut from and rejects any other changed path, so a reviewer approves the
+  release and nothing else.
+- Compromise response: suspend or uninstall the App, delete the environment secret and
+  delete the key in the App's settings. The train then prepares nothing and says why.
+
 ## Owner-authorized first alpha
 
 The owner-authorized alpha channel uses the explicit unsigned distribution mode
@@ -307,6 +331,15 @@ file builds each week's alpha, and its structure test fails if a version literal
 an extra trigger, a job-level actor condition, inherited secrets or a wider
 permission appears. The workflow keeps read-only repository permissions and
 still never publishes.
+
+A rehearsal of the same workflow signs with a key generated inside its signing
+job, verified in the same job and deleted with it, so the release signing key is
+never exposed to a build that only practises. Its artifacts carry a different name,
+a marker file and the manifest channel `rehearsal`, and the owner's publisher
+refuses a run whose rehearsal evidence job ran, a bundle with the marker or the
+throwaway key, and any manifest that does not name the release channel. The
+rehearsal's evidence record lists every job's result and the package and SBOM
+inventory, and is the input the release decision reads.
 
 Release identity has one hand-typed source: the workspace version in the root
 `Cargo.toml`. `tools/ci/release_identity.py` accepts `X.Y.Z` and `X.Y.Z-alpha`

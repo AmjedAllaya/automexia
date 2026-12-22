@@ -89,6 +89,20 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 owner.validate_run(run, jobs + [{**skipped, **change}], SHA, RUN_ID)
 
+    def test_a_rehearsal_run_can_never_be_published(self):
+        run, jobs = native_evidence()
+        record = {"id": 998, "name": owner.alpha.REHEARSAL_EVIDENCE_JOB, "status": "completed", "conclusion": "skipped"}
+        owner.validate_run(run, jobs + [record], SHA, RUN_ID)  # a release run skips the rehearsal record
+        for conclusion in ("success", "failure", "cancelled", "", None):
+            with self.subTest(conclusion=conclusion):
+                with self.assertRaisesRegex(ValueError, "rehearsal"):
+                    owner.validate_run(run, jobs + [{**record, "conclusion": conclusion}], SHA, RUN_ID)
+        with self.assertRaises(ValueError):
+            owner.validate_run(run, jobs + [{**record, "status": "in_progress", "conclusion": None}], SHA, RUN_ID)
+        rehearsal_run = {**run, "head_branch": "train/" + owner.alpha.ALPHA_VERSION}
+        with self.assertRaises(ValueError):
+            owner.validate_run(rehearsal_run, jobs + [record], SHA, RUN_ID)
+
     def test_duplicate_jobs_and_wrong_native_targets_rejected(self):
         run, jobs = native_evidence()
         with self.assertRaises(ValueError):
@@ -153,6 +167,26 @@ class BundleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 owner.validate_bundle(self.bundle)
 
+    def test_a_rehearsal_bundle_can_never_be_published(self):
+        data, _ = owner.validate_bundle(self.bundle)
+        self.assertEqual(data["channel"], "first-alpha")
+        for name in (owner.alpha.REHEARSAL_MARKER, "rehearsal.minisign.pub"):
+            with self.subTest(file=name):
+                path = self.bundle / name
+                path.write_text("rehearsal", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "rehearsal"):
+                    owner.validate_bundle(self.bundle)
+                path.unlink()
+        path = self.bundle / "release-manifest.json"
+        original = path.read_text()
+        for channel in ("rehearsal", "stable", ""):
+            with self.subTest(channel=channel):
+                path.write_text(json.dumps({**json.loads(original), "channel": channel}))
+                with self.assertRaises(ValueError):
+                    owner.validate_bundle(self.bundle)
+        path.write_text(original)
+        owner.validate_bundle(self.bundle)
+
     def test_misleading_disclosure_or_duplicate_manifest_field_rejected(self):
         path = self.bundle / "release-manifest.json"
         data = json.loads(path.read_text())
@@ -210,6 +244,72 @@ class RemoteTests(unittest.TestCase):
             bad[index] = invalid
             with patch.object(owner, "api", side_effect=bad), self.assertRaises(ValueError):
                 owner.authorize_owner(SHA, "unsigned-first-alpha")
+
+
+class NotesSourceTests(unittest.TestCase):
+    """The notes come from the release commit's own per-version file, with the old single file as the fallback."""
+
+    def paths_requested(self, available):
+        requested = []
+
+        def fake_api(endpoint, *, missing=False, **kwargs):
+            path = endpoint.split("/contents/", 1)[1].split("?", 1)[0]
+            requested.append(path)
+            return {"path": path} if path in available else None
+
+        with patch.object(owner, "api", side_effect=fake_api):
+            source = owner.read_notes_source(SHA, owner.alpha.ALPHA_VERSION)
+        return source, requested
+
+    def test_the_per_version_file_is_read_first_and_the_legacy_file_is_not_touched(self):
+        own = owner.notes_path(owner.alpha.ALPHA_VERSION)
+        source, requested = self.paths_requested({own, owner.LEGACY_NOTES_PATH})
+        self.assertEqual((source["path"], requested), (own, [own]))
+
+    def test_a_commit_from_before_the_notes_folder_falls_back_to_the_single_file(self):
+        source, requested = self.paths_requested({owner.LEGACY_NOTES_PATH})
+        self.assertEqual(source["path"], owner.LEGACY_NOTES_PATH)
+        self.assertEqual(requested, [owner.notes_path(owner.alpha.ALPHA_VERSION), owner.LEGACY_NOTES_PATH])
+
+    def test_a_commit_with_no_notes_at_all_finds_nothing(self):
+        self.assertIsNone(self.paths_requested(set())[0])
+
+    def test_the_notes_are_read_at_the_exact_release_commit(self):
+        seen = []
+        with patch.object(owner, "api", side_effect=lambda endpoint, **kwargs: seen.append(endpoint) or None):
+            owner.read_notes_source(SHA, owner.alpha.ALPHA_VERSION)
+        self.assertTrue(all(endpoint.endswith(f"?ref={SHA}") for endpoint in seen), seen)
+
+    def test_the_pointer_left_at_the_old_path_can_never_be_published_as_release_notes(self):
+        pointer = (Path(__file__).resolve().parents[2] / "docs/public-release/FIRST-ALPHA-NOTES.md").read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            owner.replace_download_guide(pointer, owner.alpha.ALPHA_VERSION)
+
+    def test_a_missing_notes_file_stops_publication_before_any_write(self):
+        run, jobs = native_evidence()
+        records = {"asset.zip": ("a"*64, 20), "SHA256SUMS": ("b"*64, 80)}
+        writes = []
+
+        def fake_api(endpoint, *, fields=None, **kwargs):
+            if fields is not None:
+                writes.append(endpoint)
+            if "/contents/" in endpoint:
+                return None
+            if endpoint == "user":
+                return {"login": owner.REPOSITORY.split("/")[0]}
+            if endpoint.endswith("immutable-releases"):
+                return {"enabled": True}
+            if endpoint.endswith("git/ref/heads/main"):
+                return {"object": {"sha": SHA}}
+            if "/actions/runs/" in endpoint:
+                return {"jobs": jobs, "total_count": len(jobs)} if "/jobs?" in endpoint else run
+            raise AssertionError(endpoint)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(owner, "api", side_effect=fake_api), \
+                patch.object(owner, "validate_bundle", return_value=({"source_commit": SHA}, records)):
+            with self.assertRaisesRegex(ValueError, "missing or oversized"):
+                owner.publish(Path(directory), RUN_ID, "unsigned-first-alpha", perform=True)
+        self.assertEqual(writes, [])
 
 
 class PublicationFlowTests(unittest.TestCase):
