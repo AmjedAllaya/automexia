@@ -32,7 +32,7 @@ Pushing a tag alone does not publish. Merge release infrastructure changes
 separately first: the release PR gate rejects changes to workflows, packaging,
 release helpers and shell integration. That production channel retains its
 independent review, provenance and signing requirements. Owner-authorized alphas use the explicitly
-unsigned [first-alpha channel](docs/public-release/FIRST-ALPHA-NOTES.md) in
+unsigned [first-alpha channel](docs/public-release/notes/) in
 `.github/workflows/first-alpha.yml`. It requires native quality, packaging and
 reproducibility gates, publishes only the alpha that the workspace version names, and cannot publish a
 stable version. Windows is unsigned; macOS uses ad-hoc code signatures for execution
@@ -368,6 +368,11 @@ the `train/<version>` branch of the version that branch carries. The workflow
 refuses any other branch, and a commit that is not the current tip of that branch.
 Unlike a release, a rehearsal does not need to run from `main`, so the next version
 can be proven on its branch before anything merges.
+
+The weekly train rehearses its release pull request the same way, from a scheduled run
+that can only start on `main`: it calls the workflow with the current tip of `main` as the
+caller and the tip of `train/<version>` as the commit, and every job builds and tests that
+commit. See the [release train runbook](docs/RELEASE-TRAIN.md).
 
 What a rehearsal produces cannot be mistaken for a release:
 

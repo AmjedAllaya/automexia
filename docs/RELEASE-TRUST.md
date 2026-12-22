@@ -268,6 +268,30 @@ and the expected public publisher. Apple notarization likewise requires Apple
 credentials and a native macOS release host. Local source tests cannot replace
 either external trust decision.
 
+## Release bot
+
+The weekly release train prepares a release with a GitHub App, never with a personal
+token. The trust consequences are these:
+
+- The App's private key exists only as the secret `AUTOMEXIA_RELEASE_APP_PRIVATE_KEY` in
+  the `release-prepare` environment, which the owner limits to the default branch. Only
+  the train's smoke and prepare jobs name it, and the repository contract tests fail if
+  any other workflow does.
+- Each run mints a token that lives for one hour, covers this repository only and asks for
+  the least permission the job needs: Administration read for the smoke test, and
+  Contents, Pull requests and Issues write for the preparation. The App holds no
+  Workflows, Secrets or Actions write permission, so it cannot change a workflow, read a
+  secret or start another one.
+- The preparation commits only versions, the assembled changelog, consumed fragments and
+  one notes file to a `train/<version>` branch and opens a pull request. It cannot merge,
+  tag, publish or sign a release: those stay with a person, the review rules of the
+  default branch and the signing and publication steps described in this document.
+- A pull request gate recomputes every file of the preparation from the commit the
+  branch was cut from and rejects any other changed path, so a reviewer approves the
+  release and nothing else.
+- Compromise response: suspend or uninstall the App, delete the environment secret and
+  delete the key in the App's settings. The train then prepares nothing and says why.
+
 ## Owner-authorized first alpha
 
 The owner-authorized alpha channel uses the explicit unsigned distribution mode

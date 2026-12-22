@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 import first_alpha as alpha
-from release_downloads import replace_download_guide, upload_argument
+from release_downloads import notes_path, replace_download_guide, upload_argument
 from check_public_release_metadata import PUBLIC_KEY
 
 sys.path.insert(0, str(alpha.ROOT / ".github/scripts"))
@@ -240,6 +240,21 @@ def verify_tag(commit: str, *, allow_missing: bool = False) -> bool:
     return True
 
 
+# Releases up to the first notes folder kept their notes in this one file. A commit that has
+# it but no per-version file is such a release; a newer commit that lacks its own notes finds
+# only the short pointer here, which has no download section and is refused below.
+LEGACY_NOTES_PATH = "docs/public-release/FIRST-ALPHA-NOTES.md"
+
+
+def read_notes_source(commit: str, version: str) -> dict | None:
+    """The notes file of `version` at `commit`: its own file first, the legacy single file otherwise."""
+    for path in (notes_path(version), LEGACY_NOTES_PATH):
+        source = api(f"repos/{REPOSITORY}/contents/{path}?ref={commit}", missing=True)
+        if source is not None:
+            return source
+    return None
+
+
 def publish(bundle: Path, run_id: int, acknowledgement: str, *, perform: bool, wsl_distro: str | None = None) -> None:
     manifest, records = validate_bundle(bundle, wsl_distro)
     commit = manifest["source_commit"]
@@ -251,8 +266,8 @@ def publish(bundle: Path, run_id: int, acknowledgement: str, *, perform: bool, w
     validate_run(run, jobs, commit, run_id)
     authorize_owner(commit, acknowledgement)
     tag = alpha.ALPHA_TAG
-    source = api(f"repos/{REPOSITORY}/contents/docs/public-release/FIRST-ALPHA-NOTES.md?ref={commit}")
-    if source.get("encoding") != "base64" or not 0 < source.get("size", 0) <= 64 * 1024:
+    source = read_notes_source(commit, alpha.ALPHA_VERSION)
+    if source is None or source.get("encoding") != "base64" or not 0 < source.get("size", 0) <= 64 * 1024:
         raise ValueError("release notes are missing or oversized")
     notes_bytes = base64.b64decode(source["content"].replace("\n", ""), validate=True)
     if len(notes_bytes) != source["size"]:

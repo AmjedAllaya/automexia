@@ -20,6 +20,7 @@ import yaml
 from markdown_anchors import markdown_anchors
 from version_bump import check as check_version_sources
 from changelog_assemble import ChangelogError, load_fragments, scan as scan_changelog_fragments
+from release_notes import check_all as check_release_notes
 
 from check_command_productivity import (
     validate_repository as validate_command_productivity,
@@ -362,6 +363,7 @@ def validate() -> None:
     counts["version-bearing files"] = check_version_sources(ROOT)
 
     counts["changelog fragments"] = validate_changelog_fragments()
+    counts["release notes"] = check_release_notes(ROOT)
 
     stable_release_policy = load_stable_release_policy()
     validate_stable_release_policy(stable_release_policy)

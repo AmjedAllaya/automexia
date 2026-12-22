@@ -49,11 +49,32 @@ A release is started and published by the repository owner:
   refuses a malformed version, one that is not newer than the workspace version or
   than any published tag git lists, and a date earlier than the newest release.
   The `--note` bullets for the Debian changelog are typed on the command line.
-  The release notes in `docs/public-release/FIRST-ALPHA-NOTES.md` are still
-  rewritten by hand for each release. The user-facing pages that describe
-  releases (the README, installation, platforms, releasing and release trust
-  pages) say `vX.Y.Z-alpha` or point at the Releases page, so a bump never leaves
-  them stale.
+  The user-facing pages that describe releases (the README, installation,
+  platforms, releasing and release trust pages) say `vX.Y.Z-alpha` or point at the
+  Releases page, so a bump never leaves them stale.
+- Each release has its own notes file, `docs/public-release/notes/<version>.md`,
+  which the publisher reads at the exact release commit. `python3
+  tools/ci/release_notes.py generate --version <version>` drafts it from
+  `notes/TEMPLATE.md`: the title, the download guide, the signing and verification
+  text, the upgrade text, the changes by category (read from the fragments, with
+  absolute links at the release tag), the compare link to the previous published
+  tag and the known issues carried forward from the previous notes. It also drafts
+  up to five highlights, each marked `DRAFT:`, ordered security, breaking changes,
+  added, fixed, changed, removed, deprecated, with the first entries of each fragment
+  competing first so one large change cannot fill the list. A person reviews and
+  rewrites the highlights and removes every `DRAFT` marker; `release_notes.py check`
+  fails while one remains, when a section is missing or out of order, when the
+  download section differs from the generated guide, when the signing or key text
+  was edited, when a link is not an absolute https link, when a local path or
+  placeholder is left, or when the file is not UTF-8 with LF endings and under the
+  publisher's size limit. `generate` never overwrites an existing file, and
+  `check --all` (run by the repository validation) accepts drafts and the
+  notes of earlier releases, so a draft can be committed for review. `version_bump.py
+  set --from-release-notes` takes the Debian changelog bullets from the reviewed
+  highlights instead of the command line. The old single notes page at
+  `docs/public-release/FIRST-ALPHA-NOTES.md` is now a short pointer that the
+  publisher refuses, and a commit from before the folder existed still publishes
+  from it.
 - The changelog is assembled by `python3 tools/ci/changelog_assemble.py`, which
   `cargo xtask changelog assemble` delegates to and the stable `cargo xtask release`
   checks. It turns the fragments in `changes/` into one `## [version] - date`
@@ -71,10 +92,132 @@ A release is started and published by the repository owner:
   spans the alpha releases published so far, so `changes/` holds only what merged
   after the latest of them. The
   weekly use of the tool is not done yet.
-- Nothing runs on a schedule for releases, and nothing in the repository decides
-  that a week should be skipped.
+- Every decision of the train lives in one tested, dependency-free module,
+  `tools/ci/release_train.py`, so a workflow only calls it and no rule hides in
+  YAML. `collect` reads the repository's facts through the GitHub REST API with
+  read-only requests and writes a `state.json`: the workspace version, the tags
+  with the dates of their releases, the head commit of the default branch and the
+  latest run of every required check on it, the open release-blocker,
+  dependency-watch and train issues, the open `train/` pull requests, the train
+  repository variables, a summary of the fragments in `changes/` read by the
+  changelog tool, and the latest runs of the performance trend and the deep
+  assurance workflow. `plan` decides from that file alone and prints JSON with a
+  schema number, the ISO week, the Sunday it would release, `prepare` or `skip`,
+  every reason, the exact state's digest and a Markdown `summary`; `next-version`
+  prints only the version rule. The tool never reads the clock: the caller passes
+  `--now` as a UTC time, so a simulation can pass any other. A failed collection
+  exits with status 2, so a broken token is loud and is never mistaken for a skip.
+  Issue titles, branch names and check names are untrusted: they are cleaned and
+  bounded, and the summary shows them only inside code spans. The rules are
+  described under [Skip rules](#skip-rules).
+- `.github/workflows/release-train.yml` runs the tool every Friday, and on
+  Thursday for a preview, but only when the owner has set `AUTOMEXIA_RELEASE_TRAIN`
+  to `plan-only` or `on`. It collects
+  the facts, writes the week's plan to the job summary and to the `train-plan`
+  artifact, and with `plan-only` creates nothing else. With `on`, a second job acts
+  on a `prepare` decision, as described next, and on Saturday the workflow rehearses
+  the release pull request. The owner can dispatch the workflow at any time with
+  `mode` set to `plan`, to `prepare` (plan, then prepare), to `rehearse` or to
+  `smoke`, an optional `version` that the plan must prepare for the run to pass (for
+  `rehearse`, the version whose pull request to rehearse), and an optional `now` to
+  simulate another time (not allowed with `prepare`). A pull request that changes the
+  workflow or the plan tool runs the same plan against the live repository and
+  prepares nothing. `smoke` checks the release bot GitHub App
+  without changing anything and says `App not configured` when the App's client ID
+  variable is not set. See [Release train plan](CI-ASSURANCE.md#release-train-plan)
+  and [Release train preparation](CI-ASSURANCE.md#release-train-preparation) for the
+  cost, permissions and the contract that freezes them.
+- `tools/ci/train_prepare.py` turns a `prepare` plan into one pull request. `build`
+  computes, in memory and from the exact commit the plan was made from, every file
+  of the preparation with the repository's own generators and checks each with that
+  generator's checker: the release notes draft, the version bump (manifests,
+  lockfiles, the Debian changelog and the AppStream release list) and the assembled
+  changelog. `publish` writes that result through the Git Data API as one commit
+  on `train/<version>`, signed by GitHub as the release bot, and opens or refreshes
+  one pull request titled `chore(release): <version>` with the `release-train`
+  label. A run that finds the branch already at the same tree and parent writes no
+  commit, no reference update and no pull request edit, so a second run changes
+  nothing. A pull request closed during its week stays closed (reopen it to resume), and a
+  later week prepares the version again in a new one. A branch that
+  holds commits the train did not make is left alone, and a refresh that changes
+  the content replaces only the bot's own commit and resets the description.
+  The tool's API client can call only the dozen paths it needs; it cannot merge,
+  tag, release or touch a workflow.
+- `.github/workflows/train-pr-gate.yml` judges every pull request from a `train/`
+  branch of this repository. `Train pull request gate` runs `tools/ci/train_gate.py`
+  from a trusted checkout of the base branch and proves the branch changes nothing
+  but versions, the assembled changelog, the consumed fragments and this version's
+  notes, and that each file equals what the generators produce from the commit the
+  branch was cut from. A workflow, tool, packaging implementation or shell
+  integration file can never ride along. A reviewer's edits to the notes
+  highlights (and the matching Debian changelog bullets) are the one deliberate
+  difference. `Release notes reviewed` runs the strict notes check and stays red
+  while any `DRAFT` marker remains, which is how the pull request says that a
+  person still has to review the highlights. Neither job is a required check; the
+  go/no-go report reads them.
+- Every Saturday, with the variable `on`, and on a `rehearse` dispatch from `main`,
+  `tools/ci/train_rehearsal.py decide` looks at the release pull request. It is
+  rehearsed only when exactly one `train/` pull request of this repository is open,
+  its branch is not behind the default branch and its head commit passed
+  `Train pull request gate`; otherwise the run says why it did not rehearse.
+  `Release notes reviewed` is not required, because a person finishes the
+  highlights later. A rehearsal calls the first-alpha workflow with that exact head
+  commit, a throwaway signing key and no secret, and it builds nothing publishable
+  (see [Releasing](../RELEASING.md#rehearsing-a-release)). Then
+  `train_rehearsal.py record` writes the outcome, the evidence gates and the bundle
+  size, or the reasons for not rehearsing, into one marked comment on the train
+  issue of the ISO week, `Release train <week>` with the `release-train` label,
+  creating the issue when it is missing and updating the same comment on later
+  runs. Rehearsal jobs run in their own queue, so a long build does not hold up
+  Friday's plan.
+- When a rehearsal fails only because a hosted job never received a runner, the
+  [runner capacity retry](CI-ASSURANCE.md#runner-capacity-retry) re-runs those
+  jobs, within three attempts in total, and the record job writes the new outcome
+  into the same comment. A real failure is never re-run.
+- The train keeps one issue per ISO week, `Release train <week>`, and rebuilds the
+  report in it with `tools/ci/train_report.py` after the Thursday preview, the
+  Friday plan and the Saturday rehearsal. The report has one row for each line of
+  the go/no-go checklist, with a state of pass, fail, warn, not run or unknown, a
+  reason, a link and what to do when it is not green. Missing data is unknown, a
+  check that has not happened is not run, and neither counts as a pass: a blocking
+  row that is not a pass makes the decision no-go. The upgrade and configuration
+  round trip is not built yet, so for now the decision cannot be go; the report
+  informs a person and publishes nothing. Text written in the issue outside the
+  train's markers is kept. With the variable `on` (or on a dispatch) the run also
+  creates the labels of [`.github/release-labels.json`](../.github/release-labels.json)
+  that are missing, never editing or deleting one, keeps one comment naming the
+  release pull request, and closes the train's own issues of earlier weeks whose
+  release pull request is gone, so an old issue cannot make the next week skip. A
+  dry run, a simulated time and `plan-only` write nothing. Report blockers and
+  regressions with the issue forms `Release blocker` and `Regression`.
+- Nothing publishes from CI yet; that is a later step of the delivery plan.
 - [Release trust](RELEASE-TRUST.md) describes the trust contracts that every
   release keeps.
+
+### The release bot
+
+The train writes with a GitHub App, `automexia-release-bot`, and never with a
+personal token, so no write access is tied to a person, every token lives for one
+hour and is limited to this repository, GitHub signs the bot's commits, and a pull
+request opened by the App starts the same checks as any other.
+
+- Permissions: Contents, Pull requests and Issues read and write, Administration
+  and Metadata read. It has no Workflows, Secrets or Actions write permission, and
+  no webhook. The `smoke` job asks for Administration read only; the `prepare` job
+  asks for the three writes only. Neither asks for more than it uses.
+- Where the key lives: the secret `AUTOMEXIA_RELEASE_APP_PRIVATE_KEY` exists only in
+  the `release-prepare` environment, which the owner limits to the default branch,
+  and only the `smoke` and `prepare` jobs name it. The App's client ID is the
+  repository variable `AUTOMEXIA_RELEASE_APP_CLIENT_ID`.
+- Check it: dispatch the Release train workflow with `mode` set to `smoke`. It
+  reports `App not configured` when the variable is unset and otherwise proves the
+  token can read the administration settings.
+- If it is missing or broken: a `prepare` decision fails the job loudly with the
+  reason. It never skips silently, so a week is never lost without a message.
+- Rotate or revoke: generate a new private key for the App, replace the environment
+  secret, then delete the old key in the App's settings. To stop the bot at once,
+  suspend or uninstall the App, or delete the secret; the Friday plan keeps
+  reporting and the train prepares nothing.
 
 ## Calendar
 
@@ -110,12 +253,42 @@ credential or environment each role uses:
 
 ## Skip rules
 
-Status: Not implemented (planned, step 13)
+Status: Available
 
 [ADR 0113](adr/0113-weekly-release-train.md#decision) fixes the conditions under
-which a week is skipped. This section will hold the exact checks, where each one
-reads its evidence, the wording of the skip report, and how the owner marks a
-week as no-train.
+which a week is skipped. `python3 tools/ci/release_train.py plan` implements them
+and collects every reason that applies, not only the first, in this fixed order.
+The Friday plan workflow runs it; it can also be run by hand against a collected
+state.
+
+| Rule | Reads | The week is skipped when |
+|---|---|---|
+| `fragments` | the fragments in `changes/`, through the changelog tool | the folder holds no fragment, no fragment describes a user-visible change, or one fragment is malformed |
+| `main-checks` | the latest run of each required check in `.github/repository-protection.json`, plus the post-merge main policy check, on the head commit of the default branch | a check failed, was cancelled or has not finished, has no run, or is skipped when it is not a pull-request-only check |
+| `release-blockers` | open issues labeled `release-blocker` | one is open |
+| `dependency-watch` | the open issue the daily dependency watch keeps | it is open |
+| `owner-skip` | the repository variable `AUTOMEXIA_TRAIN_SKIP` | it names this ISO week such as `2026-W52`, a list of weeks, or is `off`, which pauses every train until it is cleared |
+| `previous-train` | open issues labeled `release-train` and open `train/` pull requests of this repository | one from another ISO week is still open |
+| `version` | the workspace version and the published tags | the workspace version disagrees with the releases, is not newer than every published release, or exceeds the native installer limits |
+
+Data that cannot be read is never a pass. A field the collector could not read, a
+list GitHub cut short, or a value of `AUTOMEXIA_TRAIN_SKIP` that is neither empty,
+`off` nor a week label makes its rule an `unknown` reason, and an unknown reason
+skips the week. The train issue and pull request of the current ISO week are the
+current train, not the previous one.
+
+The version rule picks the version of the Sunday release. A workspace version that
+is already ahead of every published release is the prepared version and wins.
+Otherwise the alpha channel adds one to the patch number, flagging removals and
+`BREAKING CHANGE:` markers in the plan, and the stable channel, selected with
+`--channel stable`, follows the semantic-version table: a removal or a breaking
+change raises the major number, an addition or a deprecation the minor number, and
+anything else the patch number. A legacy first-alpha tag counts as its release, and
+tags that name no release are ignored. The ISO week and the Sunday are computed from
+the time the caller passes, so week 53 and the first week of January follow the ISO
+calendar. `AUTOMEXIA_TRAIN_SKIP` is read from the environment by `collect`, because
+the Actions variables context is not readable through the REST API with the
+permissions a job has.
 
 ## Checklists
 
@@ -132,11 +305,32 @@ it without prior knowledge of the train:
 
 ## Turning the train off
 
-Status: Not implemented (planned, step 13)
+Status: Available
 
 The repository variable `AUTOMEXIA_RELEASE_TRAIN=off` stops every scheduled
-action of the train. This section will say where to set it, what keeps working
-while it is off, and how to turn the train back on.
+action of the train, and the switch fails safe: a scheduled run acts only when the
+variable is `plan-only` or `on`, so an unset variable, a typo or a deleted variable
+leaves the train silent.
+
+- Set it under the repository's Settings, Secrets and variables, Actions,
+  Variables. Create it as `plan-only` to start the Friday plan, which reports and
+  creates nothing but a job summary, and as `on` when the owner wants the train to
+  also keep the weekly issue and its report, open or refresh the release pull
+  request after a `prepare` decision and rehearse it on Saturday. Set it to `off`, or delete it, to stop the schedule. The Saturday
+  rehearsal costs hosted runner time on every platform, so leave the variable at
+  `plan-only` until the release pull request is wanted.
+- To cancel one prepared release, close its pull request: the train leaves a closed
+  pull request closed. Reopen it to resume.
+- To skip one week without stopping the train, put the ISO week in
+  `AUTOMEXIA_TRAIN_SKIP`, for example `2026-W52`, or a list such as
+  `2026-W52, 2027-W01`. The plan then skips that week and says so. Setting it to
+  `off` pauses every train until the variable is cleared.
+- What keeps working while the train is off: a manual dispatch of the Release
+  train workflow still runs, and so does a pull request check that changes the
+  workflow or the tool. Releasing by hand follows [Releasing](../RELEASING.md) and
+  is unaffected.
+- To turn the train back on, set the variable to `plan-only` or `on`. The next
+  Friday run plans the week from the live repository; nothing needs catching up.
 
 ## Break-glass
 

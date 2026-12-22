@@ -311,6 +311,26 @@ start the desktop program at all. If hooks seem to do nothing, set `AUTOMEXIA_AG
 in the agent's environment; the hook then explains on its error stream why it
 stayed silent.
 
+## What each agent reports
+
+Claude Code reports session start and end, each prompt, tool calls, permission
+requests, a finished or failed turn, an interrupted turn, and the notifications
+that ask for you (a permission prompt, an idle prompt, a question from a tool).
+Codex reports session start and end, each prompt, tool calls, permission
+requests, a finished turn and an interrupted turn. Codex has no hook for a
+failed turn or for a question, so a Codex pane shows `waiting for you` only for
+approvals the board holds and never shows `failed`.
+
+When you interrupt a turn the pane goes back to `idle`, and any card of that
+turn is withdrawn: it disappears from the board and the agent is not left
+waiting for an answer nobody will read. A card is withdrawn the same way when
+a turn finishes, fails or the session ends.
+
+Automexia sometimes starts to listen to more events. `automexia agent doctor`
+names the hooks that are missing; run `automexia agent hooks install` again to
+add them. It replaces Automexia's own entries and leaves yours alone. Codex asks
+you to trust the changed hooks again.
+
 ## If something does not work
 
 | Symptom | Check |
@@ -318,6 +338,7 @@ stayed silent.
 | Nothing seems connected | Run `automexia agent doctor` from a pane Automexia opened; it names what is missing and the command to fix it. |
 | Every call asks, even ones your rules allow | A managed policy is present but cannot be trusted. `automexia agent policy verify` says why; ask your administrator to sign it again. |
 | The board shows no panes | Is the agent workspace turned on (Extensions in the command palette, or `[agents] enabled = true`), and was the pane opened afterwards? Did `hooks install` run, and did you restart the agent (and trust the hooks in Codex)? |
+| A pane stays `working` after you pressed Esc in the agent | The hooks were installed before interrupts were reported. Run `automexia agent doctor`, then `automexia agent hooks install` for that agent, and restart it. |
 | An agent asks in its own prompt as before | That is the safe default: the board is not running, the question timed out, or a rule said `defer`. |
 | `another board is already running` | One board serves one machine. Close the other, or wait ten seconds if it stopped. |
 | `the audit log ... cannot be opened` | The log failed verification or is in use. Move it aside, or start the board with `--no-audit`. |

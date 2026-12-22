@@ -96,7 +96,9 @@ EXPECTED_WORKFLOWS = {
     'f5-openssh-assurance.yml',
     'main-policy.yml',
     'nightly.yml',
+    'release-train.yml',
     'release.yml',
+    'train-pr-gate.yml',
     'runner-capacity-retry.yml',
     'first-alpha.yml',
     's1-assurance.yml',
@@ -123,7 +125,16 @@ for needle, reason in [
 ]:
     if needle in all_text:
         errors.append(f'{reason}: found {needle!r}')
-if re.search(r'^\s*environment\s*:', all_text, re.MULTILINE):
+# The one reviewed exception is the release train's smoke test of its GitHub App, whose
+# private key may live only in the release-prepare environment; its own block below
+# holds that use to a single job, a single environment name and a single secret.
+REVIEWED_ENVIRONMENT_WORKFLOW = 'release-train.yml'
+environment_text = '\n'.join(
+    p.read_text(encoding='utf-8')
+    for p in sorted([*wf.glob('*.yml'), *wf.glob('*.yaml')])
+    if p.name != REVIEWED_ENVIRONMENT_WORKFLOW
+)
+if re.search(r'^\s*environment\s*:', environment_text, re.MULTILINE):
     errors.append('private GitHub environments are unavailable on the Free/private edition')
 
 release = (wf/'release.yml').read_text(encoding='utf-8')
@@ -454,12 +465,13 @@ nightly = (wf/'nightly.yml').read_text(encoding='utf-8')
 if re.search(r'^\s*schedule:\s*$', nightly, re.MULTILINE):
     errors.append('deep/nightly assurance must be manual-only on the Free/private edition')
 
-# The Free/private edition allows exactly two scheduled workflows, each reviewed
+# The Free/private edition allows exactly three scheduled workflows, each reviewed
 # and bounded below: a weekly, read-only performance trend that stops after an
-# hour, and a daily compile-free dependency audit that keeps one tracking issue.
+# hour, a daily compile-free dependency audit that keeps one tracking issue, and the
+# weekly release train, which for now only decides and reports.
 # Every other workflow stays manual, event-driven or release-driven.
 SCHEDULED_WORKFLOW = 'performance-trend.yml'
-SCHEDULED_WORKFLOWS = ('dependency-watch.yml', SCHEDULED_WORKFLOW)
+SCHEDULED_WORKFLOWS = ('dependency-watch.yml', SCHEDULED_WORKFLOW, 'release-train.yml')
 for scheduled_path in sorted(wf.iterdir()):
     if (scheduled_path.suffix in {'.yml', '.yaml'} and scheduled_path.name not in SCHEDULED_WORKFLOWS
             and re.search(r'(?m)^\s*schedule:\s*$', scheduled_path.read_text(encoding='utf-8'))):
@@ -536,6 +548,196 @@ if watch_live.count('issues: write') != 1 or re.search(
 if re.search(r'\bcargo\s+(?:build|check|test|clippy|run|install|doc|bench)\b|\brustup\b|\bRUSTUP_TOOLCHAIN\b', watch_live):
     errors.append('dependency watch must stay compile-free')
 
+# The release train: a Thursday preview and a Friday plan that decide and report, a smoke
+# test of its GitHub App, a prepare job that turns the owner's go-ahead into one bot-owned
+# branch and one pull request, a Saturday rehearsal of that pull request whose outcome goes
+# into one comment on the week's train issue, and a report job that keeps the week's go/no-go
+# report there. Later steps add cron lines and jobs, each in the same change as the reviewed
+# values below, so the contract always describes the file.
+RELEASE_TRAIN_CRONS = ('41 14 * * 4', '41 14 * * 5', '43 5 * * 6')
+RELEASE_TRAIN_JOBS = ['plan', 'smoke', 'prepare', 'decide-rehearse', 'rehearse', 'record', 'report']
+train = (wf/'release-train.yml').read_text(encoding='utf-8')
+train_live = '\n'.join(line for line in train.splitlines() if not line.lstrip().startswith('#'))
+train_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', train_live)
+if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', train_triggers.group('body')) if train_triggers else ())
+        != {'schedule', 'workflow_dispatch', 'pull_request'}):
+    errors.append('the release train must run only on its schedule, on manual dispatch and for changes to its own files')
+train_crons = tuple(re.findall(r"(?m)^\s*-\s*cron:\s*'([^']*)'\s*$", train_live))
+if train_live.count('cron:') != len(RELEASE_TRAIN_CRONS) or train_crons != RELEASE_TRAIN_CRONS:
+    errors.append('the release train must run on exactly its reviewed cron lines: ' + ', '.join(RELEASE_TRAIN_CRONS))
+train_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', train_live)
+if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', train_jobs.group('body') if train_jobs else '')
+        != RELEASE_TRAIN_JOBS):
+    errors.append('the release train must contain exactly the ' + ', '.join(RELEASE_TRAIN_JOBS) + ' jobs, in that order')
+train_off_switch = (
+    "    if: ${{ (github.event_name != 'schedule' || ((github.event.schedule == '41 14 * * 4'"
+    " || github.event.schedule == '41 14 * * 5')"
+    " && (vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || vars.AUTOMEXIA_RELEASE_TRAIN == 'on')))"
+    " && (github.event_name != 'pull_request'"
+    " || github.event.pull_request.head.repo.full_name == github.repository)"
+    " && (github.event_name != 'workflow_dispatch' || inputs.mode == 'plan' || inputs.mode == 'prepare') }}\n"
+)
+train_prepare_condition = (
+    "    if: ${{ needs.plan.outputs.decision == 'prepare' && ((github.event_name == 'schedule'"
+    " && github.event.schedule == '41 14 * * 5'"
+    " && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') || (github.event_name == 'workflow_dispatch'"
+    " && inputs.mode == 'prepare' && inputs.now == '')) }}\n"
+)
+train_rehearsal_condition = (
+    "    if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'schedule'"
+    " && github.event.schedule == '43 5 * * 6' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on')"
+    " || (github.event_name == 'workflow_dispatch' && inputs.mode == 'rehearse')) }}\n"
+)
+train_report_condition = (
+    "    if: ${{ always() && github.event_name != 'pull_request'"
+    " && (needs.plan.result == 'success' || needs.decide-rehearse.result == 'success') }}\n"
+)
+train_report_write = (
+    "          WRITE: ${{ (github.event_name == 'workflow_dispatch' && inputs.now == '')"
+    " || (github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') }}\n"
+)
+# The whole job that builds the candidate, so nothing can be added to it: no secret, no
+# other mode, no other commit, no other permission.
+train_rehearse_job = (
+    '    name: Rehearsal\n'
+    '    needs: decide-rehearse\n'
+    "    if: ${{ needs.decide-rehearse.outputs.decision == 'rehearse' }}\n"
+    '    uses: ./.github/workflows/first-alpha.yml\n'
+    '    permissions:\n      contents: read\n      actions: read\n'
+    '    with:\n'
+    '      version: ${{ needs.decide-rehearse.outputs.version }}\n'
+    '      commit: ${{ needs.decide-rehearse.outputs.head }}\n'
+    '      mode: rehearsal\n'
+    '      acknowledgement: unsigned-first-alpha\n\n'
+)
+for required, boundary, *count in (
+    ('  pull_request:\n    branches: [main]\n    paths:\n      - .github/workflows/release-train.yml\n'
+     '      - tools/ci/release_train.py\npermissions:\n', 'a pull-request trigger limited to its own files'),
+    ('concurrency:\n  group: release-train-${{ (github.event.schedule == \'43 5 * * 6\' || inputs.mode == \'rehearse\')'
+     " && 'rehearsal' || 'plan' }}\n  cancel-in-progress: false\n",
+     'one in-flight run per kind that never cancels, so a rehearsal does not hold up a plan'),
+    (train_off_switch, 'its fail-safe repository-variable off switch that also skips fork pull requests'),
+    (train_prepare_condition, 'a prepare job that never runs for a pull request or a simulated clock and, on a schedule, only when the variable is on'),
+    (train_rehearsal_condition, 'a rehearsal that runs only from main, on its Saturday cron when the variable is on or on dispatch'),
+    ('    needs: [decide-rehearse, rehearse]\n', 'the record job depending on the decision and the rehearsal'),
+    ("    if: ${{ always() && needs.decide-rehearse.result == 'success' }}\n",
+     'a record that runs after every outcome of a decided rehearsal'),
+    ('python3 code/tools/ci/train_rehearsal.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"',
+     'the rehearsal decision written to the job summary'),
+    ('python3 code/tools/ci/train_rehearsal.py record ', 'the outcome recorded by the tool from the code checkout'),
+    ('          RESULT: ${{ needs.rehearse.result }}\n', 'the record told how the rehearsal ended'),
+    ('    permissions:\n      contents: read\n      checks: read\n      pull-requests: read\n    steps:\n',
+     'the rehearsal decision\'s three read-only permissions'),
+    ('    permissions:\n      contents: read\n      actions: read\n      issues: write\n    steps:\n',
+     'the record job\'s two read permissions and its one issue write'),
+    ('    needs: plan\n', 'the prepare job depending on the plan'),
+    ('permissions:\n  contents: read\nconcurrency:', 'read-only workflow permissions'),
+    ('    permissions:\n      contents: read\n      actions: read\n      checks: read\n      issues: read\n'
+     '      pull-requests: read\n    steps:\n', 'the plan job\'s five read-only permissions'),
+    ('    permissions:\n      contents: read\n    steps:\n', 'the smoke and prepare jobs\' single read-only permission', 2),
+    (train_report_condition, 'a report that runs after the preview, the plan or the rehearsal and never for a pull request'),
+    (train_report_write, 'a train issue written only by the schedule with the variable on or by a dispatch without a simulated clock'),
+    ('    needs: [plan, prepare, decide-rehearse, rehearse, record]\n', 'the report waiting for every job that feeds it'),
+    ('          if [ "$WRITE" != true ]; then\n            args+=(--dry-run)\n          fi\n',
+     'a dry run of the report whenever it may not write'),
+    ('python3 code/tools/ci/release_train.py collect ', 'the report\'s own collection of the facts'),
+    ('python3 code/tools/ci/train_report.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"',
+     'the report built by the tool from the code checkout into the job summary'),
+    ('    permissions:\n      contents: read\n      actions: read\n      checks: read\n      issues: write\n'
+     '      pull-requests: read\n    steps:\n', 'the report job\'s four read permissions and its one issue write'),
+    ('python3 "$tool" collect ', 'the collection of the repository facts'),
+    ('python3 "$tool" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"', 'the decision written to the job summary'),
+    ('          permission-administration: read\n', 'the smoke token limited to the Administration read permission'),
+    ('          permission-contents: write\n          permission-pull-requests: write\n          permission-issues: write\n',
+     'the prepare token limited to Contents, Pull requests and Issues write'),
+    ('          owner: ${{ github.repository_owner }}\n          repositories: ${{ github.event.repository.name }}\n',
+     'a token limited to this repository', 2),
+    ('python3 code/tools/ci/train_prepare.py publish', 'the preparation run from the code checkout'),
+    ('          ref: ${{ needs.plan.outputs.head }}\n', 'the preparation built from the commit the plan was made from'),
+):
+    if train_live.count(required) != (count[0] if count else 1):
+        errors.append(f'the release train is missing {boundary}')
+if (train_live.count('    runs-on: ubuntu-24.04\n') != 6 or train_live.count('    timeout-minutes: 10\n') != 5
+        or train_live.count('    timeout-minutes: 15\n') != 1):
+    errors.append('the release train jobs must run on the GitHub-Free Ubuntu runner with their reviewed timeouts')
+if train_live.count('persist-credentials: false') != train_live.count('uses: actions/checkout@'):
+    errors.append('the release train must disable credential persistence on every checkout')
+if re.search(r'(?m)^\s*(?:continue-on-error|workflow_run|pull_request_target)\b|\bself-hosted\b|secrets:\s*inherit',
+             train_live):
+    errors.append('the release train must stay hosted, unable to ignore failures and free of privileged triggers')
+train_split = re.split(r'(?m)^  (plan|smoke|prepare|decide-rehearse|rehearse|record|report):\n',
+                       train_live.split('\njobs:\n', 1)[-1])
+train_job_texts = dict(zip(train_split[1::2], train_split[2::2]))
+if set(train_job_texts) != set(RELEASE_TRAIN_JOBS):
+    errors.append('the release train jobs could not be read')
+else:
+    write_grants = {name: re.findall(r'(?m)^\s*([a-z-]+):\s*write\b', text) for name, text in train_job_texts.items()}
+    if (write_grants['plan'] or write_grants['smoke'] or write_grants['decide-rehearse'] or write_grants['rehearse']
+            or write_grants['prepare'] != ['permission-contents', 'permission-pull-requests', 'permission-issues']
+            or write_grants['record'] != ['issues'] or write_grants['report'] != ['issues']):
+        errors.append('only the release train prepare job may write through its three App token permissions, '
+                      'and only its record and report jobs may write issues')
+    if re.findall(r'(?m)^\s*permission-(?!administration: read|contents: write|pull-requests: write|issues: write)',
+                  train_live):
+        errors.append('the release train may request no App permission beyond Administration read and the three prepare writes')
+    if train_job_texts['rehearse'] != train_rehearse_job:
+        errors.append('the release train rehearsal job may only call the first-alpha rehearsal of the decided commit')
+    for name, text in train_job_texts.items():
+        if name not in ('record', 'report') and re.search(r'(?m)^\s*permissions:\s*\n(?:\s+[a-z-]+: (?:read)\n)*\s+[a-z-]+: (?:write|admin)', text):
+            errors.append(f'the release train {name} job may not widen its GITHUB_TOKEN permissions')
+    for name in ('plan', 'decide-rehearse', 'rehearse', 'record', 'report'):
+        if re.search(r'(?m)^\s*environment\s*:|\bsecrets\b', train_job_texts[name]):
+            errors.append(f'the release train {name} job may not use an environment or a secret')
+    for name in ('smoke', 'prepare'):
+        text = train_job_texts[name]
+        if (len(re.findall(r'(?m)^    environment: release-prepare$', text)) != 1
+                or len(re.findall(r'(?m)^\s*environment\s*:', text)) != 1
+                or re.findall(r'\bsecrets\.([A-Za-z0-9_]+)', text) != ['AUTOMEXIA_RELEASE_APP_PRIVATE_KEY']):
+            errors.append(
+                f'only the release train smoke and prepare jobs may use the release-prepare environment and its one App '
+                f'private key secret, once each ({name})'
+            )
+
+# The release pull request gate: judges only train/ pull requests from this repository, from a
+# trusted checkout of the base branch, with read access alone, so a pull request cannot change
+# the check that judges it and the gate cannot change anything.
+gate_workflow = (wf/'train-pr-gate.yml').read_text(encoding='utf-8')
+gate_live = '\n'.join(line for line in gate_workflow.splitlines() if not line.lstrip().startswith('#'))
+gate_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', gate_live)
+if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', gate_triggers.group('body')) if gate_triggers else ())
+        != {'pull_request'}):
+    errors.append('the train pull request gate must run only for pull requests')
+gate_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', gate_live)
+if re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', gate_jobs.group('body') if gate_jobs else '') != ['gate', 'notes']:
+    errors.append('the train pull request gate must contain exactly the gate and notes jobs')
+gate_condition = (
+    "    if: ${{ github.event.pull_request.head.repo.full_name == github.repository"
+    " && startsWith(github.head_ref, 'train/') }}\n"
+)
+for required, boundary, *count in (
+    ('on:\n  pull_request:\n    branches: [main]\npermissions:\n  contents: read\n', 'a pull-request trigger on main and read-only permissions'),
+    ('concurrency:\n  group: train-pr-gate-${{ github.event.pull_request.number }}\n  cancel-in-progress: true\n',
+     'a concurrency group per pull request'),
+    ('          ref: ${{ github.event.pull_request.base.sha }}\n          path: trusted\n', 'a trusted checkout of the base commit in both jobs', 2),
+    ('          ref: ${{ github.event.pull_request.head.sha }}\n          path: pr\n', 'the pull request checked out as data in both jobs', 2),
+    ('python3 trusted/tools/ci/train_gate.py --root pr ', 'the gate run from the trusted checkout'),
+    ('python3 trusted/tools/ci/release_notes.py --root pr check --version "${HEAD_REF#train/}"',
+     'the strict notes check run from the trusted checkout'),
+):
+    if gate_live.count(required) != (count[0] if count else 1):
+        errors.append(f'the train pull request gate is missing {boundary}')
+if gate_live.count(gate_condition) != 2:
+    errors.append('both train pull request gate jobs must skip other branches and fork pull requests')
+if gate_live.count('    runs-on: ubuntu-24.04\n') != 2 or gate_live.count('    timeout-minutes: 10\n') != 2:
+    errors.append('the train pull request gate jobs must run on the GitHub-Free Ubuntu runner with a 10-minute timeout')
+if gate_live.count('persist-credentials: false') != gate_live.count('uses: actions/checkout@'):
+    errors.append('the train pull request gate must disable credential persistence on every checkout')
+if re.search(r'python3\s+pr/|\bcd\s+pr\b', gate_live):
+    errors.append('the train pull request gate may not run code from the pull request')
+if re.search(r'(?m)^\s*(?:continue-on-error|workflow_run|pull_request_target|environment)\b|\bself-hosted\b|\bsecrets\.|\b[a-z-]+:\s*write\b',
+             gate_live):
+    errors.append('the train pull request gate must be hosted, read-only, secret-free and unable to ignore failures')
+
 # Main policy: ci.yml shares one concurrency group per branch, so a run of main
 # that a newer merge replaces is cancelled and its failure is never reported on
 # its own commit. This second automatic workflow runs the cheap Python policy
@@ -592,14 +794,14 @@ capacity_retry_live = re.sub(
 capacity_retry_triggers = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
 if (set(re.findall(r'(?m)^  ([a-z_]+):\s*$', capacity_retry_triggers.group('body')) if capacity_retry_triggers else ())
         != {'workflow_run', 'workflow_dispatch'}):
-    errors.append('runner capacity retry must run only after a CI or first-alpha run and by manual dispatch')
+    errors.append('runner capacity retry must run only after a CI, first-alpha or release train run and by manual dispatch')
 capacity_retry_jobs = re.search(r'(?ms)^jobs:\n(?P<body>.*?)(?=^\S|\Z)', capacity_retry_live)
 if (re.findall(r'(?m)^  ([A-Za-z0-9_-]+):\s*$', capacity_retry_jobs.group('body') if capacity_retry_jobs else '')
         != ['retry']):
     errors.append('runner capacity retry must contain exactly one job')
 for required, boundary in (
-    ('  workflow_run:\n    workflows: [CI, First alpha release]\n    types: [completed]\n',
-     'a trigger limited to completed CI and first-alpha release runs'),
+    ('  workflow_run:\n    workflows: [CI, First alpha release, Release train]\n    types: [completed]\n',
+     'a trigger limited to completed CI, first-alpha release and release train runs'),
     ('permissions: {}\n', 'an empty workflow-level permission set'),
     ('    permissions:\n      actions: write\n      checks: read\n      contents: read\n',
      'exactly the Actions write, checks read and contents read job permissions'),
@@ -642,10 +844,18 @@ if not re.search(r'(?m)^name: First alpha release$', (wf/'first-alpha.yml').read
         'runner capacity retry reacts to the first-alpha build by name, '
         'so first-alpha.yml must keep the name First alpha release'
     )
+if not re.search(r'(?m)^name: Release train$', (wf/'release-train.yml').read_text(encoding='utf-8')):
+    errors.append(
+        'runner capacity retry reacts to the release train by name, '
+        'so release-train.yml must keep the name Release train'
+    )
 
 native_accessibility = (wf/'accessibility-native.yml').read_text(encoding='utf-8')
 trigger = re.search(r'(?ms)^on:\n(?P<body>.*?)(?=^\S|\Z)', native_accessibility)
-if not trigger or trigger.group('body').strip() != 'workflow_call:\n  workflow_dispatch:':
+expected_trigger = ('workflow_call:\n    inputs:\n      ref:\n'
+                    "        description: Commit to test; empty means the commit this run started from\n"
+                    "        type: string\n        required: false\n        default: ''\n  workflow_dispatch:")
+if not trigger or trigger.group('body').strip() != expected_trigger:
     errors.append('native accessibility assurance must remain manual or release-reusable only')
 # Another Mac job may use the same matrix. It cannot stand in for missing AX
 # runners, commands or bounds in the job that actually owns native AX evidence.
@@ -670,6 +880,9 @@ checkouts = re.findall(r'(?ms)^      - uses: actions/checkout@[^\n]+\n(.*?)(?=^ 
 if not checkouts or any(re.findall(r'(?m)^          persist-credentials: *([^\n]+)', checkout) != ['false']
                         for checkout in checkouts):
     errors.append('native accessibility assurance requires disabled credential persistence for every checkout')
+if any(re.findall(r'(?m)^          ref: *([^\n]+)', checkout) != ['${{ inputs.ref || github.sha }}']
+       for checkout in checkouts):
+    errors.append('native accessibility assurance must test the commit its caller names')
 
 contract = json.loads((root/'repository-protection.json').read_text(encoding='utf-8'))
 if contract.get('mode') != 'github-free-private':

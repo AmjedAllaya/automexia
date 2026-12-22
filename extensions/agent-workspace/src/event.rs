@@ -22,6 +22,8 @@ pub enum EventKind {
     Stop,
     /// A turn ended with an error.
     StopFailure,
+    /// The user interrupted a turn. Agents report this instead of a stop.
+    Interrupt,
     SessionEnd,
     /// An event Automexia does not act on.
     Other,
