@@ -360,10 +360,22 @@ Categories=System;TerminalEmulator;
 StartupNotify=true
 StartupWMClass=AutomexiaTerminal
 EOF
-    if have ldd; then
-        missing=$(ldd "$app/automexia" 2>/dev/null | awk '/not found/ { print $1 }' | tr '\n' ' ')
-        [ -z "$missing" ] || note "install the packages that provide these libraries: $missing"
-    fi
+}
+
+# The window system and Vulkan libraries are loaded when the window opens, so
+# ldd cannot report them. Ask the dynamic loader's cache, when there is one.
+report_missing_libraries() {
+    cache=$( (ldconfig -p || /sbin/ldconfig -p) 2>/dev/null ) || return 0
+    [ -n "$cache" ] || return 0
+    missing=""
+    for library in libfontconfig.so.1 libfreetype.so.6 libX11.so.6 libX11-xcb.so.1 libXi.so.6 \
+        libxkbcommon.so.0 libxkbcommon-x11.so.0 libwayland-client.so.0 libvulkan.so.1; do
+        case "$cache" in
+            *"$library "*) ;;
+            *) missing="$missing $library" ;;
+        esac
+    done
+    [ -z "$missing" ] || note "install the packages that provide these libraries:$missing"
 }
 
 bundle_identifier() {
@@ -528,6 +540,7 @@ main() {
         portable) install_portable ;;
         dmg) install_dmg ;;
     esac
+    [ "$OS" = macos ] || report_missing_libraries
     say "Automexia Terminal $VERSION is installed. Start it from your application menu or run: automexia"
     case "$METHOD" in
         portable | dmg)

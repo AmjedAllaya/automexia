@@ -32,8 +32,9 @@ APPLICATION_ID = "io.github.AmjedAllaya.AutomexiaTerminal"
 ARCH_DEPENDS = (
     "glibc", "gcc-libs", "fontconfig", "freetype2",
     # Loaded at run time, so the package manager cannot discover them.
-    "libx11", "libxi", "libxkbcommon", "libxkbcommon-x11", "wayland", "dbus",
+    "libx11", "libxi", "libxkbcommon", "libxkbcommon-x11", "wayland", "dbus", "vulkan-icd-loader",
 )
+ARCH_OPTIONAL = "vulkan-driver: GPU rendering"
 MAX_SUMS_BYTES = 64 * 1024
 MAX_PROPERTY_BYTES = 1024 * 1024
 SUM_LINE = re.compile(r"([0-9a-f]{64}) [ *]([A-Za-z0-9][A-Za-z0-9._+-]{0,199})")
@@ -233,6 +234,7 @@ def aur_package(release: Release) -> dict[str, str]:
         f"url='{REPOSITORY_URL}'",
         f"license=('{LICENSE}')",
         "depends=(" + " ".join(f"'{name}'" for name in ARCH_DEPENDS) + ")",
+        f"optdepends=('{ARCH_OPTIONAL}')",
         "provides=('automexia')",
         "conflicts=('automexia')",
         "noextract=(" + " ".join(f"'{name}'" for name in files.values()) + ")",
@@ -247,6 +249,7 @@ def aur_package(release: Release) -> dict[str, str]:
         *(f"\tarch = {machine}" for machine in machines),
         f"\tlicense = {LICENSE}",
         *(f"\tdepends = {name}" for name in ARCH_DEPENDS),
+        f"\toptdepends = {ARCH_OPTIONAL}",
         "\tprovides = automexia",
         "\tconflicts = automexia",
         *(f"\tnoextract = {name}" for name in files.values()),

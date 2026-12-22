@@ -28,7 +28,7 @@ ARCHITECTURE = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "a
     platform.machine().lower(), "x64")
 # Only these tools are on PATH, so the host's package managers cannot be reached.
 TOOLS = (
-    "awk", "cat", "chmod", "curl", "dirname", "getconf", "grep", "gzip", "head", "id", "ldd",
+    "awk", "cat", "chmod", "curl", "dirname", "getconf", "grep", "gzip", "head", "id",
     "ln", "mkdir", "mktemp", "mv", "readlink", "rm", "sed", "sh", "sha256sum", "sort", "tar",
     "tr", "uname",
 )
@@ -227,6 +227,15 @@ class ShellInstallerTests(InstallerCase):
         self.assertFalse(entry.exists())
         self.assertFalse((self.prefix / "bin/amx").is_symlink())
         self.assertTrue(settings.is_file())
+
+    def test_libraries_loaded_at_run_time_are_reported_when_missing(self):
+        self.publish()
+        self.fake_command("ldconfig", "printf '\\tlibX11.so.6 (libc6) => /lib/libX11.so.6\\n'\n")
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("libvulkan.so.1", result.stderr)
+        self.assertIn("libxkbcommon-x11.so.0", result.stderr)
+        self.assertNotIn("libX11.so.6", result.stderr)
 
     def test_a_changed_download_installs_nothing(self):
         self.publish(listed_digest="0" * 64)

@@ -9,9 +9,11 @@ on:
     paths:
       - '.github/workflows/install-channels.yml'
       - 'packaging/install/**'
+      - 'packaging/linux/nfpm.yaml'
       - 'tools/ci/package_channels.py'
       - 'tools/ci/install_release_in_container.sh'
       - 'tools/ci/build_aur_package.sh'
+      - 'tools/ci/check_linux_window.sh'
   release:
     types: [published]
   workflow_dispatch:
@@ -118,7 +120,7 @@ jobs:
           test ! -e "$HOME/.local/bin/automexia"
 
   distributions:
-    name: Other Linux distributions
+    name: Linux distributions
     needs: manifests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -134,13 +136,33 @@ jobs:
         with:
           name: package-manifests
           path: ${{ runner.temp }}/channels
-      - name: Install on Debian, Fedora and openSUSE
+      - name: Start a display for the containers to open windows on
         run: |
           set -euo pipefail
-          for family in debian fedora opensuse; do
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb
+          python3 -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+          nohup Xvfb :99 -ac -nolisten tcp -screen 0 1280x800x24 >"$RUNNER_TEMP/xvfb.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            [ -S /tmp/.X11-unix/X99 ] && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/xvfb.log"
+          exit 1
+      - name: Install and open a window on Ubuntu, Debian, Fedora and openSUSE
+        run: |
+          set -euo pipefail
+          depends() {
+            python3 -c 'import sys, yaml; print(" ".join(yaml.safe_load(open("packaging/linux/nfpm.yaml"))["overrides"][sys.argv[1]]["depends"]))' "$1"
+          }
+          DEB_DEPENDS=$(depends deb)
+          RPM_DEPENDS=$(depends rpm)
+          export DEB_DEPENDS RPM_DEPENDS
+          for family in ubuntu debian fedora opensuse; do
             image=$(python3 -c 'import sys; sys.path.insert(0, "tools/ci"); import test_linux_distros as d; print(d.IMAGES[sys.argv[1]])' "$family")
             echo "::group::$family"
-            docker run --rm --volume "$PWD:/repo:ro" "$image" \
+            docker run --rm --init --volume "$PWD:/repo:ro" --volume /tmp/.X11-unix:/tmp/.X11-unix \
+              --env DISPLAY=:99 --env DEB_DEPENDS --env RPM_DEPENDS "$image" \
               sh /repo/tools/ci/install_release_in_container.sh "$AUTOMEXIA_VERSION"
             echo "::endgroup::"
           done
@@ -152,7 +174,8 @@ jobs:
             grep -q "musl systems such as Alpine are not supported" /tmp/output'
       - name: Build and install the Arch package
         run: |
-          docker run --rm --volume "$PWD:/repo:ro" --volume "$RUNNER_TEMP/channels:/channels:ro" "$ARCH_IMAGE" \
+          docker run --rm --init --volume "$PWD:/repo:ro" --volume "$RUNNER_TEMP/channels:/channels:ro" \
+            --volume /tmp/.X11-unix:/tmp/.X11-unix --env DISPLAY=:99 "$ARCH_IMAGE" \
             bash /repo/tools/ci/build_aur_package.sh "$AUTOMEXIA_VERSION"
 
   macos:
