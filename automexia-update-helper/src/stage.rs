@@ -14,7 +14,7 @@ use automexia_update::{
 
 use crate::check::{newest_verified, Fetch, Problem};
 use crate::portable::Format;
-use crate::{bundle, installer, system_package};
+use crate::{bundle, installer, notes, system_package};
 
 /// The signed files that prove a waiting package, as they are kept beside it,
 /// and their size limits.
@@ -42,6 +42,9 @@ pub trait Installation {
 
     /// Keeps the signed files that prove the waiting package.
     fn keep_proof(&self, proof: &Proof) -> io::Result<()>;
+
+    /// Keeps what changed, for the new version to show.
+    fn keep_notes(&self, notes: &[u8]) -> io::Result<()>;
 
     /// The files last given to [`Installation::keep_proof`].
     fn proof(&self) -> io::Result<Option<Proof>>;
@@ -135,6 +138,7 @@ fn run(
         download(fetch, installation, found.candidate, artifact)?;
     }
     installation.keep_proof(&found.proof).map_err(storage)?;
+    notes::keep(fetch, installation, &found, keys);
     Ok(StageResult::Staged { version })
 }
 

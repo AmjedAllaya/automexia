@@ -1645,6 +1645,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             .send_event(RioEvent::OpenProfiles, self.window_id);
     }
 
+    pub fn check_for_updates(&self) {
+        self.event_proxy
+            .send_event(RioEvent::CheckForUpdates, self.window_id);
+    }
+
     pub fn open_theme_gallery(&self) {
         self.event_proxy
             .send_event(RioEvent::OpenThemeGallery, self.window_id);
