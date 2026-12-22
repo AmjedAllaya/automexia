@@ -78,8 +78,11 @@ Facts that shape the design, all verified against the repository:
 6. **Apply with the platform's own installer, one confirmation at most.**
    - Windows MSI: a finisher copied to a temporary folder runs the verified MSI
      through an elevated `msiexec`. The person sees one UAC prompt.
-   - Windows ZIP, Linux tarball: the finisher swaps the folder and keeps the
-     old one as `.previous`.
+   - Windows ZIP, Linux tarball: the helper replaces the files the archive
+     ships, one by one behind a journal, and keeps the replaced ones inside the
+     installation. Swapping the whole folder was rejected: a portable folder can
+     hold a person's own files. Running programs can be moved aside on every
+     supported system, so no copy of the helper is needed here.
    - macOS: the finisher mounts the image read-only, copies the bundle with
      `ditto`, and swaps the bundle, keeping `.previous`.
    - Linux DEB and RPM: PackageKit through D-Bus when present, then `pkexec`

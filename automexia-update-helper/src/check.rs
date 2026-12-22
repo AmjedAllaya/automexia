@@ -7,9 +7,10 @@ use automexia_update::discovery::{MAX_LISTING_BYTES, RELEASES_API_URL};
 use automexia_update::protocol::{CheckReport, CheckResult, Failure};
 use automexia_update::release::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES};
 use automexia_update::{
-    newest_update, Candidate, Channel, ReleaseKey, SignedRelease, VerifiedRelease,
-    Version,
+    newest_update, Candidate, Channel, ReleaseKey, VerifiedRelease, Version,
 };
+
+use crate::stage::Proof;
 
 /// Where bytes come from: HTTPS in the helper, memory in tests.
 pub trait Fetch {
@@ -82,9 +83,9 @@ impl From<FetchError> for Problem {
 pub fn check(fetch: &dyn Fetch, installed: Version, keys: &[ReleaseKey]) -> CheckReport {
     let result = match newest_verified(fetch, installed, keys) {
         Ok(None) => CheckResult::Current,
-        Ok(Some((_, release))) => CheckResult::Available {
-            version: release.version().to_string(),
-            source_commit: release.source_commit().to_owned(),
+        Ok(Some(found)) => CheckResult::Available {
+            version: found.release.version().to_string(),
+            source_commit: found.release.source_commit().to_owned(),
         },
         Err(problem) => CheckResult::Failed {
             failure: problem.failure,
@@ -94,37 +95,43 @@ pub fn check(fetch: &dyn Fetch, installed: Version, keys: &[ReleaseKey]) -> Chec
     CheckReport::new(installed, result)
 }
 
+/// A release that is an update and verified, with the files that proved it.
+pub(crate) struct Found {
+    pub candidate: Candidate,
+    pub release: VerifiedRelease,
+    pub proof: Proof,
+}
+
 /// The newest release that is an update and whose signed files verify.
 pub(crate) fn newest_verified(
     fetch: &dyn Fetch,
     installed: Version,
     keys: &[ReleaseKey],
-) -> Result<Option<(Candidate, VerifiedRelease)>, Problem> {
+) -> Result<Option<Found>, Problem> {
     let listing = fetch.get(RELEASES_API_URL, MAX_LISTING_BYTES)?;
     let candidate = newest_update(&listing, installed, Channel::of(installed))
         .map_err(|_| Failure::BadListing)?;
     let Some(candidate) = candidate else {
         return Ok(None);
     };
-    let checksums = asset(fetch, candidate, "SHA256SUMS", MAX_CHECKSUMS_BYTES)?;
-    let signature = asset(fetch, candidate, "SHA256SUMS.minisig", MAX_SIGNATURE_BYTES)?;
-    let manifest = asset(
-        fetch,
-        candidate,
-        "release-manifest.json",
-        MAX_MANIFEST_BYTES,
-    )?;
-    let verified = candidate
-        .verify(
-            keys,
-            SignedRelease {
-                checksums: &checksums,
-                signature: &signature,
-                manifest: &manifest,
-            },
-        )
+    let proof = Proof {
+        checksums: asset(fetch, candidate, "SHA256SUMS", MAX_CHECKSUMS_BYTES)?,
+        signature: asset(fetch, candidate, "SHA256SUMS.minisig", MAX_SIGNATURE_BYTES)?,
+        manifest: asset(
+            fetch,
+            candidate,
+            "release-manifest.json",
+            MAX_MANIFEST_BYTES,
+        )?,
+    };
+    let release = candidate
+        .verify(keys, proof.release())
         .map_err(|_| Failure::VerificationFailed)?;
-    Ok(Some((candidate, verified)))
+    Ok(Some(Found {
+        candidate,
+        release,
+        proof,
+    }))
 }
 
 fn asset(

@@ -1,4 +1,4 @@
-//! `automexia update check`: run the update helper and say what it found.
+//! `automexia update`: run the update helper and say what it found.
 //!
 //! The terminal opens no connection itself. The helper beside this executable
 //! does, and only the fields of its fixed report reach the screen.
@@ -10,30 +10,41 @@ use std::time::Duration;
 
 use automexia_update::protocol::{CheckReport, CheckResult, MAX_REPORT_BYTES};
 use automexia_update::{Candidate, Version};
+use automexia_update_helper::installs_itself;
 
 use super::cli_process::{self, Limits};
+use super::update_staging::ThisCopy;
 use crate::cli::{UpdateAction, UpdateCommand};
 
-const HELPER: &str = if cfg!(windows) {
+pub(super) const HELPER: &str = if cfg!(windows) {
     "automexia-update-helper.exe"
 } else {
     "automexia-update-helper"
 };
 /// The longest a check may take before the helper is ended.
 const DEADLINE: Duration = Duration::from_secs(60);
-const RELEASES_PAGE: &str = "https://github.com/AmjedAllaya/automexia/releases";
+pub(super) const RELEASES_PAGE: &str =
+    "https://github.com/AmjedAllaya/automexia/releases";
 
 /// Run the command and return its exit code: 0 when the check answered, and 1
 /// when it could not.
 pub fn execute(command: &UpdateCommand) -> io::Result<u8> {
-    let UpdateAction::Check = command.action;
     let helper = std::env::current_exe()?.with_file_name(HELPER);
+    let running = env!("CARGO_PKG_VERSION");
     let mut output = io::stdout().lock();
-    let code = report(
-        &ask(&helper, DEADLINE),
-        env!("CARGO_PKG_VERSION"),
-        &mut output,
-    )?;
+    let code = match command.action {
+        UpdateAction::Check => {
+            let answer = ask(&helper, DEADLINE);
+            let installable = installs_itself(&ThisCopy::current());
+            report(&answer, running, installable, &mut output)?
+        }
+        UpdateAction::Install => {
+            super::update_install::install(&helper, running, &mut output)?
+        }
+        UpdateAction::Rollback => {
+            super::update_install::rollback(&helper, running, &mut output)?
+        }
+    };
     output.flush()?;
     Ok(code)
 }
@@ -71,7 +82,13 @@ fn ask(helper: &Path, deadline: Duration) -> Answer {
     }
 }
 
-fn report(answer: &Answer, running: &str, output: &mut impl Write) -> io::Result<u8> {
+/// `installable` says whether `update install` works on this copy.
+fn report(
+    answer: &Answer,
+    running: &str,
+    installable: bool,
+    output: &mut impl Write,
+) -> io::Result<u8> {
     let report = match answer {
         Answer::Report(report) if report.installed == running => report,
         Answer::Report(_) => {
@@ -109,11 +126,17 @@ fn report(answer: &Answer, running: &str, output: &mut impl Write) -> io::Result
             };
             writeln!(
                 output,
-                "Automexia {version} is available. You have {running}.\n\
-                 Download it from {}\n\
-                 Installing from inside Automexia is not available yet.",
-                Candidate::release_page(version)
+                "Automexia {version} is available. You have {running}."
             )?;
+            let page = Candidate::release_page(version);
+            if installable {
+                writeln!(
+                    output,
+                    "To install it: amx update install\nAbout it: {page}"
+                )?;
+            } else {
+                writeln!(output, "Download it from {page}")?;
+            }
         }
         CheckResult::Failed {
             failure,
@@ -139,8 +162,12 @@ mod tests {
     const RUNNING: &str = "0.0.6-alpha";
 
     fn said(answer: &Answer) -> (u8, String) {
+        said_of(answer, false)
+    }
+
+    fn said_of(answer: &Answer, installable: bool) -> (u8, String) {
         let mut output = Vec::new();
-        let code = report(answer, RUNNING, &mut output).unwrap();
+        let code = report(answer, RUNNING, installable, &mut output).unwrap();
         (code, String::from_utf8(output).unwrap())
     }
 
@@ -157,11 +184,16 @@ mod tests {
 
     #[test]
     fn a_newer_release_is_named_with_its_page() {
-        let (code, text) = said(&answered(CheckResult::Available {
+        let newer = answered(CheckResult::Available {
             version: "0.0.7-alpha".to_owned(),
             source_commit: "0123456789abcdef0123456789abcdef01234567".to_owned(),
-        }));
+        });
+        let (code, text) = said_of(&newer, true);
         assert_eq!(code, 0);
+        assert!(text.contains("amx update install"), "{text}");
+        let (code, text) = said(&newer);
+        assert_eq!(code, 0);
+        assert!(!text.contains("update install"), "{text}");
         assert!(text.contains("0.0.7-alpha is available"), "{text}");
         assert!(
             text.contains(

@@ -195,6 +195,10 @@ pub struct UpdateCommand {
 pub enum UpdateAction {
     /// Ask GitHub for a newer release and verify its signature. Installs nothing.
     Check,
+    /// Download the newest release, verify it and install it over this one.
+    Install,
+    /// Go back to the version the last install replaced.
+    Rollback,
 }
 
 #[derive(Args, Debug)]

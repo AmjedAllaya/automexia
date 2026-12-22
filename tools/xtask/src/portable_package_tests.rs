@@ -39,6 +39,18 @@ fn portable_resource_copy_is_bounded_and_preserves_layout() {
 }
 
 #[test]
+fn only_published_portable_targets_have_a_receipt() {
+    for target in [
+        "x86_64-apple-darwin",
+        "riscv64gc-unknown-linux-gnu",
+        "linux",
+    ] {
+        let receipt = super::install_receipt::portable_receipt(target);
+        assert!(receipt.is_err(), "{target}");
+    }
+}
+
+#[test]
 fn portable_packages_preserve_all_runtime_binaries_and_target_names() {
     // Windows ships bsdtar with ZIP support; GNU tar uses tar.gz here.
     let native_extension = if cfg!(windows) { "zip" } else { "tar.gz" };
@@ -108,6 +120,19 @@ fn portable_packages_preserve_all_runtime_binaries_and_target_names() {
             }
             assert!(!extracted.join("OpenConsole.exe").exists());
         }
+        // The library an installed copy updates with has to read the receipt.
+        let receipt = fs::read(extracted.join(automexia_update::RECEIPT_FILE)).unwrap();
+        let arch = if target.starts_with("x86_64") {
+            automexia_update::Arch::X64
+        } else {
+            automexia_update::Arch::Arm64
+        };
+        let package = if target.contains("windows") {
+            automexia_update::Package::WindowsPortable(arch)
+        } else {
+            automexia_update::Package::LinuxPortable(arch)
+        };
+        assert_eq!(automexia_update::parse_receipt(&receipt), Ok(package));
         for name in names {
             let path = extracted.join(format!("{name}{suffix}"));
             assert_eq!(

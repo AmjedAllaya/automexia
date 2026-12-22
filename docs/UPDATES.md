@@ -10,6 +10,8 @@ The feature is built in stages, so this guide is a skeleton. Every section carri
 a status line that uses the repository's [status language](DOCUMENTATION.md#status-language):
 
 - `Status: Available` means the behavior exists and the section describes it.
+- `Status: Implemented in source` means the code exists for the packages the
+  section names, but no release or native platform evidence confirms it yet.
 - `Status: Not implemented (planned, step N)` means nothing described in the
   section runs yet. The number names the delivery step that completes the
   section. A section stays not implemented until everything it describes exists,
@@ -25,9 +27,10 @@ Status: Available
 A person downloads a package from the
 [releases page](https://github.com/AmjedAllaya/automexia/releases), checks it
 against the signed checksums as [Release trust](RELEASE-TRUST.md) describes, and
-installs it with the platform's own installer. The product does not check for
-new versions, does not contact any server for updates, and does not change its
-own files.
+installs it with the platform's own installer. Automexia never checks for new
+versions by itself, so it contacts no update server and changes none of its own
+files unless you run one of the commands below. The first release that ships the
+updater is delivery step 11.
 
 ## Delivery steps
 
@@ -37,9 +40,9 @@ own files.
 | 2 | The pure update library: version ordering, signature, checksum and manifest verification, and package selection | Available |
 | 3 | Release notes in a signed `update-info.json` file | Not implemented (planned, step 3) |
 | 4 | The update helper and `amx update check`, without applying anything | Available |
-| 5 | Applying and rollback for Windows packages, with the install receipt they carry | Not implemented (planned, step 5) |
+| 5 | Applying and rollback for Windows packages, with the install receipt they carry | Implemented in source for the ZIP; the installer is not implemented (planned, step 5) |
 | 6 | Applying and rollback for macOS | Not implemented (planned, step 6) |
-| 7 | Applying and rollback for Linux packages and portable archives | Not implemented (planned, step 7) |
+| 7 | Applying and rollback for Linux packages and portable archives | Implemented in source for the tarball; DEB and RPM are not implemented (planned, step 7) |
 | 8 | The Updates page, indicator and "What's new" | Not implemented (planned, step 8) |
 | 9 | The scheduler topic, the first-run question, settings and opt-outs | Not implemented (planned, step 9) |
 | 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Not implemented (planned, step 10) |
@@ -50,7 +53,8 @@ own files.
 Status: Available
 
 `amx update check` (or `automexia update check`) says whether a newer release is
-published. It installs nothing. Automexia does not check by itself yet.
+published. It installs nothing, and on a portable installation it names the
+command that does. Automexia does not check by itself yet.
 
 The check runs in a separate program, `automexia-update-helper`, so the terminal
 opens no connection. The helper asks GitHub over HTTPS, using your system's
@@ -71,23 +75,32 @@ reached, that the certificate was not trusted, or how long GitHub asked to wait.
 
 ## Installing an update
 
-Status: Not implemented (planned, step 5)
+Status: Implemented in source (portable ZIP and tarball only)
 
-Planned behavior: one click stages the update, verifies it again, asks for the
-platform's single confirmation where one is unavoidable, applies it, starts the
-new build as a smoke test, and keeps the previous build for rollback.
-
-The staging half is built, and nothing in the product starts it yet:
+`amx update install` downloads the newest release, verifies it, and replaces the
+files of this installation. Windows that are already open keep running the old
+version until you restart them. An installation from the Windows installer, a
+Mac disk image or a Linux package is told to download the release by hand.
 
 - A package says how it was delivered in an `install-receipt.json` beside the
-  program, for example `{"schema":1,"package":"windows-msi","arch":"x64"}`. No
-  package carries one yet. A copy without a readable receipt is updated by hand,
-  and nothing is downloaded for it.
-- `automexia-update-helper stage` picks the release's package for that receipt,
-  downloads it, and keeps it only if its size and checksum match the signed list.
-- The package waits in the `updates` folder inside the configuration folder,
-  readable only by the current user. At most one package is kept, an unfinished
-  download is removed, and a second download started at the same time is refused.
+  program, for example `{"schema":1,"package":"linux-portable","arch":"x64"}`.
+  The portable archives carry one. A copy without a readable receipt is updated
+  by hand, and nothing is downloaded for it.
+- The package is kept only if its size and checksum match the signed list. It
+  waits, with the signed files, in the `updates` folder inside the configuration
+  folder, readable only by the current user. At most one package is kept.
+- Before anything is replaced, the signed files are verified again, the package
+  is hashed again, it is unpacked beside the installation, and the new program
+  must start and report the expected version.
+- Only the files the package ships are replaced. Your own files in the same
+  folder stay. The replaced files are kept in `.update` inside the installation.
+- A journal is written before the first file moves. If the process is stopped
+  half way, the next install or rollback first puts the old files back.
+- The folder must be writable by you. Otherwise nothing is changed.
+
+Planned for the other packages: one click stages the update, asks for the
+platform's single confirmation where one is unavoidable, applies it and keeps the
+previous build.
 
 ## Turning updates off
 
@@ -99,10 +112,12 @@ machines arrives in step 10.
 
 ## Rolling back
 
-Status: Not implemented (planned, step 5)
+Status: Implemented in source (portable ZIP and tarball only)
 
-Planned behavior: `amx update rollback` restores the previous build, and a failed
-smoke test rolls back on its own.
+`amx update rollback` puts back the files the last install replaced. There is one
+step to go back. It does nothing if another version has been installed over the
+updated one since. A new version that does not start is never installed, so there
+is nothing to roll back in that case.
 
 ## Known limits
 

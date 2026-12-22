@@ -59,10 +59,16 @@ pub enum Failure {
     VerificationFailed,
     /// The download is not the file the release signed.
     DownloadMismatch,
-    /// The download could not be written, for example because the disk is full.
+    /// A file could not be written, for example because the disk is full.
     Storage,
-    /// Another copy of the helper is already downloading.
+    /// Another copy of the helper is already downloading or installing.
     Busy,
+    /// The folder Automexia is installed in cannot be changed by this user.
+    NotWritable,
+    /// The package could not be unpacked safely.
+    BadPackage,
+    /// The new version did not start, so it was not installed.
+    Unstartable,
 }
 
 impl fmt::Display for Failure {
@@ -81,8 +87,13 @@ impl fmt::Display for Failure {
                 "the newest release did not pass signature checks"
             }
             Self::DownloadMismatch => "the download did not match its signed checksum",
-            Self::Storage => "the download could not be saved",
-            Self::Busy => "another download is already running",
+            Self::Storage => "the files could not be written",
+            Self::Busy => "another download or installation is already running",
+            Self::NotWritable => {
+                "you are not allowed to change the folder Automexia is installed in"
+            }
+            Self::BadPackage => "the package could not be unpacked safely",
+            Self::Unstartable => "the new version did not start",
         })
     }
 }
@@ -104,6 +115,92 @@ impl StageReport {
             result,
         }
     }
+
+    /// Reads a helper's answer with the same rules as [`CheckReport::parse`].
+    pub fn parse(bytes: &[u8]) -> Result<Self, UnreadableReport> {
+        let report: Self = read(bytes)?;
+        let well_formed = accepted(report.protocol, &report.installed)
+            && match &report.result {
+                StageResult::Staged { version } | StageResult::Manual { version } => {
+                    Version::parse(version).is_ok()
+                }
+                StageResult::Failed {
+                    retry_after_seconds,
+                    ..
+                } => bounded_wait(*retry_after_seconds),
+                StageResult::Current => true,
+            };
+        well_formed.then_some(report).ok_or(UnreadableReport)
+    }
+}
+
+/// What `apply` and `rollback` print.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ApplyReport {
+    pub protocol: u32,
+    pub installed: String,
+    #[serde(flatten)]
+    pub result: ApplyResult,
+}
+
+impl ApplyReport {
+    pub fn new(installed: Version, result: ApplyResult) -> Self {
+        Self {
+            protocol: PROTOCOL_VERSION,
+            installed: installed.to_string(),
+            result,
+        }
+    }
+
+    /// Reads a helper's answer with the same rules as [`CheckReport::parse`].
+    pub fn parse(bytes: &[u8]) -> Result<Self, UnreadableReport> {
+        let report: Self = read(bytes)?;
+        let well_formed = accepted(report.protocol, &report.installed)
+            && match &report.result {
+                ApplyResult::Applied { version } | ApplyResult::Restored { version } => {
+                    Version::parse(version).is_ok()
+                }
+                ApplyResult::Nothing
+                | ApplyResult::Manual
+                | ApplyResult::Failed { .. } => true,
+            };
+        well_formed.then_some(report).ok_or(UnreadableReport)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum ApplyResult {
+    /// The new version is in place; the previous one is kept.
+    Applied {
+        version: String,
+    },
+    /// The previous version is back in place.
+    Restored {
+        version: String,
+    },
+    /// Nothing is waiting to be installed, or there is nothing to restore.
+    Nothing,
+    /// This installation is updated by hand.
+    Manual,
+    Failed {
+        failure: Failure,
+    },
+}
+
+fn read<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, UnreadableReport> {
+    if bytes.len() > MAX_REPORT_BYTES {
+        return Err(UnreadableReport);
+    }
+    serde_json::from_slice(bytes).map_err(|_| UnreadableReport)
+}
+
+fn accepted(protocol: u32, installed: &str) -> bool {
+    protocol == PROTOCOL_VERSION && Version::parse(installed).is_ok()
+}
+
+fn bounded_wait(seconds: Option<u64>) -> bool {
+    seconds.is_none_or(|wait| wait <= MAX_RETRY_SECONDS)
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -148,12 +245,8 @@ impl CheckReport {
     /// Reads a helper's answer, refusing another protocol, oversize input and
     /// versions or commits that are not well formed.
     pub fn parse(bytes: &[u8]) -> Result<Self, UnreadableReport> {
-        if bytes.len() > MAX_REPORT_BYTES {
-            return Err(UnreadableReport);
-        }
-        let report: Self = serde_json::from_slice(bytes).map_err(|_| UnreadableReport)?;
-        let well_formed = report.protocol == PROTOCOL_VERSION
-            && Version::parse(&report.installed).is_ok()
+        let report: Self = read(bytes)?;
+        let well_formed = accepted(report.protocol, &report.installed)
             && match &report.result {
                 CheckResult::Available {
                     version,
@@ -168,7 +261,7 @@ impl CheckReport {
                 CheckResult::Failed {
                     retry_after_seconds,
                     ..
-                } => retry_after_seconds.is_none_or(|wait| wait <= MAX_RETRY_SECONDS),
+                } => bounded_wait(*retry_after_seconds),
                 CheckResult::Current => true,
             };
         well_formed.then_some(report).ok_or(UnreadableReport)
@@ -181,6 +274,44 @@ mod tests {
 
     fn version() -> Version {
         Version::parse("0.0.6-alpha").unwrap()
+    }
+
+    #[test]
+    fn stage_and_apply_reports_are_read_with_the_same_care() {
+        let staged = StageReport::new(
+            version(),
+            StageResult::Staged {
+                version: "0.0.7-alpha".to_owned(),
+            },
+        );
+        let line = serde_json::to_vec(&staged).unwrap();
+        assert_eq!(StageReport::parse(&line), Ok(staged));
+        for result in [
+            ApplyResult::Applied {
+                version: "0.0.7-alpha".to_owned(),
+            },
+            ApplyResult::Restored {
+                version: "0.0.6-alpha".to_owned(),
+            },
+            ApplyResult::Nothing,
+            ApplyResult::Manual,
+            ApplyResult::Failed {
+                failure: Failure::Unstartable,
+            },
+        ] {
+            let report = ApplyReport::new(version(), result);
+            let line = serde_json::to_vec(&report).unwrap();
+            assert_eq!(ApplyReport::parse(&line), Ok(report));
+        }
+        for text in [
+            r#"{"protocol":2,"installed":"0.0.6-alpha","result":"nothing"}"#,
+            r#"{"protocol":1,"installed":"x","result":"nothing"}"#,
+            r#"{"protocol":1,"installed":"0.0.6-alpha","result":"applied","version":"$(x)"}"#,
+            r#"{"protocol":1,"installed":"0.0.6-alpha","result":"erased"}"#,
+        ] {
+            assert!(ApplyReport::parse(text.as_bytes()).is_err(), "{text}");
+            assert!(StageReport::parse(text.as_bytes()).is_err(), "{text}");
+        }
     }
 
     #[test]

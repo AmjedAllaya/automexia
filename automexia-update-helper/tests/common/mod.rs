@@ -1,10 +1,17 @@
-//! A network held in memory.
+//! A network, a signed release and an installation held in memory.
+
+// Each test program uses its own part of this.
+#![allow(dead_code)]
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::rc::Rc;
 
-use automexia_update_helper::{Fetch, FetchError};
+use automexia_update::discovery::{RELEASES_API_URL, SIGNED_FILES};
+use automexia_update::ReleaseKey;
+use automexia_update_helper::{Download, Fetch, FetchError, Installation, Proof, Stored};
 
 #[derive(Default)]
 pub struct Memory {
@@ -54,6 +61,165 @@ impl Fetch for Memory {
         for piece in self.body(url, limit)?.chunks(5) {
             sink.write_all(piece).map_err(|_| FetchError::Storage)?;
         }
+        Ok(())
+    }
+}
+
+// A tiny release of two portable archives, signed with a throwaway key that was
+// discarded after signing.
+pub const KEYS: &[ReleaseKey] = &[ReleaseKey {
+    public_key: "RWQlQ6DaEb/xxvXW9+CzUFjDJ9KOEIf4X/aKp8LC3TpHtjzmgLNrlc1K",
+    first_version: "1.0.0-alpha",
+    last_version: None,
+    revoked: false,
+}];
+pub const CHECKSUMS: &[u8] = include_bytes!("../fixtures/throwaway-release/SHA256SUMS");
+pub const SIGNATURE: &[u8] =
+    include_bytes!("../fixtures/throwaway-release/SHA256SUMS.minisig");
+pub const MANIFEST: &[u8] =
+    include_bytes!("../fixtures/throwaway-release/release-manifest.json");
+pub const TAG: &str = "v1.2.3-alpha";
+pub const TARBALL: &str = "automexia-1.2.3-alpha-linux-x64-portable.tar.gz";
+pub const TARBALL_BYTES: &[u8] = include_bytes!(
+    "../fixtures/throwaway-release/automexia-1.2.3-alpha-linux-x64-portable.tar.gz"
+);
+pub const ZIP: &str = "automexia-1.2.3-alpha-windows-x64-portable.zip";
+pub const ZIP_BYTES: &[u8] = include_bytes!(
+    "../fixtures/throwaway-release/automexia-1.2.3-alpha-windows-x64-portable.zip"
+);
+pub const LINUX: &str = r#"{"schema":1,"package":"linux-portable","arch":"x64"}"#;
+pub const WINDOWS: &str = r#"{"schema":1,"package":"windows-portable","arch":"x64"}"#;
+
+pub fn url(name: &str) -> String {
+    format!("https://github.com/AmjedAllaya/automexia/releases/download/{TAG}/{name}")
+}
+
+/// The network as GitHub would answer it for that release.
+pub fn release() -> Memory {
+    let assets: Vec<String> = SIGNED_FILES
+        .iter()
+        .map(|name| format!(r#"{{"name":"{name}","state":"uploaded"}}"#))
+        .collect();
+    let listing = format!(
+        r#"[{{"tag_name":"{TAG}","draft":false,"assets":[{}]}}]"#,
+        assets.join(",")
+    );
+    let mut memory = Memory::default();
+    memory.serve(RELEASES_API_URL, listing.as_bytes());
+    for (name, bytes) in SIGNED_FILES.iter().zip([CHECKSUMS, SIGNATURE, MANIFEST]) {
+        memory.serve(&url(name), bytes);
+    }
+    memory.serve(&url(TARBALL), TARBALL_BYTES);
+    memory.serve(&url(ZIP), ZIP_BYTES);
+    memory
+}
+
+/// Kept downloads as name and bytes, shared with the download that adds one.
+pub type Kept = Rc<RefCell<Vec<(String, Vec<u8>)>>>;
+
+/// What the installation holds and what it was asked to do.
+#[derive(Default)]
+pub struct Installed {
+    pub program: Option<PathBuf>,
+    pub receipt: Option<&'static str>,
+    pub kept: Kept,
+    pub proof: RefCell<Option<Proof>>,
+    pub created: RefCell<usize>,
+    pub create_error: Option<io::ErrorKind>,
+    pub keep_error: bool,
+}
+
+impl Installed {
+    pub fn with(receipt: &'static str) -> Self {
+        Self {
+            receipt: Some(receipt),
+            ..Self::default()
+        }
+    }
+
+    pub fn holding(receipt: &'static str, name: &str, bytes: &[u8]) -> Self {
+        let copy = Self::with(receipt);
+        copy.kept
+            .borrow_mut()
+            .push((name.to_owned(), bytes.to_vec()));
+        copy
+    }
+
+    pub fn kept(&self) -> Vec<(String, Vec<u8>)> {
+        self.kept.borrow().clone()
+    }
+}
+
+impl Installation for Installed {
+    fn program(&self) -> Option<PathBuf> {
+        self.program.clone()
+    }
+
+    fn receipt(&self) -> io::Result<Option<Vec<u8>>> {
+        Ok(self.receipt.map(|text| text.as_bytes().to_vec()))
+    }
+
+    fn staged(&self, name: &str) -> io::Result<Option<Box<dyn Stored>>> {
+        Ok(self
+            .kept
+            .borrow()
+            .iter()
+            .find(|(kept, _)| kept == name)
+            .map(|(_, bytes)| {
+                Box::new(io::Cursor::new(bytes.clone())) as Box<dyn Stored>
+            }))
+    }
+
+    fn create(&self, name: &str) -> io::Result<Box<dyn Download>> {
+        if let Some(kind) = self.create_error {
+            return Err(kind.into());
+        }
+        *self.created.borrow_mut() += 1;
+        self.kept.borrow_mut().clear();
+        Ok(Box::new(Partial {
+            name: name.to_owned(),
+            bytes: Vec::new(),
+            kept: Rc::clone(&self.kept),
+            fail: self.keep_error,
+        }))
+    }
+
+    fn keep_proof(&self, proof: &Proof) -> io::Result<()> {
+        *self.proof.borrow_mut() = Some(proof.clone());
+        Ok(())
+    }
+
+    fn proof(&self) -> io::Result<Option<Proof>> {
+        Ok(self.proof.borrow().clone())
+    }
+}
+
+struct Partial {
+    name: String,
+    bytes: Vec<u8>,
+    kept: Kept,
+    fail: bool,
+}
+
+impl Write for Partial {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // A short write, which the caller has to finish.
+        let taken = bytes.len().min(3);
+        self.bytes.extend_from_slice(&bytes[..taken]);
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Download for Partial {
+    fn keep(self: Box<Self>) -> io::Result<()> {
+        if self.fail {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.kept.borrow_mut().push((self.name, self.bytes));
         Ok(())
     }
 }

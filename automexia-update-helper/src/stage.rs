@@ -1,27 +1,66 @@
 //! Download the package this installation needs and verify it, without
 //! installing anything.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
+use std::path::PathBuf;
 
 use automexia_update::protocol::{Failure, StageReport, StageResult};
 use automexia_update::{
-    parse_receipt, Artifact, ArtifactCheck, Candidate, Package, ReleaseKey, Version,
+    parse_receipt, Artifact, ArtifactCheck, Candidate, Package, ReleaseKey,
+    SignedRelease, Version,
 };
 
 use crate::check::{newest_verified, Fetch, Problem};
+use crate::portable::Format;
 
 /// What only the installed program knows: how it was delivered and where a
 /// download waits. The program implements it with its private file adapter.
 pub trait Installation {
+    /// The folder the running program is in.
+    fn program(&self) -> Option<PathBuf>;
+
     /// The bytes of the install receipt, or `None` when there is none.
     fn receipt(&self) -> io::Result<Option<Vec<u8>>>;
 
     /// An earlier download kept under `name`, opened for reading.
-    fn staged(&self, name: &str) -> io::Result<Option<Box<dyn Read>>>;
+    fn staged(&self, name: &str) -> io::Result<Option<Box<dyn Stored>>>;
 
     /// Discards earlier downloads and starts one that will be named `name`.
     /// Fails with [`io::ErrorKind::WouldBlock`] while another one is running.
     fn create(&self, name: &str) -> io::Result<Box<dyn Download>>;
+
+    /// Keeps the signed files that prove the waiting package.
+    fn keep_proof(&self, proof: &Proof) -> io::Result<()>;
+
+    /// The files last given to [`Installation::keep_proof`].
+    fn proof(&self) -> io::Result<Option<Proof>>;
+}
+
+/// A kept download, read more than once from the same open file.
+pub trait Stored: Read + Seek {}
+
+impl<T: Read + Seek> Stored for T {}
+
+/// The three signed files of a release, kept so an installation can be verified
+/// again without the network.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Proof {
+    /// `SHA256SUMS`
+    pub checksums: Vec<u8>,
+    /// `SHA256SUMS.minisig`
+    pub signature: Vec<u8>,
+    /// `release-manifest.json`
+    pub manifest: Vec<u8>,
+}
+
+impl Proof {
+    pub fn release(&self) -> SignedRelease<'_> {
+        SignedRelease {
+            checksums: &self.checksums,
+            signature: &self.signature,
+            manifest: &self.manifest,
+        }
+    }
 }
 
 /// A download in progress. Dropping it without [`Download::keep`] discards it.
@@ -52,23 +91,31 @@ fn run(
     installed: Version,
     keys: &[ReleaseKey],
 ) -> Result<StageResult, Problem> {
-    let Some((candidate, release)) = newest_verified(fetch, installed, keys)? else {
+    let Some(found) = newest_verified(fetch, installed, keys)? else {
         return Ok(StageResult::Current);
     };
-    let version = release.version().to_string();
-    // Without a receipt this build does not know what would replace it.
-    let Some(artifact) =
-        package(installation).and_then(|package| release.package(package))
+    let version = found.release.version().to_string();
+    // Without a receipt this build does not know what would replace it, and it
+    // downloads only what it can also install.
+    let Some(artifact) = package(installation)
+        .filter(|package| Format::of(*package).is_some())
+        .and_then(|package| found.release.package(package))
     else {
         return Ok(StageResult::Manual { version });
     };
     if !already_staged(installation, artifact) {
-        download(fetch, installation, candidate, artifact)?;
+        download(fetch, installation, found.candidate, artifact)?;
     }
+    installation.keep_proof(&found.proof).map_err(storage)?;
     Ok(StageResult::Staged { version })
 }
 
-fn package(installation: &dyn Installation) -> Option<Package> {
+/// Whether this copy was delivered as a package the helper can install over.
+pub fn installs_itself(installation: &dyn Installation) -> bool {
+    package(installation).is_some_and(|package| Format::of(package).is_some())
+}
+
+pub(crate) fn package(installation: &dyn Installation) -> Option<Package> {
     let receipt = installation.receipt().ok().flatten()?;
     parse_receipt(&receipt).ok()
 }
@@ -76,9 +123,14 @@ fn package(installation: &dyn Installation) -> Option<Package> {
 /// Whether an earlier download is still exactly the signed file. Anything else,
 /// including one that cannot be read, is downloaded again.
 fn already_staged(installation: &dyn Installation, artifact: &Artifact) -> bool {
-    let Ok(Some(file)) = installation.staged(artifact.name()) else {
+    let Ok(Some(mut file)) = installation.staged(artifact.name()) else {
         return false;
     };
+    matches_signature(&mut file, artifact)
+}
+
+/// Whether everything left to read in `file` is exactly the signed package.
+pub(crate) fn matches_signature(file: &mut dyn Stored, artifact: &Artifact) -> bool {
     // One byte past the signed size is enough to refuse a longer file.
     let mut file = file.take(artifact.size().saturating_add(1));
     let mut check = artifact.check();

@@ -629,6 +629,14 @@ jobs:
           cargo check --workspace --all-targets --locked
           if ($LASTEXITCODE -ne 0) { throw 'native Windows compile check failed' }
 
+      # Installing over a folder depends on how Windows treats open and running
+      # files, which the Linux tests cannot show.
+      - name: Test the updater natively on Windows
+        shell: pwsh
+        run: |
+          cargo test -p automexia-update -p automexia-update-helper --locked
+          if ($LASTEXITCODE -ne 0) { throw 'native Windows updater tests failed' }
+
   macos-compile:
     name: macOS compile check
     runs-on: macos-26

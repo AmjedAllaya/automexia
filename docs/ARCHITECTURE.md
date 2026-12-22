@@ -846,13 +846,15 @@ package ships the helper beside the application, and only
 `automexia update check` starts it. It gets 60 seconds and 4 KiB of output; a
 report from another version is refused.
 
-A check writes nothing. The helper's `stage` command, which nothing in the
-product starts yet, downloads one package and keeps it only if it has the signed
-size and checksum. The helper does not open files itself: the executable lends it
-storage built on the terminal's private file adapter
-(`update_staging.rs`), so links and permissions are handled in one place.
-Applying a release is a later step. See [ADR 0114](adr/0114-in-app-updates.md)
-and the [updates guide](UPDATES.md).
+A check writes nothing. `automexia update install` runs the helper twice:
+`stage` downloads one package and keeps it only if it has the signed size and
+checksum, and `apply` verifies it again, tries the new program and replaces the
+portable installation's own files, behind a journal that `rollback` and recovery
+read. The helper does not open the staging folder itself: the executable lends it
+storage built on the terminal's private file adapter (`update_staging.rs`), so
+links and permissions there are handled in one place. Applying the other package
+kinds is a later step. See [ADR 0114](adr/0114-in-app-updates.md) and the
+[updates guide](UPDATES.md).
 
 ## SSH integration ownership
 

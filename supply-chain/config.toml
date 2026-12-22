@@ -1231,6 +1231,10 @@ criteria = "safe-to-deploy"
 version = "0.3.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.filetime]]
+version = "0.2.30"
+criteria = "safe-to-deploy"
+
 [[exemptions.find-msvc-tools]]
 version = "0.1.9"
 criteria = "safe-to-deploy"
@@ -2572,6 +2576,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.taffy]]
 version = "0.13.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.tar]]
+version = "0.4.47"
 criteria = "safe-to-deploy"
 
 [[exemptions.target-lexicon]]

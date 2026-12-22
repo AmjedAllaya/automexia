@@ -2,12 +2,13 @@
 //! one private folder where a downloaded package waits.
 
 use std::fs::{self, File, TryLockError};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use automexia_update::checksums::is_plain_file_name;
+use automexia_update::checksums::{is_plain_file_name, MAX_CHECKSUMS_BYTES};
+use automexia_update::release::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES};
 use automexia_update::{MAX_RECEIPT_BYTES, RECEIPT_FILE};
-use automexia_update_helper::{Download, Installation};
+use automexia_update_helper::{Download, Installation, Proof, Stored};
 
 use super::private_fs::{self, PrivateFsError, WriteLock};
 
@@ -15,6 +16,12 @@ const FOLDER: &str = "updates";
 const LOCK: &str = "staging.lock";
 /// Every release asset starts with this, so only downloads are ever cleared.
 const ASSET_PREFIX: &str = "automexia-";
+/// The signed files of the waiting release, and their size limits.
+const PROOF: [(&str, usize); 3] = [
+    ("SHA256SUMS", MAX_CHECKSUMS_BYTES),
+    ("SHA256SUMS.minisig", MAX_SIGNATURE_BYTES),
+    ("release-manifest.json", MAX_MANIFEST_BYTES),
+];
 
 /// The copy of Automexia that the running executable belongs to.
 pub struct ThisCopy {
@@ -44,6 +51,10 @@ impl ThisCopy {
 }
 
 impl Installation for ThisCopy {
+    fn program(&self) -> Option<PathBuf> {
+        self.program.clone()
+    }
+
     fn receipt(&self) -> io::Result<Option<Vec<u8>>> {
         let Some(program) = &self.program else {
             return Ok(None);
@@ -55,10 +66,10 @@ impl Installation for ThisCopy {
         .map_err(refused)
     }
 
-    fn staged(&self, name: &str) -> io::Result<Option<Box<dyn Read>>> {
+    fn staged(&self, name: &str) -> io::Result<Option<Box<dyn Stored>>> {
         let path = self.folder()?.join(plain(name)?);
         let file = private_fs::open_private_file(&path).map_err(refused)?;
-        Ok(file.map(|file| Box::new(file) as Box<dyn Read>))
+        Ok(file.map(|file| Box::new(file) as Box<dyn Stored>))
     }
 
     fn create(&self, name: &str) -> io::Result<Box<dyn Download>> {
@@ -80,6 +91,43 @@ impl Installation for ThisCopy {
             folder,
             _lock: lock,
         }))
+    }
+
+    fn keep_proof(&self, proof: &Proof) -> io::Result<()> {
+        let folder = self.folder()?;
+        let parts = [&proof.checksums, &proof.signature, &proof.manifest];
+        for ((name, limit), bytes) in PROOF.into_iter().zip(parts) {
+            private_fs::atomic_write_private(
+                &folder,
+                &folder.join(name),
+                bytes,
+                limit,
+                ".proof-",
+            )
+            .map_err(refused)?;
+        }
+        Ok(())
+    }
+
+    fn proof(&self) -> io::Result<Option<Proof>> {
+        let folder = self.folder()?;
+        let mut parts = Vec::with_capacity(PROOF.len());
+        for (name, limit) in PROOF {
+            let part = private_fs::read_bounded_regular(&folder.join(name), limit)
+                .map_err(refused)?;
+            let Some(part) = part else {
+                return Ok(None);
+            };
+            parts.push(part);
+        }
+        let mut parts = parts.into_iter();
+        Ok(parts.next().zip(parts.next()).zip(parts.next()).map(
+            |((checksums, signature), manifest)| Proof {
+                checksums,
+                signature,
+                manifest,
+            },
+        ))
     }
 }
 
@@ -145,6 +193,8 @@ fn refused(_: PrivateFsError) -> io::Error {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read as _;
+
     use super::*;
 
     const NAME: &str = "automexia-9.9.9-linux-x64-portable.tar.gz";
@@ -206,6 +256,27 @@ mod tests {
         assert_eq!(second.kind(), io::ErrorKind::WouldBlock);
         first.keep().unwrap();
         assert!(copy.create(NAME).is_ok());
+    }
+
+    #[test]
+    fn the_signed_files_are_kept_and_read_back_together() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = copy(root.path());
+        assert_eq!(copy.proof().unwrap(), None);
+        assert_eq!(copy.program().unwrap(), root.path().join("program"));
+        let proof = Proof {
+            checksums: b"sums".to_vec(),
+            signature: b"signature".to_vec(),
+            manifest: b"manifest".to_vec(),
+        };
+        copy.keep_proof(&proof).unwrap();
+        assert_eq!(copy.proof().unwrap(), Some(proof.clone()));
+        // A new download does not take the proof away; a missing part does.
+        download(&copy, NAME, b"package").keep().unwrap();
+        assert_eq!(copy.proof().unwrap(), Some(proof));
+        fs::remove_file(root.path().join("data").join(FOLDER).join("SHA256SUMS"))
+            .unwrap();
+        assert_eq!(copy.proof().unwrap(), None);
     }
 
     #[test]

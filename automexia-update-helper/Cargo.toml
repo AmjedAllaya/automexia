@@ -12,11 +12,14 @@ repository.workspace = true
 
 [dependencies]
 automexia-update = { workspace = true }
+flate2 = { workspace = true }
 rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tar = { workspace = true }
 ureq = { workspace = true }
+zip = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
-sha2 = { workspace = true }
+tempfile = { workspace = true }

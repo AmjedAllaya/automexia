@@ -56,10 +56,25 @@ automexia update check
 ```
 
 Asks GitHub whether a newer release is published, verifies its signature, and
-prints the version and its download page. It installs nothing and opens no
+prints the version with its release page and, on a portable installation, the
+command that installs it. It installs nothing and opens no
 window. It exits with `0` when the check answered and `1` when it could not.
 The network request is made by the separate `automexia-update-helper` program.
 See [Checking for updates](UPDATES.md#checking-for-updates).
+
+## Update install and rollback
+
+```text
+automexia update install
+automexia update rollback
+```
+
+`install` downloads the newest release, verifies it and replaces the files of
+this installation. `rollback` puts back the files the last install replaced.
+Both work for the portable ZIP and tarball only, for now; an installation from
+another package is told to download the release by hand. They exit with `0` on
+success, or when there is nothing newer to install, and with `1` otherwise. See
+[Installing an update](UPDATES.md#installing-an-update).
 
 ## Go to a place
 

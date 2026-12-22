@@ -1,5 +1,6 @@
 mod chrome_contract;
 mod completion;
+mod install_receipt;
 mod keybindings;
 mod launch_copies;
 mod launch_profile;
@@ -4910,6 +4911,7 @@ fn portable_archive(
         128,
         32 * 1024 * 1024,
     )?;
+    install_receipt::write_portable_receipt(&staging, target)?;
     let archive = output.join(format!(
         "{}-{}-{target}.{extension}",
         identity.package_name, identity.version

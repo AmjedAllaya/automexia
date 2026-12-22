@@ -1614,14 +1614,16 @@
     },
     {
       "id": "in-app-update-verification",
-      "title": "Release discovery and verification of signed release metadata for in-app updates",
+      "title": "Discovery, verification and portable installation of in-app updates",
       "components": [
         "automexia-update",
         "automexia-update-helper"
       ],
       "documentation": {
         "guide": [
-          "docs/UPDATES.md#checking-for-updates"
+          "docs/UPDATES.md#checking-for-updates",
+          "docs/UPDATES.md#installing-an-update",
+          "docs/UPDATES.md#rolling-back"
         ],
         "reference": [
           "docs/UPDATES-THREAT-MODEL.md#threats-and-required-controls"
@@ -1635,7 +1637,7 @@
         "accessibility": {
           "level": "not_applicable",
           "evidence": [],
-          "rationale": "A library and a helper that prints JSON, with no interface; the command and Updates page that use them own accessibility evidence."
+          "rationale": "Plain command output and a helper that prints JSON, with no interface; the Updates page that will use them owns accessibility evidence."
         },
         "correctness": {
           "level": "pr",
@@ -1656,7 +1658,12 @@
             "automexia-update/src/receipt.rs",
             "automexia-update-helper/src/stage.rs",
             "automexia-update-helper/tests/stage.rs",
-            "apps/automexia-terminal/src/automexia/update_staging.rs"
+            "apps/automexia-terminal/src/automexia/update_staging.rs",
+            "automexia-update-helper/src/portable.rs",
+            "automexia-update-helper/src/apply.rs",
+            "automexia-update-helper/tests/apply.rs",
+            "apps/automexia-terminal/src/automexia/update_install.rs",
+            "tools/xtask/src/portable_package_tests.rs"
           ]
         },
         "security": {
@@ -1671,7 +1678,9 @@
             "automexia-update/tests/published_release.rs",
             "fuzz/fuzz_targets/update_release_metadata.rs",
             ".github/workflows/nightly.yml#fuzz",
-            "docs/UPDATES-THREAT-MODEL.md#threats-and-required-controls"
+            "docs/UPDATES-THREAT-MODEL.md#threats-and-required-controls",
+            "automexia-update-helper/src/portable.rs",
+            "automexia-update-helper/tests/apply.rs"
           ]
         },
         "performance": {
@@ -1690,17 +1699,20 @@
             "automexia-update/src/checksums.rs",
             "automexia-update/tests/published_release.rs",
             "automexia-update-helper/src/https.rs",
-            "apps/automexia-terminal/src/automexia/update_staging.rs"
+            "apps/automexia-terminal/src/automexia/update_staging.rs",
+            "automexia-update-helper/src/portable.rs"
           ],
-          "rationale": "Every input has a fixed byte and entry limit, every request a time limit, and at most one download is kept. The library holds no handles or threads; the helper is a short-lived process."
+          "rationale": "Every input has a fixed byte and entry limit, every request and the trial start of a new program a time limit, at most one download is kept and unpacked files are bounded. The helper is a short-lived process."
         },
         "storage_hygiene": {
           "level": "pr",
           "evidence": [
             "apps/automexia-terminal/src/automexia/update_staging.rs",
-            "automexia-update-helper/tests/stage.rs"
+            "automexia-update-helper/tests/stage.rs",
+            "automexia-update-helper/src/portable.rs",
+            "automexia-update-helper/tests/apply.rs"
           ],
-          "rationale": "A check writes nothing. Staging writes one private, verified package and removes earlier and unfinished ones."
+          "rationale": "A check writes nothing. Staging keeps one private, verified package. Installing keeps one earlier version inside the installation; a file still in use stays until a later update."
         },
         "resilience": {
           "level": "pr",
@@ -1708,9 +1720,12 @@
             "automexia-update/src/release.rs",
             "automexia-update/tests/published_release.rs",
             "automexia-update-helper/tests/check.rs",
-            "automexia-update-helper/tests/stage.rs"
+            "automexia-update-helper/tests/stage.rs",
+            "automexia-update-helper/src/apply.rs",
+            "automexia-update-helper/src/portable.rs",
+            "automexia-update-helper/tests/apply.rs"
           ],
-          "rationale": "Every refusal is a typed result; a truncated, altered or unsigned release is never offered, and such a download is never kept."
+          "rationale": "Every refusal is a typed result; a truncated, altered or unsigned release is never offered or installed, and an interrupted install is put back before anything else changes."
         },
         "visual_quality": {
           "level": "not_applicable",
@@ -1723,16 +1738,18 @@
           "level": "external",
           "evidence": [
             ".github/workflows/ci.yml#windows-compile",
-            "automexia-update/src/release.rs"
+            "automexia-update/src/release.rs",
+            "automexia-update-helper/tests/apply.rs"
           ],
-          "rationale": "Windows compiles the library and helper in CI; native test execution, system certificates and proxy settings are checked with the apply step."
+          "rationale": "Windows compiles the workspace and runs the library and helper tests natively, including replacing a running program. System certificates, proxy settings and an update of a published package are not exercised yet."
         },
         "linux": {
           "level": "pr",
           "evidence": [
             ".github/workflows/ci.yml#quality",
             "automexia-update/tests/published_release.rs",
-            "automexia-update/tests/conformance.rs"
+            "automexia-update/tests/conformance.rs",
+            "automexia-update-helper/tests/apply.rs"
           ]
         },
         "macos": {
@@ -1741,7 +1758,7 @@
             ".github/workflows/ci.yml#macos-compile",
             "automexia-update/src/release.rs"
           ],
-          "rationale": "macOS compiles the library and helper in CI; native test execution and system certificates are checked with the apply step."
+          "rationale": "macOS compiles the library and helper in CI and installs nothing yet; native test execution and system certificates are checked with its apply step."
         }
       }
     }
