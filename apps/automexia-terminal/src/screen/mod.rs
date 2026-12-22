@@ -4606,7 +4606,7 @@ impl Screen<'_> {
     }
 
     pub(crate) fn open_docs_url() {
-        let url = "https://github.com/AmjedAllaya/automexia-terminal/tree/main/docs";
+        let url = "https://github.com/AmjedAllaya/automexia/tree/main/docs";
         #[cfg(target_os = "macos")]
         {
             let _ = std::process::Command::new("open").arg(url).spawn();

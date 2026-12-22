@@ -113,7 +113,7 @@ class PerformanceAssuranceTests(unittest.TestCase):
             "accepted": {
                 "by": "release-maintainer",
                 "at_utc": "2026-08-01T12:00:00Z",
-                "review_url": "https://github.com/AmjedAllaya/automexia-terminal/pull/1",
+                "review_url": "https://github.com/AmjedAllaya/automexia/pull/1",
             },
         }
 
@@ -185,7 +185,7 @@ class PerformanceAssuranceTests(unittest.TestCase):
         accepted = {
             "by": "release-maintainer",
             "at_utc": "2026-08-01T12:00:00Z",
-            "review_url": "https://github.com/AmjedAllaya/automexia-terminal/pull/2",
+            "review_url": "https://github.com/AmjedAllaya/automexia/pull/2",
         }
         baseline = PERF.build_baseline(evidence, accepted, self.policy)
         self.assertEqual(baseline["status"], "active")
@@ -383,7 +383,7 @@ class PerformanceAssuranceTests(unittest.TestCase):
             "baseline_sha256": PERF.baseline_digest(baseline),
             "maximum_regression_percent": 6.5,
             "reason": "Accepted short-term regression while issue 42 is fixed.",
-            "review_url": "https://github.com/AmjedAllaya/automexia-terminal/issues/42",
+            "review_url": "https://github.com/AmjedAllaya/automexia/issues/42",
             "approved_by": "release-maintainer",
             "approved_at_utc": "2026-08-22T12:00:00Z",
             "expires_at_utc": "2026-08-30T12:00:00Z",

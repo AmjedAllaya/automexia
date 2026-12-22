@@ -59,9 +59,9 @@ edition = "2021"
 license = "MIT"
 keywords = ["graphics", "terminal", "application"]
 rust-version = "1.96.1"
-repository = "https://github.com/AmjedAllaya/automexia-terminal"
-homepage = "https://github.com/AmjedAllaya/automexia-terminal"
-documentation = "https://github.com/AmjedAllaya/automexia-terminal/tree/main/docs"
+repository = "https://github.com/AmjedAllaya/automexia"
+homepage = "https://github.com/AmjedAllaya/automexia"
+documentation = "https://github.com/AmjedAllaya/automexia/tree/main/docs"
 readme = "README.md"
 
 [workspace.metadata.automexia]

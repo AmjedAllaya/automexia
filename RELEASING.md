@@ -96,9 +96,12 @@ For local release preparation, run the helper with the workspace version, which
 cargo xtask release --version <workspace version>
 ```
 
-On its first invocation for a version, this command assembles reviewed
-`changes/` fragments into `CHANGELOG.md` and asks the maintainer to commit the
-result before release. Once the changelog is prepared it is a preflight, not a publisher.
+Before it runs, the changelog must already be assembled and committed: run
+`cargo xtask changelog assemble --version <workspace version>` (add `--dry-run`
+first to preview), review the section it writes into `CHANGELOG.md` and the
+fragments it consumed, and commit both. The release command only checks that the
+version is assembled and no fragment remains, so it never edits the changelog.
+It is a preflight, not a publisher.
 It requires a clean full CI gate, final approved brand assets under the process
 in `docs/BRANDING.md`, the private
 conduct contact, Windows Authenticode credentials, and Apple Developer
@@ -308,6 +311,36 @@ a scheduled run, so adding a trigger or a job condition cannot widen who may bui
 Builds queue per mode and version in a concurrency group that starts with
 `first-alpha-build-`; a caller must use a different group name so that the two
 never wait on each other.
+
+## Rehearsing a release
+
+A rehearsal runs the same workflow, the same jobs and the same gates as a release
+and differs only in its signing key and its destination, so a green rehearsal is
+real evidence about the candidate. Dispatch `first-alpha.yml` with
+`acknowledgement=unsigned-first-alpha` and `mode=rehearsal`, from `main` or from
+the `train/<version>` branch of the version that branch carries. The workflow
+refuses any other branch, and a commit that is not the current tip of that branch.
+Unlike a release, a rehearsal does not need to run from `main`, so the next version
+can be proven on its branch before anything merges.
+
+What a rehearsal produces cannot be mistaken for a release:
+
+- The run is titled as a rehearsal, and its bundle is the artifact
+  `rehearsal-bundle-<version>` instead of `release-signed-bundle`.
+- The checksum manifest is signed with a key that the signing job generates for
+  that run, verifies with it, and deletes. The release signing secret is never
+  read in a rehearsal; the throwaway public key travels in the bundle.
+- The bundle carries `REHEARSAL-NOT-A-PUBLIC-RELEASE.txt`, and its manifest names
+  the channel `rehearsal`.
+- A last job, `Record rehearsal evidence`, runs even when a gate failed and
+  uploads `rehearsal-evidence-<version>`: the version, commit and tree, the result
+  and duration of every job, the reproducibility result, and the size, digest and
+  component count of every package and SBOM. It needs read access to the run's
+  job list and nothing more. Rehearsal artifacts are kept for seven days.
+
+`tools/ci/first_alpha_publish.py` refuses all of it: a run in which the evidence
+job ran, a bundle that holds the marker or the throwaway key, and a manifest whose
+channel is not the release channel. Rehearsals and releases queue separately.
 
 GitHub's immutable-release settings API requires administration-read access,
 which `GITHUB_TOKEN` cannot provide. Publication therefore uses the already

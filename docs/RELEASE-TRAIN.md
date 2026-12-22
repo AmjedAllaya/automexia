@@ -32,6 +32,11 @@ A release is started and published by the repository owner:
   holds no version of its own, builds whatever version the commit's `Cargo.toml`
   names, and the tested `tools/ci/first_alpha.py resolve` action decides from the
   run's event whether that run may start.
+- The same workflow also runs as a rehearsal (`mode=rehearsal`): every job and gate of
+  a release, a signing key generated for that run, no publication, and a structured
+  evidence record that the go/no-go report reads. A rehearsal may run from `main` or
+  from the `train/<version>` branch, and the owner's publisher refuses everything
+  it produces. See [Releasing](../RELEASING.md#rehearsing-a-release).
 - The owner verifies and publishes the signed bundle from their own machine with
   `tools/ci/first_alpha_publish.py`, which creates one immutable GitHub prerelease.
 - The workspace version in the root `Cargo.toml` is the only hand-typed version.
@@ -49,6 +54,23 @@ A release is started and published by the repository owner:
   releases (the README, installation, platforms, releasing and release trust
   pages) say `vX.Y.Z-alpha` or point at the Releases page, so a bump never leaves
   them stale.
+- The changelog is assembled by `python3 tools/ci/changelog_assemble.py`, which
+  `cargo xtask changelog assemble` delegates to and the stable `cargo xtask release`
+  checks. It turns the fragments in `changes/` into one `## [version] - date`
+  section under `## [Unreleased]`, in the fixed category order, and removes the
+  fragments it consumed. It needs no signing credentials, compiler, network or
+  clock: the date is an argument. `--dry-run` previews the section and the
+  fragment list, `--check` succeeds only when a version is already assembled and
+  no fragment remains, `--json` reports the counts per category, whether anything
+  is user-visible and every `BREAKING CHANGE:` marker, which is what a skip rule
+  and a version bump read, and `--notes-section` prints the category groups for the
+  release notes. A fragment that is malformed fails its own pull request through the
+  repository validation, and a failure while writing leaves the changelog and
+  every fragment as they were. The fragments that earlier releases never
+  consumed were assembled once into one historical section of `CHANGELOG.md` that
+  spans the alpha releases published so far, so `changes/` holds only what merged
+  after the latest of them. The
+  weekly use of the tool is not done yet.
 - Nothing runs on a schedule for releases, and nothing in the repository decides
   that a week should be skipped.
 - [Release trust](RELEASE-TRUST.md) and

@@ -37,6 +37,18 @@ Everything after the explicit program is passed as an exact argument. Do not
 use this option as a replacement for shell pipelines, redirects, aliases,
 functions, or expansion; enter those in the real shell.
 
+## Configuration check
+
+```text
+automexia config check [FILE] [--strict]
+```
+
+Says whether a configuration file loads and names the settings in it that
+nothing reads. Without `FILE` it checks the file Automexia loads. It only reads:
+it opens no window and writes nothing. It exits with `0` when the file loads (or
+there is none) and `1` when it would not load or, with `--strict`, when it has a
+warning. See [Check a configuration file](CONFIGURATION.md#check-a-configuration-file).
+
 ## Go to a place
 
 `automexia cd [place[/subfolder]]` lists the named places (home, desktop,
@@ -225,6 +237,7 @@ cleanup commands are mutating and require deliberate review.
 | `cargo xtask generate keybindings <--version 1.3.1|--check>` | Generate or check the pinned keybinding data. |
 | `cargo xtask package --target TARGET` | Build the explicitly selected package target. |
 | `cargo xtask release --version VERSION` | Run the versioned release workflow; it does not grant publication authority by itself. |
+| `cargo xtask changelog assemble --version VERSION [--date YYYY-MM-DD] [--dry-run\|--check\|--json\|--notes-section\|--strict]` | Assemble the fragments in `changes/` into a `CHANGELOG.md` section with the shared `tools/ci/changelog_assemble.py`; it needs no signing credentials. Without a mode flag it writes the changelog and then removes the consumed fragments; `--dry-run`, `--check`, `--json` and `--notes-section` never write. |
 | `cargo xtask visual-diff --expected PATH --actual PATH --config PATH --diff PATH --report PATH [--expected-metadata PATH --actual-metadata PATH]` | Compare raster artifacts and write exact pixel/geometry reports. Paired metadata enforces compatible OS, renderer, font, scale and configuration identities. |
 | `cargo xtask visual-diff --validate-metadata PATH --image PATH` | Validate bounded capture metadata, image digest and decoded dimensions without claiming a baseline comparison. |
 | `cargo xtask visual-diff --compare-receipts --expected-metadata PATH --actual-metadata PATH --actual PATH --report PATH` | Require identical encoded image digests and physical geometry under compatible capture identities. Schema 3 reports explicitly lack expected-image pixel diagnostics. |
