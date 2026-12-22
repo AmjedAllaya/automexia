@@ -99,6 +99,14 @@ without covering or dimming the rest of the window. Runtime appearance changes
 preview immediately in the visible terminal. Keyboard and pointer input still
 belong to the open dialog; close it to interact with the terminal again.
 
+Menus and dialogs take their colors from the active theme, including how strong
+their shadow is: light themes get a much softer one. The shell prompt, the
+colored folder listing and PowerShell's typing colors use the theme's ANSI
+palette instead of fixed RGB values, so they change with the theme and stay
+readable on light backgrounds. To recolor one of them, change the matching ANSI
+color in your theme. An `EZA_COLORS` value you set yourself still takes
+priority.
+
 Controls appear only while their options can affect the result. Turning a feature
 off hides its dependent controls and preview editing targets. Turn it back on to
 restore them with their saved values and value sources unchanged. The enabling
