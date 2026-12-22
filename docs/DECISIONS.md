@@ -160,6 +160,16 @@ a learned, history-based jump is a separate opt-in decision. A `[places]` table 
 the user `amx.toml` adds names of your own, read only when the command runs; an
 unusable file leaves the built-in places working and says so.
 
+## WSL resource profiles
+
+[ADR 0116](adr/0116-wsl-resource-profiles.md) keeps keep-warm as it is and adds
+opt-in Balanced, Fast and Low memory profiles to Settings for the memory the
+running WSL virtual machine holds. A profile writes only its own keys to
+`.wslconfig`, after confirmation and with undo, and never restarts WSL.
+An amendment to [ADR 0101](adr/0101-wsl-sign-in-warm-up.md) lets a person limit
+how long keep-warm holds WSL after Automexia closes; until sign-out stays the
+default.
+
 ## Command spacing
 
 [ADR 0117](adr/0117-command-spacing.md) lets people add up to four blank lines

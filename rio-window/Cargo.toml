@@ -265,3 +265,6 @@ name = "window"
 
 [[example]]
 name = "child_window"
+
+[lints]
+workspace = true
