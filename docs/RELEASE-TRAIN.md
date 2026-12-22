@@ -170,6 +170,12 @@ A release is started and published by the repository owner:
   creating the issue when it is missing and updating the same comment on later
   runs. Rehearsal jobs run in their own queue, so a long build does not hold up
   Friday's plan.
+- Every Thursday at 18:37 UTC, with the variable `on`, the train starts the Deep
+  assurance workflow ([`nightly.yml`](../.github/workflows/nightly.yml): fuzzing,
+  Miri, sanitizers, benchmark compilation, terminal conformance and the unsigned
+  package builds) on the default branch, so the report has a result of the week.
+  The report shows it as a warning for alpha releases and requires it for stable
+  ones.
 - A rehearsal that built its packages is followed by the upgrade check,
   `tools/ci/config_roundtrip.py`. It takes the newest published release older than
   the candidate, checks its signed `SHA256SUMS` against the public release key and
@@ -365,6 +371,8 @@ leaves the train silent.
   request after a `prepare` decision and rehearse it on Saturday. Set it to `off`, or delete it, to stop the schedule. The Saturday
   rehearsal costs hosted runner time on every platform, so leave the variable at
   `plan-only` until the release pull request is wanted.
+- To stop only the weekly deep assurance, set `AUTOMEXIA_TRAIN_DEEP` to `off`.
+  Its row in the report then needs a manual run of the workflow.
 - To cancel one prepared release, close its pull request: the train leaves a closed
   pull request closed. Reopen it to resume.
 - To skip one week without stopping the train, put the ISO week in
