@@ -19,6 +19,26 @@ pub struct QuickActionControl {
     pub id: String,
     pub label: String,
     pub detail: String,
+    pub style: RowStyle,
+}
+
+/// How a row reads, so a person can tell at a glance what can be clicked. A row
+/// without an identifier is never interactive: it is drawn as text, never
+/// highlighted and never takes the keyboard focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowStyle {
+    /// Something that can be chosen.
+    Button,
+    /// The main thing to do on the page.
+    Primary,
+    /// A choice that removes something.
+    Danger,
+    /// The label of a group of rows.
+    Heading,
+    /// An explanation or a property of the thing on the page.
+    Text,
+    /// A command exactly as it is typed.
+    Code,
 }
 
 impl QuickActionControl {
@@ -27,11 +47,51 @@ impl QuickActionControl {
         label: impl Into<String>,
         detail: impl Into<String>,
     ) -> Self {
+        let id = id.into();
+        let style = if id.is_empty() {
+            RowStyle::Text
+        } else {
+            RowStyle::Button
+        };
         Self {
-            id: id.into(),
+            id,
             label: label.into(),
             detail: detail.into(),
+            style,
         }
+    }
+
+    /// The label above a group of rows.
+    pub fn heading(label: impl Into<String>) -> Self {
+        Self {
+            style: RowStyle::Heading,
+            ..Self::new("", label, "")
+        }
+    }
+
+    /// A line of a command.
+    pub fn code(label: impl Into<String>) -> Self {
+        Self {
+            style: RowStyle::Code,
+            ..Self::new("", label, "")
+        }
+    }
+
+    /// Marks the main choice of a page.
+    pub fn primary(mut self) -> Self {
+        self.style = RowStyle::Primary;
+        self
+    }
+
+    /// Marks a choice that removes something.
+    pub fn danger(mut self) -> Self {
+        self.style = RowStyle::Danger;
+        self
+    }
+
+    /// Whether choosing the row does anything.
+    pub fn is_interactive(&self) -> bool {
+        !self.id.is_empty()
     }
 }
 
@@ -93,7 +153,7 @@ impl QuickActionListItem {
         };
         Self {
             accessibility_label: format!(
-                "{name}, {risk_name} risk, source {source}{conflict}"
+                "{name}, {risk_name}, source {source}{conflict}"
             ),
             metadata_label: format!("{risk_name} · {source}{visible_conflict}"),
             id,
@@ -124,10 +184,47 @@ impl QuickActionListItem {
         };
         self.metadata_label = format!("{risk_name} · SSH · {summary}{visible_conflict}");
         self.accessibility_label = format!(
-            "{}, {risk_name} risk, SSH shortcut, {summary}{conflict}",
+            "{}, {risk_name}, SSH shortcut, {summary}{conflict}",
             self.name
         );
         self.ssh_host = true;
+        self
+    }
+
+    /// Shows what the action types, since that is what tells saved actions
+    /// apart. A risk worth a warning, or a workspace origin, stays in front.
+    pub fn with_command(mut self, command: &str) -> Self {
+        let mut parts = Vec::new();
+        if matches!(
+            self.risk,
+            QuickActionRisk::Destructive | QuickActionRisk::Privileged
+        ) {
+            parts.push(risk_label(self.risk).to_owned());
+        }
+        if self.source == "Trusted workspace" {
+            parts.push("Workspace".to_owned());
+        }
+        let mut lines = command.lines();
+        let first: String = lines
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .map(|character| {
+                if character.is_control() {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .collect();
+        if !first.is_empty() {
+            let more = if lines.next().is_some() { " …" } else { "" };
+            parts.push(format!("{first}{more}"));
+        }
+        if self.shadowed_count != 0 {
+            parts.push(format!("{} conflict(s)", self.shadowed_count));
+        }
+        self.metadata_label = parts.join(" · ");
         self
     }
 
@@ -164,6 +261,10 @@ pub struct QuickActionReviewView {
     pub requires_second_confirmation: bool,
     pub accessibility_label: String,
     pub provider_context: bool,
+    /// Whether the action is one the person saved, so it can be changed here.
+    pub manageable: bool,
+    /// Whether the person chose once and is being asked to choose again.
+    pub confirming: bool,
 }
 
 impl QuickActionReviewView {
@@ -176,7 +277,7 @@ impl QuickActionReviewView {
     ) -> Self {
         let primary_label = match mode {
             QuickActionMode::Copy => "Copy command",
-            QuickActionMode::Insert => "Insert without Enter",
+            QuickActionMode::Insert => "Insert into terminal",
             QuickActionMode::Unavailable => "Unavailable",
         };
         let risk_name = risk_label(risk);
@@ -201,9 +302,24 @@ impl QuickActionReviewView {
             copy_allowed: mode != QuickActionMode::Unavailable,
             requires_second_confirmation,
             accessibility_label: format!(
-                "Review {title}, {risk_name} risk. {primary_label}. Command remains unexecuted."
+                "Review {title}, {risk_name}. {primary_label}. Command remains unexecuted."
             ),
             provider_context: false,
+            manageable: false,
+            confirming: false,
+        }
+    }
+
+    /// One line under the command saying what choosing the button does.
+    pub fn guidance(&self) -> &'static str {
+        if self.confirming {
+            "This can change or delete data. Choose again to confirm."
+        } else if self.requires_second_confirmation {
+            "Check it carefully. You will be asked to confirm."
+        } else if self.primary_label == "Copy command" {
+            "Copies it to your clipboard. Nothing runs."
+        } else {
+            "Nothing runs until you press Enter yourself."
         }
     }
 
@@ -269,9 +385,9 @@ pub fn visible_action_rows(
 pub const fn risk_label(risk: QuickActionRisk) -> &'static str {
     match risk {
         QuickActionRisk::ReadOnly => "Read-only",
-        QuickActionRisk::Mutating => "Mutating",
-        QuickActionRisk::Destructive => "Destructive",
-        QuickActionRisk::Privileged => "Privileged",
+        QuickActionRisk::Mutating => "Changes things",
+        QuickActionRisk::Destructive => "Can delete data",
+        QuickActionRisk::Privileged => "Needs admin",
     }
 }
 
@@ -396,9 +512,8 @@ pub fn empty_list_notice(reason: EmptyListReason<'_>) -> String {
     match reason {
         EmptyListReason::NoMatches => "No matching Quick Actions".into(),
         EmptyListReason::NothingSaved => [
-            "A Quick Action is a saved command you review before use.",
-            "Browse starter actions to add a ready-made one.",
-            "Or choose New Quick Action to save your own.",
+            "Save a command once, then use it with two clicks.",
+            "Nothing runs until you press Enter yourself.",
         ]
         .join("\n"),
         EmptyListReason::OtherShells { saved, shell } => {
@@ -410,7 +525,7 @@ pub fn empty_list_notice(reason: EmptyListReason<'_>) -> String {
             [
                 format!("No saved actions for {shell}."),
                 second,
-                "Manage saved actions lists them all.".into(),
+                "Edit or delete actions lists them all.".into(),
             ]
             .join("\n")
         }
@@ -421,11 +536,9 @@ pub fn empty_list_notice(reason: EmptyListReason<'_>) -> String {
 pub const fn risk_hint(risk: QuickActionRisk) -> &'static str {
     match risk {
         QuickActionRisk::ReadOnly => "Read-only: only shows information.",
-        QuickActionRisk::Mutating => "Mutating: changes something. Review before Enter.",
-        QuickActionRisk::Destructive => {
-            "Destructive: can delete or overwrite. Asks twice."
-        }
-        QuickActionRisk::Privileged => "Privileged: needs elevated rights. Asks twice.",
+        QuickActionRisk::Mutating => "Changes things: check it before you press Enter.",
+        QuickActionRisk::Destructive => "Can delete data: it can overwrite. Asks twice.",
+        QuickActionRisk::Privileged => "Needs admin: uses elevated rights. Asks twice.",
     }
 }
 
@@ -450,9 +563,7 @@ pub enum NewActionKind {
 /// First hint shown on a brand-new draft.
 pub const fn new_draft_hint(kind: NewActionKind) -> &'static str {
     match kind {
-        NewActionKind::Command => {
-            "Name it, add the command, then Save. Saving never runs it."
-        }
+        NewActionKind::Command => "Name it, add the command, then Save. Nothing runs.",
         NewActionKind::Blanks => "Name it, then Save. Blanks are asked each time.",
         NewActionKind::Steps => "Name it, add steps, then Save. You approve Run later.",
         NewActionKind::SshHost => "Name it, then Save. Saving never connects.",
@@ -462,24 +573,19 @@ pub const fn new_draft_hint(kind: NewActionKind) -> &'static str {
 /// Rows for the in-app explanation page. Rows with an empty identifier are
 /// explanatory text; the last row returns to the list.
 pub fn help_controls() -> Vec<QuickActionControl> {
-    let text = |label: &str, detail: &str| QuickActionControl::new("", label, detail);
+    let text = |label: &str| QuickActionControl::new("", label, "");
     vec![
-        text("A Quick Action is a saved command", "You choose when"),
-        text("Starter actions are reviewed, ready-made commands", ""),
-        text("Pick one to see the exact command first", "Review"),
-        text(
-            "Insert without Enter puts it on your prompt",
-            "You press Enter",
-        ),
-        text("Copy puts the command on the clipboard", ""),
-        text(
-            "A {blank} in a command is asked each time",
-            "Ask, then review",
-        ),
-        text("Destructive and privileged ask twice", ""),
-        text("A workflow runs several steps in order", "Review, then Run"),
-        text("Actions show only in terminals using their shell", ""),
-        text("Saved in actions/actions.toml in your config folder", ""),
+        QuickActionControl::heading("Use an action"),
+        text("1. Pick an action from the list."),
+        text("2. Check the command, then Insert into terminal."),
+        text("3. Press Enter in the terminal to run it."),
+        QuickActionControl::heading("Add an action"),
+        text("Add ready-made actions, or make a new one."),
+        text("A {blank} in a command is asked each time."),
+        QuickActionControl::heading("Good to know"),
+        text("Deleting data or using admin rights asks twice."),
+        text("An action shows only in terminals using its shell."),
+        text("Saved in actions/actions.toml in your config folder."),
         QuickActionControl::new(BACK_TO_LIST_CONTROL_ID, "Back to Quick Actions", "Esc"),
     ]
 }
@@ -488,7 +594,7 @@ pub fn help_controls() -> Vec<QuickActionControl> {
 pub const STARTERS_CONTROL_ID: &str = "starters";
 
 /// Title of the starter library page.
-pub const STARTERS_PAGE_TITLE: &str = "Starter actions";
+pub const STARTERS_PAGE_TITLE: &str = "Ready-made actions";
 
 /// Prefix of a control that opens one pack of starter actions.
 pub const STARTER_PACK_PREFIX: &str = "starter-pack:";
@@ -618,7 +724,7 @@ pub fn starter_action_controls(
             detail,
         )
     }));
-    rows.push(up_row("Back to starter actions"));
+    rows.push(up_row("Back to ready-made actions"));
     rows
 }
 
@@ -633,11 +739,11 @@ pub fn starter_review_controls(
         .map(text)
         .collect();
     // The whole command is shown, because a row is cut at the palette's width.
-    rows.push(text("Command:".into()));
+    rows.push(QuickActionControl::heading("Command"));
     rows.extend(
         command_display_rows(&starter_command_preview(entry))
             .into_iter()
-            .map(text),
+            .map(QuickActionControl::code),
     );
     rows.extend(
         wrap_guidance(risk_hint(entry.action.risk.into()))
@@ -656,11 +762,14 @@ pub fn starter_review_controls(
     if already_added {
         rows.push(text("Already in your Quick Actions.".into()));
     } else {
-        rows.push(QuickActionControl::new(
-            format!("{STARTER_ADD_PREFIX}{}", entry.action.id),
-            "Add to my Quick Actions",
-            "Saves it; never runs it",
-        ));
+        rows.push(
+            QuickActionControl::new(
+                format!("{STARTER_ADD_PREFIX}{}", entry.action.id),
+                "Add to my Quick Actions",
+                "Saves it; never runs it",
+            )
+            .primary(),
+        );
     }
     rows.push(up_row("Back"));
     rows
@@ -712,7 +821,7 @@ pub fn create_choice_controls() -> Vec<QuickActionControl> {
         QuickActionControl::new(
             STARTERS_CONTROL_ID,
             "Start from a ready-made one",
-            "Starters",
+            "Git, Docker…",
         ),
         QuickActionControl::new(BACK_TO_LIST_CONTROL_ID, "Back to Quick Actions", "Esc"),
     ]
@@ -1226,12 +1335,14 @@ pub fn import_review_controls(summary: ImportSummary) -> Vec<QuickActionControl>
                 format!("Replace {} and import", summary.existing),
                 "Overwrites yours",
             )
+            .danger()
         } else {
             QuickActionControl::new(
                 SHARE_APPLY_CONTROL_ID,
                 format!("Import {}", plural_actions(summary.actions)),
                 "Saves them",
             )
+            .primary()
         });
     }
     rows.push(QuickActionControl::new(
@@ -1347,8 +1458,8 @@ pub fn saved_controls(name: &str, reasons: &[String]) -> Vec<QuickActionControl>
     ));
     rows.push(QuickActionControl::new(
         "manage",
-        "Manage saved actions",
-        "Edit · Turn off · Delete · Undo",
+        "Edit or delete actions",
+        "",
     ));
     rows
 }
@@ -1557,7 +1668,11 @@ pub fn preview_controls(input: &PreviewInput<'_>) -> Vec<QuickActionControl> {
             match command {
                 Ok(command) => {
                     rows.push(text(format!("In {} the command is:", input.shell)));
-                    rows.extend(command_rows(command).into_iter().map(text));
+                    rows.extend(
+                        command_rows(command)
+                            .into_iter()
+                            .map(QuickActionControl::code),
+                    );
                 }
                 Err(problem) => rows.push(text(problem.clone())),
             }
@@ -1595,7 +1710,7 @@ pub fn preview_controls(input: &PreviewInput<'_>) -> Vec<QuickActionControl> {
 /// Hint on the page of a starter that was added to the person's actions. Its
 /// commands are reviewed and fixed, so it can be turned off or deleted, and a
 /// copy is made to change it.
-pub const STARTER_COPY_HINT: &str = "From a starter pack. Duplicate it to change it.";
+pub const STARTER_COPY_HINT: &str = "Ready-made command. Duplicate it to change it.";
 
 /// What the saved-actions list says next to an action: whether it is turned off
 /// or came from a starter pack, its risk and the shells it appears in. This is
@@ -1618,7 +1733,7 @@ pub(crate) fn manage_detail_parts(action: &QuickAction) -> Vec<String> {
         parts.push("Off".to_owned());
     }
     if matches!(action.provenance, ActionProvenance::BuiltIn { .. }) {
-        parts.push("Starter".to_owned());
+        parts.push("Ready-made".to_owned());
     }
     if matches!(action.template, ActionTemplate::SshHost { .. }) {
         parts.push("SSH".to_owned());
@@ -1954,8 +2069,8 @@ mod tests {
             QuickActionRisk::Mutating,
             1,
         );
-        assert_eq!(item.accessibility_label, "Inspect cluster, Mutating risk, source User, shadows 1 lower-priority definition(s)");
-        assert_eq!(item.metadata_label, "Mutating · User · 1 conflict(s)");
+        assert_eq!(item.accessibility_label, "Inspect cluster, Changes things, source User, shadows 1 lower-priority definition(s)");
+        assert_eq!(item.metadata_label, "Changes things · User · 1 conflict(s)");
         let stale = item.with_health("Last-known-good");
         assert!(stale.metadata_label.ends_with(" · Last-known-good"));
         assert!(stale
@@ -1981,7 +2096,7 @@ mod tests {
             item.metadata_label,
             "AWS · Account 123456789012 · Current · Production"
         );
-        assert!(item.accessibility_label.contains("Read-only risk"));
+        assert!(item.accessibility_label.contains(", Read-only,"));
         assert!(item.accessibility_label.contains("provider context AWS"));
 
         let review = QuickActionReviewView::new(
@@ -1994,7 +2109,7 @@ mod tests {
         .with_provider_context(item.metadata_label, true);
         assert!(review.provider_context);
         assert!(review.requires_second_confirmation);
-        assert_eq!(review.primary_label, "Insert without Enter");
+        assert_eq!(review.primary_label, "Insert into terminal");
         assert!(review.accessibility_label.contains("Production"));
     }
 
@@ -2022,7 +2137,7 @@ mod tests {
             QuickActionMode::Insert,
         );
         assert!(view.requires_second_confirmation);
-        assert_eq!(view.primary_label, "Insert without Enter");
+        assert_eq!(view.primary_label, "Insert into terminal");
         assert!(view.accessibility_label.contains("remains unexecuted"));
     }
 }
@@ -2242,9 +2357,8 @@ mod guidance_tests {
             "No matching Quick Actions"
         );
         let first_run = empty_list_notice(EmptyListReason::NothingSaved);
-        assert!(first_run.lines().next().unwrap().contains("saved command"));
-        assert!(first_run.contains("starter actions"));
-        assert!(first_run.contains("New Quick Action"));
+        assert!(first_run.lines().next().unwrap().contains("Save a command"));
+        assert!(first_run.contains("Nothing runs until you press Enter"));
 
         let one = empty_list_notice(EmptyListReason::OtherShells {
             saved: 1,
@@ -2252,7 +2366,7 @@ mod guidance_tests {
         });
         assert_eq!(
             one,
-            "No saved actions for Bash.\n1 saved for another shell; it shows only there.\nManage saved actions lists them all."
+            "No saved actions for Bash.\n1 saved for another shell; it shows only there.\nEdit or delete actions lists them all."
         );
         let many = empty_list_notice(EmptyListReason::OtherShells {
             saved: 3,
@@ -2365,7 +2479,9 @@ mod guidance_tests {
         assert!(review
             .iter()
             .any(|row| row.label == "You are asked for: context"));
-        assert!(review.iter().any(|row| row.label.starts_with("Mutating:")));
+        assert!(review
+            .iter()
+            .any(|row| row.label.starts_with("Changes things:")));
     }
 
     #[test]
@@ -3204,7 +3320,7 @@ mod review_fix_tests {
             pack_id: "p".into(),
             version: "1".into(),
         };
-        assert!(manage_detail(&action).contains("Starter"));
+        assert!(manage_detail(&action).contains("Ready-made"));
         assert!(is_starter_copy(&action));
     }
 
@@ -3370,20 +3486,11 @@ mod review_fix_tests {
             .next()
             .expect("a starter exists");
         let rows = starter_review_controls(entry, false);
-        let mut command = String::new();
-        let mut after_label = false;
-        for row in &rows {
-            if row.label == "Command:" {
-                after_label = true;
-                continue;
-            }
-            if after_label && row.id.is_empty() {
-                if row.label == risk_hint(entry.action.risk.into()) {
-                    break;
-                }
-                command.push_str(&row.label);
-            }
-        }
+        let command: String = rows
+            .iter()
+            .filter(|row| row.style == RowStyle::Code)
+            .map(|row| row.label.as_str())
+            .collect();
         assert!(
             command.starts_with(&starter_command_preview(entry)[..1]),
             "{command}"
@@ -3628,7 +3735,7 @@ mod ssh_shortcut_tests {
         .with_ssh_host("web-01");
         assert_eq!(
             item.metadata_label,
-            "Mutating · SSH · web-01 · 2 conflict(s)"
+            "Changes things · SSH · web-01 · 2 conflict(s)"
         );
         assert!(item.ssh_host);
         assert!(item.accessibility_label.contains("SSH shortcut, web-01"));
