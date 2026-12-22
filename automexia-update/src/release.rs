@@ -66,6 +66,18 @@ pub enum VerifyError {
     UnexpectedVersion,
 }
 
+impl VerifyError {
+    /// The release may be genuine but signed by a key this build does not
+    /// accept: a successor it has not learned yet, or a key it no longer
+    /// trusts. An earlier release can still verify.
+    pub fn is_unaccepted_signer(self) -> bool {
+        matches!(
+            self,
+            Self::UntrustedSignature | Self::RevokedKey | Self::KeyNotAllowedForVersion
+        )
+    }
+}
+
 impl fmt::Display for VerifyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

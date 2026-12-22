@@ -45,7 +45,7 @@ updater is delivery step 11.
 | 7 | Applying and rollback for Linux packages and portable archives | Implemented in source; the DEB and RPM packages have no rollback |
 | 8 | The Updates page, indicator and "What's new" | Implemented in source: the offer to install and "What's new"; the page and indicator are missing |
 | 9 | The scheduler topic, the first-run question, settings and opt-outs | Implemented in source |
-| 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Implemented in source: the policy file; the rest is not implemented |
+| 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Implemented in source: the policy file and the [key drill](RELEASE-TRUST.md#release-signing-key-drill); the rest is not implemented |
 | 11 | The first release that contains the updater | Not implemented (planned, step 11) |
 
 ## Checking for updates
