@@ -794,7 +794,12 @@ impl Screen<'_> {
         };
         self.action_surface.editor = Editor {
             revision,
-            notice: new_draft_hint(kind).into(),
+            // The host page shows no hint of its own; the editor shows it after a pick.
+            notice: if ssh {
+                String::new()
+            } else {
+                new_draft_hint(kind).into()
+            },
             original: Some(draft.clone()),
             draft: Some(draft),
             ..Editor::default()
@@ -1183,7 +1188,15 @@ impl Screen<'_> {
         };
         let mut controls = notice_rows(&editor.notice);
         controls.extend(ssh_host_editor_controls(&choices, selection));
-        let focus = editor.focus.take();
+        // The page opens on the host the shortcut has now, so changing it is one
+        // key from where it is, and a new shortcut starts on the first host.
+        let current = match selection {
+            SshHostSelection::Host(id) if choices.iter().any(|host| host.id == id) => {
+                Some(format!("{SSH_HOST_PICK_PREFIX}{id}"))
+            }
+            _ => None,
+        };
+        let focus = editor.focus.take().or(current);
         self.renderer
             .command_palette
             .enter_action_page(SSH_HOST_PAGE_TITLE.into(), controls);
@@ -1201,6 +1214,7 @@ impl Screen<'_> {
         let editor = &mut self.action_surface.editor;
         editor.hosts = false;
         editor.notice.clear();
+        let new_draft = !editor.existing;
         if let Some(draft) = editor.draft.as_mut() {
             if let ActionTemplate::SshHost { host, .. } = &mut draft.template {
                 // A host that is not in the manager cannot be picked; the page only
@@ -1217,6 +1231,9 @@ impl Screen<'_> {
                             ),
                             None => "Connect to a host".to_owned(),
                         };
+                    }
+                    if new_draft {
+                        editor.notice = new_draft_hint(NewActionKind::SshHost).into();
                     }
                 } else {
                     editor.notice = "That host is no longer saved. Pick another.".into();
@@ -1716,7 +1733,7 @@ impl Screen<'_> {
                         return;
                     }
                     (
-                        "Command to run on the host · empty to just log in",
+                        "Run on the host · empty to just log in",
                         remote_command.clone().unwrap_or_default(),
                     )
                 }

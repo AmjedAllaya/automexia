@@ -831,10 +831,11 @@ pub fn ssh_host_editor_controls(
         SshHostSelection::Host(id) => Some(id),
         SshHostSelection::AskEachTime => None,
     };
-    let mut rows = vec![text("Hosts come from the Connection Hub.")];
+    let mut rows = Vec::new();
     if hosts.is_empty() {
         rows.extend(no_hosts_rows());
     } else {
+        rows.push(text("Hosts come from the Connection Hub."));
         rows.push(text("The shortcut keeps which host, not its address."));
     }
     if let Some(id) = selected {

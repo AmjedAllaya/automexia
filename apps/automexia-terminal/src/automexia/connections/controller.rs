@@ -260,8 +260,8 @@ fn stepped_index(current: usize, delta: isize, count: usize) -> Option<usize> {
 }
 
 impl ConnectionHubController {
-    /// The runtime that holds the saved connections. Other surfaces, such as
-    /// Quick Actions, read saved hosts from it; none changes them.
+    /// The runtime that holds the saved connections. Other surfaces read saved
+    /// hosts from it; only this controller changes them.
     pub fn runtime(&self) -> &ConnectionHubRuntime {
         &self.runtime
     }

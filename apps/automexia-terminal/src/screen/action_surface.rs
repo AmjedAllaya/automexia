@@ -60,6 +60,14 @@ impl Drop for Screen<'_> {
     }
 }
 
+/// What was shown for an SSH shortcut when it was reviewed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SshReviewed {
+    command: String,
+    host_name: String,
+    production: bool,
+}
+
 #[derive(Default)]
 struct State {
     last_request: u64,
@@ -82,9 +90,9 @@ struct State {
     table_row: Option<table_rows::TableRow>,
     /// The saved SSH host picked for this review, for a shortcut that asks.
     ssh_host: Option<String>,
-    /// The command and production mark of the SSH host as it was reviewed, so a
-    /// change made in the SSH manager before inserting is noticed.
-    ssh_reviewed: Option<(String, bool)>,
+    /// The SSH host as it was reviewed, so a change made in the SSH manager before
+    /// inserting is noticed and the second confirmation names the same host.
+    ssh_reviewed: Option<SshReviewed>,
 }
 
 impl Screen<'_> {
@@ -319,6 +327,10 @@ impl Screen<'_> {
                 self.action_surface.state.selected_provider.as_deref(),
                 self.action_surface.state.provider_review.as_ref(),
             );
+            // The confirmation names the host as the review did.
+            if let Some(reviewed) = self.action_surface.state.ssh_reviewed.as_ref() {
+                view = view.with_ssh_host(&reviewed.host_name, reviewed.production);
+            }
             view.title = format!("Confirm {}", view.title);
             view.accessibility_label = final_confirmation_accessibility_label(
                 &expanded.display_name,
@@ -651,8 +663,11 @@ impl Screen<'_> {
                 self.action_surface.state.confirmation_armed = false;
                 let view = review_view(&expanded, None, None)
                     .with_ssh_host(&ready.host.display_name, ready.production);
-                self.action_surface.state.ssh_reviewed =
-                    Some((expanded.command.clone(), ready.production));
+                self.action_surface.state.ssh_reviewed = Some(SshReviewed {
+                    command: expanded.command.clone(),
+                    host_name: ready.host.display_name.clone(),
+                    production: ready.production,
+                });
                 self.action_surface.state.expanded = Some(expanded);
                 self.renderer.command_palette.enter_action_review(view);
             }
@@ -728,7 +743,11 @@ impl Screen<'_> {
         let current = match self.ssh_hosts().lookup(&id) {
             HostLookup::Ready(ready) => expand_ssh_host(&action, shell, &ready.host)
                 .ok()
-                .map(|expanded| (expanded.command, ready.production)),
+                .map(|expanded| SshReviewed {
+                    command: expanded.command,
+                    host_name: ready.host.display_name,
+                    production: ready.production,
+                }),
             _ => None,
         };
         let unchanged = current.is_some()
