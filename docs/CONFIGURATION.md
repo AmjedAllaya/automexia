@@ -16,11 +16,11 @@ Automexia uses one writable product root:
 
 The root contains `config.toml`, `themes/`, `extensions/`, `logs/`, and
 application-owned `state/`. Runtime font, appearance, shortcut and supported
-Settings choices use the private, versioned `state/user-preferences-v17.toml`
+Settings choices use the private, versioned `state/user-preferences-v18.toml`
 overlay. It contains explicit UI overrides, not a second general configuration.
 Version-12 preferences import only when both version-13 snapshots are absent;
 older versions import only when every newer snapshot pair is absent.
-Version 17 adds the table overflow and value-color choices and imports version 16 without rewriting it. Version 16 adds typed, sparse core Settings overrides and imports version 15 without rewriting it. Version 15 adds bounded shared/per-tag information-bar styles and imports version 14 without rewriting it. Version 14 adds header height and imports version 13 without rewriting it. Version 13 added bounded terminal interface overrides. Version 12 added up to 16 shared color favorites. Version 11 added independent window-control style profiles. Version 10 added the
+Version 18 adds command spacing and imports version 17 without rewriting it. Version 17 adds the table overflow and value-color choices and imports version 16 without rewriting it. Version 16 adds typed, sparse core Settings overrides and imports version 15 without rewriting it. Version 15 adds bounded shared/per-tag information-bar styles and imports version 14 without rewriting it. Version 14 adds header height and imports version 13 without rewriting it. Version 13 added bounded terminal interface overrides. Version 12 added up to 16 shared color favorites. Version 11 added independent window-control style profiles. Version 10 added the
 selected theme name and validated palette. Version 9 added font and terminal palette overrides. Version 8 added command
 timestamp appearance; version 7 added inline table appearance.
 Version 6 added connected tag shapes. Older files remain unchanged
@@ -138,8 +138,8 @@ blinking = false
 
 | Key | Type / default | Behavior |
 |---|---|---|
-| `working-dir` | path / unset | Initial directory. Invalid CLI overrides warn and use the safe default. |
-| `line-height` | float / `1.22` | Shared cell-line metric across every shell and OS; it does not insert blank PTY rows. |
+| `working-dir` | path / unset | Initial directory. A leading `~` is the home folder of the computer running Automexia; for a folder inside WSL, pass `--cd` as a WSL argument. A folder that is missing or cannot be entered does not stop a session: it starts in the default folder and a warning names the folder once. |
+| `line-height` | float / `1.22` | Shared cell-line metric across every shell and OS; it does not insert blank PTY rows. To space commands apart instead, see [command spacing](#command-spacing). |
 | `theme` | string / empty | Loads `themes/<name>.toml`, or the built-in theme of that name (such as `obsidian-mist` or `catppuccin-mocha`) when no such file exists. |
 | `adaptive-theme` | `{ dark, light }` / unset | Names two themes selected by appearance, each a theme file or a built-in theme name. Both must load successfully. |
 | `force-theme` | `dark` or `light` / unset | Force appearance instead of following the host. |
@@ -392,8 +392,8 @@ oversized, linked, permission-denied, or contended file never replaces live
 configuration; Automexia reports a warning and uses the recovered snapshot or
 `config.toml` values. Invalid or newer current-version data is never replaced by an
 automatic predecessor import. To clear individual choices, use Reset. To clear all
-runtime overrides, close Automexia and move `user-preferences-v17.toml` and
-`user-preferences-v17.previous.toml` from the configuration root's `state/`
+runtime overrides, close Automexia and move `user-preferences-v18.toml` and
+`user-preferences-v18.previous.toml` from the configuration root's `state/`
 directory to a backup, together with any retained older version pairs; leaving
 older files would import their choices again. These files never store credentials, terminal contents,
 history, paths, tabs, panes, sessions, or provider state.
@@ -614,6 +614,42 @@ Date/time visibility does not erase captured command metadata or appearance
 choices. Result controls remain independent of the date/time switch. Label colors
 and backgrounds do not change command-output, log, table or Kubernetes colors.
 The live sample uses the terminal's formatter, layout and text styling.
+
+### Command spacing
+
+Add blank lines between commands, below the information bar and above the
+completion time in **Customizations → Terminal Appearance → Background &
+Spacing**, or in `config.toml`:
+
+```toml
+[presentation.spacing]
+between-commands = 1          # 0..4 lines above each prompt
+below-information-bar = 1     # 0..4 lines between the tags and the command line
+above-timestamp = 1           # 0..4 lines above the completion time and result
+```
+
+| Key | Default | Effect |
+|---|---|---|
+| `presentation.spacing.between-commands` | `0` | Separate each prompt from the output above it. |
+| `presentation.spacing.below-information-bar` | `0` | Separate the information tags from the path and input lines. Applies only while tags are shown. |
+| `presentation.spacing.above-timestamp` | `0` | Separate the completion time and result from what is above them. |
+
+The lines are only drawn. They change nothing the shell writes, sees or
+receives, so copied text, scrollback and the terminal size are unaffected, and
+full-screen programs are unchanged. Sizes are whole lines; `line-height` changes
+the height of every line instead. Nothing is added above the first line in view.
+
+By default the completion time shares the information bar's line, so
+`between-commands` and `above-timestamp` describe the same gap and the larger
+one applies. Set `time-position`, `date-position` and `result-position` under
+`[presentation.timestamps]` to `"above-left"` or `"above-right"` to give the time
+its own line with a gap on each side.
+
+All three need prompt marks. Automexia's integration for PowerShell, CMD, Bash,
+Zsh and Fish, including inside WSL, provides them. Other shells that emit OSC 133
+prompt marks get the space between commands, and output without marks is
+unchanged. These settings belong to Automexia; other terminal applications do
+not read them.
 
 Open **Inline tables** to choose solid, dashed, dotted, double or no borders,
 adjust their weight, and toggle the outer frame, row separators, column separators
@@ -1027,8 +1063,9 @@ for profile keys, startup choices, limits and SSH behavior.
 
 ## WSL
 
-`[wsl]` accepts `keep-warm` (default `true`; Windows only). WSL stops a
-distribution seconds after its last process exits, and starting it again waits
+`[wsl]` accepts `keep-warm` (default `true`) and
+`keep-warm-after-close-minutes` (unset by default), both for Windows only. WSL
+stops a distribution seconds after its last process exits, and starting it again waits
 for its init system and your login session. With keep-warm on, Automexia keeps
 one distribution running in the background, so `wsl` skips that wait, including
 the first time and after you close and reopen Automexia:
@@ -1038,10 +1075,10 @@ the first time and after you close and reopen Automexia:
   or tab, or running a plain `wsl` at an integrated PowerShell or CMD prompt,
   switches it to the distribution you used.
 - A small background helper, `automexia.exe --automexia-wsl-warm-up`, keeps that
-  distribution running after Automexia closes. It runs at low priority, waits
-  without polling, and ends when you sign out, run `wsl --shutdown`, or turn
-  keep-warm off. It closes for Automexia upgrades and starts again afterwards.
-  A `wsl --shutdown` typed at an integrated PowerShell prompt ends it, and the
+  distribution running after Automexia closes. It runs at low priority and
+  ends when you sign out, run `wsl --shutdown`, turn keep-warm off, or reach
+  the [time after closing](#time-after-closing), if you chose one. It closes
+  for Automexia upgrades and starts again afterwards. A `wsl --shutdown` typed at an integrated PowerShell prompt ends it, and the
   hidden `wsl.exe` process it keeps, before the command runs, and nothing warms
   WSL again until you next use WSL in Automexia.
 - The installed version also starts the helper when you sign in to Windows, if
@@ -1059,6 +1096,77 @@ process when the configuration reloads, and stops recording WSL use. A running d
 keeps using memory, so turn this off if you prefer WSL to stop when idle. See
 [slow `wsl` launches](TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open) for
 what keep-warm does and does not change.
+
+### Time after closing
+
+By default WSL stays ready until you sign out. If you would rather have its
+memory back some time after you close Automexia, choose **Keep WSL running
+after closing** in **Settings > Shell**: until sign-out, 4 hours, 1 hour,
+15 minutes, 5 minutes or stop on close. For another time, set the minutes:
+
+```toml
+[wsl]
+keep-warm-after-close-minutes = 30
+```
+
+- The time starts when no Automexia is open, and starts over if you open one.
+  The helper looks once a minute, or every ten seconds for `0` (stop on
+  close), so it can take that much longer.
+- Automexia then lets go of WSL and does nothing else. WSL stops on its own
+  soon after unless another program uses it, such as another terminal. Linux
+  programs you left running in the background stop with it, and the next `wsl`
+  waits for WSL to start.
+- When the helper starts at Windows sign-in, the time counts from sign-in.
+  With `0`, nothing is warmed at sign-in.
+- A choice made in Settings is saved in `state/wsl-after-close-v1` under the
+  Automexia root and wins over `config.toml`. **Reset** removes it.
+- A version of Automexia without this key cannot read a `config.toml` that
+  sets it, so remove the key before you go back to one.
+
+### WSL resource profiles
+
+On Windows, **Settings > Shell** shows the WSL version, how many distributions
+are running and what keep-warm does, and offers three profiles for the memory
+WSL holds while it runs. No profile stops WSL or changes keep-warm, so
+`wsl` opens as quickly as before. These are not keys of `config.toml`: a
+profile writes WSL's own settings to `%UserProfile%\.wslconfig`, which apply to
+every WSL 2 distribution you have, Docker Desktop's included.
+
+| Profile | What it writes | Choose it when |
+|---|---|---|
+| Balanced | `autoMemoryReclaim=dropCache` under `[experimental]` | You want WSL to give cached memory back when idle. Recent WSL does this by default, so it changes little there. |
+| Fast | `autoMemoryReclaim=disabled` under `[experimental]` | You repeat builds or searches and have memory to spare. |
+| Low memory | As Balanced, and `memory` under `[wsl2]`: the size in **Low memory limit** | WSL takes memory your Windows programs need. |
+
+**Low memory limit** is that size, in whole gigabytes from 1 GB to the PC's
+memory. Automexia reads the memory of the PC it runs on and suggests a quarter
+of it, at least 2 GB: 2 GB on an 8 GB PC, 4 GB on a 16 GB PC, 16 GB on a 64 GB
+PC. Use `-` and `+` or type a number. Picking a size writes nothing until you
+apply the profile, and **Reset** goes back to the suggestion. On a PC with less
+than 6 GB a quarter is no lower than WSL's own limit, half of the memory, so
+pick a size before applying Low memory.
+
+A memory limit that is too low for your builds or containers makes them swap,
+or Linux stops them. A picked size replaces the limit in the file. Without one,
+Low memory keeps a lower limit that you set yourself. Balanced and Fast take
+back only a limit that a profile wrote, and restore the one it replaced.
+
+- Automexia shows what a profile writes and waits for you to confirm it. It
+  changes only those settings and keeps comments, other settings, line endings
+  and encoding as they were.
+- **Undo** puts the file back exactly, as long as it has not been edited since.
+  The earlier contents are kept in `state/wsl-profile-v1.json` under the
+  Automexia root.
+- A change applies when WSL next starts. With keep-warm on, WSL keeps running,
+  so run `wsl --shutdown` to apply it now; that closes your running WSL
+  programs. Automexia never restarts WSL for a profile.
+
+A greyed row says why profiles cannot be used: the computer does not run
+Windows, no distribution is installed, WSL is older than 2.0.0 (run
+`wsl --update`), or Automexia cannot rewrite `.wslconfig` safely, for example
+because it is a link, is not UTF-8 or UTF-16 text, or is larger than 64 KiB.
+Nothing about profiles runs until you open Settings. See
+[ADR 0116](adr/0116-wsl-resource-profiles.md).
 
 ## Check a configuration file
 
@@ -1171,6 +1279,24 @@ menu shortcut registers the application ID that notifications use; a copy run
 without installing has no registered ID, so Windows does not show them.
 See [ADR 0111](adr/0111-output-desktop-notifications.md) for the policy and
 its ownership.
+
+## Automatic update checks
+
+Automexia can ask once a day whether a newer release is published, and shows one
+desktop notification when there is one. It installs nothing. It asks you once
+whether to do this and stays off until you say yes. You can change the answer in
+Settings > Advanced > Check for updates automatically, or set it here, which
+also means you are not asked:
+
+```toml
+[updates]
+check-automatically = true
+```
+
+While in-app updates are being completed, the check also needs
+`AUTOMEXIA_UPDATE_PREVIEW=1`, and neither the question nor the setting is shown
+without it. See
+[Updating](UPDATES.md#checking-automatically).
 
 ## Agent workspace
 

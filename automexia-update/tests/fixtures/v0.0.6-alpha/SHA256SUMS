@@ -1,0 +1,14 @@
+3b9bb1cab0f28bc1cf9f1995afdf24010f5a4f226ce5d84b084ec1f87eedc708  automexia-0.0.6-alpha-linux-arm64-portable.tar.gz
+d0f2b71451b8c2d2e2be8901987be4966dace3fef9c1ead01759e4e99e6aa11c  automexia-0.0.6-alpha-linux-debian-ubuntu-arm64.deb
+31ae0232f9c538d0c7bb3bb596479bc71722afbeeaf2bf8def2290d564b3cecf  automexia-0.0.6-alpha-linux-debian-ubuntu-x64.deb
+2bba8433239b5c68441d9cf2412b1539d1d8d56304121e4d2a38a77db5a4c4f0  automexia-0.0.6-alpha-linux-fedora-opensuse-arm64.rpm
+2bb3746338dc374ee42e6921e82736b57adb52596d62ca2a41c04d15f3f86fb3  automexia-0.0.6-alpha-linux-fedora-opensuse-x64.rpm
+42a44d1427cb8d8a913c8f6245ec3e787165aa9898e60919d20d27571fb56ab9  automexia-0.0.6-alpha-linux-x64-portable.tar.gz
+df83ae1335bff916ac52f608bb48e928b2e69a5bb0a0eebac18c11bb9f847ff5  automexia-0.0.6-alpha-macos-apple-silicon-and-intel.dmg
+22aa8e50e00e8818c780e1c14f7194c84ff276316fe2d4be5530fb241b6ecc4d  automexia-0.0.6-alpha-windows-arm64-installer.msi
+1193e6a59113d89139d467960335e2c06c3740daaf1673b9044d89b12570c6c8  automexia-0.0.6-alpha-windows-arm64-portable.zip
+bdde2844bea34060da9c2cf3a933ad8150d5d368eb939e72a71462427b3f5333  automexia-0.0.6-alpha-windows-x64-installer.msi
+e8c11c46c10b7b609f3951353e87ec9a970ed3e5a5c9623e8651ba8b4bcd3345  automexia-0.0.6-alpha-windows-x64-portable.zip
+63b27e2b912ea3fc5ab1143eef850dedf1f71a820bb05c862f81e0c317afd86f  automexia-terminal.cdx.json
+a9aff57c720a6442e60e2f8b3f0de4dc1ae06e53a674f0d2cab2e0601abf1441  automexia-terminal.spdx.json
+f8c06343821d1d7567a82590c9df218d6cab9b1cbee35ceca3160d0df78b619d  release-manifest.json

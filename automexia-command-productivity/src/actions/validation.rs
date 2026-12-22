@@ -21,6 +21,8 @@ pub const MAX_ARGUMENTS_PER_ACTION: usize = 64;
 pub const MAX_PLACEHOLDERS_PER_ACTION: usize = 32;
 pub const MAX_TAGS_PER_ACTION: usize = 64;
 pub const MAX_STRING_BYTES: usize = 4_096;
+/// Longest identifier of a saved SSH host a shortcut may refer to.
+pub const MAX_SSH_HOST_ID_BYTES: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValidationCode {
@@ -67,6 +69,8 @@ pub enum ValidationCode {
     TableRowDenied,
     TooManyTableColumns,
     DuplicateTableColumn,
+    InvalidSshHostId,
+    SshHostDenied,
 }
 
 impl ValidationCode {
@@ -115,6 +119,8 @@ impl ValidationCode {
             Self::TableRowDenied => "table-row-denied",
             Self::TooManyTableColumns => "too-many-table-columns",
             Self::DuplicateTableColumn => "duplicate-table-column",
+            Self::InvalidSshHostId => "invalid-ssh-host-id",
+            Self::SshHostDenied => "ssh-host-denied",
         }
     }
 }
@@ -435,6 +441,10 @@ fn validate_action(action: &QuickAction) -> Result<(), ValidationError> {
                 ));
             }
         }
+        ActionTemplate::SshHost {
+            host,
+            remote_command,
+        } => validate_ssh_host(action, host.as_deref(), remote_command.as_deref())?,
     }
 
     if let Some(binding) = &action.table_row {
@@ -444,6 +454,93 @@ fn validate_action(action: &QuickAction) -> Result<(), ValidationError> {
         validate_alias(action, alias, &placeholder_names)?;
     }
     Ok(())
+}
+
+/// A shortcut to a saved SSH host may only insert or copy one line that the
+/// user wrote or imported. It holds a reference to the host, never the host's
+/// details, and none of the machinery that gives other actions more reach:
+/// stored parameters, aliases, table rows, a fixed folder, a built-in or
+/// workspace origin, or running anything itself.
+fn validate_ssh_host(
+    action: &QuickAction,
+    host: Option<&str>,
+    remote_command: Option<&str>,
+) -> Result<(), ValidationError> {
+    let denied = |detail: &'static str| {
+        ValidationError::action(action, ValidationCode::SshHostDenied, "template", detail)
+    };
+    if !matches!(
+        action.execution,
+        ExecutionMode::Insert | ExecutionMode::Copy
+    ) {
+        return Err(denied(
+            "an SSH shortcut may only insert or copy its command",
+        ));
+    }
+    if !action.placeholders.is_empty()
+        || action.alias_projection.is_some()
+        || action.table_row.is_some()
+    {
+        return Err(denied(
+            "an SSH shortcut has no stored parameters, alias or table row",
+        ));
+    }
+    if action.working_directory_policy != WorkingDirectoryPolicy::Inherit {
+        return Err(denied("an SSH shortcut cannot name a working folder"));
+    }
+    if !matches!(
+        action.scope,
+        ActionScope::GlobalUser | ActionScope::ShellUser
+    ) || !matches!(
+        action.provenance,
+        ActionProvenance::User | ActionProvenance::Imported { .. }
+    ) {
+        return Err(denied("an SSH shortcut must be the user's own"));
+    }
+    if let Some(host) = host {
+        if !is_ssh_host_id(host) {
+            return Err(ValidationError::action(
+                action,
+                ValidationCode::InvalidSshHostId,
+                "template.host",
+                "a saved host is named by the identifier the SSH manager gave it",
+            ));
+        }
+    }
+    if let Some(command) = remote_command {
+        validate_text(action, "template.remote_command", command, false)?;
+        // `validate_text` lets a description keep a tab or a line break. A command
+        // is one line the remote shell reads as written, and use refuses every
+        // control character, so saving refuses them too instead of saving a
+        // shortcut that could never be used.
+        if command.chars().any(char::is_control) {
+            return Err(ValidationError::action(
+                action,
+                ValidationCode::UnsafeText,
+                "template.remote_command",
+                "a command on the host is one line without control characters",
+            ));
+        }
+        if starts_like_ssh_option(command) {
+            return Err(ValidationError::action(
+                action,
+                ValidationCode::UnsafeText,
+                "template.remote_command",
+                "a command on the host cannot start with a dash",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `ssh` keeps reading options after the destination, so a command on the host
+/// that begins with `-` would be taken as one of ssh's own options, such as
+/// `-oProxyCommand=...`, and run on this computer instead of on the host.
+/// Quoting cannot prevent this, because ssh reads the argument after the shell
+/// has removed the quotes. Leading blanks are fine: the word no longer starts
+/// with a dash.
+pub fn starts_like_ssh_option(command: &str) -> bool {
+    command.starts_with('-')
 }
 
 /// A table row action may only insert or copy one typed command that the
@@ -723,7 +820,7 @@ fn validate_alias(
         unreachable!("raw projections are rejected above");
     };
     if arguments.iter().any(|argument| {
-        matches!(argument, ArgumentToken::Literal { value } if value.chars().any(is_projection_unsafe_character))
+        matches!(argument, ArgumentToken::Literal { value } if value.chars().any(automexia_text::is_forbidden))
     }) {
         return Err(ValidationError::action(
             action,
@@ -781,18 +878,6 @@ fn validate_alias(
     Ok(())
 }
 
-fn is_projection_unsafe_character(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
-}
-
 fn validate_action_id(action: &QuickAction) -> Result<(), ValidationError> {
     let valid = (3..=64).contains(&action.id.len())
         && action.id.is_ascii()
@@ -834,7 +919,7 @@ fn validate_text(
             format!("value exceeds {MAX_STRING_BYTES} UTF-8 bytes"),
         ));
     }
-    if value.chars().any(is_unsafe_character) {
+    if value.chars().any(automexia_text::is_forbidden_in_lines) {
         return Err(ValidationError::action(
             action,
             ValidationCode::UnsafeText,
@@ -899,19 +984,6 @@ fn validate_shells(
     Ok(())
 }
 
-fn is_unsafe_character(character: char) -> bool {
-    character == '\0'
-        || (character.is_control() && !matches!(character, '\t' | '\n'))
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
-}
-
 fn is_placeholder_id(value: &str) -> bool {
     (1..=32).contains(&value.len())
         && value.is_ascii()
@@ -920,6 +992,18 @@ fn is_placeholder_id(value: &str) -> bool {
             byte.is_ascii_lowercase()
                 || byte.is_ascii_digit()
                 || matches!(byte, b'_' | b'-')
+        })
+}
+
+/// The identifier a saved SSH host carries. It is opaque to Quick Actions, so
+/// only its shape is checked: short, printable, and free of whitespace and of
+/// anything a shell would read.
+pub fn is_ssh_host_id(value: &str) -> bool {
+    (1..=MAX_SSH_HOST_ID_BYTES).contains(&value.len())
+        && value.is_ascii()
+        && value.as_bytes()[0].is_ascii_alphanumeric()
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-')
         })
 }
 
@@ -1000,9 +1084,9 @@ mod tests {
 
     #[test]
     fn bidi_and_control_characters_are_rejected() {
-        assert!(is_unsafe_character('\0'));
-        assert!(is_unsafe_character('\u{202e}'));
-        assert!(!is_unsafe_character('é'));
-        assert!(!is_unsafe_character('\n'));
+        assert!(automexia_text::is_forbidden_in_lines('\0'));
+        assert!(automexia_text::is_forbidden_in_lines('\u{202e}'));
+        assert!(!automexia_text::is_forbidden_in_lines('é'));
+        assert!(!automexia_text::is_forbidden_in_lines('\n'));
     }
 }

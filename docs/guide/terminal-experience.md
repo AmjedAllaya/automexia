@@ -49,12 +49,19 @@ alternate screen when the program leaves. Mode 1048 saves and restores the curso
 alone, as `ESC 7` and `ESC 8` do, so a program that asks for 1048 and 1047
 separately gets the same result as 1049.
 
+Each screen keeps its own kitty keyboard protocol flags. Keys in a full-screen
+program are encoded with the flags that program asked for, and the shell gets its
+own flags back when the program exits.
+
 A program can also confine itself to part of the screen: it sets a scrolling
 region (`CSI top ; bottom r`) and turns on origin mode (`CSI ? 6 h`), after which
 cursor positions count from the top of that region and cannot leave it. Turning
 origin mode on or off sends the cursor home, to the top-left of the region while
 it is on and to the top-left of the screen while it is off, as VT100 and xterm do.
-The soft reset (below) clears origin mode without moving the cursor.
+The saved cursor remembers origin mode: `ESC 8` restores it along with the
+position, and leaving the mode 1049 alternate screen puts back the mode it was
+entered with, so a full-screen program cannot leave the shell confined to a
+region. The soft reset (below) clears origin mode without moving the cursor.
 
 ## Wide and invisible characters
 
@@ -100,6 +107,15 @@ cursor, change tab stops, the title or the colour palette, leave the alternate
 screen, or touch prompt marks and keyboard-protocol settings. Cursor blinking
 keeps its current setting. The full reset (RIS, `ESC c`) is unchanged and still
 clears everything.
+
+## Clearing the screen
+
+Erasing the whole screen (`CSI 2 J`, as Ctrl+L does in most shells) scrolls what
+was on it into the scrollback, so you can still scroll up to read it. There is one
+exception: when a program has just erased the scrollback (`CSI 3 J`) and has
+printed nothing since, the screen is erased in place. That is the order macOS
+`clear` uses, and it now leaves both the screen and the scrollback empty. It does
+not depend on shell integration.
 
 ## Emoji and variation selectors
 

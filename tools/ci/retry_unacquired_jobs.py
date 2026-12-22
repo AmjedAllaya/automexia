@@ -43,9 +43,9 @@ FIRST_ALPHA_WORKFLOW = ".github/workflows/first-alpha.yml"
 # runs six macOS jobs over several hours, so one attempt loses its runner far more
 # often than a compile check does; it gets a larger budget. It builds and signs a
 # bundle and never publishes, so a re-run repeats work the owner could repeat by hand.
-# The release train's Saturday rehearsal is that same build, called from the train. Only its
-# jobs are retried there: the train's other jobs write to the repository on their own
-# schedule, which covers them.
+# The release train's Saturday rehearsal is that same build, called from the train, followed
+# by the upgrade check, which only reads. Only those jobs are retried there: the train's
+# other jobs write to the repository on their own schedule, which covers them.
 # Release publication and every other workflow stay off the list.
 RELEASE_TRAIN_WORKFLOW = ".github/workflows/release-train.yml"
 ATTEMPT_BUDGETS = {CI_WORKFLOW: MAX_ATTEMPTS, FIRST_ALPHA_WORKFLOW: 5, RELEASE_TRAIN_WORKFLOW: MAX_ATTEMPTS}
@@ -67,7 +67,7 @@ AGGREGATE_JOBS = {
 }
 # Where only some jobs of a workflow may be retried: the beginnings of their names.
 RETRYABLE_JOB_PREFIXES = {
-    RELEASE_TRAIN_WORKFLOW: ("Rehearsal / ",),
+    RELEASE_TRAIN_WORKFLOW: ("Rehearsal / ", "Upgrade check"),
 }
 # Substrings of a failure annotation that mean the job never received a runner.
 # Every entry is reviewed: a message about a job that did run must never be added.

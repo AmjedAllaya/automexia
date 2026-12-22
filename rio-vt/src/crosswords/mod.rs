@@ -783,6 +783,8 @@ where
     /// ConPTY may repaint a blank viewport to its bottom before asking the
     /// shell for a new prompt. Rehome that prompt once, after a confirmed erase.
     shell_clear_rehome_deadline: Option<std::time::Instant>,
+    /// A program erased the scrollback (`CSI 3 J`) and has not printed since.
+    history_just_erased: bool,
     worker_resize_metrics: Option<(f32, f32)>,
     pub graphics: Graphics,
     /// Per-session registry of glyphs registered over Glyph Protocol
@@ -943,6 +945,7 @@ impl<U: EventListener> Crosswords<U> {
             active_prompt_follow: false,
             shell_clear_deadline: None,
             shell_clear_rehome_deadline: None,
+            history_just_erased: false,
             worker_resize_metrics: None,
             graphics: Graphics::new(&dimensions),
             #[cfg(feature = "graphics")]
@@ -1297,6 +1300,7 @@ impl<U: EventListener> Crosswords<U> {
     pub fn clear_saved_history(&mut self) {
         self.touch_display();
         self.clear_screen(ClearMode::Saved);
+        self.history_just_erased = false;
     }
 
     /// Clear the visible screen and all scrollback as one terminal action.
@@ -1305,6 +1309,7 @@ impl<U: EventListener> Crosswords<U> {
         self.touch_display();
         self.clear_screen(ClearMode::All);
         self.clear_screen(ClearMode::Saved);
+        self.history_just_erased = false;
     }
 
     /// Tell the terminal that Automexia forwarded its built-in clear shortcut
@@ -2263,6 +2268,18 @@ impl<U: EventListener> Crosswords<U> {
         if matches!(cell.wide(), Wide::LeadingSpacer) {
             cell.set_wide(Wide::Narrow);
         }
+    }
+
+    /// A prompt that starts at the first column is on a line of its own, so a
+    /// soft wrap from the row above ends there. Otherwise a wider window joins
+    /// the prompt onto output that did not end in a newline, as happens after
+    /// zsh's `PROMPT_SP` padding.
+    fn end_soft_wrap_into_cursor_line(&mut self) {
+        let cursor = self.grid.cursor.pos;
+        if cursor.col != Column(0) || (cursor.row.0 == 0 && self.history_size() == 0) {
+            return;
+        }
+        self.end_soft_wrap(cursor.row - 1);
     }
 
     /// Keep soft wraps honest after IL, DL, SU, SD or RI moved the rows of
@@ -3407,6 +3424,9 @@ impl<U: EventListener> Crosswords<U> {
             if kind == ScreenSwitch::Fresh {
                 // Drop information about the primary screens saved cursor.
                 self.grid.saved_cursor = self.grid.cursor.clone();
+                // Origin mode is saved with it, so leaving puts it back: an
+                // alternate-screen program's DECOM does not outlive the program.
+                self.grid.saved_origin = self.mode.contains(Mode::ORIGIN);
 
                 self.discard_alternate_screen_contents();
             }
@@ -3425,9 +3445,21 @@ impl<U: EventListener> Crosswords<U> {
             &mut self.keyboard_mode_idx,
             &mut self.inactive_keyboard_mode_idx,
         );
+        // Each screen has its own kitty keyboard stack, and `mode` mirrors the
+        // active screen's top entry, which key encoding reads. Follow the swap,
+        // or keys keep the other screen's encoding until the next push or pop.
+        // Adapted from raphamorim/rio 1653514 (MIT).
+        let active_flags = self.keyboard_mode_stack[self.keyboard_mode_idx];
+        self.mode &= !Mode::KITTY_KEYBOARD_PROTOCOL;
+        self.mode |= Mode::from(KeyboardModes::from_bits_truncate(active_flags));
 
         mem::swap(&mut self.grid, &mut self.inactive_grid);
         self.mode ^= Mode::ALT_SCREEN;
+        if kind == ScreenSwitch::Fresh && !self.mode.contains(Mode::ALT_SCREEN) {
+            // Mode 1049 returns to the cursor the primary screen held on entry;
+            // its origin mode comes back with it.
+            self.mode.set(Mode::ORIGIN, self.grid.saved_origin);
+        }
         self.selection = None;
 
         // Swap kitty graphics state per screen so each screen owns its
@@ -3542,12 +3574,15 @@ impl<U: EventListener> Crosswords<U> {
                 }
             }
 
+            // The wide character a leading spacer stands in for sits at the start
+            // of the next row.
             if line_length == self.grid.columns()
                 && line_length.0 >= 2
                 && matches!(grid_line[line_length - 1].wide(), Wide::LeadingSpacer)
+                && line < self.grid.bottommost_line()
             {
                 for character in self.grid.cell_text(Pos {
-                    row: line - 1i32,
+                    row: line + 1i32,
                     col: Column(0),
                 }) {
                     bytes = bytes.saturating_add(character.len_utf8());
@@ -3863,16 +3898,20 @@ impl<U: EventListener> Crosswords<U> {
         }
 
         // If wide char is not part of the selection, but leading spacer is, include it.
+        // The spacer fills the end of this row because the wide character did not
+        // fit and went on to the start of the next one. Adapted from
+        // raphamorim/rio 1653514 (MIT).
         if line_length == self.grid.columns()
             && line_length.0 >= 2
             && matches!(grid_line[line_length - 1].wide(), Wide::LeadingSpacer)
             && include_wrapped_wide
+            && line < self.grid.bottommost_line()
         {
             for _ in 0..*blank_cells {
                 text.push(' ');
             }
             *blank_cells = 0;
-            text.push(self.grid[line - 1i32][Column(0)].c());
+            text.push(self.grid[line + 1i32][Column(0)].c());
             had_content = true;
         }
 
@@ -5067,20 +5106,21 @@ impl<U: EventListener> Handler for Crosswords<U> {
     fn move_backward_tabs(&mut self, count: u16) {
         trace!("Moving backward {} tabs", count);
 
+        // Any cursor move drops a pending wrap. Like xterm, the cursor goes to
+        // the first column when no tab stop comes before it, instead of staying
+        // where it was. Adapted from raphamorim/rio 1653514 (MIT).
+        if count > 0 {
+            self.grid.cursor.should_wrap = false;
+        }
         for _ in 0..count {
-            let mut col = self.grid.cursor.pos.col;
+            let col = self.grid.cursor.pos.col.0;
 
             if col == 0 {
                 break;
             }
 
-            for i in (0..(col.0)).rev() {
-                if self.tabs[Column(i)] {
-                    col = Column(i);
-                    break;
-                }
-            }
-            self.grid.cursor.pos.col = col;
+            let stop = (0..col).rev().find(|&i| self.tabs[Column(i)]).unwrap_or(0);
+            self.grid.cursor.pos.col = Column(stop);
         }
 
         let line = self.grid.cursor.pos.row.0 as usize;
@@ -5308,6 +5348,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn reset_state(&mut self) {
+        self.history_just_erased = false;
         self.invalidate_command_actions();
         self.active_prompt_follow = false;
         if self.mode.contains(Mode::ALT_SCREEN) {
@@ -5387,8 +5428,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.active_charset = Default::default();
         self.grid.cursor.charsets = Default::default();
 
-        // A saved cursor now restores to the home position with the defaults.
+        // A saved cursor now restores to the home position with the defaults,
+        // in absolute addressing.
         self.grid.saved_cursor = Cursor::default();
+        self.grid.saved_origin = false;
 
         // xterm also clears modifyOtherKeys and the cursor style, which goes
         // back to the default shape and blink, as `CSI 0 SP q` does.
@@ -5508,6 +5551,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         &mut self,
         mark: crate::crosswords::grid::row::SemanticPrompt,
         prompt_id: Option<u64>,
+        starts_line: bool,
     ) {
         // Fish 4 also emits unnumbered A/B markers around its native prompt
         // and redisplays. Our identified spacer already owns this editing
@@ -5530,6 +5574,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 == Some("fish");
         if fish_native_prompt {
             return;
+        }
+        // Before anything below moves the cursor.
+        if starts_line {
+            self.end_soft_wrap_into_cursor_line();
         }
         let prompt_id = self.scope_prompt_identity(
             prompt_id,
@@ -6000,6 +6048,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
             Some(w) => w as usize,
             None => return,
         };
+        self.history_just_erased = false;
         if self.semantic_command_started.is_some() {
             self.semantic_command_output_observed = true;
         }
@@ -6158,6 +6207,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     fn input_codepoints(&mut self, codepoints: &[u32]) {
         if !codepoints.is_empty() {
+            self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
         }
         // Insert mode falls back: cell-rotation is per-char and the cost of
@@ -6270,6 +6320,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
         // mode still defer to the scalar path.
         debug_assert!(s.is_ascii());
         if !s.is_empty() {
+            self.history_just_erased = false;
             self.cancel_native_repaint_candidate();
         }
         let active = self.grid.cursor.charsets[self.active_charset];
@@ -6594,6 +6645,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
         let screen_lines = self.grid.screen_lines();
 
+        if matches!(mode, ClearMode::Saved) && !self.mode.contains(Mode::ALT_SCREEN) {
+            self.history_just_erased = true;
+        }
+
         match mode {
             ClearMode::Above => {
                 let cursor = self.grid.cursor.pos;
@@ -6649,7 +6704,12 @@ impl<U: EventListener> Handler for Crosswords<U> {
                 );
             }
             ClearMode::All => {
-                if self.mode.contains(Mode::ALT_SCREEN) {
+                // macOS `clear` sends `CSI 3 J CSI H CSI 2 J`. Scrolling the
+                // screen away here would put it straight back into the
+                // history that was just erased, so erase it in place.
+                let history_stays_empty = std::mem::take(&mut self.history_just_erased)
+                    && self.history_size() == 0;
+                if self.mode.contains(Mode::ALT_SCREEN) || history_stays_empty {
                     self.grid.reset_region(..);
                     let columns = self.grid.columns();
                     self.clip_atlas_placements(0, screen_lines as i32, 0, columns);
@@ -6938,6 +6998,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
     #[inline]
     fn save_cursor_position(&mut self) {
         self.grid.saved_cursor = self.grid.cursor.clone();
+        self.grid.saved_origin = self.mode.contains(Mode::ORIGIN);
     }
 
     #[inline]
@@ -6946,6 +7007,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
         self.damage_cursor();
         self.grid.cursor = self.grid.saved_cursor.clone();
+        // DECRC restores origin mode with the cursor (off when nothing was
+        // saved), so the restored row is read in the frame it was saved in.
+        // Adapted from raphamorim/rio 1653514 (MIT).
+        self.mode.set(Mode::ORIGIN, self.grid.saved_origin);
         self.damage_cursor();
     }
 
@@ -8880,7 +8945,7 @@ mod tests {
         // Three prompts, each followed by two lines of output. The
         // 4-row screen pushes earlier prompts into scrollback.
         for prompt_id in 0..3 {
-            cw.set_semantic_prompt(SemanticPrompt::Prompt, Some(prompt_id));
+            cw.set_semantic_prompt(SemanticPrompt::Prompt, Some(prompt_id), true);
             cw.linefeed();
             cw.linefeed();
             cw.linefeed();
@@ -8975,7 +9040,7 @@ mod tests {
 
         let mut cw = make_crosswords();
         for prompt_id in 0..4 {
-            cw.set_semantic_prompt(SemanticPrompt::Prompt, Some(prompt_id));
+            cw.set_semantic_prompt(SemanticPrompt::Prompt, Some(prompt_id), true);
             for _ in 0..4 {
                 cw.linefeed();
             }
@@ -14901,3 +14966,7 @@ mod emoji_data_tests;
 mod kitty_anonymous_tests;
 #[cfg(test)]
 mod origin_mode_tests;
+#[cfg(test)]
+mod prompt_wrap_tests;
+#[cfg(test)]
+mod screen_erase_history_tests;

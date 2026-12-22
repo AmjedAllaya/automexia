@@ -27,6 +27,9 @@ class FakeRoutes:
         self.issues: list[dict] = []
         self.comments: dict[int, list[dict]] = {}
         self.labels: list[dict] = []
+        self.releases: list = []
+        self.tag_dates: dict[str, str] = {}
+        self.events: dict[int, list[dict]] = {}
         self.log: list[tuple[str, str]] = []
         self.faults: list[tuple[str, str, int]] = []
         self.next_comment = 100
@@ -69,17 +72,25 @@ class FakeRoutes:
                                     or wanted == "all" or item.get("state", "open") == wanted])
         if method == "GET" and route.startswith("compare/"):
             return self.reply(200, {"behind_by": self.behind})
+        if method == "GET" and route.startswith("actions/workflows/"):
+            return self.reply(200, {"workflow_runs": []})
+        if method == "GET" and route == "releases":
+            return self.reply(200, paged(self.releases))
+        if method == "GET" and route.startswith("commits/") and len(parts) == 2:
+            return self.reply(200, {"sha": "c" * 40, "commit": {"committer": {"date": self.tag_dates.get(parts[1])}}})
         if method == "GET" and route.startswith("commits/"):
             return self.reply(200, self.commit_checks.get(parts[1], self.checks))
         if method == "GET" and route == "issues":
-            wanted, label = arguments["state"][0], arguments["labels"][0]
+            wanted, label = arguments["state"][0], arguments.get("labels", [None])[0]
             found = [item for item in self.issues if (wanted == "all" or item.get("state", "open") == wanted)
-                     and label in item.get("labels", ["release-train"])]
+                     and (label is None or label in item.get("labels", ["release-train"]))]
             return self.reply(200, paged(found))
         if method == "GET" and route == "labels":
             return self.reply(200, paged(self.labels))
         if method == "GET" and route.endswith("/comments"):
             return self.reply(200, paged(self.comments.get(int(parts[1]), [])))
+        if method == "GET" and route.endswith("/events"):
+            return self.reply(200, paged(self.events.get(int(parts[1]), [])))
         if method == "GET" and route.startswith("issues/"):
             found = self.issue(int(parts[1]))
             return self.reply(200, found) if found else self.reply(404, {"message": "Not Found"})

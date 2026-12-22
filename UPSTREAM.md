@@ -101,6 +101,7 @@ third-party co-authors of an adapted commit are credited in its pull request.
 | `3e22341` (with Mitchell Hashimoto) | Glyph Protocol outlines are limited to 64 KiB decoded (5,461 points) per outline and per registration, refused with `reason=outline_too_large` before point storage is allocated. The protocol specification documents the code and the budget. | `rio-graphics` decoder tests and `rio-vt` registration tests, including the container aggregate and the exact budget. |
 | `57c49d0` (in part) | The parser keeps the text payloads of OSC 7, OSC 8 (the URI), OSC 9 (the body) and OSC 777 notify whole instead of splitting them at `;`. ConEmu's numbered OSC 9 forms no longer raise a notification whose body is a number. | Parser and handler tests with every read split, including payloads past the parameter limit and an oversized payload that is still rejected. |
 | `7ae0875` | The installed terminfo entries carry `Tc`, `setrgbf` and `setrgbb`, in the semicolon form every terminal parses. | The packaging check requires the capabilities; the Linux package smoke runs `infocmp` on both names. |
+| `d449cc2` (in part) | `working-dir`, `--working-dir` and profile folders expand a leading `~`. A missing or unenterable folder no longer stops a session, which starts in the default folder with one explanation. The check runs before the spawn, which stays transactional (ADR 0069). | `rio-backend` folder and profile tests and real-PTY session tests on Linux CI. Windows and macOS are compiled only. |
 
 ### Deferred, with the prerequisite
 
@@ -111,7 +112,7 @@ third-party co-authors of an adapted commit are credited in its pull request.
 | `e19a206` | Focus reports follow the active pane (today `CSI I`/`CSI O` follow window focus only). | A change to the context manager's focus ownership with pane and tab switch tests. |
 | `2f0f660`, `59203cc`, `7c4774e` | macOS variable fonts can render the wrong face, and per-size CoreText sharing speeds shaping. | A native macOS run; hosted CI only compiles macOS. |
 | `49ad037` | Pin the Metal layer gravity to avoid a stretched frame after resize or sleep. | Native macOS visual verification. |
-| `d449cc2` | `working-dir` resolution (`~`, `home`, `inherit`, validation). It touches the Unix, Windows and flatpak spawn paths. | A design that keeps the spawn path transactional (ADR 0069). |
+| `d449cc2` (the `home` and `inherit` values) | New configuration values. `~` names the home folder and `navigation.current-working-directory` already covers inheriting. | A product decision. |
 | `f34722e`, the `9;9` part of `510897a` | OSC 7 bare absolute paths and OSC 9;9 as a working-directory source. OSC 9;9 names no host, so a remote shell's report cannot be told from a local one, unlike Automexia's OSC 7 path. | A decision on the remote-session trust model for the working directory. |
 | `7baad0a` | Restrict Glyph Protocol registrations to U+100000..U+1003FF. It breaks clients that register at U+E000. | A compatibility decision. |
 | `260bf95`, `284f9a9`, `a3b0819`, `99143d6` | The input and wakeup latency series. Automexia already caps locked reads at 64 KiB. | Measure first with the `pty_latency` example from `7c2ee76`. |
@@ -128,3 +129,56 @@ scanning, bounded OSC, APC and XTGETTCAP input, and kitty shared-memory media
 (Automexia rejects every non-direct transmission). The mode-2027 and `rio-grid`
 architecture stays deferred as recorded in the earlier audits. Future audits
 start after `353efbc`.
+
+## Upstream audit: 2026-12-11 through 2026-12-19
+
+On 2026-12-22, maintainers compared Automexia `main` with `rio-upstream/main` at
+`1653514e5964a7c4fefacd7247fc152e84f40779` (2026-12-19). The range started after
+the previous audit's head `353efbc` and holds 8 upstream commits; Rio had not
+published a release since 0.5.32. The review also looked at the upstream author's
+related repositories and crates (`objc-rs` 0.3.2, `baremetal` 0.33.0 and
+`block-rs` 0.2.0 were already the latest releases). Only behavior that was checked
+against Automexia's own code was ported, by behavior and not by cherry-pick. The
+Rio licence is MIT; inherited headers and the notice are untouched.
+
+### Ported
+
+| Upstream commit | Automexia adaptation | Regression evidence |
+|---|---|---|
+| `1653514` (kitty flags on a screen switch) | Switching screens re-derives the kitty keyboard bits of the terminal mode from the active screen's flag stack, for modes 47, 1047 and 1049. Key encoding reads those bits, so the other screen's encoding stayed in effect until the next push or pop. | `rio-vt` alternate-screen tests. |
+| `1653514` (DECSC, DECRC and origin mode) | The saved cursor keeps origin mode, per screen, and DECRC, mode 1048 and leaving mode 1049 restore it. A full and a soft reset forget it. | `rio-vt` origin mode tests. |
+| `1653514` (CBT) | `CSI Z` drops a pending wrap and goes to the first column when no tab stop precedes the cursor. | `rio-vt` relative cursor tests. |
+| `1653514` (selection text across a wrapped wide character) | Copying up to the leading spacer takes the wide character from the row below it instead of the row above, in the selection text and in its size check. | `rio-vt` soft wrap tests. |
+
+### Deferred, with the prerequisite
+
+| Upstream commits | Why it is not ported yet | Prerequisite |
+|---|---|---|
+| `61ad721`, `d23f1b1`, `a2e4482` | Parser fast path for CSI and escapes, exact row occupancy across erases, and scrolls reported as row rotations. Performance work on the parser and on all GPU backends; upstream states no figures in the commits. | Measured benchmarks on the candidate; pull request CI has no performance gate. |
+| `d15fc39` | Zero-width marks move from cell extras to per-row storage, a redesign across the grid, the renderer and `librio`. Automexia already bounds the marks per cell and copies a shared hyperlink slot before writing. | A measured memory need and an ADR. |
+| `1653514` (VT snapshot API) | A serializer that replays history, both screens and terminal state. Automexia has no consumer for it yet. | A product use, such as reattaching a session or moving a pane between windows. |
+
+Not applicable or already covered: CUU, CUD, CNL and CPL at the scroll margins
+and homing on DECOM (Automexia has its own, with tests), the regex-free hex color
+parser (already bounded and regex-free), the no-room-to-widen guard (Automexia
+never widens a cell for a presentation selector), the OSC 133 last-output lookup
+(Automexia has its own command output actions), and the `tracing` to `log`
+swap (an internal refactor). Future audits start after `1653514`.
+
+## Deferred port: Windows PTY pipes, 2026-12-22
+
+The 2026-08-15 to 2026-12-08 audit deferred `e3f6b53` and `5af31b9` until a
+native Windows test could run before the change merged. The pull request Windows
+job now runs the `teletypewriter` library tests, and both are ported by
+behavior. The Rio licence is MIT; inherited headers and the notice are
+untouched.
+
+| Upstream commit | Automexia adaptation | Regression evidence |
+|---|---|---|
+| `e3f6b53` (ring wrap) | Both sides of the PTY ring cross its end in one call, and the writer worker's buffer is as large as the ring, so input that straddles the wrap reaches the pipe in one write. | `teletypewriter` ring tests. |
+| `5af31b9` (in part) | Dropping either pipe repeats the cancel of its worker's blocking call until the worker ends, so a write to a full pipe cannot hold the close, and an early cancel cannot be missed. | `teletypewriter` pipe and ConPTY tests on the Windows runner. |
+
+The rest of `5af31b9` is already covered: Automexia's workers wait under a mutex
+that the other side takes, a pipe that reported its end drops without a second
+join, buffered output is read before the end, and a retired reader keeps its
+pipe drained.

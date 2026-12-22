@@ -24,7 +24,8 @@ TARGETS = tuple(f"{platform}-{arch}" for platform in ("win32", "linux", "darwin"
                 for arch in ("x64", "arm64"))
 APP = "Automexia Terminal.app"
 COMPANION = "automexia-vscode-host"
-RUNTIMES = ("automexia", "amx", "automexia-suggestion-helper", "automexia-ssh-helper")
+RUNTIMES = ("automexia", "amx", "automexia-suggestion-helper", "automexia-ssh-helper",
+            "automexia-update-helper")
 DOCUMENTS = ("LICENSE", "NOTICE.md", "THIRD_PARTY_NOTICES.md", "README.md")
 EDITOR_FILES = {
     "extension.js": "extension.js",

@@ -193,8 +193,14 @@ fn saved_connection_editor_traps_focus_rejects_commands_and_preserves_cancelled_
     let mut editor = ProfileEditor::new(&HubLibrarySnapshot::default());
     new_draft(&mut editor);
     editor.apply(ProfileAction::Focus(ProfileFocus::Name));
-    for _ in 0..14 {
+    // Eight stops (four text fields, forwards, source, Save, Cancel) walked
+    // twice come back to the start without ever leaving the form.
+    for _ in 0..16 {
         editor.apply(ProfileAction::Key(HubKey::Tab));
+        assert!(!matches!(
+            editor.focus,
+            ProfileFocus::List | ProfileFocus::Add | ProfileFocus::Close
+        ));
     }
     assert_eq!(editor.focus, ProfileFocus::Name);
     enter(&mut editor, ProfileFocus::Host, "server;touch marker");
@@ -346,4 +352,407 @@ fn text_a_field_refuses_is_reported_instead_of_silently_dropped() {
     editor.apply(ProfileAction::Append("2".into()));
     assert_eq!(editor.draft.as_ref().unwrap().port, "22222");
     assert!(editor.notice.is_none());
+}
+
+#[test]
+fn saved_connection_keeps_port_forwards_through_save_review_edit_and_clear() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    new_draft(&mut editor);
+    enter(
+        &mut editor,
+        ProfileFocus::Forwards,
+        "L8080:db.internal:5432 R9000:localhost:3000 D1080",
+    );
+    save(&runtime, &mut editor, ProfileAction::Save);
+
+    // The reviewed command carries exactly the typed forwards, every listener on
+    // loopback, and the review plan lists each one.
+    let id = runtime.catalog()[0].summary.id.clone();
+    let prepared = runtime.prepare_direct_openssh(&id).unwrap();
+    assert_eq!(prepared.tunnel_plan().descriptors().len(), 3);
+    let command = prepared.user_owned_command();
+    for expected in [
+        " -L 127.0.0.1:8080:db.internal:5432",
+        " -R 127.0.0.1:9000:localhost:3000",
+        " -D 127.0.0.1:1080",
+        " -l operator -p 2222",
+    ] {
+        assert!(command.contains(expected), "{expected}: {command}");
+    }
+    assert!(command.ends_with(" shell.example.test"), "{command}");
+    assert!(!command.contains('\n'));
+
+    // Reopening shows the same notation, and saving without touching it keeps
+    // the stored definitions as they were.
+    editor.apply(ProfileAction::Edit);
+    assert_eq!(
+        editor.draft.as_ref().unwrap().forwards,
+        "L8080:db.internal:5432 R9000:localhost:3000 D1080"
+    );
+    let stored = editor.library.profiles.profiles[0].tunnels.clone();
+    enter(&mut editor, ProfileFocus::Name, "Renamed shell");
+    save(&runtime, &mut editor, ProfileAction::Save);
+    assert_eq!(
+        runtime.snapshot().library.document.profiles.profiles[0].tunnels,
+        stored
+    );
+
+    // Changing one entry rewrites the list; clearing the field removes it all.
+    editor.apply(ProfileAction::Edit);
+    enter(
+        &mut editor,
+        ProfileFocus::Forwards,
+        "L8081:db.internal:5432",
+    );
+    save(&runtime, &mut editor, ProfileAction::Save);
+    let prepared = runtime.prepare_direct_openssh(&id).unwrap();
+    assert_eq!(prepared.tunnel_plan().descriptors().len(), 1);
+    assert!(prepared
+        .user_owned_command()
+        .contains(" -L 127.0.0.1:8081:db.internal:5432"));
+
+    editor.apply(ProfileAction::Edit);
+    enter(&mut editor, ProfileFocus::Forwards, "");
+    save(&runtime, &mut editor, ProfileAction::Save);
+    let prepared = runtime.prepare_direct_openssh(&id).unwrap();
+    assert!(prepared.tunnel_plan().is_empty());
+    assert!(!prepared.user_owned_command().contains(" -L "));
+}
+
+#[test]
+fn saved_connection_refuses_unusable_forwards_with_a_reason_and_keeps_the_draft() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    new_draft(&mut editor);
+    for (text, reason) in [
+        ("L0:db:22", "1 to 65535"),
+        ("X8080:db:22", "L (local)"),
+        ("L8080:db", "PORT:HOST:PORT"),
+        ("L8080:db:22 L8080:other:23", "same port"),
+        ("L8080:a b:22", "PORT:HOST:PORT"),
+        ("L8080:-oProxyCommand=x:22", "name or IP"),
+        ("L127.0.0.1:8080:db:22", "no bind address"),
+    ] {
+        enter(&mut editor, ProfileFocus::Forwards, text);
+        editor.apply(ProfileAction::Focus(ProfileFocus::Save));
+        assert!(
+            matches!(editor.apply(ProfileAction::Save), ProfileEffect::None),
+            "{text}"
+        );
+        assert!(
+            editor.notice.is_some_and(|notice| notice.contains(reason)),
+            "{text}: {:?}",
+            editor.notice
+        );
+        // The field that needs a change takes focus, and nothing typed is lost.
+        assert_eq!(editor.focus, ProfileFocus::Forwards, "{text}");
+        assert_eq!(editor.draft.as_ref().unwrap().forwards, text);
+        assert_eq!(editor.draft.as_ref().unwrap().name, "Team shell");
+    }
+    assert!(runtime.catalog().is_empty());
+
+    // A paste with a line break is refused whole, like every other field.
+    enter(&mut editor, ProfileFocus::Forwards, "D1080");
+    editor.apply(ProfileAction::Append("\nD1081".into()));
+    assert_eq!(editor.draft.as_ref().unwrap().forwards, "D1080");
+    assert!(editor
+        .notice
+        .is_some_and(|notice| notice.contains("characters")));
+}
+
+fn put_profile_directly(
+    runtime: &ConnectionHubRuntime,
+    change: impl FnOnce(&mut ConnectionProfileV1),
+) {
+    let mut profile = runtime.snapshot().library.document.profiles.profiles[0].clone();
+    let expected = profile.revision;
+    change(&mut profile);
+    profile.revision = expected + 1;
+    let revision = runtime.snapshot().library.revision;
+    runtime
+        .apply_library_edit(
+            revision,
+            LibraryEdit::put_profile(Some(expected), profile),
+            Box::new(|| {}),
+        )
+        .unwrap();
+    settle(runtime);
+}
+
+#[test]
+fn saved_connection_forwards_written_elsewhere_keep_their_ids_or_stay_out_of_the_editor()
+{
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    new_draft(&mut editor);
+    enter(&mut editor, ProfileFocus::Forwards, "L8080:db:22");
+    save(&runtime, &mut editor, ProfileAction::Save);
+
+    // A loopback forward with an id of its own opens in the editor, and saving
+    // another field keeps that id.
+    put_profile_directly(&runtime, |profile| {
+        profile.tunnels[0].id = "database".into();
+    });
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Edit);
+    assert_eq!(editor.draft.as_ref().unwrap().forwards, "L8080:db:22");
+    enter(&mut editor, ProfileFocus::Name, "Renamed shell");
+    save(&runtime, &mut editor, ProfileAction::Save);
+    let profiles = runtime.snapshot().library.document.profiles.clone();
+    assert_eq!(profiles.profiles[0].display_name, "Renamed shell");
+    assert_eq!(profiles.profiles[0].tunnels[0].id, "database");
+
+    // A definition with a wider listener is not rewritten by the editor: it
+    // refuses to open and says why.
+    put_profile_directly(&runtime, |profile| {
+        profile.tunnels[0].bind_address = "0.0.0.0".into();
+    });
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Edit);
+    assert!(editor.draft.is_none());
+    assert!(editor
+        .notice
+        .is_some_and(|notice| notice.contains("advanced settings")));
+}
+
+#[test]
+fn duplicating_a_saved_connection_creates_a_new_one_and_leaves_the_original_alone() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    new_draft(&mut editor);
+    enter(
+        &mut editor,
+        ProfileFocus::Forwards,
+        "L8080:db.internal:5432 D1080",
+    );
+    save(&runtime, &mut editor, ProfileAction::Save);
+    let original = runtime.snapshot().library.document.profiles.profiles[0].clone();
+
+    // The copy opens as a new draft with every detail of the original and a
+    // name that says it is a copy; nothing is saved until Save.
+    editor.apply(ProfileAction::Duplicate);
+    let draft = editor.draft.as_ref().unwrap();
+    assert_eq!(draft.name, "Team shell copy");
+    assert_eq!(draft.host, "shell.example.test");
+    assert_eq!(draft.user, "operator");
+    assert_eq!(draft.port, "2222");
+    assert_eq!(draft.forwards, "L8080:db.internal:5432 D1080");
+    assert_eq!(editor.focus, ProfileFocus::Name);
+    assert_eq!(runtime.catalog().len(), 1);
+    save(&runtime, &mut editor, ProfileAction::Save);
+
+    let profiles = runtime
+        .snapshot()
+        .library
+        .document
+        .profiles
+        .profiles
+        .clone();
+    assert_eq!(profiles.len(), 2);
+    assert_eq!(profiles[0], original, "the original is untouched");
+    let copy = &profiles[1];
+    assert_ne!(copy.id, original.id);
+    assert_eq!(copy.display_name, "Team shell copy");
+    assert_eq!(copy.transport, original.transport);
+    assert_eq!(copy.tunnels, original.tunnels);
+    assert_eq!(copy.identity, original.identity);
+    assert_eq!(runtime.catalog().len(), 2);
+    for entry in runtime.catalog().iter() {
+        let prepared = runtime.prepare_direct_openssh(&entry.summary.id).unwrap();
+        assert!(prepared
+            .user_owned_command()
+            .contains(" -L 127.0.0.1:8080:db.internal:5432"));
+    }
+
+    // A second copy of the same connection is numbered, and a copy can be
+    // renamed while it is still a draft.
+    editor.apply(ProfileAction::Select(0));
+    editor.apply(ProfileAction::Duplicate);
+    assert_eq!(editor.draft.as_ref().unwrap().name, "Team shell copy 2");
+    enter(&mut editor, ProfileFocus::Name, "Team shell staging");
+    save(&runtime, &mut editor, ProfileAction::Save);
+    let names = runtime
+        .snapshot()
+        .library
+        .document
+        .profiles
+        .profiles
+        .iter()
+        .map(|p| p.display_name.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        ["Team shell", "Team shell copy", "Team shell staging"]
+    );
+
+    // Cancelling a copy saves nothing.
+    editor.apply(ProfileAction::Duplicate);
+    assert!(editor.draft.is_some());
+    editor.apply(ProfileAction::Cancel);
+    assert!(editor.draft.is_none());
+    assert_eq!(runtime.catalog().len(), 3);
+}
+
+#[test]
+fn duplicating_refuses_an_empty_list_and_a_profile_with_advanced_settings() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+
+    // Nothing to copy from an empty list.
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Duplicate);
+    assert!(editor.draft.is_none());
+
+    new_draft(&mut editor);
+    save(&runtime, &mut editor, ProfileAction::Save);
+
+    // A profile with a jump host stays in its library definition, so it cannot
+    // be copied through the form either.
+    put_profile_directly(&runtime, |profile| {
+        profile.transport = TransportDescriptor::OpenSshExplicit {
+            host: "shell.example.test".into(),
+            user: Some("operator".into()),
+            port: Some(2222),
+            proxy_jump: vec!["bastion.example.test".into()],
+        };
+    });
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Duplicate);
+    assert!(editor.draft.is_none());
+    assert!(editor
+        .notice
+        .is_some_and(|notice| notice.contains("advanced settings")));
+}
+
+#[test]
+fn duplicate_is_part_of_the_list_focus_order_and_the_accessibility_tree() {
+    let mut editor = ProfileEditor::new(&HubLibrarySnapshot::default());
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        editor.apply(ProfileAction::Key(HubKey::Tab));
+        seen.push(editor.focus);
+    }
+    assert_eq!(
+        seen,
+        [
+            ProfileFocus::Add,
+            ProfileFocus::Edit,
+            ProfileFocus::Duplicate,
+            ProfileFocus::Remove,
+            ProfileFocus::Close,
+            ProfileFocus::List,
+        ]
+    );
+    editor.apply(ProfileAction::Focus(ProfileFocus::Duplicate));
+    assert!(matches!(
+        editor.apply(ProfileAction::Key(HubKey::Enter)),
+        ProfileEffect::None
+    ));
+    let tree = editor.accessibility_tree();
+    let node = tree
+        .iter()
+        .find(|node| node.id == "saved-connection-duplicate")
+        .unwrap();
+    assert_eq!(node.name, "Duplicate connection");
+    assert!(node.selected && node.focusable);
+}
+
+#[test]
+fn a_refused_save_marks_the_field_to_change_and_editing_it_settles_the_refusal() {
+    let temporary = tempfile::tempdir().unwrap();
+    let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+    settle(&runtime);
+    let mut editor = ProfileEditor::new(&runtime.snapshot().library);
+    editor.apply(ProfileAction::Add);
+    assert!(editor.problem_field.is_none());
+    assert!(!editor.notice_is_problem());
+
+    // Each refusal names its own field, moves the cursor there and keeps
+    // everything else as typed.
+    for (name, host, user, port, field) in [
+        ("", "shell.example.test", "", "", ProfileFocus::Name),
+        ("Team shell", "", "", "", ProfileFocus::Host),
+        ("Team shell", "bad host;rm", "", "", ProfileFocus::Host),
+        (
+            "Team shell",
+            "shell.example.test",
+            "bad user",
+            "",
+            ProfileFocus::User,
+        ),
+        (
+            "Team shell",
+            "shell.example.test",
+            "",
+            "70000",
+            ProfileFocus::Port,
+        ),
+    ] {
+        enter(&mut editor, ProfileFocus::Name, name);
+        enter(&mut editor, ProfileFocus::Host, host);
+        enter(&mut editor, ProfileFocus::User, user);
+        enter(&mut editor, ProfileFocus::Port, port);
+        editor.apply(ProfileAction::Focus(ProfileFocus::Save));
+        assert!(matches!(
+            editor.apply(ProfileAction::Save),
+            ProfileEffect::None
+        ));
+        assert_eq!(
+            editor.problem_field,
+            Some(field),
+            "{name}/{host}/{user}/{port}"
+        );
+        assert_eq!(editor.focus, field);
+        assert!(editor.notice_is_problem());
+        let draft = editor.draft.as_ref().unwrap();
+        assert_eq!(
+            (
+                &draft.name[..],
+                &draft.host[..],
+                &draft.user[..],
+                &draft.port[..]
+            ),
+            (name, host, user, port)
+        );
+
+        // Typing in another field leaves the mark; typing in this one settles it.
+        let other = if field == ProfileFocus::Name {
+            ProfileFocus::Port
+        } else {
+            ProfileFocus::Name
+        };
+        editor.apply(ProfileAction::Focus(other));
+        editor.apply(ProfileAction::Append("x".into()));
+        editor.apply(ProfileAction::Backspace);
+        assert_eq!(editor.problem_field, Some(field));
+        editor.apply(ProfileAction::Focus(field));
+        editor.apply(ProfileAction::Backspace);
+        assert_eq!(editor.problem_field, None);
+        assert!(editor.notice.is_none());
+    }
+
+    // A completed save is not drawn as a problem, and leaves nothing marked.
+    new_draft(&mut editor);
+    save(&runtime, &mut editor, ProfileAction::Save);
+    assert!(editor.notice.is_some());
+    assert!(!editor.notice_is_problem());
+    assert!(editor.problem_field.is_none());
+
+    // Leaving the form drops a mark with it.
+    editor.apply(ProfileAction::Add);
+    editor.apply(ProfileAction::Focus(ProfileFocus::Save));
+    editor.apply(ProfileAction::Save);
+    assert!(editor.problem_field.is_some());
+    editor.apply(ProfileAction::Cancel);
+    assert!(editor.problem_field.is_none());
 }

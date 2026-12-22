@@ -17,7 +17,7 @@ env:
   RUSTUP_TOOLCHAIN: '1.96.1'
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -258,6 +258,13 @@ jobs:
 
       - name: Workspace unit and integration tests
         run: cargo nextest run --workspace --all-features --locked --profile ci
+
+      # The only check that the system's package tool accepts what the updater
+      # asks of it. The runner is disposable and lets the test use sudo.
+      - name: Install a test package the way the updater does
+        env:
+          AUTOMEXIA_TEST_SYSTEM_INSTALL: '1'
+        run: cargo test -p automexia-update-helper --test system_package --locked -- --ignored
 
       - name: QA runner contract mutations
         run: python3 tools/ci/test_qa.py
@@ -629,6 +636,43 @@ jobs:
           cargo check --workspace --all-targets --locked
           if ($LASTEXITCODE -ne 0) { throw 'native Windows compile check failed' }
 
+      # Installing over a folder depends on how Windows treats open and running
+      # files, which the Linux tests cannot show.
+      - name: Test the updater natively on Windows
+        shell: pwsh
+        run: |
+          cargo test -p automexia-update -p automexia-update-helper --locked
+          if ($LASTEXITCODE -ne 0) { throw 'native Windows updater tests failed' }
+
+      # The only check that Windows Installer accepts what the updater gives it.
+      # The runner is elevated and disposable; the space in the name is deliberate.
+      - name: Install a test package the way the updater does
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'updater msi'
+          New-Item -ItemType Directory -Force $work | Out-Null
+          $marker = Join-Path $work 'marker.txt'
+          Set-Content -LiteralPath $marker -Value 'installed'
+          $object = Join-Path $work 'test.wixobj'
+          $msi = Join-Path $work 'updater test.msi'
+          & (Join-Path $env:WIX 'bin/candle.exe') -nologo -arch x64 "-dMarker=$marker" -out $object automexia-update-helper/tests/installer/test.wxs
+          if ($LASTEXITCODE -ne 0) { throw 'candle failed' }
+          & (Join-Path $env:WIX 'bin/light.exe') -nologo -sval -out $msi $object
+          if ($LASTEXITCODE -ne 0) { throw 'light failed' }
+          $env:AUTOMEXIA_TEST_MSI = $msi
+          $env:AUTOMEXIA_TEST_MSI_INSTALLS = Join-Path $env:ProgramFiles 'Automexia updater test/marker.txt'
+          cargo test -p automexia-update-helper --test installer --locked -- --ignored
+          if ($LASTEXITCODE -ne 0) { throw 'the installer test failed' }
+
+      # The compile check runs nothing, and the ConPTY pipes and their worker
+      # threads exist only on Windows. Run their tests where they can run.
+      - name: Test the Windows PTY natively
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          cargo test -p teletypewriter --lib --locked -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'native Windows PTY tests failed' }
+
   macos-compile:
     name: macOS compile check
     runs-on: macos-26
@@ -675,6 +719,15 @@ jobs:
       - name: Compile every workspace target natively on macOS
         shell: bash
         run: cargo check --workspace --all-targets --locked
+
+      # The only run of the updater on macOS, including the system's disk image
+      # and copy tools. The runner is disposable.
+      - name: Test the updater natively on macOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p automexia-update -p automexia-update-helper --locked
+          cargo test -p automexia-update-helper --lib --locked -- --ignored
 
   release-candidate:
     name: Release candidate gate

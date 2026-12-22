@@ -141,7 +141,9 @@ pub fn preview_native_alias_import(
     }
     let text =
         std::str::from_utf8(bytes).map_err(|_| NativeAliasImportError::InvalidUtf8)?;
-    if text.chars().any(is_unsafe_inventory_character) {
+    if text.chars().any(|character| {
+        character != '\r' && automexia_text::is_forbidden_in_lines(character)
+    }) {
         return Err(NativeAliasImportError::UnsafeText);
     }
     let digest = blake3::hash(bytes).to_hex().to_string();
@@ -747,18 +749,6 @@ fn is_machine_path(value: &str) -> bool {
             && value.as_bytes()[0].is_ascii_alphabetic()
             && value.as_bytes()[1] == b':'
             && matches!(value.as_bytes()[2], b'\\' | b'/'))
-}
-
-fn is_unsafe_inventory_character(character: char) -> bool {
-    (character.is_control() && !matches!(character, '\t' | '\n' | '\r'))
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
 }
 
 #[derive(Clone, Debug)]

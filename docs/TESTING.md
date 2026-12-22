@@ -67,6 +67,11 @@ Benchmark iterations assert exact scores and action identities on a 1,024-action
 inventory and a maximum-length candidate. Same-host setup/search measurements
 do not certify native input-to-frame latency or provider/network performance.
 
+In the application, the search worker answers whatever query is latest once its
+short coalescing window closes, so a paused typist can get an intermediate
+result. Its latest-query test therefore holds the worker while the queries
+arrive instead of relying on how fast the machine submits them.
+
 ## Shortcut editor assurance
 
 Current source adds palette badge double-click and contextual F2 editing. Owners
@@ -1104,10 +1109,24 @@ python tools/ci/validate_repository.py
 git diff --check
 ```
 
+Some extension crates keep operations that no product surface runs yet behind
+the off-by-default `planned-operations` Cargo feature. A default build leaves
+them out, and so do their tests. CI checks and tests with `--all-features`; add
+that flag when you change such a crate, for example
+`cargo test -p automexia-devops-teleport --all-features --locked`.
+
 Use the narrower package and test owner first, then expand to the workspace.
 The contributor command `cargo ready` is the final local gate when applicable.
 Use the complete CI-equivalent command only when the change or policy requires
 it.
+
+Lint levels shared by the workspace live in `[workspace.lints]` in the root
+manifest. Every first-party member opts in with `[lints] workspace = true`, and
+`python tools/ci/check_workspace_lints.py` fails when one does not. The vendored
+crates under `third-party/` keep their upstream lint settings. A product crate
+that has no `unsafe` code also declares `#![forbid(unsafe_code)]`, so the
+compiler, not only review, keeps it that way. Engine crates are left out of that
+rule so that changes to them stay limited to what their own tests cover.
 
 GitHub's free hosted `CI` workflow is the automatic push and pull-request
 authority. The local pre-push hook is intentionally dormant and exits without
@@ -1327,6 +1346,15 @@ the test does not leak a blocked writer. The final-tail regression waits for
 native EOF before reading, compares exact retained bytes through 1/7/14/64-byte
 reads, and checks empty reads between chunks.
 
+Pane close must not depend on the program in the pane. One regression fills the
+input pipe until the writer worker is blocked in its native write and requires
+the drop to finish within five seconds; it closes the read end before it
+asserts, so a failing baseline leaves no thread behind. Another drops many new
+readers whose pipes stay silent. The ring tests require a message that crosses
+the 64 KiB wrap to be accepted and delivered by one call each. A real ConPTY case
+closes a silent and an output-flooding program that never read their input. The
+pull-request Windows job runs these with the rest of the library tests.
+
 The real ConPTY regression runs a bounded profile-free PowerShell output
 fixture, observes ring saturation, then exercises explicit shutdown and fallback
 drop twice each. It captures the exact process handle before close and verifies
@@ -1432,7 +1460,12 @@ of the scrolling region the cursor is in; CHA, HPA, VPA and VPR address the
 scrolling region, not the screen, while origin mode is set; erase and the line
 scrolling commands (IL, DL, SU, SD, RI) end a soft wrap whose next row changed
 and keep the wraps of rows that moved together; and a combining mark written
-while a wrap is pending attaches to the character in the last column.
+while a wrap is pending attaches to the character in the last column. Further
+cases, adapted from Rio's tests, cover DECSC and DECRC saving origin mode per
+screen; CBT dropping a pending wrap and reaching the first column when no tab stop
+precedes the cursor; each screen keeping its own kitty keyboard flags across
+modes 47, 1047 and 1049; and copy taking a wide character that wrapped from the
+row below its leading spacer.
 
 Redraw completeness has its own tests in `rio-vt`, taken from the behaviour Rio's
 terminal tests pin down. The renderer keeps a copy of the visible rows and
@@ -2588,6 +2621,52 @@ cargo test -p automexia-terminal --lib --locked builtins::
 cargo test -p automexia-terminal --locked --test agent_command --test amx_agent_hook
 ```
 
+### Real agent sessions
+
+Everything above answers hook payloads that were written down from the vendors'
+documentation. The manual `Real agent sessions` workflow
+(`.github/workflows/real-agent-sessions.yml`) starts the real Claude Code and Codex
+on `ubuntu-24.04`, `windows-2022` and `macos-26`, with the hooks `automexia agent
+hooks install` writes, in a fresh temporary configuration folder
+(`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). It spends API credit, so it never runs on a
+push or a schedule, and only the repository owner can start it:
+
+```text
+gh workflow run real-agent-sessions.yml --ref BRANCH
+```
+
+It needs the repository secrets `ANTHROPIC_API_KEY` (Claude Code) and
+`OPENAI_API_KEY` (Codex). An agent without its secret is reported as not run; with
+neither secret the run fails. Each key reaches only the step that runs its agent
+and, inside the test, only that agent's process. Inputs choose the npm versions
+(default `latest`) and the models (default `haiku` for Claude Code, Codex's own
+default); the run records the versions it got.
+
+The driver is `extensions/agent-workspace/tests/real_sessions.rs`; its `#[ignore]`d
+tests are the only ones that need a key, and a missing key, agent or hook program
+fails them instead of skipping. The hook is the `real_session_hook` example, which
+serves the same `agent hook --agent <id>` shape as `amx` through the same
+function and also writes a trace of what the agent sent and was answered. Each agent
+runs four sessions of one `mkdir <marker>` call: a rule allows it, a rule denies it,
+and no rule covers it twice, where the test approves the card once and denies it
+once. Three witnesses are read back: whether the marker folder exists, the trace,
+and the hash-chained audit log, which must verify.
+
+Checks are `must`, which fail the run, or `observed`, which are only reported.
+Whether the hook was called before the tool, Automexia recorded the request, the
+audit chain verifies, and a rule-denied or refused command did not run are `must`
+for both agents. Claude Code documents that a `PermissionRequest` hook answers a
+prompt in `claude -p`, so its card path is `must`; Codex documents no approval in
+`codex exec`, so its card path is `observed` until a run shows what happens. The
+reports (Markdown in the job summary, JSON and the agent's output tail in the
+`real-agent-sessions-<OS>` artifact for seven days) never contain a key.
+
+A pass shows that the agents accept the installed hook configuration, call the hook
+with the payloads the adapters read, and obey the answers. It does not cover an
+interactive session (workspace trust, `/hooks` review), a subscription login, WSL,
+the `amx.exe` launcher on Windows (`amx_agent_hook` covers its wiring), the board's
+terminal screen, or any agent version other than the one installed.
+
 ## Wrapped command information
 
 Run the actual library and binary targets; require a nonzero test count:
@@ -2929,6 +3008,8 @@ hardware, OS, toolchain, profile and configuration. This measures catalog,
 visibility, layout and draw emission, not GPU presentation or native compositor
 blur/transparency. Native platform verification remains separate evidence.
 
+`color_editor_paint_benchmark` reports the color editor's draw emission the same
+way, with sixteen saved colors on screen.
 
 The interface tests also exercise the settings publication decision, edit-to-renderer
 updates, header height at 100-300% scale, paint/hit/reservation agreement, grouped
@@ -3068,6 +3149,15 @@ fork that borrows its branch name), paging of pull requests and files, both name
 renamed file, and the report and enforce modes on errors. A consistency test keeps the
 default cut equal to the Friday cron.
 
+`test_config_roundtrip.py` proves the upgrade check without building Automexia: an
+in-memory pair of releases stands in for the executables. It covers the choice of the
+previous release, the signature and hash checks, packages with escaping paths, links or
+too many members, the isolated environment without tokens, each round-trip check and its
+"not run" cases, declared breaks that apply to one previous release only, and the summary
+the report reads when a platform is missing, failed or belongs to another release. The
+real executables are exercised by the `Upgrade check` jobs of the release train, and
+`automexia config check` itself by the application's tests.
+
 `test_train_report.py` proves the go/no-go report. Each row is checked for pass, fail,
 unknown and not run; four reports (all green, one red, unreadable data, and the same data
 judged for alpha and for stable) are compared with golden files under
@@ -3076,12 +3166,20 @@ and preview text cannot break the table or leave their code block; and the write
 shown to be idempotent, to keep a person's text, to stop on broken markers, to create only
 missing labels and to close only the train's own finished issues.
 
+`test_release_metrics.py` proves each delivery measure from GitHub-shaped answers: a
+normal stretch of weekly releases, a skipped week, a hotfix inside seven days, a withdrawn
+release, recovery from the severity label, fewer than four releasing weeks, the twelve-week
+window, the build time, re-runs and jobs without a runner, the time `main` stayed red and
+the advisory age. No text from GitHub reaches the table.
+
 The release train workflow's boundary is frozen by `test_free_plan_contract.py`:
 mutations of the cron line, an extra cron line, a changed trigger, a widened pull
 request path, a cancelling concurrency group, a weakened or removed off switch, the
 fork exclusion, any write permission (at workflow, job or App token level), missing
 credential persistence settings, a changed timeout or runner, `continue-on-error`,
-a second environment, an environment or secret outside the smoke and prepare jobs, a
+a second environment, an environment or secret outside the smoke and prepare jobs, an
+upgrade check that loses its rehearsal condition, a runner or its warn-only default, a
+deep assurance start that loses a condition or starts another workflow, a
 prepare job that loses its decision, variable or simulated-clock condition, an App
 token that asks for a fourth permission or loses one of its three, a pull request gate
 that runs code from the pull request or stops skipping other branches and forks, and an
