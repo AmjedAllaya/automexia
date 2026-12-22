@@ -1,0 +1,56 @@
+# Temporary evidence run for the synchronized-output fix. This branch is not
+# merged and is deleted once the numbers are read.
+name: Temporary sync-output proof
+
+on:
+  push:
+    branches: [claude/sync-output-proof]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_BENCH_DEBUG: '0'
+  RUSTUP_TOOLCHAIN: '1.96.1'
+  FILTER: '^(vt_input|sync_frames|dcs_passthrough|fragmented_utf8)/'
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Install toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Name the commits
+        run: |
+          echo "BASE=$(git rev-parse HEAD~3)" >> "$GITHUB_ENV"
+          echo "TESTS=$(git rev-parse HEAD~2)" >> "$GITHUB_ENV"
+          echo "FIX=$(git rev-parse HEAD~1)" >> "$GITHUB_ENV"
+      - name: New tests without the fix
+        run: |
+          git checkout -q "$TESTS"
+          cargo test -p rio-vt --lib --locked -- sync_update confirmed_child_exit_shows 2>&1 | tee before.log || true
+          grep -q "test result: FAILED" before.log
+      - name: All rio-vt tests with the fix
+        run: |
+          git checkout -q "$FIX"
+          cargo test -p rio-vt --lib --locked
+      - name: Parser speed, base then fix then base again
+        run: |
+          git show "$FIX:rio-vt/benches/vt_input.rs" > /tmp/vt_input.rs
+          measure() {
+            git checkout -qf "$1"
+            cp /tmp/vt_input.rs rio-vt/benches/vt_input.rs
+            shift
+            cargo bench -p rio-vt --bench vt_input --locked -- "$@" "$FILTER"
+          }
+          measure "$BASE" --save-baseline base
+          echo "================ FIX against base ================"
+          measure "$FIX" --baseline base
+          echo "================ BASE against base (noise floor) ================"
+          measure "$BASE" --baseline base
