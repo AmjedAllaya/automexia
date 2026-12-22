@@ -1,12 +1,12 @@
 //! Renderer-independent Quick Action list, review, and responsive semantics.
 
 use automexia_command_productivity::actions::{
-    builtin_packs, expand_for_shell, normalize_column_name, ActionProvenance,
-    ActionTemplate, ArgumentToken, ColumnBinding, ExpansionError, PackAction,
-    PackManifest, Placeholder, PlaceholderBindings, PlaceholderSensitivity, QuickAction,
-    QuickActionError, RiskClass, ShellKind, TableRowBinding, ValidationCode,
-    ValidationError, MAX_ARGUMENTS_PER_ACTION, MAX_PLACEHOLDERS_PER_ACTION,
-    MAX_TABLE_COLUMN_NAME_BYTES, MAX_TABLE_REQUIRED_COLUMNS,
+    builtin_packs, expand_for_shell, expand_ssh_host, normalize_column_name,
+    ActionProvenance, ActionTemplate, ArgumentToken, ColumnBinding, ExpansionError,
+    PackAction, PackManifest, Placeholder, PlaceholderBindings, PlaceholderSensitivity,
+    QuickAction, QuickActionError, ResolvedSshHost, RiskClass, ShellKind,
+    TableRowBinding, ValidationCode, ValidationError, MAX_ARGUMENTS_PER_ACTION,
+    MAX_PLACEHOLDERS_PER_ACTION, MAX_TABLE_COLUMN_NAME_BYTES, MAX_TABLE_REQUIRED_COLUMNS,
 };
 
 pub const MIN_ACTION_SURFACE_WIDTH: f32 = 280.0;
@@ -67,6 +67,8 @@ pub struct QuickActionListItem {
     pub metadata_label: String,
     pub accessibility_label: String,
     pub provider_context: bool,
+    /// Whether the row opens a saved SSH host, so it can be told apart at a glance.
+    pub ssh_host: bool,
 }
 
 impl QuickActionListItem {
@@ -101,7 +103,32 @@ impl QuickActionListItem {
             risk,
             shadowed_count,
             provider_context: false,
+            ssh_host: false,
         }
+    }
+
+    /// Marks the row as a shortcut to an SSH host. `summary` says which: the
+    /// host's name as the SSH manager shows it, or why there is none to show.
+    pub fn with_ssh_host(mut self, summary: &str) -> Self {
+        let risk_name = risk_label(self.risk);
+        let (conflict, visible_conflict) = if self.shadowed_count == 0 {
+            (String::new(), String::new())
+        } else {
+            (
+                format!(
+                    ", shadows {} lower-priority definition(s)",
+                    self.shadowed_count
+                ),
+                format!(" · {} conflict(s)", self.shadowed_count),
+            )
+        };
+        self.metadata_label = format!("{risk_name} · SSH · {summary}{visible_conflict}");
+        self.accessibility_label = format!(
+            "{}, {risk_name} risk, SSH shortcut, {summary}{conflict}",
+            self.name
+        );
+        self.ssh_host = true;
+        self
     }
 
     pub fn with_provider_context(mut self, label: String) -> Self {
@@ -178,6 +205,25 @@ impl QuickActionReviewView {
             ),
             provider_context: false,
         }
+    }
+
+    /// Names the SSH host a shortcut opens, in the place the exact command is
+    /// labelled, and asks for a second confirmation for a production host.
+    pub fn with_ssh_host(mut self, host: &str, production: bool) -> Self {
+        self.command_context_label = if production {
+            format!("SSH · {host} · Production")
+        } else {
+            format!("SSH · {host}")
+        };
+        self.accessibility_label.push_str(" Opens the SSH host ");
+        self.accessibility_label.push_str(host);
+        self.accessibility_label.push_str(if production {
+            ", marked production."
+        } else {
+            "."
+        });
+        self.requires_second_confirmation |= production;
+        self
     }
 
     pub fn with_provider_context(
@@ -397,6 +443,8 @@ pub enum NewActionKind {
     Blanks,
     /// Several commands that run one after another after review.
     Steps,
+    /// A shortcut to a host saved in the SSH manager.
+    SshHost,
 }
 
 /// First hint shown on a brand-new draft.
@@ -407,6 +455,7 @@ pub const fn new_draft_hint(kind: NewActionKind) -> &'static str {
         }
         NewActionKind::Blanks => "Name it, then Save. Blanks are asked each time.",
         NewActionKind::Steps => "Name it, add steps, then Save. You approve Run later.",
+        NewActionKind::SshHost => "Name it, then Save. Saving never connects.",
     }
 }
 
@@ -498,9 +547,20 @@ pub fn template_command_preview(template: &ActionTemplate) -> String {
             .collect::<Vec<_>>()
             .join(" "),
         ActionTemplate::RawInsertOnly { text, .. } => text.clone(),
+        ActionTemplate::SshHost { remote_command, .. } => match remote_command {
+            Some(command) => format!("{SSH_HOST_WORDS} {command}"),
+            None => SSH_HOST_WORDS.to_owned(),
+        },
         ActionTemplate::Workflow { .. } => String::new(),
     }
 }
+
+/// How an SSH shortcut reads in words, before the saved host is looked up. The
+/// host's own details are never kept in the action, so they cannot appear here.
+pub const SSH_HOST_WORDS: &str = "ssh <saved host>";
+
+/// What stands for the host in a preview, so the quoting of the rest is real.
+const SSH_HOST_PLACEHOLDER: &str = "<saved host>";
 
 fn plural_actions(count: usize) -> String {
     if count == 1 {
@@ -618,6 +678,9 @@ pub const CREATE_BLANKS_CONTROL_ID: &str = "create-blanks";
 /// Control that starts a workflow of several steps.
 pub const CREATE_STEPS_CONTROL_ID: &str = "create-steps";
 
+/// Control that starts a shortcut to a saved SSH host.
+pub const CREATE_SSH_CONTROL_ID: &str = "create-ssh";
+
 /// Prefix of the control that edits the question asked for one blank.
 pub const BLANK_QUESTION_PREFIX: &str = "blank:";
 
@@ -642,12 +705,174 @@ pub fn create_choice_controls() -> Vec<QuickActionControl> {
         ),
         QuickActionControl::new(CREATE_STEPS_CONTROL_ID, "Several steps", "Run in order"),
         QuickActionControl::new(
+            CREATE_SSH_CONTROL_ID,
+            "Connect to a saved host",
+            "From the SSH manager",
+        ),
+        QuickActionControl::new(
             STARTERS_CONTROL_ID,
             "Start from a ready-made one",
             "Starters",
         ),
         QuickActionControl::new(BACK_TO_LIST_CONTROL_ID, "Back to Quick Actions", "Esc"),
     ]
+}
+
+/// Control in the editor that opens the host chooser.
+pub const SSH_HOST_CONTROL_ID: &str = "ssh-host";
+
+/// Prefix of the control that picks one saved host in the editor. The rest of the
+/// identifier is the manager's own opaque identifier for the host.
+pub const SSH_HOST_PICK_PREFIX: &str = "ssh-pick:";
+
+/// Control that makes a shortcut ask for the host each time it is used.
+pub const SSH_HOST_ASK_CONTROL_ID: &str = "ssh-ask";
+
+/// Prefix of the control that picks the host while using a shortcut that asks.
+pub const SSH_HOST_USE_PREFIX: &str = "ssh-use:";
+
+/// Title of the page that picks a host for a shortcut being edited.
+pub const SSH_HOST_PAGE_TITLE: &str = "Choose a host";
+
+/// Title of the page that picks the host while using a shortcut that asks.
+pub const SSH_HOST_USE_PAGE_TITLE: &str = "Connect to which host?";
+
+/// Most hosts one page lists. Further hosts are counted, not listed.
+pub const MAX_SSH_HOST_CHOICES: usize = 100;
+
+/// How a shortcut names its host while it is being edited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SshHostSelection<'a> {
+    /// The host is asked for each time.
+    AskEachTime,
+    /// The host with this identifier in the SSH manager.
+    Host(&'a str),
+}
+
+/// A host saved in the SSH manager, as a person picks it. Only what is needed
+/// to tell hosts apart is shown; the manager owns everything else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SshHostChoice {
+    /// The manager's opaque identifier, which a shortcut stores.
+    pub id: String,
+    pub name: String,
+    /// The destination as the manager shows it.
+    pub target: String,
+    pub favorite: bool,
+    /// Whether the manager marks the host as production.
+    pub production: bool,
+}
+
+/// The short words under a host's name, most telling first. The destination
+/// comes last because it is the longest and the first to be cut.
+fn host_detail(host: &SshHostChoice, selected: bool) -> String {
+    let mut parts = Vec::new();
+    if selected {
+        parts.push("Selected");
+    }
+    if host.production {
+        parts.push("Production");
+    }
+    if host.favorite {
+        parts.push("Favorite");
+    }
+    parts.push(host.target.as_str());
+    parts.join(" · ")
+}
+
+fn host_rows(
+    hosts: &[SshHostChoice],
+    prefix: &str,
+    selected: Option<&str>,
+) -> Vec<QuickActionControl> {
+    let mut rows: Vec<QuickActionControl> = hosts
+        .iter()
+        .take(MAX_SSH_HOST_CHOICES)
+        .map(|host| {
+            QuickActionControl::new(
+                format!("{prefix}{}", host.id),
+                &host.name,
+                host_detail(host, selected == Some(host.id.as_str())),
+            )
+        })
+        .collect();
+    if hosts.len() > MAX_SSH_HOST_CHOICES {
+        rows.push(QuickActionControl::new(
+            "",
+            format!(
+                "Showing {MAX_SSH_HOST_CHOICES} of {} hosts. Favorites come first.",
+                hosts.len()
+            ),
+            "",
+        ));
+    }
+    rows
+}
+
+/// What to tell a person who has no saved hosts yet. Quick Actions never adds a
+/// host, so the way to get one is the SSH manager.
+fn no_hosts_rows() -> Vec<QuickActionControl> {
+    let text = |label: &str| QuickActionControl::new("", label, "");
+    vec![
+        text("No hosts are saved yet."),
+        text("Save one in the Connection Hub, under Saved."),
+    ]
+}
+
+/// Rows for the page that picks the host of a shortcut being edited. `current`
+/// is what the shortcut has now, so the page marks it, and says so when that
+/// host is no longer saved.
+pub fn ssh_host_editor_controls(
+    hosts: &[SshHostChoice],
+    current: SshHostSelection<'_>,
+) -> Vec<QuickActionControl> {
+    let text = |label: &str| QuickActionControl::new("", label, "");
+    let selected = match current {
+        SshHostSelection::Host(id) => Some(id),
+        SshHostSelection::AskEachTime => None,
+    };
+    let mut rows = vec![text("Hosts come from the Connection Hub.")];
+    if hosts.is_empty() {
+        rows.extend(no_hosts_rows());
+    } else {
+        rows.push(text("The shortcut keeps which host, not its address."));
+    }
+    if let Some(id) = selected {
+        if !hosts.iter().any(|host| host.id == id) {
+            rows.push(text("The chosen host is no longer saved. Pick another."));
+        }
+    }
+    rows.extend(host_rows(hosts, SSH_HOST_PICK_PREFIX, selected));
+    rows.push(QuickActionControl::new(
+        SSH_HOST_ASK_CONTROL_ID,
+        "Ask me each time",
+        if current == SshHostSelection::AskEachTime {
+            "Selected · pick when you use it"
+        } else {
+            "Pick when you use it"
+        },
+    ));
+    rows.push(QuickActionControl::new("editor", "Back", "Esc"));
+    rows
+}
+
+/// Rows for the page that asks which host a shortcut should open, while the
+/// shortcut is being used. Nothing is sent to the terminal from here.
+pub fn ssh_host_use_controls(hosts: &[SshHostChoice]) -> Vec<QuickActionControl> {
+    let text = |label: &str| QuickActionControl::new("", label, "");
+    let mut rows = Vec::new();
+    if hosts.is_empty() {
+        rows.extend(no_hosts_rows());
+    } else {
+        rows.push(text("Pick a host. You review the command next."));
+        rows.extend(host_rows(hosts, SSH_HOST_USE_PREFIX, None));
+    }
+    rows.push(QuickActionControl::new(
+        BACK_TO_LIST_CONTROL_ID,
+        "Back to Quick Actions",
+        "Esc",
+    ));
+    rows
 }
 
 /// Why a command with blanks cannot be used as written.
@@ -929,6 +1154,8 @@ pub struct ExportSummary {
     pub not_shareable: usize,
     /// Actions with a fixed working folder, which only mean something here.
     pub tied_to_a_folder: usize,
+    /// Shortcuts to a host saved in the SSH manager, which only this computer knows.
+    pub tied_to_a_host: usize,
 }
 
 /// Rows shown after an export. `file` is the path the person chose.
@@ -953,6 +1180,12 @@ pub fn export_done_controls(
         rows.push(text(format!(
             "{} tied to a folder are left out.",
             summary.tied_to_a_folder
+        )));
+    }
+    if summary.tied_to_a_host > 0 {
+        rows.push(text(format!(
+            "{} tied to a saved host are left out.",
+            summary.tied_to_a_host
         )));
     }
     rows.extend(share_back_rows());
@@ -1163,6 +1396,9 @@ pub fn expansion_problem(error: &ExpansionError, shell: &str) -> String {
         ExpansionError::SecretReferenceUnavailable(_) => {
             "Secret values are not available yet.".into()
         }
+        ExpansionError::HostNeedsResolution | ExpansionError::NotAnSshShortcut => {
+            "Choose a saved host to see the command.".into()
+        }
         ExpansionError::Disabled
         | ExpansionError::ExactLaunchDisabled
         | ExpansionError::WorkflowNeedsReview => {
@@ -1238,11 +1474,29 @@ pub fn preview_body(
                 .collect(),
         );
     }
+    if let ActionTemplate::SshHost { .. } = &action.template {
+        // The host is looked up in the SSH manager only when the action is used,
+        // so the preview shows the line with `<saved host>` where it will go and
+        // the remote command quoted exactly as it will be for this shell.
+        let mut preview = action.clone();
+        preview.enabled = true;
+        let stand_in = ResolvedSshHost {
+            display_name: "saved host".into(),
+            command: format!("ssh {SSH_HOST_PLACEHOLDER}"),
+        };
+        let command = expand_ssh_host(&preview, shell, &stand_in)
+            .map(|expanded| expanded.command)
+            .map_err(|error| expansion_problem(&error, shell_name));
+        return PreviewBody::Command {
+            command,
+            samples: Vec::new(),
+        };
+    }
     let samples = preview_samples(action, typed);
     let unfinished = match &action.template {
         ActionTemplate::RawInsertOnly { text, .. } => text.trim().is_empty(),
         ActionTemplate::TypedArgv { executable_id, .. } => executable_id.is_empty(),
-        ActionTemplate::Workflow { .. } => false,
+        ActionTemplate::Workflow { .. } | ActionTemplate::SshHost { .. } => false,
     };
     let command = if unfinished {
         Err("Add the command to see it here.".to_owned())
@@ -1364,6 +1618,9 @@ pub(crate) fn manage_detail_parts(action: &QuickAction) -> Vec<String> {
     }
     if matches!(action.provenance, ActionProvenance::BuiltIn { .. }) {
         parts.push("Starter".to_owned());
+    }
+    if matches!(action.template, ActionTemplate::SshHost { .. }) {
+        parts.push("SSH".to_owned());
     }
     parts.push(risk_label(action.risk.into()).to_owned());
     parts.push(shells);
@@ -1544,6 +1801,9 @@ pub fn review_problem(error: &ExpansionError, shell: &str) -> String {
         ExpansionError::WorkflowNeedsReview => {
             "Open the workflow to review it, then choose Run.".into()
         }
+        ExpansionError::HostNeedsResolution | ExpansionError::NotAnSshShortcut => {
+            "Choose a saved host first.".into()
+        }
     }
 }
 
@@ -1612,6 +1872,13 @@ fn validation_message(problem: &ValidationError) -> String {
             "The command and the action use different shells.".into()
         }
         ValidationCode::EmptyShellSet => "Choose a shell for this action.".into(),
+        ValidationCode::InvalidSshHostId => {
+            "The saved host cannot be used. Pick the host again.".into()
+        }
+        ValidationCode::SshHostDenied => {
+            "An SSH shortcut only inserts or copies, and holds no blanks or folder."
+                .into()
+        }
         ValidationCode::UnsafeText if problem.field == "template.text" => {
             if problem.detail.contains("one line") {
                 "A saved command is one line. Use a workflow for several.".into()
@@ -1653,6 +1920,8 @@ fn field_label(field: &str) -> &'static str {
         "template.text" => "Command",
         "template.steps" => "Workflow steps",
         "template.executable_id" => "Executable",
+        "template.remote_command" => "Command on the host",
+        "template.host" => "Host",
         "template.arguments" | "template.arguments.value" | "template.arguments.name" => {
             "Arguments"
         }
@@ -2132,6 +2401,7 @@ mod guidance_tests {
                 CREATE_COMMAND_CONTROL_ID,
                 CREATE_BLANKS_CONTROL_ID,
                 CREATE_STEPS_CONTROL_ID,
+                CREATE_SSH_CONTROL_ID,
                 STARTERS_CONTROL_ID,
                 BACK_TO_LIST_CONTROL_ID
             ]
@@ -2710,6 +2980,7 @@ mod guidance_tests {
                 exported: 1,
                 not_shareable: 33,
                 tied_to_a_folder: 2,
+                tied_to_a_host: 0,
             },
             "/shared/actions.toml",
         )
@@ -2726,6 +2997,7 @@ mod guidance_tests {
                 exported: 5,
                 not_shareable: 0,
                 tied_to_a_folder: 0,
+                tied_to_a_host: 0,
             },
             "x.toml",
         )
@@ -2740,6 +3012,7 @@ mod guidance_tests {
                 exported: 0,
                 not_shareable: 0,
                 tied_to_a_folder: 0,
+                tied_to_a_host: 0,
             },
             "x.toml",
         );
@@ -2768,6 +3041,7 @@ mod guidance_tests {
                     exported: 999,
                     not_shareable: 999,
                     tied_to_a_folder: 999,
+                    tied_to_a_host: 0,
                 },
                 "",
             ))
@@ -3109,5 +3383,394 @@ mod review_fix_tests {
             "{command}"
         );
         assert_eq!(command, starter_command_preview(entry));
+    }
+}
+
+#[cfg(test)]
+mod ssh_shortcut_tests {
+    use super::*;
+    use crate::quick_action_manager::{manager_detail, SshHostStatus};
+    use automexia_command_productivity::actions::{
+        validate_quick_actions, ActionProvenance, ActionScope, ActionTemplate,
+        ExecutionMode, QuickAction, QuickActionDocument, RiskClass, ShellKind,
+        WorkingDirectoryPolicy, QUICK_ACTION_SCHEMA_VERSION,
+    };
+
+    fn host(id: &str, name: &str) -> SshHostChoice {
+        SshHostChoice {
+            id: id.into(),
+            name: name.into(),
+            target: format!("deploy@{name}.example.test:22"),
+            favorite: false,
+            production: false,
+        }
+    }
+
+    fn shortcut(host: Option<&str>, command: Option<&str>) -> QuickAction {
+        QuickAction {
+            id: "ssh.web-01".into(),
+            display_name: "Connect to web-01".into(),
+            description: String::new(),
+            tags: vec![],
+            scope: ActionScope::GlobalUser,
+            shells: vec![ShellKind::Bash],
+            template: ActionTemplate::SshHost {
+                host: host.map(str::to_owned),
+                remote_command: command.map(str::to_owned),
+            },
+            placeholders: vec![],
+            working_directory_policy: WorkingDirectoryPolicy::Inherit,
+            risk: RiskClass::Mutating,
+            execution: ExecutionMode::Insert,
+            provenance: ActionProvenance::User,
+            enabled: true,
+            alias_projection: None,
+            table_row: None,
+        }
+    }
+
+    fn ids(rows: &[QuickActionControl]) -> Vec<&str> {
+        rows.iter()
+            .filter(|row| !row.id.is_empty())
+            .map(|row| row.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_editor_chooser_lists_saved_hosts_then_ask_then_back() {
+        let hosts = [
+            host("saved-profile-a", "web-01"),
+            host("saved-profile-b", "db-01"),
+        ];
+        let rows = ssh_host_editor_controls(&hosts, SshHostSelection::AskEachTime);
+        assert_eq!(
+            ids(&rows),
+            [
+                "ssh-pick:saved-profile-a",
+                "ssh-pick:saved-profile-b",
+                SSH_HOST_ASK_CONTROL_ID,
+                "editor"
+            ]
+        );
+        // Explanations come first so the first highlighted row is a choice.
+        let first = rows.iter().position(|row| !row.id.is_empty()).unwrap();
+        assert!(rows[..first].iter().all(|row| row.id.is_empty()));
+        assert!(rows[0].label.contains("Connection Hub"));
+    }
+
+    #[test]
+    fn the_chooser_marks_the_current_choice_only() {
+        let hosts = [
+            host("saved-profile-a", "web-01"),
+            host("saved-profile-b", "db-01"),
+        ];
+        let rows =
+            ssh_host_editor_controls(&hosts, SshHostSelection::Host("saved-profile-b"));
+        let value =
+            |id: &str| rows.iter().find(|row| row.id == id).unwrap().detail.clone();
+        assert!(value("ssh-pick:saved-profile-b").starts_with("Selected"));
+        assert!(!value("ssh-pick:saved-profile-a").contains("Selected"));
+        assert!(!value(SSH_HOST_ASK_CONTROL_ID).contains("Selected"));
+
+        let asking = ssh_host_editor_controls(&hosts, SshHostSelection::AskEachTime);
+        let ask = asking
+            .iter()
+            .find(|row| row.id == SSH_HOST_ASK_CONTROL_ID)
+            .unwrap();
+        assert!(ask.detail.starts_with("Selected"));
+    }
+
+    #[test]
+    fn a_host_that_is_gone_is_said_so_and_never_offered() {
+        let hosts = [host("saved-profile-a", "web-01")];
+        let rows = ssh_host_editor_controls(
+            &hosts,
+            SshHostSelection::Host("saved-profile-gone"),
+        );
+        assert!(rows.iter().any(|row| row.label.contains("no longer saved")));
+        assert!(!ids(&rows).contains(&"ssh-pick:saved-profile-gone"));
+        // Leaving it as it is stays possible, and so does choosing again.
+        assert!(ids(&rows).contains(&"ssh-pick:saved-profile-a"));
+        assert!(ids(&rows).contains(&SSH_HOST_ASK_CONTROL_ID));
+    }
+
+    #[test]
+    fn with_no_saved_hosts_the_page_says_where_to_save_one_and_adds_none() {
+        let rows = ssh_host_editor_controls(&[], SshHostSelection::AskEachTime);
+        let text: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+        assert!(text
+            .iter()
+            .any(|label| label.contains("No hosts are saved yet")));
+        assert!(text.iter().any(|label| label.contains("Connection Hub")));
+        // Quick Actions only reads hosts: nothing here creates or edits one.
+        assert!(ids(&rows)
+            .iter()
+            .all(|id| matches!(*id, SSH_HOST_ASK_CONTROL_ID | "editor")));
+        for row in &rows {
+            let words = format!("{} {}", row.label, row.detail).to_lowercase();
+            assert!(
+                !words.contains("add host") && !words.contains("edit host"),
+                "{words}"
+            );
+        }
+        let use_rows = ssh_host_use_controls(&[]);
+        assert_eq!(ids(&use_rows), [BACK_TO_LIST_CONTROL_ID]);
+        assert!(use_rows
+            .iter()
+            .any(|row| row.label.contains("Connection Hub")));
+    }
+
+    #[test]
+    fn the_use_chooser_lists_hosts_without_the_ask_option() {
+        let hosts = [host("saved-profile-a", "web-01")];
+        let rows = ssh_host_use_controls(&hosts);
+        assert_eq!(
+            ids(&rows),
+            ["ssh-use:saved-profile-a", BACK_TO_LIST_CONTROL_ID]
+        );
+    }
+
+    #[test]
+    fn the_chooser_marks_production_and_favorite_hosts_before_the_destination() {
+        let mut busy = host("saved-profile-a", "web-01");
+        busy.production = true;
+        busy.favorite = true;
+        let rows = ssh_host_use_controls(&[busy]);
+        let row = rows
+            .iter()
+            .find(|row| row.id.starts_with("ssh-use:"))
+            .unwrap();
+        assert_eq!(
+            row.detail,
+            "Production · Favorite · deploy@web-01.example.test:22"
+        );
+    }
+
+    #[test]
+    fn a_long_host_list_is_bounded_and_says_how_many_were_left_out() {
+        let hosts: Vec<SshHostChoice> = (0..MAX_SSH_HOST_CHOICES + 25)
+            .map(|index| {
+                host(&format!("saved-profile-{index}"), &format!("host-{index}"))
+            })
+            .collect();
+        let rows = ssh_host_use_controls(&hosts);
+        let listed = rows
+            .iter()
+            .filter(|row| row.id.starts_with("ssh-use:"))
+            .count();
+        assert_eq!(listed, MAX_SSH_HOST_CHOICES);
+        assert!(rows
+            .iter()
+            .any(|row| row.label.contains(&format!("{} hosts", hosts.len()))));
+    }
+
+    #[test]
+    fn chooser_lines_fit_one_palette_row() {
+        let rows = ssh_host_editor_controls(&[], SshHostSelection::AskEachTime);
+        for row in rows.iter().filter(|row| row.id.is_empty()) {
+            assert!(
+                row.label.chars().count() <= MAX_GUIDANCE_LINE_CHARS,
+                "{:?}",
+                row.label
+            );
+        }
+        for row in ssh_host_use_controls(&[])
+            .iter()
+            .filter(|row| row.id.is_empty())
+        {
+            assert!(
+                row.label.chars().count() <= MAX_GUIDANCE_LINE_CHARS,
+                "{:?}",
+                row.label
+            );
+        }
+    }
+
+    #[test]
+    fn the_new_page_offers_the_shortcut_and_its_hint_never_promises_a_connection() {
+        let ids = create_choice_controls()
+            .into_iter()
+            .map(|row| row.id)
+            .collect::<Vec<_>>();
+        assert!(ids.iter().any(|id| id == CREATE_SSH_CONTROL_ID));
+        let hint = new_draft_hint(NewActionKind::SshHost);
+        assert!(hint.contains("never connects"), "{hint}");
+    }
+
+    #[test]
+    fn a_shortcut_previews_a_stand_in_host_and_its_command_without_a_host_name() {
+        let preview = template_command_preview(
+            &shortcut(Some("saved-profile-a"), Some("uptime")).template,
+        );
+        assert_eq!(preview, "ssh <saved host> uptime");
+        let login = template_command_preview(&shortcut(None, None).template);
+        assert_eq!(login, "ssh <saved host>");
+        // The identifier of a host is never shown as if it were a name.
+        assert!(!preview.contains("saved-profile"));
+    }
+
+    #[test]
+    fn list_rows_say_which_host_and_keep_the_conflict_count() {
+        let item = QuickActionListItem::new(
+            "ssh.web-01".into(),
+            "Connect to web-01".into(),
+            String::new(),
+            "User".into(),
+            QuickActionRisk::Mutating,
+            2,
+        )
+        .with_ssh_host("web-01");
+        assert_eq!(
+            item.metadata_label,
+            "Mutating · SSH · web-01 · 2 conflict(s)"
+        );
+        assert!(item.ssh_host);
+        assert!(item.accessibility_label.contains("SSH shortcut, web-01"));
+        assert!(item
+            .accessibility_label
+            .ends_with("shadows 2 lower-priority definition(s)"));
+        let plain = QuickActionListItem::new(
+            "x".into(),
+            "X".into(),
+            String::new(),
+            "User".into(),
+            QuickActionRisk::ReadOnly,
+            0,
+        );
+        assert!(!plain.ssh_host);
+    }
+
+    #[test]
+    fn a_production_host_asks_for_a_second_confirmation_and_says_so() {
+        let view = QuickActionReviewView::new(
+            "ssh.web-01".into(),
+            "Connect to web-01".into(),
+            "ssh web-01".into(),
+            QuickActionRisk::ReadOnly,
+            QuickActionMode::Insert,
+        );
+        assert!(!view.requires_second_confirmation);
+        let calm = view.clone().with_ssh_host("web-01", false);
+        assert!(!calm.requires_second_confirmation);
+        assert_eq!(calm.command_context_label, "SSH · web-01");
+        let busy = view.with_ssh_host("web-01", true);
+        assert!(busy.requires_second_confirmation);
+        assert_eq!(busy.command_context_label, "SSH · web-01 · Production");
+        assert!(busy.accessibility_label.contains("marked production"));
+        // The review stays about a command that is never run.
+        assert!(busy
+            .accessibility_label
+            .contains("Command remains unexecuted"));
+        assert!(!busy.provider_context);
+    }
+
+    #[test]
+    fn a_destructive_shortcut_to_a_calm_host_still_asks_twice() {
+        let view = QuickActionReviewView::new(
+            "ssh.web-01".into(),
+            "Reboot web-01".into(),
+            "ssh web-01 'sudo reboot'".into(),
+            QuickActionRisk::Destructive,
+            QuickActionMode::Insert,
+        )
+        .with_ssh_host("web-01", false);
+        assert!(view.requires_second_confirmation);
+    }
+
+    #[test]
+    fn saving_problems_for_a_shortcut_read_as_plain_sentences() {
+        let mut bad_host = shortcut(Some("web 01"), None);
+        let error = validate_quick_actions(QuickActionDocument {
+            schema_version: QUICK_ACTION_SCHEMA_VERSION,
+            revision: 0,
+            actions: vec![bad_host.clone()],
+        })
+        .unwrap_err();
+        assert_eq!(
+            save_problem_message(&error),
+            "The saved host cannot be used. Pick the host again."
+        );
+        bad_host.template = ActionTemplate::SshHost {
+            host: Some("saved-profile-a".into()),
+            remote_command: Some("uptime\nreboot".into()),
+        };
+        let error = validate_quick_actions(QuickActionDocument {
+            schema_version: QUICK_ACTION_SCHEMA_VERSION,
+            revision: 0,
+            actions: vec![bad_host],
+        })
+        .unwrap_err();
+        assert_eq!(
+            save_problem_message(&error),
+            "Command on the host has a hidden control character. Remove it."
+        );
+        let mut copy = shortcut(Some("saved-profile-a"), None);
+        copy.execution = ExecutionMode::RunWorkflow;
+        let error = validate_quick_actions(QuickActionDocument {
+            schema_version: QUICK_ACTION_SCHEMA_VERSION,
+            revision: 0,
+            actions: vec![copy],
+        })
+        .unwrap_err();
+        assert!(!save_problem_message(&error).is_empty());
+    }
+
+    #[test]
+    fn the_manager_page_names_the_host_or_says_why_it_cannot() {
+        let action = shortcut(Some("saved-profile-a"), Some("uptime"));
+        let all = [action.clone()];
+        let page = |status| {
+            manager_detail(&action, &all, ShellKind::Bash, "", None, Some(status))
+        };
+        let text = |status| {
+            page(status)
+                .controls
+                .iter()
+                .map(|row| format!("{} {}", row.label, row.detail))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert!(text(SshHostStatus::Saved("web-01")).contains("Host web-01"));
+        assert!(text(SshHostStatus::AskEachTime).contains("Host Asked each time"));
+        let gone = text(SshHostStatus::NotSaved);
+        assert!(gone.contains("Host No longer saved"));
+        assert!(gone.contains("Pick another host in the editor"));
+        assert!(text(SshHostStatus::Unknown).contains("Host Not loaded yet"));
+        // The page never shows the identifier a shortcut keeps.
+        assert!(!text(SshHostStatus::Saved("web-01")).contains("saved-profile"));
+        // Other actions have no Host row.
+        let mut ordinary = shortcut(None, None);
+        ordinary.template = ActionTemplate::RawInsertOnly {
+            shell: ShellKind::Bash,
+            text: "ls".into(),
+        };
+        let plain = manager_detail(&ordinary, &[], ShellKind::Bash, "", None, None);
+        assert!(plain.controls.iter().all(|row| row.label != "Host"));
+    }
+
+    #[test]
+    fn exports_say_how_many_shortcuts_were_left_out() {
+        let rows = export_done_controls(
+            ExportSummary {
+                exported: 3,
+                not_shareable: 0,
+                tied_to_a_folder: 0,
+                tied_to_a_host: 2,
+            },
+            "actions.toml",
+        );
+        assert!(rows
+            .iter()
+            .any(|row| row.label == "2 tied to a saved host are left out."));
+        let quiet = export_done_controls(
+            ExportSummary {
+                exported: 3,
+                not_shareable: 0,
+                tied_to_a_folder: 0,
+                tied_to_a_host: 0,
+            },
+            "actions.toml",
+        );
+        assert!(quiet.iter().all(|row| !row.label.contains("saved host")));
     }
 }

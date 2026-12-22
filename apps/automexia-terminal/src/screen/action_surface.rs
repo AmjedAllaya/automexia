@@ -7,11 +7,12 @@
 
 use std::sync::Arc;
 
+use crate::automexia::quick_actions::HostLookup;
 use automexia_command_productivity::actions::{
-    environment_risk_label, ActionSearchHit, ExecutionMode, ExpandedAction,
-    PlaceholderBindings, PlaceholderSensitivity, ProviderActionBinding,
-    ProviderActionDecision, ProviderActionReview, QuickAction, RiskClass, SearchContext,
-    ShellKind, MAX_QUERY_BYTES, MAX_STRING_BYTES,
+    environment_risk_label, expand_ssh_host, ActionSearchHit, ActionTemplate,
+    ExecutionMode, ExpandedAction, PlaceholderBindings, PlaceholderSensitivity,
+    ProviderActionBinding, ProviderActionDecision, ProviderActionReview, QuickAction,
+    RiskClass, SearchContext, ShellKind, MAX_QUERY_BYTES, MAX_STRING_BYTES,
 };
 use automexia_ui_model::quick_actions::{
     empty_list_notice, review_problem, value_prompt, EmptyListReason,
@@ -79,6 +80,11 @@ struct State {
     inspecting_workflow: bool,
     /// Set when the list was opened from the table viewer for one row.
     table_row: Option<table_rows::TableRow>,
+    /// The saved SSH host picked for this review, for a shortcut that asks.
+    ssh_host: Option<String>,
+    /// The command and production mark of the SSH host as it was reviewed, so a
+    /// change made in the SSH manager before inserting is noticed.
+    ssh_reviewed: Option<(String, bool)>,
 }
 
 impl Screen<'_> {
@@ -159,10 +165,14 @@ impl Screen<'_> {
         self.action_surface.state.bindings = PlaceholderBindings::default();
         self.action_surface.state.placeholder_index = 0;
         self.action_surface.state.confirmation_armed = false;
+        self.action_surface.state.ssh_host = None;
+        self.action_surface.state.ssh_reviewed = None;
+        let hosts = self.ssh_hosts();
         self.renderer.command_palette.enter_action_search(
             list_items(
                 &self.action_surface.state.hits,
                 self.action_surface.state.runtime_status,
+                &hosts,
             ),
             self.action_surface.state.search_query.clone(),
         );
@@ -214,6 +224,7 @@ impl Screen<'_> {
         self.action_surface.state.placeholder_index = 0;
         self.action_surface.state.expanded = None;
         self.action_surface.state.confirmation_armed = false;
+        self.action_surface.state.ssh_host = None;
         match from_row {
             Some(Ok(bindings)) => self.action_surface.state.bindings = bindings,
             Some(Err(error)) => {
@@ -292,6 +303,7 @@ impl Screen<'_> {
             || !self.ensure_selected_provider_action_authorized()
             || !self.ensure_selected_workspace_action_authorized()
             || !self.ensure_saved_action_unchanged()
+            || !self.ensure_ssh_host_unchanged()
         {
             return;
         }
@@ -426,10 +438,12 @@ impl Screen<'_> {
                         && self.action_surface.state.search_query.is_empty(),
                 )
             });
+        let hosts = self.ssh_hosts();
         self.renderer.command_palette.update_action_items(
             list_items(
                 &self.action_surface.state.hits,
                 self.action_surface.state.runtime_status,
+                &hosts,
             ),
             notice,
         );
@@ -533,6 +547,10 @@ impl Screen<'_> {
             self.review_action_workflow();
             return;
         }
+        if matches!(action.template, ActionTemplate::SshHost { .. }) {
+            self.continue_ssh_review();
+            return;
+        }
         if let Some(reason) = unavailable_before_placeholder(action) {
             let view = QuickActionReviewView::new(
                 action.id.clone(),
@@ -596,6 +614,130 @@ impl Screen<'_> {
                 self.renderer.command_palette.enter_action_review(view);
             }
         }
+    }
+
+    /// Reviews a shortcut to a saved SSH host: finds the host in the SSH manager,
+    /// builds the exact command it would insert, and shows it. A shortcut that
+    /// asks for its host first asks. Nothing is inserted, copied or sent here.
+    fn continue_ssh_review(&mut self) {
+        let Some(action) = self.action_surface.state.selected.clone() else {
+            return;
+        };
+        let ActionTemplate::SshHost { host, .. } = &action.template else {
+            return;
+        };
+        let Some(id) = host
+            .clone()
+            .or_else(|| self.action_surface.state.ssh_host.clone())
+        else {
+            self.show_ssh_host_use_choices();
+            return;
+        };
+        let shell = self.current_action_context().shell;
+        let lookup = self.ssh_hosts().lookup(&id);
+        let outcome = match lookup {
+            HostLookup::Ready(ready) => expand_ssh_host(&action, shell, &ready.host)
+                .map(|expanded| (expanded, ready))
+                .map_err(|error| review_problem(&error, editor::shell_label(shell))),
+            other => Err(ssh_unavailable_reason(&other).to_owned()),
+        };
+        match outcome {
+            Ok((expanded, ready)) => {
+                self.action_surface.state.requires_second_confirmation = matches!(
+                    expanded.risk,
+                    RiskClass::Destructive | RiskClass::Privileged
+                ) || ready
+                    .production;
+                self.action_surface.state.confirmation_armed = false;
+                let view = review_view(&expanded, None, None)
+                    .with_ssh_host(&ready.host.display_name, ready.production);
+                self.action_surface.state.ssh_reviewed =
+                    Some((expanded.command.clone(), ready.production));
+                self.action_surface.state.expanded = Some(expanded);
+                self.renderer.command_palette.enter_action_review(view);
+            }
+            Err(reason) => {
+                // A host chosen just now that cannot be used is chosen again, so a
+                // shortcut that asks never leaves the person at a dead end.
+                self.action_surface.state.ssh_host = None;
+                self.action_surface.state.ssh_reviewed = None;
+                self.action_surface.state.expanded = None;
+                let view = QuickActionReviewView::new(
+                    action.id.clone(),
+                    action.display_name.clone(),
+                    reason,
+                    risk(action.risk),
+                    QuickActionMode::Unavailable,
+                );
+                self.renderer.command_palette.enter_action_review(view);
+            }
+        }
+    }
+
+    /// Lists the saved hosts for a shortcut that asks which host to open.
+    fn show_ssh_host_use_choices(&mut self) {
+        use automexia_ui_model::quick_actions::{
+            ssh_host_use_controls, SshHostChoice, SSH_HOST_USE_PAGE_TITLE,
+        };
+        let choices: Vec<SshHostChoice> = self
+            .ssh_hosts()
+            .hosts()
+            .into_iter()
+            .map(|saved| SshHostChoice {
+                id: saved.id,
+                name: saved.name,
+                target: saved.target,
+                favorite: saved.favorite,
+                production: saved.production,
+            })
+            .collect();
+        self.action_surface.state.expanded = None;
+        self.renderer.command_palette.enter_action_page(
+            SSH_HOST_USE_PAGE_TITLE.into(),
+            ssh_host_use_controls(&choices),
+        );
+        self.renderer.command_palette.focus_action_control(None);
+    }
+
+    /// Takes the host picked for a shortcut that asks, and reviews the command.
+    pub(super) fn use_ssh_host(&mut self, id: &str) {
+        if self.action_surface.state.selected.is_none() {
+            return;
+        }
+        self.action_surface.state.ssh_host = Some(id.to_owned());
+        self.continue_action_review();
+    }
+
+    /// Checks that the host a reviewed shortcut opens is still the one reviewed,
+    /// so the command that is inserted is the command that was read. A host that
+    /// changed or went away shows the new command, or why there is none.
+    fn ensure_ssh_host_unchanged(&mut self) -> bool {
+        let Some(action) = self.action_surface.state.selected.clone() else {
+            return true;
+        };
+        let ActionTemplate::SshHost { host, .. } = &action.template else {
+            return true;
+        };
+        let Some(id) = host
+            .clone()
+            .or_else(|| self.action_surface.state.ssh_host.clone())
+        else {
+            return false;
+        };
+        let shell = self.current_action_context().shell;
+        let current = match self.ssh_hosts().lookup(&id) {
+            HostLookup::Ready(ready) => expand_ssh_host(&action, shell, &ready.host)
+                .ok()
+                .map(|expanded| (expanded.command, ready.production)),
+            _ => None,
+        };
+        let unchanged = current.is_some()
+            && current == self.action_surface.state.ssh_reviewed
+            && self.action_surface.state.expanded.is_some();
+        if !unchanged {
+            self.continue_ssh_review();
+        }
+        unchanged
     }
 
     fn ensure_selected_provider_action_authorized(&mut self) -> bool {
@@ -840,11 +982,54 @@ fn remote_action_available(action: &QuickAction, provider: bool) -> bool {
         && !matches!(action.provenance, ActionProvenance::WorkspaceTask { .. })
         && action.working_directory_policy == WorkingDirectoryPolicy::Inherit
         && action.execution != ExecutionMode::ExactLaunch
+        // The saved hosts and their keys are on this machine, not on the one the
+        // shell is connected to.
+        && !matches!(
+            action.template,
+            automexia_command_productivity::actions::ActionTemplate::SshHost { .. }
+        )
+}
+
+/// What the list says about the host of an SSH shortcut: its name, or why there
+/// is none to show.
+fn ssh_row_summary(
+    host: Option<&str>,
+    hosts: &crate::automexia::quick_actions::SshHosts,
+) -> String {
+    use crate::automexia::quick_actions::HostStanding;
+    let Some(id) = host else {
+        return "asks which host".to_owned();
+    };
+    match hosts.standing(id) {
+        HostStanding::Saved(name) => {
+            automexia_ui_model::quick_action_manager::short_name(&name)
+        }
+        HostStanding::NotSaved => "host no longer saved".to_owned(),
+        HostStanding::Unknown => "loading hosts".to_owned(),
+    }
+}
+
+/// Why a saved SSH host cannot be used right now, in a sentence a person can act on.
+fn ssh_unavailable_reason(lookup: &HostLookup) -> &'static str {
+    match lookup {
+        HostLookup::Ready(_) => "",
+        HostLookup::Missing => {
+            "This host is no longer saved. Edit the shortcut to pick another."
+        }
+        HostLookup::Unsupported => {
+            "This host signs in in a way a command cannot show. Open it from the Connection Hub."
+        }
+        HostLookup::NotReady => "Saved hosts are still loading. Try again in a moment.",
+        HostLookup::Unavailable => {
+            "Saved hosts cannot be read. Open the Connection Hub to see why."
+        }
+    }
 }
 
 fn list_items(
     hits: &[ActionSearchHit],
     status: Option<crate::automexia::quick_actions::QuickActionRuntimeStatus>,
+    hosts: &crate::automexia::quick_actions::SshHosts,
 ) -> Vec<QuickActionListItem> {
     let health = action_health(status);
     hits.iter()
@@ -857,6 +1042,12 @@ fn list_items(
                 risk(hit.action.risk),
                 hit.shadowed_count,
             );
+            let item = match &hit.action.template {
+                ActionTemplate::SshHost { host, .. } => {
+                    item.with_ssh_host(&ssh_row_summary(host.as_deref(), hosts))
+                }
+                _ => item,
+            };
             let item = match &hit.provider {
                 Some(binding) => item.with_provider_context(binding.presentation_label()),
                 None => item,
@@ -1200,6 +1391,100 @@ mod tests {
         assert_eq!(shell_kind("bash", None), ShellKind::Bash);
         assert_eq!(shell_kind("zsh", None), ShellKind::Zsh);
         assert_eq!(shell_kind("fish", None), ShellKind::Fish);
+    }
+
+    fn ssh_shortcut(host: Option<&str>) -> QuickAction {
+        QuickAction {
+            id: "ssh.web-01".into(),
+            display_name: "Connect to web-01".into(),
+            template: ActionTemplate::SshHost {
+                host: host.map(str::to_owned),
+                remote_command: None,
+            },
+            placeholders: Vec::new(),
+            shells: vec![ShellKind::Bash],
+            risk: RiskClass::Mutating,
+            ..action_for_preflight()
+        }
+    }
+
+    fn hit(action: QuickAction) -> ActionSearchHit {
+        ActionSearchHit {
+            action: Arc::new(action),
+            provider: None,
+            source: "User",
+            source_revision: 1,
+            score: 0,
+            shadowed_count: 0,
+        }
+    }
+
+    #[test]
+    fn ssh_shortcuts_are_never_offered_inside_a_remote_session() {
+        // The saved hosts and their keys are on this computer, not on the one a
+        // remote shell is connected to, so the shortcut would not mean the same.
+        for host in [None, Some("saved-profile-a")] {
+            assert!(!remote_action_available(&ssh_shortcut(host), false));
+        }
+        assert!(remote_action_available(&action_for_preflight(), false));
+    }
+
+    #[test]
+    fn every_reason_a_host_cannot_be_used_is_a_distinct_sentence_a_person_can_act_on() {
+        use crate::automexia::quick_actions::HostLookup;
+        let reasons: Vec<&str> = [
+            HostLookup::Missing,
+            HostLookup::Unsupported,
+            HostLookup::NotReady,
+            HostLookup::Unavailable,
+        ]
+        .iter()
+        .map(ssh_unavailable_reason)
+        .collect();
+        for reason in &reasons {
+            assert!(!reason.is_empty());
+            assert!(reason.ends_with('.'), "{reason}");
+            // None of them shows a code, a path or an identifier.
+            assert!(!reason.contains("saved-profile") && !reason.contains("::"));
+        }
+        let mut unique = reasons.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), reasons.len());
+        assert!(reasons[0].contains("pick another"));
+        assert!(reasons[1].contains("Connection Hub"));
+    }
+
+    #[test]
+    fn list_rows_say_which_host_a_shortcut_opens_or_that_it_asks() {
+        use crate::automexia::connections::ConnectionHubRuntime;
+        use crate::automexia::quick_actions::SshHosts;
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(std::time::Duration::from_secs(5)));
+        let hosts = SshHosts::new(runtime);
+        let items = list_items(
+            &[
+                hit(ssh_shortcut(None)),
+                hit(ssh_shortcut(Some("saved-profile-gone"))),
+                hit(action_for_preflight()),
+            ],
+            None,
+            &hosts,
+        );
+        assert_eq!(items[0].metadata_label, "Mutating · SSH · asks which host");
+        assert_eq!(
+            items[1].metadata_label,
+            "Mutating · SSH · host no longer saved"
+        );
+        assert!(items[0].ssh_host && items[1].ssh_host);
+        // An ordinary action reads as it always did.
+        assert!(!items[2].ssh_host);
+        assert_eq!(items[2].metadata_label, "Read-only · User");
+        // No row shows the identifier the shortcut keeps.
+        assert!(items
+            .iter()
+            .all(|item| !item.metadata_label.contains("saved-profile")));
     }
 
     #[test]
