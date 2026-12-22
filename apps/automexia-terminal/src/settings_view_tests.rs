@@ -1958,6 +1958,11 @@ fn color_editor_graphic_tracks_valid_unsaved_draft_and_keeps_last_valid_on_error
     named(&mut view, NamedKey::Enter);
     view.enter_preview_item(SettingId::new("output.severity.error").unwrap());
     let color_id = SettingId::new("output.backgrounds.error").unwrap();
+    let theme_error_tint = crate::automexia::presentation::OUTPUT_BACKGROUND_BINDINGS[0]
+        .resolve(
+            &Default::default(),
+            &rio_backend::config::Config::default().colors,
+        );
     assert!(view.view.as_mut().unwrap().focus(&color_id));
     view.focus = Focus::List;
     named(&mut view, NamedKey::Enter);
@@ -1982,7 +1987,8 @@ fn color_editor_graphic_tracks_valid_unsaved_draft_and_keeps_last_valid_on_error
     );
     assert_eq!(
         view.catalog.as_ref().unwrap().get(&color_id).unwrap().value,
-        SettingValue::Color([105, 12, 25, 86])
+        SettingValue::Color(theme_error_tint),
+        "the unsaved draft leaves the stored color at the theme's tint"
     );
     assert!(replace_color(&mut view, "#123"));
     let mut invalid = Raster::new(1.0);

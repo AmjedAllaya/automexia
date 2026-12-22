@@ -120,17 +120,23 @@ pub struct OutputBackgroundBinding {
     pub severity: SemanticSeverity,
     pub read: fn(&HighlightAppearance) -> Option<Rgba>,
     pub write: fn(&mut HighlightAppearance, Option<Rgba>),
-    /// The fallback color shown by Settings and used in Background mode.
-    pub default: [u8; 4],
+    /// Opacity, out of 255, of the tint used over a dark canvas until the user
+    /// chooses a color. The hue is the theme's: the same palette role as the
+    /// severity's text, so a highlight belongs to whichever theme is active.
+    pub tint_alpha: u8,
     /// Only Error and Warning had default backgrounds before customization.
     pub default_in_both: bool,
 }
 
-/// How strongly the built-in status tints are painted on a light canvas,
-/// relative to their dark-canvas strength. The tints were tuned over dark
-/// backgrounds; painted at full strength over a light one they become a heavy
-/// pink or brown smudge that status text can no longer read on (2.4:1 to 3.6:1).
+/// How strongly the theme's status tints are painted on a light canvas, relative
+/// to their dark-canvas strength. At full strength they become a heavy smudge
+/// that status text can no longer read on.
 const LIGHT_CANVAS_TINT_STRENGTH: f32 = 0.35;
+
+/// Share of a palette color's grey part left out of its highlight tint. Palette
+/// inks are pale, and mixed into a background as they are they turn muddy;
+/// without most of the grey the same hue still reads as red, amber or green.
+const TINT_GREY_REMOVED: f32 = 0.8;
 
 /// Relative luminance above which a canvas counts as light, the same split the
 /// application chrome uses to choose between darkening and lightening surfaces.
@@ -138,21 +144,6 @@ const LIGHT_CANVAS_LUMINANCE: f32 = 0.5;
 
 fn is_light_canvas(canvas: [f32; 4]) -> bool {
     0.2126 * canvas[0] + 0.7152 * canvas[1] + 0.0722 * canvas[2] > LIGHT_CANVAS_LUMINANCE
-}
-
-/// The built-in tint for a canvas: unchanged over dark canvases, gentler over
-/// light ones. A tint the user chose is never passed through here.
-pub fn tint_for_canvas(default: [u8; 4], canvas: [f32; 4]) -> [u8; 4] {
-    if !is_light_canvas(canvas) {
-        return default;
-    }
-    let alpha = (f32::from(default[3]) * LIGHT_CANVAS_TINT_STRENGTH).round();
-    [
-        default[0],
-        default[1],
-        default[2],
-        alpha.clamp(0.0, 255.0) as u8,
-    ]
 }
 
 /// A palette status ink painted over its own tint, darkened or lightened only as
@@ -188,19 +179,35 @@ pub fn ink_on_tint(ink: [u8; 4], tint: Option<[u8; 4]>, canvas: [f32; 4]) -> [u8
 }
 
 impl OutputBackgroundBinding {
-    /// The tint painted for this severity over `canvas`: the user's choice when
-    /// there is one, otherwise the built-in tint fitted to the canvas.
-    pub fn resolve(&self, appearance: &HighlightAppearance, canvas: [f32; 4]) -> [u8; 4] {
-        (self.read)(appearance)
-            .map_or_else(|| tint_for_canvas(self.default, canvas), Rgba::bytes)
+    /// The tint painted for this severity: the user's choice when there is one,
+    /// otherwise a translucent, deepened form of the theme's color for it.
+    pub fn resolve(&self, appearance: &HighlightAppearance, palette: &Colors) -> [u8; 4] {
+        (self.read)(appearance).map_or_else(|| self.theme_tint(palette), Rgba::bytes)
+    }
+
+    fn theme_tint(&self, palette: &Colors) -> [u8; 4] {
+        let role = OUTPUT_COLOR_BINDINGS
+            .iter()
+            .find(|binding| binding.severity == self.severity)
+            .map_or(palette.foreground, |binding| (binding.palette)(palette));
+        let grey = role[0].min(role[1]).min(role[2]) * TINT_GREY_REMOVED;
+        let [red, green, blue, _] =
+            normalized_to_u8([role[0] - grey, role[1] - grey, role[2] - grey, 1.0]);
+        let strength = if is_light_canvas(palette.background.0) {
+            LIGHT_CANVAS_TINT_STRENGTH
+        } else {
+            1.0
+        };
+        let alpha = (f32::from(self.tint_alpha) * strength).round();
+        [red, green, blue, alpha.clamp(0.0, 255.0) as u8]
     }
 
     pub fn editor_color(
         &self,
         appearance: &HighlightAppearance,
-        canvas: [f32; 4],
+        palette: &Colors,
     ) -> [u8; 4] {
-        let mut color = self.resolve(appearance, canvas);
+        let mut color = self.resolve(appearance, palette);
         // Both historically enables only error/warning backgrounds by default.
         // Show that as zero opacity rather than claiming an invisible tint.
         if appearance.style == rio_backend::config::presentation::HighlightStyle::Both
@@ -220,7 +227,7 @@ pub const OUTPUT_BACKGROUND_BINDINGS: [OutputBackgroundBinding; 5] = [
         severity: SemanticSeverity::Error,
         read: |appearance| appearance.error_background,
         write: |appearance, value| appearance.error_background = value,
-        default: [105, 12, 25, 86],
+        tint_alpha: 86,
         default_in_both: true,
     },
     OutputBackgroundBinding {
@@ -229,7 +236,7 @@ pub const OUTPUT_BACKGROUND_BINDINGS: [OutputBackgroundBinding; 5] = [
         severity: SemanticSeverity::Warning,
         read: |appearance| appearance.warning_background,
         write: |appearance, value| appearance.warning_background = value,
-        default: [96, 69, 0, 78],
+        tint_alpha: 78,
         default_in_both: true,
     },
     OutputBackgroundBinding {
@@ -238,7 +245,7 @@ pub const OUTPUT_BACKGROUND_BINDINGS: [OutputBackgroundBinding; 5] = [
         severity: SemanticSeverity::Success,
         read: |appearance| appearance.success_background,
         write: |appearance, value| appearance.success_background = value,
-        default: [9, 87, 46, 78],
+        tint_alpha: 78,
         default_in_both: false,
     },
     OutputBackgroundBinding {
@@ -247,7 +254,7 @@ pub const OUTPUT_BACKGROUND_BINDINGS: [OutputBackgroundBinding; 5] = [
         severity: SemanticSeverity::Info,
         read: |appearance| appearance.info_background,
         write: |appearance, value| appearance.info_background = value,
-        default: [0, 70, 95, 78],
+        tint_alpha: 78,
         default_in_both: false,
     },
     OutputBackgroundBinding {
@@ -256,7 +263,7 @@ pub const OUTPUT_BACKGROUND_BINDINGS: [OutputBackgroundBinding; 5] = [
         severity: SemanticSeverity::Debug,
         read: |appearance| appearance.debug_background,
         write: |appearance, value| appearance.debug_background = value,
-        default: [43, 45, 89, 78],
+        tint_alpha: 78,
         default_in_both: false,
     },
 ];
@@ -459,7 +466,7 @@ pub fn output_ink(
 
 pub fn output_background(
     appearance: &HighlightAppearance,
-    canvas: [f32; 4],
+    palette: &Colors,
     severity: SemanticSeverity,
 ) -> Option<[u8; 4]> {
     OUTPUT_BACKGROUND_BINDINGS
@@ -470,7 +477,7 @@ pub fn output_background(
                 || appearance.style
                     == rio_backend::config::presentation::HighlightStyle::Background
                 || binding.default_in_both)
-                .then(|| binding.resolve(appearance, canvas))
+                .then(|| binding.resolve(appearance, palette))
         })
 }
 
@@ -615,40 +622,67 @@ mod output_domain_tests {
         {
             assert_eq!(log.severity, kubernetes.severity);
             assert_eq!(
-                log.resolve(&HighlightAppearance::default(), [0.0, 0.0, 0.0, 1.0]),
-                kubernetes.resolve(&HighlightAppearance::default(), [0.0, 0.0, 0.0, 1.0])
+                log.resolve(&HighlightAppearance::default(), &Colors::default()),
+                kubernetes.resolve(&HighlightAppearance::default(), &Colors::default())
             );
         }
     }
 
     #[test]
-    fn built_in_tints_soften_only_on_light_canvases() {
-        let black = [0.0, 0.0, 0.0, 1.0];
-        let paper = [0.95, 0.96, 0.98, 1.0];
-        let slate = [0.40, 0.45, 0.50, 1.0];
-        for binding in OUTPUT_BACKGROUND_BINDINGS {
-            let appearance = HighlightAppearance::default();
-            // Dark and mid-tone canvases keep the tint the dark themes were tuned with.
-            assert_eq!(binding.resolve(&appearance, black), binding.default);
-            assert_eq!(binding.resolve(&appearance, slate), binding.default);
-            // A light canvas keeps the hue but paints it far more gently.
-            let soft = binding.resolve(&appearance, paper);
-            assert_eq!(soft[..3], binding.default[..3]);
-            assert!(soft[3] > 0 && soft[3] < binding.default[3] / 2, "{soft:?}");
+    fn default_tints_take_their_hue_from_the_theme() {
+        let dark = Colors {
+            red: [0.9, 0.5, 0.6, 1.0],
+            yellow: [0.9, 0.8, 0.5, 1.0],
+            green: [0.6, 0.9, 0.7, 1.0],
+            cyan: [0.5, 0.8, 0.9, 1.0],
+            blue: [0.5, 0.6, 0.9, 1.0],
+            ..Colors::default()
+        };
+        let mut light = dark;
+        light.background.0 = [0.95, 0.96, 0.98, 1.0];
+        let appearance = HighlightAppearance::default();
+        for (binding, role) in OUTPUT_BACKGROUND_BINDINGS.iter().zip([
+            dark.red,
+            dark.yellow,
+            dark.green,
+            dark.cyan,
+            dark.blue,
+        ]) {
+            let role = normalized_to_u8(role);
+            let tint = binding.resolve(&appearance, &dark);
+            // The same hue as the theme color: the channels keep their order.
+            for first in 0..3 {
+                for second in 0..3 {
+                    if role[first] > role[second] {
+                        assert!(tint[first] > tint[second], "{}", binding.id);
+                    }
+                }
+            }
+            // Most of the pale grey part is gone, so the hue does not turn muddy.
+            let least = |color: [u8; 4]| color[..3].iter().copied().min().unwrap();
+            assert!(least(tint) <= least(role) / 4, "{}", binding.id);
+            assert_eq!(tint[3], binding.tint_alpha);
+            // A light canvas keeps the hue and paints it far more gently.
+            let soft = binding.resolve(&appearance, &light);
+            assert_eq!(soft[..3], tint[..3]);
+            assert!(soft[3] > 0 && soft[3] < tint[3] / 2, "{}", binding.id);
         }
     }
 
     #[test]
-    fn a_tint_the_user_chose_is_never_softened() {
-        let paper = [0.95, 0.96, 0.98, 1.0];
+    fn a_tint_the_user_chose_is_painted_as_chosen_on_every_theme() {
+        let mut paper = Colors::default();
+        paper.background.0 = [0.95, 0.96, 0.98, 1.0];
         let appearance = HighlightAppearance {
             error_background: Some(Rgba::from_bytes([200, 30, 40, 200])),
             ..HighlightAppearance::default()
         };
-        assert_eq!(
-            OUTPUT_BACKGROUND_BINDINGS[0].resolve(&appearance, paper),
-            [200, 30, 40, 200]
-        );
+        for theme in [Colors::default(), paper] {
+            assert_eq!(
+                OUTPUT_BACKGROUND_BINDINGS[0].resolve(&appearance, &theme),
+                [200, 30, 40, 200]
+            );
+        }
     }
 
     #[test]

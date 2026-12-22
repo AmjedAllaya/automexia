@@ -2650,13 +2650,10 @@ fn visual_descriptors(
             binding.label.into(),
             settings::SettingKind::Color { alpha: true },
             SettingValue::Color(
-                binding.editor_color(
-                    &effective.presentation.highlight,
-                    palette.background.0,
-                ),
+                binding.editor_color(&effective.presentation.highlight, palette),
             ),
             SettingValue::Color(
-                binding.editor_color(&base.presentation.highlight, palette.background.0),
+                binding.editor_color(&base.presentation.highlight, palette),
             ),
             visual_origin(
                 match binding.severity {
@@ -2814,13 +2811,10 @@ fn visual_descriptors(
             format!("{} Kubernetes background", binding.label),
             settings::SettingKind::Color { alpha: true },
             SettingValue::Color(
-                binding.editor_color(
-                    &effective.presentation.kubernetes,
-                    palette.background.0,
-                ),
+                binding.editor_color(&effective.presentation.kubernetes, palette),
             ),
             SettingValue::Color(
-                binding.editor_color(&base.presentation.kubernetes, palette.background.0),
+                binding.editor_color(&base.presentation.kubernetes, palette),
             ),
             visual_origin(
                 selected,
