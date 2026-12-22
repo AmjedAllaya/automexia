@@ -3140,6 +3140,83 @@ mod tests {
         assert_eq!(handler.printed.len(), MAX_RETAINED_SYNC_BUFFER_CAPACITY + 1);
     }
 
+    /// Output that precedes a begin marker in the same read belongs on screen.
+    /// Everything after the marker is held until the update ends.
+    #[test]
+    fn sync_update_holds_bytes_that_follow_the_marker_in_the_same_read() {
+        let markers: [(&[u8], &[u8]); 3] = [
+            (&BSU_CSI, &ESU_CSI),
+            (&BSU_DCS, &ESU_DCS),
+            (b"\x1b[?25;2026h", &ESU_CSI),
+        ];
+        for (begin, end) in markers {
+            let mut handler = SyncHandler::default();
+            let mut processor = Processor::default();
+
+            processor.advance(
+                &mut handler,
+                &[b"before".as_slice(), begin, b"held"].concat(),
+            );
+            assert_eq!(handler.printed, "before", "{begin:?}");
+            assert!(processor.sync_timeout().sync_timeout().is_some());
+
+            processor.advance(&mut handler, end);
+            assert_eq!(handler.printed, "beforeheld", "{begin:?}");
+            assert!(processor.sync_timeout().sync_timeout().is_none());
+            assert_eq!(processor.sync_bytes_count(), 0);
+        }
+    }
+
+    /// What is held must not depend on where the PTY reads happen to split.
+    #[test]
+    fn sync_update_holds_the_same_bytes_at_every_read_boundary() {
+        let stream: &[u8] = b"ab\x1b[?2026hXY\x1b[?2026lcd";
+        let update_ends_at = stream.len() - b"cd".len();
+        for split in 0..=stream.len() {
+            let mut handler = SyncHandler::default();
+            let mut processor = Processor::default();
+
+            processor.advance(&mut handler, &stream[..split]);
+            if split < update_ends_at {
+                assert!(
+                    !handler.printed.contains(['X', 'Y']),
+                    "split at {split} showed {:?} before the update ended",
+                    handler.printed
+                );
+            }
+            processor.advance(&mut handler, &stream[split..]);
+            assert_eq!(handler.printed, "abXYcd", "split at {split}");
+        }
+    }
+
+    #[test]
+    fn sync_update_holds_an_unfinished_frame_that_follows_a_finished_one() {
+        let mut handler = SyncHandler::default();
+        let mut processor = Processor::default();
+
+        processor.advance(&mut handler, b"a\x1b[?2026hb\x1b[?2026lc\x1b[?2026hd");
+        assert_eq!(handler.printed, "abc");
+
+        processor.advance(&mut handler, b"\x1b[?2026l");
+        assert_eq!(handler.printed, "abcd");
+        assert!(processor.sync_timeout().sync_timeout().is_none());
+    }
+
+    /// A read that cannot be held ends the update and loses nothing.
+    #[test]
+    fn sync_update_larger_than_its_buffer_is_shown_in_full() {
+        let mut handler = SyncHandler::default();
+        let mut processor = Processor::default();
+        let mut read = b"a\x1b[?2026h".to_vec();
+        read.resize(read.len() + SYNC_BUFFER_SIZE, b'x');
+
+        processor.advance(&mut handler, &read);
+
+        assert_eq!(handler.printed.len(), 1 + SYNC_BUFFER_SIZE);
+        assert_eq!(processor.sync_bytes_count(), 0);
+        assert!(processor.sync_timeout().sync_timeout().is_none());
+    }
+
     #[test]
     fn sync_update_buffers_across_chunks_until_esu() {
         let mut handler = SyncHandler::default();
