@@ -18,6 +18,7 @@ use crate::checksums::{
     is_plain_file_name, parse_digest, Checksums, Digest, MAX_CHECKSUMS_BYTES,
 };
 use crate::keys::ReleaseKey;
+use crate::notes::NOTES_ASSET;
 use crate::version::Version;
 
 pub const MAX_SIGNATURE_BYTES: usize = 4 * 1024;
@@ -153,9 +154,15 @@ pub struct VerifiedRelease {
     version: Version,
     source_commit: String,
     artifacts: Vec<Artifact>,
+    /// The signed digest of `update-info.json`, for a release that has one.
+    notes: Option<Digest>,
 }
 
 impl VerifiedRelease {
+    pub(crate) fn notes_digest(&self) -> Option<&Digest> {
+        self.notes.as_ref()
+    }
+
     pub fn version(&self) -> Version {
         self.version
     }
@@ -172,6 +179,19 @@ impl VerifiedRelease {
     pub fn package(&self, package: Package) -> Option<&Artifact> {
         let name = package.file_name(self.version);
         self.artifacts.iter().find(|artifact| artifact.name == name)
+    }
+}
+
+#[cfg(test)]
+impl VerifiedRelease {
+    /// A release whose signed list names `notes` as its `update-info.json`.
+    pub(crate) fn signing_notes(version: &str, commit: &str, notes: &[u8]) -> Self {
+        Self {
+            version: Version::parse(version).unwrap(),
+            source_commit: commit.to_owned(),
+            artifacts: Vec::new(),
+            notes: Some(Sha256::digest(notes).into()),
+        }
     }
 }
 
@@ -321,6 +341,7 @@ fn bind_manifest(
         version,
         source_commit: source_commit.to_owned(),
         artifacts,
+        notes: checksums.get(NOTES_ASSET).copied(),
     })
 }
 

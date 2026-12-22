@@ -19,6 +19,7 @@ mod check;
 mod entry;
 mod https;
 mod installer;
+mod notes;
 mod portable;
 mod stage;
 mod system_package;

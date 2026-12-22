@@ -234,6 +234,10 @@ mod tests {
             Err(io::ErrorKind::Unsupported.into())
         }
 
+        fn keep_notes(&self, _: &[u8]) -> io::Result<()> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+
         fn proof(&self) -> io::Result<Option<Proof>> {
             Ok(None)
         }
