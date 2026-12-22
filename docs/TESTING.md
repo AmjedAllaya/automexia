@@ -1432,7 +1432,12 @@ of the scrolling region the cursor is in; CHA, HPA, VPA and VPR address the
 scrolling region, not the screen, while origin mode is set; erase and the line
 scrolling commands (IL, DL, SU, SD, RI) end a soft wrap whose next row changed
 and keep the wraps of rows that moved together; and a combining mark written
-while a wrap is pending attaches to the character in the last column.
+while a wrap is pending attaches to the character in the last column. Further
+cases, adapted from Rio's tests, cover DECSC and DECRC saving origin mode per
+screen; CBT dropping a pending wrap and reaching the first column when no tab stop
+precedes the cursor; each screen keeping its own kitty keyboard flags across
+modes 47, 1047 and 1049; and copy taking a wide character that wrapped from the
+row below its leading spacer.
 
 Redraw completeness has its own tests in `rio-vt`, taken from the behaviour Rio's
 terminal tests pin down. The renderer keeps a copy of the visible rows and
