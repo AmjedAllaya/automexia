@@ -11,6 +11,7 @@ members = [
     "automexia-update-helper",
     "automexia-terminal-protocol",
     "automexia-strict-json",
+    "automexia-text",
     "automexia-command-productivity",
     "automexia-devops",
     "extensions/agent-workspace",
@@ -67,6 +68,10 @@ homepage = "https://github.com/AmjedAllaya/automexia"
 documentation = "https://github.com/AmjedAllaya/automexia/tree/main/docs"
 readme = "README.md"
 
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
 [workspace.metadata.automexia]
 product-name = "Automexia Terminal"
 package-name = "automexia-terminal"
@@ -92,6 +97,7 @@ automexia-connectivity = { path = "automexia-connectivity", version = "0.0.6-alp
 automexia-ssh-integration = { path = "automexia-ssh-integration", version = "0.0.6-alpha" }
 automexia-terminal-protocol = { path = "automexia-terminal-protocol", version = "0.0.6-alpha" }
 automexia-strict-json = { path = "automexia-strict-json", version = "0.0.6-alpha" }
+automexia-text = { path = "automexia-text", version = "0.0.6-alpha" }
 automexia-command-productivity = { path = "automexia-command-productivity", version = "0.0.6-alpha" }
 automexia-process-test-fixture = { path = "tests/support/process-fixture", version = "0.0.6-alpha" }
 automexia-devops = { path = "automexia-devops", version = "0.0.6-alpha" }
