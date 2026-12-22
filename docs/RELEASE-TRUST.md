@@ -39,7 +39,8 @@ The flat publication directory must contain exactly eleven versioned packages:
 - Linux x86_64 and ARM64 DEB, RPM, and tar.gz packages.
 
 Each Windows ZIP has an exact allowlist: `automexia.exe`, `amx.exe`,
-`automexia-suggestion-helper.exe`, `automexia-ssh-helper.exe`, the application-architecture `conpty.dll`,
+`automexia-suggestion-helper.exe`, `automexia-ssh-helper.exe`, `automexia-update-helper.exe`, the
+application-architecture `conpty.dll`,
 `x64/OpenConsole.exe`, `arm64/OpenConsole.exe`, the four reviewed
 documents, and the complete `shell-integration/` resource tree. Nested paths,
 entry count, expanded size, compression ratio, and traversal are bounded.
@@ -320,7 +321,8 @@ reproducibility, dependency, accessibility and visual CI gates. Windows
 packages have no publisher signature. The universal macOS application has
 ad-hoc execution signatures and no Apple notarization. Neither is represented
 as OS-trusted. A minisign signature authenticates SHA256SUMS, including the
-manifest with its source identity, asset hashes and signing disclosures.
+manifest with its source identity, asset hashes and signing disclosures, and
+`update-info.json`, the release's changes in a form software can read.
 
 The build authorizes itself rather than trusting how it was started. Its first
 job runs `tools/ci/first_alpha.py resolve`, which accepts a build only from the

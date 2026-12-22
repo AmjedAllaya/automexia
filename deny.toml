@@ -28,6 +28,12 @@ allow = [
   "Unicode-3.0",
   "Zlib",
 ]
+exceptions = [
+  # Mozilla's root certificates as data. rustls-platform-verifier compiles it for
+  # wasm32 only, where the update helper does not run; desktop builds ask the
+  # operating system. See supply-chain/reviews/2026-12-update-https-client.md
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs@1.0.12" },
+]
 
 [bans]
 # New duplicate dependency versions are errors. The exact compatibility
@@ -111,6 +117,7 @@ skip = [
   { crate = "windows-result@0.4.1", reason = "windows 0.62 binding family" },
   { crate = "windows-strings@0.5.1", reason = "windows 0.62 binding family" },
   { crate = "windows-threading@0.2.1", reason = "windows 0.62 binding family" },
+  { crate = "windows-sys@0.52.0", reason = "ring 0.17, under the update helper's TLS, requires windows-sys 0.52" },
   { crate = "windows-sys@0.59.0", reason = "Windows transitive dependencies require incompatible windows-sys generations" },
   { crate = "windows-sys@0.60.2", reason = "Windows transitive dependencies require incompatible windows-sys generations" },
   { crate = "windows-targets@0.52.6", reason = "windows-sys compatibility family" },

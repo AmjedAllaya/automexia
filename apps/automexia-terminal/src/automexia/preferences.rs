@@ -499,6 +499,18 @@ impl UserPreferences {
         self.color_favorites.truncate(MAX_COLOR_FAVORITES);
     }
 
+    /// Keeps a typed color only while a slot is free, so it never replaces one
+    /// the user saved. Returns whether the favorites changed.
+    pub fn remember_typed_color(&mut self, color: [u8; 4]) -> bool {
+        if self.color_favorites.len() >= MAX_COLOR_FAVORITES
+            || self.color_favorites.contains(&color)
+        {
+            return false;
+        }
+        self.color_favorites.push(color);
+        true
+    }
+
     pub fn forget_color(&mut self, color: [u8; 4]) {
         self.color_favorites.retain(|item| *item != color);
     }
