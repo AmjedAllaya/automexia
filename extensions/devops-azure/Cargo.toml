@@ -9,6 +9,11 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 
+[features]
+# Login, session and cluster operations that no product surface runs yet.
+# Off by default; CI builds and tests them with --all-features.
+planned-operations = []
+
 [dependencies]
 automexia-text = { workspace = true }
 automexia-connectivity = { workspace = true }
@@ -23,3 +28,6 @@ criterion = { workspace = true }
 [[bench]]
 name = "provider"
 harness = false
+
+[lints]
+workspace = true

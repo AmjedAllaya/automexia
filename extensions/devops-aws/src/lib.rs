@@ -5,6 +5,8 @@
 //! reads files, credential caches, environment values, processes, sockets, or
 //! terminal contents and cannot execute the requests it constructs.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
@@ -12,14 +14,17 @@ use automexia_command_productivity::actions::{
     build_provider_action_candidate, ExecutionMode, ProviderActionCandidate,
     ProviderActionSpec, RiskClass,
 };
+#[cfg(feature = "planned-operations")]
 use automexia_connectivity::connections::{
-    from_json_slice_without_duplicate_keys, validate_provider_auth_operation, AuthState,
-    EnvironmentRisk, OpaqueReference, ProviderAuthOperation, ProviderAuthOperationKind,
-    ProviderBrowserFlow, ProviderBrowserPolicy, ProviderCapsule,
-    ProviderContextFreshness, ProviderContextProvenance, ProviderContextTemplate,
-    ProviderIsolationBinding, ProviderIsolationStrategy, ProviderKind,
-    ProviderProvenanceKind, ProviderScopeBinding, TransportDescriptor,
-    CONNECTION_SCHEMA_VERSION,
+    from_json_slice_without_duplicate_keys, TransportDescriptor,
+};
+use automexia_connectivity::connections::{
+    validate_provider_auth_operation, AuthState, EnvironmentRisk, OpaqueReference,
+    ProviderAuthOperation, ProviderAuthOperationKind, ProviderBrowserFlow,
+    ProviderBrowserPolicy, ProviderCapsule, ProviderContextFreshness,
+    ProviderContextProvenance, ProviderContextTemplate, ProviderIsolationBinding,
+    ProviderIsolationStrategy, ProviderKind, ProviderProvenanceKind,
+    ProviderScopeBinding, CONNECTION_SCHEMA_VERSION,
 };
 use automexia_extension_api::{
     BoundedText, Capability, CapabilityRequest, ExecutableId, ExtensionId,
@@ -548,12 +553,14 @@ fn operation(
     Ok(operation)
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AwsSsoFlow {
     Pkce,
     DeviceCode,
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_sso_login(
     capsule: &ProviderCapsule,
     operation_id: OperationId,
@@ -678,6 +685,7 @@ pub fn build_provider_quick_action(
         AwsAdapterError::new(AwsAdapterErrorCode::InvalidRequest, "quick_action")
     })
 }
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 pub struct AwsCallerIdentity {
@@ -686,6 +694,7 @@ pub struct AwsCallerIdentity {
     pub arn: String,
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn parse_sts_caller_identity(
     bytes: &[u8],
 ) -> Result<AwsCallerIdentity, AwsAdapterError> {
@@ -714,6 +723,7 @@ pub fn parse_sts_caller_identity(
     Ok(identity)
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn apply_sts_identity(
     context: &ProviderContextTemplate,
     identity: &AwsCallerIdentity,
@@ -782,6 +792,7 @@ pub fn auth_state_for_failure(failure: AwsPublicFailure) -> AuthState {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 fn parse_version_components(value: &str, prefix: &str) -> Option<[u32; 4]> {
     if value.len() > 4_096 || value.chars().any(automexia_text::is_forbidden) {
         return None;
@@ -803,16 +814,19 @@ fn parse_version_components(value: &str, prefix: &str) -> Option<[u32; 4]> {
     (count >= 3).then_some(components)
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn aws_cli_supports_pkce(version_output: &str) -> bool {
     parse_version_components(version_output, "aws-cli/")
         .is_some_and(|version| version >= [2, 22, 0, 0])
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn session_manager_plugin_supported(version_output: &str) -> bool {
     let normalized = format!("plugin/{}", version_output.trim());
     parse_version_components(&normalized, "plugin/")
         .is_some_and(|version| version >= [1, 1, 17, 0])
 }
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AwsSsmSessionPlan {
@@ -832,6 +846,7 @@ pub struct AwsSsmSessionPlan {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl AwsSsmSessionPlan {
     pub fn arguments(&self) -> &[String] {
         &self.arguments
@@ -854,6 +869,7 @@ impl AwsSsmSessionPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 impl fmt::Debug for AwsSsmSessionPlan {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -870,6 +886,7 @@ impl fmt::Debug for AwsSsmSessionPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_ssm_session(
     capsule: &ProviderCapsule,
     target: &str,
@@ -925,6 +942,7 @@ pub fn build_ssm_session(
     Ok((descriptor, plan))
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AwsEksDryRunIntent {
@@ -938,6 +956,7 @@ pub struct AwsEksDryRunIntent {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl AwsEksDryRunIntent {
     pub fn arguments(&self) -> &[String] {
         &self.arguments
@@ -952,6 +971,7 @@ impl AwsEksDryRunIntent {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_eks_dry_run_intent(
     capsule: &ProviderCapsule,
     cluster: &str,
@@ -1075,6 +1095,7 @@ mod tests {
         .is_err());
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn sso_login_uses_the_bound_sso_region_and_never_the_service_region() {
         let parsed = parse_public_config(
@@ -1134,6 +1155,7 @@ mod tests {
         .is_err());
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn sso_flows_and_sts_are_exact_capsule_scoped_operations() {
         let capsule = capsule();
@@ -1208,6 +1230,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn ssm_review_names_plugin_pty_and_tree_cleanup() {
         let (transport, plan) = build_ssm_session(&capsule(), "mi-1234567890").unwrap();
@@ -1221,6 +1244,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn eks_is_dry_run_only_and_never_names_user_kubeconfig() {
         let intent = build_eks_dry_run_intent(&capsule(), "orders-prod").unwrap();
@@ -1236,6 +1260,7 @@ mod tests {
         assert!(!intent.execution_enabled);
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn sts_output_is_strict_bounded_public_evidence() {
         let bytes = br#"{"UserId":"AROAXAMPLE:person","Account":"123456789012","Arn":"arn:aws:sts::123456789012:assumed-role/Developer/person"}"#;
@@ -1269,6 +1294,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn version_and_failure_compatibility_are_explicit() {
         assert!(aws_cli_supports_pkce(
@@ -1317,6 +1343,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn debug_and_serialized_session_plan_are_secret_free() {
         let (_, plan) = build_ssm_session(&capsule(), "i-1234567890").unwrap();

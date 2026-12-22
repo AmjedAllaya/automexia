@@ -1,0 +1,58 @@
+{
+  "bump": null,
+  "candidate_version": null,
+  "channel": "alpha",
+  "decision": "skip",
+  "facts": {
+    "cargo_version": "0.0.6-alpha",
+    "fragments": null,
+    "previous_release": null
+  },
+  "flags": [],
+  "head": "9f3c2a1b7d5e4f60a8b9c0d1e2f3a4b5c6d7e8f9",
+  "kind": "plan",
+  "now": "2026-12-25T14:41:00Z",
+  "reasons": [
+    {
+      "detail": "the changelog fragments could not be read",
+      "rule": "fragments",
+      "status": "unknown"
+    },
+    {
+      "detail": "the head commit of the default branch or its checks could not be read",
+      "rule": "main-checks",
+      "status": "unknown"
+    },
+    {
+      "detail": "the open issues could not be read",
+      "rule": "release-blockers",
+      "status": "unknown"
+    },
+    {
+      "detail": "the open issues could not be read",
+      "rule": "dependency-watch",
+      "status": "unknown"
+    },
+    {
+      "detail": "the repository variables could not be read",
+      "rule": "owner-skip",
+      "status": "unknown"
+    },
+    {
+      "detail": "the open train issues and pull requests could not be read",
+      "rule": "previous-train",
+      "status": "unknown"
+    },
+    {
+      "detail": "the published tags or the fragments could not be read",
+      "rule": "version",
+      "status": "unknown"
+    }
+  ],
+  "release_date": "2026-12-27",
+  "schema": 1,
+  "state_digest": "sha256:415d30fce87f1ba5ce321cc446c5363b36c63ccb074e378111bb38430bfb2c9b",
+  "summary": "**Train 2026-W52: skip.** Nothing is released for Sunday 2026-12-27. Reasons:\n- unknown: the changelog fragments could not be read\n- unknown: the head commit of the default branch or its checks could not be read\n- unknown: the open issues could not be read\n- unknown: the open issues could not be read\n- unknown: the repository variables could not be read\n- unknown: the open train issues and pull requests could not be read\n- unknown: the published tags or the fragments could not be read\n",
+  "train": "2026-W52",
+  "version": null
+}

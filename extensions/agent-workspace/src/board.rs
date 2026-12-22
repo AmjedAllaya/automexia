@@ -105,7 +105,7 @@ pub fn render(snapshot: &StateSnapshot, now_ms: u64, width: usize) -> String {
     out.push_str(&"─".repeat(width.min(72)));
     out.push('\n');
     if snapshot.panes.is_empty() {
-        out.push_str("No agent has reported yet. Start Claude Code or Codex in an Automexia pane\nafter running `automexia agent hooks install`.\n");
+        out.push_str("No agent has reported yet. Start Claude Code or Codex in an Automexia pane\nafter running `automexia agent setup`.\n");
     }
     for pane in &snapshot.panes {
         let marker = if pane.state.needs_attention() {

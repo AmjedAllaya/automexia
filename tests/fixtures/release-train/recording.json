@@ -1,0 +1,410 @@
+{
+  "responses": {
+    "/repos/example/terminal": {
+      "body": {
+        "default_branch": "main",
+        "full_name": "example/terminal",
+        "id": 1,
+        "private": false
+      },
+      "status": 200
+    },
+    "/repos/example/terminal/actions/workflows/nightly.yml/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=100": {
+      "body": {
+        "total_count": 0,
+        "workflow_runs": []
+      },
+      "status": 200
+    },
+    "/repos/example/terminal/actions/workflows/performance-trend.yml/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=100": {
+      "body": {
+        "total_count": 1,
+        "workflow_runs": [
+          {
+            "conclusion": "success",
+            "created_at": "2026-12-22T04:23:00Z",
+            "event": "schedule",
+            "head_sha": "000000000000000000000000000000000000004d",
+            "html_url": "https://github.com/example/terminal/actions/runs/700",
+            "id": 700
+          }
+        ]
+      },
+      "status": 200
+    },
+    "/repos/example/terminal/branches/main": {
+      "body": {
+        "commit": {
+          "commit": {
+            "committer": {
+              "date": "2026-12-25T10:12:00Z"
+            }
+          },
+          "sha": "9f3c2a1b7d5e4f60a8b9c0d1e2f3a4b5c6d7e8f9"
+        },
+        "name": "main"
+      },
+      "status": 200
+    },
+    "/repos/example/terminal/commits/9f3c2a1b7d5e4f60a8b9c0d1e2f3a4b5c6d7e8f9/check-runs?per_page=100&page=1": {
+      "body": {
+        "check_runs": [
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T12:05:00Z",
+            "conclusion": "cancelled",
+            "html_url": "https://github.com/example/terminal/runs/50",
+            "id": 50,
+            "name": "macOS compile check",
+            "started_at": "2026-12-25T12:00:00Z",
+            "status": "completed"
+          },
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T13:30:00Z",
+            "conclusion": "success",
+            "html_url": "https://github.com/example/terminal/runs/101",
+            "id": 101,
+            "name": "Repository and workflow policy",
+            "output": {
+              "title": null
+            },
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T13:30:00Z",
+            "conclusion": "skipped",
+            "html_url": "https://github.com/example/terminal/runs/102",
+            "id": 102,
+            "name": "Pull request policy",
+            "output": {
+              "title": null
+            },
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T13:30:00Z",
+            "conclusion": "success",
+            "html_url": "https://github.com/example/terminal/runs/103",
+            "id": 103,
+            "name": "Rust quality and tests",
+            "output": {
+              "title": null
+            },
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T13:30:00Z",
+            "conclusion": "success",
+            "html_url": "https://github.com/example/terminal/runs/104",
+            "id": 104,
+            "name": "Native Linux UI and image rendering",
+            "output": {
+              "title": null
+            },
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T13:30:00Z",
+            "conclusion": "success",
+            "html_url": "https://github.com/example/terminal/runs/105",
+            "id": 105,
+            "name": "Linux visual baseline",
+            "output": {
+              "title": null
+            },
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T13:30:00Z",
+            "conclusion": "success",
+            "html_url": "https://github.com/example/terminal/runs/106",
+            "id": 106,
+            "name": "Windows compile check",
+            "output": {
+              "title": null
+            },
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T13:30:00Z",
+            "conclusion": "success",
+            "html_url": "https://github.com/example/terminal/runs/107",
+            "id": 107,
+            "name": "macOS compile check",
+            "output": {
+              "title": null
+            },
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T13:30:00Z",
+            "conclusion": "success",
+            "html_url": "https://github.com/example/terminal/runs/108",
+            "id": 108,
+            "name": "Dependency security",
+            "output": {
+              "title": null
+            },
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-12-25T13:30:00Z",
+            "conclusion": "success",
+            "html_url": "https://github.com/example/terminal/runs/109",
+            "id": 109,
+            "name": "Policy tests on every main commit",
+            "output": {
+              "title": null
+            },
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "conclusion": "skipped",
+            "html_url": "https://github.com/example/terminal/runs/110",
+            "id": 110,
+            "name": "Release candidate gate",
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "html_url": "https://github.com/example/terminal/runs/111",
+            "id": 111,
+            "name": "Re-run jobs that never received a runner",
+            "started_at": "2026-12-25T13:00:00Z",
+            "status": "completed"
+          }
+        ],
+        "total_count": 12
+      },
+      "status": 200
+    },
+    "/repos/example/terminal/issues?state=open&per_page=100&page=1": {
+      "body": [
+        {
+          "labels": [
+            {
+              "name": "bug"
+            }
+          ],
+          "number": 41,
+          "state": "open",
+          "title": "Tab strip flickers on resize"
+        },
+        {
+          "labels": [
+            {
+              "name": "release-blocker"
+            }
+          ],
+          "number": 42,
+          "pull_request": {
+            "url": "https://example.test/p"
+          },
+          "state": "open",
+          "title": "A pull request that carries a blocker label"
+        }
+      ],
+      "status": 200
+    },
+    "/repos/example/terminal/pulls?state=open&per_page=100&page=1": {
+      "body": [
+        {
+          "created_at": "2026-12-24T08:00:00Z",
+          "head": {
+            "ref": "feat/tab-strip",
+            "repo": {
+              "full_name": "example/terminal"
+            }
+          },
+          "number": 60,
+          "title": "feat: tab strip"
+        },
+        {
+          "created_at": "2026-12-24T09:00:00Z",
+          "head": {
+            "ref": "train/0.0.7-alpha",
+            "repo": {
+              "full_name": "someone-else/terminal"
+            }
+          },
+          "number": 61,
+          "title": "fork pull request that borrows the train branch name"
+        }
+      ],
+      "status": 200
+    },
+    "/repos/example/terminal/releases?per_page=100&page=1": {
+      "body": [
+        {
+          "created_at": "2026-12-24T09:00:00Z",
+          "draft": true,
+          "id": 999,
+          "prerelease": true,
+          "published_at": null,
+          "tag_name": "v0.0.7-alpha"
+        },
+        {
+          "assets": [],
+          "created_at": "2026-12-14T09:00:00Z",
+          "draft": false,
+          "id": 900,
+          "name": "0.0.1_alpha",
+          "prerelease": true,
+          "published_at": "2026-12-14T09:00:00Z",
+          "tag_name": "0.0.1_alpha"
+        },
+        {
+          "assets": [],
+          "created_at": "2026-12-15T09:00:00Z",
+          "draft": false,
+          "id": 901,
+          "name": "v0.0.2-alpha",
+          "prerelease": true,
+          "published_at": "2026-12-15T09:00:00Z",
+          "tag_name": "v0.0.2-alpha"
+        },
+        {
+          "assets": [],
+          "created_at": "2026-12-16T09:00:00Z",
+          "draft": false,
+          "id": 902,
+          "name": "v0.0.3-alpha",
+          "prerelease": true,
+          "published_at": "2026-12-16T09:00:00Z",
+          "tag_name": "v0.0.3-alpha"
+        },
+        {
+          "assets": [],
+          "created_at": "2026-12-18T09:00:00Z",
+          "draft": false,
+          "id": 903,
+          "name": "v0.0.4-alpha",
+          "prerelease": true,
+          "published_at": "2026-12-18T09:00:00Z",
+          "tag_name": "v0.0.4-alpha"
+        },
+        {
+          "assets": [],
+          "created_at": "2026-12-20T09:00:00Z",
+          "draft": false,
+          "id": 904,
+          "name": "v0.0.5-alpha",
+          "prerelease": true,
+          "published_at": "2026-12-20T09:00:00Z",
+          "tag_name": "v0.0.5-alpha"
+        },
+        {
+          "assets": [],
+          "created_at": "2026-12-21T10:37:00Z",
+          "draft": false,
+          "id": 905,
+          "name": "v0.0.6-alpha",
+          "prerelease": true,
+          "published_at": "2026-12-21T10:37:00Z",
+          "tag_name": "v0.0.6-alpha"
+        }
+      ],
+      "status": 200
+    },
+    "/repos/example/terminal/tags?per_page=100&page=1": {
+      "body": [
+        {
+          "commit": {
+            "sha": "0000000000000000000000000000000000000001",
+            "url": "https://example.test/c"
+          },
+          "name": "0.0.1_alpha",
+          "zipball_url": "https://example.test/z"
+        },
+        {
+          "commit": {
+            "sha": "0000000000000000000000000000000000000002",
+            "url": "https://example.test/c"
+          },
+          "name": "v0.0.2-alpha",
+          "zipball_url": "https://example.test/z"
+        },
+        {
+          "commit": {
+            "sha": "0000000000000000000000000000000000000003",
+            "url": "https://example.test/c"
+          },
+          "name": "v0.0.3-alpha",
+          "zipball_url": "https://example.test/z"
+        },
+        {
+          "commit": {
+            "sha": "0000000000000000000000000000000000000004",
+            "url": "https://example.test/c"
+          },
+          "name": "v0.0.4-alpha",
+          "zipball_url": "https://example.test/z"
+        },
+        {
+          "commit": {
+            "sha": "0000000000000000000000000000000000000005",
+            "url": "https://example.test/c"
+          },
+          "name": "v0.0.5-alpha",
+          "zipball_url": "https://example.test/z"
+        },
+        {
+          "commit": {
+            "sha": "0000000000000000000000000000000000000006",
+            "url": "https://example.test/c"
+          },
+          "name": "v0.0.6-alpha",
+          "zipball_url": "https://example.test/z"
+        },
+        {
+          "commit": {
+            "sha": "0000000000000000000000000000000000000007",
+            "url": "https://example.test/c"
+          },
+          "name": "nightly-preview",
+          "zipball_url": "https://example.test/z"
+        }
+      ],
+      "status": 200
+    }
+  }
+}

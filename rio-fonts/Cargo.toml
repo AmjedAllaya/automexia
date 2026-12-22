@@ -20,3 +20,6 @@ default = []
 # Embed the symbols-only Nerd Font (~1.9 MB) for renderers that want a
 # guaranteed icon-glyph fallback without shipping a font file.
 symbols-nerd-font = []
+
+[lints]
+workspace = true

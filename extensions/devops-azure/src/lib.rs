@@ -5,6 +5,8 @@
 //! files, environment variables, processes, sockets, or terminal contents and
 //! cannot execute the requests it constructs.
 
+#![forbid(unsafe_code)]
+
 use std::collections::HashSet;
 use std::fmt;
 
@@ -12,14 +14,15 @@ use automexia_command_productivity::actions::{
     build_provider_action_candidate, ExecutionMode, ProviderActionCandidate,
     ProviderActionSpec, RiskClass,
 };
+#[cfg(feature = "planned-operations")]
+use automexia_connectivity::connections::TransportDescriptor;
 use automexia_connectivity::connections::{
     from_json_slice_without_duplicate_keys, validate_provider_auth_operation, AuthState,
     EnvironmentRisk, OpaqueReference, ProviderAuthOperation, ProviderAuthOperationKind,
     ProviderBrowserFlow, ProviderBrowserPolicy, ProviderCapsule,
     ProviderContextFreshness, ProviderContextProvenance, ProviderContextTemplate,
     ProviderIsolationBinding, ProviderIsolationStrategy, ProviderKind,
-    ProviderProvenanceKind, ProviderScopeBinding, TransportDescriptor,
-    CONNECTION_SCHEMA_VERSION,
+    ProviderProvenanceKind, ProviderScopeBinding, CONNECTION_SCHEMA_VERSION,
 };
 use automexia_extension_api::{
     BoundedText, Capability, CapabilityRequest, ExecutableId, ExtensionId,
@@ -520,12 +523,14 @@ fn operation(
     Ok(operation)
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AzureLoginFlow {
     CliDefaultInteractive,
     DeviceCode,
 }
 
+#[cfg(feature = "planned-operations")]
 pub const fn azure_cli_default_browser_flow() -> ProviderBrowserFlow {
     if cfg!(windows) {
         ProviderBrowserFlow::SystemBroker
@@ -534,6 +539,7 @@ pub const fn azure_cli_default_browser_flow() -> ProviderBrowserFlow {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_login(
     capsule: &ProviderCapsule,
     operation_id: OperationId,
@@ -640,6 +646,7 @@ pub fn build_provider_quick_action(
         AzureAdapterError::new(AzureAdapterErrorCode::InvalidRequest, "quick_action")
     })
 }
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AzureBastionPlan {
@@ -657,6 +664,7 @@ pub struct AzureBastionPlan {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl AzureBastionPlan {
     pub fn arguments(&self) -> &[String] {
         &self.arguments
@@ -675,6 +683,7 @@ impl AzureBastionPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 impl fmt::Debug for AzureBastionPlan {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -690,6 +699,7 @@ impl fmt::Debug for AzureBastionPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 fn validate_resource_name(
     value: &str,
     field: &'static str,
@@ -709,6 +719,7 @@ fn validate_resource_name(
     Ok(())
 }
 
+#[cfg(feature = "planned-operations")]
 fn validate_resource_id(
     value: &str,
     subscription: &str,
@@ -724,6 +735,7 @@ fn validate_resource_id(
     Ok(())
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_bastion_ssh(
     capsule: &ProviderCapsule,
     bastion: &str,
@@ -775,6 +787,7 @@ pub fn build_bastion_ssh(
     Ok((descriptor, plan))
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AzureAksCredentialIntent {
@@ -790,6 +803,7 @@ pub struct AzureAksCredentialIntent {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl AzureAksCredentialIntent {
     pub fn arguments_before_private_path(&self) -> &[String] {
         &self.arguments_before_private_path
@@ -808,6 +822,7 @@ impl AzureAksCredentialIntent {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_aks_credential_intent(
     capsule: &ProviderCapsule,
     resource_group: &str,
@@ -845,6 +860,7 @@ pub fn build_aks_credential_intent(
     })
 }
 
+#[cfg(feature = "planned-operations")]
 fn parse_version_components(value: &str) -> Option<[u32; 4]> {
     if value.len() > 4_096 || value.chars().any(automexia_text::is_forbidden) {
         return None;
@@ -876,11 +892,13 @@ fn parse_version_components(value: &str) -> Option<[u32; 4]> {
     (count >= 2).then_some(components)
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn azure_cli_supports_bastion(version_output: &str) -> bool {
     parse_version_components(version_output)
         .is_some_and(|version| version >= [2, 32, 0, 0])
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn azure_cli_defaults_to_wam_on_windows(version_output: &str) -> bool {
     parse_version_components(version_output)
         .is_some_and(|version| version >= [2, 61, 0, 0])
@@ -1029,6 +1047,7 @@ mod tests {
         assert!(parse_public_accounts(escaped_duplicate_key.as_bytes()).is_err());
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn login_and_status_are_exact_capsule_scoped_and_do_not_mutate_defaults() {
         let interactive = build_login(
@@ -1116,6 +1135,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn bastion_is_aad_only_review_with_tree_cleanup_and_subscription_binding() {
         let vm = format!("/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-prod/providers/Microsoft.Compute/virtualMachines/api-01");
@@ -1140,6 +1160,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn aks_requires_an_opaque_private_transient_output_and_never_names_user_config() {
         let intent = build_aks_credential_intent(
@@ -1170,6 +1191,7 @@ mod tests {
         assert!(!json.contains("kubeconfig"));
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn cli_version_floors_and_failure_states_are_explicit() {
         assert!(azure_cli_supports_bastion("azure-cli 2.32.0"));
@@ -1203,6 +1225,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn caller_constructed_account_and_debug_output_are_revalidated_and_redacted() {
         let mut hostile = account();

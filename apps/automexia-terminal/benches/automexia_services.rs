@@ -313,9 +313,40 @@ criterion_group!(
     session_recovery_checkpoint,
     output_structure,
     extension_host,
+    configuration_file,
     command_information
 );
 criterion_main!(benches);
+
+/// Reading a configuration file that sets everything: the decoding every start
+/// and reload does, and what `automexia config check` adds on top of it.
+fn configuration_file(c: &mut Criterion) {
+    const MAXIMAL: &str =
+        include_str!("../../../tests/fixtures/config-roundtrip/maximal.toml");
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.toml");
+    std::fs::write(&path, MAXIMAL).unwrap();
+    let themes = directory.path().join("themes");
+    let mut group = c.benchmark_group("configuration_file");
+    group.bench_function("decode_maximal", |b| {
+        b.iter(|| {
+            black_box(
+                toml::from_str::<rio_backend::config::Config>(black_box(MAXIMAL))
+                    .unwrap(),
+            )
+        })
+    });
+    group.bench_function("check_maximal", |b| {
+        b.iter(|| {
+            black_box(rio_backend::config::check::check(
+                black_box(&path),
+                &themes,
+                &["agents"],
+            ))
+        })
+    });
+    group.finish();
+}
 
 /// What a new pane pays for extension hosting while it is created: nothing
 /// registered (the default for most installations), one extension that adds

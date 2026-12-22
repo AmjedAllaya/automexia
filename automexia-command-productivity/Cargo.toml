@@ -30,3 +30,6 @@ harness = false
 [[bench]]
 name = "suggestions"
 harness = false
+
+[lints]
+workspace = true

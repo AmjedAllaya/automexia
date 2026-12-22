@@ -6,6 +6,8 @@
 //! files, mutates global CLI state, launches processes, opens sockets, or owns a
 //! kubeconfig.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -13,13 +15,15 @@ use automexia_command_productivity::actions::{
     build_provider_action_candidate, ExecutionMode, ProviderActionCandidate,
     ProviderActionSpec, RiskClass,
 };
+#[cfg(feature = "planned-operations")]
+use automexia_connectivity::connections::TransportDescriptor;
 use automexia_connectivity::connections::{
     validate_provider_auth_operation, AuthState, EnvironmentRisk, OpaqueReference,
     ProviderAuthOperation, ProviderAuthOperationKind, ProviderBrowserFlow,
     ProviderBrowserPolicy, ProviderCapsule, ProviderContextFreshness,
     ProviderContextProvenance, ProviderContextTemplate, ProviderIsolationBinding,
     ProviderIsolationStrategy, ProviderKind, ProviderProvenanceKind,
-    ProviderScopeBinding, TransportDescriptor, CONNECTION_SCHEMA_VERSION,
+    ProviderScopeBinding, CONNECTION_SCHEMA_VERSION,
 };
 use automexia_extension_api::{
     BoundedText, Capability, CapabilityRequest, ExecutableId, ExtensionId,
@@ -495,12 +499,14 @@ fn operation(
     Ok(operation)
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GcpUserLoginFlow {
     ExternalBrowser,
     RemoteBootstrap,
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_user_login(
     capsule: &ProviderCapsule,
     operation_id: OperationId,
@@ -612,6 +618,7 @@ pub fn build_provider_quick_action(
         GcpAdapterError::new(GcpAdapterErrorCode::InvalidRequest, "quick_action")
     })
 }
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GcpFederatedIdentityKind {
@@ -619,6 +626,7 @@ pub enum GcpFederatedIdentityKind {
     Workload,
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GcpFederatedLoginIntent {
@@ -636,6 +644,7 @@ pub struct GcpFederatedLoginIntent {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl GcpFederatedLoginIntent {
     pub fn identity_kind(&self) -> GcpFederatedIdentityKind {
         self.identity_kind
@@ -666,6 +675,7 @@ impl GcpFederatedLoginIntent {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_federated_login_intent(
     capsule: &ProviderCapsule,
     identity_kind: GcpFederatedIdentityKind,
@@ -704,6 +714,7 @@ pub fn build_federated_login_intent(
     })
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GcpIapSshPlan {
@@ -721,6 +732,7 @@ pub struct GcpIapSshPlan {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl GcpIapSshPlan {
     pub fn arguments(&self) -> &[String] {
         &self.arguments
@@ -747,6 +759,7 @@ impl GcpIapSshPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 impl fmt::Debug for GcpIapSshPlan {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -762,6 +775,7 @@ impl fmt::Debug for GcpIapSshPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_iap_ssh(
     capsule: &ProviderCapsule,
     instance: &str,
@@ -821,6 +835,7 @@ pub fn build_iap_ssh(
     Ok((descriptor, plan))
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GcpGkeCredentialIntent {
@@ -835,6 +850,7 @@ pub struct GcpGkeCredentialIntent {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl GcpGkeCredentialIntent {
     pub fn arguments(&self) -> &[String] {
         &self.arguments
@@ -853,6 +869,7 @@ impl GcpGkeCredentialIntent {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_gke_credential_intent(
     capsule: &ProviderCapsule,
     cluster: &str,
@@ -900,6 +917,7 @@ pub fn build_gke_credential_intent(
     })
 }
 
+#[cfg(feature = "planned-operations")]
 fn parse_version_components(value: &str) -> Option<[u32; 4]> {
     if value.len() > 4_096 || value.chars().any(automexia_text::is_forbidden) {
         return None;
@@ -921,6 +939,7 @@ fn parse_version_components(value: &str) -> Option<[u32; 4]> {
     (count >= 2).then_some(components)
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn gcloud_version_supported(version_output: &str) -> bool {
     parse_version_components(version_output)
         .is_some_and(|version| version >= [450, 0, 0, 0])
@@ -1091,6 +1110,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn user_login_and_project_observation_are_exactly_scoped_without_global_mutation() {
         let browser = build_user_login(
@@ -1140,6 +1160,7 @@ mod tests {
             && request.capsule_revision == 6));
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn workforce_and_workload_intents_keep_private_files_opaque() {
         for (kind, flag) in [
@@ -1184,6 +1205,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn iap_is_scope_bound_and_preserves_gcloud_os_login_and_key_ownership() {
         let (transport, plan) =
@@ -1250,6 +1272,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn gke_uses_only_m11_private_kubeconfig_environment_binding() {
         let intent = build_gke_credential_intent(
@@ -1285,6 +1308,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "planned-operations")]
     #[test]
     fn version_failure_and_caller_revalidation_are_explicit() {
         assert!(gcloud_version_supported("Google Cloud SDK 450.0.0"));

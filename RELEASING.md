@@ -32,7 +32,7 @@ Pushing a tag alone does not publish. Merge release infrastructure changes
 separately first: the release PR gate rejects changes to workflows, packaging,
 release helpers and shell integration. That production channel retains its
 independent review, provenance and signing requirements. Owner-authorized alphas use the explicitly
-unsigned [first-alpha channel](docs/public-release/FIRST-ALPHA-NOTES.md) in
+unsigned [first-alpha channel](docs/public-release/notes/) in
 `.github/workflows/first-alpha.yml`. It requires native quality, packaging and
 reproducibility gates, publishes only the alpha that the workspace version names, and cannot publish a
 stable version. Windows is unsigned; macOS uses ad-hoc code signatures for execution
@@ -87,6 +87,19 @@ names. Published immutable assets, including `0.0.1_alpha`, keep their original
 names, URLs and signed metadata. Owner-authorized display labels and release-note
 clarifications can make those downloads clearer without replacing them.
 
+### Update information
+
+Each alpha also carries `update-info.json`, which lists what the release changes
+in a form software can read. `tools/ci/update_info.py` generates it from that
+version's [release notes](docs/public-release/notes) before the checksums, so
+`SHA256SUMS` and its signature cover it, and the owner publisher refuses a bundle
+whose file is missing or describes another version or commit.
+
+It takes the introduction as the summary and the highlights as the changes. A
+release build fails when the title names another version or a highlight is still
+marked `DRAFT`; a rehearsal only warns. Links and code marks are removed, and
+control or invisible characters fail the build.
+
 ## Release preparation
 
 For local release preparation, run the helper with the workspace version, which
@@ -96,9 +109,12 @@ For local release preparation, run the helper with the workspace version, which
 cargo xtask release --version <workspace version>
 ```
 
-On its first invocation for a version, this command assembles reviewed
-`changes/` fragments into `CHANGELOG.md` and asks the maintainer to commit the
-result before release. Once the changelog is prepared it is a preflight, not a publisher.
+Before it runs, the changelog must already be assembled and committed: run
+`cargo xtask changelog assemble --version <workspace version>` (add `--dry-run`
+first to preview), review the section it writes into `CHANGELOG.md` and the
+fragments it consumed, and commit both. The release command only checks that the
+version is assembled and no fragment remains, so it never edits the changelog.
+It is a preflight, not a publisher.
 It requires a clean full CI gate, final approved brand assets under the process
 in `docs/BRANDING.md`, the private
 conduct contact, Windows Authenticode credentials, and Apple Developer
@@ -319,6 +335,11 @@ the `train/<version>` branch of the version that branch carries. The workflow
 refuses any other branch, and a commit that is not the current tip of that branch.
 Unlike a release, a rehearsal does not need to run from `main`, so the next version
 can be proven on its branch before anything merges.
+
+The weekly train rehearses its release pull request the same way, from a scheduled run
+that can only start on `main`: it calls the workflow with the current tip of `main` as the
+caller and the tip of `train/<version>` as the commit, and every job builds and tests that
+commit. See the [release train runbook](docs/RELEASE-TRAIN.md).
 
 What a rehearsal produces cannot be mistaken for a release:
 

@@ -1,0 +1,41 @@
+name: Regression
+description: Something that worked in an earlier release and no longer does.
+title: 'fix: '
+labels: [regression]
+body:
+  - type: dropdown
+    attributes:
+      label: Severity
+      description: p1 is a crash, data loss or security problem, p2 breaks a main feature, p3 has a workaround.
+      options: [p1, p2, p3]
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version that shows it
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Last version that worked
+      placeholder: unknown is fine
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Platform
+      options: [All, Windows, macOS, Linux, BSD, WSL]
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Evidence
+      description: Exact steps and what happens. Remove secrets and personal paths.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Workaround
+      description: Write "none" if there is none.
+    validations:
+      required: true

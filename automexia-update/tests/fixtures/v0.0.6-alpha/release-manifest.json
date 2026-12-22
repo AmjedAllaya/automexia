@@ -1,0 +1,130 @@
+{
+  "artifacts": [
+    {
+      "file": "automexia-0.0.6-alpha-linux-arm64-portable.tar.gz",
+      "sha256": "3b9bb1cab0f28bc1cf9f1995afdf24010f5a4f226ce5d84b084ec1f87eedc708",
+      "size": 16748296
+    },
+    {
+      "file": "automexia-0.0.6-alpha-linux-debian-ubuntu-arm64.deb",
+      "sha256": "d0f2b71451b8c2d2e2be8901987be4966dace3fef9c1ead01759e4e99e6aa11c",
+      "size": 12894274
+    },
+    {
+      "file": "automexia-0.0.6-alpha-linux-debian-ubuntu-x64.deb",
+      "sha256": "31ae0232f9c538d0c7bb3bb596479bc71722afbeeaf2bf8def2290d564b3cecf",
+      "size": 14980514
+    },
+    {
+      "file": "automexia-0.0.6-alpha-linux-fedora-opensuse-arm64.rpm",
+      "sha256": "2bba8433239b5c68441d9cf2412b1539d1d8d56304121e4d2a38a77db5a4c4f0",
+      "size": 12901176
+    },
+    {
+      "file": "automexia-0.0.6-alpha-linux-fedora-opensuse-x64.rpm",
+      "sha256": "2bb3746338dc374ee42e6921e82736b57adb52596d62ca2a41c04d15f3f86fb3",
+      "size": 14986992
+    },
+    {
+      "file": "automexia-0.0.6-alpha-linux-x64-portable.tar.gz",
+      "sha256": "42a44d1427cb8d8a913c8f6245ec3e787165aa9898e60919d20d27571fb56ab9",
+      "size": 18724399
+    },
+    {
+      "file": "automexia-0.0.6-alpha-macos-apple-silicon-and-intel.dmg",
+      "sha256": "df83ae1335bff916ac52f608bb48e928b2e69a5bb0a0eebac18c11bb9f847ff5",
+      "size": 31260576
+    },
+    {
+      "file": "automexia-0.0.6-alpha-windows-arm64-installer.msi",
+      "sha256": "22aa8e50e00e8818c780e1c14f7194c84ff276316fe2d4be5530fb241b6ecc4d",
+      "size": 16089088
+    },
+    {
+      "file": "automexia-0.0.6-alpha-windows-arm64-portable.zip",
+      "sha256": "1193e6a59113d89139d467960335e2c06c3740daaf1673b9044d89b12570c6c8",
+      "size": 19804205
+    },
+    {
+      "file": "automexia-0.0.6-alpha-windows-x64-installer.msi",
+      "sha256": "bdde2844bea34060da9c2cf3a933ad8150d5d368eb939e72a71462427b3f5333",
+      "size": 22204416
+    },
+    {
+      "file": "automexia-0.0.6-alpha-windows-x64-portable.zip",
+      "sha256": "e8c11c46c10b7b609f3951353e87ec9a970ed3e5a5c9623e8651ba8b4bcd3345",
+      "size": 21103800
+    },
+    {
+      "file": "automexia-terminal.cdx.json",
+      "sha256": "63b27e2b912ea3fc5ab1143eef850dedf1f71a820bb05c862f81e0c317afd86f",
+      "size": 1591270
+    },
+    {
+      "file": "automexia-terminal.spdx.json",
+      "sha256": "a9aff57c720a6442e60e2f8b3f0de4dc1ae06e53a674f0d2cab2e0601abf1441",
+      "size": 2484556
+    }
+  ],
+  "branding": {
+    "assets": [
+      {
+        "file": "assets/brand/png/automexia-terminal-16.png",
+        "sha256": "0b5cb76d73e80e9e2806a58aa116e1582da6e9389292bf6d1e6a9826dad2ef4d"
+      },
+      {
+        "file": "assets/brand/png/automexia-terminal-32.png",
+        "sha256": "d11cdc4bba789dbeb0c9921d47762ee21a9277522b27b22ebc45a94ddd14b197"
+      },
+      {
+        "file": "assets/brand/png/automexia-terminal-48.png",
+        "sha256": "c82b156cc79abc9ee567ed4dbe16425638b27fe2852d54cb0c98760c06cd3caa"
+      },
+      {
+        "file": "assets/brand/png/automexia-terminal-64.png",
+        "sha256": "2d279864295810b01bd818f649bf8b5cf68c210d4e0684c96fa62822b5134367"
+      },
+      {
+        "file": "assets/brand/png/automexia-terminal-128.png",
+        "sha256": "ac53edf04e65be232229ea5c374d0c39892bdc03fda09513e5df335fbe21ef9a"
+      },
+      {
+        "file": "assets/brand/png/automexia-terminal-256.png",
+        "sha256": "d98feff71775650925ca1c3e5deec4e70e09654c7992c40a746f8c0b4aee1062"
+      },
+      {
+        "file": "assets/brand/png/automexia-terminal-512.png",
+        "sha256": "43ac172860a619c292da6010b9d4289a4c7f6c1b3bee452c41075b7604229dfe"
+      },
+      {
+        "file": "assets/brand/png/automexia-terminal-1024.png",
+        "sha256": "cadbdb91b80cc29d975fc972484b2f4357d745e44609b77e495f7e63fe1d13bf"
+      },
+      {
+        "file": "assets/brand/automexia-terminal.ico",
+        "sha256": "cfe641ef6949fbf64f6b2a2c4f1f9716093fae0f8f2f75076ffbc9a5c5d9b15b"
+      },
+      {
+        "file": "assets/brand/automexia-terminal.icns",
+        "sha256": "3e9fc8d71614c05a4cc6eeb7978a5c2094296e2da9113aad7a2f0364c0edbef5"
+      }
+    ],
+    "owner_authorized_alpha": true,
+    "source_sha256": "196c25ca8208671b9a19a581de4fae2e849b707b9ee2c4371ae6dc6ac6be015e",
+    "stable_approval": false
+  },
+  "certification": "Native CI and package tests; not stable or long-duration certification",
+  "channel": "first-alpha",
+  "os_signing": {
+    "checksum_manifest": "minisign",
+    "linux": "unsigned packages",
+    "macos": "ad-hoc; not notarized",
+    "windows": "unsigned"
+  },
+  "project": "automexia-terminal",
+  "schema": 1,
+  "source_commit": "f8d0ed5d617de260a39a8fcc33b42649d8cab33c",
+  "source_repository": "https://github.com/AmjedAllaya/automexia",
+  "tag": "v0.0.6-alpha",
+  "version": "0.0.6-alpha"
+}

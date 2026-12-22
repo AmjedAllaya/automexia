@@ -943,7 +943,7 @@
     {
       "id": "ecosystem-d7-cp6-proposal",
       "title": "Accepted nonactivating sandboxed ecosystem and selected-input model source",
-      "components": ["automexia-ecosystem", "automexia-ecosystem-runtime", "apps/automexia-terminal", "wit", "sdk/automexia-ecosystem", "tools/ci", "tests/fixtures/ecosystem"],
+      "components": ["automexia-ecosystem", "automexia-ecosystem-runtime", "automexia-strict-json", "apps/automexia-terminal", "wit", "sdk/automexia-ecosystem", "tools/ci", "tests/fixtures/ecosystem"],
       "documentation": {
         "guide": ["docs/ECOSYSTEM-PLATFORM.md#current-behavior"],
         "reference": ["docs/TESTING.md#d7cp6-accepted-source-and-release-gate", "docs/EXTENSIONS.md#signed-settings-metadata-source-contract"],
@@ -1609,6 +1609,171 @@
             "docs/user-guide/agent-workspace.md"
           ],
           "rationale": "The behavior is platform-neutral and covered by Linux unit tests; managed-folder ownership checks and Git worktrees have not run natively on macOS."
+        }
+      }
+    },
+    {
+      "id": "in-app-update-verification",
+      "title": "Discovery, verification and installation of in-app updates",
+      "components": [
+        "automexia-update",
+        "automexia-update-helper"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/UPDATES.md#checking-for-updates",
+          "docs/UPDATES.md#checking-automatically",
+          "docs/UPDATES.md#installing-an-update",
+          "docs/UPDATES.md#rolling-back"
+        ],
+        "reference": [
+          "docs/UPDATES-THREAT-MODEL.md#threats-and-required-controls"
+        ],
+        "explanation": [
+          "docs/adr/0114-in-app-updates.md",
+          "docs/ARCHITECTURE.md#update-verification-boundary"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "pr",
+          "evidence": [
+            "apps/automexia-terminal/src/renderer/confirm_quit.rs"
+          ],
+          "rationale": "The one question is the shared confirmation card: both answers are named buttons in its accessibility surface and are reachable by keyboard and pointer. The rest is command output, one system notification and one switch in Settings."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "automexia-update/src/version.rs",
+            "automexia-update/src/release.rs",
+            "automexia-update/src/checksums.rs",
+            "automexia-update/src/artifact.rs",
+            "automexia-update/tests/conformance.rs",
+            "automexia-update/src/discovery.rs",
+            "automexia-update/tests/discovery.rs",
+            "automexia-update/tests/published_release.rs",
+            "automexia-update/src/protocol.rs",
+            "automexia-update-helper/src/check.rs",
+            "automexia-update-helper/tests/check.rs",
+            "apps/automexia-terminal/src/automexia/update_check.rs",
+            "tools/ci/test_update_conformance.py",
+            "automexia-update/src/receipt.rs",
+            "automexia-update-helper/src/stage.rs",
+            "automexia-update-helper/tests/stage.rs",
+            "apps/automexia-terminal/src/automexia/update_staging.rs",
+            "automexia-update-helper/src/portable.rs",
+            "automexia-update-helper/src/apply.rs",
+            "automexia-update-helper/tests/apply.rs",
+            "apps/automexia-terminal/src/automexia/update_install.rs",
+            "automexia-update-helper/src/system_package.rs",
+            "automexia-update-helper/tests/system_package.rs",
+            "automexia-update-helper/src/bundle.rs",
+            "automexia-update-helper/tests/bundle.rs",
+            "tools/xtask/src/portable_package_tests.rs",
+            "apps/automexia-terminal/src/automexia/update_background.rs",
+            "apps/automexia-terminal/src/renderer/confirm_quit.rs"
+          ]
+        },
+        "security": {
+          "level": "nightly",
+          "evidence": [
+            "automexia-update/src/release.rs",
+            "automexia-update/src/keys.rs",
+            "automexia-update-helper/src/https.rs",
+            "automexia-update-helper/tests/stage.rs",
+            "apps/automexia-terminal/src/automexia/update_staging.rs",
+            "supply-chain/reviews/2026-12-update-https-client.md",
+            "automexia-update/tests/published_release.rs",
+            "fuzz/fuzz_targets/update_release_metadata.rs",
+            ".github/workflows/nightly.yml#fuzz",
+            "docs/UPDATES-THREAT-MODEL.md#threats-and-required-controls",
+            "automexia-update-helper/src/portable.rs",
+            "automexia-update-helper/tests/apply.rs",
+            "automexia-update-helper/src/system_package.rs",
+            "automexia-update-helper/tests/system_package.rs",
+            "automexia-update-helper/src/bundle.rs",
+            "automexia-update-helper/tests/bundle.rs"
+          ]
+        },
+        "performance": {
+          "level": "nightly",
+          "evidence": [
+            "automexia-update/benches/verify_release.rs",
+            ".github/workflows/nightly.yml#benchmark-build",
+            "tools/ci/qa.py"
+          ],
+          "rationale": "Verification runs once per update check, away from input, render and PTY paths."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "automexia-update/src/release.rs",
+            "automexia-update/src/checksums.rs",
+            "automexia-update/tests/published_release.rs",
+            "automexia-update-helper/src/https.rs",
+            "apps/automexia-terminal/src/automexia/update_staging.rs",
+            "automexia-update-helper/src/portable.rs",
+            "apps/automexia-terminal/src/automexia/update_background.rs"
+          ],
+          "rationale": "Every input has a fixed byte and entry limit, every request and the trial start of a new program a time limit, at most one download is kept and unpacked files are bounded. The helper is a short-lived process. The automatic check runs on one bounded worker and asks at most once an hour."
+        },
+        "storage_hygiene": {
+          "level": "pr",
+          "evidence": [
+            "apps/automexia-terminal/src/automexia/update_staging.rs",
+            "automexia-update-helper/tests/stage.rs",
+            "automexia-update-helper/src/portable.rs",
+            "automexia-update-helper/tests/apply.rs",
+            "apps/automexia-terminal/src/automexia/update_background.rs"
+          ],
+          "rationale": "`amx update check` writes nothing, and the automatic check keeps one bounded record. Staging keeps one private, verified package. Installing keeps one earlier version inside the installation; a file still in use stays until a later update."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "automexia-update/src/release.rs",
+            "automexia-update/tests/published_release.rs",
+            "automexia-update-helper/tests/check.rs",
+            "automexia-update-helper/tests/stage.rs",
+            "automexia-update-helper/src/apply.rs",
+            "automexia-update-helper/src/portable.rs",
+            "automexia-update-helper/tests/apply.rs"
+          ],
+          "rationale": "Every refusal is a typed result; a truncated, altered or unsigned release is never offered or installed, and an interrupted install is put back before anything else changes."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "evidence": [],
+          "rationale": "Nothing is rendered."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#windows-compile",
+            "automexia-update/src/release.rs",
+            "automexia-update-helper/tests/apply.rs"
+          ],
+          "rationale": "Windows compiles the workspace and runs the library and helper tests natively, including replacing a running program. System certificates, proxy settings and an update of a published package are not exercised yet."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            ".github/workflows/ci.yml#quality",
+            "automexia-update/tests/published_release.rs",
+            "automexia-update/tests/conformance.rs",
+            "automexia-update-helper/tests/apply.rs"
+          ]
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#macos-compile",
+            "automexia-update/src/release.rs"
+          ],
+          "rationale": "macOS compiles the library and helper in CI and installs nothing yet; native test execution and system certificates are checked with its apply step."
         }
       }
     }

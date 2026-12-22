@@ -83,6 +83,10 @@ impl Recovery {
     pub fn defers_startup(&self) -> bool {
         matches!(self.phase, Phase::Loading)
     }
+    /// Whether startup is over: no question of recovery is loading or waiting.
+    pub fn settled(&self) -> bool {
+        matches!(self.phase, Phase::Disabled | Phase::Running)
+    }
     /// A terminal that stayed busy was not archived, so its unchanged stamp
     /// must not suppress the next attempt.
     fn capture_failed(&mut self) {

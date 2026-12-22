@@ -137,3 +137,76 @@ fn a_soft_reset_clears_the_mode_without_moving_the_cursor() {
     assert!(!term.mode.contains(Mode::ORIGIN));
     assert_eq!(cursor(&term), (4, 3));
 }
+
+// DECSC saves origin mode with the cursor and DECRC restores it, as xterm does,
+// separately for each screen. A restored row is then read in the frame it was
+// saved in, and an alternate-screen program's DECOM does not outlive it.
+
+fn origin(term: &Crosswords<VoidListener>) -> bool {
+    term.mode.contains(Mode::ORIGIN)
+}
+
+#[test]
+fn decrc_restores_the_origin_mode_that_decsc_saved() {
+    let (mut term, mut parser) = terminal(10, 10);
+    parser.advance(&mut term, b"\x1b[?6h\x1b7\x1b[?6l\x1b8");
+    assert!(origin(&term));
+
+    let (mut term, mut parser) = terminal(10, 10);
+    parser.advance(&mut term, b"\x1b7\x1b[?6h\x1b8");
+    assert!(!origin(&term));
+}
+
+#[test]
+fn decrc_without_a_save_turns_origin_mode_off() {
+    let (mut term, mut parser) = terminal(10, 10);
+    parser.advance(&mut term, b"\x1b[3;7r\x1b[?6h\x1b[2;2H\x1b8");
+    assert!(!origin(&term));
+    assert_eq!(cursor(&term), (0, 0));
+}
+
+#[test]
+fn mode_1048_saves_and_restores_origin_mode_too() {
+    let (mut term, mut parser) = terminal(10, 10);
+    parser.advance(&mut term, b"\x1b[?6h\x1b[?1048h\x1b[?6l\x1b[?1048l");
+    assert!(origin(&term));
+}
+
+#[test]
+fn leaving_the_alternate_screen_restores_the_origin_mode_it_was_entered_with() {
+    // A program that leaves DECOM set does not leave it set in the shell.
+    let (mut term, mut parser) = terminal(10, 10);
+    parser.advance(&mut term, b"\x1b[?1049h\x1b[?6h\x1b[?1049l");
+    assert!(!origin(&term));
+
+    // And a shell that had it set gets it back, with its cursor.
+    let (mut term, mut parser) = terminal(10, 10);
+    parser.advance(
+        &mut term,
+        b"\x1b[2;4r\x1b[?6h\x1b[2;2H\x1b[?1049h\x1b[?6l\x1b[?1049l",
+    );
+    assert!(origin(&term));
+    assert_eq!(cursor(&term), (2, 1));
+}
+
+#[test]
+fn each_screen_saves_its_own_origin_mode() {
+    // The alternate screen's DECSC does not touch the primary screen's.
+    let (mut term, mut parser) = terminal(10, 10);
+    parser.advance(
+        &mut term,
+        b"\x1b[?6h\x1b7\x1b[?1049h\x1b[?6l\x1b7\x1b[?1049l\x1b8",
+    );
+    assert!(origin(&term));
+}
+
+#[test]
+fn a_full_and_a_soft_reset_forget_the_saved_origin_mode() {
+    let (mut term, mut parser) = terminal(10, 10);
+    parser.advance(&mut term, b"\x1b[?6h\x1b7\x1bc\x1b8");
+    assert!(!origin(&term));
+
+    let (mut term, mut parser) = terminal(10, 10);
+    parser.advance(&mut term, b"\x1b[?6h\x1b7\x1b[!p\x1b8");
+    assert!(!origin(&term));
+}
