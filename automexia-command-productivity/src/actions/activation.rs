@@ -438,7 +438,7 @@ fn active_for(entry: &IndexedAction, context: &SearchContext) -> bool {
 }
 
 pub fn validate_search_query(query: &str) -> Result<(), IndexError> {
-    if query.len() > MAX_QUERY_BYTES || query.chars().any(is_unsafe_runtime_character) {
+    if query.len() > MAX_QUERY_BYTES || query.chars().any(automexia_text::is_forbidden) {
         return Err(IndexError::InvalidQuery);
     }
     Ok(())
@@ -647,15 +647,10 @@ pub fn expand_for_shell(
 }
 
 fn validate_insert_value(value: &str) -> Result<(), ExpansionError> {
-    if value.len() > MAX_STRING_BYTES || value.chars().any(is_unsafe_runtime_character) {
+    if value.len() > MAX_STRING_BYTES || value.chars().any(automexia_text::is_forbidden) {
         return Err(ExpansionError::UnsafeValue);
     }
     Ok(())
-}
-
-fn is_unsafe_runtime_character(character: char) -> bool {
-    character.is_control()
-        || matches!(character, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 fn quote_argument(shell: ShellKind, value: &str) -> Result<String, ExpansionError> {

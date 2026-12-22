@@ -295,7 +295,7 @@ fn validate_target(value: &str) -> Result<(), OpenShiftAdapterError> {
     if value.is_empty()
         || value.len() > MAX_IDENTIFIER_BYTES
         || value.starts_with('-')
-        || value.chars().any(unsafe_character)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return Err(OpenShiftAdapterError::new(
             OpenShiftAdapterErrorCode::UnsafeTarget,
@@ -303,19 +303,6 @@ fn validate_target(value: &str) -> Result<(), OpenShiftAdapterError> {
         ));
     }
     Ok(())
-}
-
-#[cfg(feature = "planned-operations")]
-fn unsafe_character(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
 }
 
 #[cfg(feature = "planned-operations")]
@@ -327,7 +314,7 @@ pub fn openshift_versions_match(client_output: &str, server_output: &str) -> boo
 
 #[cfg(feature = "planned-operations")]
 fn parse_version(output: &str) -> Option<[u32; 4]> {
-    if output.len() > 4_096 || output.chars().any(unsafe_character) {
+    if output.len() > 4_096 || output.chars().any(automexia_text::is_forbidden) {
         return None;
     }
     let token = output.split_whitespace().find(|part| {

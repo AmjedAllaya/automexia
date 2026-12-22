@@ -5,10 +5,9 @@ use super::*;
 pub(super) fn safe_editor_text(value: &str, max_bytes: usize, allow_empty: bool) -> bool {
     value.len() <= max_bytes
         && (allow_empty || !value.trim().is_empty())
-        && !value.chars().any(|ch| {
-            ch.is_control()
-                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
+        && !value
+            .chars()
+            .any(automexia_text::is_forbidden_in_shown_text)
 }
 
 impl SettingsView {

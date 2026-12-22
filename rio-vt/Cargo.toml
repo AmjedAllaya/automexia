@@ -101,3 +101,6 @@ harness = false
 [[bench]]
 name = "capture_cold"
 harness = false
+
+[lints]
+workspace = true

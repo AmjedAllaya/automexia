@@ -143,13 +143,21 @@ impl Application<'_> {
         } else {
             settings_catalog::full_catalog_with_palette
         };
-        let Ok(catalog) = build_catalog(
+        let catalog = build_catalog(
             self.settings_revision,
             &self.base_config,
             &self.user_preferences,
             &market,
             &self.config.colors,
-        ) else {
+        );
+        let catalog = if customizations {
+            catalog
+        } else {
+            // The rows show the last answer until this one arrives.
+            self.check_wsl_resources(window_id);
+            self.with_wsl_rows(catalog)
+        };
+        let Ok(catalog) = catalog else {
             tracing::warn!("settings catalogue could not be prepared");
             return;
         };
@@ -244,13 +252,14 @@ impl Application<'_> {
             &market,
             &self.config.colors,
         );
-        let full_catalog = settings_catalog::full_catalog_with_palette(
-            self.settings_revision,
-            &self.base_config,
-            &self.user_preferences,
-            &market,
-            &self.config.colors,
-        );
+        let full_catalog =
+            self.with_wsl_rows(settings_catalog::full_catalog_with_palette(
+                self.settings_revision,
+                &self.base_config,
+                &self.user_preferences,
+                &market,
+                &self.config.colors,
+            ));
         let slot_pages = settings_catalog::slot_page_snapshot_with_config(
             &self.user_preferences,
             &self.config,
@@ -415,6 +424,39 @@ impl Application<'_> {
         window_id: rio_backend::event::WindowId,
         edit: automexia_ui_model::settings::Edit,
     ) {
+        if let Some(request) = crate::settings_wsl::request(edit.id.as_str()) {
+            use automexia_ui_model::settings::{Change, SettingValue};
+            match (request, edit.change) {
+                // Picking a size writes nothing until a profile is applied.
+                (
+                    crate::settings_wsl::Request::Limit,
+                    Change::Set(SettingValue::Number(gib)),
+                ) => self.choose_wsl_limit(edit.revision, Some(gib as u64)),
+                (crate::settings_wsl::Request::Limit, Change::Reset) => {
+                    self.choose_wsl_limit(edit.revision, None)
+                }
+                (
+                    crate::settings_wsl::Request::AfterClose,
+                    Change::Set(SettingValue::Choice(value)),
+                ) => {
+                    if let Some(choice) =
+                        crate::automexia::wsl_resources::after_close::AfterClose::parse(
+                            &value,
+                        )
+                    {
+                        self.choose_wsl_after_close(edit.revision, Some(choice));
+                    }
+                }
+                (crate::settings_wsl::Request::AfterClose, Change::Reset) => {
+                    self.choose_wsl_after_close(edit.revision, None)
+                }
+                (_, Change::Activate) => {
+                    self.activate_wsl_resources(window_id, edit.revision, request)
+                }
+                _ => {}
+            }
+            return;
+        }
         if edit.id.as_str().starts_with("configuration.") {
             let operation = crate::settings_configuration::prepare(
                 self.settings_revision,
