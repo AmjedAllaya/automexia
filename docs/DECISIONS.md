@@ -69,6 +69,7 @@ listed or summarized here.
 | [0113](adr/0113-weekly-release-train.md) | Weekly release train: trunk-based, approved by a person, unsigned alpha first |
 | [0114](adr/0114-in-app-updates.md) | One-click in-app updates: isolated helper, pinned signing keys, rollback, always a click |
 | [0115](adr/0115-workspace-areas-and-cleanup-decisions.md) | Workspace areas, ratchets and cleanup decisions |
+| [0117](adr/0117-command-spacing.md) | Display-only blank lines around commands, the information bar and the completion time |
 
 ## When an ADR is required
 
@@ -158,3 +159,10 @@ integrated shell enters it. It stores nothing and adds no startup or prompt work
 a learned, history-based jump is a separate opt-in decision. A `[places]` table in
 the user `amx.toml` adds names of your own, read only when the command runs; an
 unusable file leaves the built-in places working and says so.
+
+## Command spacing
+
+[ADR 0117](adr/0117-command-spacing.md) lets people add up to four blank lines
+between commands, under the information bar and above the completion time. The
+lines are only drawn, from OSC 133 prompt marks; the terminal grid, shell bytes
+and copied text are unchanged. Storing the choices moves preferences to schema 18.
