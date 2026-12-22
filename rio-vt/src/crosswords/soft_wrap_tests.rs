@@ -203,3 +203,50 @@ fn a_wrap_that_scrolls_with_the_text_is_kept() {
     assert_eq!(row_text(&term, 2), "FGH");
     assert!(wraps(&term, 1));
 }
+
+// A wide character that does not fit at the end of a row leaves a leading spacer
+// there and goes to the start of the next row. Copying up to that spacer takes
+// the character from the next row, never from the row above.
+
+fn copied(
+    term: &mut Crosswords<VoidListener>,
+    ty: SelectionType,
+    row: i32,
+    last_column: usize,
+) -> Option<String> {
+    let mut selection = Selection::new(ty, Pos::new(Line(row), Column(0)), Side::Left);
+    selection.update(Pos::new(Line(row), Column(last_column)), Side::Right);
+    term.selection = Some(selection);
+    term.selection_to_string()
+}
+
+#[test]
+fn a_wrapped_wide_character_is_copied_from_the_next_row() {
+    // "qrstu" fills the first row, so the wrong row would show as a 'q'.
+    for ty in [SelectionType::Simple, SelectionType::Block] {
+        let (mut term, mut parser) = terminal(5, 4);
+        parser.advance(&mut term, "qrstu\r\nabcd\u{754c}".as_bytes());
+        assert_eq!(
+            copied(&mut term, ty, 1, 4).as_deref(),
+            Some("abcd\u{754c}"),
+            "{ty:?}"
+        );
+    }
+}
+
+#[test]
+fn a_wrapped_wide_character_on_the_top_row_needs_no_row_above() {
+    let (mut term, mut parser) = terminal(5, 4);
+    parser.advance(&mut term, "abcd\u{754c}".as_bytes());
+    assert_eq!(
+        copied(&mut term, SelectionType::Simple, 0, 4).as_deref(),
+        Some("abcd\u{754c}")
+    );
+    // The size-limited copy walks the same cells.
+    let bounded = term.bounds_to_string_bounded(
+        Pos::new(Line(0), Column(0)),
+        Pos::new(Line(0), Column(4)),
+        64,
+    );
+    assert_eq!(bounded.ok().as_deref(), Some("abcd\u{754c}"));
+}

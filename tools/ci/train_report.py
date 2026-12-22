@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import os
 import re
 import sys
@@ -29,9 +30,12 @@ from pathlib import Path
 from typing import Any
 
 import changelog_assemble as changelog
+import config_roundtrip
 import github_state_audit as audit
 import release_train
 import rehearsal_evidence
+import release_metrics
+import train_freeze
 import train_issue
 from release_identity import assert_newer, split_version
 from release_train import TrainError, clean, code_span
@@ -42,6 +46,7 @@ EVIDENCE_WINDOW = datetime.timedelta(days=8)
 # A workflow run that ended this way is a problem found, not merely an absent result.
 FAILED_RUNS = ("failure", "timed_out", "startup_failure")
 CUT_MARKER = "<!-- automexia-train:cut -->"
+METRICS_MARKER = "<!-- automexia-train:metrics -->"
 MAX_PREVIEW_LINES = 200
 MAX_PREVIEW_CHARS = 20000
 MAX_REASONS_IN_A_ROW = 3
@@ -243,12 +248,20 @@ def row_workflow(state: Mapping[str, Any], now: datetime.datetime, key: str, nam
     return row(PASS, f"a run passed on {day}", link)
 
 
-def row_upgrade(upgrade: Mapping[str, str] | None) -> Row:
+def row_upgrade(upgrade: Mapping[str, str] | None, candidate: Mapping[str, Any]) -> Row:
+    """The upgrade gate's result. While the owner keeps it in warn mode, it does not stop a release."""
     title = "Upgrade and configuration round trip passes"
-    fix = "Not built yet: release-train step 18 adds this gate."
+    fix = "Run the Release train workflow in mode rehearse and fix what the upgrade check reports."
     if upgrade is None:
-        return Row("upgrade", title, NOT_RUN, "the upgrade gate does not exist yet", fix, True, True)
-    return Row("upgrade", title, upgrade["state"], upgrade["detail"], fix, True, True, upgrade.get("link"))
+        return Row("upgrade", title, NOT_RUN, "no upgrade result was given to this report", fix, True, True)
+    # A failure quotes what a release binary printed, so it goes into a code span.
+    state, detail = upgrade["state"], upgrade["detail"]
+    detail = code_span(detail) if state == FAIL else detail
+    blocks = upgrade.get("mode") != "warn"
+    commit = upgrade.get("commit")
+    if commit and candidate["status"] == "found" and commit != candidate["head"]:
+        state, detail = NOT_RUN, f"the upgrade was tried for another commit, {commit[:12]}"
+    return Row("upgrade", title, state, detail, fix, blocks, blocks, upgrade.get("link"))
 
 
 def row_signing(candidate: Mapping[str, Any], channel: str) -> Row:
@@ -305,7 +318,7 @@ def rows_for(state: Mapping[str, Any], candidate: Mapping[str, Any], evidence: M
         row_workflow(state, now, "deep-assurance", "deep_assurance", "Deep assurance green within eight days",
                      "Run the Deep assurance workflow (nightly.yml) on the default branch and fix what fails.",
                      False, True),
-        row_upgrade(upgrade),
+        row_upgrade(upgrade, candidate),
         row_signing(candidate, channel),
         row_controlled(controlled),
         row_dogfooding(dogfood),
@@ -319,6 +332,19 @@ def rows_for(state: Mapping[str, Any], candidate: Mapping[str, Any], evidence: M
 # ---------------------------------------------------------------------------------------
 # The report
 # ---------------------------------------------------------------------------------------
+
+
+def freeze_summary(client: train_issue.Github, environ: Mapping[str, str], default_branch: str,
+                   now: datetime.datetime) -> dict[str, Any]:
+    """Which freeze applies now, and which release-fix pull requests went through the release freeze."""
+    table = train_freeze.windows(environ)
+    week = train_freeze.phase_of(now, table)[1]
+    facts = train_freeze.facts(client, environ, default_branch, week)
+    phase, week, reason = train_freeze.current_state(now, table, facts)
+    overrides = []
+    if phase == "release":
+        overrides = train_freeze.merged_overrides(client, train_freeze.cut_time(week, table))
+    return {"phase": phase, "week": week, "reason": reason, "overrides": overrides}
 
 
 def build(state: Mapping[str, Any], candidate: Mapping[str, Any], evidence: Mapping[str, Any] | None,
@@ -375,11 +401,27 @@ def _cell(text: str) -> str:
     return " ".join(text.split()).replace("|", "\\|")
 
 
-def _fenced(text: str) -> str:
+def _fenced(text: str, language: str = "text") -> str:
     """Plain text in a code block whose fence is longer than any run of backticks inside."""
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * max(3, longest + 1)
-    return f"{fence}text\n{text}\n{fence}"
+    return f"{fence}{language}\n{text}\n{fence}"
+
+
+FREEZE_LINES = {
+    "open": "No freeze: {reason}.",
+    "pipeline": ("Pipeline freeze: changes to the workflows, release tooling, packaging and shell integration wait "
+                 "until the {week} train closes."),
+    "release": "Release freeze: every change waits until the {week} train closes.",
+}
+
+
+def _freeze_section(freeze: Mapping[str, Any]) -> list[str]:
+    lines = ["", "### Freeze", "", FREEZE_LINES[freeze["phase"]].format(week=freeze["week"], reason=freeze["reason"])]
+    if freeze["phase"] == "release":
+        overrides = ", ".join(f"#{number}" for number in freeze["overrides"]) or "none"
+        lines.append(f"Release fixes merged during the freeze (the override): {overrides}.")
+    return lines
 
 
 def render(report: Mapping[str, Any], preview: str) -> str:
@@ -413,9 +455,29 @@ def render(report: Mapping[str, Any], preview: str) -> str:
             lines += ["", "### What to do", ""]
             for row in sorted(todo, key=lambda item: not item[blocking]):
                 lines.append(f"- **{row['title']}** ({'blocks' if row[blocking] else 'does not block'}): {row['fix']}")
+    if report.get("freeze"):
+        lines += _freeze_section(report["freeze"])
     lines += ["", "### What ships next", ""]
     lines.append(_fenced(preview) if preview else "No changelog fragment is waiting.")
+    metrics = report.get("metrics")
+    if metrics:
+        lines += ["", "### Delivery metrics", ""]
+        lines.append(f"Not available: {code_span(metrics['error'])}." if "error" in metrics
+                     else release_metrics.table(metrics))
     return "\n".join(lines) + "\n"
+
+
+def delivery_metrics(client: train_issue.Github, now: datetime.datetime) -> dict[str, Any]:
+    """The delivery measures, or why they could not be read. They inform and never decide."""
+    try:
+        return release_metrics.compute(release_metrics.collect(client, now), now)
+    except TrainError as error:
+        return {"error": clean(error, 150)}
+
+
+def metrics_comment(metrics: Mapping[str, Any]) -> str:
+    return (f"{METRICS_MARKER}\nDelivery metrics when this train closed.\n\n"
+            f"{_fenced(json.dumps(metrics, indent=1, sort_keys=True), 'json')}\n")
 
 
 def cut_comment(candidate: Mapping[str, Any]) -> str:
@@ -438,11 +500,14 @@ def open_train_weeks(state: Mapping[str, Any]) -> set[str] | None:
 
 
 def publish(client: train_issue.Github, root: Path, state: Mapping[str, Any], evidence: Mapping[str, Any] | None,
-            now: datetime.datetime, channel: str, write: bool) -> dict[str, Any]:
+            now: datetime.datetime, channel: str, write: bool,
+            environ: Mapping[str, str] | None = None, upgrade: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Build the report and, when allowed, put it in the week's train issue."""
     release_train.validate_state(state)
     candidate = collect_candidate(client, state["default_branch"])
-    report = build(state, candidate, evidence, now, channel)
+    report = build(state, candidate, evidence, now, channel, upgrade=upgrade)
+    report["freeze"] = freeze_summary(client, environ or {}, state["default_branch"], now)
+    report["metrics"] = delivery_metrics(client, now)
     markdown = render(report, preview_text(root))
     actions: list[str] = []
     number = None
@@ -452,8 +517,12 @@ def publish(client: train_issue.Github, root: Path, state: Mapping[str, Any], ev
             actions.append("created the labels " + ", ".join(created_labels))
         weeks = open_train_weeks(state)
         if weeks is not None:
-            actions += [f"closed the finished train issue #{item}"
-                        for item in train_issue.close_finished(client, report["train"], weeks)]
+            for item in train_issue.close_finished(client, report["train"], weeks):
+                actions.append(f"closed the finished train issue #{item}")
+                # The issue keeps the history; artifacts expire.
+                if "error" not in report["metrics"]:
+                    train_issue.upsert_comment(client, item, METRICS_MARKER, metrics_comment(report["metrics"]),
+                                               "delivery metrics")
         number, created = train_issue.ensure_issue(client, report["train"])
         if created:
             actions.append("created the train issue")
@@ -499,6 +568,7 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--now", required=True, help="the current UTC time, such as 2026-12-25T14:41:00Z")
     command.add_argument("--root", type=Path, default=release_train.ROOT, help="the checkout the state was read from")
     command.add_argument("--evidence", type=Path, help="the rehearsal evidence record, when one exists")
+    command.add_argument("--upgrade", type=Path, help="the folder of upgrade check results, when one exists")
     command.add_argument("--channel", default=release_train.DEFAULT_CHANNEL, choices=release_train.CHANNELS)
     command.add_argument("--dry-run", action="store_true", help="report only: write nothing to GitHub")
     command.add_argument("--out", type=Path, help="also write the JSON report here")
@@ -519,7 +589,10 @@ def run(argv: list[str] | None, environ: Mapping[str, str],
         raise TrainError("the state was collected from another repository")
     now = release_train.parse_time(args.now, "--now")
     client = client_factory(api_url, token, repository)
-    result = publish(client, args.root, state, read_evidence(args.evidence), now, args.channel, not args.dry_run)
+    mode = "block" if environ.get("AUTOMEXIA_UPGRADE_GATE") == "block" else "warn"
+    upgrade = None if args.upgrade is None else config_roundtrip.summarize(args.upgrade, mode)
+    result = publish(client, args.root, state, read_evidence(args.evidence), now, args.channel, not args.dry_run,
+                     environ, upgrade)
     release_train.emit(result, args.out, args.text)
     return 0
 
@@ -529,7 +602,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     changelog.use_utf8_output()
     try:
         return run(argv, os.environ if environ is None else environ, client_factory)
-    except (audit.AuditError, TrainError, OSError) as error:
+    except (audit.AuditError, TrainError, config_roundtrip.RoundTripError, OSError) as error:
         print(f"train_report: error: {clean(error, 300)}", file=sys.stderr)
         return 2
 

@@ -21,7 +21,8 @@ MAX_PROBE_BYTES = 4096
 PROBE_TIMEOUT = 20
 VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
 RUST_WORKFLOWS = ("ci.yml", "release.yml", "nightly.yml",
-                  "accessibility-native.yml", "windows-editor-native.yml", "performance-trend.yml")
+                  "accessibility-native.yml", "windows-editor-native.yml", "performance-trend.yml",
+                  "real-agent-sessions.yml")
 COMPILER_EXECUTABLE_ENV = ("RUSTC", "RUSTDOC", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTDOC")
 CACHE_DOCS = ("docs/CI-ASSURANCE.md", ".github/FREE-PRIVATE-PRODUCTION-SETUP.md")
 COMPILER_DOCS = (".github/TOOLCHAIN-POLICY.md",)

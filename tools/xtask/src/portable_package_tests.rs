@@ -39,6 +39,42 @@ fn portable_resource_copy_is_bounded_and_preserves_layout() {
 }
 
 #[test]
+fn only_published_portable_targets_have_a_receipt() {
+    for target in [
+        "x86_64-apple-darwin",
+        "riscv64gc-unknown-linux-gnu",
+        "linux",
+    ] {
+        let receipt = super::install_receipt::portable_receipt(target);
+        assert!(receipt.is_err(), "{target}");
+    }
+}
+
+#[test]
+fn system_packages_say_which_package_they_are() {
+    use super::install_receipt::{system_receipt, write_system_receipts};
+
+    let output = tempfile::tempdir().unwrap();
+    let target = "aarch64-unknown-linux-gnu";
+    let written = write_system_receipts(output.path(), target).unwrap();
+    for (path, format) in written.iter().zip(["deb", "rpm"]) {
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            format!(
+                "{{\"schema\":1,\"package\":\"linux-{format}\",\"arch\":\"arm64\"}}\n"
+            )
+        );
+    }
+    for (format, target) in [
+        ("msi", "x86_64-unknown-linux-gnu"),
+        ("deb", "x86_64-pc-windows-msvc"),
+        ("rpm", "riscv64gc-unknown-linux-gnu"),
+    ] {
+        assert!(system_receipt(format, target).is_err(), "{format} {target}");
+    }
+}
+
+#[test]
 fn portable_packages_preserve_all_runtime_binaries_and_target_names() {
     // Windows ships bsdtar with ZIP support; GNU tar uses tar.gz here.
     let native_extension = if cfg!(windows) { "zip" } else { "tar.gz" };
@@ -58,6 +94,7 @@ fn portable_packages_preserve_all_runtime_binaries_and_target_names() {
             "amx",
             "automexia-suggestion-helper",
             "automexia-ssh-helper",
+            "automexia-update-helper",
         ];
         for name in names {
             let path = source.join(format!("{name}{suffix}"));
@@ -107,6 +144,19 @@ fn portable_packages_preserve_all_runtime_binaries_and_target_names() {
             }
             assert!(!extracted.join("OpenConsole.exe").exists());
         }
+        // The library an installed copy updates with has to read the receipt.
+        let receipt = fs::read(extracted.join(automexia_update::RECEIPT_FILE)).unwrap();
+        let arch = if target.starts_with("x86_64") {
+            automexia_update::Arch::X64
+        } else {
+            automexia_update::Arch::Arm64
+        };
+        let package = if target.contains("windows") {
+            automexia_update::Package::WindowsPortable(arch)
+        } else {
+            automexia_update::Package::LinuxPortable(arch)
+        };
+        assert_eq!(automexia_update::parse_receipt(&receipt), Ok(package));
         for name in names {
             let path = extracted.join(format!("{name}{suffix}"));
             assert_eq!(
@@ -141,6 +191,7 @@ fn portable_packages_reject_missing_vendor_runtime_before_replacing_staging() {
             "amx.exe",
             "automexia-suggestion-helper.exe",
             "automexia-ssh-helper.exe",
+            "automexia-update-helper.exe",
         ]
         .into_iter()
         .chain(WINDOWS_VENDOR_FILES)
@@ -169,6 +220,7 @@ fn portable_packages_reject_missing_companions_before_replacing_staging() {
         "amx.exe",
         "automexia-suggestion-helper.exe",
         "automexia-ssh-helper.exe",
+        "automexia-update-helper.exe",
     ] {
         let temporary = tempfile::tempdir().unwrap();
         let source = temporary.path().join("release");
@@ -182,6 +234,7 @@ fn portable_packages_reject_missing_companions_before_replacing_staging() {
             "amx.exe",
             "automexia-suggestion-helper.exe",
             "automexia-ssh-helper.exe",
+            "automexia-update-helper.exe",
         ] {
             if name != missing {
                 fs::write(source.join(name), name).unwrap();
@@ -211,6 +264,7 @@ fn portable_archive_bytes_ignore_input_mtimes() {
         "amx",
         "automexia-suggestion-helper",
         "automexia-ssh-helper",
+        "automexia-update-helper",
     ] {
         fs::write(source.join(name), b"unchanged fixture bytes").unwrap();
     }

@@ -287,6 +287,25 @@ class OtherRowTests(unittest.TestCase):
         for state in ("pass", "fail", "unknown"):
             row = rows(build(upgrade={"state": state, "detail": "d"}))["upgrade"]
             self.assertEqual(row["state"], state)
+            self.assertTrue(row["blocks_alpha"] and row["blocks_stable"])
+
+    def test_upgrade_warn_mode_reports_without_stopping_a_release(self) -> None:
+        broken = {"state": "fail", "detail": "linux-x64: `window.old` is not read", "mode": "warn"}
+        result = build(evidence=passed_evidence(), upgrade=broken)
+        row = rows(result)["upgrade"]
+        self.assertEqual((row["state"], row["blocks_alpha"], row["blocks_stable"], result["decision"]),
+                         ("warn", False, False, "go"))
+        self.assertEqual(row["detail"], report_tool.code_span(broken["detail"]), "printed output was not quoted")
+        blocking = build(evidence=passed_evidence(), upgrade={**broken, "mode": "block"})
+        self.assertEqual((rows(blocking)["upgrade"]["state"], blocking["decision"]), ("fail", "no-go"))
+
+    def test_an_upgrade_result_for_another_commit_proves_nothing(self) -> None:
+        passed = {**UPGRADE, "mode": "block", "commit": HEAD}
+        self.assertEqual(rows(build(upgrade=passed))["upgrade"]["state"], "pass")
+        stale = rows(build(upgrade={**passed, "commit": "f" * 40}))["upgrade"]
+        self.assertEqual((stale["state"], "another commit, ffffffffffff" in stale["detail"]), ("not run", True))
+        unknown = rows(build(found=NONE, upgrade=passed))["upgrade"]
+        self.assertEqual(unknown["state"], "pass")
 
     def test_signing_follows_the_gate_for_alpha(self) -> None:
         for gate, expected in (("success", "pass"), ("failure", "fail"), ("pending", "not run"), ("missing", "not run"),
@@ -366,6 +385,21 @@ class RenderTests(unittest.TestCase):
             self.assertIn(wording, report_tool.render(build(found=candidate(behind=behind)), ""))
         self.assertNotIn("behind", report_tool.render(build(), ""))
         self.assertIn("Release pull request: no release pull request is open.", report_tool.render(build(found=NONE), ""))
+
+
+class FreezeSectionTests(unittest.TestCase):
+    def test_each_phase_is_said_in_words_and_only_the_release_freeze_names_overrides(self) -> None:
+        for phase, wording in (("open", "No freeze: the release train is not on."), ("pipeline", "Pipeline freeze:"),
+                               ("release", "Release freeze:")):
+            result = build()
+            result["freeze"] = {"phase": phase, "week": "2026-W52", "reason": "the release train is not on",
+                                "overrides": [12, 15]}
+            page = report_tool.render(result, "")
+            self.assertIn(wording, page)
+            self.assertEqual("(the override): #12, #15." in page, phase == "release", phase)
+        result["freeze"]["overrides"] = []
+        self.assertIn("(the override): none.", report_tool.render(result, ""))
+        self.assertNotIn("### Freeze", report_tool.render(build(), ""))
 
 
 class PreviewTests(unittest.TestCase):
@@ -508,8 +542,9 @@ class PublishTests(unittest.TestCase):
                 self.assertEqual(self.api.issue(number)["body"], broken)
 
     def test_one_comment_names_the_release_pull_request_and_is_updated_in_place(self) -> None:
-        self.api.pulls = [{"number": 7, "head": {"ref": f"train/{VERSION}", "sha": HEAD,
-                                                  "repo": {"full_name": train_fake.REPOSITORY}}}]
+        self.api.pulls = [{"number": 7, "created_at": "2026-12-25T14:45:00Z",
+                           "head": {"ref": f"train/{VERSION}", "sha": HEAD,
+                                    "repo": {"full_name": train_fake.REPOSITORY}}}]
         number = self.publish()["issue"]
         (comment,) = self.api.comments[number]
         self.assertTrue(comment["body"].startswith(report_tool.CUT_MARKER))
@@ -545,6 +580,40 @@ class PublishTests(unittest.TestCase):
         for issue in (open_pr_week, later, human, other, pull):
             self.assertEqual(issue["state"], "open", issue["title"])
 
+    def releases(self) -> None:
+        for number, day in enumerate(("2026-11-29", "2026-12-06", "2026-12-13", "2026-12-20"), 1):
+            self.api.releases.append({"tag_name": f"v1.4.{number}-alpha", "published_at": f"{day}T18:00:00Z",
+                                      "body": "Notes", "assets": []})
+            self.api.tag_dates[f"v1.4.{number}-alpha"] = f"{day}T06:00:00Z"
+
+    def test_the_report_shows_the_delivery_measures(self) -> None:
+        self.releases()
+        result = self.publish()
+        body = self.api.issue(result["issue"])["body"]
+        self.assertIn("### Delivery metrics", body)
+        self.assertIn("| Deployment frequency | 1.0 releases per week |", body)
+        self.assertEqual(result["metrics"]["releasing_weeks"], 4)
+        self.assertEqual(self.publish()["actions"], [])
+
+    def test_a_closed_train_issue_keeps_its_measures(self) -> None:
+        self.releases()
+        old = self.api.add_issue(3, "Release train 2026-W50")
+        self.publish()
+        self.assertEqual(old["state"], "closed")
+        (comment,) = self.api.comments[3]
+        self.assertTrue(comment["body"].startswith(report_tool.METRICS_MARKER))
+        block = comment["body"].split("```json\n", 1)[1].split("\n```", 1)[0]
+        self.assertEqual(json.loads(block)["releasing_weeks"], 4)
+
+    def test_measures_that_cannot_be_read_do_not_stop_the_report(self) -> None:
+        self.api.faults.append(("GET", "/releases?", 500))
+        old = self.api.add_issue(3, "Release train 2026-W50")
+        result = self.publish()
+        body = self.api.issue(result["issue"])["body"]
+        self.assertIn("### Delivery metrics\n\nNot available: ", body)
+        self.assertIn("**Decision: NO-GO**", body)
+        self.assertEqual((old["state"], self.api.comments.get(3)), ("closed", None))
+
     def test_nothing_is_closed_when_the_open_pull_requests_are_not_known(self) -> None:
         old = self.api.add_issue(3, "Release train 2026-W50")
         for pulls in (None, {"train": [], "truncated": True}):
@@ -558,6 +627,29 @@ class PublishTests(unittest.TestCase):
         report_tool.publish(self.api, self.root, self.state, None,
                             datetime.datetime(2027, 1, 4, 10, tzinfo=datetime.timezone.utc), "alpha", True)
         self.assertEqual(old["state"], "closed")
+
+    def test_the_release_freeze_and_its_overrides_are_named(self) -> None:
+        self.api.add_issue(3, "Release train 2026-W52")
+        self.api.pulls = [{"number": 7, "state": "open", "created_at": "2026-12-25T14:45:00Z",
+                           "head": {"ref": f"train/{VERSION}", "sha": HEAD, "repo": {"full_name": train_fake.REPOSITORY}}}]
+        def fix(number: int, merged: str | None) -> dict:
+            return {"number": number, "title": "x", "labels": ["release-fix"], "state": "closed",
+                    "pull_request": {"merged_at": merged}}
+        self.api.issues += [fix(20, "2026-12-26T09:00:00Z"), fix(21, "2026-12-25T10:00:00Z"), fix(22, None),
+                            {"number": 23, "title": "x", "labels": ["release-fix"], "state": "open"}]
+        saturday = datetime.datetime(2026, 12, 26, 12, tzinfo=datetime.timezone.utc)
+        self.state["collected_at"] = "2026-12-26T12:00:00Z"
+        result = report_tool.publish(self.api, self.root, self.state, None, saturday, "alpha", True,
+                                     {"AUTOMEXIA_RELEASE_TRAIN": "on"})
+        self.assertEqual((result["freeze"]["phase"], result["freeze"]["overrides"]), ("release", [20]))
+        self.assertIn("Release freeze: every change waits", self.api.issue(3)["body"])
+        self.assertIn("#20.", self.api.issue(3)["body"])
+
+    def test_a_train_that_is_not_on_freezes_nothing(self) -> None:
+        self.state["collected_at"] = "2026-12-26T12:00:00Z"
+        saturday = datetime.datetime(2026, 12, 26, 12, tzinfo=datetime.timezone.utc)
+        result = report_tool.publish(self.api, self.root, self.state, None, saturday, "alpha", False, {})
+        self.assertEqual(result["freeze"]["phase"], "open")
 
     def test_the_state_must_be_valid(self) -> None:
         self.state["schema"] = 99
@@ -699,6 +791,28 @@ class CommandLineTests(unittest.TestCase):
         code, _, err = self.run_cli(*self.arguments("--evidence", str(record), "--dry-run"))
         self.assertEqual(code, 2)
         self.assertIn("rehearsal evidence is not valid", err)
+
+    def upgrade_row(self, folder: Path, variable: str | None) -> dict:
+        out = self.work / "report.json"
+        environ = self.environ if variable is None else {**self.environ, "AUTOMEXIA_UPGRADE_GATE": variable}
+        code, _, err = self.run_cli(*self.arguments("--upgrade", str(folder), "--dry-run", "--out", str(out)),
+                                    environ=environ)
+        self.assertEqual((code, err), (0, ""))
+        return rows(json.loads(out.read_text(encoding="utf-8")))["upgrade"]
+
+    def test_the_owners_setting_decides_whether_a_missing_upgrade_result_stops(self) -> None:
+        for variable, blocks in ((None, False), ("", False), ("warn", False), ("block", True)):
+            row = self.upgrade_row(self.work / "no-results", variable)
+            self.assertEqual((row["state"], row["detail"], row["blocks_alpha"]),
+                             ("not run", "the upgrade gate gave no result", blocks), variable)
+
+    def test_an_invalid_upgrade_result_is_an_error(self) -> None:
+        folder = self.work / "results"
+        folder.mkdir()
+        (folder / "upgrade-linux-x64.json").write_text('{"schema": 1}', encoding="utf-8")
+        code, _, err = self.run_cli(*self.arguments("--upgrade", str(folder), "--dry-run"))
+        self.assertEqual(code, 2)
+        self.assertIn("is not an upgrade result", err)
 
     def test_wrong_inputs_are_errors_with_status_2(self) -> None:
         cases = (

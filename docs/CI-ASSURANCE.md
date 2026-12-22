@@ -42,11 +42,12 @@ repository has since become public, which removes that plan limit; see
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
-| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, the Saturday rehearsal of that pull request, the weekly go/no-go report and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan), [Release train preparation](#release-train-preparation), [Release train rehearsal](#release-train-rehearsal) and [Release train report](#release-train-report) |
+| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, the Saturday rehearsal of that pull request, the upgrade check of what it built, the weekly go/no-go report and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan), [Release train preparation](#release-train-preparation), [Release train rehearsal](#release-train-rehearsal) and [Release train report](#release-train-report) |
+| `.github/workflows/release-freeze.yml` | Tells every pull request on `main` whether it lands in the release train's freeze; reports by default, see [Release freeze check](#release-freeze-check) |
 | `.github/workflows/train-pr-gate.yml` | Judges pull requests from `train/` branches only: the allowed files, generator equality and the reviewed notes; see [Release train preparation](#release-train-preparation) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
 | `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI, first-alpha build or release train rehearsal run whose only failures are hosted jobs that never received a runner (and the first-alpha gate that follows them), within a per-workflow attempt budget; see [Runner capacity retry](#runner-capacity-retry) |
-| `.github/workflows/nightly.yml` | Manual deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence |
+| `.github/workflows/nightly.yml` | Deep fuzz/Miri/sanitizer/package work plus opt-in controlled native/resource/benchmark evidence, started by hand or each Thursday by the [release train](#release-train-deep-assurance) |
 | `.github/workflows/performance-trend.yml` | Weekly hosted Linux run of the same-run speedup rules, with the trend history and drift check (also manual) |
 | `.github/workflows/f5-openssh-assurance.yml` | Manual exact-commit controlled OpenSSH evidence |
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
@@ -168,8 +169,8 @@ before a pull request meets it:
   or registry outage does not open an issue.
 - It compiles nothing and installs no Rust toolchain: it downloads the same
   pinned `cargo-audit` binary as `ci.yml`. A run takes about two minutes of
-  hosted Linux time. The fuzz and sanitizer workflows stay manual; scheduling
-  them is planned (release-train step 19).
+  hosted Linux time. The fuzz and sanitizer work has no schedule of its own; the
+  [release train](#release-train-deep-assurance) starts it once a week.
 - A pull request that changes the workflow file runs the audit once without
   touching any issue, so the workflow is exercised before it reaches `main`.
 - Setting the repository variable `AUTOMEXIA_DEPENDENCY_WATCH` to `off` skips the
@@ -198,7 +199,7 @@ decision rules are described in the [release train runbook](RELEASE-TRAIN.md#ski
 
 | Property | Value |
 |---|---|
-| Schedule | Thursdays (preview) and Fridays at 14:41 UTC, plus manual dispatch and a dry run for pull requests that change the workflow or the tool |
+| Schedule | Thursdays (preview) and Fridays at 14:41 UTC, the [deep assurance](#release-train-deep-assurance) start on Thursdays at 18:37 UTC, plus manual dispatch and a dry run for pull requests that change the workflow or the tool |
 | Cost | One hosted Linux job of a few minutes, hard-stopped at 10 minutes |
 | Permissions | `contents`, `actions`, `checks`, `issues` and `pull-requests`, all read-only; no secrets in the plan job, no write access anywhere |
 | Off switch | The repository variable `AUTOMEXIA_RELEASE_TRAIN`. A scheduled run acts only when it is `plan-only` or `on`; unset, `off` or anything else does nothing. A manual dispatch always runs, and a pull request from this repository runs the same plan against the live repository |
@@ -291,6 +292,48 @@ every job, the three read permissions of the decision, the record job's one writ
 absence of secrets. `test_train_rehearsal.py` drives the decision and the comment against
 an in-memory GitHub with the same path allowlist as the real client.
 
+## Release train deep assurance
+
+`nightly.yml` keeps no schedule of its own. On Thursdays at 18:37 UTC the release train's
+`Start the weekly deep assurance` job starts it on the default branch with scope `all`, so
+every schedule of the train is in one file and the go/no-go report finds a result of the
+week. The deep assurance runs as its own workflow: it holds up no train run, it can be
+re-run on its own, and a manual run counts the same. Jobs that need self-hosted hardware
+are skipped unless their repository variables are set.
+
+| Property | Value |
+|---|---|
+| Runs when | The Thursday cron, with `AUTOMEXIA_RELEASE_TRAIN` set to `on` and `AUTOMEXIA_TRAIN_DEEP` not `off` |
+| Cost | The hosted jobs of the deep assurance, several runner hours a week |
+| Permissions | `actions: write` for this one job, which only starts `nightly.yml` |
+| Result | The deep assurance row of the report: green within eight days, a warning for alphas and required for stable releases |
+
+The contract freezes the whole job, so its one write can only start that workflow on the
+default branch, and still refuses a schedule in `nightly.yml`.
+
+## Release train upgrade check
+
+After a rehearsal that succeeded, `Upgrade check inputs` downloads its bundle and the
+newest published release older than the candidate, verifies that release's signature with
+the public release key and every package against its `SHA256SUMS`, and lays the portable
+packages out per platform. `Upgrade check` then runs `tools/ci/config_roundtrip.py run` on
+Linux, Windows and macOS. Each job runs the two releases' executables with a throwaway
+home and configuration directory and without tokens in their environment (see the
+[runbook](RELEASE-TRAIN.md)).
+
+| Property | Value |
+|---|---|
+| Runs when | After a successful rehearsal of the train |
+| Cost | One Linux job of a few minutes and one short job on each of the three standard hosted runners, hard-stopped at 15 and 20 minutes |
+| Permissions | `contents` and `actions` read; no secrets, no write of any kind |
+| Modes | `warn` (default) reports and never fails or stops a release; `block` when `AUTOMEXIA_UPGRADE_GATE` is `block` |
+| Evidence | The `upgrade-result-<platform>` artifacts, the job summaries and the upgrade row of the report |
+
+The contract freezes both jobs' dependencies, conditions, runners, read-only permissions
+and that the tool runs from the default branch's checkout, with only the fixtures coming
+from the candidate. `test_config_roundtrip.py` drives the choice of the previous release,
+the verification, the extraction and every check with in-memory releases.
+
 ## Release train report
 
 The `report` job builds the week's go/no-go report after the plan (and the release pull
@@ -311,6 +354,31 @@ The contract freezes the job's condition, its write condition, the dry-run switc
 permissions and that the tools run from the code checkout. `test_train_report.py` covers
 every row, the decision, the page against golden files and the writes against an in-memory
 GitHub with the same path allowlist as the real client.
+
+The report also reads the releases, the merged pull requests, the incident and train issues,
+the runs of the release build and of CI on `main`, and the open issues, for its
+[delivery metrics](RELEASE-TRAIN.md#delivery-metrics). These are bounded, read-only requests
+within the permissions above. A failed read is shown in the report and changes no decision.
+`test_release_metrics.py` holds one test for each definition.
+
+## Release freeze check
+
+`.github/workflows/release-freeze.yml` runs on the pull request events that can change the
+answer (opened, synchronize, reopened, labeled, unlabeled, ready for review), with the
+tool from the base commit. It reads the event file, the week's train issue and release pull
+request and, for the pipeline freeze, the changed file names. It writes nothing.
+
+| Property | Value |
+|---|---|
+| Cost | One hosted Linux job of seconds, hard-stopped at 5 minutes |
+| Permissions | `contents`, `issues` and `pull-requests` read; no secrets |
+| Off switch | `AUTOMEXIA_FREEZE_MODE=off`; a freeze also needs `AUTOMEXIA_RELEASE_TRAIN=on` |
+| Modes | `report` (default) never fails; `enforce` fails a frozen pull request and fails closed when GitHub cannot be read |
+
+The contract freezes its triggers, permissions, the base-commit checkout, the event-file
+input and the absence of any write, secret or pull request code. `test_train_freeze.py`
+covers every window edge, every way a train freezes nothing, the override, the file and
+pull request paging and both modes against an in-memory GitHub.
 
 ## Main policy
 
@@ -393,9 +461,10 @@ carry the `Rehearsal / ` prefix. If a gate fails again for a real reason, the
 next attempt stops the retry, and the attempt budget bounds the cost either way.
 The re-run builds and signs the same commit with the same
 secret as the first attempt and never publishes: publication stays the owner's
-separate step. Of the release train's jobs, only the `Rehearsal / ` ones are
-ever re-run: a lost runner in any other job leaves the whole run alone, because
-those jobs write to the repository and have their own schedule. Each decision is printed as one
+separate step. Of the release train's jobs, only the `Rehearsal / ` and
+`Upgrade check` ones are ever re-run: they only read. A lost runner in any other
+job leaves the whole run alone, because those jobs write to the repository and
+have their own schedule. Each decision is printed as one
 JSON line and added to the job summary, including why a run was not re-run.
 
 - The workflow checks out only the default branch and calls the Actions API. It
