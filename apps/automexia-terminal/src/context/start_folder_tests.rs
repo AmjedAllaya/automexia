@@ -2,6 +2,7 @@
 //! that cannot be used must not stop the session from starting.
 
 use super::*;
+use crate::event::VoidListener;
 use std::sync::Mutex;
 
 #[derive(Clone, Default)]
