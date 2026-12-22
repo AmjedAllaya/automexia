@@ -17,7 +17,6 @@ pub enum Direction {
 }
 
 impl Direction {
-    #[allow(unused)]
     pub fn opposite(self) -> Self {
         match self {
             Side::Right => Side::Left,

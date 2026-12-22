@@ -131,7 +131,6 @@ impl AtlasAllocator {
     }
 
     /// Clear all allocations and reset the atlas
-    #[allow(dead_code)]
     pub fn clear(&mut self) {
         self.shelves.clear();
     }
@@ -143,7 +142,6 @@ impl AtlasAllocator {
     }
 
     /// Get the atlas dimensions
-    #[allow(dead_code)]
     pub fn dimensions(&self) -> (u16, u16) {
         (self.width, self.height)
     }

@@ -1116,9 +1116,7 @@ pub struct Renderer {
     pub confirm_quit: confirm_quit::ConfirmQuit,
     pub scrollbar: scrollbar::Scrollbar,
     pub session_footer: session_footer::SessionFooter,
-    #[allow(unused)]
     pub option_as_alt: String,
-    #[allow(unused)]
     pub macos_use_unified_titlebar: bool,
     // Dynamic background keep track of the original bg color and
     // the same r,g,b with the mutated alpha channel.

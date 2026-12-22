@@ -253,7 +253,6 @@ impl Endianness {
 }
 
 /// Parser errors.
-#[allow(dead_code)]
 #[derive(Debug)]
 pub enum ParserError {
     /// Ran out of bytes.

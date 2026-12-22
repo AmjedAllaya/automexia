@@ -567,7 +567,6 @@ impl raw_window_handle::HasDisplayHandle for ActiveEventLoop {
 /// - A reference-counted pointer to the underlying type.
 #[derive(Clone)]
 pub struct OwnedDisplayHandle {
-    #[allow(dead_code)]
     platform: platform_impl::OwnedDisplayHandle,
 }
 

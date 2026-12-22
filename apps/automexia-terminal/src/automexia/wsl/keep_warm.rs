@@ -27,7 +27,6 @@
 //! PTY, resize, render or startup paths.
 // Only Windows launches WSL. Other hosts build the records and the anchor
 // lifecycle for tests.
-#![cfg_attr(not(windows), allow(dead_code))]
 
 use super::valid_distribution_name;
 use crate::automexia::private_fs;

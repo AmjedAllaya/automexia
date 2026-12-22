@@ -437,7 +437,6 @@ pub struct ContextManager<T: EventListener> {
     contexts: SmallVec<[ContextGrid<T>; DEFAULT_CONTEXT_CAPACITY]>,
     current_index: usize,
     current_route: usize,
-    #[allow(unused)]
     capacity: usize,
     event_proxy: T,
     window_id: WindowId,

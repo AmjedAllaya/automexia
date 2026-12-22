@@ -58,7 +58,6 @@ impl SpscBufferReader {
     }
 
     /// Check whether the buffer is currently empty
-    #[allow(unused)]
     pub fn is_empty(&self) -> bool {
         self.buffer.is_empty()
     }

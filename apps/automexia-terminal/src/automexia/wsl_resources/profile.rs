@@ -5,7 +5,6 @@
 //! only `[experimental] autoMemoryReclaim` and, for Low memory, `[wsl2]
 //! memory`. It remembers a limit it wrote so that another profile takes back
 //! only its own limit, never one the person set. This module performs no I/O.
-#![cfg_attr(not(windows), allow(dead_code))]
 
 use super::config::{ConfigFile, Encoding, Key};
 use serde::{Deserialize, Serialize};

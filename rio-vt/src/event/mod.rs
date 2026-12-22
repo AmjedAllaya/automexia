@@ -143,7 +143,6 @@ pub enum Msg {
     /// A local CMD edit, validated by the grid owner immediately before delivery.
     CmdWordDelete(crate::crosswords::command_actions::CmdWordDeleteReceipt),
 
-    #[allow(dead_code)]
     Shutdown,
 
     Resize(WindowSize),

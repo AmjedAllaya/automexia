@@ -82,7 +82,6 @@ impl<T> LazyCell<T> {
     ///
     /// This function will return `Some` if the cell has been previously
     /// initialized, and `None` if it has not yet been initialized.
-    #[allow(unused)]
     pub fn borrow(&self) -> Option<&T> {
         unsafe { &*self.inner.get() }.as_ref()
     }

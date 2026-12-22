@@ -178,11 +178,9 @@ impl Error for BadImage {}
 
 /// Platforms export this directly as `PlatformCustomCursorSource` if they need to only work with
 /// images.
-#[allow(dead_code)]
 #[derive(Debug)]
 pub(crate) struct OnlyCursorImageSource(pub(crate) CursorImage);
 
-#[allow(dead_code)]
 impl OnlyCursorImageSource {
     pub(crate) fn from_rgba(
         rgba: Vec<u8>,
@@ -215,7 +213,6 @@ impl PartialEq for OnlyCursorImage {
 impl Eq for OnlyCursorImage {}
 
 #[derive(Debug)]
-#[allow(dead_code)]
 pub(crate) struct CursorImage {
     pub(crate) rgba: Vec<u8>,
     pub(crate) width: u16,

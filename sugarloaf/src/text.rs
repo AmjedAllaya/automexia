@@ -88,7 +88,6 @@ impl Default for DrawOpts {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[allow(unused)]
 struct ShapedGlyph {
     id: u16,
     x: f32,
