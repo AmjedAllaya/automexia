@@ -1644,6 +1644,8 @@
             "automexia-update/src/checksums.rs",
             "automexia-update/src/artifact.rs",
             "automexia-update/tests/conformance.rs",
+          "automexia-update/src/discovery.rs",
+          "automexia-update/tests/discovery.rs",
             "automexia-update/tests/published_release.rs",
             "tools/ci/test_update_conformance.py"
           ]

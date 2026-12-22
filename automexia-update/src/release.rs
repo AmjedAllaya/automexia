@@ -61,6 +61,8 @@ pub enum VerifyError {
     /// The manifest describes something other than what was signed.
     IdentityMismatch,
     ArtifactMismatch,
+    /// A valid release, but not the version that was asked for.
+    UnexpectedVersion,
 }
 
 impl fmt::Display for VerifyError {
@@ -80,6 +82,9 @@ impl fmt::Display for VerifyError {
             Self::IdentityMismatch => "the release manifest does not match the signature",
             Self::ArtifactMismatch => {
                 "the release manifest does not match the signed checksums"
+            }
+            Self::UnexpectedVersion => {
+                "the downloaded release is not the version that was listed"
             }
         })
     }

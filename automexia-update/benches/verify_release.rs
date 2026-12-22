@@ -3,8 +3,12 @@
 
 use std::hint::black_box;
 
-use automexia_update::{verify_release, SignedRelease, RELEASE_KEYS};
+use automexia_update::{
+    newest_update, verify_release, Channel, SignedRelease, Version, RELEASE_KEYS,
+};
 use criterion::{criterion_group, criterion_main, Criterion};
+
+const SIGNED: [&str; 3] = automexia_update::discovery::SIGNED_FILES;
 
 fn published() -> SignedRelease<'static> {
     SignedRelease {
@@ -23,5 +27,27 @@ fn verification_benchmark(criterion: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, verification_benchmark);
+fn listing_benchmark(criterion: &mut Criterion) {
+    let assets: Vec<_> = (0..16)
+        .map(|index| format!(r#"{{"name":"asset-{index}","state":"uploaded"}}"#))
+        .chain(SIGNED.map(|name| format!(r#"{{"name":"{name}","state":"uploaded"}}"#)))
+        .collect();
+    let releases: Vec<_> = (1..=10)
+        .map(|patch| {
+            format!(
+                r#"{{"tag_name":"v0.0.{patch}-alpha","draft":false,"assets":[{}]}}"#,
+                assets.join(",")
+            )
+        })
+        .collect();
+    let listing = format!("[{}]", releases.join(","));
+    let installed = Version::parse("0.0.1-alpha").expect("a fixed version");
+    criterion.bench_function("newest_update_of_ten_releases", |bencher| {
+        bencher.iter(|| {
+            newest_update(black_box(listing.as_bytes()), installed, Channel::Alpha)
+        });
+    });
+}
+
+criterion_group!(benches, verification_benchmark, listing_benchmark);
 criterion_main!(benches);

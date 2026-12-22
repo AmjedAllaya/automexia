@@ -53,7 +53,10 @@ Planned behavior: the helper lists releases of this repository, ignores any that
 are not strictly newer by the shared version ordering, and verifies the signed
 checksums before reporting anything. Nothing is installed by a check.
 
-The verification rules this will use exist in `automexia-update`. A release is
+The selection and verification rules this will use exist in `automexia-update`.
+The release list only proposes a candidate: drafts and incomplete releases are
+skipped, download addresses are built from the repository and tag, and files that
+verify as another version are refused. A release is
 accepted only if a pinned key signed `SHA256SUMS`, the signed comment names the
 version and source commit, the key is allowed to sign that version, and the
 manifest matches both. The pinned key is the one the release notes publish.
