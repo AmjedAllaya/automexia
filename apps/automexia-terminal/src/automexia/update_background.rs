@@ -12,8 +12,9 @@ use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use automexia_update::notes::parse_kept;
 use automexia_update::protocol::CheckResult;
-use automexia_update::Version;
+use automexia_update::{ReleaseNotes, Version};
 use automexia_update_helper::{installs_itself, Installation};
 use rio_backend::config::Config;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,7 @@ use super::private_fs;
 use super::update_check::{self, Answer, HELPER, RELEASES_PAGE};
 use super::update_install;
 use super::update_staging::{self, ThisCopy};
+use super::whats_new::{self, NoteLine};
 
 /// How often the terminal asks whether anything is due. Most ticks do nothing.
 pub const TICK: Duration = Duration::from_secs(60);
@@ -106,8 +108,49 @@ pub fn postpone() {
 pub enum Looked {
     /// A release that this copy can install.
     Offer(String),
+    /// This copy is up to date, and it kept what changed to get here.
+    UpToDate(Vec<NoteLine>),
     /// Anything else, as `amx update check` says it.
     Said(String),
+}
+
+/// What changed to get to this version, once: empty when an update brought
+/// nothing the person has not already seen.
+pub fn unseen_notes() -> Vec<NoteLine> {
+    let Some((folder, running)) = this_run() else {
+        return Vec::new();
+    };
+    let seen = state(&folder)
+        .notes_shown
+        .and_then(|seen| Version::parse(&seen).ok());
+    whats_new::lines(&whats_new::crossed(kept_notes(), running, seen))
+}
+
+/// The person has been shown what changed up to this version.
+pub fn notes_seen() {
+    let Some((folder, running)) = this_run() else {
+        return;
+    };
+    let mut state = state(&folder);
+    state.notes_shown = Some(running.to_string());
+    // Losing this only means they are shown once more.
+    let _ = write(&folder, &folder.join(STATE_FILE), &state);
+}
+
+fn this_run() -> Option<(PathBuf, Version)> {
+    let folder = ThisCopy::current().staging_folder().ok()?;
+    let running = Version::parse(env!("CARGO_PKG_VERSION")).ok()?;
+    Some((folder, running))
+}
+
+/// Notes that cannot be read are no notes.
+fn kept_notes() -> Vec<ReleaseNotes> {
+    ThisCopy::current()
+        .kept_notes()
+        .ok()
+        .flatten()
+        .and_then(|bytes| parse_kept(&bytes).ok())
+        .unwrap_or_default()
 }
 
 /// Check now, whether or not a check is due. A release that was put off is
@@ -126,7 +169,28 @@ pub fn check_now(cancelled: impl Fn() -> bool) -> Looked {
         // Losing this only means the next automatic check comes sooner.
         let _ = write(&folder, &folder.join(STATE_FILE), &state);
     }
-    looked(&answer, running, installs_itself(&copy))
+    let found = looked(&answer, running, installs_itself(&copy));
+    match (&answer, Version::parse(running)) {
+        (Answer::Report(report), Ok(version))
+            if report.installed == running && report.result == CheckResult::Current =>
+        {
+            up_to_date(found, version, kept_notes())
+        }
+        _ => found,
+    }
+}
+
+/// Puts what changed under the answer that nothing is newer.
+fn up_to_date(said: Looked, running: Version, kept: Vec<ReleaseNotes>) -> Looked {
+    let notes = whats_new::lines(&whats_new::crossed(kept, running, None));
+    if notes.is_empty() {
+        return said;
+    }
+    let mut lines = vec![NoteLine::heading(format!(
+        "Automexia {running} is up to date"
+    ))];
+    lines.extend(notes);
+    Looked::UpToDate(lines)
 }
 
 fn looked(answer: &Answer, running: &str, installable: bool) -> Looked {
@@ -232,6 +296,9 @@ struct State {
     /// Seconds since 1970 before which it is not offered.
     #[serde(default)]
     remind_after: u64,
+    /// The version up to which the person was shown what changed.
+    #[serde(default)]
+    notes_shown: Option<String>,
 }
 
 impl State {
@@ -564,6 +631,30 @@ mod tests {
             assert!(said.contains(expected), "{said}");
             assert!(!said.contains('\n'), "{said}");
         }
+    }
+
+    #[test]
+    fn what_changed_is_shown_under_the_answer_that_nothing_is_newer() {
+        let said = Looked::Said("Automexia is up to date.".to_owned());
+        let running = Version::parse(RUNNING).unwrap();
+        assert_eq!(up_to_date(said.clone(), running, Vec::new()), said);
+        let kept = parse_kept(
+            br#"{"schema":1,"releases":[{"version":"0.0.6-alpha","security":false,
+                "summary":"Quicker.","changes":[]}]}"#,
+        )
+        .unwrap();
+        let Looked::UpToDate(lines) = up_to_date(said, running, kept) else {
+            panic!("the kept notes were dropped");
+        };
+        let lines: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(
+            lines,
+            [
+                "Automexia 0.0.6-alpha is up to date",
+                "Automexia 0.0.6-alpha",
+                "Quicker.",
+            ]
+        );
     }
 
     #[test]

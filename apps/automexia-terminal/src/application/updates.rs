@@ -12,6 +12,7 @@ use rio_window::event_loop::ActiveEventLoop;
 
 use super::{Application, EventProxy, RioEvent, RioEventType};
 use crate::automexia::update_background::{self, Installed, Looked, Notice};
+use crate::automexia::whats_new::NoteLine;
 use crate::router::routes::RoutePath;
 use crate::router::{Route, Router};
 
@@ -22,6 +23,9 @@ enum Work {
     Check,
     /// A check the person asked for.
     Now,
+    /// What an update brought that has not been shown.
+    Notes,
+    NotesSeen,
     Offer,
     Postpone,
     Install,
@@ -30,6 +34,7 @@ enum Work {
 enum Outcome {
     Notice(Notice),
     Looked(Looked),
+    WhatsNew(Vec<NoteLine>),
     Offer(String),
     Installed(Installed),
 }
@@ -43,6 +48,10 @@ pub(super) struct UpdateChecks {
     ask: bool,
     /// Cleared once what the last check found has been looked up.
     look_up: bool,
+    /// Cleared once the kept notes have been looked up.
+    read_notes: bool,
+    /// What changed, waiting for a window that can show it.
+    whats_new: Option<Vec<NoteLine>>,
     /// A release waiting for a window that can show the offer.
     offer: Option<String>,
     /// The person asked for that offer, so it does not depend on the setting.
@@ -72,6 +81,13 @@ impl UpdateChecks {
                 Work::Now => {
                     Some(Outcome::Looked(update_background::check_now(cancelled)))
                 }
+                Work::Notes => Some(update_background::unseen_notes())
+                    .filter(|lines| !lines.is_empty())
+                    .map(Outcome::WhatsNew),
+                Work::NotesSeen => {
+                    update_background::notes_seen();
+                    None
+                }
                 Work::Offer => update_background::offer().map(Outcome::Offer),
                 Work::Postpone => {
                     update_background::postpone();
@@ -91,6 +107,8 @@ impl UpdateChecks {
             not_before: Instant::now() + update_background::first_wait(),
             ask: true,
             look_up: true,
+            read_notes: true,
+            whats_new: None,
             offer: None,
             requested: false,
             installing: false,
@@ -195,7 +213,11 @@ impl Application<'_> {
                     checks.offer = Some(version);
                     checks.requested = true;
                 }
+                Outcome::Looked(Looked::UpToDate(lines)) => {
+                    checks.whats_new = Some(lines)
+                }
                 Outcome::Looked(Looked::Said(text)) => said = Some(text),
+                Outcome::WhatsNew(lines) => checks.whats_new = Some(lines),
                 Outcome::Offer(version) => checks.offer = Some(version),
                 Outcome::Installed(done) => {
                     checks.installing = false;
@@ -242,6 +264,18 @@ impl Application<'_> {
                         .show_update_question();
                     route.request_overlay_redraw();
                     checks.ask = false;
+                }
+            }
+            if checks.read_notes {
+                checks.read_notes = !checks.submit(Work::Notes);
+            }
+            if checks.whats_new.is_some() {
+                if let Some(route) = free_window(&mut self.router) {
+                    if let Some(lines) = checks.whats_new.take() {
+                        route.window.screen.show_whats_new(lines);
+                        route.request_overlay_redraw();
+                        checks.submit(Work::NotesSeen);
+                    }
                 }
             }
             if checks.look_up && enabled {

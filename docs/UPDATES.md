@@ -38,12 +38,12 @@ updater is delivery step 11.
 |---|---|---|
 | 1 | The decision record, this guide and the threat model | Available |
 | 2 | The pure update library: version ordering, signature, checksum and manifest verification, and package selection | Available |
-| 3 | Release notes in a signed `update-info.json` file | Not implemented (planned, step 3) |
+| 3 | Release notes in a signed `update-info.json` file | Implemented in source for alpha releases |
 | 4 | The update helper and `amx update check`, without applying anything | Available |
 | 5 | Applying and rollback for Windows packages, with the install receipt they carry | Implemented in source; the installer has no rollback |
 | 6 | Applying and rollback for macOS | Implemented in source |
 | 7 | Applying and rollback for Linux packages and portable archives | Implemented in source; the DEB and RPM packages have no rollback |
-| 8 | The Updates page, indicator and "What's new" | Implemented in source: the offer to install; the page and "What's new" are missing |
+| 8 | The Updates page, indicator and "What's new" | Implemented in source: the offer to install and "What's new"; the page and indicator are missing |
 | 9 | The scheduler topic, the first-run question, settings and opt-outs | Implemented in source |
 | 10 | Hardening: channel pointer, key rotation drill, metered networks, policy file | Not implemented (planned, step 10) |
 | 11 | The first release that contains the updater | Not implemented (planned, step 11) |
@@ -104,6 +104,11 @@ installed unless you choose "Update now". This needs automatic checks to be on.
 finds, whether or not automatic checks are on. When there is nothing to offer, it
 says why. Its key is `Ctrl+Shift+F6` (`Cmd+Shift+F6` on macOS), the
 `CheckForUpdates` action.
+
+The first time a new version starts after an update, "What's new" lists the
+signed notes of every release the update crossed, newest first. Arrows scroll,
+typing searches, and `Enter` or `Escape` closes it. It is shown once. To read it
+again, choose "Update Automexia" while nothing newer is published.
 
 ## Installing an update
 

@@ -247,6 +247,10 @@ impl ConfirmQuit {
             std::time::Instant::now() + std::time::Duration::from_secs(15),
         ));
     }
+    /// Take down a banner that something fuller now answers.
+    pub(crate) fn clear_notice(&mut self) {
+        self.notice = None;
+    }
     pub(crate) fn has_notice(&self) -> bool {
         self.notice
             .as_ref()

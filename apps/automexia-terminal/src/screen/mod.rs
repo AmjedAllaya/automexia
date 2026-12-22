@@ -4368,6 +4368,8 @@ impl Screen<'_> {
             self.begin_action_review(&id);
         } else if let Some(choice) = self.renderer.command_palette.get_review_choice() {
             self.apply_reviewed_action(choice, clipboard);
+        } else if self.renderer.command_palette.is_whats_new() {
+            self.renderer.command_palette.set_enabled(false);
         } else if let Some(font) = self.renderer.command_palette.get_selected_font() {
             clipboard.set(rio_backend::clipboard::ClipboardType::Clipboard, font);
             self.renderer.command_palette.set_enabled(false);
@@ -4455,7 +4457,10 @@ impl Screen<'_> {
         ) {
             Ok(Some(index)) => {
                 self.renderer.command_palette.selected_index = index;
-                self.activate_palette_selection(clipboard);
+                // A click in something to read must not take it away.
+                if !self.renderer.command_palette.is_whats_new() {
+                    self.activate_palette_selection(clipboard);
+                }
                 self.mark_dirty();
                 true
             }
@@ -6824,6 +6829,17 @@ impl Screen<'_> {
         let items = crate::automexia::runtime::market_items();
         self.renderer.command_palette.set_enabled(true);
         self.renderer.command_palette.enter_market_mode(items);
+        self.mark_dirty();
+    }
+
+    /// Show what an update brought.
+    pub fn show_whats_new(&mut self, lines: Vec<crate::automexia::whats_new::NoteLine>) {
+        self.dismiss_suggestions(
+            crate::automexia::suggestions::SuggestionInvalidation::ModalOpened,
+        );
+        self.renderer.confirm_quit.clear_notice();
+        self.renderer.command_palette.set_enabled(true);
+        self.renderer.command_palette.enter_whats_new_mode(lines);
         self.mark_dirty();
     }
 
