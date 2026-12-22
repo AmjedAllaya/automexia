@@ -97,7 +97,13 @@ Each run does three things:
 2. Compares each speedup with the median of the newest eight recorded runs
    (`perf_trend.py assess`). A speedup under 60% of that baseline is drift: the
    fix is still above its floor but has lost most of its margin, so the run
-   fails and names the rule in the job summary and as an error annotation.
+   fails and names the rule in the job summary and as an error annotation. A
+   baseline counts for at most 50 times the rule's own floor: a ratio that far
+   above its floor comes from a fast side of a few hundred nanoseconds, where
+   timer resolution alone moves the ratio by a factor of two between runs on the
+   same commit, so comparing it with its own median would turn noise into red
+   runs. The summary's "Drift below" column shows the line each rule is judged
+   against, and a fast side that became many times slower still crosses it.
    Median times are listed with the same baseline, and a median more than 25%
    above it is only a warning, because shared runners are noisy and a single
    machine generation change can move every absolute time. A baseline needs at
