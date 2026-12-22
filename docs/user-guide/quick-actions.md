@@ -310,8 +310,10 @@ for a destructive action.
 host's name, address, user, port, jump hosts or key. The command is prepared by the
 Connection Hub each time you use the shortcut, with the same options as its own
 **Insert command**. Rename a host, change its address or port, or move it behind a
-jump host in the Connection Hub and every shortcut to it follows. Quick Actions
-never adds, edits or removes a host; to change one, use the Connection Hub.
+jump host in the Connection Hub and every shortcut to it follows, and so do the
+port forwards saved with the host: they come before the destination, the command
+on the host after it. Quick Actions never adds, edits or removes a host; to change
+one, use the Connection Hub.
 
 - A command on the host is passed to `ssh` as **one quoted word** for the shell you
   are in, so nothing in it is expanded on your computer; the remote shell reads it

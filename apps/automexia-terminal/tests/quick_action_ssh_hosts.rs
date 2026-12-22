@@ -263,6 +263,45 @@ fn a_host_changed_in_the_manager_changes_every_shortcut_that_names_it() {
 }
 
 #[test]
+fn a_host_with_saved_port_forwards_keeps_them_before_the_destination() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut forwarding = profile("fwd", "Forwarding", "fwd.example.test", false);
+    forwarding.tunnels = vec![
+        TunnelDefinitionV1::local_loopback("l", 8080, "db.internal", 5432),
+        TunnelDefinitionV1::dynamic_loopback("d", 1080),
+    ];
+    save(temporary.path(), vec![forwarding]);
+    let runtime = open(temporary.path());
+    let id = id_named(&runtime, "Forwarding");
+    let hosts = SshHosts::new(runtime.clone());
+
+    let HostLookup::Ready(ready) = hosts.lookup(&id) else {
+        panic!("a saved host with port forwards must be ready");
+    };
+    let managers_command = runtime
+        .prepare_direct_openssh(&id)
+        .unwrap()
+        .user_owned_command();
+    assert_eq!(ready.host.command, managers_command);
+    assert!(managers_command.contains("8080:db.internal:5432"));
+    assert!(managers_command.contains("1080"));
+
+    // The shortcut adds nothing of its own: the command on the host is one
+    // quoted word after the destination, past every forward.
+    let remote = expand_ssh_host(
+        &shortcut(Some(&id), Some("uptime")),
+        ShellKind::Bash,
+        &ready.host,
+    )
+    .unwrap();
+    assert_eq!(remote.command, format!("{managers_command} 'uptime'"));
+    let destination = remote.command.find("fwd.example.test").unwrap();
+    assert!(remote.command.find("8080:db.internal:5432").unwrap() < destination);
+    assert!(remote.command.find("1080").unwrap() < destination);
+    assert!(remote.command.find("'uptime'").unwrap() > destination);
+}
+
+#[test]
 fn a_production_host_is_marked_so_the_review_can_ask_twice() {
     let temporary = tempfile::tempdir().unwrap();
     save(
