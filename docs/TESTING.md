@@ -3143,6 +3143,7 @@ fork exclusion, any write permission (at workflow, job or App token level), miss
 credential persistence settings, a changed timeout or runner, `continue-on-error`,
 a second environment, an environment or secret outside the smoke and prepare jobs, an
 upgrade check that loses its rehearsal condition, a runner or its warn-only default, a
+deep assurance start that loses a condition or starts another workflow, a
 prepare job that loses its decision, variable or simulated-clock condition, an App
 token that asks for a fourth permission or loses one of its three, a pull request gate
 that runs code from the pull request or stops skipping other branches and forks, and an

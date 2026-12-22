@@ -1164,8 +1164,26 @@ class FreePlanContractTests(unittest.TestCase):
         completed = self.run_checker_with_replacement("\n  prepare:\n", "\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n\n  prepare:\n",
                                                       "release-train.yml")
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("exactly the plan, smoke, prepare, decide-rehearse, rehearse, upgrade-inputs, upgrade, record, "
-                      "report jobs, in that order", completed.stderr)
+        self.assertIn("exactly the plan, smoke, deep-assurance, prepare, decide-rehearse, rehearse, upgrade-inputs, "
+                      "upgrade, record, report jobs, in that order", completed.stderr)
+
+    def test_the_release_train_only_starts_the_deep_assurance_workflow(self) -> None:
+        only = "may only start the deep assurance workflow"
+        cases = (
+            (" && vars.AUTOMEXIA_TRAIN_DEEP != 'off'", "", only),
+            ("github.event.schedule == '37 18 * * 4' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on' && ",
+             "github.event.schedule == '37 18 * * 4' && ", only),
+            ("actions/workflows/nightly.yml/dispatches", "actions/workflows/release.yml/dispatches", only),
+            ("-f \"ref=$BRANCH\"", "-f \"ref=${{ github.ref_name }}\"", only),
+            ("      # Starting a workflow needs this. The job does nothing else.\n      actions: write\n",
+             "      actions: write\n      contents: write\n", only),
+            ("    timeout-minutes: 5\n", "    timeout-minutes: 30\n", "reviewed timeouts"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, mutation=old[:48]):
+                completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
 
     def test_the_release_train_upgrade_check_only_reads_and_warns_until_told_to_block(self) -> None:
         runners = "three standard hosted runners"
