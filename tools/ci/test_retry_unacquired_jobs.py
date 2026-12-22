@@ -295,6 +295,11 @@ class ReleaseTrainDecisionTests(unittest.TestCase):
         self.assertTrue(decision.retry, decision.reason)
         self.assertEqual(decision.jobs, ["Rehearsal / Verify ad-hoc universal DMG on Apple Silicon"])
 
+    def test_the_upgrade_check_is_retried(self) -> None:
+        for name in ("Upgrade check (macos)", "Upgrade check inputs"):
+            with self.subTest(name=name):
+                self.assertTrue(self.decide(TRAIN_RUN, self.lost(name)).retry)
+
     def test_the_train_jobs_that_write_are_never_retried(self) -> None:
         for name in ("Train plan", "Open the release pull request", "Start the weekly deep assurance",
                      "Record the rehearsal on the train issue", "Train report"):
@@ -322,8 +327,9 @@ class ReleaseTrainDecisionTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         train = (root / TRAIN).read_text(encoding="utf-8")
         build = (root / FIRST_ALPHA).read_text(encoding="utf-8")
-        self.assertEqual(retry.RETRYABLE_JOB_PREFIXES[TRAIN], ("Rehearsal / ",))
         self.assertIn("\n    name: Rehearsal\n", train)
+        for prefix in retry.RETRYABLE_JOB_PREFIXES[TRAIN][1:]:
+            self.assertIn(f"\n    name: {prefix}", train)
         for name in retry.AGGREGATE_JOBS[TRAIN]:
             self.assertIn(f"\n    name: {name.removeprefix('Rehearsal / ')}\n", build)
 

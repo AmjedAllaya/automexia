@@ -8,7 +8,7 @@ name: Runner capacity retry
 # A running workflow cannot re-run itself, so this small workflow reacts to the
 # finished CI run, and to the finished first-alpha release build, whose six
 # macOS jobs lose a runner far more often, and to the release train, for the
-# same build rehearsed on Saturday. tools/ci/retry_unacquired_jobs.py
+# same build rehearsed on Saturday and the upgrade check behind it. tools/ci/retry_unacquired_jobs.py
 # re-runs the failed jobs only when every job that did not pass never received a
 # runner (the release build's own final gate, which fails because of such a job,
 # is re-run with it); a real failure, a newer push, a person's cancellation and
