@@ -10,6 +10,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+automexia-text = { workspace = true }
 automexia-connectivity = { workspace = true }
 blake3 = "1.8.5"
 serde = { workspace = true }

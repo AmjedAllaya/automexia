@@ -548,6 +548,7 @@ version = "0.0.6-alpha"
 dependencies = [
  "automexia-connectivity",
  "automexia-extension-api",
+ "automexia-text",
  "blake3",
  "criterion",
  "proptest",
@@ -562,6 +563,7 @@ name = "automexia-connectivity"
 version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
+ "automexia-text",
  "base64",
  "blake3",
  "criterion",
@@ -593,6 +595,7 @@ dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
  "automexia-extension-api",
+ "automexia-text",
  "configparser",
  "criterion",
  "serde",
@@ -606,6 +609,7 @@ dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
  "automexia-extension-api",
+ "automexia-text",
  "criterion",
  "serde",
  "serde_json",
@@ -618,6 +622,7 @@ dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
  "automexia-extension-api",
+ "automexia-text",
  "configparser",
  "criterion",
  "serde",
@@ -657,6 +662,7 @@ name = "automexia-devops-ssh"
 version = "0.0.6-alpha"
 dependencies = [
  "automexia-extension-api",
+ "automexia-text",
  "criterion",
  "glob",
  "libc",
@@ -675,6 +681,7 @@ dependencies = [
  "automexia-command-productivity",
  "automexia-connectivity",
  "automexia-extension-api",
+ "automexia-text",
  "criterion",
  "serde",
  "serde_json",
@@ -871,6 +878,10 @@ dependencies = [
 
 [[package]]
 name = "automexia-terminal-protocol"
+version = "0.0.6-alpha"
+
+[[package]]
+name = "automexia-text"
 version = "0.0.6-alpha"
 
 [[package]]

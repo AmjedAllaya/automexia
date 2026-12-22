@@ -1043,7 +1043,7 @@
     {
       "id": "connection-hub-f2-models",
       "title": "Capability-free connection schemas, state reducers, dry-run planner, and renderer-neutral Connection Hub",
-      "components": ["automexia-connectivity", "automexia-ui-model", "tools/ci", "tests/fixtures/connection-hub"],
+      "components": ["automexia-connectivity", "automexia-text", "automexia-ui-model", "tools/ci", "tests/fixtures/connection-hub"],
       "documentation": {
         "guide": ["docs/SSH-CONNECTION-AUTOMATION.md#user-journeys"],
         "reference": ["docs/CONNECTION-HUB.md#renderer-neutral-interaction-goldens", "docs/TESTING.md#connection-hub-f2-model-and-golden-contract"],

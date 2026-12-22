@@ -2959,6 +2959,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-connectivity",
             &[
+                "automexia-text",
                 "automexia-extension-api",
                 "base64",
                 "blake3",
@@ -2971,6 +2972,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-command-productivity",
             &[
+                "automexia-text",
                 "automexia-connectivity",
                 "automexia-extension-api",
                 "blake3",
@@ -3000,6 +3002,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-ssh",
             &[
+                "automexia-text",
                 "automexia-extension-api",
                 "glob",
                 "libc",
@@ -3015,6 +3018,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-aws",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3027,6 +3031,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-azure",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3038,6 +3043,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-gcp",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",
@@ -3076,6 +3082,7 @@ fn verify_architecture() -> TaskResult {
         (
             "automexia-devops-teleport",
             &[
+                "automexia-text",
                 "automexia-command-productivity",
                 "automexia-connectivity",
                 "automexia-extension-api",

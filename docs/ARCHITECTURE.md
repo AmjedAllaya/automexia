@@ -829,6 +829,19 @@ D0 follows ADR 0012: the terminal owns the local session and PTY while system
 OpenSSH owns networking, authentication, credentials, host trust, and proxy
 behavior. Optional discovery or review cannot become a second launch owner.
 
+## Untrusted text ownership
+
+`automexia-text` holds the one rule for characters that text from outside
+Automexia may not contain: controls, line and paragraph separators,
+bidirectional marks, embeddings, overrides and isolates, zero-width and
+invisible format characters, and the byte-order mark. A caller rejects, drops
+or replaces such a character and does not define its own set. The one named
+relaxation keeps tabs and line feeds for text that is laid out in lines.
+
+Connection models, the provider adapters, the OpenSSH inventory and provider
+quick actions use it. Other filters move to it in later changes, which make some
+of them stricter.
+
 ## SSH integration ownership
 
 `automexia-ssh-integration` owns pure invocation, effective-config, bundled shell

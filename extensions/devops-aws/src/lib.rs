@@ -103,22 +103,10 @@ impl fmt::Display for AwsAdapterError {
 
 impl std::error::Error for AwsAdapterError {}
 
-fn unsafe_character(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}'
-                | '\u{feff}'
-        )
-}
-
 fn validate_public(value: &str, field: &'static str) -> Result<(), AwsAdapterError> {
     if value.is_empty()
         || value.len() > MAX_PUBLIC_FIELD_BYTES
-        || value.chars().any(unsafe_character)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return Err(AwsAdapterError::new(
             AwsAdapterErrorCode::UnsafePublicField,
@@ -795,7 +783,7 @@ pub fn auth_state_for_failure(failure: AwsPublicFailure) -> AuthState {
 }
 
 fn parse_version_components(value: &str, prefix: &str) -> Option<[u32; 4]> {
-    if value.len() > 4_096 || value.chars().any(unsafe_character) {
+    if value.len() > 4_096 || value.chars().any(automexia_text::is_forbidden) {
         return None;
     }
     let version = value
