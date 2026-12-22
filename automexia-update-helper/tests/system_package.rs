@@ -97,9 +97,10 @@ fn the_packaged_helper_is_the_one_run_with_rights() {
     let ApplyResult::Command { command, .. } = result else {
         panic!("expected a command, got {result:?}");
     };
-    assert!(
-        command.starts_with("sudo '/usr/bin/automexia-update-helper' install-system ")
-    );
+    // Only Linux runs this command; other systems join the path their own way.
+    let helper = Path::new("/usr/bin").join("automexia-update-helper");
+    let expected = format!("sudo '{}' install-system ", helper.display());
+    assert!(command.starts_with(&expected), "{command}");
     // There is no earlier package to go back to.
     assert_eq!(
         rollback(&copy, installed(), &untouched()).result,
