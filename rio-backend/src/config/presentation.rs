@@ -3,6 +3,7 @@
 mod appearance;
 mod interface;
 pub use interface::*;
+mod spacing;
 mod structure;
 mod tables;
 mod timestamps;
@@ -12,6 +13,7 @@ pub use appearance::{
     HighlightAppearance, HighlightColors, HighlightStyle, KubernetesTagLabel,
     OpacityPercent, Rgb, Rgba, TagAppearance, TagColors, TagStyle,
 };
+pub use spacing::{CommandSpacing, SpacingLines};
 pub use structure::StructureAppearance;
 pub use tables::{
     TableAppearance, TableBanding, TableBorderStyle, TableBorderWeight, TableOverflow,
@@ -39,6 +41,7 @@ pub struct Presentation {
     pub timestamps: TimestampAppearance,
     pub window_controls: WindowControlsAppearance,
     pub interface: TerminalInterfaceAppearance,
+    pub spacing: CommandSpacing,
 }
 
 impl Default for Presentation {
@@ -59,6 +62,7 @@ impl Default for Presentation {
             timestamps: TimestampAppearance::default(),
             window_controls: WindowControlsAppearance::default(),
             interface: TerminalInterfaceAppearance::default(),
+            spacing: CommandSpacing::default(),
         }
     }
 }
@@ -88,6 +92,7 @@ impl<'de> Deserialize<'de> for Presentation {
             timestamps: TimestampAppearance,
             window_controls: WindowControlsAppearance,
             interface: TerminalInterfaceAppearance,
+            spacing: CommandSpacing,
         }
         impl Default for ConfigFields {
             fn default() -> Self {
@@ -108,6 +113,7 @@ impl<'de> Deserialize<'de> for Presentation {
                     timestamps: TimestampAppearance::default(),
                     window_controls: WindowControlsAppearance::default(),
                     interface: TerminalInterfaceAppearance::default(),
+                    spacing: CommandSpacing::default(),
                 }
             }
         }
@@ -130,6 +136,7 @@ impl<'de> Deserialize<'de> for Presentation {
             timestamps: fields.timestamps,
             window_controls: fields.window_controls,
             interface: fields.interface,
+            spacing: fields.spacing,
         })
     }
 }
@@ -173,5 +180,16 @@ mod timestamp_config_tests {
         let encoded = toml::to_string(&parsed).unwrap();
         assert_eq!(toml::from_str::<Presentation>(&encoded).unwrap(), parsed);
         assert!(toml::from_str::<Presentation>("[structure]\nunknown = 1\n").is_err());
+    }
+
+    #[test]
+    fn command_spacing_is_admitted_under_presentation_and_off_by_default() {
+        assert!(Presentation::default().spacing.is_zero());
+        let parsed: Presentation = toml::from_str("[spacing]\nbetween-commands = 2\n")
+            .expect("command spacing is configurable");
+        assert_eq!(parsed.spacing.between_commands(), 2);
+        let encoded = toml::to_string(&parsed).unwrap();
+        assert_eq!(toml::from_str::<Presentation>(&encoded).unwrap(), parsed);
+        assert!(toml::from_str::<Presentation>("[spacing]\nunknown = 1\n").is_err());
     }
 }
