@@ -56,16 +56,7 @@ before the built-in updater is switched on by default the cask needs
 The release signature on `SHA256SUMS` protects the installers and manifests.
 Operating system code signing is separate, and it is what removes the unknown
 publisher and unnotarized app warnings. The alpha builds are not signed. The
-stable release workflow already has the signing and notarization steps; see
-[Release trust](RELEASE-TRUST.md). The accounts below are the owner's to open.
-Prices and terms were read in December 2026.
-
-| System | Option | Cost and limits |
-|---|---|---|
-| Windows | Azure Artifact Signing | About US$9.99 a month. Organizations in the USA, Canada, the European Union and the United Kingdom; individual developers only in the USA and Canada ([Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)) |
-| Windows | Certificate from a certificate authority | About US$150 to 300 a year, without that country limit ([Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)) |
-| Windows | SignPath Foundation | Free for qualifying open source projects. Requires a published code signing policy, multi-factor authentication and a verifiable reputation; the publisher shown is SignPath Foundation ([terms](https://signpath.org/terms.html)) |
-| macOS | Apple Developer Program | US$99 a year for a Developer ID certificate and notarization ([Apple](https://developer.apple.com/programs/)) |
-
-A new signature does not remove SmartScreen prompts at once: reputation builds
-with each release signed by the same publisher.
+stable release workflow has signing and notarization steps that wait for the
+owner's accounts; [Release trust](RELEASE-TRUST.md) describes them. A new
+signature does not remove SmartScreen prompts at once: reputation builds with
+each release signed by the same publisher.
