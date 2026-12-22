@@ -885,6 +885,14 @@ set -e
 [[ $status -eq 1 ]]
 grep -qF $'\e]133;D;1\a' "$failure_marker"
 
+# Prompt, path, listing and editor colors name ANSI palette entries so they
+# follow the active theme; fixed 24-bit or 256-color values would not.
+if grep -rnE '38;[25];' "$root/shell-integration/bash" "$root/shell-integration/zsh" \
+    "$root/shell-integration/cmd" "$root/shell-integration/powershell" \
+    "$root/shell-integration/posix"; then
+  echo 'shell integration bypasses the terminal theme with fixed colors' >&2
+  exit 1
+fi
 grep -qF "AUTOMEXIA_SHELL_INTEGRATION" "$root/shell-integration/bash/automexia.bash"
 grep -qF '\xCE\xBB' "$root/shell-integration/bash/automexia.bash"
 [[ $PS1 == *$'\u03BB'* ]]
@@ -912,19 +920,19 @@ grep -qF '__automexia_print_colored_path "$PWD"' "$root/shell-integration/bash/a
 grep -qF '__automexia_prompt_is_active=0' "$root/shell-integration/bash/automexia.bash"
 if grep -Eiq 'alias (docker|kubectl)=|function (ax|kgp)' "$root/shell-integration/bash/automexia.bash"; then exit 1; fi
 sample_path='/srv/cloud project/region/production'
-expected_path=$'\e[38;2;88;113;141m/\e[38;2;98;176;255msrv\e[38;2;88;113;141m/\e[38;2;80;213;255mcloud project\e[38;2;88;113;141m/\e[38;2;167;139;250mregion\e[38;2;88;113;141m/\e[38;2;184;243;107mproduction\e[0m'
+expected_path=$'\e[90m/\e[34msrv\e[90m/\e[36mcloud project\e[90m/\e[35mregion\e[90m/\e[32mproduction\e[0m'
 [[ $(__automexia_print_colored_path "$sample_path") == "$expected_path" ]]
 [[ $(type -t ls) == function ]]
 [[ $(type -t ll) == function ]]
 [[ $(ls -ll) == '--icons=auto --color=auto --group-directories-first --header --group --time-style=long-iso -ll' ]]
 [[ $(ll) == '--icons=auto --color=auto --group-directories-first --header --group --time-style=long-iso -lah --git' ]]
 [[ $EZA_COLORS == reset:* ]]
-[[ $EZA_COLORS == *'ur=38;5;81'* ]]
-[[ $EZA_COLORS == *'uw=38;5;220'* ]]
-[[ $EZA_COLORS == *'ux=38;5;114'* ]]
-[[ $EZA_COLORS == *'hd=1;38;5;117'* ]]
-[[ $EZA_COLORS == *'di=1;38;5;39'* ]]
-[[ $EZA_COLORS == *'ex=38;5;252'* ]]
+[[ $EZA_COLORS == *'ur=36'* ]]
+[[ $EZA_COLORS == *'uw=93'* ]]
+[[ $EZA_COLORS == *'ux=32'* ]]
+[[ $EZA_COLORS == *'hd=1;94'* ]]
+[[ $EZA_COLORS == *'di=1;34'* ]]
+[[ $EZA_COLORS == *'ex=39'* ]]
 complete -p kubectl | grep -qF 'managed-candidate'
 complete -p docker | grep -qF 'native-candidate'
 ! complete -p docker | grep -qF 'must-not-load'
@@ -988,10 +996,10 @@ AUTOMEXIA_TEST_ROOT="$root" bash --noprofile --norc -c '
 '
 
 for category_color in \
-  '*secret=1;38;5;203' '*config=38;5;214' '*logs=38;5;220' \
-  '*src=38;5;81' '*docs=38;5;114' '*tests=38;5;177' \
-  '*target=38;5;209' '*assets=38;5;211' '*data=38;5;105' \
-  '*cache=38;5;245' '*infra=38;5;39' '*packaging=38;5;214'; do
+  '*secret=1;31' '*config=33' '*logs=93' \
+  '*src=36' '*docs=32' '*tests=35' \
+  '*target=91' '*assets=95' '*data=34' \
+  '*cache=90' '*infra=34' '*packaging=33'; do
   [[ $EZA_COLORS == *"$category_color"* ]]
 done
 
@@ -1002,8 +1010,8 @@ badge_output=$(printf '%s\n' "$badge_input" | perl -CS "$badge_filter")
 [[ $badge_output == *$'\U000F107F \e[1mconfig'* ]]
 [[ $badge_output == *$'\U000F19F6 \e[1mrio-vt'* ]]
 [[ $badge_output == *$'\uE5FF \e[1mordinary'* ]]
-[[ $badge_output == *$'\e[38;2;255;176;32m'* ]]
-[[ $badge_output == *$'\e[38;2;80;213;255m'* ]]
+[[ $badge_output == *$'\e[33m'* ]]
+[[ $badge_output == *$'\e[36m'* ]]
 
 unset -f ls l ll la lA tree __automexia_eza __automexia_run_eza
 export AUTOMEXIA_PLAIN_LS=1

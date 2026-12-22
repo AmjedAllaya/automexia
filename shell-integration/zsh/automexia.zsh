@@ -370,7 +370,7 @@ if [[ ${AUTOMEXIA_PLAIN_LS:-0} != 1 ]] && __automexia_find_eza; then
   # muted teal dates. DrvFs executable filenames remain neutral because WSL
   # commonly marks every Windows-hosted file executable. User colors win.
   if (( ! ${+EZA_COLORS} )); then
-    typeset -gx EZA_COLORS='reset:ur=38;5;81:uw=38;5;220:ux=38;5;114:ue=38;5;114:gr=38;5;81:gw=38;5;220:gx=38;5;114:tr=38;5;81:tw=38;5;220:tx=38;5;114:su=1;38;5;203:sf=1;38;5;203:sn=1;38;5;215:sb=38;5;180:uu=1;38;5;141:uR=1;38;5;203:un=38;5;177:gu=38;5;75:gR=38;5;203:gn=38;5;75:lc=38;5;245:lm=38;5;250:da=38;5;109:hd=1;38;5;117:xx=38;5;240:di=1;38;5;39:fi=38;5;252:ex=38;5;252:ln=38;5;45:or=1;38;5;203:pi=38;5;214:so=38;5;171:bd=38;5;214:cd=38;5;214:sp=38;5;214:mp=38;5;39:sc=38;5;252:bu=38;5;252:do=38;5;252:cr=38;5;203:co=38;5;214:tm=38;5;109:cm=38;5;109:im=38;5;171:vi=38;5;171:mu=38;5;171:lo=38;5;171:ga=38;5;114:gm=38;5;220:gd=38;5;203:gv=38;5;81:gt=38;5;215:gi=38;5;245:gc=1;38;5;203:*secret=1;38;5;203:*secrets=1;38;5;203:*private=1;38;5;203:*credentials=1;38;5;203:*vault=1;38;5;203:*.env=1;38;5;203:*.env.*=1;38;5;203:*.key=1;38;5;203:*.pem=1;38;5;203:*config=38;5;214:*configs=38;5;214:*settings=38;5;214:*log=38;5;220:*logs=38;5;220:*.log=38;5;220:*.trace=38;5;220:*apps=38;5;81:*src=38;5;81:*source=38;5;81:*lib=38;5;81:*librio*=38;5;81:*rio-*=38;5;81:*corcovado=38;5;81:*sugarloaf=38;5;81:*teletypewriter=38;5;81:*docs=38;5;114:*documentation=38;5;114:*guides=38;5;114:*test=38;5;177:*tests=38;5;177:*specs=38;5;177:*fuzz=38;5;177:*fixtures=38;5;177:*target=38;5;209:*build=38;5;209:*dist=38;5;209:*out=38;5;209:*changes=38;5;209:*coverage=38;5;209:*assets=38;5;211:*public=38;5;211:*static=38;5;211:*media=38;5;211:*images=38;5;211:*icons=38;5;211:*fonts=38;5;211:*node_modules=38;5;141:*vendor=38;5;141:*packages=38;5;141:*deps=38;5;141:*.cargo=38;5;141:*.git=38;5;177:*.github=38;5;177:*scripts=38;5;80:*tools=38;5;80:*shell-integration=38;5;80:*ci=38;5;80:*data=38;5;105:*db=38;5;105:*database=38;5;105:*storage=38;5;105:*migrations=38;5;105:*.db=38;5;105:*.sqlite=38;5;105:*.cache=38;5;245:*cache=38;5;245:*tmp=38;5;245:*temp=38;5;245:*backups=38;5;245:*infra=38;5;39:*infrastructure=38;5;39:*terraform=38;5;141:*k8s=38;5;39:*kubernetes=38;5;39:*helm=38;5;39:*docker=38;5;39:*packaging=38;5;214:*Dockerfile=38;5;39:*docker-compose*.yml=38;5;39:*docker-compose*.yaml=38;5;39'
+    typeset -gx EZA_COLORS='reset:ur=36:uw=93:ux=32:ue=32:gr=36:gw=93:gx=32:tr=36:tw=93:tx=32:su=1;31:sf=1;31:sn=1;33:sb=33:uu=1;94:uR=1;31:un=35:gu=34:gR=31:gn=34:lc=90:lm=39:da=90:hd=1;94:xx=90:di=1;34:fi=39:ex=39:ln=96:or=1;31:pi=33:so=35:bd=33:cd=33:sp=33:mp=34:sc=39:bu=39:do=39:cr=31:co=33:tm=90:cm=90:im=35:vi=35:mu=35:lo=35:ga=32:gm=93:gd=31:gv=36:gt=33:gi=90:gc=1;31:*secret=1;31:*secrets=1;31:*private=1;31:*credentials=1;31:*vault=1;31:*.env=1;31:*.env.*=1;31:*.key=1;31:*.pem=1;31:*config=33:*configs=33:*settings=33:*log=93:*logs=93:*.log=93:*.trace=93:*apps=36:*src=36:*source=36:*lib=36:*librio*=36:*rio-*=36:*corcovado=36:*sugarloaf=36:*teletypewriter=36:*docs=32:*documentation=32:*guides=32:*test=35:*tests=35:*specs=35:*fuzz=35:*fixtures=35:*target=91:*build=91:*dist=91:*out=91:*changes=91:*coverage=91:*assets=95:*public=95:*static=95:*media=95:*images=95:*icons=95:*fonts=95:*node_modules=94:*vendor=94:*packages=94:*deps=94:*.cargo=94:*.git=35:*.github=35:*scripts=36:*tools=36:*shell-integration=36:*ci=36:*data=34:*db=34:*database=34:*storage=34:*migrations=34:*.db=34:*.sqlite=34:*.cache=90:*cache=90:*tmp=90:*temp=90:*backups=90:*infra=34:*infrastructure=34:*terraform=94:*k8s=34:*kubernetes=34:*helm=34:*docker=34:*packaging=33:*Dockerfile=34:*docker-compose*.yml=34:*docker-compose*.yaml=34'
   fi
 
   # Profiles commonly create an `ls` alias before this managed block. Clear
@@ -480,12 +480,12 @@ __automexia_print_colored_path() {
   __automexia_sanitize_text "$1" '?'
   local remaining=$REPLY component separators color parent_index=0
   local first_component=1
-  local root_color=$'\e[38;2;98;176;255m'
-  local parent_cyan=$'\e[38;2;80;213;255m'
-  local parent_violet=$'\e[38;2;167;139;250m'
-  local parent_blue=$'\e[38;2;72;167;255m'
-  local leaf_color=$'\e[38;2;184;243;107m'
-  local separator_color=$'\e[38;2;88;113;141m'
+  local root_color=$'\e[34m'
+  local parent_cyan=$'\e[36m'
+  local parent_violet=$'\e[35m'
+  local parent_blue=$'\e[94m'
+  local leaf_color=$'\e[32m'
+  local separator_color=$'\e[90m'
   local reset_color=$'\e[0m'
 
   # Keep the path formatter allocation- and subprocess-free on ZLE's hot path.
