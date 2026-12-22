@@ -39,7 +39,8 @@ The flat publication directory must contain exactly eleven versioned packages:
 - Linux x86_64 and ARM64 DEB, RPM, and tar.gz packages.
 
 Each Windows ZIP has an exact allowlist: `automexia.exe`, `amx.exe`,
-`automexia-suggestion-helper.exe`, `automexia-ssh-helper.exe`, the application-architecture `conpty.dll`,
+`automexia-suggestion-helper.exe`, `automexia-ssh-helper.exe`, `automexia-update-helper.exe`, the
+application-architecture `conpty.dll`,
 `x64/OpenConsole.exe`, `arm64/OpenConsole.exe`, the four reviewed
 documents, and the complete `shell-integration/` resource tree. Nested paths,
 entry count, expanded size, compression ratio, and traversal are bounded.

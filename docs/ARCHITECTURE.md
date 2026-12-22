@@ -829,6 +829,38 @@ D0 follows ADR 0012: the terminal owns the local session and PTY while system
 OpenSSH owns networking, authentication, credentials, host trust, and proxy
 behavior. Optional discovery or review cannot become a second launch owner.
 
+## Update verification boundary
+
+`automexia-update` owns the rules for in-app updates and performs no network, file,
+process, clock or terminal I/O. A release exists to the product only after the
+signature over `SHA256SUMS` verifies against a pinned key, the signed comment
+names the version and source commit, the key may sign that version, and the
+manifest agrees with both. Only strictly newer releases are updates.
+
+`automexia-update-helper` is a separate process and the only owner of update
+network access. It talks HTTPS to GitHub, checks certificates through the
+operating system, checks every redirect before following it, bounds each answer
+and the time it takes, and prints one versioned JSON report with no
+server-supplied text. The terminal does not link the HTTP or TLS libraries. Every
+package ships the helper beside the application, and only
+`automexia update check` starts it. It gets 60 seconds and 4 KiB of output; a
+report from another version is refused.
+
+A check writes nothing. `automexia update install` runs the helper twice:
+`stage` downloads one package and keeps it only if it has the signed size and
+checksum, and `apply` verifies it again. For a portable installation it tries the
+new program and replaces the installation's own files, behind a journal that
+`rollback` and recovery read. For a Windows installer installation it starts a
+copy of itself from a private folder, which holds the verified package open and
+runs Windows Installer. For a DEB or RPM installation it has `pkexec` run the
+packaged helper with administrator rights, which verifies a copy only an
+administrator can change before the system's package tool installs it. The helper does not open the staging folder itself: the executable lends it
+storage built on the terminal's private file adapter (`update_staging.rs`), so
+links and permissions there are handled in one place. For a macOS application it
+copies the bundle out of the mounted image into a hidden folder beside the
+installed one and swaps the two, keeping the old one for `rollback`. See [ADR 0114](adr/0114-in-app-updates.md) and the
+[updates guide](UPDATES.md).
+
 ## SSH integration ownership
 
 `automexia-ssh-integration` owns pure invocation, effective-config, bundled shell

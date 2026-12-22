@@ -947,6 +947,63 @@
         "Library and application tests, clippy, the benchmark run and the repository checks pass on the supported CI platform.",
         "Real agent sessions under a managed policy, Windows and macOS folder-permission behavior, and Git worktrees on Windows and macOS remain external until exercised natively and reported separately."
       ]
+    },
+    {
+      "id": "in-app-update-verification",
+      "risk": "critical",
+      "current_assurance": "partially-enforced",
+      "plan_anchor": "in-app-update-verification",
+      "flags": {
+        "visual": false,
+        "native": false,
+        "security": true,
+        "persistence": false,
+        "performance": true
+      },
+      "test_layers": [
+        "unit-contract",
+        "boundary-table",
+        "property-fuzz",
+        "integration",
+        "performance-resource",
+        "mutation-checker"
+      ],
+      "oracles": [
+        "exact-state",
+        "byte-exact",
+        "model-invariant",
+        "side-effect-absence",
+        "resource-ceiling",
+        "latency-ratchet",
+        "artifact-identity"
+      ],
+      "interaction_partners": [
+        "packaging-release-provenance"
+      ],
+      "needed_tests": [
+        "Verify a real published release byte for byte, then negative cases for a changed list, signed comment, signature form and manifest",
+        "Boundary and malformed checksum lists, manifests and signatures, with every byte and entry limit, unpinned, revoked and out-of-range keys",
+        "Shared version, tag and package-name vectors, and property tests that arbitrary text never panics"
+      ],
+      "verification_reinforcements": [
+        "Compare the accepted file digests with the signed checksum list and the pinned key with the published release key",
+        "Measure verification of one published release and keep it off input, render and startup paths"
+      ],
+      "checker_reinforcements": [
+        "Require the fuzz target, the shared conformance vectors and a tamper case for each link of the verification chain"
+      ],
+      "evidence_owners": [
+        "automexia-update/src/release.rs",
+        "automexia-update/tests/published_release.rs",
+        "automexia-update/tests/conformance.rs",
+        "tools/ci/test_update_conformance.py",
+        "fuzz/fuzz_targets/update_release_metadata.rs",
+        "automexia-update/benches/verify_release.rs"
+      ],
+      "exit_criteria": [
+        "Every tamper, key and limit case is refused with a typed result and nothing is offered",
+        "Native Windows and macOS execution remains external until the download and apply steps run there"
+      ]
     }
   ]
 }

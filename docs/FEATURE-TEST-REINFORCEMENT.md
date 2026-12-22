@@ -1646,3 +1646,16 @@ Optional parts missing (an agent, Git, a managed folder, the workspace itself)
 must be notes, not failures. Folder permission checks exist on Unix only;
 Windows, macOS, WSL and real agent sessions under a managed policy remain
 external evidence.
+
+### in-app-update-verification
+
+Update verification decides which downloaded bytes the product will ever offer to
+install. Treat every release file as hostile until the signature over the
+checksum list verifies: prove the chain on a real published release, then prove
+that changing the list, the signed comment, the signature form or the manifest
+refuses it, as do an unpinned, revoked or out-of-range key and every oversized,
+truncated or malformed input. Prove with shared vectors that the library and the
+release tooling order versions, name tags and name packages the same way, and
+that only a strictly newer release is an update. The library performs no I/O, so
+native Windows and macOS execution arrives with the steps that download and apply
+updates and remains external evidence until then.
