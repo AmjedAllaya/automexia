@@ -115,8 +115,13 @@ Confirm the resulting metadata review to save it. Escape cancels the current
 edit or review before closing the Hub. An edit stays attached to its original
 connection even if the catalog changes; conflicting changes require a new review.
 
-The line at the bottom of the Hub lists the keys that work in the view you are
-in. It changes between the connection list, search, host entry, tag editing,
+The section tabs at the top switch between Saved, Connections, Workspaces,
+Providers and Vaults, by click or with `N`, `C`, `W`, `P` and `K`. A very narrow
+window shows each tab as its key letter. A dialog or a connection review has no
+tabs, so it holds one task.
+
+The line at the bottom of the Hub lists the main keys that work in the view you
+are in. It changes between the connection list, search, host entry, tag editing,
 file review and the connection review, and it never lists a key that would do
 nothing there, such as an approval that is currently unavailable. On narrow
 windows it shortens itself instead of clipping. The command palette lists the
@@ -157,6 +162,10 @@ actions. Paste works with `Ctrl+V`,
 characters and overlong text are rejected as a whole. Paste never submits a form
 or sends terminal input.
 
+A connection review shows the connection's name and address, how it signs in,
+its port forwards and jump hosts when it has any, and how OpenSSH treats the host
+key.
+
 From a connection review, choose **Insert command** or press `I` to put the
 prepared SSH command at the prompt of the terminal under the Hub. The Hub closes
 and the command waits on your command line: read it, edit it, and press Enter
@@ -167,9 +176,8 @@ Copy instead.
 
 Choose **Copy command** or press `C` to copy the same command and paste it
 wherever you like; a failed clipboard write is reported as a failure. Both work
-with the pointer and the key. While managed launch is unavailable, the Allow
-buttons are shown disabled and Insert command and Copy command are the actions
-that work. OpenSSH still owns host-key verification, authentication and any
+with the pointer and the key. While managed launch is unavailable there are no
+Allow buttons; Insert command, Copy command and Cancel are the whole choice. OpenSSH still owns host-key verification, authentication and any
 configured helper commands; reviewing inventory does not approve them.
 
 ## What is available

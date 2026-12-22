@@ -2,10 +2,12 @@
 
 use automexia_extension_api::split_grapheme_prefix;
 use automexia_ui_model::connection_hub::{
-    hub_catalog_controls_visible, HubCatalogGrouping, HubCatalogSource, HubContentState,
-    HubFocus, HubLayout, HubRoute, TunnelReviewView,
+    hub_catalog_controls_visible, ConnectionReviewView, ConnectionRowView,
+    HubCatalogGrouping, HubCatalogSource, HubContentState, HubFocus, HubLayout, HubRoute,
+    TunnelReviewView, DIRECT_ROUTE_SUMMARY,
 };
 use rio_backend::sugarloaf::{text::DrawOpts, Sugarloaf};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::automexia::connections::{
     GrantReviewState, HubControllerPresentation, HubMetadataChangeState, HubStoreState,
@@ -21,17 +23,39 @@ const SETUP_CARD_MAX_WIDTH: f32 = 840.0;
 const SETUP_CARD_MAX_HEIGHT: f32 = 500.0;
 const LITERAL_CARD_MAX_WIDTH: f32 = 840.0;
 const LITERAL_CARD_MAX_HEIGHT: f32 = 420.0;
+const LIST_CARD_MAX_WIDTH: f32 = 960.0;
+const LIST_CARD_MAX_HEIGHT: f32 = 640.0;
+/// Tall enough to list every provider without scrolling.
+const PROVIDERS_CARD_MAX_HEIGHT: f32 = 560.0;
+const REVIEW_CARD_MAX_WIDTH: f32 = 640.0;
+const EDIT_CARD_MAX_WIDTH: f32 = 640.0;
+const EDIT_CARD_MAX_HEIGHT: f32 = 380.0;
+/// The environment label of a connection nobody has classified.
+const UNCLASSIFIED_ENVIRONMENT: &str = "Unclassified";
+const REVIEW_CARD_MAX_HEIGHT: f32 = 600.0;
+const REVIEW_HEADER_HEIGHT: f32 = 72.0;
+const REVIEW_LINE_HEIGHT: f32 = 18.0;
+const REVIEW_ROW_GAP: f32 = 10.0;
+/// From the bottom of the card up to the top of the action row. The status
+/// line and the key hints sit underneath it.
+const REVIEW_ACTIONS_FROM_BOTTOM: f32 = 96.0;
+const REVIEW_LABEL_WIDTH: f32 = 104.0;
+/// Typical advance of the 13 px interface font, for sizing the card before any
+/// text can be measured.
+const REVIEW_CHARACTER_WIDTH: f32 = 8.0;
+const MAX_REVIEW_FORWARDS: usize = 4;
+/// The identity summary of a connection whose keys have not been checked yet.
+const UNCHECKED_IDENTITY_SUFFIX: &str = " · verification pending";
+const FILTER_CHIP_WIDTHS: [f32; 5] = [150.0, 90.0, 72.0, 150.0, 66.0];
+/// The same chips with their short captions.
+const NARROW_CHIP_WIDTHS: [f32; 5] = [96.0, 78.0, 66.0, 86.0, 56.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HubIcon {
     Connections,
     FolderAdd,
     Search,
-    Group,
     Favorite,
-    Recent,
-    Source,
-    Clear,
     Shield,
     Status,
 }
@@ -96,7 +120,6 @@ pub enum ConnectionHubHit {
     ApproveOnce,
     ApproveSession,
     DenyManagedLaunch,
-    BackToResults,
     Close,
     Inert,
 }
@@ -127,8 +150,7 @@ struct Layout {
     edit_tags: Option<Rect>,
     setup_panel: Option<Rect>,
     connection_review_panel: Option<Rect>,
-    connection_review_cards: Vec<Rect>,
-    connection_review_back: Option<Rect>,
+    connection_review_facts: Option<Rect>,
     connection_review_insert: Option<Rect>,
     connection_review_copy: Option<Rect>,
     connection_review_primary: Option<Rect>,
@@ -277,7 +299,7 @@ impl ConnectionHub {
             if layout.close.contains(mouse_x, mouse_y) {
                 return Some(ConnectionHubHit::CancelLiteralDestination);
             }
-        } else if !presentation.ssh_picker {
+        } else if header_tabs_visible(presentation) {
             let (
                 connections_tab,
                 workspaces_tab,
@@ -438,12 +460,6 @@ impl ConnectionHub {
                 return Some(ConnectionHubHit::CancelOverlay);
             }
             return Some(ConnectionHubHit::Inert);
-        }
-        if layout
-            .connection_review_back
-            .is_some_and(|rect| rect.contains(mouse_x, mouse_y))
-        {
-            return Some(ConnectionHubHit::BackToResults);
         }
         if presentation.direct_openssh_review.is_some()
             && layout
@@ -621,74 +637,49 @@ impl ConnectionHub {
         let operation_status = operation_status(presentation);
         let left = layout.card.x + if layout.compact { 14.0 } else { 22.0 };
 
-        let brand = Rect {
-            x: left,
-            y: layout.card.y + 16.0,
-            width: 32.0,
-            height: 32.0,
-        };
-        let header_end =
-            if presentation.literal_destination.is_some() || presentation.ssh_picker {
-                layout.close.x
-            } else {
-                hub_tabs(&layout).4.x
-            };
-        if header_end - left >= 36.0 {
-            rounded(sugarloaf, brand, theme.raised, 9.0);
-            draw_hub_icon(
-                sugarloaf,
-                HubIcon::Connections,
-                brand.x + 5.0,
-                brand.y + 5.0,
-                theme.accent,
-                theme.raised,
-            );
-        }
-        let hub_title = if presentation.ssh_picker {
-            "Connect…"
-        } else if header_end - left < 200.0 {
-            "Hub"
+        let tabs_visible = header_tabs_visible(presentation);
+        let header_end = if tabs_visible {
+            hub_tabs(&layout).4.x
         } else {
-            "Connection Hub"
+            layout.close.x
         };
-        if header_end - left >= 86.0 {
-            sugarloaf.text_mut().draw(
-                left + 42.0,
-                layout.card.y + 17.0,
-                hub_title,
-                &title,
-            );
-        }
-        if layout.card.width >= 650.0
-            && layout.setup_panel.is_none()
-            && header_end - left >= 220.0
-        {
-            let subtitle = if presentation.ssh_picker {
-                "Uses system OpenSSH"
-            } else if presentation.view.route == HubRoute::Review {
-                "Connection review"
-            } else if presentation.view.route == HubRoute::Workspaces {
-                "Saved environments"
-            } else if presentation.view.route == HubRoute::WorkspaceReview {
-                "Workspace restore review"
-            } else if presentation.view.route == HubRoute::Providers {
-                "Cloud and cluster contexts"
-            } else if presentation.view.route == HubRoute::ProviderReview {
-                "Provider context review"
-            } else if presentation.literal_destination.is_some() {
-                "Direct SSH host"
-            } else {
-                "SSH inventory"
+        // The review is headed by the connection it is about.
+        if layout.connection_review_panel.is_none() {
+            let brand = Rect {
+                x: left,
+                y: layout.card.y + 16.0,
+                width: 32.0,
+                height: 32.0,
             };
-            sugarloaf.text_mut().draw(
-                left + 48.0,
-                layout.card.y + 42.0,
-                subtitle,
-                &small,
-            );
+            if header_end - left >= 36.0 {
+                rounded(sugarloaf, brand, theme.raised, 9.0);
+                draw_hub_icon(
+                    sugarloaf,
+                    HubIcon::Connections,
+                    brand.x + 5.0,
+                    brand.y + 5.0,
+                    theme.accent,
+                    theme.raised,
+                );
+            }
+            let hub_title = if presentation.ssh_picker {
+                "Connect…"
+            } else if header_end - left < 200.0 {
+                "Hub"
+            } else {
+                "Connection Hub"
+            };
+            if header_end - left >= 86.0 {
+                sugarloaf.text_mut().draw(
+                    left + 42.0,
+                    layout.card.y + 23.0,
+                    hub_title,
+                    &title,
+                );
+            }
         }
 
-        if presentation.literal_destination.is_none() && !presentation.ssh_picker {
+        if tabs_visible {
             let (
                 connections_tab,
                 workspaces_tab,
@@ -696,85 +687,41 @@ impl ConnectionHub {
                 credentials_tab,
                 profiles_tab,
             ) = hub_tabs(&layout);
-            let connections_active = matches!(
-                presentation.view.route,
-                HubRoute::Results | HubRoute::Review | HubRoute::RecipePlanner
-            );
-            section_tab(
-                sugarloaf,
-                connections_tab,
-                if tabs_show_labels(&layout) {
-                    "Connections"
-                } else {
-                    ""
-                },
-                "C",
-                connections_active,
-                &label,
-                theme,
-            );
-            section_tab(
-                sugarloaf,
-                workspaces_tab,
-                if tabs_show_labels(&layout) {
-                    "Workspaces"
-                } else {
-                    ""
-                },
-                "W",
-                matches!(
-                    presentation.view.route,
-                    HubRoute::Workspaces | HubRoute::WorkspaceReview
+            let route = presentation.view.route;
+            let named = tabs_show_labels(&layout);
+            for (rect, name, key, active) in [
+                (profiles_tab, "Saved", "N", false),
+                (
+                    connections_tab,
+                    "Connections",
+                    "C",
+                    matches!(route, HubRoute::Results | HubRoute::RecipePlanner),
                 ),
-                &label,
-                theme,
-            );
-            section_tab(
-                sugarloaf,
-                providers_tab,
-                if tabs_show_labels(&layout) {
-                    "Providers"
-                } else {
-                    ""
-                },
-                "P",
-                matches!(
-                    presentation.view.route,
-                    HubRoute::Providers | HubRoute::ProviderReview
+                (
+                    workspaces_tab,
+                    "Workspaces",
+                    "W",
+                    matches!(route, HubRoute::Workspaces | HubRoute::WorkspaceReview),
                 ),
-                &label,
-                theme,
-            );
-            close_button(sugarloaf, layout.close, &label, theme);
-            section_tab(
-                sugarloaf,
-                credentials_tab,
-                if tabs_show_labels(&layout) {
-                    "Vaults"
-                } else {
-                    ""
-                },
-                "K",
-                false,
-                &label,
-                theme,
-            );
-            section_tab(
-                sugarloaf,
-                profiles_tab,
-                if tabs_show_labels(&layout) {
-                    "Saved"
-                } else {
-                    ""
-                },
-                "N",
-                false,
-                &label,
-                theme,
-            );
-        } else {
-            close_button(sugarloaf, layout.close, &label, theme);
+                (
+                    providers_tab,
+                    "Providers",
+                    "P",
+                    matches!(route, HubRoute::Providers | HubRoute::ProviderReview),
+                ),
+                (credentials_tab, "Vaults", "K", false),
+            ] {
+                section_tab(
+                    sugarloaf,
+                    rect,
+                    if named { name } else { "" },
+                    key,
+                    active,
+                    theme,
+                );
+            }
         }
+        close_button(sugarloaf, layout.close, &label, theme);
 
         if matches!(
             presentation.view.route,
@@ -847,19 +794,23 @@ impl ConnectionHub {
             } else {
                 presentation.query.clone()
             };
+            // Keep the end of a long search in view while it is typed, and
+            // never let it run into the buttons beside the field.
+            let room = ((layout.search.width - 48.0) / 8.0).max(1.0) as usize;
             sugarloaf.text_mut().draw(
                 layout.search.x + 40.0,
                 layout.search.y + 10.0,
-                &query,
+                &if presentation.query.is_empty() && presentation.ime_preedit.is_none() {
+                    truncated(&query, room)
+                } else {
+                    tail_truncated(&query, room)
+                },
                 &body,
             );
-            action_button_with_shortcut(
+            action_button(
                 sugarloaf,
                 layout.review_host,
-                (
-                    if layout.compact { "Host" } else { "Enter host" },
-                    Some("L"),
-                ),
+                if layout.compact { "Host" } else { "Enter host" },
                 HubIcon::Connections,
                 theme.raised,
                 theme.accent,
@@ -868,17 +819,14 @@ impl ConnectionHub {
                     theme,
                 },
             );
-            action_button_with_shortcut(
+            action_button(
                 sugarloaf,
                 layout.review_files,
-                (
-                    if layout.compact {
-                        "Files"
-                    } else {
-                        "Choose files"
-                    },
-                    Some("F"),
-                ),
+                if layout.compact {
+                    "Files"
+                } else {
+                    "Choose files"
+                },
                 HubIcon::FolderAdd,
                 theme.raised,
                 theme.text,
@@ -891,16 +839,27 @@ impl ConnectionHub {
             let grouping = grouping_label(presentation.catalog_query.grouping);
             let source = source_label(presentation.catalog_query.source);
             let filter_labels = if layout.compact {
+                // The short captions name the control until a value is chosen.
                 [
-                    grouping.to_owned(),
+                    if presentation.catalog_query.grouping == HubCatalogGrouping::None {
+                        "Group"
+                    } else {
+                        grouping
+                    }
+                    .to_owned(),
                     "Favorites".to_owned(),
                     "Recent".to_owned(),
-                    source.to_owned(),
+                    if presentation.catalog_query.source.is_none() {
+                        "Source"
+                    } else {
+                        source
+                    }
+                    .to_owned(),
                     "Clear".to_owned(),
                 ]
             } else {
                 [
-                    format!("Grouped: {grouping}"),
+                    format!("Group: {grouping}"),
                     "Favorites".to_owned(),
                     "Recent".to_owned(),
                     format!("Source: {source}"),
@@ -913,20 +872,6 @@ impl ConnectionHub {
                 presentation.catalog_query.recent_only,
                 presentation.catalog_query.source.is_some(),
                 filters_are_active(presentation),
-            ];
-            let filter_icons = [
-                HubIcon::Group,
-                HubIcon::Favorite,
-                HubIcon::Recent,
-                HubIcon::Source,
-                HubIcon::Clear,
-            ];
-            let filter_colors = [
-                theme.purple,
-                theme.warning,
-                theme.success,
-                theme.accent,
-                theme.warning,
             ];
             for (index, rect) in layout.filters.iter().copied().enumerate() {
                 if index == 4 && !filters_are_active(presentation) {
@@ -945,8 +890,6 @@ impl ConnectionHub {
                     sugarloaf,
                     rect,
                     &filter_labels[index],
-                    filter_icons[index],
-                    filter_colors[index],
                     filter_active[index],
                     HubControlStyle {
                         options: &small,
@@ -954,14 +897,11 @@ impl ConnectionHub {
                     },
                 );
             }
-        } else if presentation.view.route == HubRoute::Results
-            && layout.setup_panel.is_none()
-            && presentation.literal_destination.is_none()
-        {
-            action_button_with_shortcut(
+        } else if fallback_actions_visible(presentation, &layout) {
+            action_button(
                 sugarloaf,
                 layout.review_host,
-                ("Enter host", Some("L")),
+                "Enter host",
                 HubIcon::Connections,
                 theme.raised,
                 theme.accent,
@@ -970,10 +910,10 @@ impl ConnectionHub {
                     theme,
                 },
             );
-            action_button_with_shortcut(
+            action_button(
                 sugarloaf,
                 layout.review_files,
-                ("Choose different files", Some("F")),
+                "Choose other files",
                 HubIcon::FolderAdd,
                 theme.raised,
                 theme.accent,
@@ -1023,13 +963,13 @@ impl ConnectionHub {
             let group = presentation
                 .row_group_labels
                 .get(visible_index)
-                .and_then(Option::as_deref);
+                .and_then(Option::as_deref)
+                .filter(|_| grouped_rows(presentation));
             if let Some(group) = group {
-                let value = format!("{} group", truncated(group, 46));
                 sugarloaf.text_mut().draw(
                     row_rect.x + 12.0,
                     row_rect.y + 5.0,
-                    &value,
+                    &truncated(group, 46),
                     &small,
                 );
             }
@@ -1042,12 +982,7 @@ impl ConnectionHub {
                 &label,
             );
             if !layout.compact {
-                let detail = format!(
-                    "{} · {} · {}",
-                    row.provider_label,
-                    row.environment,
-                    truncated(&row.target, 42)
-                );
+                let detail = row_detail(row);
                 sugarloaf.text_mut().draw(
                     row_rect.x + 12.0,
                     row_rect.y + if group.is_some() { 42.0 } else { 29.0 },
@@ -1124,8 +1059,8 @@ impl ConnectionHub {
             );
         }
 
-        if let Some(panel) = layout.connection_review_panel {
-            render_connection_review(sugarloaf, panel, &layout, presentation, theme);
+        if layout.connection_review_panel.is_some() {
+            render_connection_review(sugarloaf, &layout, presentation, theme);
         }
 
         if let Some(panel) = layout.setup_panel {
@@ -1229,9 +1164,9 @@ impl ConnectionHub {
                 let (caption, disabled) = if presentation.literal_destination.is_some() {
                     ("Review", !presentation.literal_destination_valid)
                 } else if presentation.tag_editor.is_some() {
-                    ("Review change", false)
+                    ("Review", false)
                 } else {
-                    ("Save reviewed change", false)
+                    ("Save", false)
                 };
                 button(sugarloaf, confirm, caption, disabled, &label, theme);
             }
@@ -1278,25 +1213,33 @@ impl ConnectionHub {
             && !review_ready
             && !overlay_active
             && !connection_review_active;
-        let maximum_width: f32 = if literal_entry_active {
+        let edit_active =
+            presentation.tag_editor.is_some() || presentation.metadata_review.is_some();
+        let maximum_width: f32 = if edit_active {
+            EDIT_CARD_MAX_WIDTH
+        } else if literal_entry_active {
             LITERAL_CARD_MAX_WIDTH
         } else if connection_review_active {
-            920.0
+            REVIEW_CARD_MAX_WIDTH
         } else if simple_state {
             SETUP_CARD_MAX_WIDTH
         } else {
-            1100.0
+            LIST_CARD_MAX_WIDTH
         };
-        let maximum_height: f32 = if literal_entry_active {
+        let width = maximum_width.min((viewport.width - margin * 2.0).max(1.0));
+        let maximum_height: f32 = if edit_active {
+            EDIT_CARD_MAX_HEIGHT
+        } else if literal_entry_active {
             LITERAL_CARD_MAX_HEIGHT
         } else if connection_review_active {
-            620.0
+            review_card_height(presentation, width).min(REVIEW_CARD_MAX_HEIGHT)
+        } else if presentation.view.route == HubRoute::Providers {
+            PROVIDERS_CARD_MAX_HEIGHT
         } else if simple_state {
             SETUP_CARD_MAX_HEIGHT
         } else {
-            760.0
+            LIST_CARD_MAX_HEIGHT
         };
-        let width = maximum_width.min((viewport.width - margin * 2.0).max(1.0));
         let height = maximum_height.min((viewport.height - margin * 2.0).max(1.0));
         let card = Rect {
             x: ((viewport.width - width) * 0.5).max(0.0),
@@ -1328,7 +1271,14 @@ impl ConnectionHub {
                     card,
                 )
             });
-        let action_width = if compact { 142.0 } else { 174.0 };
+        // A very narrow card keeps the room for the search field.
+        let action_width = if compact && width < 560.0 {
+            88.0
+        } else if compact {
+            142.0
+        } else {
+            174.0
+        };
         let review_files = if let Some(panel) = setup_panel {
             let width = 234.0_f32.min((panel.width - 24.0).max(1.0));
             bounded_to(
@@ -1397,17 +1347,28 @@ impl ConnectionHub {
             card,
         );
         let filter_gap = if compact { 3.0 } else { 6.0 };
-        let filter_width = ((card.width - inner * 2.0 - filter_gap * 4.0) / 5.0).max(1.0);
-        let filters = std::array::from_fn(|index| {
-            bounded_to(
+        // Chips fit their words; a card too narrow for that shares its width.
+        let chip_room = (card.width - inner * 2.0 - filter_gap * 4.0).max(5.0);
+        let chip_widths = if chip_room >= FILTER_CHIP_WIDTHS.iter().sum() {
+            FILTER_CHIP_WIDTHS
+        } else {
+            let needed: f32 = NARROW_CHIP_WIDTHS.iter().sum();
+            let scale = (chip_room / needed).min(1.0);
+            NARROW_CHIP_WIDTHS.map(|width| width * scale)
+        };
+        let mut chip_x = card.x + inner;
+        let filters = chip_widths.map(|width| {
+            let chip = bounded_to(
                 Rect {
-                    x: card.x + inner + index as f32 * (filter_width + filter_gap),
+                    x: chip_x,
                     y: card.y + 126.0,
-                    width: filter_width,
-                    height: 32.0,
+                    width,
+                    height: 28.0,
                 },
                 card,
-            )
+            );
+            chip_x += width + filter_gap;
+            chip
         });
         let confirm_scan = match presentation.grant_review {
             GrantReviewState::Ready { request, .. } => Some((
@@ -1486,7 +1447,7 @@ impl ConnectionHub {
             - inspector_width
             - if inspector_width > 0.0 { gap } else { 0.0 })
         .max(1.0);
-        let row_height = if presentation.row_group_labels.iter().any(Option::is_some) {
+        let row_height = if grouped_rows(presentation) {
             if compact {
                 56.0
             } else {
@@ -1746,142 +1707,20 @@ impl ConnectionHub {
                 panel,
             )
         });
-        let connection_review_back = connection_review_active.then(|| {
-            let tiny = card.height < 360.0;
-            bounded_to(
-                Rect {
-                    x: card.x + inner,
-                    y: card.y + if tiny { 60.0 } else { 78.0 },
-                    width: 112.0,
-                    height: if tiny { 28.0 } else { 36.0 },
-                },
-                card,
-            )
+        let review_rects = connection_review_active.then(|| {
+            let approval = presentation
+                .direct_openssh_review
+                .as_ref()
+                .is_some_and(|review| review.approval_action_enabled);
+            review_rects(card, inner, approval)
         });
-        let connection_review_panel = connection_review_active.then(|| {
-            let tiny = card.height < 360.0;
-            let top = if tiny { 92.0 } else { 126.0 };
-            bounded_to(
-                Rect {
-                    x: card.x + inner,
-                    y: card.y + top,
-                    width: (card.width - inner * 2.0).max(1.0),
-                    height: (card.height - top - if tiny { 52.0 } else { 58.0 }).max(1.0),
-                },
-                card,
-            )
-        });
-        // One action row of five equal targets. Putting the reviewed command at
-        // your own prompt and copying it are the actions that always work, so
-        // they lead; the managed decisions follow and Cancel stays last.
-        let connection_review_insert = connection_review_panel.map(|panel| {
-            let tiny = panel.height < 180.0;
-            let action_gap = if tiny { 4.0 } else { 8.0 };
-            bounded_to(
-                Rect {
-                    x: panel.x + 14.0,
-                    y: panel.y + panel.height - if tiny { 34.0 } else { 48.0 },
-                    width: ((panel.width - 28.0 - action_gap * 4.0) / 5.0).max(1.0),
-                    height: if tiny { 28.0 } else { 34.0 },
-                },
-                panel,
-            )
-        });
-        let connection_review_copy = connection_review_panel
-            .zip(connection_review_insert)
-            .map(|(panel, insert)| {
-                let action_gap = if panel.height < 180.0 { 4.0 } else { 8.0 };
-                bounded_to(
-                    Rect {
-                        x: insert.x + insert.width + action_gap,
-                        ..insert
-                    },
-                    panel,
-                )
-            });
-        let connection_review_primary = connection_review_panel
-            .zip(connection_review_copy)
-            .map(|(panel, copy)| {
-                let action_gap = if panel.height < 180.0 { 4.0 } else { 8.0 };
-                bounded_to(
-                    Rect {
-                        x: copy.x + copy.width + action_gap,
-                        ..copy
-                    },
-                    panel,
-                )
-            });
-        let connection_review_session = connection_review_panel
-            .zip(connection_review_primary)
-            .map(|(panel, primary)| {
-                let action_gap = if panel.height < 180.0 { 4.0 } else { 8.0 };
-                bounded_to(
-                    Rect {
-                        x: primary.x + primary.width + action_gap,
-                        ..primary
-                    },
-                    panel,
-                )
-            });
-        let connection_review_deny = connection_review_panel
-            .zip(connection_review_session)
-            .map(|(panel, session)| {
-                let action_gap = if panel.height < 180.0 { 4.0 } else { 8.0 };
-                bounded_to(
-                    Rect {
-                        x: session.x + session.width + action_gap,
-                        ..session
-                    },
-                    panel,
-                )
-            });
-        let mut connection_review_cards = Vec::new();
-        if let (Some(panel), Some(primary)) =
-            (connection_review_panel, connection_review_copy)
-        {
-            let tiny = panel.height < 180.0;
-            let review_gap = if tiny { 4.0 } else { gap };
-            let cards_top = panel.y + if tiny { 6.0 } else { 42.0 };
-            // A launch diagnostic is written just above the actions, so the
-            // cards end above it instead of running underneath.
-            let status_room = if panel.height >= 200.0
-                && presentation.direct_openssh_diagnostic.is_some()
-            {
-                14.0
-            } else {
-                0.0
-            };
-            let cards_bottom =
-                (primary.y - review_gap - status_room).max(cards_top + 1.0);
-            if compact {
-                let height =
-                    ((cards_bottom - cards_top - review_gap * 2.0) / 3.0).max(1.0);
-                for index in 0..3 {
-                    connection_review_cards.push(bounded_to(
-                        Rect {
-                            x: panel.x + 14.0,
-                            y: cards_top + index as f32 * (height + review_gap),
-                            width: (panel.width - 28.0).max(1.0),
-                            height,
-                        },
-                        panel,
-                    ));
-                }
-            } else {
-                let width = ((panel.width - 28.0 - gap * 2.0) / 3.0).max(1.0);
-                for index in 0..3 {
-                    connection_review_cards.push(bounded_to(
-                        Rect {
-                            x: panel.x + 14.0 + index as f32 * (width + gap),
-                            y: cards_top,
-                            width,
-                            height: (cards_bottom - cards_top).max(1.0),
-                        },
-                        panel,
-                    ));
-                }
-            }
-        }
+        let connection_review_panel = review_rects.as_ref().map(|r| r.panel);
+        let connection_review_facts = review_rects.as_ref().map(|r| r.facts);
+        let connection_review_insert = review_rects.as_ref().map(|r| r.insert);
+        let connection_review_copy = review_rects.as_ref().map(|r| r.copy);
+        let connection_review_primary = review_rects.as_ref().and_then(|r| r.primary);
+        let connection_review_session = review_rects.as_ref().and_then(|r| r.session);
+        let connection_review_deny = review_rects.as_ref().map(|r| r.deny);
         // On a card too small to give the footer its own strip, the button
         // would sit on top of another control and take its clicks, so it is
         // dropped and the keyboard keeps the action.
@@ -1923,8 +1762,7 @@ impl ConnectionHub {
             edit_tags,
             setup_panel,
             connection_review_panel,
-            connection_review_cards,
-            connection_review_back,
+            connection_review_facts,
             connection_review_insert,
             connection_review_copy,
             connection_review_primary,
@@ -2003,10 +1841,55 @@ fn notes_button_label(count: usize, compact: bool) -> String {
     }
 }
 
-/// Tabs carry their names when the header has room for all of them beside the
-/// title; otherwise each shows only its key.
+/// Tabs carry their names on every card but a narrow one, where each shows
+/// only its key. The title beside them shortens first.
 fn tabs_show_labels(layout: &Layout) -> bool {
-    !layout.compact && layout.card.width >= 760.0
+    !layout.compact
+}
+
+/// Rows carry a group heading only while a grouping is chosen.
+fn grouped_rows(presentation: &HubControllerPresentation) -> bool {
+    presentation.catalog_query.grouping != HubCatalogGrouping::None
+        && presentation.row_group_labels.iter().any(Option::is_some)
+}
+
+/// The second line of a connection row: where it goes, then only what differs
+/// from an ordinary SSH connection.
+fn row_detail(row: &ConnectionRowView) -> String {
+    let mut detail = truncated(&row.target, 56);
+    if row.environment != UNCLASSIFIED_ENVIRONMENT {
+        detail.push_str(" · ");
+        detail.push_str(&truncated(&row.environment, 24));
+    }
+    if row.provider_label != "SSH" {
+        detail.push_str(" · ");
+        detail.push_str(row.provider_label);
+    }
+    detail
+}
+
+/// "Enter host" and "Choose other files" without the search row, for a list
+/// that cannot be searched. Text paints over dialog backgrounds, so these are
+/// never drawn while a dialog is open.
+fn fallback_actions_visible(
+    presentation: &HubControllerPresentation,
+    layout: &Layout,
+) -> bool {
+    presentation.view.route == HubRoute::Results
+        && layout.setup_panel.is_none()
+        && layout.overlay_panel.is_none()
+        && presentation.literal_destination.is_none()
+}
+
+/// Section tabs belong to the browsing pages. A dialog or a review is one task,
+/// so it keeps only its title and close button.
+fn header_tabs_visible(presentation: &HubControllerPresentation) -> bool {
+    presentation.literal_destination.is_none()
+        && !presentation.ssh_picker
+        && presentation.tag_editor.is_none()
+        && presentation.metadata_review.is_none()
+        && presentation.scan_notes.is_none()
+        && presentation.view.route != HubRoute::Review
 }
 
 fn hub_tabs(layout: &Layout) -> (Rect, Rect, Rect, Rect, Rect) {
@@ -2015,7 +1898,7 @@ fn hub_tabs(layout: &Layout) -> (Rect, Rect, Rect, Rect, Rect) {
     // name never runs into its neighbour.
     let [profiles_width, connections_width, workspaces_width, providers_width, credentials_width] =
         if tabs_show_labels(layout) {
-            [84.0, 118.0, 112.0, 104.0, 84.0]
+            [62.0, 108.0, 104.0, 92.0, 70.0]
         } else if layout.compact {
             [34.0; 5]
         } else {
@@ -2054,7 +1937,7 @@ fn workspace_layout(
         layout.card,
     );
     let row_height = if layout.compact { 48.0 } else { 62.0 };
-    let rows_top = panel.y + if layout.compact { 46.0 } else { 58.0 };
+    let rows_top = panel.y + 34.0;
     let rows_bottom = panel.y + panel.height - 52.0;
     let mut rows = Vec::new();
     if let Some(catalog) = presentation.workspace_catalog.as_ref() {
@@ -2145,8 +2028,8 @@ fn provider_layout(
         },
         layout.card,
     );
-    let row_height = if layout.compact { 54.0 } else { 64.0 };
-    let rows_top = panel.y + if layout.compact { 46.0 } else { 58.0 };
+    let row_height = if layout.compact { 44.0 } else { 46.0 };
+    let rows_top = panel.y + 34.0;
     let rows_bottom = panel.y + panel.height - 52.0;
     let mut rows = Vec::new();
     if let Some(catalog) = presentation.provider_catalog.as_ref() {
@@ -2230,32 +2113,26 @@ fn render_provider_surface(
     theme: &UiTheme,
 ) {
     let geometry = provider_layout(presentation, layout);
-    rounded(sugarloaf, geometry.panel, theme.surface, 10.0);
     if presentation.view.route == HubRoute::Providers {
-        sugarloaf.text_mut().draw(
-            geometry.panel.x + 14.0,
-            geometry.panel.y + 12.0,
-            "Providers",
-            label,
-        );
         let Some(catalog) = presentation.provider_catalog.as_ref() else {
             return;
         };
         let nothing_published = catalog.rows.len() == catalog.total_providers
             && !catalog.rows.iter().any(|row| row.configured);
         sugarloaf.text_mut().draw(
-            geometry.panel.x + 14.0,
-            geometry.panel.y + 32.0,
+            geometry.panel.x + 4.0,
+            geometry.panel.y + 8.0,
             &truncated(
                 if nothing_published {
-                    "No public contexts published yet · sign in with each provider's own tool in a terminal"
+                    "Sign in with each provider's own tool in a terminal."
                 } else {
-                    "Cached public contexts only"
+                    "Showing cached public details."
                 },
-                (((geometry.panel.width - 28.0) / 7.0).floor() as usize).max(8),
+                (((geometry.panel.width - 8.0) / 7.0).floor() as usize).max(8),
             ),
             small,
         );
+        let status = text(small.font_size, color_u8(theme.muted_text), false);
         for (row, &rect) in catalog
             .rows
             .iter()
@@ -2272,29 +2149,39 @@ fn render_provider_surface(
                 },
                 8.0,
             );
-            sugarloaf.text_mut().draw(
-                rect.x + 12.0,
-                rect.y + 8.0,
-                &format!("{}  {}", row.semantic_icon, row.provider_label),
-                label,
-            );
-            let detail = if row.configured {
-                format!(
+            if row.configured {
+                sugarloaf.text_mut().draw(
+                    rect.x + 12.0,
+                    rect.y + 6.0,
+                    &row.provider_label,
+                    label,
+                );
+                let detail = format!(
                     "{} · {} · {} · {} risk",
                     row.public_identity,
                     row.scope_summary,
                     row.freshness_label,
                     row.risk_label
-                )
+                );
+                sugarloaf.text_mut().draw(
+                    rect.x + 12.0,
+                    rect.y + 26.0,
+                    &truncated(&detail, if layout.compact { 44 } else { 96 }),
+                    small,
+                );
             } else {
-                format!("{} · {}", row.public_identity, row.freshness_label)
-            };
-            sugarloaf.text_mut().draw(
-                rect.x + 12.0,
-                rect.y + if layout.compact { 30.0 } else { 34.0 },
-                &truncated(&detail, if layout.compact { 44 } else { 96 }),
-                small,
-            );
+                let y = rect.y + (rect.height - label.font_size) * 0.5 - 1.0;
+                sugarloaf
+                    .text_mut()
+                    .draw(rect.x + 12.0, y, &row.provider_label, label);
+                let width = sugarloaf.text_mut().measure(&row.freshness_label, &status);
+                sugarloaf.text_mut().draw(
+                    rect.x + rect.width - width - 12.0,
+                    y + 1.0,
+                    &row.freshness_label,
+                    &status,
+                );
+            }
         }
         if let Some(primary) = geometry.primary {
             action_button(
@@ -2313,6 +2200,7 @@ fn render_provider_surface(
         return;
     }
 
+    rounded(sugarloaf, geometry.panel, theme.surface, 10.0);
     if let Some(back) = geometry.back {
         button(sugarloaf, back, "← Providers", false, label, theme);
     }
@@ -2390,38 +2278,31 @@ fn render_workspace_surface(
     theme: &UiTheme,
 ) {
     let geometry = workspace_layout(presentation, layout);
-    rounded(sugarloaf, geometry.panel, theme.surface, 10.0);
     if presentation.view.route == HubRoute::Workspaces {
-        sugarloaf.text_mut().draw(
-            geometry.panel.x + 14.0,
-            geometry.panel.y + 12.0,
-            "Saved workspaces",
-            label,
-        );
-        sugarloaf.text_mut().draw(
-            geometry.panel.x + 14.0,
-            geometry.panel.y + 32.0,
-            "Layouts and current profile bindings · W",
-            small,
-        );
         let Some(catalog) = presentation.workspace_catalog.as_ref() else {
             return;
         };
         if catalog.rows.is_empty() {
             sugarloaf.text_mut().draw(
-                geometry.panel.x + 14.0,
-                geometry.panel.y + 76.0,
+                geometry.panel.x + 4.0,
+                geometry.panel.y + 8.0,
                 "No workspaces saved yet",
-                body,
+                label,
             );
             sugarloaf.text_mut().draw(
-                geometry.panel.x + 14.0,
-                geometry.panel.y + 101.0,
-                "Use `automexia workspaces put` to preview and save one.",
+                geometry.panel.x + 4.0,
+                geometry.panel.y + 34.0,
+                "Save one from a terminal with `automexia workspaces put`.",
                 small,
             );
             return;
         }
+        sugarloaf.text_mut().draw(
+            geometry.panel.x + 4.0,
+            geometry.panel.y + 8.0,
+            "Saved layouts and the connections they use.",
+            small,
+        );
         for (row, &rect) in catalog
             .rows
             .iter()
@@ -2445,7 +2326,7 @@ fn render_workspace_surface(
                 label,
             );
             let detail = format!(
-                "{} · {} risk · {} window(s) · {} connection(s)",
+                "{} · {} risk · windows: {} · connections: {}",
                 row.environment, row.risk_label, row.window_count, row.connection_count
             );
             sugarloaf.text_mut().draw(
@@ -2472,6 +2353,7 @@ fn render_workspace_surface(
         return;
     }
 
+    rounded(sugarloaf, geometry.panel, theme.surface, 10.0);
     if let Some(back) = geometry.back {
         button(sugarloaf, back, "← Workspaces", false, label, theme);
     }
@@ -2566,27 +2448,6 @@ fn filters_are_active(presentation: &HubControllerPresentation) -> bool {
         || presentation.catalog_query.tag.is_some()
 }
 
-fn tunnel_review_summary(tunnel: &TunnelReviewView) -> String {
-    let target = tunnel
-        .target_endpoint
-        .as_deref()
-        .unwrap_or("dynamic destinations");
-    format!(
-        "{} · {} → {} · {}",
-        tunnel.kind_label, tunnel.listen_endpoint, target, tunnel.state_label
-    )
-}
-
-fn tunnel_review_color(tunnel: &TunnelReviewView, theme: &UiTheme) -> [f32; 4] {
-    if tunnel.blocking {
-        theme.warning
-    } else if tunnel.state_label == "Ready" {
-        theme.success
-    } else {
-        theme.accent
-    }
-}
-
 /// Draw `value` word-wrapped to `width`, from the given point downwards and
 /// never past `bottom`, marking a cut with an ellipsis. Returns the y below the
 /// last line drawn.
@@ -2623,289 +2484,397 @@ fn fitted_lines(value: &str, max_graphemes: usize, max_lines: usize) -> Vec<Stri
     lines
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReviewTone {
+    Normal,
+    Warning,
+    Muted,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ReviewFact {
+    label: &'static str,
+    value: String,
+    tone: ReviewTone,
+}
+
+impl ReviewFact {
+    fn new(label: &'static str, value: impl Into<String>) -> Self {
+        Self {
+            label,
+            value: value.into(),
+            tone: ReviewTone::Normal,
+        }
+    }
+}
+
+/// One port forward in words.
+fn tunnel_review_summary(tunnel: &TunnelReviewView) -> String {
+    let listen = &tunnel.listen_endpoint;
+    let mut line = match tunnel.target_endpoint.as_deref() {
+        None => format!("SOCKS proxy on {listen}"),
+        Some(target) if tunnel.kind_label == "Remote" => {
+            format!("Server {listen} → {target}")
+        }
+        Some(target) => format!("{listen} → {target}"),
+    };
+    if tunnel.state_label != "Planned" {
+        line.push_str(" · ");
+        line.push_str(&tunnel.state_label);
+    }
+    line
+}
+
+/// What the person needs to know before running the connection. The details a
+/// managed approval binds are added only when there is something to approve.
+fn review_facts(review: &ConnectionReviewView) -> Vec<ReviewFact> {
+    let section = |id: &str| {
+        review
+            .sections
+            .iter()
+            .find(|section| section.id == id)
+            .map(|section| section.summary.as_str())
+    };
+    let mut facts = Vec::new();
+    if let Some(identity) = section("identity") {
+        facts.push(ReviewFact::new(
+            "Sign-in",
+            identity
+                .strip_suffix(UNCHECKED_IDENTITY_SUFFIX)
+                .unwrap_or(identity),
+        ));
+    }
+    if let Some(route) =
+        section("transport").filter(|route| *route != DIRECT_ROUTE_SUMMARY)
+    {
+        facts.push(ReviewFact::new("Route", route));
+    }
+    for (index, tunnel) in review.tunnels.iter().take(MAX_REVIEW_FORWARDS).enumerate() {
+        facts.push(ReviewFact {
+            label: if index == 0 { "Forwards" } else { "" },
+            value: tunnel_review_summary(tunnel),
+            // The color marks a forward that an approval treats as sensitive;
+            // with nothing to approve it would be an unexplained alarm.
+            tone: if tunnel.blocking && review.approval_action_enabled {
+                ReviewTone::Warning
+            } else {
+                ReviewTone::Normal
+            },
+        });
+    }
+    let hidden = review.tunnels.len().saturating_sub(MAX_REVIEW_FORWARDS);
+    if hidden > 0 {
+        facts.push(ReviewFact {
+            label: "",
+            value: format!("and {hidden} more"),
+            tone: ReviewTone::Muted,
+        });
+    }
+    if let Some(trust) = section("host-trust") {
+        facts.push(ReviewFact::new("Host key", trust));
+    }
+    if review.approval_action_enabled {
+        facts.push(ReviewFact::new(
+            "Checks",
+            "Protected checks required before anything starts",
+        ));
+        for (id, label) in [
+            ("executable", "Launcher"),
+            ("capabilities", "Access"),
+            ("risk", "Risk"),
+            ("destination", "Opens in"),
+        ] {
+            if let Some(value) = section(id) {
+                facts.push(ReviewFact::new(label, value));
+            }
+        }
+    }
+    facts
+}
+
+/// The card height that shows every fact at `width` without spare room.
+fn review_card_height(presentation: &HubControllerPresentation, width: f32) -> f32 {
+    let value_width = (width - 40.0 - REVIEW_LABEL_WIDTH).max(80.0);
+    let per_line = (value_width / REVIEW_CHARACTER_WIDTH).floor().max(1.0) as usize;
+    let facts_height = presentation.direct_openssh_review.as_ref().map_or(
+        REVIEW_LINE_HEIGHT * 2.0,
+        |review| {
+            review_facts(review)
+                .iter()
+                .map(|fact| {
+                    let lines =
+                        wrap_without_truncation(&fact.value, per_line).len().max(1);
+                    let gap = if fact.label.is_empty() {
+                        0.0
+                    } else {
+                        REVIEW_ROW_GAP
+                    };
+                    lines as f32 * REVIEW_LINE_HEIGHT + gap
+                })
+                .sum()
+        },
+    );
+    REVIEW_HEADER_HEIGHT + facts_height + 14.0 + REVIEW_ACTIONS_FROM_BOTTOM
+}
+
+struct ReviewRects {
+    panel: Rect,
+    facts: Rect,
+    insert: Rect,
+    copy: Rect,
+    primary: Option<Rect>,
+    session: Option<Rect>,
+    deny: Rect,
+}
+
+/// Where the review puts its text and buttons on `card`.
+fn review_rects(card: Rect, inner: f32, approval: bool) -> ReviewRects {
+    let tiny = card.height < 280.0;
+    let top = if tiny { 58.0 } else { REVIEW_HEADER_HEIGHT };
+    let panel = bounded_to(
+        Rect {
+            x: card.x + inner,
+            y: card.y + top,
+            width: (card.width - inner * 2.0).max(1.0),
+            height: (card.height - top - 8.0).max(1.0),
+        },
+        card,
+    );
+    let actions = bounded_to(
+        Rect {
+            x: panel.x,
+            y: card.y + card.height
+                - if tiny {
+                    62.0
+                } else {
+                    REVIEW_ACTIONS_FROM_BOTTOM
+                },
+            width: panel.width,
+            height: if tiny { 28.0 } else { 36.0 },
+        },
+        panel,
+    );
+    let facts = bounded_to(
+        Rect {
+            height: (actions.y - 8.0 - panel.y).max(1.0),
+            ..panel
+        },
+        panel,
+    );
+    let gap = if tiny { 4.0 } else { 8.0 };
+    let at = |x: f32, width: f32| {
+        bounded_to(
+            Rect {
+                x,
+                width,
+                ..actions
+            },
+            panel,
+        )
+    };
+    if approval {
+        // Putting the reviewed command at your own prompt and copying it are
+        // the actions that always work, so they lead; Cancel stays last.
+        let width = ((actions.width - gap * 4.0) / 5.0).max(1.0);
+        let slot = |index: f32| at(actions.x + index * (width + gap), width);
+        ReviewRects {
+            panel,
+            facts,
+            insert: slot(0.0),
+            copy: slot(1.0),
+            primary: Some(slot(2.0)),
+            session: Some(slot(3.0)),
+            deny: slot(4.0),
+        }
+    } else {
+        let (insert, copy, deny) = if actions.width >= 420.0 {
+            (
+                at(actions.x, 172.0),
+                at(actions.x + 180.0, 152.0),
+                at(actions.x + actions.width - 104.0, 104.0),
+            )
+        } else {
+            let width = ((actions.width - gap * 2.0) / 3.0).max(1.0);
+            (
+                at(actions.x, width),
+                at(actions.x + width + gap, width),
+                at(actions.x + (width + gap) * 2.0, width),
+            )
+        };
+        ReviewRects {
+            panel,
+            facts,
+            insert,
+            copy,
+            primary: None,
+            session: None,
+            deny,
+        }
+    }
+}
+
+/// Diagnostics that report progress or success rather than a failure.
+fn diagnostic_is_problem(diagnostic: &str) -> bool {
+    !matches!(
+        diagnostic,
+        "connection-trust-command-copied"
+            | "connection-launch-protected-review-pending"
+            | "connection-launch-review-checking"
+    )
+}
+
 fn render_connection_review(
     sugarloaf: &mut Sugarloaf,
-    panel: Rect,
     layout: &Layout,
     presentation: &HubControllerPresentation,
     theme: &UiTheme,
 ) {
-    let body = text(12.0, color_u8(theme.text), false);
-    let small = text(10.0, color_u8(theme.muted_text), false);
+    let title_options = text(18.0, color_u8(theme.text), true);
+    let subtitle_options = text(12.0, color_u8(theme.muted_text), false);
+    let value = text(13.0, color_u8(theme.text), false);
+    let muted = text(12.0, color_u8(theme.muted_text), false);
+    let warning = text(13.0, color_u8(theme.warning), false);
     let label = text(12.0, color_u8(theme.text), true);
-    rounded(sugarloaf, panel, theme.surface, 10.0);
-    if let Some(back) = layout.connection_review_back {
-        button(sugarloaf, back, "← Back", false, &label, theme);
-    }
-    if panel.height >= 180.0 {
+    let review = presentation.direct_openssh_review.as_ref();
+    let (Some(facts_rect), Some(insert), Some(copy), Some(deny)) = (
+        layout.connection_review_facts,
+        layout.connection_review_insert,
+        layout.connection_review_copy,
+        layout.connection_review_deny,
+    ) else {
+        return;
+    };
+
+    let card = layout.card;
+    let left = facts_rect.x;
+    let title = review
+        .map(|review| review.title.as_str())
+        .filter(|title| !title.is_empty())
+        .unwrap_or("Review connection");
+    let room = (layout.close.x - left - 12.0).max(8.0);
+    sugarloaf.text_mut().draw(
+        left,
+        card.y + 16.0,
+        &truncated(title, (room / 11.0).max(1.0) as usize),
+        &title_options,
+    );
+    if let Some(target) = review
+        .and_then(|review| review.sections.iter().find(|s| s.id == "target"))
+        .map(|section| section.summary.as_str())
+        .filter(|target| *target != title)
+    {
         sugarloaf.text_mut().draw(
-            panel.x + 14.0,
-            panel.y + 12.0,
-            "Review connection",
-            &label,
-        );
-        sugarloaf.text_mut().draw(
-            panel.x + 148.0,
-            panel.y + 14.0,
-            "Protected checks run before any process starts",
-            &small,
+            left,
+            card.y + 42.0,
+            &truncated(target, (room / 7.5).max(1.0) as usize),
+            &subtitle_options,
         );
     }
 
-    if let Some(review) = presentation.direct_openssh_review.as_ref() {
-        let groups = [
-            ("Connection", HubIcon::Connections, theme.accent, [1, 0, 2]),
-            ("Safety", HubIcon::Shield, theme.warning, [4, 5, 6]),
-            ("Launch", HubIcon::Status, theme.purple, [3, 7, 8]),
-        ];
-        for (card, (heading, icon, color, indices)) in
-            layout.connection_review_cards.iter().copied().zip(groups)
-        {
-            rounded(sugarloaf, card, theme.raised, 8.0);
-            if card.height >= 30.0 {
-                draw_hub_icon(
-                    sugarloaf,
-                    icon,
-                    card.x + 10.0,
-                    card.y + 7.0,
-                    color,
-                    theme.raised,
-                );
-                sugarloaf
-                    .text_mut()
-                    .draw(card.x + 39.0, card.y + 10.0, heading, &label);
-            } else if card.height >= 20.0 {
-                sugarloaf
-                    .text_mut()
-                    .draw(card.x + 8.0, card.y + 4.0, heading, &small);
+    let bottom = facts_rect.y + facts_rect.height;
+    if let Some(review) = review {
+        let label_width = if facts_rect.width < 420.0 {
+            78.0
+        } else {
+            REVIEW_LABEL_WIDTH
+        };
+        let width = (facts_rect.width - label_width).max(1.0);
+        let mut y = facts_rect.y;
+        for (index, fact) in review_facts(review).into_iter().enumerate() {
+            if index > 0 && !fact.label.is_empty() {
+                y += REVIEW_ROW_GAP;
             }
-            let value = text(11.0, color_u8(theme.text), false);
-            let caption = text(10.0, color_u8(theme.muted_text), false);
-            let width = card.width - 22.0;
-            let bottom = card.y + card.height - 6.0;
-            if heading == "Safety" && card.height >= 52.0 {
-                if review.tunnels.is_empty() {
-                    if let Some(section) = review.sections.get(4) {
-                        draw_wrapped(
-                            sugarloaf,
-                            (card.x + 11.0, card.y + 34.0),
-                            (width, bottom),
-                            &section.summary,
-                            &value,
-                        );
-                    }
-                } else if card.height >= 76.0 {
-                    let mut y = card.y + 34.0;
-                    if let Some(section) = review.sections.get(4) {
-                        y = draw_wrapped(
-                            sugarloaf,
-                            (card.x + 11.0, y),
-                            (width, bottom),
-                            &section.summary,
-                            &value,
-                        ) + 6.0;
-                    }
-                    let mut shown = 0;
-                    for tunnel in &review.tunnels {
-                        if y + 28.0 > bottom {
-                            break;
-                        }
-                        draw_hub_icon(
-                            sugarloaf,
-                            HubIcon::Connections,
-                            card.x + 9.0,
-                            y,
-                            tunnel_review_color(tunnel, theme),
-                            theme.raised,
-                        );
-                        // Keep a line free for the count of hidden tunnels.
-                        let next = draw_wrapped(
-                            sugarloaf,
-                            (card.x + 39.0, y + 2.0),
-                            (card.width - 50.0, bottom - 14.0),
-                            &tunnel_review_summary(tunnel),
-                            &value,
-                        );
-                        y = next.max(y + 22.0) + 6.0;
-                        shown += 1;
-                    }
-                    let hidden = review.tunnels.len() - shown;
-                    if hidden > 0 && y + 12.0 <= bottom {
-                        sugarloaf.text_mut().draw(
-                            card.x + 39.0,
-                            y,
-                            &format!("+ {hidden} more reviewed tunnel(s)"),
-                            &caption,
-                        );
-                    }
-                } else {
-                    let confirmation = if review.allow_session_enabled {
-                        "reviewed with connection"
-                    } else {
-                        "fresh Allow once required"
-                    };
-                    draw_wrapped(
-                        sugarloaf,
-                        (card.x + 11.0, card.y + 34.0),
-                        (width, bottom),
-                        &format!(
-                            "{} typed tunnel(s) · {confirmation}",
-                            review.tunnels.len()
-                        ),
-                        &value,
-                    );
-                }
-                continue;
+            if y + REVIEW_LINE_HEIGHT > bottom {
+                break;
             }
-            if card.height >= 104.0 {
-                let mut y = card.y + 34.0;
-                for index in indices {
-                    if let Some(section) = review.sections.get(index) {
-                        y = draw_wrapped(
-                            sugarloaf,
-                            (card.x + 11.0, y),
-                            (width, bottom),
-                            section.heading,
-                            &caption,
-                        );
-                        y = draw_wrapped(
-                            sugarloaf,
-                            (card.x + 11.0, y),
-                            (width, bottom),
-                            &section.summary,
-                            &value,
-                        ) + 7.0;
-                    }
-                }
-            } else if card.height >= 52.0 {
-                let summary = match heading {
-                    "Connection" => review
-                        .sections
-                        .get(1)
-                        .map(|section| section.summary.as_str()),
-                    "Safety" => Some("Protected checks required · strict host keys"),
-                    _ => review
-                        .sections
-                        .get(8)
-                        .map(|section| section.summary.as_str()),
-                }
-                .unwrap_or("Review unavailable");
-                draw_wrapped(
-                    sugarloaf,
-                    (card.x + 11.0, card.y + 34.0),
-                    (width, bottom),
-                    summary,
-                    &value,
-                );
-            }
+            sugarloaf.text_mut().draw(left, y + 1.0, fact.label, &muted);
+            let options = match fact.tone {
+                ReviewTone::Normal => &value,
+                ReviewTone::Warning => &warning,
+                ReviewTone::Muted => &muted,
+            };
+            let next = draw_wrapped(
+                sugarloaf,
+                (left + label_width, y),
+                (width, bottom),
+                &fact.value,
+                options,
+            );
+            y = next.max(y + REVIEW_LINE_HEIGHT);
         }
     } else {
-        sugarloaf.text_mut().draw(
-            panel.x + 14.0,
-            panel.y + 54.0,
+        draw_wrapped(
+            sugarloaf,
+            (left, facts_rect.y),
+            (facts_rect.width, bottom),
             "This connection cannot be prepared yet",
-            &body,
+            &value,
         );
-        let diagnostic = managed_launch_recovery(
-            presentation
-                .direct_openssh_diagnostic
-                .unwrap_or("connection-review-unavailable"),
-        );
-        sugarloaf
-            .text_mut()
-            .draw(panel.x + 14.0, panel.y + 82.0, diagnostic, &small);
     }
-    let (approval_enabled, allow_session_enabled) = presentation
-        .direct_openssh_review
-        .as_ref()
-        .map_or((false, false), |review| {
-            (review.approval_action_enabled, review.allow_session_enabled)
-        });
-    if panel.height >= 200.0 {
-        if let Some(diagnostic) = presentation.direct_openssh_diagnostic {
-            let status = format!("⚠ {}", managed_launch_recovery(diagnostic));
-            if let Some(copy) = layout.connection_review_insert {
-                sugarloaf.text_mut().draw(
-                    copy.x,
-                    copy.y - 19.0,
-                    &truncated(&status, 72),
-                    &text(10.0, color_u8(theme.warning), true),
-                );
-            }
-        }
-    }
-    if let Some(insert) = layout.connection_review_insert {
-        let ready = presentation.direct_openssh_review.is_some();
-        let caption = fitted_caption(
-            sugarloaf,
-            insert.width,
-            &label,
-            &["Insert command  I", "Insert  I", "Insert"],
-        );
-        button(sugarloaf, insert, caption, !ready, &label, theme);
-    }
-    if let Some(copy) = layout.connection_review_copy {
-        let ready = presentation.direct_openssh_review.is_some();
-        let caption = fitted_caption(
-            sugarloaf,
-            copy.width,
-            &label,
-            &["Copy command  C", "Copy  C", "Copy"],
-        );
-        button(sugarloaf, copy, caption, !ready, &label, theme);
-    }
-    if let Some(primary) = layout.connection_review_primary {
-        let reviewed_label = presentation
-            .direct_openssh_review
-            .as_ref()
-            .map_or("Allow once", |review| review.primary_label);
-        let caption = if approval_enabled {
-            fitted_caption(
-                sugarloaf,
-                primary.width,
-                &label,
-                &[reviewed_label, "Allow once  A", "Once  A", "A"],
-            )
+
+    let status_y = insert.y + insert.height + 10.0;
+    if status_y + 14.0 <= card.y + card.height - 26.0 {
+        let diagnostic = presentation.direct_openssh_diagnostic;
+        let options = if diagnostic.is_some_and(diagnostic_is_problem) {
+            text(12.0, color_u8(theme.warning), false)
         } else {
-            fitted_caption(sugarloaf, primary.width, &label, &["Unavailable", "N/A"])
+            muted
         };
-        button(
-            sugarloaf,
-            primary,
-            caption,
-            !approval_enabled,
-            &label,
-            theme,
+        sugarloaf.text_mut().draw(
+            left,
+            status_y,
+            &truncated(
+                &status_summary(presentation, ""),
+                (facts_rect.width / 7.2).max(1.0) as usize,
+            ),
+            &options,
         );
+    }
+
+    let ready = review.is_some();
+    let caption = fitted_caption(
+        sugarloaf,
+        insert.width,
+        &label,
+        &["Insert command", "Insert"],
+    );
+    let (approval, session_allowed) = review.map_or((false, false), |review| {
+        (review.approval_action_enabled, review.allow_session_enabled)
+    });
+    if approval {
+        button(sugarloaf, insert, caption, !ready, &label, theme);
+    } else {
+        primary_button(sugarloaf, insert, caption, ready, theme);
+    }
+    let caption =
+        fitted_caption(sugarloaf, copy.width, &label, &["Copy command", "Copy"]);
+    button(sugarloaf, copy, caption, !ready, &label, theme);
+    if let Some(primary) = layout.connection_review_primary {
+        let caption =
+            fitted_caption(sugarloaf, primary.width, &label, &["Allow once", "Once"]);
+        primary_button(sugarloaf, primary, caption, ready, theme);
     }
     if let Some(session) = layout.connection_review_session {
-        let candidates: &[&str] = if !approval_enabled {
-            &["Session unavailable", "Session", "N/A"]
-        } else if !allow_session_enabled {
-            &["Allow once required", "Once only", "N/A"]
+        let caption = if session_allowed {
+            fitted_caption(
+                sugarloaf,
+                session.width,
+                &label,
+                &["Allow session", "Session"],
+            )
         } else {
-            &["Allow for session  S", "Session  S", "S"]
+            fitted_caption(
+                sugarloaf,
+                session.width,
+                &label,
+                &["Allow once required", "Once only", "N/A"],
+            )
         };
-        let caption = fitted_caption(sugarloaf, session.width, &label, candidates);
-        button(
-            sugarloaf,
-            session,
-            caption,
-            !(approval_enabled && allow_session_enabled),
-            &label,
-            theme,
-        );
+        button(sugarloaf, session, caption, !session_allowed, &label, theme);
     }
-    if let Some(deny) = layout.connection_review_deny {
-        let caption =
-            fitted_caption(sugarloaf, deny.width, &label, &["Cancel  D", "Cancel", "D"]);
-        button(sugarloaf, deny, caption, false, &label, theme);
-    }
+    button(sugarloaf, deny, "Cancel", false, &label, theme);
 }
 
-/// Pick the first caption that fits the control, falling back to the last,
-/// shortest one, so a narrow window or large text scale never lets a label
-/// spill into its neighbor.
 fn fitted_caption<'a>(
     sugarloaf: &mut Sugarloaf,
     width: f32,
@@ -2946,7 +2915,7 @@ fn managed_launch_recovery(diagnostic: &str) -> &'static str {
             "The terminal session could not be created; try again"
         }
         "connection-launch-protected-review-pending" => {
-            "Managed launch is pending security review · use Insert or Copy command"
+            "Insert the command, then press Enter to connect."
         }
         "connection-launch-package-attestation-unavailable" => {
             "Package verification is unavailable"
@@ -3106,10 +3075,10 @@ fn render_setup_state(
         );
     }
 
-    action_button_with_shortcut(
+    action_button(
         sugarloaf,
         host_action,
-        (if compact { "Host" } else { "Enter host" }, Some("L")),
+        if compact { "Host" } else { "Enter host" },
         HubIcon::Connections,
         theme.raised,
         theme.accent,
@@ -3118,10 +3087,10 @@ fn render_setup_state(
             theme,
         },
     );
-    action_button_with_shortcut(
+    action_button(
         sugarloaf,
         file_action,
-        (copy.action, Some("F")),
+        copy.action,
         HubIcon::FolderAdd,
         theme.raised,
         theme.text,
@@ -3130,6 +3099,32 @@ fn render_setup_state(
             theme,
         },
     );
+    // The keys for the two buttons, when there is room under them.
+    let below = host_action.y + host_action.height;
+    if below + 16.0 <= panel.y + panel.height {
+        let hint = "L: enter host | F: choose files | Esc: close";
+        let measure = DrawOpts {
+            font_size: 10.0,
+            bold: true,
+            ..DrawOpts::default()
+        };
+        let width = sugarloaf
+            .text_mut()
+            .measure(hint, &measure)
+            .min(panel.width);
+        super::ui_theme::draw_shortcut_hint(
+            sugarloaf.text_mut(),
+            [
+                panel.x + (panel.width - width) * 0.5,
+                below + 6.0,
+                width + 2.0,
+                14.0,
+            ],
+            hint,
+            10.0,
+            *theme,
+        );
+    }
 }
 
 fn render_status_footer(
@@ -3145,7 +3140,6 @@ fn render_status_footer(
         x: left,
         ..status_footer_rect(layout.card, layout.compact)
     };
-    rounded(sugarloaf, footer, theme.raised, 9.0);
     let warning = matches!(presentation.grant_review, GrantReviewState::Error { .. })
         || matches!(
             presentation.view.content_state,
@@ -3154,44 +3148,49 @@ fn render_status_footer(
                 | HubContentState::RevokedCapability
                 | HubContentState::Error
         );
-    let icon_color = if warning {
-        theme.warning
-    } else if presentation.view.content_state == HubContentState::Loading {
-        theme.accent
-    } else {
-        theme.success
-    };
-    draw_hub_icon(
-        sugarloaf,
-        HubIcon::Status,
-        footer.x + 10.0,
-        footer.y + 4.0,
-        icon_color,
-        theme.raised,
-    );
-    let summary = status_summary(presentation, operation_status);
     let hint_width = (footer.width - 20.0).max(0.0);
     let hint =
         fitted_footer_hint(sugarloaf, footer_hint_candidates(presentation), hint_width);
     super::ui_theme::draw_shortcut_hint(
         sugarloaf.text_mut(),
-        [footer.x + 10.0, footer.y + 29.0, hint_width, 16.0],
+        [footer.x, footer.y + 29.0, hint_width, 16.0],
         hint,
         10.0,
         *theme,
     );
-    // The status line stops short of the "Scan again" button instead of
-    // running underneath it.
-    let summary_width = footer.width
-        - 49.0
-        - layout.rescan.map_or(0.0, |rescan| rescan.width + 8.0)
-        - layout.notes_button.map_or(0.0, |notes| notes.width + 8.0);
-    sugarloaf.text_mut().draw(
-        footer.x + 39.0,
-        footer.y + 8.0,
-        &truncated(&summary, (summary_width / 7.0).floor().max(8.0) as usize),
-        options,
-    );
+    // A review and a dialog state their own status next to their actions.
+    let states_its_own_status = presentation.view.route == HubRoute::Review
+        || presentation.tag_editor.is_some()
+        || presentation.metadata_review.is_some();
+    if !states_its_own_status {
+        let mut text_x = footer.x;
+        if warning {
+            draw_hub_icon(
+                sugarloaf,
+                HubIcon::Status,
+                footer.x,
+                footer.y + 4.0,
+                theme.warning,
+                theme.background,
+            );
+            text_x += 29.0;
+        }
+        // The status line stops short of the "Scan again" button instead of
+        // running underneath it.
+        let summary_width = footer.x + footer.width
+            - text_x
+            - layout.rescan.map_or(0.0, |rescan| rescan.width + 8.0)
+            - layout.notes_button.map_or(0.0, |notes| notes.width + 8.0);
+        sugarloaf.text_mut().draw(
+            text_x,
+            footer.y + 8.0,
+            &truncated(
+                &status_summary(presentation, operation_status),
+                (summary_width / 7.0).floor().max(8.0) as usize,
+            ),
+            options,
+        );
+    }
     if let Some(notes) = layout.notes_button {
         button(
             sugarloaf,
@@ -3227,7 +3226,7 @@ fn render_status_footer(
 fn footer_hint_candidates(
     presentation: &HubControllerPresentation,
 ) -> &'static [&'static str] {
-    const BACK: &[&str] = &["Esc / Backspace / Alt+Left: back", "Esc: back"];
+    const BACK: &[&str] = &["Esc: back"];
     if presentation.scan_notes.is_some() {
         return &[
             "Up / Down: move | Enter / Esc / D: close",
@@ -3242,7 +3241,7 @@ fn footer_hint_candidates(
     }
     if presentation.tag_editor.is_some() {
         return &[
-            "Comma-separated tags | Enter: review change | Esc: cancel",
+            "Enter: review change | Esc: cancel",
             "Enter: review | Esc: cancel",
         ];
     }
@@ -3271,14 +3270,20 @@ fn footer_hint_candidates(
                 "Enter: allow | I: insert | C: copy | Esc: back",
                 "I: insert | C: copy | Esc: back",
             ],
-            Some(_) => &[
-                "I: insert command | C: copy command | Esc / Backspace / Alt+Left: back",
-                "I: insert | C: copy | Esc: back",
-            ],
+            Some(_) => &["I: insert | C: copy | Esc: back"],
             None => BACK,
         },
+        // Nothing to move through or review in an empty list.
+        HubRoute::Workspaces
+            if presentation
+                .workspace_catalog
+                .as_ref()
+                .is_none_or(|catalog| catalog.rows.is_empty()) =>
+        {
+            BACK
+        }
         HubRoute::Workspaces | HubRoute::Providers => &[
-            "Up / Down: move | Enter: review | Esc / Backspace / Alt+Left: back",
+            "Up / Down: move | Enter: review | Esc: back",
             "Enter: review | Esc: back",
         ],
         HubRoute::Results
@@ -3286,7 +3291,7 @@ fn footer_hint_candidates(
         {
             if presentation.view.focus == HubFocus::Search {
                 &[
-                    "Type to filter | Enter: review | Esc / Alt+Left: back",
+                    "Type to filter | Enter: review | Esc: back",
                     "Type to filter | Esc: back",
                 ]
             } else {
@@ -3295,26 +3300,22 @@ fn footer_hint_candidates(
                     presentation.scan_note_count > 0,
                 ) {
                     (true, true) => &[
-                        "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | U: scan again | D: scan notes | X: clear | Esc: back",
-                        "Enter: review | /: search | G V R S: filters | T: tags | U: rescan | D: notes | Esc: back",
+                        "Enter: review | /: search | G V R S X: filters | T: tags | L: host | F: files | U: rescan | D: notes | Esc: back",
                         "Enter: review | /: search | U: rescan | D: notes | Esc: back",
                         "Esc: back",
                     ],
                     (true, false) => &[
-                        "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | U: scan again | X: clear | Esc: back",
-                        "Enter: review | /: search | G V R S: filters | T: tags | U: rescan | Esc: back",
+                        "Enter: review | /: search | G V R S X: filters | T: tags | L: host | F: files | U: rescan | Esc: back",
                         "Enter: review | /: search | U: rescan | Esc: back",
                         "Esc: back",
                     ],
                     (false, true) => &[
-                        "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | D: scan notes | X: clear | Esc: back",
-                        "Enter: review | /: search | G V R S: filters | T: tags | D: notes | Esc: back",
+                        "Enter: review | /: search | G V R S X: filters | T: tags | L: host | F: files | D: notes | Esc: back",
                         "Enter: review | /: search | D: notes | Esc: back",
                         "Esc: back",
                     ],
                     (false, false) => &[
-                        "Enter: review | Space: favorite | /: search | G: group | V: favorites | R: recent | S: source | T: tags | X: clear | Esc: back",
-                        "Enter: review | /: search | G V R S: filters | T: tags | Esc: back",
+                        "Enter: review | /: search | G V R S X: filters | T: tags | L: host | F: files | Esc: back",
                         "Enter: review | /: search | Esc: back",
                         "Esc: back",
                     ],
@@ -3355,20 +3356,24 @@ fn route_status_summary(presentation: &HubControllerPresentation) -> Option<Stri
                 .as_ref()
                 .map_or(0, |catalog| catalog.total_workspaces)
             {
-                0 => "No saved workspaces yet · review only".into(),
-                total => format!("{total} saved workspace(s) · review only"),
+                0 => "Review only · nothing starts from here".into(),
+                1 => "1 saved workspace · review only".into(),
+                total => format!("{total} saved workspaces · review only"),
             },
         ),
         HubRoute::WorkspaceReview => Some(
             "Review only · restoring is disabled pending protected activation".into(),
         ),
-        HubRoute::Providers => Some(format!(
-            "{} provider tool(s) · review only · nothing is contacted",
-            presentation
+        HubRoute::Providers => Some(
+            match presentation
                 .provider_catalog
                 .as_ref()
                 .map_or(0, |catalog| catalog.total_providers)
-        )),
+            {
+                1 => "1 provider · nothing is contacted".into(),
+                total => format!("{total} providers · nothing is contacted"),
+            },
+        ),
         HubRoute::ProviderReview => {
             Some("Review only · no provider process or network request runs".into())
         }
@@ -3398,7 +3403,7 @@ fn status_summary(
                 if managed_launch_available {
                     "Choose an approval · protected checks run before launch".into()
                 } else {
-                    "Managed launch is unavailable · insert or copy the command and run it in your terminal".into()
+                    "Insert the command, then press Enter to connect.".into()
                 }
             },
             |diagnostic| managed_launch_recovery(diagnostic).into(),
@@ -3414,17 +3419,14 @@ fn status_summary(
             HubContentState::InitialSetup => "Ready for local SSH files".into(),
             HubContentState::Loading => "Preparing local inventory".into(),
             HubContentState::Ready => {
-                let shown = format!(
-                    "{} connection(s) shown · local browsing only",
-                    presentation.view.rows.len()
-                );
-                if presentation.scan_note_count > 0 {
-                    format!(
-                        "{shown} · scan skipped {} item(s)",
-                        presentation.scan_note_count
-                    )
-                } else {
-                    shown
+                let shown = match presentation.view.rows.len() {
+                    1 => "1 connection".to_owned(),
+                    count => format!("{count} connections"),
+                };
+                match presentation.scan_note_count {
+                    0 => shown,
+                    1 => format!("{shown} · scan skipped 1 item"),
+                    count => format!("{shown} · scan skipped {count} items"),
                 }
             }
             HubContentState::FilteredEmpty => {
@@ -3569,14 +3571,6 @@ fn draw_hub_icon(
             canvas.outline(2.0, 2.0, 13.0, 13.0, 6.5);
             canvas.line(14.0, 14.0, 20.0, 20.0);
         }
-        HubIcon::Group => {
-            canvas.dot(2.0, 3.0, 3.0);
-            canvas.dot(2.0, 10.0, 3.0);
-            canvas.dot(2.0, 17.0, 3.0);
-            canvas.line(8.0, 4.5, 20.0, 4.5);
-            canvas.line(8.0, 11.5, 17.0, 11.5);
-            canvas.line(8.0, 18.5, 19.0, 18.5);
-        }
         HubIcon::Favorite => {
             for (x1, y1, x2, y2) in [
                 (11.0, 2.0, 13.5, 8.0),
@@ -3592,21 +3586,6 @@ fn draw_hub_icon(
             ] {
                 canvas.line(x1, y1, x2, y2);
             }
-        }
-        HubIcon::Recent => {
-            canvas.outline(2.0, 2.0, 18.0, 18.0, 9.0);
-            canvas.line(11.0, 6.0, 11.0, 11.0);
-            canvas.line(11.0, 11.0, 15.0, 13.5);
-        }
-        HubIcon::Source => {
-            canvas.outline(2.0, 3.0, 18.0, 6.0, 2.5);
-            canvas.outline(2.0, 13.0, 18.0, 6.0, 2.5);
-            canvas.dot(5.0, 5.0, 2.0);
-            canvas.dot(5.0, 15.0, 2.0);
-        }
-        HubIcon::Clear => {
-            canvas.line(5.0, 5.0, 17.0, 17.0);
-            canvas.line(17.0, 5.0, 5.0, 17.0);
         }
         HubIcon::Shield => {
             canvas.line(11.0, 2.0, 18.0, 5.0);
@@ -3827,16 +3806,13 @@ fn render_tag_editor(
     let heading = text(15.0, color_u8(theme.text), true);
     let body = text(13.0, color_u8(theme.text), false);
     let small = text(11.0, color_u8(theme.muted_text), false);
-    sugarloaf.text_mut().draw(
-        panel.x + 14.0,
-        panel.y + 16.0,
-        "Edit public connection tags",
-        &heading,
-    );
+    sugarloaf
+        .text_mut()
+        .draw(panel.x + 14.0, panel.y + 16.0, "Edit tags", &heading);
     sugarloaf.text_mut().draw(
         panel.x + 14.0,
         panel.y + 47.0,
-        "Comma-separated tags; duplicates are removed case-insensitively.",
+        "Separate tags with commas.",
         &small,
     );
     let field = Rect {
@@ -3858,9 +3834,7 @@ fn render_tag_editor(
     sugarloaf.text_mut().draw(
         panel.x + 14.0,
         panel.y + 132.0,
-        diagnostic.unwrap_or(
-            "Enter reviews changes; Escape cancels. Keep credentials in your vault.",
-        ),
+        diagnostic.unwrap_or("Do not put passwords or keys in tags."),
         &small,
     );
 }
@@ -3878,7 +3852,7 @@ fn render_metadata_review(
     sugarloaf.text_mut().draw(
         panel.x + 14.0,
         panel.y + 16.0,
-        "Review public metadata change",
+        "Save this change?",
         &heading,
     );
     let favorite = format!(
@@ -3900,17 +3874,10 @@ fn render_metadata_review(
         &truncated(&tags, 110),
         &body,
     );
-    let revision = format!(
-        "Expected metadata revision {} · compare-and-swap; conflicts reload current values.",
-        review.expected_revision
-    );
-    sugarloaf
-        .text_mut()
-        .draw(panel.x + 14.0, panel.y + 116.0, &revision, &small);
     sugarloaf.text_mut().draw(
         panel.x + 14.0,
-        panel.y + 142.0,
-        "Only favorite and tags can change. Recent history, credentials, auth, network, process, and PTY state stay untouched.",
+        panel.y + 116.0,
+        "Only the favorite mark and tags change.",
         &small,
     );
 }
@@ -4141,33 +4108,26 @@ struct HubControlStyle<'a> {
     theme: &'a UiTheme,
 }
 
+/// A filter as a small chip; an active one is outlined.
 fn filter_button(
     sugarloaf: &mut Sugarloaf,
     rect: Rect,
     label: &str,
-    icon: HubIcon,
-    icon_color: [f32; 4],
     active: bool,
     style: HubControlStyle<'_>,
 ) {
     let HubControlStyle { options, theme } = style;
-    let fill = if active { theme.raised } else { theme.surface };
-    rounded(sugarloaf, rect, fill, 8.0);
-    let maximum = (((rect.width - 34.0) / 7.0).floor() as usize).max(3);
+    if active {
+        rounded(sugarloaf, rect, theme.accent, 8.0);
+        rounded(sugarloaf, inset(rect, 1.0), theme.raised, 7.0);
+    } else {
+        rounded(sugarloaf, rect, theme.surface, 8.0);
+    }
+    let maximum = (((rect.width - 12.0) / 7.0).floor() as usize).max(3);
     let visible = truncated(label, maximum);
-    let label_width = sugarloaf.text_mut().measure(&visible, options);
-    let content_width = 22.0 + 7.0 + label_width;
-    let start = rect.x + ((rect.width - content_width) * 0.5).max(5.0);
-    draw_hub_icon(
-        sugarloaf,
-        icon,
-        start,
-        rect.y + (rect.height - 22.0) * 0.5,
-        icon_color,
-        fill,
-    );
+    let width = sugarloaf.text_mut().measure(&visible, options);
     sugarloaf.text_mut().draw(
-        start + 29.0,
+        rect.x + ((rect.width - width) * 0.5).max(4.0),
         rect.y + ((rect.height - options.font_size) * 0.5).max(3.0) - 1.0,
         &visible,
         options,
@@ -4183,37 +4143,13 @@ fn action_button(
     icon_color: [f32; 4],
     style: HubControlStyle<'_>,
 ) {
-    let HubControlStyle { options, theme } = style;
-    action_button_with_shortcut(
-        sugarloaf,
-        rect,
-        (label, None),
-        icon,
-        fill,
-        icon_color,
-        HubControlStyle { options, theme },
-    );
-}
-
-fn action_button_with_shortcut(
-    sugarloaf: &mut Sugarloaf,
-    rect: Rect,
-    label: (&str, Option<&str>),
-    icon: HubIcon,
-    fill: [f32; 4],
-    icon_color: [f32; 4],
-    style: HubControlStyle<'_>,
-) {
-    let HubControlStyle { options, theme } = style;
-    let (label, shortcut) = label;
+    let HubControlStyle { options, .. } = style;
     rounded(sugarloaf, rect, fill, 9.0);
-    let shortcut_space = if shortcut.is_some() { 31.0 } else { 0.0 };
-    let maximum = (((rect.width - 38.0 - shortcut_space) / 7.0).floor() as usize).max(1);
+    let maximum = (((rect.width - 38.0) / 7.0).floor() as usize).max(1);
     let visible = truncated(label, maximum);
     let label_width = sugarloaf.text_mut().measure(&visible, options);
     let content_width = 22.0 + 8.0 + label_width;
-    let available_width = (rect.width - shortcut_space).max(1.0);
-    let start = rect.x + ((available_width - content_width) * 0.5).max(4.0);
+    let start = rect.x + ((rect.width - content_width) * 0.5).max(4.0);
     draw_hub_icon(
         sugarloaf,
         icon,
@@ -4228,82 +4164,68 @@ fn action_button_with_shortcut(
         &visible,
         options,
     );
-    if let Some(shortcut) = shortcut {
-        let key = Rect {
-            x: rect.x + rect.width - 27.0,
-            y: rect.y + (rect.height - 20.0) * 0.5,
-            width: 20.0,
-            height: 20.0,
-        };
-        rounded(sugarloaf, key, theme.background, 6.0);
-        let key_options = text(9.0, color_u8(theme.muted_text), true);
-        let width = sugarloaf.text_mut().measure(shortcut, &key_options);
-        sugarloaf.text_mut().draw(
-            key.x + (key.width - width) * 0.5,
-            key.y + 5.0,
-            shortcut,
-            &key_options,
-        );
-    }
 }
-fn section_tab(
+
+/// The action a screen is for, outlined so it stands out from the others.
+fn primary_button(
     sugarloaf: &mut Sugarloaf,
     rect: Rect,
     label: &str,
-    shortcut: &str,
-    selected: bool,
-    options: &DrawOpts,
+    enabled: bool,
     theme: &UiTheme,
 ) {
-    let fill = if selected {
-        theme.raised
-    } else {
-        theme.surface
-    };
-    rounded(sugarloaf, rect, fill, 10.0);
-    let key_options = text(9.0, color_u8(theme.muted_text), true);
-    let key_width = 20.0;
-    let label_width = sugarloaf.text_mut().measure(label, options);
-    let content_width = if label.is_empty() {
-        key_width
-    } else {
-        label_width + 7.0 + key_width
-    };
-    let x = rect.x + ((rect.width - content_width) * 0.5).max(4.0);
-    if !label.is_empty() {
-        sugarloaf.text_mut().draw(
-            x,
-            rect.y + ((rect.height - options.font_size) * 0.5).max(3.0) - 1.0,
-            label,
-            options,
-        );
-    }
-    let key = Rect {
-        x: x + if label.is_empty() {
-            0.0
-        } else {
-            label_width + 7.0
-        },
-        y: rect.y + (rect.height - 20.0) * 0.5,
-        width: key_width,
-        height: 20.0,
-    };
     rounded(
         sugarloaf,
-        key,
-        if selected {
-            theme.background
-        } else {
-            theme.raised
-        },
-        6.0,
+        rect,
+        if enabled { theme.accent } else { theme.border },
+        7.0,
     );
-    let width = sugarloaf.text_mut().measure(shortcut, &key_options);
+    rounded(sugarloaf, inset(rect, 1.0), theme.raised, 6.0);
+    let options = text(
+        12.0,
+        color_u8(if enabled {
+            theme.accent
+        } else {
+            theme.muted_text
+        }),
+        true,
+    );
+    let width = sugarloaf.text_mut().measure(label, &options);
     sugarloaf.text_mut().draw(
-        key.x + (key.width - width) * 0.5,
-        key.y + 5.0,
-        shortcut,
-        &key_options,
+        rect.x + ((rect.width - width) * 0.5).max(4.0),
+        rect.y + ((rect.height - options.font_size) * 0.5).max(3.0) - 1.0,
+        label,
+        &options,
+    );
+}
+
+fn section_tab(
+    sugarloaf: &mut Sugarloaf,
+    rect: Rect,
+    name: &str,
+    key: &str,
+    selected: bool,
+    theme: &UiTheme,
+) {
+    if selected {
+        rounded(sugarloaf, rect, theme.raised, 10.0);
+    }
+    let shown = if name.is_empty() { key } else { name };
+    let options = text(
+        12.0,
+        color_u8(if selected {
+            theme.text
+        } else {
+            theme.muted_text
+        }),
+        selected,
+    );
+    let width = sugarloaf.text_mut().measure(shown, &options);
+    sugarloaf.text_mut().draw(
+        rect.x + ((rect.width - width) * 0.5).max(4.0),
+        rect.y + ((rect.height - options.font_size) * 0.5).max(3.0) - 1.0,
+        shown,
+        &options,
     );
 }
 
@@ -4383,6 +4305,21 @@ fn wrap_without_truncation(value: &str, max_graphemes: usize) -> Vec<String> {
     }
     lines
 }
+/// The last `max_graphemes` of `value`, marked with a leading ellipsis when
+/// the start is cut, so the end of a long entry stays visible.
+fn tail_truncated(value: &str, max_graphemes: usize) -> String {
+    let total = value.graphemes(true).count();
+    if total <= max_graphemes {
+        return value.to_owned();
+    }
+    let keep = max_graphemes.saturating_sub(1).max(1);
+    let tail = value
+        .graphemes(true)
+        .skip(total.saturating_sub(keep))
+        .collect::<String>();
+    format!("…{tail}")
+}
+
 fn truncated(value: &str, max_graphemes: usize) -> String {
     // Hub labels historically add the marker outside their retained-text
     // budget. Keep that policy separate from API label compaction.
@@ -4501,44 +4438,45 @@ mod tests {
         let mut presentation = presentation();
         presentation.view.route = HubRoute::Review;
         presentation.view.content_state = HubContentState::Ready;
-        presentation.direct_openssh_review =
-            Some(automexia_ui_model::connection_hub::ConnectionReviewView {
-                layout: HubLayout::Wide,
-                sections: [
-                    ("identity", "Identity readiness", "Verification pending"),
-                    ("target", "Public target", "host.example.invalid"),
-                    (
-                        "transport",
-                        "Transport and route",
-                        "System OpenSSH · direct",
-                    ),
-                    ("executable", "Executable", "ssh · verification pending"),
-                    ("host-trust", "Host trust policy", "Changed keys blocked"),
-                    ("capabilities", "Exact capability", "session.launch"),
-                    ("risk", "Environment risk", "Development"),
-                    ("destination", "Open in", "Pane tab"),
-                    ("argv", "Argument shape", "ssh <destination>"),
-                ]
-                .into_iter()
-                .map(|(id, heading, summary)| {
-                    automexia_ui_model::connection_hub::ReviewSectionView {
-                        id: id.into(),
-                        heading,
-                        summary: summary.into(),
-                        blocking: false,
-                    }
-                })
-                .collect(),
-                tunnels: Vec::new(),
-                changed_fields: Vec::new(),
-                warnings: Vec::new(),
-                primary_label: "Check & allow once  [A / Enter]",
-                execution_enabled: false,
-                approval_action_enabled: true,
-                allow_session_enabled: true,
-                accessibility_tree: Vec::new(),
-            });
+        presentation.direct_openssh_review = Some(review_view());
         presentation
+    }
+
+    pub(super) fn review_view() -> automexia_ui_model::connection_hub::ConnectionReviewView
+    {
+        automexia_ui_model::connection_hub::ConnectionReviewView {
+            layout: HubLayout::Wide,
+            title: "Staging database".into(),
+            sections: [
+                ("identity", "Identity readiness", "Verification pending"),
+                ("target", "Public target", "host.example.invalid"),
+                ("transport", "Transport and route", "Direct connection"),
+                ("executable", "Executable", "ssh · verification pending"),
+                ("host-trust", "Host trust policy", "Changed keys blocked"),
+                ("capabilities", "Exact capability", "session.launch"),
+                ("risk", "Environment risk", "Development"),
+                ("destination", "Open in", "Pane tab"),
+                ("argv", "Argument shape", "ssh <destination>"),
+            ]
+            .into_iter()
+            .map(|(id, heading, summary)| {
+                automexia_ui_model::connection_hub::ReviewSectionView {
+                    id: id.into(),
+                    heading,
+                    summary: summary.into(),
+                    blocking: false,
+                }
+            })
+            .collect(),
+            tunnels: Vec::new(),
+            changed_fields: Vec::new(),
+            warnings: Vec::new(),
+            primary_label: "Check & allow once  [A / Enter]",
+            execution_enabled: false,
+            approval_action_enabled: true,
+            allow_session_enabled: true,
+            accessibility_tree: Vec::new(),
+        }
     }
 
     #[test]
@@ -4804,38 +4742,28 @@ mod tests {
             let presentation = review_presentation();
             let layout = ConnectionHub::layout(&presentation, dimensions);
             let panel = layout.connection_review_panel.unwrap();
-            let back = layout.connection_review_back.unwrap();
+            let facts = layout.connection_review_facts.unwrap();
             let insert = layout.connection_review_insert.unwrap();
             let copy = layout.connection_review_copy.unwrap();
             let primary = layout.connection_review_primary.unwrap();
             let session = layout.connection_review_session.unwrap();
             let deny = layout.connection_review_deny.unwrap();
-            assert_eq!(layout.connection_review_cards.len(), 3);
             assert!(!layout.catalog_chrome_visible);
             assert!(layout.setup_panel.is_none());
             assert!(layout.rows.is_empty());
+            assert!(!header_tabs_visible(&presentation));
             assert_eq!(
                 status_summary(&presentation, "ignored"),
                 "Choose an approval · protected checks run before launch"
             );
-            if dimensions == (360.0, 280.0, 1.0) {
-                assert!(layout
-                    .connection_review_cards
-                    .iter()
-                    .all(|card| card.height >= 20.0));
-            }
-            for rect in layout
-                .connection_review_cards
-                .iter()
-                .copied()
-                .chain([panel, back, insert, copy, primary, session, deny])
-            {
+            for rect in [panel, facts, insert, copy, primary, session, deny] {
                 assert!(rect.x >= layout.card.x);
                 assert!(rect.y >= layout.card.y);
                 assert!(rect.x + rect.width <= layout.card.x + layout.card.width);
                 assert!(rect.y + rect.height <= layout.card.y + layout.card.height);
             }
-            // The five action targets share one row and never overlap.
+            // The text stays above the actions, which share one row.
+            assert!(facts.y + facts.height <= insert.y, "{dimensions:?}");
             for (left, right) in [
                 (insert, copy),
                 (copy, primary),
@@ -4847,10 +4775,6 @@ mod tests {
             }
             let mut hub = ConnectionHub::default();
             hub.set_presentation(Some(presentation));
-            assert_eq!(
-                hub.hit_test(back.x + 1.0, back.y + 1.0, dimensions),
-                Some(ConnectionHubHit::BackToResults)
-            );
             assert_eq!(
                 hub.hit_test(insert.x + 1.0, insert.y + 1.0, dimensions),
                 Some(ConnectionHubHit::InsertCommand)
@@ -4895,9 +4819,9 @@ mod tests {
         let mut p = presentation();
         let setup = footer_hint_candidates(&p);
         assert_hint_ladder(setup);
-        assert_eq!(setup[0], "Esc / Backspace / Alt+Left: back");
+        assert_eq!(setup[0], "Esc: back");
         assert!(
-            setup.iter().all(|hint| !hint.contains("G: group")),
+            setup.iter().all(|hint| !hint.contains("filters")),
             "filter keys are inert until there is a catalog"
         );
 
@@ -4906,14 +4830,11 @@ mod tests {
         assert_hint_ladder(ready);
         for key in [
             "Enter: review",
-            "Space: favorite",
             "/: search",
-            "G: group",
-            "V: favorites",
-            "R: recent",
-            "S: source",
+            "G V R S X: filters",
             "T: tags",
-            "X: clear",
+            "L: host",
+            "F: files",
         ] {
             assert!(ready[0].contains(key), "missing {key} in {:?}", ready[0]);
         }
@@ -4925,7 +4846,7 @@ mod tests {
         p.rescan_file_count = 1;
         let rescannable = footer_hint_candidates(&p);
         assert_hint_ladder(rescannable);
-        assert!(rescannable[0].contains("U: scan again"));
+        assert!(rescannable[0].contains("U: rescan"));
         assert!(
             rescannable[..rescannable.len() - 1]
                 .iter()
@@ -4939,17 +4860,22 @@ mod tests {
         assert_hint_ladder(searching);
         assert!(searching[0].starts_with("Type to filter"));
         assert!(
-            searching.iter().all(|hint| !hint.contains("G: group")),
+            searching.iter().all(|hint| !hint.contains("filters")),
             "letters type into the search field instead of filtering"
         );
 
         p.view.focus = HubFocus::Results;
-        for route in [HubRoute::Workspaces, HubRoute::Providers] {
-            p.view.route = route;
-            let hints = footer_hint_candidates(&p);
-            assert_hint_ladder(hints);
-            assert!(hints[0].starts_with("Up / Down: move | Enter: review"));
-        }
+        p.view.route = HubRoute::Providers;
+        let hints = footer_hint_candidates(&p);
+        assert_hint_ladder(hints);
+        assert!(hints[0].starts_with("Up / Down: move | Enter: review"));
+
+        // An empty workspace list has nothing to move through or review.
+        p.view.route = HubRoute::Workspaces;
+        assert_eq!(footer_hint_candidates(&p), ["Esc: back"]);
+        let listed = workspace_presentation();
+        assert!(footer_hint_candidates(&listed)[0]
+            .starts_with("Up / Down: move | Enter: review"));
 
         let mut p = presentation();
         p.literal_destination = Some(String::new());
@@ -4961,7 +4887,7 @@ mod tests {
         p.tag_editor = Some(String::new());
         let tags = footer_hint_candidates(&p);
         assert_hint_ladder(tags);
-        assert!(tags[0].contains("Comma-separated tags"));
+        assert!(tags[0].starts_with("Enter: review change"));
 
         let mut p = presentation();
         p.ssh_picker = true;
@@ -4985,7 +4911,7 @@ mod tests {
         review.allow_session_enabled = false;
         let disabled = footer_hint_candidates(&p);
         assert_hint_ladder(disabled);
-        assert!(disabled[0].starts_with("I: insert command | C: copy command"));
+        assert!(disabled[0].starts_with("I: insert | C: copy"));
         assert!(disabled
             .iter()
             .all(|hint| !hint.contains("allow") && !hint.contains("D: deny")));
@@ -5004,11 +4930,12 @@ mod tests {
         let layout = ConnectionHub::layout(&presentation, dimensions);
         let insert = layout.connection_review_insert.unwrap();
         let copy = layout.connection_review_copy.unwrap();
-        let primary = layout.connection_review_primary.unwrap();
         let deny = layout.connection_review_deny.unwrap();
+        assert!(layout.connection_review_primary.is_none());
+        assert!(layout.connection_review_session.is_none());
         assert_eq!(
             status_summary(&presentation, "ignored"),
-            "Managed launch is unavailable · insert or copy the command and run it in your terminal"
+            "Insert the command, then press Enter to connect."
         );
         let mut hub = ConnectionHub::default();
         hub.set_presentation(Some(presentation));
@@ -5021,10 +4948,6 @@ mod tests {
         assert_eq!(
             hub.hit_test(copy.x + 1.0, copy.y + 1.0, dimensions),
             Some(ConnectionHubHit::CopyCommand)
-        );
-        assert_eq!(
-            hub.hit_test(primary.x + 1.0, primary.y + 1.0, dimensions),
-            Some(ConnectionHubHit::Inert)
         );
         assert_eq!(
             hub.hit_test(deny.x + 1.0, deny.y + 1.0, dimensions),
@@ -5067,10 +4990,10 @@ mod tests {
     }
 
     #[test]
-    fn pending_security_review_points_to_the_copy_action() {
+    fn pending_security_review_says_how_to_connect() {
         assert_eq!(
             managed_launch_recovery("connection-launch-protected-review-pending"),
-            "Managed launch is pending security review · use Insert or Copy command"
+            "Insert the command, then press Enter to connect."
         );
     }
 
@@ -5091,19 +5014,12 @@ mod tests {
                 confirmation_label: "Strong every use".into(),
                 blocking: true,
             });
-            let tunnel = &review.tunnels[0];
-            assert_eq!(
-                tunnel_review_summary(tunnel),
-                "Remote · 0.0.0.0:8443 → 127.0.0.1:443 · Planned"
-            );
-            assert_eq!(
-                tunnel_review_color(
-                    tunnel,
-                    &UiTheme::from_colors(&rio_backend::config::colors::Colors::default())
-                ),
-                UiTheme::from_colors(&rio_backend::config::colors::Colors::default())
-                    .warning
-            );
+            let line = review_facts(review)
+                .into_iter()
+                .find(|fact| fact.label == "Forwards")
+                .unwrap();
+            assert_eq!(line.value, "Server 0.0.0.0:8443 → 127.0.0.1:443");
+            assert_eq!(line.tone, ReviewTone::Warning);
         }
         let dimensions = (1280.0, 720.0, 1.0);
         let layout = ConnectionHub::layout(&presentation, dimensions);
@@ -5200,6 +5116,68 @@ mod tests {
                 dimensions,
             ),
             Some(ConnectionHubHit::Inert)
+        );
+    }
+
+    #[test]
+    fn a_dialog_or_review_has_no_section_tabs_or_list_buttons_on_it() {
+        let dimensions = (1280.0, 720.0, 1.0);
+        let mut tagging = presentation();
+        tagging.view.content_state = HubContentState::Ready;
+        tagging.tag_editor = Some("prod".into());
+        for (name, p) in [("tag editor", tagging), ("review", review_presentation())] {
+            let layout = ConnectionHub::layout(&p, dimensions);
+            assert!(!header_tabs_visible(&p), "{name}");
+            assert!(!fallback_actions_visible(&p, &layout), "{name}");
+            let tabs = hub_tabs(&layout);
+            let mut hub = ConnectionHub::default();
+            hub.set_presentation(Some(p));
+            for tab in [tabs.0, tabs.1, tabs.2, tabs.3, tabs.4] {
+                let hit = hub.hit_test(
+                    tab.x + tab.width * 0.5,
+                    tab.y + tab.height * 0.5,
+                    dimensions,
+                );
+                assert!(
+                    !matches!(
+                        hit,
+                        Some(
+                            ConnectionHubHit::OpenConnections
+                                | ConnectionHubHit::OpenWorkspaces
+                                | ConnectionHubHit::OpenProviders
+                                | ConnectionHubHit::OpenCredentials
+                                | ConnectionHubHit::OpenProfiles
+                        )
+                    ),
+                    "{name}: {hit:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_connection_row_says_only_what_differs_from_plain_ssh() {
+        let row = |environment: &str, provider_label| ConnectionRowView {
+            id: "row".into(),
+            display_name: "Staging database".into(),
+            provider_label,
+            target: "deploy@db.example.com:2222".into(),
+            identity: "OpenSSH agent or default identity".into(),
+            environment: environment.into(),
+            risk_label: "Production",
+            state_label: "Ready",
+            primary_action_label: "Review",
+            favorite: false,
+            selected: false,
+            accessibility_label: "Staging database".into(),
+        };
+        assert_eq!(
+            row_detail(&row("Unclassified", "SSH")),
+            "deploy@db.example.com:2222"
+        );
+        assert_eq!(
+            row_detail(&row("Staging", "Teleport")),
+            "deploy@db.example.com:2222 · Staging · Teleport"
         );
     }
 
@@ -5510,15 +5488,15 @@ mod tests {
         p.view.content_state = HubContentState::Ready;
         assert!(!status_summary(&p, "").contains("skipped"));
         p.scan_note_count = 3;
-        assert!(status_summary(&p, "").ends_with("scan skipped 3 item(s)"));
+        assert!(status_summary(&p, "").ends_with("scan skipped 3 items"));
 
         for (rescan, notes) in [(0, 0), (1, 0), (0, 3), (1, 3)] {
             p.rescan_file_count = rescan;
             p.scan_note_count = notes;
             let hints = footer_hint_candidates(&p);
             assert_hint_ladder(hints);
-            assert_eq!(hints[0].contains("D: scan notes"), notes > 0, "{hints:?}");
-            assert_eq!(hints[0].contains("U: scan again"), rescan > 0, "{hints:?}");
+            assert_eq!(hints[0].contains("D: notes"), notes > 0, "{hints:?}");
+            assert_eq!(hints[0].contains("U: rescan"), rescan > 0, "{hints:?}");
             for hint in &hints[..hints.len() - 1] {
                 assert_eq!(hint.contains("D: "), notes > 0, "{hint}");
                 assert_eq!(hint.contains("U: "), rescan > 0, "{hint}");
@@ -5529,7 +5507,7 @@ mod tests {
         let open = footer_hint_candidates(&p);
         assert_hint_ladder(open);
         assert!(open[0].contains("Enter / Esc / D: close"));
-        assert!(open.iter().all(|hint| !hint.contains("G: group")));
+        assert!(open.iter().all(|hint| !hint.contains("filters")));
     }
 
     #[test]
@@ -5710,12 +5688,12 @@ mod tests {
         let mut p = presentation();
         assert_eq!(route_status_summary(&p), None);
         p.view.content_state = HubContentState::Ready;
-        assert!(status_summary(&p, "").contains("connection(s) shown"));
+        assert!(status_summary(&p, "").ends_with("connections"));
 
         let mut workspaces = workspace_presentation();
         workspaces.view.content_state = HubContentState::Ready;
         let summary = status_summary(&workspaces, "");
-        assert_eq!(summary, "1 saved workspace(s) · review only");
+        assert_eq!(summary, "1 saved workspace · review only");
         workspaces
             .workspace_catalog
             .as_mut()
@@ -5723,7 +5701,7 @@ mod tests {
             .total_workspaces = 0;
         assert_eq!(
             status_summary(&workspaces, ""),
-            "No saved workspaces yet · review only"
+            "Review only · nothing starts from here"
         );
         workspaces.view.route = HubRoute::WorkspaceReview;
         assert!(status_summary(&workspaces, "").starts_with("Review only"));
@@ -5731,8 +5709,8 @@ mod tests {
         let mut providers = provider_presentation();
         providers.view.content_state = HubContentState::Ready;
         let summary = status_summary(&providers, "");
-        assert!(summary.starts_with("1 provider tool(s) · review only"));
-        assert!(!summary.contains("connection(s)"));
+        assert_eq!(summary, "1 provider · nothing is contacted");
+        assert!(!summary.contains("connection"));
         providers.view.route = HubRoute::ProviderReview;
         assert!(status_summary(&providers, "").contains("no provider process"));
     }
@@ -6080,16 +6058,19 @@ mod tests {
     }
 
     #[test]
-    fn review_cards_end_above_the_launch_diagnostic() {
+    fn review_keeps_room_for_its_status_line_under_the_actions() {
         for dimensions in [(1280.0, 720.0, 1.0), (1920.0, 1080.0, 1.5)] {
             let mut p = review_presentation();
-            p.direct_openssh_diagnostic = Some("managed-launch-pending-review");
+            p.direct_openssh_diagnostic = Some("connection-insert-failed");
             let layout = ConnectionHub::layout(&p, dimensions);
-            let copy = layout.connection_review_copy.unwrap();
-            for card in &layout.connection_review_cards {
-                // The status line is drawn 19 px above the action row.
-                assert!(card.y + card.height <= copy.y - 19.0, "{dimensions:?}");
-            }
+            let insert = layout.connection_review_insert.unwrap();
+            let footer = status_footer_rect(layout.card, layout.compact);
+            // The status line is drawn 10 px under the actions and is 14 px
+            // tall; the key hints start 29 px into the footer.
+            assert!(
+                insert.y + insert.height + 24.0 <= footer.y + 29.0,
+                "{dimensions:?}"
+            );
         }
     }
 
@@ -6098,8 +6079,9 @@ mod tests {
         for (dimensions, named) in [
             ((1280.0, 720.0, 1.0), true),
             ((900.0, 700.0, 1.0), true),
-            ((760.0, 600.0, 1.0), false),
-            ((700.0, 500.0, 1.0), false),
+            ((760.0, 600.0, 1.0), true),
+            ((700.0, 500.0, 1.0), true),
+            ((640.0, 480.0, 1.0), false),
             ((360.0, 280.0, 1.0), false),
         ] {
             let mut p = presentation();
@@ -6117,7 +6099,7 @@ mod tests {
             assert!(vaults.x + vaults.width <= layout.close.x);
             if named {
                 // The longest names get the widest tabs, each wide enough for
-                // the name, its key and padding at about 7 px per letter.
+                // the name and padding at about 7 px per letter.
                 for (tab, name) in [
                     (saved, "Saved"),
                     (connections, "Connections"),
@@ -6125,7 +6107,7 @@ mod tests {
                     (providers, "Providers"),
                     (vaults, "Vaults"),
                 ] {
-                    assert!(tab.width >= name.len() as f32 * 7.0 + 33.0, "{name}");
+                    assert!(tab.width >= name.len() as f32 * 7.0 + 20.0, "{name}");
                 }
             }
         }
@@ -6154,5 +6136,75 @@ mod tests {
         assert_eq!(fitted_lines("alpha beta gamma", 6, 1), ["alpha…"]);
         assert!(fitted_lines("alpha", 6, 0).is_empty());
         assert_eq!(fitted_lines("", 6, 2), [""]);
+    }
+
+    fn forward(kind: &str, listen: &str, target: Option<&str>) -> TunnelReviewView {
+        TunnelReviewView {
+            id: "forward".into(),
+            semantic_icon: "forward".into(),
+            kind_label: kind.into(),
+            listen_endpoint: listen.into(),
+            target_endpoint: target.map(str::to_owned),
+            state_label: "Planned".into(),
+            owner_label: "OpenSSH session".into(),
+            confirmation_label: "Reviewed with connection".into(),
+            blocking: false,
+        }
+    }
+
+    #[test]
+    fn forwards_read_as_short_sentences() {
+        assert_eq!(
+            tunnel_review_summary(&forward("Local", "127.0.0.1:5432", Some("db:5432"))),
+            "127.0.0.1:5432 → db:5432"
+        );
+        assert_eq!(
+            tunnel_review_summary(&forward(
+                "Remote",
+                "127.0.0.1:9000",
+                Some("localhost:3000")
+            )),
+            "Server 127.0.0.1:9000 → localhost:3000"
+        );
+        assert_eq!(
+            tunnel_review_summary(&forward("Dynamic SOCKS", "127.0.0.1:1080", None)),
+            "SOCKS proxy on 127.0.0.1:1080"
+        );
+    }
+
+    #[test]
+    fn facts_leave_out_what_there_is_nothing_to_say_about() {
+        let mut review = review_view();
+        review.approval_action_enabled = false;
+        let labels = |review: &ConnectionReviewView| {
+            review_facts(review)
+                .into_iter()
+                .map(|fact| fact.label)
+                .collect::<Vec<_>>()
+        };
+        // A direct route and no forwards: nothing about either.
+        assert_eq!(labels(&review), ["Sign-in", "Host key"]);
+
+        review.tunnels = (0..MAX_REVIEW_FORWARDS + 2)
+            .map(|index| {
+                forward(
+                    "Local",
+                    &format!("127.0.0.1:{}", 8000 + index),
+                    Some("db:5432"),
+                )
+            })
+            .collect();
+        let with_forwards = review_facts(&review);
+        assert_eq!(with_forwards[1].label, "Forwards");
+        assert_eq!(with_forwards[2].label, "");
+        assert!(with_forwards
+            .iter()
+            .any(|fact| fact.value == "and 2 more" && fact.tone == ReviewTone::Muted));
+
+        // Something to approve: what it binds is listed too.
+        review.approval_action_enabled = true;
+        for label in ["Launcher", "Access", "Risk", "Opens in"] {
+            assert!(labels(&review).contains(&label), "{label}");
+        }
     }
 }

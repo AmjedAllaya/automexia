@@ -15,7 +15,7 @@ use automexia_connectivity::connections::{
 use automexia_extension_api::SessionId;
 use automexia_ui_model::connection_hub::{
     project_direct_openssh_preparation, project_direct_openssh_review,
-    project_direct_openssh_tunnel_lifecycle, HubLayout, Viewport,
+    project_direct_openssh_tunnel_lifecycle, HubLayout, Viewport, DIRECT_ROUTE_SUMMARY,
 };
 
 fn digest(byte: char) -> String {
@@ -125,6 +125,10 @@ fn pending_preparation_is_redacted_gated_actionable_and_responsive() {
         }));
         assert!(view.sections.iter().any(|section| {
             section.id == "host-trust" && section.summary.contains("changed keys blocked")
+        }));
+        assert_eq!(view.title, prepared.profile().display_name);
+        assert!(view.sections.iter().any(|section| {
+            section.id == "transport" && section.summary == DIRECT_ROUTE_SUMMARY
         }));
         assert!(view.sections.iter().any(|section| {
             section.id == "argv"

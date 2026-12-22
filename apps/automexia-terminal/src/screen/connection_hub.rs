@@ -1439,7 +1439,7 @@ impl Screen<'_> {
             ConnectionHubHit::ApproveSession => {
                 self.attempt_managed_openssh(Decision::AllowSession);
             }
-            ConnectionHubHit::DenyManagedLaunch | ConnectionHubHit::BackToResults => {
+            ConnectionHubHit::DenyManagedLaunch => {
                 let wake = self.context_manager.devops_refresh_completion(route_id);
                 let _ = self.connection_hub.handle_key(HubKey::Escape, wake);
             }

@@ -4,21 +4,6 @@ use crate::automexia::connections::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-/// The last `max_graphemes` of `value`, marked with a leading ellipsis when
-/// the start is cut, so the end of a long entry stays visible.
-fn tail_truncated(value: &str, max_graphemes: usize) -> String {
-    let total = value.graphemes(true).count();
-    if total <= max_graphemes {
-        return value.to_owned();
-    }
-    let keep = max_graphemes.saturating_sub(1).max(1);
-    let tail = value
-        .graphemes(true)
-        .skip(total.saturating_sub(keep))
-        .collect::<String>();
-    format!("…{tail}")
-}
-
 struct Control {
     rect: Rect,
     label: String,
@@ -72,7 +57,7 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
     };
     controls.push(Control {
         rect: bounded_to(close, card),
-        label: "Esc Back".into(),
+        label: "Back".into(),
         value: None,
         placeholder: "",
         problem: false,
@@ -273,9 +258,9 @@ fn layout(editor: &ProfileEditor, dimensions: (f32, f32, f32)) -> ProfileLayout 
             + 66.0
             + editor.library.profiles.profiles.len().min(count) as f32 * 48.0;
         for (index, (label, action, focus)) in [
-            ("N  Add", Action::Add, Focus::Add),
+            ("Add", Action::Add, Focus::Add),
             ("Edit", Action::Edit, Focus::Edit),
-            ("D  Duplicate", Action::Duplicate, Focus::Duplicate),
+            ("Duplicate", Action::Duplicate, Focus::Duplicate),
             ("Remove", Action::Remove, Focus::Remove),
         ]
         .into_iter()
@@ -487,9 +472,9 @@ pub(super) fn render(
     } else if editor.draft.is_some() {
         field_hint(editor.focus)
     } else if editor.library.profiles.profiles.is_empty() {
-        "No saved connections yet. Press N to add one. Hosts found in your ssh config show up in the main list without saving."
+        "No saved connections yet. Hosts found in your ssh config show up under Connections without saving."
     } else {
-        "N: add. Enter: edit. D: duplicate. Delete: remove. Passwords and private keys stay in your external agent."
+        "Passwords and private keys stay in your external agent."
     };
     let problem = editor.notice_is_problem();
     let message = editor.notice.unwrap_or(message);
@@ -517,7 +502,11 @@ pub(super) fn render(
             (layout.card.width - 32.0).max(0.0),
             32.0,
         ],
-        "Tab: focus | Enter: select | Esc / Backspace / Alt+Left: back",
+        if editor.draft.is_some() || editor.confirming_remove {
+            "Tab: next | Enter: select | Esc: back"
+        } else {
+            "N: add | Enter: edit | D: duplicate | Del: remove | Esc: back"
+        },
         10.0,
         *theme,
     );
