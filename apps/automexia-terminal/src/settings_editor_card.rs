@@ -1,4 +1,5 @@
-//! The modal card shared by the color picker and the plain text editor.
+//! The field, buttons and compact card shared by the color picker and the
+//! plain text editor.
 use super::*;
 
 impl SettingsView {
@@ -63,10 +64,30 @@ impl SettingsView {
                 g.name,
             );
         }
+        self.paint_editor_field(canvas, theme);
+        true
+    }
+
+    /// The editable field with its selection, caret and input-method text.
+    pub(super) fn paint_editor_field(
+        &mut self,
+        canvas: &mut impl Canvas,
+        theme: UiTheme,
+    ) {
+        let Some(editor) = &self.color_editor else {
+            return;
+        };
+        let g = self.color_geometry;
+        let font = self.font.max(10.0);
+        let opts = DrawOpts {
+            font_size: font,
+            color: color_u8(theme.text),
+            ..DrawOpts::default()
+        };
         control(
             canvas,
             g.input,
-            editor.focus == ColorFocus::Hex,
+            editor.focus == ColorFocus::Value,
             theme,
             g.card,
         );
@@ -110,10 +131,19 @@ impl SettingsView {
             &opts,
             g.input.array(),
         );
-        if editor.focus == ColorFocus::Hex && self.preedit.is_empty() {
+        if editor.focus == ColorFocus::Value && self.preedit.is_empty() {
             rect(canvas, self.caret_rect, theme.outline, g.input);
         }
-        true
+        self.color_caret_stops.clear();
+        let start = g.input.x + 8.0 - shift;
+        for (index, _) in editor
+            .draft
+            .grapheme_indices(true)
+            .chain([(editor.draft.len(), "")])
+        {
+            let width = canvas.text().measure(&editor.draft[..index], &opts);
+            self.color_caret_stops.push((index, start + width));
+        }
     }
 
     /// Up to two lines of guidance under the field.
@@ -164,6 +194,12 @@ impl SettingsView {
         };
         let g = self.color_geometry;
         let font = self.font.max(10.0);
+        // In a text field "A" is a letter, so the color picker names Enter.
+        let apply_key = if editor.text_limits.is_some() {
+            "A"
+        } else {
+            "Enter"
+        };
         for (bounds, focus, caption, key) in [
             (
                 g.apply,
@@ -173,32 +209,10 @@ impl SettingsView {
                 } else {
                     "Apply"
                 },
-                if editor.palette_browsing {
-                    "Esc→A"
-                } else {
-                    "A"
-                },
+                apply_key,
             ),
-            (
-                g.cancel,
-                ColorFocus::Cancel,
-                "Cancel",
-                if editor.palette_browsing {
-                    "Esc×2"
-                } else {
-                    "Esc"
-                },
-            ),
-            (
-                g.reset,
-                ColorFocus::Reset,
-                "Reset",
-                if editor.palette_browsing {
-                    "Esc→R"
-                } else {
-                    "R"
-                },
-            ),
+            (g.cancel, ColorFocus::Cancel, "Cancel", "Esc"),
+            (g.reset, ColorFocus::Reset, "Reset", "R"),
         ] {
             action_button(
                 canvas,

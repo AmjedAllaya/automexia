@@ -187,6 +187,7 @@ impl Screen<'_> {
             self.modifiers.state(),
             f64::from(self.sugarloaf.scale_factor()),
         );
+        self.copy_settings_color(clipboard);
         if result.closed {
             if self.settings_view.take_back_to_menu() {
                 self.renderer.command_palette.resume_menu_parent();
@@ -226,6 +227,15 @@ impl Screen<'_> {
         })
     }
 
+    /// Completes the color picker's copy button.
+    fn copy_settings_color(&mut self, clipboard: &mut Clipboard) {
+        if let Some(text) = self.settings_view.take_color_copy() {
+            if clipboard.try_set(ClipboardType::Clipboard, text).is_err() {
+                self.settings_view.set_status("Copy failed. Try again.");
+            }
+        }
+    }
+
     fn dispatch_settings_key(
         &mut self,
         key: &rio_window::event::KeyEvent,
@@ -262,6 +272,7 @@ impl Screen<'_> {
         if !consumed {
             return false;
         }
+        self.copy_settings_color(clipboard);
         if record_release {
             self.remember_settings_key(key);
         }
@@ -688,7 +699,13 @@ fn route_settings_key(
             }
         } else if copy_or_cut {
             let cut = matches!(logical_key, Key::Character(value) if value.eq_ignore_ascii_case("x"));
-            if let Some(text) = view.clipboard_selection() {
+            // Only cut needs a selection; the color picker can copy its color.
+            let selected = if cut {
+                view.clipboard_selection()
+            } else {
+                view.clipboard_copy()
+            };
+            if let Some(text) = selected {
                 if clipboard(SettingsClipboard::Write(text)).is_ok() {
                     view.set_status("");
                     if cut {

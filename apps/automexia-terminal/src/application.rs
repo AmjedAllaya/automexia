@@ -3701,11 +3701,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
 
             WindowEvent::RedrawRequested => {
                 if route.window.screen.settings_view.is_open() {
-                    route
-                        .window
-                        .screen
-                        .settings_view
-                        .set_color_favorites(&self.user_preferences.color_favorites);
+                    let view = &mut route.window.screen.settings_view;
+                    view.set_color_favorites(&self.user_preferences.color_favorites);
+                    view.set_recent_colors(&self.user_preferences.recent_colors);
+                    view.set_terminal_palette(&self.config.colors);
                 }
                 let maximized = route.window.winit_window.is_maximized();
                 if let Some(island) = route.window.screen.renderer.island.as_mut() {

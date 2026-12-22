@@ -906,3 +906,13 @@ holds no state. In the application, `settings_color_picker/` owns the picker's
 state, layout, drawing and input. `settings_text_editor.rs` owns the plain text
 dialog, which shares the modal card and the single modal editor, so every modal
 guard covers both.
+
+`settings_color_picker/` splits along those lines. `layout.rs` sizes one card
+into two columns, one column or a compact fallback, and returns the controls in
+their Tab order; pointer hit testing, keyboard focus, accessibility nodes and
+drawing all read that one list. `value.rs` keeps the draft color, its picker
+position and the field text consistent. `input.rs` handles keys, pointer drags
+and paste. `draw.rs` only paints. The host supplies saved colors, recent colors
+and the terminal palette before each frame, and collects intents afterwards:
+save or forget a color, remember an applied one, and copy text. Preferences own
+both color lists.

@@ -67,8 +67,8 @@ Theme supplies inherited colors. Explicit surface choices override those colors.
 Text contrast guards keep header/footer labels legible over chosen surfaces.
 
 Changes preview on the live terminal behind the settings panel and save through
-the existing preference store. Color fields share Suggested/Favorites and custom
-color entry. Use Tab and arrows to focus controls, Enter to edit, and Esc,
+the existing preference store. Color fields share one color editor with saved and
+recent colors. Use Tab and arrows to focus controls, Enter to edit, and Esc,
 Backspace or Alt+Left to go back. Resetting an individual control inherits its
 configured value; section reset saves inherited values for that section only.
 No appearance control changes shell commands, authentication or terminal history.
@@ -278,39 +278,54 @@ applies a valid value, Tab applies it and moves focus, and Escape cancels the
 draft. The minus and plus buttons remain available. Values outside the control's
 range or step cannot be applied. Select a color row in an item editor to open
 the shared **Choose a color** editor, also used by themes, profiles, extension
-color settings and tab accents. **Suggested** offers theme colors and additional
-swatches; **Favorites** offers colors saved across editors and restarts.
-The hex field starts selected for immediate typing. The first three Tab presses
-visit **Suggested**, **Favorites**, and **Save/Remove favorite**, before the
-Apply, Cancel and Reset buttons. **F1** opens Suggested, **F2** opens Favorites,
-and **F3** saves or removes the draft from Favorites without applying it.
-Click either palette button, or focus it and press Enter, to browse its colors.
-Tab, Shift+Tab and arrows wrap inside the swatches, including at either end;
-Home/End select the first/last swatch. **Escape** returns to the palette button
-without discarding the draft, even when Favorites is empty. Enter, Space or a
-click chooses a swatch and focuses **Apply** for review without saving it. An
-opaque swatch keeps the draft's current opacity; a saved translucent color brings
-its own.
-Press **A** or **Enter** to apply, **Escape** to cancel, or **R** to request Reset.
-Applying a color you did not change writes nothing, so an inherited color stays
-inherited. Switching to another window keeps the editor and its draft.
-Typing, paste and IME input cannot overwrite the chosen color until you explicitly
-focus the hex field with Tab or a click. Down from the hex field enters the visible
-palette; Enter while editing the hex field applies that custom value.
-Paste also accepts `#RGB`, hex without `#`, `rgb()`,
-`rgba()`, `hsl()` and `hsla()`, with surrounding spaces; a paste it cannot read
-leaves the draft unchanged and says so. Applying a typed or pasted color adds it
-to Favorites only while a slot is free. **Save favorite** (☆ Save in a narrow window) saves the draft
-without applying it; **Remove favorite** or Delete on a focused favorite removes
-it without changing the active color. The list keeps the latest 16 distinct
-colors. RGB-only controls omit translucent favorites; opacity-capable controls
-preserve all RGBA bytes. Extremely short windows retain hex editing and ask you
-to enlarge the window for swatches.
+color settings and tab accents.
+
+The editor shows a color area (saturation across, brightness up), a hue slider,
+an opacity slider where the setting supports opacity, and a preview that puts the
+current color next to the new one. Click or drag on the area and sliders; a drag
+keeps following the pointer outside the control, and clicking the current half of
+the preview goes back to it. Settings that paint text or backgrounds also show a
+contrast line, such as **Text contrast 7.2:1**, with its WCAG level.
+
+The value field starts selected, so you can type or paste right away. **HEX**,
+**RGB** and **HSL** change only how the value is written, never the color. A
+second click places the caret. The copy button, or Ctrl+C (Cmd+C on macOS) with
+no selection, copies the whole color in the shown notation. Paste also accepts
+`#RGB`, hex without `#`, `rgb()`, `rgba()`, `hsl()` and `hsla()` with
+surrounding spaces, from any control; a paste it cannot read leaves the color
+unchanged and says so.
+
+Four rows of swatches sit below:
+
+- **Shades** of the current color, from light to dark.
+- **Theme**, the 16 terminal colors in use.
+- **Saved**, colors you chose to keep, up to 16. The save button or **S** (**F3**
+  anywhere) adds or removes the current color; **Delete** removes a focused saved
+  color. Nothing is saved automatically.
+- **Recent**, the last 16 colors you applied.
+
+An opaque swatch keeps the current opacity; a saved translucent color brings its
+own. Settings without opacity hide translucent saved and recent colors. Pointing
+at a swatch or focusing it shows its name and hex value.
+
+Tab and Shift+Tab visit the color area, sliders, current-color preview,
+notation, value field, copy button, swatches and buttons. Arrows adjust the area
+and sliders in small steps, Shift+Arrow in larger ones, and Page Up/Down and
+Home/End jump. Arrows also move within the swatches, and Down from the value
+field enters them. **Enter** or Space on a swatch chooses it and focuses
+**Apply** without saving it. Elsewhere **Enter** applies and **Escape** cancels
+from any control; outside the value field **A** also applies and **R** requests
+Reset. Applying a color you did not change writes nothing, so an inherited color
+stays inherited. Switching to another window keeps the editor and its draft.
+Typing and IME input change the value only while the value field has focus.
+
+In short or narrow windows the swatch rows wrap, then rows and the color area give
+way so that the value field and buttons stay reachable.
 
 Right-click a tab and choose **Choose color…**, or press **F2** in its appearance
 menu, to use this same editor. A tab that follows the theme opens with no color
 selected. Reset inherits the theme again. Tab accents retain their existing
-session ownership; favorites are shared preferences.
+session ownership; saved and recent colors are shared preferences.
 
 Shift+Arrow/Home/End selects field text; Ctrl+C/X/V (Cmd+C/X/V on macOS) copies,
 cuts, or pastes it. A clipboard failure keeps the draft and selection available
@@ -374,7 +389,7 @@ prompt bars update as you edit; commands are never rerun.
 | Text size | 50–150% of the automatic tag size; constrained to the prompt row so commands remain unobscured. |
 | Font family | Search installed fonts, browse with arrows for a temporary preview, Enter to apply, Escape to cancel. Tag fonts leave terminal output and menu fonts unchanged. |
 | Bold, Italic, Underline, Strike through | Shared defaults or individual On/Off overrides. An individual Off overrides a shared On. |
-| Text, Background, Icon and Border colors | Use the shared color picker, suggestions and favorites. Reset inherits the shared or semantic tag color. Contrast correction preserves readable text and icons. |
+| Text, Background, Icon and Border colors | Use the shared color editor with its saved and recent colors. Reset inherits the shared or semantic tag color. Contrast correction preserves readable text and icons. |
 | Background opacity | The existing shared context-background control affects all tags; each tag can override it from 0–100%. Text stays opaque. Hidden backgrounds hide these controls. |
 | Border width | 0–3 logical pixels; zero removes the border. Reset follows the chosen shape. |
 | Horizontal / Vertical padding | Extra room inside tags, up to 16 / 8 logical pixels. Shape connectors keep their reserved room; vertical padding fits the prompt row. |
@@ -725,8 +740,8 @@ press Escape instead of Apply.
 For manual recovery when the UI is unavailable, first close every Automexia instance. Back up
 and move only these snapshots out of the configuration root's `state/` directory:
 
-- `user-preferences-v17.toml` and `user-preferences-v17.previous.toml`;
-- any retained `user-preferences-v16.toml`, `user-preferences-v15.toml`, `user-preferences-v14.toml`, `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
+- `user-preferences-v18.toml` and `user-preferences-v18.previous.toml`;
+- any retained `user-preferences-v17.toml`, `user-preferences-v16.toml`, `user-preferences-v15.toml`, `user-preferences-v14.toml`, `user-preferences-v13.toml`, `user-preferences-v12.toml`, `user-preferences-v11.toml`, `user-preferences-v10.toml`, `user-preferences-v9.toml`, `user-preferences-v8.toml`, `user-preferences-v7.toml`, `user-preferences-v6.toml`, `user-preferences-v5.toml`, `user-preferences-v4.toml`, `user-preferences-v3.toml`, `user-preferences-v2.toml`,
   `user-preferences-v1.toml`, and their matching `.previous.toml` files.
 
 Moving both current and older snapshots prevents recovery or migration from

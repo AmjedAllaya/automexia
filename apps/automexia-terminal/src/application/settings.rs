@@ -313,9 +313,6 @@ impl Application<'_> {
                     self.user_preferences.remember_color(color);
                     true
                 }
-                crate::settings_view::ColorFavoriteIntent::RememberTyped(color) => {
-                    self.user_preferences.remember_typed_color(color)
-                }
                 crate::settings_view::ColorFavoriteIntent::Forget(color) => {
                     self.user_preferences.forget_color(color);
                     true
@@ -331,6 +328,23 @@ impl Application<'_> {
                     if route.window.screen.settings_view.is_open() {
                         route.request_overlay_redraw();
                     }
+                }
+                self.save_settings_preferences();
+            }
+        }
+        let applied = self
+            .router
+            .routes
+            .get_mut(&window_id)
+            .and_then(|route| route.window.screen.settings_view.take_recent_color());
+        if let Some(color) = applied {
+            if self.user_preferences.remember_recent_color(color) {
+                for route in self.router.routes.values_mut() {
+                    route
+                        .window
+                        .screen
+                        .settings_view
+                        .set_recent_colors(&self.user_preferences.recent_colors);
                 }
                 self.save_settings_preferences();
             }
@@ -538,7 +552,12 @@ impl Application<'_> {
             return;
         };
         let settings_open = route.window.screen.settings_view.is_open();
-        route.window.winit_window.set_cursor(CursorIcon::Default);
+        let cursor = if settings_open {
+            route.window.screen.settings_view.pointer_icon()
+        } else {
+            CursorIcon::Default
+        };
+        route.window.winit_window.set_cursor(cursor);
         route.window.winit_window.set_cursor_visible(
             settings_open
                 || !(route.window.screen.renderer.custom_mouse_cursor

@@ -493,6 +493,7 @@ pub(crate) fn reset_customizations(
             next.theme_selection = current.theme_selection.clone();
             next.appearance_theme = current.appearance_theme;
             next.color_favorites = current.color_favorites.clone();
+            next.recent_colors = current.recent_colors.clone();
         }
         CustomizationResetScope::All => {
             let shortcuts = std::mem::take(&mut next.shortcuts);

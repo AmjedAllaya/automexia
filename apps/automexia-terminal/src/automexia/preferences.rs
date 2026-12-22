@@ -30,10 +30,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SCHEMA_VERSION: u16 = 17;
+const SCHEMA_VERSION: u16 = 18;
 pub const MAX_COLOR_FAVORITES: usize = 16;
+pub const MAX_RECENT_COLORS: usize = 16;
 const STATE_DIRECTORY: &str = "state";
-const PRIMARY_FILE: &str = "user-preferences-v17.toml";
+const PRIMARY_FILE: &str = "user-preferences-v18.toml";
+const VERSION17_PRIMARY_FILE: &str = "user-preferences-v17.toml";
 const VERSION16_PRIMARY_FILE: &str = "user-preferences-v16.toml";
 const VERSION15_PRIMARY_FILE: &str = "user-preferences-v15.toml";
 const VERSION14_PRIMARY_FILE: &str = "user-preferences-v14.toml";
@@ -50,7 +52,8 @@ const VERSION4_PRIMARY_FILE: &str = "user-preferences-v4.toml";
 const VERSION3_PRIMARY_FILE: &str = "user-preferences-v3.toml";
 const PREDECESSOR_PRIMARY_FILE: &str = "user-preferences-v2.toml";
 const LEGACY_PRIMARY_FILE: &str = "user-preferences-v1.toml";
-const PREVIOUS_FILE: &str = "user-preferences-v17.previous.toml";
+const PREVIOUS_FILE: &str = "user-preferences-v18.previous.toml";
+const VERSION17_PREVIOUS_FILE: &str = "user-preferences-v17.previous.toml";
 const VERSION16_PREVIOUS_FILE: &str = "user-preferences-v16.previous.toml";
 const VERSION15_PREVIOUS_FILE: &str = "user-preferences-v15.previous.toml";
 const VERSION14_PREVIOUS_FILE: &str = "user-preferences-v14.previous.toml";
@@ -67,7 +70,7 @@ const VERSION4_PREVIOUS_FILE: &str = "user-preferences-v4.previous.toml";
 const VERSION3_PREVIOUS_FILE: &str = "user-preferences-v3.previous.toml";
 const PREDECESSOR_PREVIOUS_FILE: &str = "user-preferences-v2.previous.toml";
 const LEGACY_PREVIOUS_FILE: &str = "user-preferences-v1.previous.toml";
-const LOCK_FILE: &str = "user-preferences-v17.lock";
+const LOCK_FILE: &str = "user-preferences-v18.lock";
 const STAGING_PREFIX: &str = ".user-preferences-";
 pub const MAX_PREFERENCE_BYTES: usize = 16 * 1024;
 pub const MAX_PACKAGE_PREFERENCE_BYTES: usize = 8 * 1024 * 1024;
@@ -481,6 +484,8 @@ pub struct UserPreferences {
     pub general: super::general_preferences::GeneralPreferences,
     /// Bounded reusable swatches; never part of terminal configuration.
     pub color_favorites: Vec<[u8; 4]>,
+    /// Colors applied lately, newest first; kept apart from saved ones.
+    pub recent_colors: Vec<[u8; 4]>,
     pub theme_selection: Option<super::theme_gallery::ThemeSelection>,
     pub fonts: super::font_preferences::FontPreferences,
     pub font_size: Option<f32>,
@@ -499,15 +504,14 @@ impl UserPreferences {
         self.color_favorites.truncate(MAX_COLOR_FAVORITES);
     }
 
-    /// Keeps a typed color only while a slot is free, so it never replaces one
-    /// the user saved. Returns whether the favorites changed.
-    pub fn remember_typed_color(&mut self, color: [u8; 4]) -> bool {
-        if self.color_favorites.len() >= MAX_COLOR_FAVORITES
-            || self.color_favorites.contains(&color)
-        {
+    /// Returns whether the recent list changed.
+    pub fn remember_recent_color(&mut self, color: [u8; 4]) -> bool {
+        if self.recent_colors.first() == Some(&color) {
             return false;
         }
-        self.color_favorites.push(color);
+        self.recent_colors.retain(|item| *item != color);
+        self.recent_colors.insert(0, color);
+        self.recent_colors.truncate(MAX_RECENT_COLORS);
         true
     }
 
@@ -588,14 +592,18 @@ impl UserPreferences {
         if !self.general.is_valid() {
             return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
         }
-        if self.color_favorites.len() > MAX_COLOR_FAVORITES
-            || self
-                .color_favorites
-                .iter()
-                .enumerate()
-                .any(|(index, color)| self.color_favorites[..index].contains(color))
-        {
-            return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+        for (colors, limit) in [
+            (&self.color_favorites, MAX_COLOR_FAVORITES),
+            (&self.recent_colors, MAX_RECENT_COLORS),
+        ] {
+            if colors.len() > limit
+                || colors
+                    .iter()
+                    .enumerate()
+                    .any(|(index, color)| colors[..index].contains(color))
+            {
+                return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+            }
         }
         validate_extension_features(&self.extension_features)?;
         if self
@@ -637,6 +645,12 @@ struct StoredPreferences {
         skip_serializing_if = "Vec::is_empty"
     )]
     color_favorites: Vec<[u8; 4]>,
+    #[serde(
+        default,
+        rename = "recent-colors",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    recent_colors: Vec<[u8; 4]>,
     #[serde(
         default,
         rename = "theme-selection",
@@ -787,6 +801,7 @@ impl TryFrom<StoredPreferences> for UserPreferences {
         let preferences = Self {
             general: stored.general,
             color_favorites: stored.color_favorites,
+            recent_colors: stored.recent_colors,
             theme_selection: stored.theme_selection,
             fonts: stored.fonts,
             font_size: stored.font_size,
@@ -819,6 +834,7 @@ impl TryFrom<Version4Preferences> for UserPreferences {
         let preferences = Self {
             general: Default::default(),
             color_favorites: Vec::new(),
+            recent_colors: Vec::new(),
             theme_selection: None,
             fonts: Default::default(),
             font_size: stored.font_size,
@@ -854,6 +870,7 @@ impl TryFrom<Version3Preferences> for UserPreferences {
         let preferences = Self {
             general: Default::default(),
             color_favorites: Vec::new(),
+            recent_colors: Vec::new(),
             theme_selection: None,
             fonts: Default::default(),
             font_size: stored.font_size,
@@ -884,6 +901,7 @@ impl TryFrom<Version2Preferences> for UserPreferences {
         let preferences = Self {
             general: Default::default(),
             color_favorites: Vec::new(),
+            recent_colors: Vec::new(),
             theme_selection: None,
             fonts: Default::default(),
             font_size: stored.font_size,
@@ -905,6 +923,7 @@ impl From<&UserPreferences> for StoredPreferences {
             schema_version: SCHEMA_VERSION,
             general: preferences.general.clone(),
             color_favorites: preferences.color_favorites.clone(),
+            recent_colors: preferences.recent_colors.clone(),
             theme_selection: preferences.theme_selection.clone(),
             fonts: preferences.fonts.clone(),
             shortcuts: preferences.shortcuts.clone(),
@@ -922,6 +941,8 @@ pub enum PreferenceSource {
     Defaults,
     Primary,
     Previous,
+    Version17,
+    Version17Previous,
     Version16,
     Version16Previous,
     Version15,
@@ -1057,9 +1078,18 @@ fn reject_general_predecessor(bytes: &[u8]) -> Result<(), PreferenceError> {
     reject_table_layout_predecessor(&value)
 }
 
+/// Recent colors arrived in version 18; no older file may carry them.
+fn reject_recent_colors_predecessor(value: &toml::Value) -> Result<(), PreferenceError> {
+    if value.get("recent-colors").is_some() {
+        return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+    }
+    Ok(())
+}
+
 /// Version 16 predates the table layout options, so a v16 file that carries
 /// them is not a v16 file and must not be read as one.
 fn reject_table_layout_predecessor(value: &toml::Value) -> Result<(), PreferenceError> {
+    reject_recent_colors_predecessor(value)?;
     if value
         .get("visual")
         .and_then(|visual| visual.get("tables"))
@@ -1070,6 +1100,34 @@ fn reject_table_layout_predecessor(value: &toml::Value) -> Result<(), Preference
         return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
     }
     Ok(())
+}
+
+fn parse_version17_snapshot(bytes: &[u8]) -> Result<UserPreferences, PreferenceError> {
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
+    let value: toml::Value = toml::from_str(text)
+        .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
+    reject_recent_colors_predecessor(&value)?;
+    let mut stored: StoredPreferences = value
+        .try_into()
+        .map_err(|_| PreferenceError::new(PreferenceErrorCode::InvalidData))?;
+    if stored.schema_version != 17 {
+        return Err(PreferenceError::new(PreferenceErrorCode::InvalidData));
+    }
+    stored.schema_version = SCHEMA_VERSION;
+    stored.try_into()
+}
+
+fn read_version17_snapshot(
+    path: &Path,
+) -> Result<Option<UserPreferences>, PreferenceError> {
+    private_fs::read_bounded_regular(path, MAX_PREFERENCE_BYTES)
+        .map_err(Into::into)
+        .and_then(|bytes| {
+            bytes
+                .map(|bytes| parse_version17_snapshot(&bytes))
+                .transpose()
+        })
 }
 
 fn parse_version16_snapshot(bytes: &[u8]) -> Result<UserPreferences, PreferenceError> {
@@ -1612,6 +1670,15 @@ pub fn load_from_root(root: &Path) -> LoadOutcome {
     )
     .or_else(|| {
         load_pair(
+            &state_root(root).join(VERSION17_PRIMARY_FILE),
+            &state_root(root).join(VERSION17_PREVIOUS_FILE),
+            read_version17_snapshot,
+            PreferenceSource::Version17,
+            PreferenceSource::Version17Previous,
+        )
+    })
+    .or_else(|| {
+        load_pair(
             &state_root(root).join(VERSION16_PRIMARY_FILE),
             &state_root(root).join(VERSION16_PREVIOUS_FILE),
             read_version16_snapshot,
@@ -1914,7 +1981,11 @@ fn write_to_root_with_package(
     let current = read_snapshot(&primary)?;
     // Present invalid/future current data cannot be hidden by a predecessor.
     let previous = read_snapshot(&previous_path(root))?;
-    if current.is_none() && previous.is_none() {
+    let version17_absent = current.is_none()
+        && previous.is_none()
+        && read_version17_snapshot(&state.join(VERSION17_PRIMARY_FILE))?.is_none()
+        && read_version17_snapshot(&state.join(VERSION17_PREVIOUS_FILE))?.is_none();
+    if version17_absent {
         let version16 = read_version16_snapshot(&state.join(VERSION16_PRIMARY_FILE))?;
         let version16_previous =
             read_version16_snapshot(&state.join(VERSION16_PREVIOUS_FILE))?;
@@ -3222,7 +3293,7 @@ mod table_layout_migration_tests {
     use rio_backend::config::presentation::TableOverflow;
 
     #[test]
-    fn v17_import_preserves_v16_and_stores_the_table_layout_choices() {
+    fn v16_import_preserves_the_original_and_stores_the_table_layout_choices() {
         let root = tempfile::tempdir().unwrap();
         let state = ensure_state_root(root.path()).unwrap();
         let original =
@@ -3245,7 +3316,7 @@ mod table_layout_migration_tests {
             original
         );
         let saved = std::fs::read_to_string(primary_path(root.path())).unwrap();
-        assert!(saved.contains("schema-version = 17"), "{saved}");
+        assert!(saved.contains("schema-version = 18"), "{saved}");
         assert!(saved.contains("overflow = \"truncate\""), "{saved}");
         assert!(saved.contains("semantic-colors = false"), "{saved}");
     }
@@ -3264,7 +3335,7 @@ mod table_layout_migration_tests {
             assert!(parse_version14_snapshot(with(14, fields).as_bytes()).is_err());
             assert!(parse_version7_snapshot(with(7, fields).as_bytes()).is_err());
             assert!(
-                parse_snapshot(with(17, fields).as_bytes()).is_ok(),
+                parse_snapshot(with(SCHEMA_VERSION, fields).as_bytes()).is_ok(),
                 "{fields}"
             );
         }
@@ -3279,12 +3350,12 @@ mod table_layout_migration_tests {
             "semantic-colors=\"yes\"",
             "unknown=true",
         ] {
-            assert!(parse_snapshot(with(17, malformed).as_bytes()).is_err());
+            assert!(parse_snapshot(with(SCHEMA_VERSION, malformed).as_bytes()).is_err());
         }
     }
 
     #[test]
-    fn an_invalid_v16_snapshot_blocks_publication_and_v17_outranks_v16() {
+    fn an_invalid_v16_snapshot_blocks_publication_and_newer_files_outrank_it() {
         let invalid = tempfile::tempdir().unwrap();
         let state = ensure_state_root(invalid.path()).unwrap();
         persist_bytes(

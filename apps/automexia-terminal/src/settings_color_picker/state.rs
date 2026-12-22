@@ -1,5 +1,50 @@
-//! Opening, closing and the suggestion and favorite lists.
+//! Opening, closing, the swatch rows and what the host collects.
 use super::*;
+use rio_backend::config::colors::Colors;
+
+/// Picker position of a tab that has no color yet.
+const EMPTY_HSV: Hsv = Hsv {
+    hue: 210.0,
+    saturation: 0.6,
+    value: 0.8,
+};
+
+fn bytes(color: [f32; 4]) -> [u8; 4] {
+    color.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+fn terminal_swatches(colors: &Colors) -> TerminalPalette {
+    let named = [
+        colors.black,
+        colors.red,
+        colors.green,
+        colors.yellow,
+        colors.blue,
+        colors.magenta,
+        colors.cyan,
+        colors.white,
+        colors.light_black,
+        colors.light_red,
+        colors.light_green,
+        colors.light_yellow,
+        colors.light_blue,
+        colors.light_magenta,
+        colors.light_cyan,
+        colors.light_white,
+    ]
+    .map(bytes);
+    (named, bytes(colors.background.0), bytes(colors.foreground))
+}
+
+fn bounded(colors: &[[u8; 4]]) -> Vec<[u8; 4]> {
+    let mut list = Vec::with_capacity(SWATCH_COUNT);
+    for color in colors {
+        if list.len() < SWATCH_COUNT && !list.contains(color) {
+            list.push(*color);
+        }
+    }
+    list
+}
 
 impl SettingsView {
     /// `has_color` is false for a tab that still follows the theme, so the
@@ -17,7 +62,9 @@ impl SettingsView {
             editor.caret = 0;
             editor.anchor = None;
             editor.original = None;
+            editor.color = None;
             editor.last_valid_color = None;
+            editor.hsv = EMPTY_HSV;
         }
     }
 
@@ -40,26 +87,34 @@ impl SettingsView {
     }
 
     pub(crate) fn set_color_favorites(&mut self, favorites: &[[u8; 4]]) {
-        if favorites == self.color_favorites {
-            return;
-        }
-        let mut bounded = Vec::with_capacity(16);
-        for color in favorites
-            .iter()
-            .take(crate::automexia::preferences::MAX_COLOR_FAVORITES)
-        {
-            if !bounded.contains(color) {
-                bounded.push(*color);
-            }
-        }
-        if bounded != self.color_favorites {
-            let previous = self.focused_palette_color();
-            self.color_favorites = bounded;
+        let list = bounded(favorites);
+        if list != self.color_favorites {
+            self.color_favorites = list;
             self.pressed = None;
             self.layout_dirty = true;
-            if self.color_editor.as_ref().is_some_and(|e| e.show_favorites) {
-                self.reconcile_palette_focus(previous);
-            }
+            self.fix_swatch_focus();
+        }
+    }
+
+    /// Colors applied lately, newest first.
+    pub(crate) fn set_recent_colors(&mut self, recent: &[[u8; 4]]) {
+        let list = bounded(recent);
+        if list != self.color_recent {
+            self.color_recent = list;
+            self.pressed = None;
+            self.layout_dirty = true;
+            self.fix_swatch_focus();
+        }
+    }
+
+    /// The terminal's own colors: the theme row and the contrast backdrop.
+    pub(crate) fn set_terminal_palette(&mut self, colors: &Colors) {
+        let palette = Some(terminal_swatches(colors));
+        if palette != self.color_terminal {
+            self.color_terminal = palette;
+            self.pressed = None;
+            self.layout_dirty = true;
+            self.fix_swatch_focus();
         }
     }
 
@@ -67,98 +122,61 @@ impl SettingsView {
         self.pending_color_favorite.take()
     }
 
-    pub(super) fn update_color_suggestions(&mut self, theme: UiTheme) {
-        let mut colors = Vec::with_capacity(16);
-        for color in [
-            theme.background,
-            theme.surface,
-            theme.text,
-            theme.muted_text,
-            theme.accent,
-            theme.blue,
-            theme.purple,
-            theme.success,
-            theme.warning,
-            theme.danger,
-        ]
-        .map(color_u8)
-        .into_iter()
-        .chain([
-            [255, 255, 255, 255],
-            [18, 24, 32, 255],
-            [255, 153, 102, 255],
-            [247, 128, 179, 255],
-            [93, 211, 193, 255],
-            [196, 213, 125, 255],
-        ]) {
-            if !colors.contains(&color) {
-                colors.push(color);
-            }
-        }
-        if colors != self.color_suggestions {
-            let previous = self.focused_palette_color();
-            self.color_suggestions = colors;
-            self.pressed = None;
-            if self
-                .color_editor
-                .as_ref()
-                .is_some_and(|e| !e.show_favorites)
-            {
-                self.reconcile_palette_focus(previous);
-            }
-        }
+    /// The color the last Apply wrote, for the recent row.
+    pub(crate) fn take_recent_color(&mut self) -> Option<[u8; 4]> {
+        self.pending_recent_color.take()
     }
 
-    pub(super) fn focused_palette_color(&self) -> Option<[u8; 4]> {
-        let ColorFocus::Swatch(index) = self.color_editor.as_ref()?.focus else {
-            return None;
-        };
-        self.color_palette_colors().get(index).copied()
+    /// Text the copy button wants on the clipboard.
+    pub(crate) fn take_color_copy(&mut self) -> Option<String> {
+        self.pending_color_copy.take()
     }
 
-    pub(super) fn reconcile_palette_focus(&mut self, previous: Option<[u8; 4]>) {
-        let colors = self.color_palette_colors();
-        let Some(editor) = &mut self.color_editor else {
-            return;
-        };
-        if !editor.palette_browsing {
-            return;
-        }
-        let index = previous
-            .and_then(|color| colors.iter().position(|c| *c == color))
-            .unwrap_or_else(|| match editor.focus {
-                ColorFocus::Swatch(index) => index.min(colors.len().saturating_sub(1)),
-                _ => 0,
-            });
-        editor.focus = if colors.is_empty() {
-            if editor.show_favorites {
-                ColorFocus::Favorites
-            } else {
-                ColorFocus::Suggested
-            }
-        } else {
-            ColorFocus::Swatch(index)
-        };
-    }
-
-    pub(in crate::settings_view) fn color_palette_colors(&self) -> Vec<[u8; 4]> {
-        let Some(editor) = &self.color_editor else {
+    /// The colors of one swatch row, in cell order.
+    pub(in crate::settings_view) fn swatch_colors(&self, row: SwatchRow) -> Vec<[u8; 4]> {
+        let Some(editor) = self
+            .color_editor
+            .as_ref()
+            .filter(|editor| editor.text_limits.is_none())
+        else {
             return Vec::new();
         };
-        if editor.text_limits.is_some() || self.color_geometry.palette.height < 120.0 {
-            return Vec::new();
-        }
-        let colors = if editor.show_favorites {
-            &self.color_favorites
-        } else {
-            &self.color_suggestions
+        let colors = match row {
+            SwatchRow::Shades => editor
+                .color
+                .or(editor.last_valid_color)
+                .map_or_else(Vec::new, |color| color::shades(color).to_vec()),
+            SwatchRow::Theme => {
+                let (named, ..) = self
+                    .color_terminal
+                    .unwrap_or_else(|| terminal_swatches(&Colors::default()));
+                bounded(&named)
+            }
+            SwatchRow::Saved => self.color_favorites.clone(),
+            SwatchRow::Recent => self.color_recent.clone(),
         };
         colors
-            .iter()
-            .copied()
-            .filter(|color| editor.alpha || color[3] == 255)
-            .take(16)
+            .into_iter()
+            .filter(|color| editor.alpha || color[3] == u8::MAX)
             .collect()
+    }
+
+    /// Keeps swatch focus on an existing cell after its row changed.
+    pub(super) fn fix_swatch_focus(&mut self) {
+        let Some(ColorFocus::Swatch(row, index)) =
+            self.color_editor.as_ref().map(|editor| editor.focus)
+        else {
+            return;
+        };
+        let count = self.swatch_colors(row).len();
+        let focus = if count == 0 {
+            ColorFocus::Value
+        } else {
+            ColorFocus::Swatch(row, index.min(count - 1))
+        };
+        if let Some(editor) = &mut self.color_editor {
+            editor.focus = focus;
+        }
     }
 
     pub(in crate::settings_view) fn open_color(&mut self) {
@@ -191,6 +209,10 @@ impl SettingsView {
             SettingValue::Text(value) => value.clone(),
             _ => display_value(entry),
         };
+        let color = match &entry.value {
+            SettingValue::Color(color) => Some(*color),
+            _ => None,
+        };
         self.color_editor = Some(ColorEditor {
             id: entry.id.clone(),
             revision: self.catalog.as_ref().map_or(0, Catalog::revision),
@@ -199,16 +221,15 @@ impl SettingsView {
             caret: draft.len(),
             anchor: Some(0),
             draft,
-            focus: ColorFocus::Hex,
+            focus: ColorFocus::Value,
             composing: false,
             original: Some(entry.value.clone()),
-            show_favorites: false,
-            palette_browsing: false,
-            custom_input: false,
-            last_valid_color: match &entry.value {
-                SettingValue::Color(color) => Some(*color),
-                _ => None,
-            },
+            color,
+            hsv: color.map_or(EMPTY_HSV, |color| {
+                Hsv::from_rgb([color[0], color[1], color[2]])
+            }),
+            format: ValueFormat::Hex,
+            last_valid_color: color,
             feedback: None,
         });
         #[cfg(feature = "native-gui-test-hooks")]
@@ -220,6 +241,8 @@ impl SettingsView {
         self.preedit.clear();
         self.pressed = None;
         self.touch = None;
+        self.color_drag = None;
+        self.color_caret_stops.clear();
         self.layout_dirty = true;
     }
 
@@ -233,6 +256,8 @@ impl SettingsView {
             // Fixed source line only: no draft, path, terminal text or user data.
             self.last_color_dismissal = Some(std::panic::Location::caller().line());
         }
+        self.color_drag = None;
+        self.color_caret_stops.clear();
         if self.standalone_color_route.is_some() && self.pending.is_none() {
             self.close();
             return;
