@@ -326,11 +326,7 @@ impl Table {
         }
         let mut width = 0;
         for row in &source {
-            if row.chars().any(|c| {
-                c.is_control()
-                    || matches!(c,
-                '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-            }) {
+            if row.chars().any(automexia_text::is_forbidden_in_shown_text) {
                 return Err(TableError::InvalidText);
             }
             let mut length = 0usize;

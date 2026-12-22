@@ -10,6 +10,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+automexia-text = { workspace = true }
 automexia-extension-api = { workspace = true }
 glob = { workspace = true }
 notify = { workspace = true }
@@ -36,3 +37,6 @@ proptest = { workspace = true }
 [[bench]]
 name = "openssh_inventory"
 harness = false
+
+[lints]
+workspace = true

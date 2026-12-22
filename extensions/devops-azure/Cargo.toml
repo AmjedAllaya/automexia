@@ -15,6 +15,7 @@ repository.workspace = true
 planned-operations = []
 
 [dependencies]
+automexia-text = { workspace = true }
 automexia-connectivity = { workspace = true }
 automexia-command-productivity = { workspace = true }
 automexia-extension-api = { workspace = true }
@@ -27,3 +28,6 @@ criterion = { workspace = true }
 [[bench]]
 name = "provider"
 harness = false
+
+[lints]
+workspace = true

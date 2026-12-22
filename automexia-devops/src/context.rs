@@ -937,9 +937,7 @@ pub fn sanitize_label(input: &str) -> String {
         if count >= MAX_LABEL_CHARS {
             break;
         }
-        if character.is_control()
-            || matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        {
+        if automexia_text::is_forbidden(character) {
             continue;
         }
         out.push(character);
