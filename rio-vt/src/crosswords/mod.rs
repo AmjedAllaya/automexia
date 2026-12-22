@@ -51,6 +51,7 @@ use crate::ansi::{
     mode::Mode as AnsiMode, ClearMode, CursorShape, KeyboardModes,
     KeyboardModesApplyBehavior, LineClearMode, TabulationClearMode,
 };
+use crate::clipboard::ClipboardType;
 use crate::config::colors::{self, ColorRgb};
 use crate::crosswords::colors::term::TermColors;
 use crate::crosswords::grid::{Dimensions, Grid, Scroll};
@@ -63,6 +64,7 @@ use crate::performer::handler::{
 };
 use crate::performer::parser::Params;
 use crate::selection::{Selection, SelectionRange, SelectionType};
+use crate::simd_base64;
 use attr::*;
 use bitflags::bitflags;
 use grid::row::Row;
@@ -808,6 +810,9 @@ where
     /// default (a configuration reload) change it, which keeps a reload from
     /// undoing the insert-mode beam of an editor that is running.
     cursor_is_default: bool,
+    /// The user's permission for output to replace the clipboard with OSC 52.
+    /// Host configuration, never terminal state: no sequence or reset changes it.
+    program_clipboard_write: bool,
     pub window_id: WindowId,
     pub route_id: usize,
     title_stack: Vec<String>,
@@ -954,6 +959,7 @@ impl<U: EventListener> Crosswords<U> {
             blinking_cursor: false,
             default_blinking_cursor: false,
             cursor_is_default: true,
+            program_clipboard_write: false,
             window_id,
             route_id,
             title_stack: Default::default(),
@@ -2345,6 +2351,16 @@ impl<U: EventListener> Crosswords<U> {
         if self.cursor_is_default {
             self.show_cursor_style(shape, blinking);
         }
+    }
+
+    /// Let programs replace the clipboard with OSC 52, or stop them. Off until
+    /// the host turns it on. Reading the clipboard is never offered.
+    pub fn set_program_clipboard_write(&mut self, allowed: bool) {
+        self.program_clipboard_write = allowed;
+    }
+
+    pub fn program_clipboard_write(&self) -> bool {
+        self.program_clipboard_write
     }
 
     #[inline]
@@ -5990,9 +6006,29 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     // OSC 52 originates in untrusted terminal output, including remote jobs.
-    // Only explicit user copy/paste actions may access the desktop clipboard.
+    // It reaches the host only after the user allowed writes, and nothing it
+    // sends can clear the clipboard or be answered with its contents.
     #[inline]
-    fn clipboard_store(&mut self, _clipboard: u8, _base64: &[u8]) {}
+    fn clipboard_store(&mut self, clipboard: u8, base64: &[u8]) {
+        if !self.program_clipboard_write {
+            return;
+        }
+        let kind = match clipboard {
+            b'c' => ClipboardType::Clipboard,
+            b'p' | b's' => ClipboardType::Selection,
+            _ => return,
+        };
+        let Some(text) = simd_base64::decode(base64)
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .filter(|text| !text.is_empty())
+        else {
+            return;
+        };
+        self.event_proxy.send_event(
+            RioEvent::ClipboardStore(self.route_id, kind, text),
+            self.window_id,
+        );
+    }
 
     #[inline]
     fn configure_charset(
@@ -6410,10 +6446,14 @@ impl<U: EventListener> Handler for Crosswords<U> {
         match intermediate {
             None => {
                 trace!("Reporting primary device attributes");
-                // 62: VT220, 4: sixel, 6: selective erase, 22: ANSI
-                // color, 52: clipboard access via OSC 52 (probed by
-                // tcell and others before enabling clipboard writes).
-                let text = String::from("\x1b[?62;4;6;22;52c");
+                // 62: VT220, 4: sixel, 22: ANSI color. 52 tells programs such
+                // as Neovim that OSC 52 copies work, so it is listed only while
+                // the user allows them. Selective erase (6) is not implemented.
+                let text = String::from(if self.program_clipboard_write {
+                    "\x1b[?62;4;22;52c"
+                } else {
+                    "\x1b[?62;4;22c"
+                });
                 self.event_proxy
                     .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
             }
@@ -6878,7 +6918,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn clipboard_load(&mut self, _clipboard: u8, _terminator: &str) {
-        // No read or reply is authorized by output or window focus alone.
+        // Output never reads the clipboard, whatever the write permission says.
     }
 
     #[inline]

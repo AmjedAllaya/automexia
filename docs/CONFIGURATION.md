@@ -150,6 +150,7 @@ blinking = false
 | `ignore-selection-foreground-color` | bool / `false` | Keep cell foreground instead of the selection foreground. |
 | `confirm-before-quit` | bool / `true` | Confirm destructive application quit when required; intermediate OS-window close remains window-scoped. |
 | `copy-on-select` | bool / `false` | Copy selection automatically. Selection-aware `Ctrl+C` works independently. |
+| `program-clipboard-write` | bool / `false` | Let programs replace the clipboard with OSC 52; they can never read it. See [Terminal output permissions](#terminal-output-permissions). |
 | `hide-mouse-cursor-when-typing` | bool / `false` | Hide pointer during keyboard input. Legacy `hide-cursor-when-typing` is accepted. |
 | `draw-bold-text-with-light-colors` | bool / `false` | Map bold ANSI colors to the bright palette. |
 | `enable-scroll-bar` | bool / `true` | Show the renderer scrollbar. |
@@ -1136,10 +1137,42 @@ entries are variable-name references and never contain saved values. See
 
 ## Terminal output permissions
 
-Terminal output cannot read, overwrite or clear the desktop clipboard with OSC 52.
-Use explicit Copy/Paste actions or their keyboard shortcuts. This also applies to
-output from remote sessions and inactive panes; focusing a window does not grant
-clipboard authority to its child programs.
+Terminal output cannot read or clear the desktop clipboard, and cannot replace
+it unless you allow that. Copy and paste with the explicit actions or their
+keyboard shortcuts.
+
+Programs such as tmux and Neovim, also over SSH, copy with a sequence called
+OSC 52. To let them, turn on Settings > Terminal & Output > Let programs copy to
+the clipboard, or set:
+
+```toml
+program-clipboard-write = true
+```
+
+The change applies to open terminals at once. While it is on:
+
+- A program can only replace the clipboard with text. It cannot read it: paste
+  requests are never answered, so paste with Automexia's own action. A program
+  that waits for an OSC 52 paste reply, such as Neovim's `"+p` over SSH, gets
+  none.
+- Only the pane you are using counts: the active pane and tab of the focused
+  window. Requests from other panes and from background windows are dropped, not
+  queued.
+- Empty or unreadable requests are ignored, so output cannot clear the
+  clipboard. One request holds at most about 750 KB of text.
+- The primary selection (`p` and `s` targets) exists on Linux only; those
+  requests do nothing on Windows and macOS.
+
+Anything that can print to the pane you are using can then replace your
+clipboard, including a remote host or a file you `cat`. Check text before you
+paste it into another application.
+
+The device report (`CSI c`) lists clipboard access (`52`) only while this is on,
+so programs that ask know whether copying works. Restart a program that asked
+before you changed the setting. Automexia does not claim selective erase, which
+it does not implement. In tmux, copy mode reaches the clipboard with tmux's
+default `set-clipboard external`; programs running inside tmux also need
+`set -g set-clipboard on`.
 
 Unfinished Kitty image uploads share a per-terminal limit of eight transfers and
 64 MiB of retained payload capacity. An upload idle for ten seconds expires even

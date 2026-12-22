@@ -74,7 +74,7 @@ fixtures or reports.
 
 ### terminal-protocols-grid-history
 
-Actual OSC 52 queries, writes and clears across routes, selectors, BEL and ST cannot emit privileged clipboard events; explicit user copy/paste keeps its existing owner and terminal reset releases unfinished images.
+With program clipboard writes off, the default, actual OSC 52 queries, writes and clears across routes, selectors, BEL and ST cannot emit privileged clipboard events. With them on, only a non-empty text write from the active pane of the focused window reaches the clipboard, queries stay unanswered and the device report lists clipboard access. Explicit user copy/paste keeps its existing owner and terminal reset releases unfinished images.
 
 Live table regressions must consume incremental parser damage before any resize.
 Cover offscreen and wrapped headers, source/style offsets, newly arriving sparse
