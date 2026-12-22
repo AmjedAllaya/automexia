@@ -1104,6 +1104,11 @@ jobs:
           --commit "${{ needs.preflight.outputs.commit }}" \
           --include-sbom
         python tools/ci/first_alpha.py manifest --mode "$BUILD_MODE" --file release-assets/release-manifest.json
+        python tools/ci/update_info.py build --mode "$BUILD_MODE" \
+          --version "$AUTOMEXIA_VERSION" --commit "$AUTOMEXIA_COMMIT" \
+          --notes "docs/public-release/notes/$AUTOMEXIA_VERSION.md" \
+          --linux-glibc "$AUTOMEXIA_LINUX_GLIBC_MAX" \
+          --output release-assets/update-info.json
         if [[ "$BUILD_MODE" == rehearsal ]]; then
           printf '%s\n' 'REHEARSAL-NOT-A-PUBLIC-RELEASE' \
             "Rehearsal bundle for version $AUTOMEXIA_VERSION built from commit $AUTOMEXIA_COMMIT." \
@@ -1135,6 +1140,7 @@ jobs:
           release-assets/*.cdx.json
           release-assets/SHA256SUMS
           release-assets/release-manifest.json
+          release-assets/update-info.json
           release-assets/REHEARSAL-NOT-A-PUBLIC-RELEASE.txt
         if-no-files-found: error
         retention-days: 7
@@ -1228,6 +1234,7 @@ jobs:
           bundle/SHA256SUMS
           bundle/SHA256SUMS.minisig
           bundle/release-manifest.json
+          bundle/update-info.json
           bundle/REHEARSAL-NOT-A-PUBLIC-RELEASE.txt
           bundle/rehearsal.minisign.pub
         if-no-files-found: error
