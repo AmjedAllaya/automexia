@@ -89,3 +89,7 @@ pub(crate) mod windows_pipe_security;
 #[cfg(any(windows, test))]
 #[doc(hidden)]
 pub mod wsl;
+/// WSL resource profiles build on every platform, so that their rules are
+/// tested everywhere; only reading WSL is Windows code.
+#[doc(hidden)]
+pub mod wsl_resources;

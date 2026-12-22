@@ -39,6 +39,7 @@ mod profiles;
 mod recovery;
 mod settings;
 mod themes;
+mod wsl_resources;
 #[cfg(windows)]
 mod wsl_setup;
 
@@ -308,6 +309,7 @@ pub struct Application<'a> {
     pending_profile: Option<profiles::PendingProfile>,
     #[cfg(windows)]
     wsl_setup: wsl_setup::WslSetup,
+    wsl_resources: wsl_resources::WslResources,
     pending_theme: Option<themes::PendingTheme>,
     theme_preview: Option<themes::ThemeTarget>,
     prepared_font: Option<(
@@ -413,6 +415,7 @@ impl Application<'_> {
             pending_profile: None,
             #[cfg(windows)]
             wsl_setup: wsl_setup::WslSetup::new(event_proxy.clone()),
+            wsl_resources: wsl_resources::WslResources::new(event_proxy.clone()),
             theme_preview: None,
             prepared_font: None,
             base_config,
@@ -3820,6 +3823,8 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         #[cfg(windows)]
         self.finish_wsl_setup();
         #[cfg(windows)]
+        self.finish_wsl_resources();
+        #[cfg(windows)]
         crate::automexia::wsl::keep_warm::set_enabled(self.config.wsl.keep_warm);
         let scheduled = self.scheduler.update();
         let cleanup = self.router.workers.poll_cleanup();
@@ -3910,6 +3915,8 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         #[cfg(windows)]
         self.wsl_setup.request_shutdown();
         #[cfg(windows)]
+        self.wsl_resources.request_shutdown();
+        #[cfg(windows)]
         crate::automexia::wsl::keep_warm::request_shutdown();
         let shutdown_requests = self.router.request_pty_shutdown();
         tracing::debug!(shutdown_requests, "final PTY shutdown broadcast completed");
@@ -3920,6 +3927,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         #[cfg(windows)]
         if !self.wsl_setup.finish_shutdown() {
             tracing::warn!("WSL setup check did not finish before shutdown");
+        }
+        #[cfg(windows)]
+        if !self.wsl_resources.finish_shutdown() {
+            tracing::warn!("WSL resource change did not finish before shutdown");
         }
         #[cfg(windows)]
         if !crate::automexia::wsl::keep_warm::finish_shutdown() {

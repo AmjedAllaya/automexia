@@ -248,7 +248,9 @@ wait a minute before timing it; WSL then stops idle distros again, and the
 first `wsl` after a pause waits for a boot, as it did before keep-warm.
 
 The changes below are optional, and you make them yourself. Automexia never
-edits WSL, systemd or shell configuration for you.
+edits systemd or shell configuration for you, and it edits `.wslconfig` only
+when you confirm a [WSL resource profile](CONFIGURATION.md#wsl-resource-profiles)
+in Settings.
 
 - **Cold start after idle, outside Automexia.** To keep distros running longer
   everywhere, set `instanceIdleTimeout` in milliseconds under `[general]` in
@@ -283,6 +285,22 @@ When a shell starts, the Automexia Bash and Zsh integrations run one short
 helper that reads the distro name, and they verify generated aliases if you
 have any. In WSL they leave the Windows `PATH` folders out when they look for
 `eza`. The startup check lists their lines too when they are slow.
+
+## WSL uses a lot of memory (`vmmemWSL`)
+
+WSL 2 runs all your distributions in one virtual machine, which Task Manager
+shows as `vmmemWSL` (or `vmmem`). Linux uses spare memory to cache files. WSL
+gives that cache back to Windows when it is idle, by default in recent releases,
+and lets the machine use up to half of the PC's memory.
+
+- Run `wsl --version`. If the command is not recognized or shows a version older
+  than 2.0.0, run `wsl --update`.
+- In Automexia, open **Settings > Shell** and compare the
+  [WSL resource profiles](CONFIGURATION.md#wsl-resource-profiles). Low memory
+  limits how much the virtual machine may use.
+- With keep-warm on, the virtual machine stays running while you do not use it.
+  Set `keep-warm = false` under `[wsl]` to let WSL stop when idle; the next
+  `wsl` then waits for it to start again.
 
 ## `ls` has no icons or category colors
 

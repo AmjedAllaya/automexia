@@ -1056,6 +1056,45 @@ keeps using memory, so turn this off if you prefer WSL to stop when idle. See
 [slow `wsl` launches](TROUBLESHOOTING.md#wsl-takes-a-long-time-to-open) for
 what keep-warm does and does not change.
 
+### WSL resource profiles
+
+On Windows, **Settings > Shell** shows the WSL version, how many distributions
+are running and whether keep-warm is on, and offers three profiles for the
+memory WSL holds while it runs. No profile stops WSL or changes keep-warm, so
+`wsl` opens as quickly as before. These are not keys of `config.toml`: a
+profile writes WSL's own settings to `%UserProfile%\.wslconfig`, which apply to
+every WSL 2 distribution you have, Docker Desktop's included.
+
+| Profile | What it writes | Choose it when |
+|---|---|---|
+| Balanced | `autoMemoryReclaim=dropCache` under `[experimental]` | You want WSL to give cached memory back when idle. Recent WSL does this by default, so it changes little there. |
+| Fast | `autoMemoryReclaim=disabled` under `[experimental]` | You repeat builds or searches and have memory to spare. |
+| Low memory | As Balanced, and `memory` under `[wsl2]`: a quarter of the PC's memory, at least 2 GB | WSL takes memory your Windows programs need. |
+
+A memory limit that is too low for your builds or containers makes them swap,
+or Linux stops them. A PC with less than 6 GB has no Low memory profile,
+because WSL's own limit, half of the memory, is already as small. Low memory
+replaces a higher limit that you set yourself and keeps a lower one. Balanced
+and Fast take back only a limit that a profile wrote, and restore the one it
+replaced.
+
+- Automexia shows what a profile writes and waits for you to confirm it. It
+  changes only those settings and keeps comments, other settings, line endings
+  and encoding as they were.
+- **Undo** puts the file back exactly, as long as it has not been edited since.
+  The earlier contents are kept in `state/wsl-profile-v1.json` under the
+  Automexia root.
+- A change applies when WSL next starts. With keep-warm on, WSL keeps running,
+  so run `wsl --shutdown` to apply it now; that closes your running WSL
+  programs. Automexia never restarts WSL for a profile.
+
+A greyed row says why profiles cannot be used: the computer does not run
+Windows, no distribution is installed, WSL is older than 2.0.0 (run
+`wsl --update`), or Automexia cannot rewrite `.wslconfig` safely, for example
+because it is a link, is not UTF-8 or UTF-16 text, or is larger than 64 KiB.
+Nothing about profiles runs until you open Settings. See
+[ADR 0116](adr/0116-wsl-resource-profiles.md).
+
 ## Runtime reload
 
 Bind the stable `ReloadConfig` action if you want an explicit reload shortcut:

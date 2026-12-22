@@ -489,7 +489,7 @@ mod service {
             })?;
             // Without a registered distribution, `wsl.exe` explains or offers
             // installation instead of starting Linux. Keep-warm never prompts.
-            if !default_distribution_registered() {
+            if !crate::automexia::wsl::default_distribution_registered() {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
                     "WSL has no registered distribution",
@@ -498,35 +498,6 @@ mod service {
             let mut command = Command::new(program);
             command.args(anchor_arguments(target));
             Lease::spawn(command)
-        }
-
-        fn default_distribution_registered() -> bool {
-            use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-            use windows_sys::Win32::System::Registry::{
-                RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ,
-            };
-            let wide =
-                |value: &str| value.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-            let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Lxss");
-            let name = wide("DefaultDistribution");
-            let mut value = [0u16; 64];
-            let mut bytes = std::mem::size_of_val(&value) as u32;
-            // SAFETY: predefined read-only hive, NUL-terminated constant names,
-            // and a live aligned buffer whose byte capacity is passed to
-            // RegGetValueW.
-            let result = unsafe {
-                RegGetValueW(
-                    HKEY_CURRENT_USER,
-                    key.as_ptr(),
-                    name.as_ptr(),
-                    RRF_RT_REG_SZ,
-                    std::ptr::null_mut(),
-                    value.as_mut_ptr().cast(),
-                    &mut bytes,
-                )
-            };
-            // One character and its terminator; the identifier itself is unused.
-            result == ERROR_SUCCESS && bytes >= 4
         }
 
         struct Service {
@@ -556,7 +527,8 @@ mod service {
                         // Without a registered distribution nothing could
                         // warm, so no process starts.
                         start: Box::new(|| {
-                            default_distribution_registered() && background::start()
+                            crate::automexia::wsl::default_distribution_registered()
+                                && background::start()
                         }),
                         retarget: Box::new(background::retarget),
                         stop: Box::new(background::stop),

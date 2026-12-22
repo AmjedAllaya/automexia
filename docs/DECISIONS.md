@@ -156,3 +156,11 @@ integrated shell enters it. It stores nothing and adds no startup or prompt work
 a learned, history-based jump is a separate opt-in decision. A `[places]` table in
 the user `amx.toml` adds names of your own, read only when the command runs; an
 unusable file leaves the built-in places working and says so.
+
+## WSL resource profiles
+
+[ADR 0116](adr/0116-wsl-resource-profiles.md) keeps keep-warm as it is and adds
+opt-in Balanced, Fast and Low memory profiles to Settings for the memory the
+running WSL virtual machine holds. A profile writes only its own keys to
+`.wslconfig`, after confirmation and with undo, and never restarts WSL.
+

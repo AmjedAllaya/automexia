@@ -143,13 +143,21 @@ impl Application<'_> {
         } else {
             settings_catalog::full_catalog_with_palette
         };
-        let Ok(catalog) = build_catalog(
+        let catalog = build_catalog(
             self.settings_revision,
             &self.base_config,
             &self.user_preferences,
             &market,
             &self.config.colors,
-        ) else {
+        );
+        let catalog = if customizations {
+            catalog
+        } else {
+            // The rows show the last answer until this one arrives.
+            self.check_wsl_resources(window_id);
+            self.with_wsl_rows(catalog)
+        };
+        let Ok(catalog) = catalog else {
             tracing::warn!("settings catalogue could not be prepared");
             return;
         };
@@ -244,13 +252,14 @@ impl Application<'_> {
             &market,
             &self.config.colors,
         );
-        let full_catalog = settings_catalog::full_catalog_with_palette(
-            self.settings_revision,
-            &self.base_config,
-            &self.user_preferences,
-            &market,
-            &self.config.colors,
-        );
+        let full_catalog =
+            self.with_wsl_rows(settings_catalog::full_catalog_with_palette(
+                self.settings_revision,
+                &self.base_config,
+                &self.user_preferences,
+                &market,
+                &self.config.colors,
+            ));
         let slot_pages = settings_catalog::slot_page_snapshot_with_config(
             &self.user_preferences,
             &self.config,
@@ -394,6 +403,12 @@ impl Application<'_> {
         window_id: rio_backend::event::WindowId,
         edit: automexia_ui_model::settings::Edit,
     ) {
+        if let Some(request) = crate::settings_wsl::request(edit.id.as_str()) {
+            if edit.change == automexia_ui_model::settings::Change::Activate {
+                self.activate_wsl_resources(window_id, edit.revision, request);
+            }
+            return;
+        }
         if edit.id.as_str().starts_with("configuration.") {
             let operation = crate::settings_configuration::prepare(
                 self.settings_revision,
