@@ -110,6 +110,7 @@ EXPECTED_WORKFLOWS = {
     'windows-editor-native.yml',
     'performance-trend.yml',
     'real-agent-sessions.yml',
+    'install-channels.yml',
 }
 actual_workflows = {p.name for p in wf.iterdir() if p.is_file() and p.suffix in {'.yml', '.yaml'}}
 if actual_workflows != EXPECTED_WORKFLOWS:

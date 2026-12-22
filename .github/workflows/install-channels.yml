@@ -1,0 +1,317 @@
+name: Install channels
+
+# Installs a published release the way users will: with the one-line installers
+# and with each package manager's manifest. It publishes nothing and submits
+# nothing to a package registry.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/install-channels.yml'
+      - 'packaging/install/**'
+      - 'tools/ci/package_channels.py'
+      - 'tools/ci/install_release_in_container.sh'
+      - 'tools/ci/build_aur_package.sh'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published release to test, such as X.Y.Z-alpha (newest when empty)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-channels-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  manifests:
+    name: Package manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Choose the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.version || github.event.release.tag_name }}
+        # The installer reads a local copy of the real listing, so shared
+        # runners cannot exhaust GitHub's anonymous request limit.
+        run: |
+          set -euo pipefail
+          listing="$RUNNER_TEMP/api/repos/AmjedAllaya/automexia"
+          mkdir -p "$listing"
+          gh api "repos/AmjedAllaya/automexia/releases?per_page=30" > "$listing/releases"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/api" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --silent --retry 10 --retry-connrefused --retry-delay 1 --output /dev/null http://127.0.0.1:8765/
+          newest=$(AUTOMEXIA_API_BASE=http://127.0.0.1:8765 sh packaging/install/install.sh --method portable --dry-run |
+            sed -n 's/^version: //p')
+          version=${REQUESTED:-$newest}
+          version=${version#v}
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-alpha)?$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Render the manifests from the signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign msitools
+          gh release download "v$VERSION" --repo AmjedAllaya/automexia --dir "$RUNNER_TEMP/assets" \
+            --pattern SHA256SUMS --pattern SHA256SUMS.minisig --pattern '*-installer.msi'
+          python3 tools/ci/package_channels.py --version "$VERSION" \
+            --assets "$RUNNER_TEMP/assets" --output "$RUNNER_TEMP/channels"
+          cp "$RUNNER_TEMP/api/repos/AmjedAllaya/automexia/releases" "$RUNNER_TEMP/channels/releases.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: package-manifests
+          path: ${{ runner.temp }}/channels
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux installer (${{ matrix.runner }})
+    needs: manifests
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      AUTOMEXIA_VERSION: ${{ needs.manifests.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install and remove the distribution package
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+          sh packaging/install/install.sh --require-signature
+          test "$(automexia --version)" = "automexia $AUTOMEXIA_VERSION"
+          test "$(amx --version)" = "automexia $AUTOMEXIA_VERSION"
+          sh packaging/install/install.sh --uninstall
+          test ! -e /usr/bin/automexia
+      - name: Install and remove the portable package from a pipe
+        run: |
+          set -euo pipefail
+          sh -s -- --method portable --require-signature < packaging/install/install.sh
+          test "$("$HOME/.local/bin/automexia" --version)" = "automexia $AUTOMEXIA_VERSION"
+          test "$("$HOME/.local/bin/amx" --version)" = "automexia $AUTOMEXIA_VERSION"
+          sh packaging/install/install.sh --uninstall
+          test ! -e "$HOME/.local/opt/automexia"
+          test ! -e "$HOME/.local/bin/automexia"
+
+  distributions:
+    name: Other Linux distributions
+    needs: manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      AUTOMEXIA_VERSION: ${{ needs.manifests.outputs.version }}
+      ALPINE_IMAGE: public.ecr.aws/docker/library/alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+      ARCH_IMAGE: ghcr.io/archlinux/archlinux:base-devel@sha256:0513d06a791d551eac3018beb9f0973ab7597c7d0af8bb9bb802e8292292586e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package-manifests
+          path: ${{ runner.temp }}/channels
+      - name: Install on Debian, Fedora and openSUSE
+        run: |
+          set -euo pipefail
+          for family in debian fedora opensuse; do
+            image=$(python3 -c 'import sys; sys.path.insert(0, "tools/ci"); import test_linux_distros as d; print(d.IMAGES[sys.argv[1]])' "$family")
+            echo "::group::$family"
+            docker run --rm --volume "$PWD:/repo:ro" "$image" \
+              sh /repo/tools/ci/install_release_in_container.sh "$AUTOMEXIA_VERSION"
+            echo "::endgroup::"
+          done
+      - name: Refuse Alpine with an explanation
+        run: |
+          docker run --rm --volume "$PWD:/repo:ro" "$ALPINE_IMAGE" sh -c '
+            if sh /repo/packaging/install/install.sh >/tmp/output 2>&1; then exit 1; fi
+            cat /tmp/output
+            grep -q "musl systems such as Alpine are not supported" /tmp/output'
+      - name: Build and install the Arch package
+        run: |
+          docker run --rm --volume "$PWD:/repo:ro" --volume "$RUNNER_TEMP/channels:/channels:ro" "$ARCH_IMAGE" \
+            bash /repo/tools/ci/build_aur_package.sh "$AUTOMEXIA_VERSION"
+
+  macos:
+    name: macOS installer and cask (${{ matrix.runner }})
+    needs: manifests
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      AUTOMEXIA_VERSION: ${{ needs.manifests.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package-manifests
+          path: ${{ runner.temp }}/channels
+      - name: Install and remove with the one-line installer
+        run: |
+          set -euo pipefail
+          sh packaging/install/install.sh
+          test "$("$HOME/.local/bin/automexia" --version)" = "automexia $AUTOMEXIA_VERSION"
+          test "$("$HOME/.local/bin/amx" --version)" = "automexia $AUTOMEXIA_VERSION"
+          sh packaging/install/install.sh --uninstall
+          test ! -e "/Applications/Automexia Terminal.app"
+          test ! -e "$HOME/.local/bin/automexia"
+      - name: Install and remove with the Homebrew cask
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          set -euo pipefail
+          brew tap-new automexia/local --no-git
+          tap=$(brew --repository automexia/local)
+          mkdir -p "$tap/Casks"
+          cp "$RUNNER_TEMP/channels/homebrew/Casks/automexia.rb" "$tap/Casks/"
+          brew trust automexia/local
+          brew style automexia/local
+          brew install --cask automexia/local/automexia
+          app="/Applications/Automexia Terminal.app"
+          test -d "$app"
+          # Stands in for the user's one-time "Open Anyway": the alpha is not notarized.
+          xattr -dr com.apple.quarantine "$app"
+          test "$(automexia --version)" = "automexia $AUTOMEXIA_VERSION"
+          test "$(amx --version)" = "automexia $AUTOMEXIA_VERSION"
+          brew uninstall --cask automexia/local/automexia
+          test ! -e "$app"
+
+  windows:
+    name: Windows installer, Scoop and winget (${{ matrix.runner }})
+    needs: manifests
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      AUTOMEXIA_VERSION: ${{ needs.manifests.outputs.version }}
+      SCOOP_INSTALLER_COMMIT: e983215f03f87e63e341337fe106fb5fc9c35bd1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package-manifests
+          path: ${{ runner.temp }}/channels
+      - name: Read the release listing in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'api'
+          New-Item -ItemType Directory -Force "$root\repos\AmjedAllaya\automexia" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\channels\releases.json" "$root\repos\AmjedAllaya\automexia\releases"
+          $server = Start-Process python -PassThru -NoNewWindow -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', "`"$root`""
+          try {
+            Start-Sleep -Seconds 3
+            $env:AUTOMEXIA_API_BASE = 'http://127.0.0.1:8765'
+            $env:AUTOMEXIA_VERSION = ''
+            ./packaging/install/install.ps1 -DryRun *>&1 | Tee-Object -Variable output
+            if (-not ($output -match '^version: \d+\.\d+\.\d+')) { throw 'no version was resolved' }
+          } finally {
+            Stop-Process -Id $server.Id
+          }
+      - name: Install and remove the MSI with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          function Find-Amx {
+            [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' |
+              Where-Object { $_ -and (Test-Path (Join-Path $_ 'amx.exe')) } | Select-Object -First 1
+          }
+          ./packaging/install/install.ps1 -Quiet
+          $directory = Find-Amx
+          if (-not $directory) { throw 'amx.exe is not on the machine PATH' }
+          $version = "$(& (Join-Path $directory 'amx.exe') --version)"
+          if ($version -ne "automexia $env:AUTOMEXIA_VERSION") { throw "unexpected version: $version" }
+          ./packaging/install/install.ps1 -Uninstall -Quiet
+          if (Find-Amx) { throw 'amx.exe is still installed' }
+      - name: Install, upgrade and remove the portable copy
+        shell: pwsh
+        run: |
+          $directory = Join-Path $env:LOCALAPPDATA 'Programs\Automexia'
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Automexia Terminal.lnk'
+          function Assert-Installed {
+            $version = "$(& (Join-Path $directory 'amx.exe') --version)"
+            if ($version -ne "automexia $env:AUTOMEXIA_VERSION") { throw "unexpected version: $version" }
+            if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notcontains $directory) { throw 'not on PATH' }
+            if (-not (Test-Path $shortcut)) { throw 'no Start menu shortcut' }
+          }
+          function Assert-Removed {
+            if (Test-Path $directory) { throw 'files were left behind' }
+            if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $directory) { throw 'still on PATH' }
+            if (Test-Path $shortcut) { throw 'the shortcut was left behind' }
+          }
+          ./packaging/install/install.ps1 -Portable
+          ./packaging/install/install.ps1 -Portable
+          Assert-Installed
+          ./packaging/install/install.ps1 -Portable -Uninstall
+          Assert-Removed
+          # The one-line form runs the script text, so it takes its options from the environment.
+          $env:AUTOMEXIA_PORTABLE = '1'
+          Get-Content -Raw ./packaging/install/install.ps1 | Invoke-Expression
+          Assert-Installed
+          & ([scriptblock]::Create((Get-Content -Raw ./packaging/install/install.ps1))) -Uninstall
+          Assert-Removed
+      - name: Install and remove with the winget manifest
+        shell: pwsh
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
+            Repair-WinGetPackageManager -AllUsers
+            $env:Path = "$env:Path;$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          }
+          $manifest = (Get-ChildItem "$env:RUNNER_TEMP\channels\winget\manifests" -Recurse -Filter '*.installer.yaml').DirectoryName
+          function Invoke-Winget {
+            & winget @args
+            if ($LASTEXITCODE -ne 0) { throw "winget $($args[0]) failed with $LASTEXITCODE" }
+          }
+          Invoke-Winget validate --manifest $manifest
+          Invoke-Winget settings --enable LocalManifestFiles
+          Invoke-Winget install --manifest $manifest --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          $directory = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' |
+            Where-Object { $_ -and (Test-Path (Join-Path $_ 'amx.exe')) } | Select-Object -First 1
+          $version = "$(& (Join-Path $directory 'amx.exe') --version)"
+          if ($version -ne "automexia $env:AUTOMEXIA_VERSION") { throw "unexpected version: $version" }
+          Invoke-Winget uninstall --manifest $manifest --silent --disable-interactivity
+      - name: Install and remove with the Scoop manifest
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'scoop-install.ps1'
+          Invoke-WebRequest "https://raw.githubusercontent.com/ScoopInstaller/Install/$env:SCOOP_INSTALLER_COMMIT/install.ps1" -OutFile $installer
+          & $installer -RunAsAdmin
+          $env:Path = "$env:USERPROFILE\scoop\shims;$env:Path"
+          scoop install "$env:RUNNER_TEMP\channels\scoop\bucket\automexia.json"
+          $version = "$(amx --version)"
+          if ($version -ne "automexia $env:AUTOMEXIA_VERSION") { throw "unexpected version: $version" }
+          if (Test-Path "$env:USERPROFILE\scoop\apps\automexia\current\install-receipt.json") { throw 'the install receipt was kept' }
+          scoop uninstall automexia
+          if (Test-Path "$env:USERPROFILE\scoop\apps\automexia") { throw 'Scoop left the app behind' }

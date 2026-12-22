@@ -56,6 +56,7 @@ repository has since become public, which removes that plan limit; see
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
 | `.github/workflows/s2-assurance.yml` | Manual independently reviewed performance-baseline activation |
 | `.github/workflows/release.yml` | Merged internal release PR authorization through signed immutable publication |
+| `.github/workflows/install-channels.yml` | Installs a published release with the one-line installers and each package-manager manifest, on changes to them, on publication and on request; publishes and submits nothing, see [package channels](PACKAGE-CHANNELS.md) |
 
 The manual deep workflow defaults to all checks. Its `scope` input selects one
 of three promises, and `test_free_plan_contract.py` freezes exactly which jobs

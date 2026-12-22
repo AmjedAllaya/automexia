@@ -20,6 +20,60 @@ If you already have a working checkout, continue with
 [historical verification instructions](#verify-a-linux-early-access-package)
 at the end of this page; new versions are published in this project.
 
+## Install a release
+
+On Linux or macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AmjedAllaya/automexia/main/packaging/install/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/AmjedAllaya/automexia/main/packaging/install/install.ps1 | iex
+```
+
+The installer takes the newest published release, checks the download against
+the release's `SHA256SUMS`, and checks the signature of that file when
+[minisign](https://jedisct1.github.io/minisign/) is installed. It then uses the
+package that fits the computer:
+
+| System | What it installs |
+|---|---|
+| Windows x64 and ARM64 | The MSI, which asks for administrator approval. With `-Portable`, a copy for your account only in `%LOCALAPPDATA%\Programs\Automexia` |
+| Debian, Ubuntu and relatives | The DEB, with `apt-get` |
+| Fedora, openSUSE and relatives | The RPM, with `dnf` or `zypper` |
+| Other Linux with glibc 2.35 or newer, read-only systems, or no `sudo` or `doas` | The portable package, in `~/.local` |
+| macOS 11 or newer | The app in `/Applications` (or `~/Applications`) and the `automexia` and `amx` commands in `~/.local/bin` |
+
+Alpine and other musl systems, and NixOS, cannot run the prebuilt packages.
+
+The alpha builds are not code signed. Windows names an unknown publisher when
+the MSI asks for approval, and the macOS app is not notarized. A download made
+by these scripts carries no "from the internet" mark, so macOS and Windows do not
+warn about it as they do for a browser download. The release checksums and
+signature are what protect this path. Read a script before running it by
+downloading it first.
+
+To choose a version, remove Automexia or see every option:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AmjedAllaya/automexia/main/packaging/install/install.sh | sh -s -- --version X.Y.Z-alpha
+curl -fsSL https://raw.githubusercontent.com/AmjedAllaya/automexia/main/packaging/install/install.sh | sh -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/AmjedAllaya/automexia/main/packaging/install/install.sh | sh -s -- --help
+```
+
+```powershell
+$install = [scriptblock]::Create((irm https://raw.githubusercontent.com/AmjedAllaya/automexia/main/packaging/install/install.ps1))
+& $install -Version X.Y.Z-alpha
+& $install -Portable
+& $install -Uninstall
+```
+
+Removing Automexia keeps your settings. [Package channels](PACKAGE-CHANNELS.md)
+says which package managers carry Automexia.
+
 ## Choose a workflow
 
 | Goal | Path |
