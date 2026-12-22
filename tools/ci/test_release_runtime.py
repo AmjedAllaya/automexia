@@ -655,7 +655,7 @@ try {
 }
 '''
         expected = [name + ".exe" for name in RUNTIMES]
-        expected += ["LICENSE", "NOTICE.md", "README.md", "THIRD_PARTY_NOTICES.md"]
+        expected += ["LICENSE", "NOTICE.md", "README.md", "THIRD_PARTY_NOTICES.md", "install-receipt.json"]
         vendor = ["conpty.dll", "x64/OpenConsole.exe", "arm64/OpenConsole.exe"]
         recipe = json.loads((ROOT / "packaging/windows/powershell-editor.json").read_text(encoding="utf-8"))
         vendor += ["powershell-modules/PSReadLine/" + recipe["package"]["version"] + "/" + item["path"]
@@ -667,6 +667,7 @@ try {
                      for index, asset in enumerate(vendor))
         cases.extend(("missing-" + runtime, [name for name in expected if name != runtime + ".exe"], "content mismatch") for runtime in RUNTIMES)
         cases.extend((
+            ("missing-receipt", [name for name in expected if name != "install-receipt.json"], "content mismatch"),
             ("legacy-main-only", [name for name in expected if name not in ("amx.exe", "automexia-suggestion-helper.exe", "automexia-ssh-helper.exe", "automexia-update-helper.exe")], "content mismatch"),
             ("extra-runtime", expected + ["unexpected.exe"], "content mismatch"),
             ("traversal", expected + ["../escape.exe"], "unsafe path"),
