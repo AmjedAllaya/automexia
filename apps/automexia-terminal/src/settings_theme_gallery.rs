@@ -868,7 +868,7 @@ impl SettingsView {
         };
         let g = self.geometry;
         let f = self.font.max(10.0);
-        rounded_surface(canvas, g.card, theme.surface, g.viewport);
+        card_surface(canvas, g.card, theme, g.viewport);
         shortcut_hint(canvas, g.status,
             "Arrows: preview | Tab: focus | Enter: select | Esc / Backspace / Alt+Left: back",
             f * 0.73, theme, g.card);

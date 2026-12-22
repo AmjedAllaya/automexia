@@ -89,6 +89,24 @@ fn live_terminal_backdrop_settings_paint_only_opaque_cards() {
                 assert!(raster.rects.iter().any(|(bounds, color)|
                     *bounds == card.array() && color[3] == 1.0),
                     "{page}: opaque card must remain");
+                // Framed like the command menu's card: a one-pixel theme
+                // border with the themed surface painted inside it.
+                let border = raster.rects.iter().position(|(bounds, color)| {
+                    *bounds == card.array() && *color == theme.border
+                });
+                let inner = [
+                    card.x + 1.0,
+                    card.y + 1.0,
+                    card.width - 2.0,
+                    card.height - 2.0,
+                ];
+                let surface = raster.rects.iter().position(|(bounds, color)| {
+                    *bounds == inner && *color == theme.surface
+                });
+                assert!(
+                    matches!((border, surface), (Some(edge), Some(fill)) if edge < fill),
+                    "{page}: card border"
+                );
                 for ([x, y, w, h], _) in raster.rects {
                     assert!(x >= card.x - 0.01 && y >= card.y - 0.01
                         && x + w <= card.x + card.width + 0.01
