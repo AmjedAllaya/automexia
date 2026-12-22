@@ -896,3 +896,13 @@ environment access. The ecosystem crate fixes the manifest depth and string
 bounds on top of it, and the connectivity crate re-exports the unbounded form
 for connection records and provider adapters. A new strict decoder is not
 written beside it.
+
+## Color picker ownership
+
+`automexia-ui-model::color` is the renderer-independent color model: parsing of
+typed and pasted colors, HSV and HSL conversions that round-trip every byte
+value, contrast over a surface, shades and spoken names. It performs no I/O and
+holds no state. In the application, `settings_color_picker/` owns the picker's
+state, layout, drawing and input. `settings_text_editor.rs` owns the plain text
+dialog, which shares the modal card and the single modal editor, so every modal
+guard covers both.
