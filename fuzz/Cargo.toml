@@ -28,6 +28,7 @@ automexia-devops-teleport = { path = "../extensions/devops-teleport", optional =
 rio-backend = { path = "../rio-backend", default-features = false, optional = true }
 rio-vt = { path = "../rio-vt", default-features = false, optional = true }
 tempfile = { version = "3.23.0", optional = true }
+automexia-update = { path = "../automexia-update", optional = true }
 
 [features]
 default = ["all-targets"]
@@ -51,6 +52,7 @@ all-targets = [
     "dep:rio-backend",
     "dep:rio-vt",
     "dep:tempfile",
+    "dep:automexia-update",
 ]
 multicloud-provider-inputs = [
     "dep:automexia-connectivity",
@@ -207,3 +209,10 @@ test = false
 doc = false
 bench = false
 required-features = ["semantic-surfaces"]
+
+[[bin]]
+name = "update_release_metadata"
+path = "fuzz_targets/update_release_metadata.rs"
+test = false
+doc = false
+bench = false

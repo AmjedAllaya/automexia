@@ -18,7 +18,7 @@ resources.
 |---|---|
 | Embedded release public key set | Trusted. It ships inside the signed-by-us build and is the only trust anchor |
 | GitHub API, Atom feed and release downloads | Untrusted transport and storage. Nothing from them is acted on before verification |
-| `SHA256SUMS` and its signature | Trusted only after the signature verifies against a key that is valid for the release time |
+| `SHA256SUMS` and its signature | Trusted only after the signature verifies against a key that may sign the version the signed comment names |
 | `release-manifest.json`, `update-info.json` | Trusted only when their hash appears in the verified `SHA256SUMS` |
 | Release text, titles and the GitHub release body | Untrusted display text. Never used for a decision. Notes shown come from `update-info.json` |
 | Staged package bytes | Untrusted until verified again by the finisher at apply time |
@@ -36,7 +36,7 @@ one installer run.
 | A network attacker serves a fake or modified release | Signature over `SHA256SUMS`, then size and SHA-256 per file, then manifest match. TLS with the system trust store is defence in depth, not the anchor | Known-answer signature tests, tampered-byte and truncated-file tests, wrong-key and unsigned-release tests |
 | A replayed old release is offered as an update (downgrade) | Strictly-newer ordering from the shared vectors, and the finisher repeats the check against the installed version | Shared vector tests against `release_identity.py`; downgrade and same-version tests |
 | The release account or repository is compromised | The attacker cannot sign without the offline signing credential. A revoked key is refused and the key set can add a successor | Key-set tests for expiry, revocation and rotation; a rotation drill documented before the first updater release |
-| A stale release is replayed after a fix | Validity window per key and a minimum-version field in signed `update-info.json` | Window boundary tests |
+| A stale release is replayed after a fix | Only strictly newer releases are updates, a version range per key, and a minimum-version field in signed `update-info.json` | Range boundary tests |
 | A hostile `update-info.json` or manifest (huge, nested, invalid UTF-8, control characters, lookalike text) | Size, depth and field limits, strict schema, unknown major schema refused, text rendered as inert plain text with control characters removed | Parser fuzz target and corpus; limit and boundary tests |
 | A hostile package or archive (path traversal, links, absolute paths, bombs) | The finisher only runs the platform installer on a file whose hash it just verified, or extracts with a no-follow, size-bounded, path-checked reader | Traversal, link, oversize and bomb tests per archive kind |
 | Time-of-check to time-of-use swap of the staged file | The staged file is in a private folder, opened once, held with a share-read-only handle (Windows) or a read-only descriptor, and verified from the open handle | Replace-after-verify test on each platform |

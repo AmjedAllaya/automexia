@@ -7,6 +7,7 @@ members = [
     "automexia-ecosystem-runtime",
     "automexia-connectivity",
     "automexia-ssh-integration",
+    "automexia-update",
     "automexia-terminal-protocol",
     "automexia-command-productivity",
     "automexia-devops",
@@ -172,6 +173,7 @@ url = "2.5.9"
 criterion = { version = "0.8.2", features = ["html_reports"] }
 insta = { version = "1.48.0", features = ["json", "redactions"] }
 loom = "0.7.2"
+minisign-verify = "0.3.2"
 proptest = "1.11.0"
 dashmap = "6.2.1"
 # Keep PNG's miniz_oxide 0.8 family; 1.1.10 adds a second compression engine.

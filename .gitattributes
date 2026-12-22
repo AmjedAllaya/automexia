@@ -19,3 +19,6 @@
 *.woff binary
 *.woff2 binary
 *.zip binary
+
+# Signed release files are verified byte for byte.
+automexia-update/tests/fixtures/** -text

@@ -829,6 +829,17 @@ D0 follows ADR 0012: the terminal owns the local session and PTY while system
 OpenSSH owns networking, authentication, credentials, host trust, and proxy
 behavior. Optional discovery or review cannot become a second launch owner.
 
+## Update verification boundary
+
+`automexia-update` owns the rules for in-app updates and performs no network, file,
+process, clock or terminal I/O. A release exists to the product only after the
+signature over `SHA256SUMS` verifies against a pinned key, the signed comment
+names the version and source commit, the key may sign that version, and the
+manifest agrees with both. Only strictly newer releases are updates. Nothing in the
+product calls the library yet; the helper that downloads and applies releases is
+a later step. See [ADR 0114](adr/0114-in-app-updates.md) and the
+[updates guide](UPDATES.md).
+
 ## SSH integration ownership
 
 `automexia-ssh-integration` owns pure invocation, effective-config, bundled shell

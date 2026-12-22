@@ -64,8 +64,9 @@ Facts that shape the design, all verified against the repository:
    (what changed in plain text, minimum operating system and prior version,
    urgency) that is listed in `SHA256SUMS`, so the existing signature covers it.
    Each package gains an `install-receipt.json` that says which kind of install
-   it is, so an update never guesses. Both are specified in the release-metadata
-   pull request and are versioned from the start.
+   it is, so an update never guesses. The first is specified in the
+   release-metadata pull request and the second with the first apply step; both
+   are versioned from the start.
 5. **Discovery that is polite and bounded.** The check lists releases from the
    GitHub API without credentials, uses conditional requests, and falls back to
    the public Atom feed when rate limited. The first check runs a minute after

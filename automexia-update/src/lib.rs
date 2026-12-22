@@ -1,0 +1,21 @@
+//! Rules for in-app updates, as recorded in ADR 0114.
+//!
+//! This crate performs no network, file system, process, clock or terminal I/O.
+//! The caller hands it bytes it fetched or read; the crate decides whether they
+//! describe a release Automexia signed, and whether that release is an update.
+//! Downloading, staging and replacing files belong to other owners.
+#![forbid(unsafe_code)]
+
+pub mod artifact;
+pub mod checksums;
+pub mod keys;
+pub mod release;
+pub mod version;
+
+pub use artifact::{Arch, Package};
+pub use checksums::Checksums;
+pub use keys::{ReleaseKey, RELEASE_KEYS};
+pub use release::{
+    verify_release, Artifact, SignedRelease, VerifiedRelease, VerifyError,
+};
+pub use version::{Channel, Version};

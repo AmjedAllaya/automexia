@@ -160,6 +160,7 @@ jobs:
         - ghostty_keybindings
         - ghostty_migration
         - multicloud_provider_inputs
+        - update_release_metadata
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-25
     steps:

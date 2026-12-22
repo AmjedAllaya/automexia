@@ -1611,6 +1611,117 @@
           "rationale": "The behavior is platform-neutral and covered by Linux unit tests; managed-folder ownership checks and Git worktrees have not run natively on macOS."
         }
       }
+    },
+    {
+      "id": "in-app-update-verification",
+      "title": "Version ordering and verification of signed release metadata for in-app updates",
+      "components": [
+        "automexia-update"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/UPDATES.md#checking-for-updates"
+        ],
+        "reference": [
+          "docs/UPDATES-THREAT-MODEL.md#threats-and-required-controls"
+        ],
+        "explanation": [
+          "docs/adr/0114-in-app-updates.md",
+          "docs/ARCHITECTURE.md#update-verification-boundary"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "not_applicable",
+          "evidence": [],
+          "rationale": "A pure library with no interface; the Updates page that uses it owns accessibility evidence."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "automexia-update/src/version.rs",
+            "automexia-update/src/release.rs",
+            "automexia-update/src/checksums.rs",
+            "automexia-update/src/artifact.rs",
+            "automexia-update/tests/conformance.rs",
+            "automexia-update/tests/published_release.rs",
+            "tools/ci/test_update_conformance.py"
+          ]
+        },
+        "security": {
+          "level": "nightly",
+          "evidence": [
+            "automexia-update/src/release.rs",
+            "automexia-update/src/keys.rs",
+            "automexia-update/tests/published_release.rs",
+            "fuzz/fuzz_targets/update_release_metadata.rs",
+            ".github/workflows/nightly.yml#fuzz",
+            "docs/UPDATES-THREAT-MODEL.md#threats-and-required-controls"
+          ]
+        },
+        "performance": {
+          "level": "nightly",
+          "evidence": [
+            "automexia-update/benches/verify_release.rs",
+            ".github/workflows/nightly.yml#benchmark-build",
+            "tools/ci/qa.py"
+          ],
+          "rationale": "Verification runs once per update check, away from input, render and PTY paths."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "automexia-update/src/release.rs",
+            "automexia-update/src/checksums.rs",
+            "automexia-update/tests/published_release.rs"
+          ],
+          "rationale": "Every input has a fixed byte and entry limit that is checked before parsing; the library holds no handles or threads."
+        },
+        "storage_hygiene": {
+          "level": "not_applicable",
+          "evidence": [],
+          "rationale": "The library reads and writes nothing."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "automexia-update/src/release.rs",
+            "automexia-update/tests/published_release.rs"
+          ],
+          "rationale": "Every refusal is a typed result; a truncated, altered or unsigned release is never offered."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "evidence": [],
+          "rationale": "A pure library with no rendering."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#windows-compile",
+            "automexia-update/src/release.rs"
+          ],
+          "rationale": "The logic is platform independent; native test execution on Windows is added with the apply step."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            ".github/workflows/ci.yml#quality",
+            "automexia-update/tests/published_release.rs",
+            "automexia-update/tests/conformance.rs"
+          ]
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#macos-compile",
+            "automexia-update/src/release.rs"
+          ],
+          "rationale": "The logic is platform independent; native test execution on macOS is added with the apply step."
+        }
+      }
     }
   ]
 }

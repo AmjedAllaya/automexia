@@ -34,10 +34,10 @@ own files.
 | Step | Delivers | Status |
 |---|---|---|
 | 1 | The decision record, this guide and the threat model | Available |
-| 2 | Release metadata: signed `update-info.json` and a per-package `install-receipt.json` | Not implemented (planned, step 2) |
-| 3 | The pure update library: ordering, signed-checksum verification and the state machine | Not implemented (planned, step 3) |
+| 2 | The pure update library: version ordering, signature, checksum and manifest verification, and package selection. The product does not use it yet | Available |
+| 3 | Release notes in a signed `update-info.json` file | Not implemented (planned, step 3) |
 | 4 | The update helper and `amx update check`, without applying anything | Not implemented (planned, step 4) |
-| 5 | Applying and rollback for Windows packages | Not implemented (planned, step 5) |
+| 5 | Applying and rollback for Windows packages, with the install receipt they carry | Not implemented (planned, step 5) |
 | 6 | Applying and rollback for macOS | Not implemented (planned, step 6) |
 | 7 | Applying and rollback for Linux packages and portable archives | Not implemented (planned, step 7) |
 | 8 | The Updates page, indicator and "What's new" | Not implemented (planned, step 8) |
@@ -52,6 +52,11 @@ Status: Not implemented (planned, step 4)
 Planned behavior: the helper lists releases of this repository, ignores any that
 are not strictly newer by the shared version ordering, and verifies the signed
 checksums before reporting anything. Nothing is installed by a check.
+
+The verification rules this will use exist in `automexia-update`. A release is
+accepted only if a pinned key signed `SHA256SUMS`, the signed comment names the
+version and source commit, the key is allowed to sign that version, and the
+manifest matches both. The pinned key is the one the release notes publish.
 
 ## Installing an update
 
