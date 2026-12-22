@@ -6,11 +6,13 @@
 //! worker, the same one-at-a-time, revision-checked path as the editor, so a
 //! change never runs on the input thread and never overwrites another window's.
 use super::*;
-use crate::automexia::quick_actions::{BulkChange, MutationResult, StoreErrorCode};
+use crate::automexia::quick_actions::{
+    BulkChange, HostStanding, MutationResult, StoreErrorCode,
+};
 use automexia_ui_model::quick_action_manager::{
     manager_bulk, manager_bulk_confirm_delete, manager_confirm_delete, manager_detail,
     manager_list, manager_shown, plan_delete, plan_enabled, short_name, ManagerChange,
-    ManagerFilter, ManagerListInput, ManagerPlan, MANAGER_BACK_CONTROL_ID,
+    ManagerFilter, ManagerListInput, ManagerPlan, SshHostStatus, MANAGER_BACK_CONTROL_ID,
     MANAGER_BULK_CONFIRM_DELETE_CONTROL_ID, MANAGER_BULK_CONTROL_ID,
     MANAGER_BULK_DELETE_CONTROL_ID, MANAGER_BULK_OFF_CONTROL_ID,
     MANAGER_BULK_ON_CONTROL_ID, MANAGER_CONFIRM_DELETE_CONTROL_ID,
@@ -347,6 +349,7 @@ impl Screen<'_> {
         };
         let snapshot = service.snapshot();
         let actions = snapshot.actions().document().actions.as_slice();
+        let hosts = self.ssh_hosts();
         let manager = &mut self.action_surface.manager;
         manager.revision = snapshot.revision();
         let find = |id: &str| actions.iter().find(|action| action.id == id);
@@ -361,7 +364,20 @@ impl Screen<'_> {
         {
             View::Detail(id) if find(&id).is_some() => {
                 let page = find(&id).map(|action| {
-                    manager_detail(action, actions, current, &notice, undo.as_deref())
+                    let standing = match &action.template {
+                        ActionTemplate::SshHost { host: Some(id), .. } => {
+                            Some(hosts.standing(id))
+                        }
+                        _ => None,
+                    };
+                    manager_detail(
+                        action,
+                        actions,
+                        current,
+                        &notice,
+                        undo.as_deref(),
+                        ssh_host_status(action, standing.as_ref()),
+                    )
                 });
                 (View::Detail(id), page, None)
             }
@@ -598,6 +614,26 @@ impl Screen<'_> {
         if self.action_surface.manager.is_open() {
             self.action_surface.manager.hand_over();
         }
+    }
+}
+
+/// Where an SSH shortcut's host stands, for its page. `None` for any other action.
+fn ssh_host_status<'a>(
+    action: &QuickAction,
+    standing: Option<&'a HostStanding>,
+) -> Option<SshHostStatus<'a>> {
+    match (&action.template, standing) {
+        (ActionTemplate::SshHost { host: None, .. }, _) => {
+            Some(SshHostStatus::AskEachTime)
+        }
+        (ActionTemplate::SshHost { .. }, Some(HostStanding::Saved(name))) => {
+            Some(SshHostStatus::Saved(name))
+        }
+        (ActionTemplate::SshHost { .. }, Some(HostStanding::NotSaved)) => {
+            Some(SshHostStatus::NotSaved)
+        }
+        (ActionTemplate::SshHost { .. }, _) => Some(SshHostStatus::Unknown),
+        _ => None,
     }
 }
 

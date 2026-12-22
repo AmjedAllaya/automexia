@@ -827,6 +827,14 @@ fn estimated_resident_bytes(document: &QuickActionDocument) -> usize {
             ActionTemplate::RawInsertOnly { text, .. } => {
                 bytes = bytes.saturating_add(text.capacity());
             }
+            ActionTemplate::SshHost {
+                host,
+                remote_command,
+            } => {
+                bytes = bytes
+                    .saturating_add(host.as_ref().map_or(0, String::capacity))
+                    .saturating_add(remote_command.as_ref().map_or(0, String::capacity));
+            }
         }
         if let WorkingDirectoryPolicy::Fixed { path } = &action.working_directory_policy {
             bytes = bytes.saturating_add(path.capacity());
