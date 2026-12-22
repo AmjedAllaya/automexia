@@ -3061,6 +3061,14 @@ quotes the marker, walks several pages, and puts no unvalidated decision or resu
 the issue. Invalid evidence is an error, while a missing record says the run stopped
 before its evidence job.
 
+`test_train_report.py` proves the go/no-go report. Each row is checked for pass, fail,
+unknown and not run; four reports (all green, one red, unreadable data, and the same data
+judged for alpha and for stable) are compared with golden files under
+`tests/fixtures/release-train/`, refreshed with `AUTOMEXIA_UPDATE_GOLDEN=1`; hostile titles
+and preview text cannot break the table or leave their code block; and the writes are
+shown to be idempotent, to keep a person's text, to stop on broken markers, to create only
+missing labels and to close only the train's own finished issues.
+
 The release train workflow's boundary is frozen by `test_free_plan_contract.py`:
 mutations of the cron line, an extra cron line, a changed trigger, a widened pull
 request path, a cancelling concurrency group, a weakened or removed off switch, the

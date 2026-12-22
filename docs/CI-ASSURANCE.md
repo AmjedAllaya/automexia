@@ -45,7 +45,7 @@ repository has since become public, which removes that plan limit; see
 |---|---|
 | `.github/workflows/ci.yml` | PR/push policy, portable Rust quality, the native Linux UI and visual-baseline jobs, dependency security, the pull request policy, the native Windows and macOS compile checks, Linux release validation, and release-only Windows coverage |
 | `.github/workflows/dependency-watch.yml` | Daily compile-free RustSec audit of `main` that keeps one tracking issue; see [Dependency watch](#dependency-watch) |
-| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, the Saturday rehearsal of that pull request and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan), [Release train preparation](#release-train-preparation) and [Release train rehearsal](#release-train-rehearsal) |
+| `.github/workflows/release-train.yml` | Friday plan of the weekly release train, which decides and reports, the job that opens or refreshes the release pull request when the owner turns the train on, the Saturday rehearsal of that pull request, the weekly go/no-go report and a manual smoke test of the release bot App; see [Release train plan](#release-train-plan), [Release train preparation](#release-train-preparation), [Release train rehearsal](#release-train-rehearsal) and [Release train report](#release-train-report) |
 | `.github/workflows/train-pr-gate.yml` | Judges pull requests from `train/` branches only: the allowed files, generator equality and the reviewed notes; see [Release train preparation](#release-train-preparation) |
 | `.github/workflows/main-policy.yml` | The Python policy suite for every commit that reaches `main`, each in its own concurrency group; see [Main policy](#main-policy) |
 | `.github/workflows/runner-capacity-retry.yml` | Re-runs a finished CI, first-alpha build or release train rehearsal run whose only failures are hosted jobs that never received a runner (and the first-alpha gate that follows them), within a per-workflow attempt budget; see [Runner capacity retry](#runner-capacity-retry) |
@@ -201,7 +201,7 @@ decision rules are described in the [release train runbook](RELEASE-TRAIN.md#ski
 
 | Property | Value |
 |---|---|
-| Schedule | Fridays at 14:41 UTC, plus manual dispatch and a dry run for pull requests that change the workflow or the tool |
+| Schedule | Thursdays (preview) and Fridays at 14:41 UTC, plus manual dispatch and a dry run for pull requests that change the workflow or the tool |
 | Cost | One hosted Linux job of a few minutes, hard-stopped at 10 minutes |
 | Permissions | `contents`, `actions`, `checks`, `issues` and `pull-requests`, all read-only; no secrets in the plan job, no write access anywhere |
 | Off switch | The repository variable `AUTOMEXIA_RELEASE_TRAIN`. A scheduled run acts only when it is `plan-only` or `on`; unset, `off` or anything else does nothing. A manual dispatch always runs, and a pull request from this repository runs the same plan against the live repository |
@@ -293,6 +293,27 @@ The contract freezes the job that calls the rehearsal byte for byte, the conditi
 every job, the three read permissions of the decision, the record job's one write and the
 absence of secrets. `test_train_rehearsal.py` drives the decision and the comment against
 an in-memory GitHub with the same path allowlist as the real client.
+
+## Release train report
+
+The `report` job builds the week's go/no-go report after the plan (and the release pull
+request when one was opened) and after the rehearsal, with its own fresh collection of the
+repository facts. It runs `train_report.py publish` from the code checkout, which writes the
+report into the train issue, or only into the job summary and the `train-report` artifact
+when it may not write.
+
+| Property | Value |
+|---|---|
+| Runs when | After a plan or a decided rehearsal; never for a pull request |
+| Writes | With the variable `on` on a schedule, or on a dispatch without `now`: the issue of the week, its comment naming the release pull request, missing labels, and closing the train's own finished issues. Otherwise nothing |
+| Permissions | `contents`, `actions`, `checks` and `pull-requests` read, `issues` write; no secrets |
+| Idempotence | A second run with the same facts writes nothing; a person's text outside the markers is kept; broken markers stop the run |
+| Missing data | Shown as unknown or not run; a blocking row that is not a pass makes the decision no-go |
+
+The contract freezes the job's condition, its write condition, the dry-run switch, its
+permissions and that the tools run from the code checkout. `test_train_report.py` covers
+every row, the decision, the page against golden files and the writes against an in-memory
+GitHub with the same path allowlist as the real client.
 
 ## Main policy
 

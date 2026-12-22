@@ -17,9 +17,11 @@ from unittest import mock
 import github_state_audit as audit
 import release_train as train
 import rehearsal_evidence as evidence_tool
+import train_fake
+import train_issue as issues_tool
 import train_rehearsal as rehearsal
 
-REPOSITORY = "example/terminal"
+REPOSITORY = train_fake.REPOSITORY
 HEAD = "9f3c2a1b7d5e4f60a8b9c0d1e2f3a4b5c6d7e8f9"
 VERSION = "1.4.9-alpha"
 NOW = "2026-12-26T05:43:00Z"
@@ -55,73 +57,13 @@ def evidence(passed: bool = True) -> dict:
     return record
 
 
-class FakeApi(rehearsal.Github):
-    """An in-memory GitHub with only the routes this module may call."""
+class FakeApi(train_fake.FakeRoutes, rehearsal.Github):
+    """The in-memory GitHub behind the rehearsal's own narrow path allowlist, with a candidate."""
 
     def __init__(self) -> None:
-        super().__init__("https://api.example.invalid", "token-for-tests", REPOSITORY)
-        self.pulls: list = [pull()]
-        self.pulls_reply: object | None = None
-        self.behind: object = 0
-        self.checks: object = {"check_runs": [gate()]}
-        self.issues: list[dict] = []
-        self.comments: dict[int, list[dict]] = {}
-        self.log: list[tuple[str, str]] = []
-        self.faults: list[tuple[str, str, int]] = []
-        self.next_comment = 100
-        self.page_size = rehearsal.PAGE_SIZE
-
-    def writes(self) -> list[tuple[str, str]]:
-        return [item for item in self.log if item[0] != "GET"]
-
-    def reply(self, status: int, body: object) -> audit.Response:
-        return audit.Response(status, body, body.get("message", "") if isinstance(body, dict) else "")
-
-    def send(self, method: str, path: str, body: dict | None) -> audit.Response:
-        route, _, query = path.removeprefix(f"/repos/{REPOSITORY}/").partition("?")
-        self.log.append((method, route))
-        for fault_method, fragment, status in self.faults:
-            if fault_method == method and fragment in path:
-                return self.reply(status, {"message": "boom"})
-        arguments = urllib.parse.parse_qs(query)
-        page = int(arguments.get("page", ["1"])[0])
-
-        def paged(items: list) -> list:
-            return items[(page - 1) * self.page_size: page * self.page_size]
-
-        if method == "GET" and route == "pulls":
-            if self.pulls_reply is not None:
-                return self.reply(200, self.pulls_reply)
-            wanted = arguments["state"][0]
-            return self.reply(200, [item for item in self.pulls if not isinstance(item, dict)
-                                    or item.get("state", "open") == wanted])
-        if method == "GET" and route.startswith("compare/"):
-            return self.reply(200, {"behind_by": self.behind})
-        if method == "GET" and route.startswith("commits/"):
-            return self.reply(200, self.checks)
-        if method == "GET" and route == "issues":
-            assert arguments["labels"] == [rehearsal.LABEL] and arguments["state"] == ["all"]
-            return self.reply(200, paged(self.issues))
-        if method == "GET" and route.endswith("/comments"):
-            return self.reply(200, paged(self.comments.get(int(route.split("/")[1]), [])))
-        if method == "POST" and route == "issues":
-            number = 40 + len(self.issues)
-            self.issues.append({"number": number, "title": body["title"], "labels": body["labels"], "body": body["body"]})
-            return self.reply(201, {"number": number})
-        if method == "POST" and route.endswith("/comments"):
-            self.next_comment += 1
-            item = {"id": self.next_comment, "body": body["body"], "user": {"login": rehearsal.BOT_LOGIN}}
-            self.comments.setdefault(int(route.split("/")[1]), []).append(item)
-            return self.reply(201, {"id": item["id"]})
-        if method == "PATCH" and route.startswith("issues/comments/"):
-            wanted = int(route.rsplit("/", 1)[1])
-            for items in self.comments.values():
-                for item in items:
-                    if item["id"] == wanted:
-                        item["body"] = body["body"]
-                        return self.reply(200, {"id": wanted})
-            return self.reply(404, {"message": "Not Found"})
-        raise AssertionError(f"the fake has no route for {method} {path}")
+        super().__init__()
+        self.pulls = [pull()]
+        self.checks = {"check_runs": [gate()]}
 
 
 class DecideTests(unittest.TestCase):
@@ -217,7 +159,7 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(len(self.decide()["reasons"]), 2)
 
     def test_a_full_page_with_no_candidate_is_not_proof_that_none_exists(self) -> None:
-        self.api.pulls = [pull(number, ref=f"feature/{number}") for number in range(1, rehearsal.PAGE_SIZE + 1)]
+        self.api.pulls = [pull(number, ref=f"feature/{number}") for number in range(1, issues_tool.PAGE_SIZE + 1)]
         result = self.decide()
         self.assertEqual(result["decision"], "skip")
         self.assertIn("may be cut short", result["reasons"][0])
@@ -260,7 +202,7 @@ class RecordTests(unittest.TestCase):
         result = self.record(ev=evidence())
         self.assertEqual(result["actions"], ["created the train issue", "wrote the rehearsal comment"])
         (issue,) = self.api.issues
-        self.assertEqual((issue["title"], issue["labels"]), ("Release train 2026-W52", [rehearsal.LABEL]))
+        self.assertEqual((issue["title"], issue["labels"]), ("Release train 2026-W52", [train.TRAIN_LABEL]))
         text = self.comment()
         self.assertTrue(text.startswith(rehearsal.MARKER + "\n"))
         self.assertIn(f"The rehearsal of {span(VERSION)} passed.", text)
@@ -306,18 +248,18 @@ class RecordTests(unittest.TestCase):
     def test_only_a_comment_that_begins_with_the_marker_is_the_trains_comment(self) -> None:
         self.api.issues.append({"number": 41, "title": "Release train 2026-W52"})
         quoting = "The train writes " + rehearsal.MARKER + " at the top."
-        self.api.comments[41] = [{"id": 5, "body": quoting, "user": {"login": rehearsal.BOT_LOGIN}}]
+        self.api.comments[41] = [{"id": 5, "body": quoting, "user": {"login": issues_tool.BOT_LOGIN}}]
         result = self.record(ev=evidence())
         self.assertEqual(result["actions"], ["wrote the rehearsal comment"])
         self.assertEqual(self.api.comments[41][0]["body"], quoting)
 
     def test_the_issue_and_the_comment_are_found_on_later_pages(self) -> None:
         self.api.page_size = 2
-        with mock.patch.object(rehearsal, "PAGE_SIZE", 2):
+        with mock.patch.object(issues_tool, "PAGE_SIZE", 2):
             self.api.issues = [{"number": n, "title": f"other {n}"} for n in range(1, 4)]
             self.api.issues.append({"number": 9, "title": "Release train 2026-W52"})
             self.api.comments[9] = [{"id": n, "body": "chat", "user": {"login": "x"}} for n in range(1, 4)]
-            self.api.comments[9].append({"id": 50, "body": rehearsal.MARKER + "\nold", "user": {"login": rehearsal.BOT_LOGIN}})
+            self.api.comments[9].append({"id": 50, "body": rehearsal.MARKER + "\nold", "user": {"login": issues_tool.BOT_LOGIN}})
             result = self.record(ev=evidence())
         self.assertEqual(result["issue"], 9)
         self.assertEqual(result["actions"], ["updated the rehearsal comment"])

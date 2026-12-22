@@ -1007,7 +1007,9 @@ class FreePlanContractTests(unittest.TestCase):
              "never cancels"),
             ("group: release-train-${{", "group: release-train-shared-${{", "a rehearsal does not hold up a plan"),
             ("vars.AUTOMEXIA_RELEASE_TRAIN == 'plan-only' || ", "", "fail-safe repository-variable off switch"),
-            ("github.event.schedule == '41 14 * * 5' && ", "", "fail-safe repository-variable off switch"),
+            ("(github.event.schedule == '41 14 * * 4' || github.event.schedule == '41 14 * * 5') && ", "",
+             "fail-safe repository-variable off switch"),
+            ("github.event.schedule == '41 14 * * 4' || ", "", "fail-safe repository-variable off switch"),
             ("github.event_name != 'schedule' || ", "", "fail-safe repository-variable off switch"),
             (" && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)",
              "", "skips fork pull requests"),
@@ -1040,10 +1042,12 @@ class FreePlanContractTests(unittest.TestCase):
         condition = " && inputs.mode == 'prepare' && inputs.now == ''"
         cases = (
             (condition, " && inputs.mode == 'prepare'", "never runs for a pull request or a simulated clock"),
-            ("(github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on')",
+            ("(github.event_name == 'schedule' && github.event.schedule == '41 14 * * 5' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on')",
              "(github.event_name == 'schedule')", "never runs for a pull request or a simulated clock"),
-            ("(github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on')",
-             "(github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN != 'off')",
+            ("github.event.schedule == '41 14 * * 5' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on'",
+             "vars.AUTOMEXIA_RELEASE_TRAIN == 'on'", "never runs for a pull request or a simulated clock"),
+            ("github.event.schedule == '41 14 * * 5' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on'",
+             "github.event.schedule == '41 14 * * 5' && vars.AUTOMEXIA_RELEASE_TRAIN != 'off'",
              "never runs for a pull request or a simulated clock"),
             ("needs.plan.outputs.decision == 'prepare' && ", "", "never runs for a pull request or a simulated clock"),
             ("    needs: plan\n", "", "depending on the plan"),
@@ -1102,7 +1106,7 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertIn(only, completed.stderr)
 
     def test_the_release_train_record_job_writes_one_issue_and_nothing_else(self) -> None:
-        only = "only its record job may write issues"
+        only = "only its record and report jobs may write issues"
         grants = "      actions: read\n      # The one write"
         cases = (
             ("      issues: write\n", "      issues: write\n      contents: write\n", only),
@@ -1125,11 +1129,40 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn(expected, completed.stderr)
 
+    def test_the_train_report_writes_only_when_allowed_and_holds_one_write(self) -> None:
+        only = "only its record and report jobs may write issues"
+        block = "      issues: write\n      pull-requests: read\n"
+        cases = (
+            ("    if: ${{ always() && github.event_name != 'pull_request' && (needs.plan", "    if: ${{ always() && (needs.plan",
+             "never for a pull request"),
+            (" || needs.decide-rehearse.result == 'success') }}", ") }}", "never for a pull request"),
+            (" && inputs.now == '') || (github.event_name == 'schedule'", ") || (github.event_name == 'schedule'",
+             "without a simulated clock"),
+            ("(github.event_name == 'schedule' && vars.AUTOMEXIA_RELEASE_TRAIN == 'on') }}", "(github.event_name == 'schedule') }}",
+             "without a simulated clock"),
+            ('          if [ "$WRITE" != true ]; then\n            args+=(--dry-run)\n          fi\n', "",
+             "a dry run of the report"),
+            ("    needs: [plan, prepare, decide-rehearse, rehearse, record]\n", "    needs: [plan]\n", "waiting for every job"),
+            (block, block + "      contents: write\n", only),
+            (block, "      issues: write\n      pull-requests: write\n", only),
+            (block, "      pull-requests: read\n", only),
+            ("python3 code/tools/ci/train_report.py", "python3 main/tools/ci/train_report.py", "from the code checkout"),
+            ("python3 code/tools/ci/release_train.py collect ", "python3 main/tools/ci/release_train.py collect ",
+             "own collection of the facts"),
+            ("          WRITE: ", "          KEY: ${{ secrets.AUTOMEXIA_RELEASE_APP_PRIVATE_KEY }}\n          WRITE: ",
+             "report job may not use an environment or a secret"),
+        )
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, mutation=old[:48]):
+                completed = self.run_checker_with_replacement(old, new, "release-train.yml")
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn(expected, completed.stderr)
+
     def test_a_job_added_to_or_reordered_in_the_release_train_is_refused(self) -> None:
         completed = self.run_checker_with_replacement("\n  prepare:\n", "\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n\n  prepare:\n",
                                                       "release-train.yml")
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("exactly the plan, smoke, prepare, decide-rehearse, rehearse, record jobs, in that order",
+        self.assertIn("exactly the plan, smoke, prepare, decide-rehearse, rehearse, record, report jobs, in that order",
                       completed.stderr)
 
     def test_only_the_release_train_smoke_and_prepare_jobs_may_use_an_environment_and_one_secret(self) -> None:

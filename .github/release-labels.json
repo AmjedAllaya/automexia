@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "labels": [
+    {"name": "release-train", "color": "5319e7", "description": "Weekly release train: its issue and release pull request"},
+    {"name": "release-blocker", "color": "b60205", "description": "Stops the next release until it is closed"},
+    {"name": "release-fix", "color": "d93f0b", "description": "Allowed to merge during the release freeze"},
+    {"name": "regression", "color": "e99695", "description": "Something that worked in an earlier release"},
+    {"name": "rehearse", "color": "c5def5", "description": "Ask for a rehearsal of this change"},
+    {"name": "hotfix", "color": "fbca04", "description": "An urgent fix outside the weekly train"},
+    {"name": "p1", "color": "b60205", "description": "Severity 1: crash, data loss or security"},
+    {"name": "p2", "color": "d93f0b", "description": "Severity 2: a main feature is broken"},
+    {"name": "p3", "color": "fbca04", "description": "Severity 3: a minor problem with a workaround"}
+  ]
+}

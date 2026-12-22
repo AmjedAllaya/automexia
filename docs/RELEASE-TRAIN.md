@@ -110,8 +110,9 @@ A release is started and published by the repository owner:
   Issue titles, branch names and check names are untrusted: they are cleaned and
   bounded, and the summary shows them only inside code spans. The rules are
   described under [Skip rules](#skip-rules).
-- `.github/workflows/release-train.yml` runs the tool every Friday, but only when
-  the owner has set `AUTOMEXIA_RELEASE_TRAIN` to `plan-only` or `on`. It collects
+- `.github/workflows/release-train.yml` runs the tool every Friday, and on
+  Thursday for a preview, but only when the owner has set `AUTOMEXIA_RELEASE_TRAIN`
+  to `plan-only` or `on`. It collects
   the facts, writes the week's plan to the job summary and to the `train-plan`
   artifact, and with `plan-only` creates nothing else. With `on`, a second job acts
   on a `prepare` decision, as described next, and on Saturday the workflow rehearses
@@ -173,8 +174,23 @@ A release is started and published by the repository owner:
   [runner capacity retry](CI-ASSURANCE.md#runner-capacity-retry) re-runs those
   jobs, within three attempts in total, and the record job writes the new outcome
   into the same comment. A real failure is never re-run.
-- Nothing reports go/no-go or publishes from CI yet; those are later steps of the
-  delivery plan.
+- The train keeps one issue per ISO week, `Release train <week>`, and rebuilds the
+  report in it with `tools/ci/train_report.py` after the Thursday preview, the
+  Friday plan and the Saturday rehearsal. The report has one row for each line of
+  the go/no-go checklist, with a state of pass, fail, warn, not run or unknown, a
+  reason, a link and what to do when it is not green. Missing data is unknown, a
+  check that has not happened is not run, and neither counts as a pass: a blocking
+  row that is not a pass makes the decision no-go. The upgrade and configuration
+  round trip is not built yet, so for now the decision cannot be go; the report
+  informs a person and publishes nothing. Text written in the issue outside the
+  train's markers is kept. With the variable `on` (or on a dispatch) the run also
+  creates the labels of [`.github/release-labels.json`](../.github/release-labels.json)
+  that are missing, never editing or deleting one, keeps one comment naming the
+  release pull request, and closes the train's own issues of earlier weeks whose
+  release pull request is gone, so an old issue cannot make the next week skip. A
+  dry run, a simulated time and `plan-only` write nothing. Report blockers and
+  regressions with the issue forms `Release blocker` and `Regression`.
+- Nothing publishes from CI yet; that is a later step of the delivery plan.
 - [Release trust](RELEASE-TRUST.md) and
   [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
   trust and distribution contracts that every release keeps.
@@ -299,9 +315,9 @@ leaves the train silent.
 
 - Set it under the repository's Settings, Secrets and variables, Actions,
   Variables. Create it as `plan-only` to start the Friday plan, which reports and
-  creates nothing, and as `on` when the owner wants the train to also open or
-  refresh the release pull request after a `prepare` decision and to rehearse it on
-  Saturday. Set it to `off`, or delete it, to stop the schedule. The Saturday
+  creates nothing but a job summary, and as `on` when the owner wants the train to
+  also keep the weekly issue and its report, open or refresh the release pull
+  request after a `prepare` decision and rehearse it on Saturday. Set it to `off`, or delete it, to stop the schedule. The Saturday
   rehearsal costs hosted runner time on every platform, so leave the variable at
   `plan-only` until the release pull request is wanted.
 - To cancel one prepared release, close its pull request: the train leaves a closed
