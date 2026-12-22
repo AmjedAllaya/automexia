@@ -73,6 +73,11 @@ longer be exported as a `.pfx` file. Choose the first route that applies to you.
 An individual outside the United States and Canada, for example in the European
 Union, cannot use route A and normally holds no older `.pfx` file. Route C is
 then the dependable choice. Route D is free, but acceptance is not guaranteed.
+The [Microsoft Store](#microsoft-store-packages) signs Store packages free of
+charge, but not the downloads on GitHub. No certificate, at any price, removes
+every
+[SmartScreen warning](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
+from a new release at once.
 
 | Route | Who can use it | Supported by the workflow |
 |---|---|---|
@@ -185,6 +190,19 @@ you are accepted. The workflow gains this backend in a separate change.
 Apply to the provider first and tell the maintainers which one accepted you.
 The workflow gains that backend in a separate change. Until then, keep the
 route A and B values unset.
+
+Where the cloud service charges for each signature, count them first: a stable
+release signs about 26 files. In December 2026 the smallest
+[SSL.com eSigner plan](https://www.ssl.com/guide/esigner-pricing-for-code-signing/)
+for individual certificates included 20 signatures a month for US$20, on top of
+the certificate.
+
+## Microsoft Store packages
+
+Microsoft signs an MSIX package that is published through the Microsoft Store,
+at no cost and with no certificate of your own. That covers installations from
+the Store only: the MSI and ZIP downloads still need one of the routes above.
+Automexia does not build an MSIX package yet, so this is separate work.
 
 ## Release checksum signature
 
