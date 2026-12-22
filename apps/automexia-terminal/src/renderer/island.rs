@@ -9,6 +9,7 @@
 use crate::context::ContextManager;
 use crate::renderer::helpers::spring::Spring;
 use crate::renderer::responsive::{ChromeMetrics, Viewport};
+use crate::renderer::tab_menu::{self, TabMenuLayout, TabMenuTarget};
 use crate::renderer::ui_theme::{
     color_u8 as theme_color_u8, draw_glass, glass_layers, over as opaque_over, UiTheme,
 };
@@ -43,21 +44,7 @@ const DRAG_ANIMATION_LENGTH: f32 = 0.15;
 const DRAG_MAX_DT: f32 = 0.05;
 const ISLAND_MARGIN_RIGHT: f32 = 8.0;
 
-/// Tab-appearance picker geometry in logical pixels. Interactive targets
-/// satisfy the project's 24×24 minimum without depending on display scale.
-const PICKER_SWATCH_SIZE: f32 = 24.0;
-const PICKER_PADDING: f32 = 10.0;
-const PICKER_LABEL_HEIGHT: f32 = 18.0;
-const PICKER_INPUT_HEIGHT: f32 = 32.0;
 const PICKER_INPUT_FONT_SIZE: f32 = 12.0;
-const PICKER_INPUT_MARGIN_TOP: f32 = 8.0;
-const PICKER_FOOTER_HEIGHT: f32 = 20.0;
-const PICKER_HEIGHT: f32 = PICKER_PADDING * 2.0
-    + PICKER_LABEL_HEIGHT
-    + PICKER_SWATCH_SIZE
-    + PICKER_INPUT_MARGIN_TOP
-    + PICKER_INPUT_HEIGHT
-    + PICKER_FOOTER_HEIGHT;
 const PICKER_MAX_RENAME_BYTES: usize = 256;
 #[derive(Clone, Copy)]
 struct PickerRenderContext {
@@ -66,15 +53,17 @@ struct PickerRenderContext {
     header_height: f32,
     logical_width: f32,
     theme: UiTheme,
+    current: Option<[f32; 4]>,
 }
 
-fn picker_width() -> f32 {
-    224.0
-}
-
-fn picker_fits(logical_width: f32, logical_height: f32, header_height: f32) -> bool {
-    logical_width >= picker_width()
-        && logical_height >= header_height + PICKER_HEIGHT + 8.0
+/// One hint line under the rename field.
+const fn picker_footer(roomy: bool) -> &'static str {
+    match (cfg!(target_os = "macos"), roomy) {
+        (true, true) => "Cmd+0–8 color · Enter rename · Esc close",
+        (true, false) => "Cmd+0–8 color · Esc close",
+        (false, true) => "Alt+0–8 color · Enter rename · Esc close",
+        (false, false) => "Alt+0–8 color · Esc close",
+    }
 }
 
 fn bounded_rename(value: &str) -> String {
@@ -94,6 +83,65 @@ fn push_bounded_rename(target: &mut String, value: &str) {
             break;
         }
         target.push(ch);
+    }
+}
+
+/// The "no color" chip and the eight colors, each with its number key.
+fn draw_tab_color_chips(
+    sugarloaf: &mut Sugarloaf,
+    layout: &TabMenuLayout,
+    theme: UiTheme,
+    current: Option<[f32; 4]>,
+) {
+    let digit = DrawOpts {
+        font_size: 10.0,
+        color: theme_color_u8(theme.muted_text),
+        ..DrawOpts::default()
+    };
+    const DIGITS: [&str; tab_menu::CHOICES] =
+        ["0", "1", "2", "3", "4", "5", "6", "7", "8"];
+    for (choice, number) in DIGITS.iter().enumerate() {
+        let [x, y, side, _] = layout.chip(choice);
+        let (center_x, center_y) = (x + side * 0.5, y + side * 0.5);
+        let dot = |sugarloaf: &mut Sugarloaf, size: f32, color: [f32; 4]| {
+            sugarloaf.rounded_rect(
+                None,
+                center_x - size * 0.5,
+                center_y - size * 0.5,
+                size,
+                size,
+                color,
+                0.0,
+                size * 0.5,
+                10,
+            );
+        };
+        // A ring marks what the tab shows now.
+        if tab_menu::is_current(choice, current) {
+            dot(sugarloaf, side, theme.text);
+            dot(sugarloaf, side - 3.0, theme.background);
+        }
+        if let Some(Some(color)) = tab_menu::choice_color(choice) {
+            dot(sugarloaf, tab_menu::CHIP_DOT, color);
+        } else {
+            dot(sugarloaf, tab_menu::CHIP_DOT, theme.muted_text);
+            dot(sugarloaf, tab_menu::CHIP_DOT - 3.0, theme.background);
+            let reach = tab_menu::CHIP_DOT * 0.32;
+            sugarloaf.line(
+                center_x - reach,
+                center_y + reach,
+                center_x + reach,
+                center_y - reach,
+                1.5,
+                0.0,
+                theme.muted_text,
+                10,
+            );
+        }
+        let width = sugarloaf.text_mut().measure(number, &digit);
+        sugarloaf
+            .text_mut()
+            .draw(center_x - width * 0.5, y + side + 1.0, number, &digit);
     }
 }
 
@@ -870,6 +918,8 @@ pub struct Island {
     pending_color_request: Option<usize>,
     /// Current rename input text while picker is open
     rename_input: String,
+    /// The field was typed into; an untouched prefill never becomes a title.
+    rename_edited: bool,
     /// Caret blink timer
     rename_caret_time: Instant,
     /// In-progress tab drag (reorder by dragging)
@@ -913,6 +963,7 @@ impl Island {
             color_picker_tab: None,
             pending_color_request: None,
             rename_input: String::new(),
+            rename_edited: false,
             rename_caret_time: Instant::now(),
             drag: None,
             slide_springs: FxHashMap::default(),
@@ -2106,7 +2157,11 @@ impl Island {
         if let Some(picker_tab) = self.color_picker_tab {
             let logical_height = window_height / scale_factor.max(f32::EPSILON);
             if picker_tab < num_tabs
-                && picker_fits(logical_width, logical_height, metrics.header_height)
+                && TabMenuLayout::fits(
+                    logical_width,
+                    logical_height,
+                    metrics.header_height,
+                )
             {
                 let picker_tab_x = left_margin + picker_tab as f32 * tab_width;
                 self.render_color_picker(
@@ -2117,6 +2172,7 @@ impl Island {
                         header_height: metrics.header_height,
                         logical_width,
                         theme: *theme,
+                        current: context_manager.custom_color(picker_tab),
                     },
                 );
             } else {
@@ -2140,21 +2196,56 @@ impl Island {
     pub fn toggle_color_picker(
         &mut self,
         tab_index: usize,
-        current_title: &str,
         context_manager: &mut ContextManager<EventProxy>,
     ) {
         if self.color_picker_tab == Some(tab_index) {
             self.apply_rename(context_manager);
             self.color_picker_tab = None;
         } else {
-            self.color_picker_tab = Some(tab_index);
-            // Initialize rename input with custom title or current displayed title
-            let initial_title = context_manager
-                .custom_title(tab_index)
-                .unwrap_or(current_title);
-            self.rename_input = bounded_rename(initial_title);
-            self.rename_caret_time = Instant::now();
+            self.open_color_picker(tab_index, context_manager);
         }
+    }
+
+    /// Whether the menu can be seen whole in this window.
+    pub(crate) fn tab_menu_fits(&self, dimensions: (f32, f32, f32)) -> bool {
+        let (width, height, scale) = dimensions;
+        let metrics = chrome_metrics(width, height, scale, self.appearance);
+        let scale = scale.max(f32::EPSILON);
+        TabMenuLayout::fits(width / scale, height / scale, metrics.header_height)
+    }
+
+    /// Show the menu for a tab, replacing one that is open for another tab.
+    pub fn open_color_picker(
+        &mut self,
+        tab_index: usize,
+        context_manager: &mut ContextManager<EventProxy>,
+    ) {
+        if self.color_picker_tab == Some(tab_index) {
+            return;
+        }
+        self.close_color_picker(context_manager);
+        self.color_picker_tab = Some(tab_index);
+        // The rename field starts with the title the tab shows.
+        self.rename_input =
+            bounded_rename(&self.get_title_for_tab(context_manager, tab_index));
+        self.rename_edited = false;
+        self.rename_caret_time = Instant::now();
+    }
+
+    /// A one-click color applies at once, keeps a typed title and closes.
+    fn choose_tab_color(
+        &mut self,
+        choice: usize,
+        context_manager: &mut ContextManager<EventProxy>,
+    ) {
+        let (Some(tab), Some(color)) =
+            (self.color_picker_tab, tab_menu::choice_color(choice))
+        else {
+            return;
+        };
+        context_manager.set_custom_color(tab, color);
+        self.apply_rename(context_manager);
+        self.color_picker_tab = None;
     }
 
     /// Close the color picker, applying any pending rename
@@ -2187,11 +2278,17 @@ impl Island {
 
     /// Apply the rename input as a custom title for the current picker tab
     fn apply_rename(&mut self, context_manager: &mut ContextManager<EventProxy>) {
-        if let Some(tab) = self.color_picker_tab {
-            let trimmed = self.rename_input.trim().to_string();
-            let title = (!trimmed.is_empty()).then_some(trimmed);
+        if let (Some(tab), Some(title)) = (self.color_picker_tab, self.typed_title()) {
             context_manager.set_custom_title(tab, title);
         }
+    }
+
+    /// The title the field asks for: nothing when it was not edited, else the
+    /// typed text, where an empty field goes back to the automatic title.
+    fn typed_title(&self) -> Option<Option<String>> {
+        let trimmed = self.rename_input.trim();
+        self.rename_edited
+            .then(|| (!trimmed.is_empty()).then(|| trimmed.to_string()))
     }
 
     /// Handle keyboard input while the color picker (with rename field) is open.
@@ -2199,6 +2296,7 @@ impl Island {
     pub fn handle_rename_input(
         &mut self,
         key_event: &rio_window::event::KeyEvent,
+        modifiers: rio_window::keyboard::ModifiersState,
         context_manager: &mut ContextManager<EventProxy>,
     ) -> bool {
         use rio_window::event::ElementState;
@@ -2210,6 +2308,14 @@ impl Island {
 
         if key_event.state != ElementState::Pressed {
             return true; // consume release events too
+        }
+
+        if let Some(choice) = tab_menu::choice_for_key(&key_event.physical_key, modifiers)
+        {
+            if !key_event.repeat {
+                self.choose_tab_color(choice, context_manager);
+            }
+            return true;
         }
 
         match &key_event.logical_key {
@@ -2227,6 +2333,7 @@ impl Island {
             }
             Key::Named(NamedKey::Backspace) => {
                 self.rename_input.pop();
+                self.rename_edited = true;
                 self.rename_caret_time = Instant::now();
             }
             _ => {
@@ -2234,6 +2341,7 @@ impl Island {
                     let s = text.as_str();
                     if !s.is_empty() {
                         push_bounded_rename(&mut self.rename_input, s);
+                        self.rename_edited = true;
                         self.rename_caret_time = Instant::now();
                     }
                 }
@@ -2265,7 +2373,7 @@ impl Island {
         let metrics =
             chrome_metrics(window_width, window_height, scale_factor, self.appearance);
         if picker_tab >= num_tabs
-            || !picker_fits(logical_width, logical_height, metrics.header_height)
+            || !TabMenuLayout::fits(logical_width, logical_height, metrics.header_height)
         {
             self.color_picker_tab = None;
             self.rename_input.clear();
@@ -2287,30 +2395,25 @@ impl Island {
         let tab_x = left_margin + picker_tab as f32 * tab_width;
 
         // Picker is rendered just below the island
-        let picker_y = metrics.header_height;
+        let layout =
+            TabMenuLayout::new(tab_x, tab_width, metrics.header_height, logical_width);
+        let [_, picker_y, _, picker_height] = layout.bounds;
 
         // Check if click is within picker vertical range
-        if mouse_y_unscaled < picker_y || mouse_y_unscaled > picker_y + PICKER_HEIGHT {
+        if mouse_y_unscaled < picker_y || mouse_y_unscaled > picker_y + picker_height {
             // Click outside picker — apply rename and close
             self.apply_rename(context_manager);
             self.color_picker_tab = None;
             return true;
         }
 
-        let bg_width = picker_width();
-        let bg_x = (tab_x + (tab_width - bg_width) / 2.0)
-            .clamp(0.0, (logical_width - bg_width).max(0.0));
-        let button_y = picker_y + PICKER_PADDING + PICKER_LABEL_HEIGHT;
-        if mouse_x_unscaled >= bg_x + PICKER_PADDING
-            && mouse_x_unscaled <= bg_x + bg_width - PICKER_PADDING
-            && mouse_y_unscaled >= button_y
-            && mouse_y_unscaled <= button_y + PICKER_SWATCH_SIZE
-        {
-            self.request_color_editor(context_manager);
-            return true;
+        match layout.target_at(mouse_x_unscaled, mouse_y_unscaled) {
+            Some(TabMenuTarget::Color(choice)) => {
+                self.choose_tab_color(choice, context_manager);
+            }
+            Some(TabMenuTarget::More) => self.request_color_editor(context_manager),
+            None => {}
         }
-
-        // Clicked in picker area but not on a swatch
         true
     }
 
@@ -2326,13 +2429,10 @@ impl Island {
             header_height,
             logical_width,
             theme,
+            current,
         } = context;
-        let bg_width = picker_width();
-        let bg_x = (tab_x + (tab_width - bg_width) / 2.0)
-            .clamp(0.0, (logical_width - bg_width).max(0.0));
-        let bg_y = header_height;
-        let content_x = bg_x + PICKER_PADDING;
-        let inner_width = bg_width - PICKER_PADDING * 2.0;
+        let layout = TabMenuLayout::new(tab_x, tab_width, header_height, logical_width);
+        let [bg_x, bg_y, bg_width, bg_height] = layout.bounds;
 
         sugarloaf.begin_modal_layer();
         sugarloaf.rounded_rect(
@@ -2340,7 +2440,7 @@ impl Island {
             bg_x + 5.0,
             bg_y + 7.0,
             bg_width,
-            PICKER_HEIGHT,
+            bg_height,
             [0.0, 0.0, 0.0, 0.48],
             0.0,
             10.0,
@@ -2351,7 +2451,7 @@ impl Island {
             bg_x,
             bg_y,
             bg_width,
-            PICKER_HEIGHT,
+            bg_height,
             theme.purple,
             0.0,
             10.0,
@@ -2362,7 +2462,7 @@ impl Island {
             bg_x + 1.0,
             bg_y + 1.0,
             (bg_width - 2.0).max(1.0),
-            (PICKER_HEIGHT - 2.0).max(1.0),
+            (bg_height - 2.0).max(1.0),
             theme.background,
             0.0,
             9.0,
@@ -2375,20 +2475,20 @@ impl Island {
             bold: true,
             ..DrawOpts::default()
         };
-        sugarloaf.text_mut().draw(
-            content_x,
-            bg_y + PICKER_PADDING,
-            "◇  TAB APPEARANCE",
-            &heading,
-        );
+        let (heading_x, heading_y) = layout.heading();
+        sugarloaf
+            .text_mut()
+            .draw(heading_x, heading_y, "◇  TAB APPEARANCE", &heading);
 
-        let swatch_y = bg_y + PICKER_PADDING + PICKER_LABEL_HEIGHT;
+        draw_tab_color_chips(sugarloaf, &layout, theme, current);
+
+        let [content_x, more_y, inner_width, more_height] = layout.more();
         sugarloaf.rounded_rect(
             None,
             content_x,
-            swatch_y,
+            more_y,
             inner_width,
-            PICKER_SWATCH_SIZE,
+            more_height,
             theme.raised,
             0.0,
             5.0,
@@ -2400,20 +2500,29 @@ impl Island {
             bold: true,
             ..DrawOpts::default()
         };
+        sugarloaf
+            .text_mut()
+            .draw(content_x + 8.0, more_y + 3.0, "More colors…", &choose);
+        let key = DrawOpts {
+            font_size: 12.0,
+            color: theme_color_u8(theme.accent),
+            ..DrawOpts::default()
+        };
+        let key_width = sugarloaf.text_mut().measure("F2", &key);
         sugarloaf.text_mut().draw(
-            content_x + 8.0,
-            swatch_y + 3.0,
-            "Choose color…     F2",
-            &choose,
+            content_x + inner_width - 8.0 - key_width,
+            more_y + 3.0,
+            "F2",
+            &key,
         );
 
-        let input_y = swatch_y + PICKER_SWATCH_SIZE + PICKER_INPUT_MARGIN_TOP;
+        let [_, input_y, _, input_height] = layout.input();
         sugarloaf.rounded_rect(
             None,
             content_x,
             input_y,
             inner_width,
-            PICKER_INPUT_HEIGHT,
+            input_height,
             theme.accent,
             0.0,
             7.0,
@@ -2424,7 +2533,7 @@ impl Island {
             content_x + 1.0,
             input_y + 1.0,
             (inner_width - 2.0).max(1.0),
-            (PICKER_INPUT_HEIGHT - 2.0).max(1.0),
+            (input_height - 2.0).max(1.0),
             theme.surface,
             0.0,
             6.0,
@@ -2434,7 +2543,7 @@ impl Island {
         let text_inset = 9.0;
         let text_x = content_x + text_inset;
         let max_text_width = inner_width - text_inset * 2.0;
-        let text_y = input_y + (PICKER_INPUT_HEIGHT - PICKER_INPUT_FONT_SIZE) * 0.5;
+        let text_y = input_y + (input_height - PICKER_INPUT_FONT_SIZE) * 0.5;
         let text_color = if self.rename_input.is_empty() {
             theme.muted_text
         } else {
@@ -2487,7 +2596,7 @@ impl Island {
                     caret_x,
                     input_y + 6.0,
                     1.5,
-                    PICKER_INPUT_HEIGHT - 12.0,
+                    input_height - 12.0,
                     theme.accent,
                     0.0,
                     10,
@@ -2502,8 +2611,8 @@ impl Island {
         };
         sugarloaf.text_mut().draw(
             content_x,
-            input_y + PICKER_INPUT_HEIGHT + 7.0,
-            "Enter apply  ·  Esc cancel",
+            input_y + input_height + 7.0,
+            picker_footer(layout.roomy()),
             &footer,
         );
         sugarloaf.end_modal_layer();
@@ -4419,18 +4528,14 @@ mod tests {
     }
 
     #[test]
-    fn tab_appearance_picker_targets_and_surface_are_bounded() {
-        const {
-            assert!(PICKER_SWATCH_SIZE >= 24.0);
-        }
-        assert!(picker_width() >= 224.0);
-        assert!(picker_fits(
-            picker_width(),
-            48.0 + PICKER_HEIGHT + 8.0,
-            48.0
-        ));
-        assert!(!picker_fits(picker_width() - 1.0, 600.0, 48.0));
-        assert!(!picker_fits(picker_width(), 48.0 + PICKER_HEIGHT, 48.0));
+    fn an_untouched_rename_field_never_becomes_the_title() {
+        let mut island = test_island();
+        island.rename_input = "shell".to_string();
+        assert_eq!(island.typed_title(), None);
+        island.rename_edited = true;
+        assert_eq!(island.typed_title(), Some(Some("shell".to_string())));
+        island.rename_input = "  ".to_string();
+        assert_eq!(island.typed_title(), Some(None));
     }
 
     #[test]

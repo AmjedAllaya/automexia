@@ -6370,6 +6370,7 @@ fn shared_color_picker_keyboard_tab_visits_every_control_once_in_visual_order() 
         ColorFocus::Swatch(SwatchRow::Shades, 0),
         ColorFocus::Save,
         ColorFocus::Reset,
+        ColorFocus::Pick,
         ColorFocus::Cancel,
         ColorFocus::Apply,
         ColorFocus::Area,

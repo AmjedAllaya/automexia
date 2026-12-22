@@ -6,16 +6,19 @@ use rio_window::event::WindowEvent;
 impl Screen<'_> {
     /// The tab menu delegates to the same descriptor-driven editor as settings.
     pub(crate) fn open_requested_tab_color(&mut self) {
-        use automexia_ui_model::settings::{
-            Section, SettingDescriptor, SettingId, SettingKind, SettingValue,
-        };
-        let Some(index) = self
+        if let Some(index) = self
             .renderer
             .island
             .as_mut()
             .and_then(|island| island.take_color_request())
-        else {
-            return;
+        {
+            self.open_tab_color_editor(index);
+        }
+    }
+
+    pub(super) fn open_tab_color_editor(&mut self, index: usize) {
+        use automexia_ui_model::settings::{
+            Section, SettingDescriptor, SettingId, SettingKind, SettingValue,
         };
         let Some(target) = self.context_manager.tab_color_target(index) else {
             return;

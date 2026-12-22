@@ -2861,6 +2861,7 @@ impl Screen<'_> {
                         self.context_manager.restore_previous_session()
                     }
                     Act::OpenThemeGallery => self.context_manager.open_theme_gallery(),
+                    Act::SetTabColor => self.open_current_tab_menu(),
                     Act::OpenProfiles => self.context_manager.open_profiles(),
                     Act::ConfigEditor => {
                         self.context_manager.switch_to_settings();
@@ -5060,6 +5061,27 @@ impl Screen<'_> {
         consumed
     }
 
+    /// "Set Tab Color": the current tab's menu, or the full color editor where
+    /// there is no tab strip or no room for the menu.
+    pub(crate) fn open_current_tab_menu(&mut self) {
+        let index = self.context_manager.current_index();
+        let scale = self.sugarloaf.scale_factor();
+        let size = self.sugarloaf.window_size();
+        let shown = self.renderer.navigation.is_enabled()
+            && self.renderer.island_visible(self.context_manager.len())
+            && self.renderer.island.as_ref().is_some_and(|island| {
+                island.tab_menu_fits((size.width, size.height, scale))
+            });
+        if shown {
+            if let Some(island) = self.renderer.island.as_mut() {
+                island.open_color_picker(index, &mut self.context_manager);
+            }
+        } else {
+            self.open_tab_color_editor(index);
+        }
+        self.mark_dirty();
+    }
+
     pub fn handle_island_click(
         &mut self,
         window: &rio_window::window::Window,
@@ -5242,30 +5264,8 @@ impl Screen<'_> {
 
         // Right-click or Control + left-click → toggle color picker for that tab
         if is_right_click || self.modifiers.state().control_key() {
-            // Get current displayed title for the rename input
-            let current_title = self
-                .context_manager
-                .title(clicked_tab)
-                .and_then(|t| {
-                    if !t.content.is_empty() {
-                        Some(t.content.clone())
-                    } else {
-                        t.extra.as_ref().and_then(|e| {
-                            if !e.program.is_empty() {
-                                Some(e.program.clone())
-                            } else {
-                                None
-                            }
-                        })
-                    }
-                })
-                .unwrap_or_else(|| String::from("~"));
             if let Some(ref mut island) = self.renderer.island {
-                island.toggle_color_picker(
-                    clicked_tab,
-                    &current_title,
-                    &mut self.context_manager,
-                );
+                island.toggle_color_picker(clicked_tab, &mut self.context_manager);
                 self.mark_dirty();
             }
             return true;
@@ -6579,6 +6579,7 @@ impl Screen<'_> {
                 self.preview_selected_image();
             }
             PaletteAction::ViewTableOutput => self.open_table_view(),
+            PaletteAction::SetTabColor => self.open_current_tab_menu(),
             PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),
             PaletteAction::ClearScreen => {

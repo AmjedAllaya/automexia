@@ -318,24 +318,41 @@ An opaque swatch keeps the current opacity; a saved translucent color brings its
 own. Settings without opacity hide translucent saved and recent colors. Pointing
 at a swatch or focusing it shows its name and hex value.
 
+**Pick from terminal** (**I** outside the value field, or the crosshair beside
+the copy button in narrow windows) hides the editor so you can click a character
+in the terminal and take its color. A click where there is no character takes the
+cell's background. You can scroll first; **Escape** or a right-click goes back
+without a change. The draft keeps its opacity, and nothing is saved until you
+choose **Apply**. It reads the colors Automexia itself draws, so it needs no
+screen capture permission and it cannot sample other applications, images or the
+window frame.
+
 Tab and Shift+Tab visit the color area, sliders, current-color preview,
 notation, value field, copy button, swatches and buttons. Arrows adjust the area
 and sliders in small steps, Shift+Arrow in larger ones, and Page Up/Down and
 Home/End jump. Arrows also move within the swatches, and Down from the value
 field enters them. **Enter** or Space on a swatch chooses it and focuses
 **Apply** without saving it. Elsewhere **Enter** applies and **Escape** cancels
-from any control; outside the value field **A** also applies and **R** requests
-Reset. Applying a color you did not change writes nothing, so an inherited color
+from any control; outside the value field **A** also applies, **R** requests
+Reset and **I** picks from the terminal. Applying a color you did not change writes nothing, so an inherited color
 stays inherited. Switching to another window keeps the editor and its draft.
 Typing and IME input change the value only while the value field has focus.
 
 In short or narrow windows the swatch rows wrap, then rows and the color area give
 way so that the value field and buttons stay reachable.
 
-Right-click a tab and choose **Choose color…**, or press **F2** in its appearance
-menu, to use this same editor. A tab that follows the theme opens with no color
-selected. Reset inherits the theme again. Tab accents retain their existing
-session ownership; saved and recent colors are shared preferences.
+Right-click a tab, or run **Set Tab Color** from the command palette
+(`Ctrl+Shift+F6`, `Cmd+Shift+F6` on macOS), to open its menu. Click one of the
+eight colors, or press **Alt** (**Cmd** on macOS) with its number, to color the
+tab at once; **0** and the crossed circle go back to the theme. A ring marks the
+color the tab has now. The number keys work by position on the top row, so they
+need no Shift on any layout. The field below renames the tab: **Enter** applies,
+**Escape** closes without renaming, and a field you did not change never becomes
+the tab's title. **More colors…** or **F2** opens the editor above for any other
+color; a tab that follows the theme opens there with no color selected. Where the
+tab strip is hidden or the window has no room for the menu, **Set Tab Color**
+opens the editor directly. Tab colors last for the session; saved and recent
+colors are shared preferences.
 
 Shift+Arrow/Home/End selects field text; Ctrl+C/X/V (Cmd+C/X/V on macOS) copies,
 cuts, or pastes it. A clipboard failure keeps the draft and selection available

@@ -94,6 +94,10 @@ const SHORTCUT_NEW_LOCAL_TAB: &str = "Cmd+Shift+T";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_NEW_LOCAL_TAB: &str = "Ctrl+Shift+T";
 #[cfg(target_os = "macos")]
+const SHORTCUT_TAB_COLOR: &str = "Cmd+Shift+F6";
+#[cfg(not(target_os = "macos"))]
+const SHORTCUT_TAB_COLOR: &str = "Ctrl+Shift+F6";
+#[cfg(target_os = "macos")]
 const SHORTCUT_CLOSE_TAB: &str = "Cmd+Shift+W";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_CLOSE_TAB: &str = "Ctrl+F4";
@@ -311,6 +315,7 @@ enum CommandIcon {
     SshConnect,
     Extension,
     Font,
+    TabColor,
     Power,
 }
 
@@ -455,6 +460,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::ThemeGallery,
             accent: UiAccent::Purple,
         },
+        SetTabColor => RowPresentation {
+            icon: CommandIcon::TabColor,
+            accent: UiAccent::Purple,
+        },
         ToggleAppearanceTheme => RowPresentation {
             icon: CommandIcon::Theme,
             accent: UiAccent::Warning,
@@ -583,6 +592,11 @@ const COMMANDS: &[Command] = &[
         title: "Close Other Tabs",
         shortcut: SHORTCUT_CLOSE_OTHER_TABS,
         action: PaletteAction::TabCloseUnfocused,
+    },
+    Command {
+        title: "Set Tab Color",
+        shortcut: SHORTCUT_TAB_COLOR,
+        action: PaletteAction::SetTabColor,
     },
     Command {
         title: "Next Tab",
@@ -1439,6 +1453,11 @@ fn draw_command_icon(
             canvas.line(19.5, 19.5, 14.0, 19.5);
             canvas.line(8.0, 19.5, 2.5, 19.5);
             canvas.line(2.5, 19.5, 2.5, 14.0);
+        }
+        CommandIcon::TabColor => {
+            canvas.outline(2.0, 4.0, 18.0, 14.0, 3.0);
+            canvas.line(2.5, 9.0, 19.5, 9.0);
+            canvas.dot(8.0, 10.75, 6.0);
         }
         CommandIcon::ThemeGallery => {
             for (x, y) in [(2.0, 2.0), (12.0, 2.0), (2.0, 12.0), (12.0, 12.0)] {

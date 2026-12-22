@@ -61,6 +61,7 @@ impl Category {
             | SelectPrevTab
             | SelectNextLocalTab
             | SelectPrevLocalTab
+            | SetTabColor
             | WindowCreateNew
             | RestorePreviousSession
             | OpenProfiles

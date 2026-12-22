@@ -327,6 +327,7 @@ impl Route<'_> {
             if modal_target == ModalKeyTarget::TabRename {
                 let consumed = island.handle_rename_input(
                     key_event,
+                    self.window.screen.modifiers.state(),
                     &mut self.window.screen.context_manager,
                 );
                 if consumed {

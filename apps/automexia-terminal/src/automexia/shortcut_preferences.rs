@@ -13,6 +13,7 @@ pub enum PaletteAction {
     SelectPrevTab,
     SelectNextLocalTab,
     SelectPrevLocalTab,
+    SetTabColor,
     SplitRight,
     SplitDown,
     CloneSplitRight,

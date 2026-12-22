@@ -817,14 +817,12 @@ impl SettingsView {
         if let Some(bounds) = self.save_button() {
             controls.push((ColorFocus::Save, bounds));
         }
+        // Keyboard order follows the footer from left to right.
+        controls.push((ColorFocus::Reset, g.reset));
         if !beside_copy && g.pick.width > 0.0 {
             controls.push((ColorFocus::Pick, g.pick));
         }
-        controls.extend([
-            (ColorFocus::Reset, g.reset),
-            (ColorFocus::Cancel, g.cancel),
-            (ColorFocus::Apply, g.apply),
-        ]);
+        controls.extend([(ColorFocus::Cancel, g.cancel), (ColorFocus::Apply, g.apply)]);
         controls
     }
 

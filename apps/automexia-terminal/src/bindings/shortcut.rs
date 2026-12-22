@@ -56,7 +56,8 @@ pub(crate) fn palette_binding_target(
         | OpenConnections
         | OpenSshPicker
         | OpenActions
-        | ListFonts => None,
+        | ListFonts
+        | SetTabColor => None,
     }
 }
 
@@ -74,6 +75,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         SelectPrevTab => Action::SelectPrevTab,
         SelectNextLocalTab => Action::SelectNextLocalTab,
         SelectPrevLocalTab => Action::SelectPrevLocalTab,
+        SetTabColor => Action::SetTabColor,
         SplitRight => Action::SplitRight,
         SplitDown => Action::SplitDown,
         CloneSplitRight => Action::CloneSplitRight,
