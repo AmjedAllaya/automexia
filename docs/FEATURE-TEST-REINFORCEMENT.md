@@ -350,6 +350,11 @@ Theme Gallery shares the existing palette parser and Settings color/text editor.
 Five distinct palettes include light mode; tests cover preview without saved
 edits, Apply, Escape restoration, copy isolation, malformed/oversized files,
 canonical import/export, strict version-10 migration and bounded worker cleanup.
+The shared color picker tests keep the draft through focus loss, keep a draft's
+opacity when a swatch is chosen, write nothing for an unchanged Apply, open a tab
+without a color as empty, fill only free favorite slots from typed colors, and
+read pasted `#RGB`, bare hex, `rgb()` and `hsl()` forms while refusing
+out-of-range or translucent input with a visible and accessible message.
 The native Windows `ThemeGalleryOnly` fixture exercises real arrows, pointer,
 Apply, copy and configuration restoration on CPU/WGPU. Compare preference and
 configuration bytes and inspect fresh captures; native Linux/macOS desktop and
