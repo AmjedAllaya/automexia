@@ -6,6 +6,8 @@ pub mod launch_broker;
 pub(crate) mod paste;
 mod recovery;
 pub mod renderable;
+#[cfg(test)]
+mod start_folder_tests;
 pub mod title;
 #[cfg(any(windows, test))]
 mod wsl_preflight;
