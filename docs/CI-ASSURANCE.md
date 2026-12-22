@@ -360,9 +360,6 @@ the compiler cache or `target`. They remain native cold builds of the exact
 source. Package and quality jobs run concurrently after authorization; both
 rehearsal and public assembly require quality plus every native architecture.
 The architecture-matched nFPM v2.43.4 archive is SHA-256 checked before use.
-The canonical design, baseline, threat model, test inventory, rollback, and
-hosted evidence are in
-[CI and build performance plan](CI-BUILD-PERFORMANCE-PLAN.md).
 
 On exact implementation commit
 `b38f0e884aa7dd1d7bd05adba6853218ffb98fb2`, credential-free rehearsal run

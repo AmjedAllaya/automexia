@@ -133,8 +133,6 @@ See [QA diagnostic privacy](TESTING.md#qa-diagnostic-privacy).
 | **Fully done (source and local contract)** | Cargo intermediates are separated from final artifacts; assurance tools are shared through an integrity-checked content-addressed cache; disposable verification and QA benchmark targets have explicit cleanup owners; cache inventory and dry-run-first GC protect current, dirty, leased, live, required, recent, linked, and unexpected paths | Obtain current native evidence on every claimed host and keep any destructive legacy/worktree cleanup an explicit reviewed action. |
 | **Fully done (CI trigger policy)** | GitHub's free hosted CI remains automatic for pushes and pull requests; the local pre-push hook is a tested non-blocking placeholder with the manual command preserved as a comment | A future automatic-local policy change must update the generator, mutation tests, contributor docs, and cache/resource budget together. |
 
-The complete design and evidence ledger is
-[CI and build performance plan](CI-BUILD-PERFORMANCE-PLAN.md).
 The cache lifecycle and cleanup guide is
 [Development cache and build storage](DEVELOPMENT-CACHE.md).
 

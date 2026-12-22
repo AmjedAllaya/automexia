@@ -647,7 +647,7 @@
       "documentation": {
         "guide": ["RELEASING.md", "docs/RELEASE-TRUST.md#user-verification"],
         "reference": ["packaging/README.md", "docs/RELEASE-TRUST.md#release-artifact-contract"],
-        "explanation": ["docs/adr/0016-final-artifact-release-trust.md", "docs/adr/0031-versioned-hosted-ci-and-repository-protection.md", "docs/research/STABLE-RELEASE-AND-REPOSITORY-BLOCKERS-AUDIT.md", "docs/adr/0082-pinned-windows-console-runtime.md", "docs/adr/0097-windows-static-c-runtime.md"]
+        "explanation": ["docs/adr/0016-final-artifact-release-trust.md", "docs/adr/0031-versioned-hosted-ci-and-repository-protection.md", "docs/adr/0082-pinned-windows-console-runtime.md", "docs/adr/0097-windows-static-c-runtime.md"]
       },
       "quality": {
         "accessibility": {"level": "external", "evidence": ["docs/ACCESSIBILITY.md", "packaging/linux/io.github.AmjedAllaya.AutomexiaTerminal.metainfo.xml"]},
@@ -997,10 +997,10 @@
       "documentation": {
         "guide": ["docs/TESTING.md#nightly-and-release-depth", "RELEASING.md"],
         "reference": ["docs/STABILIZATION-ROADMAP.md#s2-enforcement"],
-        "explanation": ["docs/research/S1-S2-IMPLEMENTATION-AUDIT.md", "docs/research/S1-NATIVE-VISUAL-RESOURCE-ACCESSIBILITY-AUDIT.md", "docs/research/S2-RELEASE-RATCHET-COMPLETION-AUDIT.md"]
+        "explanation": ["docs/STABILIZATION-ROADMAP.md", "docs/adr/0013-renderer-independent-accessibility-model.md"]
       },
       "quality": {
-        "accessibility": {"level": "external", "evidence": ["docs/STABILIZATION-ROADMAP.md#s1-accessibility-baseline", "tests/assurance/s1-assurance-policy-v1.json", "tools/ci/s1_assurance.py", "docs/research/S1-NATIVE-VISUAL-RESOURCE-ACCESSIBILITY-AUDIT.md"], "rationale": "The exact Narrator, NVDA, VoiceOver, Orca X11, and Orca Wayland evidence contract, privacy checks, and independent HTTPS review are source complete; actual assistive-technology executions remain a release prerequisite and are not claimed by local model tests."},
+        "accessibility": {"level": "external", "evidence": ["docs/STABILIZATION-ROADMAP.md#s1-accessibility-baseline", "tests/assurance/s1-assurance-policy-v1.json", "tools/ci/s1_assurance.py"], "rationale": "The exact Narrator, NVDA, VoiceOver, Orca X11, and Orca Wayland evidence contract, privacy checks, and independent HTTPS review are source complete; actual assistive-technology executions remain a release prerequisite and are not claimed by local model tests."},
         "correctness": {"level": "pr", "evidence": ["rio-vt/src/performer/mod.rs", "apps/automexia-terminal/src/screen/mod.rs", "apps/automexia-terminal/src/automexia/visual_test_hooks.rs", "tools/ci/test_performance_assurance.py", "tools/ci/test_s1_assurance.py", "tools/xtask/src/visual_diff.rs"]},
         "security": {"level": "pr", "evidence": ["tools/ci/performance_assurance.py", "tools/ci/test_performance_assurance.py", "tests/assurance/performance-ratchet-policy-v1.json", "tools/ci/s1_assurance.py", "tools/ci/test_s1_assurance.py", "tests/assurance/s1-assurance-policy-v1.json"], "rationale": "Both performance and S1 evidence ingestion are size-bounded, duplicate-key rejecting, path-free, exact-policy and exact-commit bound, and fail closed for release enforcement. S2 additionally rejects linked or identity-changing files, dirty tracked source, secret/path-like runner text, stale or future evidence, reviewer/operator conflicts, and wildcard waiver material."},
         "performance": {"level": "controlled", "evidence": ["tools/ci/performance_assurance.py", "tests/assurance/performance-ratchet-policy-v1.json", ".github/workflows/nightly.yml#performance-controlled-windows", ".github/workflows/release.yml#performance-assurance", ".github/workflows/s2-assurance.yml"], "rationale": "The exact 5% latency and 10% memory ratchet, repeated-sample/confidence quality, clean exact-source/operator binding, and protected activation validation are executable and release blocking. The checked-in baseline remains collecting until 30 consecutive complete same-runner days are independently reviewed, so active release evaluation intentionally fails closed."},
@@ -1012,7 +1012,7 @@
       "platforms": {
         "windows": {"level": "controlled", "evidence": [".github/workflows/nightly.yml#performance-controlled-windows", "tests/integration/resize-stress-windows.ps1"]},
         "linux": {"level": "controlled", "evidence": [".github/workflows/nightly.yml#benchmarks-controlled", "tools/ci/performance_assurance.py"], "rationale": "Controlled Criterion collection is automated; Windows owns the release memory and GPU runner identity."},
-        "macos": {"level": "external", "evidence": ["docs/research/S1-S2-IMPLEMENTATION-AUDIT.md"], "rationale": "A controlled native macOS performance baseline, accessibility run, signing, and notarization evidence are not available locally."}
+        "macos": {"level": "external", "evidence": ["docs/STABILIZATION-ROADMAP.md"], "rationale": "A controlled native macOS performance baseline, accessibility run, signing, and notarization evidence are not available locally."}
       }
     },
     {
