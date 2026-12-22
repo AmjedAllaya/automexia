@@ -102,6 +102,7 @@ cmp -s \
 bash tools/ci/test_shell_installer_temp.sh
 bash tools/ci/test_shell_integration.sh
 zsh tools/ci/test_zsh_integration.zsh
+python3 tools/ci/test_prompt_width.py
 python3 tools/ci/test_shell_location_hints.py
 python3 tools/ci/test_ssh_terminal_function.py
 if command -v fish >/dev/null 2>&1; then
