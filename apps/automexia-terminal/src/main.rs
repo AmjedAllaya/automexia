@@ -35,6 +35,7 @@ mod settings_catalog;
 mod settings_configuration;
 mod settings_general_catalog;
 mod settings_view;
+mod settings_wsl;
 mod table_view;
 #[cfg(test)]
 mod visual_quality;

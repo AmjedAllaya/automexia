@@ -68,7 +68,7 @@ impl SettingsView {
                 Role::Label,
                 &confirmation.title,
                 "",
-                confirmation.description,
+                &confirmation.description,
                 self.confirmation_geometry.card,
                 false,
                 true,

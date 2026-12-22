@@ -19,6 +19,7 @@ path = "src/bin/automexia-vscode-host.rs"
 required-features = ["vscode-host"]
 
 [dependencies]
+automexia-text = { workspace = true }
 automexia-extension-api = { workspace = true, optional = true }
 automexia-ui-model = { workspace = true, optional = true }
 rio-vt = { path = "../rio-vt", version = "0.4.0", default-features = false }
@@ -54,3 +55,6 @@ pty = ["rio-vt/pty", "dep:teletypewriter", "dep:corcovado"]
 # without them; only pixel decode is stubbed out.
 graphics = ["rio-vt/graphics"]
 vscode-host = ["pty", "dep:automexia-extension-api", "dep:automexia-ui-model", "dep:serde", "dep:serde_json"]
+
+[lints]
+workspace = true

@@ -34,3 +34,6 @@ glyph = ["dep:skrifa", "dep:parking_lot"]
 # `From<Color>`/`From<wgpu::Color>` conversions. Enabled by the renderer;
 # off by default so the value types don't drag wgpu into a lean embed.
 wgpu = ["dep:wgpu"]
+
+[lints]
+workspace = true

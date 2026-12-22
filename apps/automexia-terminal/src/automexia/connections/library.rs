@@ -686,22 +686,12 @@ pub(crate) fn validate_preferences(
     if let Some(tag) = preferences.tag.as_deref() {
         if tag.trim().is_empty()
             || tag.len() > MAX_PREFERENCE_TEXT_BYTES
-            || tag.chars().any(is_unsafe_text)
+            || tag.chars().any(automexia_text::is_forbidden)
         {
             return Err(LibraryError::new(LibraryErrorCode::UnsafePreference));
         }
     }
     Ok(())
-}
-
-fn is_unsafe_text(character: char) -> bool {
-    let codepoint = character as u32;
-    character.is_control()
-        || codepoint == 0x061c
-        || (0x200b..=0x200f).contains(&codepoint)
-        || (0x202a..=0x202e).contains(&codepoint)
-        || (0x2060..=0x206f).contains(&codepoint)
-        || codepoint == 0xfeff
 }
 
 fn set_revision(document: &mut ConnectionLibraryDocument, revision: u64) {

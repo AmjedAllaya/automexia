@@ -723,7 +723,7 @@ fn validate_alias(
         unreachable!("raw projections are rejected above");
     };
     if arguments.iter().any(|argument| {
-        matches!(argument, ArgumentToken::Literal { value } if value.chars().any(is_projection_unsafe_character))
+        matches!(argument, ArgumentToken::Literal { value } if value.chars().any(automexia_text::is_forbidden))
     }) {
         return Err(ValidationError::action(
             action,
@@ -781,18 +781,6 @@ fn validate_alias(
     Ok(())
 }
 
-fn is_projection_unsafe_character(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
-}
-
 fn validate_action_id(action: &QuickAction) -> Result<(), ValidationError> {
     let valid = (3..=64).contains(&action.id.len())
         && action.id.is_ascii()
@@ -834,7 +822,7 @@ fn validate_text(
             format!("value exceeds {MAX_STRING_BYTES} UTF-8 bytes"),
         ));
     }
-    if value.chars().any(is_unsafe_character) {
+    if value.chars().any(automexia_text::is_forbidden_in_lines) {
         return Err(ValidationError::action(
             action,
             ValidationCode::UnsafeText,
@@ -897,19 +885,6 @@ fn validate_shells(
         ));
     }
     Ok(())
-}
-
-fn is_unsafe_character(character: char) -> bool {
-    character == '\0'
-        || (character.is_control() && !matches!(character, '\t' | '\n'))
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
 }
 
 fn is_placeholder_id(value: &str) -> bool {
@@ -1000,9 +975,9 @@ mod tests {
 
     #[test]
     fn bidi_and_control_characters_are_rejected() {
-        assert!(is_unsafe_character('\0'));
-        assert!(is_unsafe_character('\u{202e}'));
-        assert!(!is_unsafe_character('é'));
-        assert!(!is_unsafe_character('\n'));
+        assert!(automexia_text::is_forbidden_in_lines('\0'));
+        assert!(automexia_text::is_forbidden_in_lines('\u{202e}'));
+        assert!(!automexia_text::is_forbidden_in_lines('é'));
+        assert!(!automexia_text::is_forbidden_in_lines('\n'));
     }
 }

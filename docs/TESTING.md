@@ -1115,6 +1115,14 @@ The contributor command `cargo ready` is the final local gate when applicable.
 Use the complete CI-equivalent command only when the change or policy requires
 it.
 
+Lint levels shared by the workspace live in `[workspace.lints]` in the root
+manifest. Every first-party member opts in with `[lints] workspace = true`, and
+`python tools/ci/check_workspace_lints.py` fails when one does not. The vendored
+crates under `third-party/` keep their upstream lint settings. A product crate
+that has no `unsafe` code also declares `#![forbid(unsafe_code)]`, so the
+compiler, not only review, keeps it that way. Engine crates are left out of that
+rule so that changes to them stay limited to what their own tests cover.
+
 GitHub's free hosted `CI` workflow is the automatic push and pull-request
 authority. The local pre-push hook is intentionally dormant and exits without
 running assurance. Invoke `cargo xtask assurance pre-push` manually when a

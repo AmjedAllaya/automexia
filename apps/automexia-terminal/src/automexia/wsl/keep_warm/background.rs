@@ -11,30 +11,40 @@
 //! background mode, trims its working set, and blocks without a timer until
 //! the anchor exits (for example after `wsl --shutdown`), Automexia turns
 //! keep-warm off, or Windows ends it. A use in Automexia asks it to read the
-//! use record again and follow the distribution used. A hidden window answers
-//! sign-out and the installer's Restart Manager, and a restart registration
-//! brings the warm-up back after an upgrade.
+//! use record again and follow the distribution used.
+//!
+//! With a time after closing chosen, it also checks once a minute (every ten
+//! seconds to stop on close) whether an Automexia is still open, and ends once
+//! none has been for that long.
+//!
+//! A hidden window answers sign-out and the installer's Restart Manager, and a
+//! restart registration brings the warm-up back after an upgrade.
 
 use super::service::process::launch_wsl;
-use super::{warm_target, warm_up_target, WARM_UP_FLAG};
+use super::{
+    after_close_limit, closed_long_enough, warm_target, warm_up_target, WARM_UP_FLAG,
+};
 use crate::automexia::cli_process::Lease;
 use std::ffi::OsStr;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, LRESULT,
-    WAIT_OBJECT_0, WPARAM,
+    CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, HANDLE, HWND,
+    LPARAM, LRESULT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Recovery::{
     RegisterApplicationRestart, RESTART_NO_CRASH, RESTART_NO_HANG, RESTART_NO_REBOOT,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcess, OpenEventW, SetEvent, SetPriorityClass,
-    SetProcessWorkingSetSize, BELOW_NORMAL_PRIORITY_CLASS, CREATE_BREAKAWAY_FROM_JOB,
-    CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS, EVENT_MODIFY_STATE, INFINITE,
-    PROCESS_MODE_BACKGROUND_BEGIN,
+    CreateEventExW, CreateEventW, GetCurrentProcess, OpenEventW, SetEvent,
+    SetPriorityClass, SetProcessWorkingSetSize, BELOW_NORMAL_PRIORITY_CLASS,
+    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
+    EVENT_MODIFY_STATE, INFINITE, PROCESS_MODE_BACKGROUND_BEGIN,
+    SYNCHRONIZATION_SYNCHRONIZE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
@@ -48,6 +58,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const STOP_EVENT: &str = r"Local\AutomexiaWslWarmUp";
 /// Automexia sets it after recording a use; the warm-up then reads the record.
 const RETARGET_EVENT: &str = r"Local\AutomexiaWslWarmUpTarget";
+/// Every open Automexia holds a handle to it, and Windows removes it with the
+/// last one, however that Automexia ended.
+const OPEN_EVENT: &str = r"Local\AutomexiaWslWarmUpOpen";
+/// How often a warm-up with a time after closing looks for an open Automexia,
+/// and the shortest wait, so that stopping on close does not linger.
+const CHECK_EVERY: Duration = Duration::from_secs(60);
+const CHECK_SOONEST: Duration = Duration::from_secs(10);
 const WINDOW_CLASS: &str = "AutomexiaWslWarmUp";
 
 fn wide(value: &str) -> Vec<u16> {
@@ -86,6 +103,35 @@ fn signal(name: &str) {
             SetEvent(event);
             CloseHandle(event);
         }
+    }
+}
+
+/// A handle that marks this Automexia as open for as long as it is held. It
+/// asks only to synchronize, which an elevated Automexia's event also allows.
+pub(super) fn presence() -> Option<OwnedHandle> {
+    let name = wide(OPEN_EVENT);
+    // SAFETY: default security, no flags and a NUL-terminated name that
+    // outlives the call. The new handle is owned by the returned value.
+    unsafe {
+        let handle =
+            CreateEventExW(null(), name.as_ptr(), 0, SYNCHRONIZATION_SYNCHRONIZE);
+        (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle.cast()))
+    }
+}
+
+/// Whether any Automexia in this session is open.
+fn automexia_open() -> bool {
+    let name = wide(OPEN_EVENT);
+    // SAFETY: a NUL-terminated name that outlives the call; a returned handle
+    // is closed at once, and the error is read before any other call.
+    unsafe {
+        let handle = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr());
+        if handle.is_null() {
+            // One this process may not open still exists.
+            return GetLastError() == ERROR_ACCESS_DENIED;
+        }
+        CloseHandle(handle);
+        true
     }
 }
 
@@ -150,18 +196,27 @@ fn spawn_detached(program: &Path) -> std::io::Result<()> {
         .map(drop)
 }
 
+/// The `[wsl]` settings. Automexia itself falls back to defaults when its
+/// configuration cannot be read.
+fn settings() -> rio_backend::config::Wsl {
+    rio_backend::config::Config::try_load()
+        .map(|config| config.wsl)
+        .unwrap_or_default()
+}
+
 fn warm_up(program: impl FnOnce() -> Option<PathBuf>) {
     enter_background();
     let root = rio_backend::config::config_dir_path();
-    // Automexia itself falls back to defaults, where keep-warm is on, when its
-    // configuration cannot be read.
-    let keep_warm = rio_backend::config::Config::try_load()
-        .ok()
-        .is_none_or(|config| config.wsl.keep_warm);
-    let Some(mut target) = warm_up_target(&root, keep_warm) else {
+    let wsl = settings();
+    let Some(mut target) = warm_up_target(&root, wsl.keep_warm) else {
         return;
     };
-    let Some(stop) = Event::create(STOP_EVENT, true) else {
+    let mut limit = after_close_limit(&root, wsl.keep_warm_after_close_minutes);
+    // With nothing to hold WSL for, a sign-in start warms nothing.
+    if limit == Some(Duration::ZERO) && !automexia_open() {
+        return;
+    }
+    let Some(mut stop) = Event::create(STOP_EVENT, true) else {
         return;
     };
     let program = program();
@@ -175,19 +230,54 @@ fn warm_up(program: impl FnOnce() -> Option<PathBuf>) {
         register_restart();
     }
     trim_working_set();
-    while let Wake::Retarget = wait(&lease, &stop, retarget.as_ref(), window.is_some()) {
-        let next = warm_target(&root);
-        if next == target {
-            continue;
-        }
-        // The new anchor starts before the old one ends, so the VM they share
-        // never stops in between.
-        match launch_wsl(program.as_deref(), &next) {
-            Ok(replacement) => {
-                let _ = std::mem::replace(&mut lease, replacement).release();
-                target = next;
+    let mut closed_since = None;
+    loop {
+        let tick = limit.map(|limit| limit.clamp(CHECK_SOONEST, CHECK_EVERY));
+        match wait(&lease, &stop, retarget.as_ref(), window.is_some(), tick) {
+            Wake::End => break,
+            Wake::Retarget => {
+                // Only an open Automexia asks, so the time starts over even if
+                // it closes again before the next check.
+                closed_since = None;
+                limit =
+                    after_close_limit(&root, settings().keep_warm_after_close_minutes);
+                let next = warm_target(&root);
+                if next == target {
+                    continue;
+                }
+                // The new anchor starts before the old one ends, so the VM they
+                // share never stops in between.
+                match launch_wsl(program.as_deref(), &next) {
+                    Ok(replacement) => {
+                        let _ = std::mem::replace(&mut lease, replacement).release();
+                        target = next;
+                    }
+                    Err(_) => {
+                        tracing::debug!("WSL keep-warm could not switch distribution")
+                    }
+                }
             }
-            Err(_) => tracing::debug!("WSL keep-warm could not switch distribution"),
+            Wake::Check => {
+                let Some(limit) = limit else {
+                    continue;
+                };
+                let open = automexia_open();
+                if !closed_long_enough(&mut closed_since, open, Instant::now(), limit) {
+                    continue;
+                }
+                // Give up the name first: an Automexia that opens from here on
+                // starts its own warm-up. One that opened just before is seen
+                // by the second look, and this warm-up stays.
+                drop(stop);
+                if !automexia_open() {
+                    break;
+                }
+                let Some(again) = Event::create(STOP_EVENT, true) else {
+                    break;
+                };
+                stop = again;
+                closed_since = None;
+            }
         }
     }
     drop(window);
@@ -337,10 +427,19 @@ enum Wake {
     /// The anchor exited, Automexia turned keep-warm off, the session window
     /// was asked to close, or the wait failed.
     End,
+    /// The time to look for an open Automexia; only with a time after closing.
+    Check,
 }
 
-/// Block, without a timer, until something in [`Wake`] happens.
-fn wait(lease: &Lease, stop: &Event, retarget: Option<&Event>, window: bool) -> Wake {
+/// Block until something in [`Wake`] happens, with a timer only when `tick` is
+/// given.
+fn wait(
+    lease: &Lease,
+    stop: &Event,
+    retarget: Option<&Event>,
+    window: bool,
+    tick: Option<Duration>,
+) -> Wake {
     let Ok(process) = lease.process_handle() else {
         return Wake::End;
     };
@@ -349,12 +448,21 @@ fn wait(lease: &Lease, stop: &Event, retarget: Option<&Event>, window: bool) -> 
     // Two or three handles.
     let count = handles.len() as u32;
     let messages = if window { QS_ALLINPUT } else { 0 };
+    // Window messages do not put the next check off.
+    let due = tick.map(|tick| Instant::now() + tick);
     loop {
+        let timeout = due.map_or(INFINITE, |due| {
+            u32::try_from(due.saturating_duration_since(Instant::now()).as_millis())
+                .unwrap_or(INFINITE - 1)
+        });
         // SAFETY: live handles owned by `lease`, `stop` and `retarget`, which
         // outlive this call, and their exact count.
         let result = unsafe {
-            MsgWaitForMultipleObjects(count, handles.as_ptr(), 0, INFINITE, messages)
+            MsgWaitForMultipleObjects(count, handles.as_ptr(), 0, timeout, messages)
         };
+        if result == WAIT_TIMEOUT {
+            return Wake::Check;
+        }
         if retarget.is_some() && result == WAIT_OBJECT_0 + 2 {
             return Wake::Retarget;
         }
