@@ -4,6 +4,10 @@ use super::*;
 const PALETTE_COLUMNS: usize = 8;
 const PALETTE_HEIGHT: f32 = 148.0;
 
+const UNREADABLE_COLOR: &str =
+    "Could not read that color. Paste #RRGGBB, rgb() or hsl().";
+const TRANSLUCENT_COLOR: &str = "This color cannot be transparent here.";
+
 fn hex_color([r, g, b, a]: [u8; 4], alpha: bool) -> String {
     if alpha {
         format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
@@ -12,14 +16,52 @@ fn hex_color([r, g, b, a]: [u8; 4], alpha: bool) -> String {
     }
 }
 
+/// A swatch keeps the draft's opacity unless it was saved with its own.
+fn swatch_value(mut swatch: [u8; 4], editor: &ColorEditor) -> [u8; 4] {
+    if editor.alpha && swatch[3] == u8::MAX {
+        let current = match editor_value(editor) {
+            Some(SettingValue::Color(color)) => Some(color),
+            _ => editor.last_valid_color,
+        };
+        // A fully transparent draft has no visible opacity worth keeping.
+        if let Some([.., alpha]) = current.filter(|color| color[3] != 0) {
+            swatch[3] = alpha;
+        }
+    }
+    swatch
+}
+
+/// Marks the swatch behind the draft, including one carrying kept opacity.
+pub(super) fn swatch_selected(
+    swatch: [u8; 4],
+    colors: &[[u8; 4]],
+    editor: &ColorEditor,
+) -> bool {
+    let Some(draft) = parse_color(&editor.draft, editor.alpha) else {
+        return false;
+    };
+    draft == swatch
+        || (swatch[3] == u8::MAX && swatch[..3] == draft[..3] && !colors.contains(&draft))
+}
+
 impl SettingsView {
+    /// `has_color` is false for a tab that still follows the theme, so the
+    /// editor shows no color instead of presenting the theme accent as chosen.
     pub(crate) fn open_tab_color_editor(
         &mut self,
         target: crate::context::TabColorTarget,
+        has_color: bool,
     ) {
         self.standalone_color_route = Some(target);
         self.focus = Focus::List;
         self.open_color();
+        if let Some(editor) = self.color_editor.as_mut().filter(|_| !has_color) {
+            editor.draft.clear();
+            editor.caret = 0;
+            editor.anchor = None;
+            editor.original = None;
+            editor.last_valid_color = None;
+        }
     }
 
     pub(crate) fn take_tab_color_edit(
@@ -261,6 +303,7 @@ impl SettingsView {
                 let Some(color) = colors.get(index).copied() else {
                     return;
                 };
+                let color = swatch_value(color, editor);
                 editor.draft = hex_color(color, editor.alpha);
                 editor.caret = editor.draft.len();
                 editor.anchor = None;
@@ -459,9 +502,7 @@ impl SettingsView {
                         continue;
                     };
                     color_swatch(canvas, bounds, color, theme, clip);
-                    if editor.focus == focus
-                        || parse_color(&editor.draft, editor.alpha) == Some(color)
-                    {
+                    if editor.focus == focus || swatch_selected(color, &colors, editor) {
                         preview_rounded_outline(
                             canvas,
                             Rect {
@@ -618,6 +659,7 @@ impl SettingsView {
             draft,
             focus: ColorFocus::Hex,
             composing: false,
+            original: Some(entry.value.clone()),
             show_favorites: false,
             palette_browsing: false,
             custom_input: false,
@@ -660,6 +702,76 @@ impl SettingsView {
         self.focus = Focus::List;
         self.layout_dirty = true;
         self.reveal_focus = true;
+    }
+    /// Text arriving from outside the keyboard may spell a whole color in
+    /// another notation. Anything else keeps the ordinary editing rules.
+    pub(super) fn paste_color_expression(&mut self, text: &str) -> bool {
+        let Some(editor) = &self.color_editor else {
+            return false;
+        };
+        if editor.text_limits.is_some() || text.is_empty() {
+            return self.paste_color(text);
+        }
+        if self.color_requires_larger_window()
+            || editor.focus != ColorFocus::Hex
+            || editor.composing
+        {
+            return false;
+        }
+        let value = text.trim();
+        if value.is_empty() {
+            // Trimming must not turn a blank paste into a deletion.
+            return self.reject_color_paste(UNREADABLE_COLOR);
+        }
+        let start = editor.anchor.unwrap_or(editor.caret).min(editor.caret);
+        let end = editor.anchor.unwrap_or(editor.caret).max(editor.caret);
+        let replaces_draft = start == 0 && end == editor.draft.len();
+        let completes_draft = editor
+            .draft
+            .get(..start)
+            .zip(editor.draft.get(end..))
+            .is_some_and(|(head, tail)| {
+                value.len() <= MAX_COLOR_BYTES
+                    && parse_color(&format!("{head}{value}{tail}"), editor.alpha)
+                        .is_some()
+            });
+        // A short fragment typed into a partly selected draft is not a color of
+        // its own, even when its digits would read as `#RGB`.
+        let stands_alone = replaces_draft
+            || value.starts_with('#')
+            || value.contains('(')
+            || value.len() >= 6;
+        let expression = (!completes_draft && stands_alone)
+            .then(|| automexia_ui_model::color::parse_color_expression(value))
+            .flatten();
+        let usable = expression.filter(|color| editor.alpha || color[3] == u8::MAX);
+        let Some(color) = usable else {
+            let reason = if expression.is_some() {
+                TRANSLUCENT_COLOR
+            } else {
+                UNREADABLE_COLOR
+            };
+            // Text the draft can hold stays editable and reports itself invalid.
+            return self.paste_color(value) || self.reject_color_paste(reason);
+        };
+        if let Some(editor) = &mut self.color_editor {
+            editor.draft = hex_color(color, editor.alpha);
+            editor.caret = editor.draft.len();
+            editor.anchor = None;
+            editor.last_valid_color = Some(color);
+            editor.custom_input = true;
+            editor.feedback = None;
+        }
+        self.pressed = None;
+        self.layout_dirty = true;
+        true
+    }
+    fn reject_color_paste(&mut self, reason: &str) -> bool {
+        if let Some(editor) = &mut self.color_editor {
+            editor.feedback = Some(reason.into());
+        }
+        self.layout_dirty = true;
+        false
     }
     pub(super) fn paste_color(&mut self, text: &str) -> bool {
         if self.color_requires_larger_window() {
@@ -730,7 +842,20 @@ impl SettingsView {
                 let Some(value) = editor_value(editor) else {
                     return;
                 };
+                // Applying an untouched color writes nothing, so an inherited
+                // color is not pinned as an explicit override.
+                if editor.text_limits.is_none()
+                    && editor.original.as_ref() == Some(&value)
+                {
+                    self.cancel_color();
+                    return;
+                }
                 Change::Set(value)
+            }
+            // Only a tab without a color has nothing to reset.
+            ColorFocus::Reset if editor.original.is_none() => {
+                self.cancel_color();
+                return;
             }
             ColorFocus::Reset => Change::Reset,
             _ => return,
@@ -765,8 +890,9 @@ impl SettingsView {
             }
             if editor.custom_input {
                 if let Change::Set(SettingValue::Color(color)) = &edit.change {
-                    self.pending_color_favorite =
-                        Some(ColorFavoriteIntent::Remember(*color));
+                    // An explicit save from this editor keeps its own meaning.
+                    self.pending_color_favorite
+                        .get_or_insert(ColorFavoriteIntent::RememberTyped(*color));
                 }
             }
             self.pending = Some(edit);
@@ -1198,10 +1324,10 @@ impl SettingsView {
                 g.preview,
             );
         } else {
-            let color = match &entry.value {
-                SettingValue::Color(color) => *color,
-                _ => return,
+            let SettingValue::Color(color) = entry.value else {
+                return;
             };
+            let current = editor.original.is_some().then_some(color);
             let draft_color = draft
                 .as_ref()
                 .and_then(|value| match value {
@@ -1210,13 +1336,22 @@ impl SettingsView {
                 })
                 .or(editor.last_valid_color);
             for (index, (value, caption)) in [
-                (Some(color), "Current"),
+                (
+                    current,
+                    if current.is_some() {
+                        "Current"
+                    } else {
+                        "No color"
+                    },
+                ),
                 (
                     draft_color,
                     if draft.is_some() {
                         "Draft"
-                    } else {
+                    } else if draft_color.is_some() {
                         "Last valid draft"
+                    } else {
+                        "No draft"
                     },
                 ),
             ]
@@ -1277,6 +1412,9 @@ impl SettingsView {
             } else {
                 text_help
             }
+        } else if draft.is_none() && editor.original.is_none() && editor.draft.is_empty()
+        {
+            "This tab has no color. Type one or pick a swatch."
         } else if draft.is_none() {
             if editor.alpha {
                 "Use #RRGGBB or #RRGGBBAA. Apply unavailable."
