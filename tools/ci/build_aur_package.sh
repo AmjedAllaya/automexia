@@ -18,5 +18,6 @@ runuser -u builder -- makepkg --noconfirm
 pacman -U --noconfirm ./*.pkg.tar.zst
 test "$(automexia --version)" = "automexia $version"
 test "$(amx --version)" = "automexia $version"
+test ! -e /usr/bin/automexia-update-helper
 pacman -R --noconfirm automexia-bin
 test ! -e /usr/bin/automexia

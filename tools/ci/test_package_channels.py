@@ -122,6 +122,9 @@ class PackageChannelTests(unittest.TestCase):
         # pacman orders "1.2.3alpha" before "1.2.3"; a hyphen is not allowed.
         self.assertIn("\npkgver=1.2.3alpha\n", build)
         self.assertIn("\tpkgver = 1.2.3alpha\n", info)
+        # pacman owns updates, so nothing that lets the copy update itself is kept.
+        for removed in ("install-receipt.json", "automexia-update-helper", ".policy"):
+            self.assertIn(removed, build)
         for machine, slot in (("x86_64", "Linux x64 DEB"), ("aarch64", "Linux ARM64 DEB")):
             source = f"automexia-1.2.3alpha-{machine}.deb::{self.url(slot)}"
             self.assertIn(f"source_{machine}=('{source}')", build)

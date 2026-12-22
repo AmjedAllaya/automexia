@@ -71,8 +71,10 @@ $install = [scriptblock]::Create((irm https://raw.githubusercontent.com/AmjedAll
 & $install -Uninstall
 ```
 
-Removing Automexia keeps your settings. [Package channels](PACKAGE-CHANNELS.md)
-says which package managers carry Automexia.
+Removing Automexia keeps your settings. A folder that the script creates for the
+portable package belongs to it: upgrading and removing replace the folder, so keep
+your own files elsewhere. [Package channels](PACKAGE-CHANNELS.md) says which
+package managers carry Automexia.
 
 ## Choose a workflow
 
