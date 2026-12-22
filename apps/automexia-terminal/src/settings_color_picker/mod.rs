@@ -2,18 +2,21 @@
 //!
 //! `state` opens, closes and owns the swatch rows, `value` reads and writes the
 //! draft color, `layout` places the controls, `draw` paints them, `input`
-//! turns keys, pointer and paste into drafts and `sample` previews the result.
+//! turns keys, pointer and paste into drafts, `sample` previews the result and
+//! `pick` takes a color from the terminal.
 use super::*;
 use automexia_ui_model::color::{self, Hsv};
 
 mod draw;
 mod input;
 mod layout;
+mod pick;
 mod sample;
 mod state;
 mod value;
 
 pub(super) use draw::swatch_selected;
+pub(super) use pick::TerminalPick;
 #[cfg(test)]
 pub(crate) use sample::sample_kind;
 pub(crate) use sample::{ColorPreview, ColorSample};

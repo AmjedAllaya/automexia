@@ -11063,3 +11063,156 @@ fn the_tag_list_sits_right_under_the_sample_tags_with_no_hole_between() {
         );
     }
 }
+
+#[test]
+fn picking_from_terminal_steps_aside_keeps_opacity_and_returns_to_apply() {
+    let mut view = opened_color(true);
+    assert!(replace_color(&mut view, "#10203080"));
+    view.paint(&mut Raster::new(1.0), theme());
+    let editor_card = view.color_geometry.card;
+    click(&mut view, ColorFocus::Pick);
+    assert!(view.picking_from_terminal());
+    assert_eq!(
+        draft_of_preview(&view),
+        None,
+        "the terminal shows its own colors"
+    );
+    view.paint(&mut Raster::new(1.0), theme());
+    let hint = view.color_geometry.card;
+    assert!(hint.height < editor_card.height * 0.5);
+    assert!(view.color_controls().is_empty());
+
+    // The hint is not terminal content.
+    pointer_event(&mut view, hint, 1.0, ElementState::Pressed);
+    pointer_event(&mut view, hint, 1.0, ElementState::Released);
+    assert_eq!(view.take_color_pick(), None);
+
+    let cell = Rect {
+        x: 10.0,
+        y: 400.0,
+        width: 2.0,
+        height: 2.0,
+    };
+    pointer_event(&mut view, cell, 1.0, ElementState::Pressed);
+    pointer_event(&mut view, cell, 1.0, ElementState::Released);
+    assert_eq!(view.take_color_pick(), Some((11.0, 401.0)));
+    assert_eq!(view.take_color_pick(), None, "one click is answered once");
+
+    view.finish_color_pick(None);
+    assert!(view.picking_from_terminal(), "a miss keeps picking");
+    view.finish_color_pick(Some([200, 100, 50]));
+    assert!(!view.picking_from_terminal());
+    assert_eq!(focus_of(&view), ColorFocus::Apply);
+    assert_eq!(color_of(&view), [200, 100, 50, 128]);
+    assert_eq!(draft_of_preview(&view), Some([200, 100, 50, 128]));
+    assert!(
+        view.take_edit().is_none(),
+        "picking never applies by itself"
+    );
+}
+
+#[test]
+fn picking_from_terminal_is_keyboard_reachable_and_cancels_without_a_change() {
+    let mut view = opened_color(false);
+    assert!(replace_color(&mut view, "#102030"));
+    // Typing the letter into the value field must not start picking.
+    assert_eq!(focus_of(&view), ColorFocus::Value);
+    view.key(
+        &Key::Character("i".into()),
+        Some("i"),
+        ModifiersState::empty(),
+        false,
+    );
+    assert!(!view.picking_from_terminal());
+    assert!(replace_color(&mut view, "#102030"));
+    named(&mut view, NamedKey::Tab);
+    assert_ne!(focus_of(&view), ColorFocus::Value);
+    view.key(
+        &Key::Character("i".into()),
+        Some("i"),
+        ModifiersState::empty(),
+        false,
+    );
+    assert!(view.picking_from_terminal());
+    assert!(
+        !view.paste("#FFFFFF"),
+        "a paste must not change a hidden draft"
+    );
+    named(&mut view, NamedKey::Enter);
+    assert!(view.picking_from_terminal());
+    assert!(view.take_edit().is_none());
+
+    named(&mut view, NamedKey::Escape);
+    assert!(!view.picking_from_terminal());
+    assert!(view.color_editor.is_some());
+    assert_eq!(focus_of(&view), ColorFocus::Pick);
+    assert_eq!(color_of(&view), [16, 32, 48, 255]);
+    named(&mut view, NamedKey::Enter);
+    assert!(view.picking_from_terminal(), "Enter on the control picks");
+
+    // SAFETY: this ID is confined to constructing pure adapter events.
+    let device = unsafe { DeviceId::dummy() };
+    let result = view.event(
+        &WindowEvent::MouseInput {
+            device_id: device,
+            state: ElementState::Released,
+            button: MouseButton::Right,
+        },
+        ModifiersState::empty(),
+        1.0,
+    );
+    assert!(result.consumed && !result.closed);
+    assert!(!view.picking_from_terminal());
+    named(&mut view, NamedKey::Escape);
+    assert!(view.color_editor.is_none());
+}
+
+#[test]
+fn picking_from_terminal_leaves_the_wheel_to_the_terminal() {
+    let mut view = opened_color(false);
+    view.paint(&mut Raster::new(1.0), theme());
+    click(&mut view, ColorFocus::Pick);
+    // SAFETY: this ID is confined to constructing pure adapter events.
+    let device = unsafe { DeviceId::dummy() };
+    let wheel = WindowEvent::MouseWheel {
+        device_id: device,
+        delta: rio_window::event::MouseScrollDelta::LineDelta(0.0, 1.0),
+        phase: TouchPhase::Moved,
+    };
+    assert!(!view.event(&wheel, ModifiersState::empty(), 1.0).consumed);
+    assert!(view.picking_from_terminal());
+}
+
+#[test]
+fn pick_control_is_shown_clear_of_the_other_controls() {
+    for (width, height) in [
+        (1100.0, 900.0),
+        (960.0, 620.0),
+        (720.0, 560.0),
+        (460.0, 700.0),
+    ] {
+        for alpha in [false, true] {
+            let mut view = opened_color(alpha);
+            view.fit(width, height, 14.0);
+            view.paint(&mut Raster::new(1.0), theme());
+            let card = view.color_geometry.card;
+            let pick = control_bounds(&view, ColorFocus::Pick);
+            assert!(
+                pick.x >= card.x
+                    && pick.y >= card.y
+                    && pick.x + pick.width <= card.x + card.width + 0.001
+                    && pick.y + pick.height <= card.y + card.height + 0.001,
+                "{width}x{height}: {pick:?} outside {card:?}"
+            );
+            for (focus, other) in view.color_controls() {
+                assert!(
+                    focus == ColorFocus::Pick
+                        || pick.intersect(other).is_none_or(|overlap| {
+                            overlap.width <= 0.0 || overlap.height <= 0.0
+                        }),
+                    "{width}x{height}: Pick overlaps {focus:?}"
+                );
+            }
+        }
+    }
+}

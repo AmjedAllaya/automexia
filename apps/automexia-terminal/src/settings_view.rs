@@ -135,6 +135,8 @@ enum ColorFocus {
     Copy,
     Swatch(SwatchRow, usize),
     Save,
+    /// Take a color from a terminal character.
+    Pick,
     Reset,
     Cancel,
     Apply,
@@ -153,6 +155,8 @@ struct ColorEditor {
     /// The value shown on opening; `None` while the target has no color.
     original: Option<SettingValue>,
     last_valid_color: Option<[u8; 4]>,
+    /// Set while the editor has stepped aside for a pick from the terminal.
+    pick: Option<color_picker::TerminalPick>,
     /// What Apply writes for a color; `None` while the field cannot be read.
     color: Option<[u8; 4]>,
     /// Position in the picker. It keeps the hue of grays and black, which the
@@ -227,6 +231,8 @@ struct ColorGeometry {
     sample: Rect,
     chips: [Rect; 3],
     copy: Rect,
+    /// The pick control, in the footer or beside Copy.
+    pick: Rect,
     rows: [Option<(SwatchRow, Rect)>; 4],
     swatch_size: f32,
     swatch_gap: f32,
@@ -1674,6 +1680,10 @@ impl SettingsView {
             redraw: true,
             closed: false,
         };
+        if self.picking_from_terminal() && !matches!(event, WindowEvent::Focused(false)) {
+            self.terminal_pick_event(event, modifiers, scale, &mut result);
+            return result;
+        }
         match event {
             WindowEvent::Ime(_) | WindowEvent::MouseWheel { .. }
                 if self.confirmation.is_some() => {}
@@ -2062,7 +2072,7 @@ impl SettingsView {
             .or_else(|| (!self.status.is_empty()).then_some(self.status.as_str()))
     }
     pub(crate) fn paste(&mut self, text: &str) -> bool {
-        if self.confirmation.is_some() {
+        if self.confirmation.is_some() || self.picking_from_terminal() {
             return false;
         }
         if self.color_editor.is_some() {
@@ -2355,6 +2365,12 @@ impl SettingsView {
             return;
         }
         if repeat && matches!(key, Key::Named(NamedKey::Escape)) {
+            return;
+        }
+        if self.picking_from_terminal() {
+            if matches!(key, Key::Named(NamedKey::Escape)) {
+                self.cancel_terminal_pick();
+            }
             return;
         }
         if self.confirmation.is_some() {

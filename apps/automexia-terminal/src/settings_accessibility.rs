@@ -114,6 +114,24 @@ impl SettingsView {
                 .as_ref()
                 .and_then(|catalog| catalog.get(&editor.id))
                 .map_or("Value", |entry| entry.label.as_str());
+            if let Some(pick) = editor.pick {
+                let message = if pick.missed {
+                    "No color there. Click a character in the terminal, or press Escape."
+                } else {
+                    "Click a character in the terminal to take its color, or press Escape."
+                };
+                add(
+                    24,
+                    Role::Status,
+                    message,
+                    "",
+                    "",
+                    self.color_geometry.card,
+                    true,
+                    true,
+                );
+                return surface;
+            }
             let controls = if editor.text_limits.is_some() {
                 let g = self.color_geometry;
                 vec![
@@ -405,6 +423,13 @@ impl SettingsView {
                 },
             ),
             ColorFocus::Copy => button(19, "Copy color"),
+            ColorFocus::Pick => (
+                23,
+                Role::Button,
+                "Pick from terminal".into(),
+                String::new(),
+                "Or press I outside the value field.",
+            ),
             ColorFocus::Format(format) => {
                 let (id, label) = match format {
                     ValueFormat::Hex => (20, "Hex notation"),

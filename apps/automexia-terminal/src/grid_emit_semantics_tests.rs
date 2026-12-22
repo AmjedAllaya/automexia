@@ -2047,3 +2047,67 @@ fn parsed_stacked_marks_keep_the_same_ink_placement_as_ui_text() {
         }
     }
 }
+
+#[test]
+fn a_click_reads_the_character_color_or_else_the_cell_background() {
+    let mut term = terminal("\x1b[38;2;10;200;30mA中\x1b[0m B\x1b[48;2;90;0;0m \x1b[0m");
+    let (rows, styles, extras) = snapshot(&mut term);
+    // Columns: A, the wide character and its second half, a space, B, a
+    // colored blank, then an untouched cell.
+    assert_eq!(clicked_cell(&rows[0], 0), (0, true));
+    assert_eq!(clicked_cell(&rows[0], 1), (1, true));
+    assert_eq!(clicked_cell(&rows[0], 2), (1, true));
+    assert_eq!(clicked_cell(&rows[0], 3), (3, false));
+    assert_eq!(clicked_cell(&rows[0], 5), (5, false));
+    assert_eq!(clicked_cell(&rows[0], 6), (6, false));
+
+    let fonts = crate::visual_quality::fonts();
+    let renderer = fixture_renderer(false);
+    let mut rasterizer = GridGlyphRasterizer::new();
+    let mut grid = GridRenderer::Cpu(CpuGridRenderer::new(80, 12));
+    let mut probe = CellProbe {
+        column: 1,
+        foreground: None,
+    };
+    let mut glyphs = Vec::new();
+    build_row_fg_probed(
+        &rows[0],
+        80,
+        0,
+        &styles,
+        &extras,
+        &renderer,
+        &TermColors::default(),
+        &mut rasterizer,
+        &mut grid,
+        16.0,
+        10.0,
+        24.0,
+        None,
+        &[],
+        &fonts,
+        0,
+        None,
+        &mut glyphs,
+        None,
+        None,
+        None,
+        Some(&mut probe),
+    );
+    assert_eq!(probe.foreground, Some([10, 200, 30, 255]));
+
+    let terminal_background = [20, 20, 20, 255];
+    assert_eq!(
+        seen_color(probe.foreground, [90, 0, 0, 255], terminal_background),
+        [10, 200, 30]
+    );
+    assert_eq!(
+        seen_color(None, [90, 0, 0, 255], terminal_background),
+        [90, 0, 0]
+    );
+    assert_eq!(seen_color(None, [0; 4], terminal_background), [20, 20, 20]);
+    assert_eq!(
+        seen_color(None, [220, 20, 20, 51], terminal_background),
+        [60, 20, 20]
+    );
+}

@@ -188,6 +188,10 @@ impl Screen<'_> {
             f64::from(self.sugarloaf.scale_factor()),
         );
         self.copy_settings_color(clipboard);
+        if let Some((x, y)) = self.settings_view.take_color_pick() {
+            let scale = self.sugarloaf.scale_factor();
+            self.request_color_pick(x * scale, y * scale);
+        }
         if result.closed {
             if self.settings_view.take_back_to_menu() {
                 self.renderer.command_palette.resume_menu_parent();
@@ -225,6 +229,16 @@ impl Screen<'_> {
         route_settings_menu_input(self.renderer.confirm_quit.is_active(), || {
             self.dispatch_settings_key(key, clipboard, false)
         })
+    }
+
+    /// Reads the clicked terminal cell from the next frame, or says at once
+    /// that there is none there.
+    fn request_color_pick(&mut self, x: f32, y: f32) {
+        self.pending_cell_pick = self.context_manager.current_grid().cell_at(x, y);
+        if self.pending_cell_pick.is_none() {
+            self.settings_view.finish_color_pick(None);
+        }
+        self.mark_dirty();
     }
 
     /// Completes the color picker's copy button.

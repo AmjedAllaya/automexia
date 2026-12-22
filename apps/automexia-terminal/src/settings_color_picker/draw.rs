@@ -248,6 +248,10 @@ impl SettingsView {
             self.paint_text_editor(canvas, theme);
             return;
         }
+        if self.picking_from_terminal() {
+            self.paint_pick_hint(canvas, theme);
+            return;
+        }
         if self.color_geometry.chips[0].height == 0.0 {
             self.paint_compact_color(canvas, theme);
         } else {
@@ -304,12 +308,96 @@ impl SettingsView {
         let help = self.color_help(false);
         self.paint_editor_help(canvas, theme, &help);
         self.paint_color_rows(canvas, theme);
+        self.paint_pick_control(canvas, theme);
         self.paint_editor_buttons(
             canvas,
             theme,
             self.color_control_enabled(ColorFocus::Apply),
         );
         self.paint_color_tooltip(canvas, theme);
+    }
+
+    /// What to do while the editor has stepped aside.
+    fn paint_pick_hint(&self, canvas: &mut impl Canvas, theme: UiTheme) {
+        let g = self.color_geometry;
+        let font = self.font.max(10.0);
+        rounded_surface(canvas, g.card, theme.surface, self.geometry.viewport);
+        let missed = self
+            .color_editor
+            .as_ref()
+            .and_then(|editor| editor.pick)
+            .is_some_and(|pick| pick.missed);
+        for (bounds, value, size, color, bold) in [
+            (
+                g.title,
+                "Click a character to take its color",
+                font,
+                theme.text,
+                true,
+            ),
+            (
+                g.help,
+                if missed {
+                    "Nothing there. Try again, or press Esc."
+                } else {
+                    "Scroll to find it. Esc or right-click goes back."
+                },
+                font * 0.85,
+                if missed {
+                    theme.warning
+                } else {
+                    theme.muted_text
+                },
+                false,
+            ),
+        ] {
+            let value = fitted(canvas, value, size, bounds.width);
+            label(canvas, bounds, &value, size, color, bold, g.card);
+        }
+    }
+
+    /// The pick control: a captioned footer button, or a crosshair beside Copy.
+    fn paint_pick_control(&self, canvas: &mut impl Canvas, theme: UiTheme) {
+        let g = self.color_geometry;
+        let Some(editor) = &self.color_editor else {
+            return;
+        };
+        if g.pick.width <= 0.0 {
+            return;
+        }
+        let focused = editor.focus == ColorFocus::Pick;
+        let font = self.font.max(10.0);
+        if g.pick.y != g.copy.y {
+            let caption = if g.pick.width >= font * 12.0 {
+                "Pick from terminal"
+            } else {
+                "Pick"
+            };
+            action_button(
+                canvas,
+                g.pick,
+                (caption, "I"),
+                font,
+                (focused, true),
+                theme,
+                g.card,
+            );
+            return;
+        }
+        control(canvas, g.pick, focused, theme, g.card);
+        // A crosshair; no icon font is needed.
+        let side = (g.pick.height * 0.56).max(8.0);
+        let x = g.pick.x + g.pick.width * 0.5;
+        let y = g.pick.y + g.pick.height * 0.5;
+        for bar in [
+            [x - side * 0.5, y - 0.75, side * 0.35, 1.5],
+            [x + side * 0.15, y - 0.75, side * 0.35, 1.5],
+            [x - 0.75, y - side * 0.5, 1.5, side * 0.35],
+            [x - 0.75, y + side * 0.15, 1.5, side * 0.35],
+            [x - 1.0, y - 1.0, 2.0, 2.0],
+        ] {
+            canvas.rect(bar, theme.text);
+        }
     }
 
     /// The chip at the end of the title line; returns the width it takes.

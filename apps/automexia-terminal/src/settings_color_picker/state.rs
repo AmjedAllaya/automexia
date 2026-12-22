@@ -231,6 +231,7 @@ impl SettingsView {
             format: ValueFormat::Hex,
             last_valid_color: color,
             feedback: None,
+            pick: None,
         });
         #[cfg(feature = "native-gui-test-hooks")]
         {

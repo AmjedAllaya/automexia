@@ -137,6 +137,36 @@ impl Measures {
     }
 }
 
+/// The pick control between Reset and Cancel, when the footer has room for
+/// its caption.
+fn footer_pick(reset: Rect, cancel: Rect, font: f32) -> Option<Rect> {
+    let x = reset.x + reset.width + GAP;
+    let width = cancel.x - GAP - x;
+    (width >= font * 7.0).then_some(Rect {
+        x,
+        width: width.min(font * 14.0),
+        ..reset
+    })
+}
+
+/// Otherwise a square button beside Copy, which the value field makes room for.
+fn pick_placement(
+    input: &mut Rect,
+    copy: &mut Rect,
+    reset: Rect,
+    cancel: Rect,
+    font: f32,
+) -> Rect {
+    footer_pick(reset, cancel, font).unwrap_or_else(|| {
+        input.width = (input.width - copy.width - GAP).max(0.0);
+        copy.x = input.x + input.width + GAP;
+        Rect {
+            x: copy.x + copy.width + GAP,
+            ..*copy
+        }
+    })
+}
+
 impl SettingsView {
     fn color_sample_size(&self) -> Option<SampleSize> {
         let lines = self.color_sample_kind()?.lines();
@@ -154,7 +184,42 @@ impl SettingsView {
         self.width < font * 13.0 + 32.0 || self.height < font * 1.45 * 10.0 + 72.0
     }
 
+    /// While picking, only a short hint shows at the top of the window.
+    fn pick_hint_geometry(&self) -> ColorGeometry {
+        let font = self.font.max(10.0);
+        let line = font * 1.45;
+        let width = (font * 32.0).min(self.width - 16.0).max(0.0);
+        let card = Rect {
+            x: (self.width - width) * 0.5,
+            y: 8.0,
+            width,
+            height: 2.0 * line + 16.0,
+        };
+        let title = Rect {
+            x: card.x + PAD,
+            y: card.y + 8.0,
+            width: (width - 2.0 * PAD).max(0.0),
+            height: line,
+        };
+        ColorGeometry {
+            card,
+            title,
+            help: Rect {
+                y: title.y + line,
+                ..title
+            },
+            ..ColorGeometry::default()
+        }
+    }
+
     pub(in crate::settings_view) fn prepare_color(&mut self, viewport: Rect) {
+        if self.picking_from_terminal() {
+            self.color_geometry = self.pick_hint_geometry();
+            self.geometry.viewport = viewport;
+            self.rows.clear();
+            self.caret_rect = Rect::default();
+            return;
+        }
         let alpha = self
             .color_editor
             .as_ref()
@@ -314,13 +379,13 @@ impl SettingsView {
         let chip_height = (line + 4.0).max(TARGET);
         let chip = chips(preview.x, contrast.y + line + GAP, m.font, chip_height);
         let copy_width = (line + 8.0).max(TARGET);
-        let input = Rect {
+        let mut input = Rect {
             y: chip[0].y + chip[0].height + 4.0,
             width: preview.width - copy_width - GAP,
             height: copy_width,
             ..preview
         };
-        let copy = Rect {
+        let mut copy = Rect {
             x: input.x + input.width + GAP,
             width: copy_width,
             ..input
@@ -333,6 +398,7 @@ impl SettingsView {
         let below = top + main;
         let footer = below + m.rows_height(rows) + 8.0;
         let (apply, cancel, reset) = m.buttons(title.x, footer);
+        let pick = pick_placement(&mut input, &mut copy, reset, cancel, m.font);
         Some(ColorGeometry {
             card,
             title,
@@ -350,6 +416,7 @@ impl SettingsView {
             sample,
             chips: chip,
             copy,
+            pick,
             rows: m.swatch_rows(title.x, below, rows),
             swatch_size: m.swatch,
             swatch_gap: m.swatch_gap,
@@ -362,7 +429,13 @@ impl SettingsView {
         let line = m.line;
         let chip_row = 3.0 * (m.font * 3.2) + 4.0;
         let copy_width = (line + 8.0).max(TARGET);
-        let inline = m.inner >= chip_row + GAP + m.font * 9.0 + GAP + copy_width;
+        // A second square button joins Copy when the footer cannot hold it.
+        let (_, cancel, reset) = m.buttons(0.0, 0.0);
+        let beside = match footer_pick(reset, cancel, m.font) {
+            Some(_) => 0.0,
+            None => copy_width + GAP,
+        };
+        let inline = m.inner >= chip_row + GAP + m.font * 9.0 + GAP + copy_width + beside;
         let chip_height = (line + 4.0).max(TARGET);
         let field = copy_width + if inline { 0.0 } else { chip_height + 4.0 };
         // Value field, preview, two help lines and, where text meets the
@@ -455,13 +528,13 @@ impl SettingsView {
         } else {
             (title.x, top + chip_height + 4.0)
         };
-        let input = Rect {
+        let mut input = Rect {
             x: input_x,
             y: input_y,
             width: title.x + m.inner - input_x - copy_width - GAP,
             height: copy_width,
         };
-        let copy = Rect {
+        let mut copy = Rect {
             x: input.x + input.width + GAP,
             width: copy_width,
             ..input
@@ -503,6 +576,7 @@ impl SettingsView {
         };
         let footer = below + m.rows_height(rows) + 8.0;
         let (apply, cancel, reset) = m.buttons(title.x, footer);
+        let pick = pick_placement(&mut input, &mut copy, reset, cancel, m.font);
         Some(ColorGeometry {
             card,
             title,
@@ -520,6 +594,7 @@ impl SettingsView {
             sample: picture,
             chips: chip,
             copy,
+            pick,
             rows: m.swatch_rows(title.x, below, rows),
             swatch_size: m.swatch,
             swatch_gap: m.swatch_gap,
@@ -679,7 +754,7 @@ impl SettingsView {
         let Some(editor) = self
             .color_editor
             .as_ref()
-            .filter(|editor| editor.text_limits.is_none())
+            .filter(|editor| editor.text_limits.is_none() && editor.pick.is_none())
         else {
             return Vec::new();
         };
@@ -716,6 +791,11 @@ impl SettingsView {
         if g.copy.height > 0.0 {
             field.push((ColorFocus::Copy, g.copy));
         }
+        // The pick control sits beside Copy or else in the footer.
+        let beside_copy = g.pick.width > 0.0 && g.pick.y == g.copy.y;
+        if beside_copy {
+            field.push((ColorFocus::Pick, g.pick));
+        }
         let mut controls = Vec::new();
         if self.color_columns() {
             controls.extend(picker);
@@ -736,6 +816,9 @@ impl SettingsView {
         }
         if let Some(bounds) = self.save_button() {
             controls.push((ColorFocus::Save, bounds));
+        }
+        if !beside_copy && g.pick.width > 0.0 {
+            controls.push((ColorFocus::Pick, g.pick));
         }
         controls.extend([
             (ColorFocus::Reset, g.reset),

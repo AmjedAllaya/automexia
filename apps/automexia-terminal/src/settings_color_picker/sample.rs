@@ -552,7 +552,8 @@ impl SettingsView {
             .color_editor
             .as_ref()
             .filter(|editor| editor.text_limits.is_none())?;
-        let draft = self.changed_color();
+        // While picking, the terminal shows its own colors.
+        let draft = self.changed_color().filter(|_| editor.pick.is_none());
         Some(match &self.standalone_color_route {
             Some(target) if editor.id.as_str() == "tab.color" => ColorPreview::Tab {
                 target: target.clone(),

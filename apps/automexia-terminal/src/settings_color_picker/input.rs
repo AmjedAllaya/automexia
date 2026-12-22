@@ -9,7 +9,7 @@ const TRANSLUCENT_COLOR: &str = "This color cannot be transparent here.";
 const SAVED_FULL: &str = "Saved colors are full. Remove one with Del first.";
 
 /// A swatch keeps the draft's opacity unless it was saved with its own.
-fn swatch_value(mut swatch: [u8; 4], editor: &ColorEditor) -> [u8; 4] {
+pub(super) fn swatch_value(mut swatch: [u8; 4], editor: &ColorEditor) -> [u8; 4] {
     if editor.alpha && swatch[3] == u8::MAX {
         let current = editor.color.or(editor.last_valid_color);
         // A fully transparent draft has no visible opacity worth keeping.
@@ -91,7 +91,7 @@ impl SettingsView {
     }
 
     /// Takes the draft from a swatch, a paste or the opening color.
-    fn set_draft_color(&mut self, color: [u8; 4]) {
+    pub(super) fn set_draft_color(&mut self, color: [u8; 4]) {
         if let Some(editor) = &mut self.color_editor {
             editor.hsv = synced_hsv(editor.hsv, color);
             editor.show_color(color);
@@ -204,6 +204,9 @@ impl SettingsView {
 
     /// The pointer shape over the picker, and while it is dragged.
     pub(crate) fn pointer_icon(&self) -> CursorIcon {
+        if self.picking_from_terminal() {
+            return CursorIcon::Crosshair;
+        }
         if let Some(focus) = self.color_drag {
             return if focus == ColorFocus::Area {
                 CursorIcon::Crosshair
@@ -317,6 +320,7 @@ impl SettingsView {
             ColorFocus::Copy => return self.copy_draft_color(),
             ColorFocus::Format(format) => return self.set_color_format(format),
             ColorFocus::Original => return self.revert_color(),
+            ColorFocus::Pick => return self.start_terminal_pick(),
             ColorFocus::Cancel => return self.cancel_color(),
             _ => {}
         }
@@ -783,6 +787,7 @@ impl SettingsView {
                 focus @ (ColorFocus::Original
                 | ColorFocus::Copy
                 | ColorFocus::Save
+                | ColorFocus::Pick
                 | ColorFocus::Reset
                 | ColorFocus::Cancel) => focus,
                 _ => ColorFocus::Apply,
@@ -797,6 +802,9 @@ impl SettingsView {
             let focus = match key {
                 Key::Character(value) if value.eq_ignore_ascii_case("r") => {
                     ColorFocus::Reset
+                }
+                Key::Character(value) if value.eq_ignore_ascii_case("i") => {
+                    ColorFocus::Pick
                 }
                 Key::Character(value) if value.eq_ignore_ascii_case("a") => {
                     ColorFocus::Apply
