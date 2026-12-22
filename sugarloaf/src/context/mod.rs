@@ -175,7 +175,7 @@ fn vulkan_or_cpu<'a>(sugarloaf_window: SugarloafWindow) -> ContextType<'a> {
                     // `eprintln!`, a closed pipe cannot panic here.
                     let _ = writeln!(
                         std::io::stderr(),
-                        "automexia: GPU rendering is unavailable ({error}); using \
+                        "GPU rendering is unavailable ({error}); using \
                          the CPU renderer. Set `use-cpu = true` under `[renderer]` \
                          to skip the GPU check."
                     );
