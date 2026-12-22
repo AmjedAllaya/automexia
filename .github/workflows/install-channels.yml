@@ -334,19 +334,28 @@ jobs:
       - name: Install and remove with the winget manifest
         shell: pwsh
         run: |
-          # A runner image's winget can predate the manifest schema, which it
-          # reports as validation warnings, so validate with the current client.
-          $ProgressPreference = 'SilentlyContinue'
-          Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
-          Repair-WinGetPackageManager -AllUsers -Latest -Force
-          $env:Path = "$env:Path;$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          # The arm64 image has no winget, so install the current release there.
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            $ProgressPreference = 'SilentlyContinue'
+            Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
+            Repair-WinGetPackageManager -AllUsers -Latest -Force
+            $env:Path = "$env:Path;$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          }
           $manifest = (Get-ChildItem "$env:RUNNER_TEMP\channels\winget\manifests" -Recurse -Filter '*.installer.yaml').DirectoryName
           function Invoke-Winget {
             & winget @args
             if ($LASTEXITCODE -ne 0) { throw "winget $($args[0]) failed with $LASTEXITCODE" }
           }
           Invoke-Winget --version
-          Invoke-Winget validate --manifest $manifest
+          # An image's winget can predate the manifest schema, and then warns
+          # about the schema header alone (exit 0x8A150028). Nothing else passes.
+          $report = & winget validate --manifest $manifest
+          $status = $LASTEXITCODE
+          $report | Write-Host
+          $findings = @($report | Where-Object { $_ -match 'Manifest (Warning|Error):' })
+          $others = @($findings | Where-Object { $_ -notmatch 'schema header URL does not match' })
+          $staleSchemaOnly = $status -eq -1978335192 -and $findings.Count -gt 0 -and $others.Count -eq 0
+          if ($status -ne 0 -and -not $staleSchemaOnly) { throw "winget validate failed with $status" }
           Invoke-Winget settings --enable LocalManifestFiles
           Invoke-Winget install --manifest $manifest --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
           $directory = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' |
