@@ -20,8 +20,9 @@ keep working exactly as before whenever Automexia is not involved.
 - It only sees agents that report through hooks. An agent started in a mode that
   skips its permission system (for example, Claude Code's bypass mode) never
   asks, so there is nothing to approve and nothing for Automexia to block.
-- It never edits an agent's settings unless you run `automexia agent hooks
-  install`, and `uninstall` removes exactly what `install` added.
+- It never edits an agent's settings unless you run `automexia agent setup` or
+  `automexia agent hooks install`, and `hooks uninstall` removes exactly what
+  they added.
 
 ## Turn it on
 
@@ -39,8 +40,24 @@ keep working exactly as before whenever Automexia is not involved.
    Your choice in Extensions wins over the file. Until you use that switch,
    the file decides, so a configuration written earlier keeps working.
 
-2. Connect each agent. This keeps a backup of the original settings file next
-   to it (`<name>.automexia-backup`) and changes nothing else in it.
+2. Connect your agents. The quickest way is one guided command:
+
+   ```text
+   automexia agent setup
+   ```
+
+   It looks for Claude Code and Codex on your `PATH`, lists exactly what it
+   would change (the hooks it would add to each agent's settings file, and a
+   starter rule file if you have none), and asks before it writes anything.
+   `--dry-run` only shows the list. `--yes` applies without asking, which is what
+   a script needs, and `--no-rules` skips the rule file. Run it again at any
+   time: it changes nothing that is already in place. For an agent that lives
+   somewhere else, such as inside WSL, name it and its settings file:
+   `automexia agent setup --agent claude-code --settings-file <FILE> --shell posix`.
+
+   The same steps are available one at a time, which is what `setup` runs. This
+   keeps a backup of the original settings file next to it
+   (`<name>.automexia-backup`) and changes nothing else in it.
 
    ```text
    automexia agent hooks preview --agent claude-code
@@ -96,6 +113,27 @@ the agent the same way.
 
 `automexia agent status` prints the same view once, and `--json` prints it in a
 machine-readable form.
+
+### Being told when a card waits
+
+You do not have to watch the board. When a card starts to wait, the board
+
+- puts the number of waiting cards in the window title, such as
+  `● 2 waiting · Automexia agents`, and resets it when none wait;
+- rings the terminal bell (audible only if `bell.audio` is on); and
+- asks for a desktop notification, such as "Claude Code asks to run Bash".
+
+Automexia shows a requested notification only while its window is in the
+background, and raises at most three in five seconds (Settings > Terminal >
+Program notifications turns them off; see ADR 0111). A card is announced once.
+The notification names the agent and the tool only, never the command, a path
+or a directory, because it can appear on a locked screen. Start the board with
+`--no-alerts` to silence all three, or when it writes to something other than a
+terminal, in which case it already stays plain text.
+
+A comfortable layout is the agent in one pane and the board in a narrow split
+beside it: the board stays visible, and the title and notification cover the
+moments you look away.
 
 While requests are flowing the board looks for new ones every few milliseconds, and
 it relaxes to twenty times a second two seconds after the last activity. A rule that
