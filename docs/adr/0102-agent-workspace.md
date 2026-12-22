@@ -176,6 +176,26 @@ point in the extension API, a renderer overlay with keyboard, mouse and
 accessibility handling, and the footer exception ADR 0008 forbids. It is still
 open and still needs native rendering evidence; see Follow-ups.
 
+## 2026-12-22 amendment: guided setup
+
+Connecting an agent took five manual steps. `automexia agent setup` runs the
+existing ones in order: it finds each agent's program on the `PATH`, plans the
+hook installation exactly as `hooks install` does, plans a starter rule file
+only where none exists, prints that list, and asks before writing. It adds no
+new way to edit a settings file: the same installer, the same backup, and a
+file that is not valid JSON is reported and left alone while the other agents
+are still connected. Without a terminal it refuses to write unless `--yes` is
+given, so a script cannot change files by accident; `--dry-run` never writes. An
+agent that is not found is skipped unless named with `--agent`, because
+changing the settings of a program that is not there helps nobody. The
+workspace being off does not stop setup, it only adds the way to turn it on to
+the list of next steps.
+
+The flow takes the machine as a value (search path, settings locations,
+whether a person can answer), so its tests describe a machine in a temporary
+folder and never touch the real one. It still has not been run against real
+agent settings on Windows, macOS or inside WSL.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is

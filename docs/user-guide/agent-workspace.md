@@ -20,8 +20,9 @@ keep working exactly as before whenever Automexia is not involved.
 - It only sees agents that report through hooks. An agent started in a mode that
   skips its permission system (for example, Claude Code's bypass mode) never
   asks, so there is nothing to approve and nothing for Automexia to block.
-- It never edits an agent's settings unless you run `automexia agent hooks
-  install`, and `uninstall` removes exactly what `install` added.
+- It never edits an agent's settings unless you run `automexia agent setup` or
+  `automexia agent hooks install`, and `hooks uninstall` removes exactly what
+  they added.
 
 ## Turn it on
 
@@ -39,8 +40,24 @@ keep working exactly as before whenever Automexia is not involved.
    Your choice in Extensions wins over the file. Until you use that switch,
    the file decides, so a configuration written earlier keeps working.
 
-2. Connect each agent. This keeps a backup of the original settings file next
-   to it (`<name>.automexia-backup`) and changes nothing else in it.
+2. Connect your agents. The quickest way is one guided command:
+
+   ```text
+   automexia agent setup
+   ```
+
+   It looks for Claude Code and Codex on your `PATH`, lists exactly what it
+   would change (the hooks it would add to each agent's settings file, and a
+   starter rule file if you have none), and asks before it writes anything.
+   `--dry-run` only shows the list. `--yes` applies without asking, which is what
+   a script needs, and `--no-rules` skips the rule file. Run it again at any
+   time: it changes nothing that is already in place. For an agent that lives
+   somewhere else, such as inside WSL, name it and its settings file:
+   `automexia agent setup --agent claude-code --settings-file <FILE> --shell posix`.
+
+   The same steps are available one at a time, which is what `setup` runs. This
+   keeps a backup of the original settings file next to it
+   (`<name>.automexia-backup`) and changes nothing else in it.
 
    ```text
    automexia agent hooks preview --agent claude-code

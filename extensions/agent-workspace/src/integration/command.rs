@@ -36,6 +36,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
 use serde::Serialize;
 
 use super::facts::HostFacts;
+use super::setup::{run_setup, SetupArgs};
 use super::tools::{
     run_doctor, run_export, run_policy, run_worktree, DoctorArgs, ExportArgs,
     PolicyCommand, WorktreeCommand,
@@ -68,6 +69,8 @@ pub enum Action {
     Board(BoardArgs),
     /// Print what the running board shows, once.
     Status(StatusArgs),
+    /// Connect the agents on this machine in one guided step.
+    Setup(SetupArgs),
     /// Connect an agent to Automexia by adding or removing its hooks.
     Hooks(HooksCommand),
     /// Create, check or locate the rule file that answers approvals.
@@ -281,6 +284,7 @@ fn run(host: &HostFacts, command: &Command) -> Result<(), Box<dyn Error>> {
         }
         Action::Board(args) => run_board(host, args),
         Action::Status(args) => run_status(host, args),
+        Action::Setup(args) => run_setup(host, args),
         Action::Hooks(command) => run_hooks(command),
         Action::Rules(command) => run_rules(host, command),
         Action::Audit(command) => run_audit(host, command),
@@ -343,7 +347,7 @@ enum Input {
 
 /// One line of input, at most `max` bytes long; the rest of a longer line is
 /// discarded. `None` at the end of the input.
-fn read_bounded_line(
+pub(super) fn read_bounded_line(
     reader: &mut impl BufRead,
     max: usize,
 ) -> io::Result<Option<String>> {
@@ -621,7 +625,7 @@ pub(super) fn default_settings_path(agent: AgentKind) -> Option<PathBuf> {
     )
 }
 
-fn default_style() -> CommandStyle {
+pub(super) fn default_style() -> CommandStyle {
     if cfg!(windows) {
         CommandStyle::PowerShell
     } else {
@@ -631,7 +635,7 @@ fn default_style() -> CommandStyle {
 
 /// The file to read: absent is fine (nothing installed yet), anything that is
 /// not a reasonably small regular file is refused.
-fn read_settings(path: &Path) -> io::Result<Option<String>> {
+pub(super) fn read_settings(path: &Path) -> io::Result<Option<String>> {
     match fs::metadata(path) {
         Ok(metadata) if !metadata.is_file() => Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -652,7 +656,7 @@ fn read_settings(path: &Path) -> io::Result<Option<String>> {
 
 /// Where a write must land. A settings file that is a link (many people keep
 /// theirs in a dotfile repository) is edited in place and stays a link.
-fn write_target(path: &Path) -> PathBuf {
+pub(super) fn write_target(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
@@ -744,7 +748,7 @@ fn run_hooks(command: &HooksCommand) -> Result<(), Box<dyn Error>> {
 }
 
 /// Say what is still needed before the agent uses the hooks.
-fn after_install_note(agent: AgentKind) -> String {
+pub(super) fn after_install_note(agent: AgentKind) -> String {
     format!(
         "{} They report to Automexia only in panes that Automexia started with the agent workspace turned on (Extensions in the command palette, or [agents] enabled = true).",
         adapter_for(agent).activation_note()
@@ -770,7 +774,7 @@ fn read_rules(path: &Path) -> Result<String, Box<dyn Error>> {
 
 /// Write `text` to `path` without ever leaving a half-written file. An
 /// existing file is kept, once, as `<name>.automexia-backup`.
-fn write_rules(path: &Path, text: &str, force: bool) -> io::Result<()> {
+pub(super) fn write_rules(path: &Path, text: &str, force: bool) -> io::Result<()> {
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
