@@ -22,9 +22,10 @@ pub use automexia_agent_workspace::{ID, MANIFEST};
 
 use std::sync::{Mutex, OnceLock};
 
+pub(crate) use automexia_agent_workspace::integration::TABLE;
 use automexia_agent_workspace::integration::{
     settings_from_table, settings_to_table, HostFacts, Integration, Settings,
-    SettingsHandle, TABLE,
+    SettingsHandle,
 };
 use rio_backend::config::product;
 use rio_backend::config::{Config, ConfigError};
@@ -72,6 +73,14 @@ fn extension_switch() -> Option<bool> {
 fn shared_settings() -> &'static SettingsHandle {
     static SETTINGS: OnceLock<SettingsHandle> = OnceLock::new();
     SETTINGS.get_or_init(SettingsHandle::default)
+}
+
+/// Why the extension would not use `table` as its `[agents]` table, if it would
+/// not.
+pub(crate) fn table_problem(table: &toml::Table) -> Option<String> {
+    settings_from_table(Some(table))
+        .err()
+        .map(|error| error.to_string())
 }
 
 /// The settings the extension reads from `config`. A table that does not fit

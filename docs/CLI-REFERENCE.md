@@ -37,6 +37,18 @@ Everything after the explicit program is passed as an exact argument. Do not
 use this option as a replacement for shell pipelines, redirects, aliases,
 functions, or expansion; enter those in the real shell.
 
+## Configuration check
+
+```text
+automexia config check [FILE] [--strict]
+```
+
+Says whether a configuration file loads and names the settings in it that
+nothing reads. Without `FILE` it checks the file Automexia loads. It only reads:
+it opens no window and writes nothing. It exits with `0` when the file loads (or
+there is none) and `1` when it would not load or, with `--strict`, when it has a
+warning. See [Check a configuration file](CONFIGURATION.md#check-a-configuration-file).
+
 ## Go to a place
 
 `automexia cd [place[/subfolder]]` lists the named places (home, desktop,
