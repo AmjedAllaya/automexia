@@ -44,7 +44,6 @@ class FakeGitHub:
             "user": {"login": "owner"},
             "base": {"ref": "main"},
             "head": {"ref": "fix/thing", "sha": HEAD, "repo": {"full_name": REPOSITORY}},
-            "merge_commit_sha": MERGED,
         }
         self.behind = 0
         self.history = [OLD]
@@ -57,6 +56,7 @@ class FakeGitHub:
         self.dependents: list = []
         self.sent: list[tuple[str, str, dict | None]] = []
         self.merge_status = 200
+        self.events: list = [{"event": "labeled"}, {"event": "merged", "commit_id": MERGED}]
 
     def get(self, path: str) -> audit.Response:
         parts = urllib.parse.urlsplit(path.removeprefix(f"/repos/{REPOSITORY}"))
@@ -68,6 +68,8 @@ class FakeGitHub:
             body = self.pull
         elif route == "/pulls/7/commits":
             body = [{"commit": {"message": message}} for message in self.messages]
+        elif route == "/issues/7/events":
+            body = self.events
         elif route == "/pulls":
             body = self.dependents
         elif route.startswith("/compare/"):
@@ -227,6 +229,12 @@ class VerifyTests(GateCase):
     def test_a_passed_retest_deletes_the_merged_branch(self) -> None:
         self.assertEqual(self.verify(), gate.PASSED)
         self.assertEqual(self.deletions(), [f"/repos/{REPOSITORY}/git/refs/heads/fix/thing"])
+
+    def test_a_merge_github_cannot_name_is_not_retested_or_deleted(self) -> None:
+        self.hub.events = [{"event": "closed"}]
+        with self.assertRaisesRegex(gate.GateError, "which commit"):
+            self.verify()
+        self.assertEqual(self.deletions(), [])
 
     def test_a_failed_or_unfinished_retest_keeps_the_branch(self) -> None:
         self.hub.checks[MERGED] = [run("Tests", "failure"), run(release_train.MAIN_POLICY_CHECK)]

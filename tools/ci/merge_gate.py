@@ -287,6 +287,16 @@ class Gate:
                             f"{audit.clean(response.message, 200)}")
         return response.body["sha"]
 
+    def merge_commit(self, number: int) -> str:
+        """The commit a merged pull request became.
+
+        Pull request objects stopped naming it in REST API 2026-03-10.
+        """
+        for event in self.pages(f"/issues/{number}/events"):
+            if event.get("event") == "merged" and event.get("commit_id"):
+                return event["commit_id"]
+        raise GateError("GitHub does not say which commit the pull request was merged as")
+
     def retest(self, merged: str, branch: str) -> list[Condition]:
         """Judge the merged commit, using a later commit where its run was cancelled."""
         history = self.get(f"/commits?sha={urllib.parse.quote(branch)}&per_page={PAGE_SIZE}")
@@ -348,8 +358,9 @@ class Gate:
         pull = self.pull(number)
         if not pull.get("merged"):
             raise GateError("the pull request is not merged")
+        merged = self.merge_commit(number)
         for waited in range(wait_minutes + 1):
-            results = self.retest(pull["merge_commit_sha"], pull["base"]["ref"])
+            results = self.retest(merged, pull["base"]["ref"])
             state = worst([item.state for item in results])
             if state != WAITING or waited == wait_minutes:
                 break

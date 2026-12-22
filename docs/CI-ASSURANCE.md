@@ -960,8 +960,8 @@ assistant trailers never reach `main`. When no commit carries a person's
 sign-off, the person running it signs off with their Git identity or
 `--signoff`.
 
-`verify` reads the checks of the merged commit. When a newer push cancelled
-them, a later commit that contains the merge stands in. It deletes the branch
+`verify` reads the checks of the merged commit. When they were cancelled, a
+later commit that contains the merge stands in. It deletes the branch
 only after every check passed, and keeps a branch that moved, belongs to a fork
 or is the base of another pull request. A failure means `main` is red: stop
 merging, then fix or revert with `--repairs-main`. It exits 0 when passed, 1
@@ -969,8 +969,9 @@ when blocked or failed and 2 while checks are still running.
 
 Two limits remain. GitHub deletes a merged branch at once while the repository
 setting "Automatically delete head branches" is on; turn it off to keep the
-branch until `verify` passes. And the gate only binds those who use it: a
-server-side ruleset on `main` is what stops a direct merge or push.
+branch until `verify` passes. And the gate only binds those who use it: the
+ruleset on `main`, active since 2026-12-22, is what stops a direct push or a
+merge without the required checks.
 
 ## Coverage contract
 
