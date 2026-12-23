@@ -95,7 +95,7 @@ impl Repo {
         .collect()
     }
 
-    fn git_in(&self, folder: &Path, arguments: &[&str]) -> String {
+    pub(super) fn git_in(&self, folder: &Path, arguments: &[&str]) -> String {
         let output = Command::new(&self.program)
             .arg("-C")
             .arg(folder)

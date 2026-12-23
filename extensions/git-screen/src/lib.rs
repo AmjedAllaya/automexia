@@ -19,6 +19,7 @@
 //! * [`pick`] takes only the marked lines of a change, with [`patch`].
 //! * [`conflict`] reads a conflicted file and takes one side of a conflict.
 //! * [`history`] reads the commits, and [`branches`] reads and changes branches.
+//! * [`sync`] fetches, rebases, updates a branch and safely replaces a remote one.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod actions;
@@ -33,6 +34,7 @@ pub mod patch;
 pub mod pick;
 pub mod screen;
 pub mod status;
+pub mod sync;
 pub mod text;
 pub mod undo;
 
