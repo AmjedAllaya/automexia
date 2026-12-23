@@ -5,45 +5,63 @@
 //! terminal, which would otherwise obey an escape sequence hidden in a command.
 
 use crate::agent::AgentState;
+use crate::event::PLAN_TOOL;
 use crate::policy::Risk;
 use crate::service::{PendingSummary, StateSnapshot};
+use crate::MAX_PLAN_BYTES;
+
+/// Lines of a plan shown on its card; `v` shows the rest.
+const PLAN_LINES: usize = 10;
+/// Longest note sent back with a denial, in characters.
+const MAX_NOTE_CHARS: usize = 400;
 
 /// What the user typed at the board.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BoardCommand {
     Approve(Option<u64>),
     Deny(Option<u64>),
+    /// Deny and tell the agent why.
+    DenyWith(Option<u64>, String),
+    /// Show a card's whole plan, or go back.
+    View(Option<u64>),
     Quit,
     Help,
     Refresh,
     Unknown(String),
 }
 
-/// Read one line of input. A bare `a` or `d` answers the only open card.
+/// Read one line of input. A bare `a` or `d` answers the only open card, and
+/// words after `d` are sent to the agent as the reason.
 pub fn parse_command(line: &str) -> BoardCommand {
-    let lower = line.trim().to_lowercase();
-    let mut words = lower.split_whitespace();
-    let Some(verb) = words.next() else {
+    let line = line.trim();
+    if line.is_empty() {
         return BoardCommand::Refresh;
-    };
-    let target = words
-        .next()
-        .map(|word| word.trim_start_matches('#').parse::<u64>());
-    let target = match target {
-        None => None,
-        Some(Ok(number)) => Some(number),
-        Some(Err(_)) => return BoardCommand::Unknown(sanitize(line.trim(), 40)),
-    };
-    if words.next().is_some() {
-        return BoardCommand::Unknown(sanitize(line.trim(), 40));
     }
-    match verb {
-        "a" | "y" | "yes" | "approve" | "allow" => BoardCommand::Approve(target),
-        "d" | "n" | "no" | "deny" => BoardCommand::Deny(target),
-        "q" | "quit" | "exit" if target.is_none() => BoardCommand::Quit,
-        "?" | "h" | "help" if target.is_none() => BoardCommand::Help,
-        _ => BoardCommand::Unknown(sanitize(line.trim(), 40)),
+    let (verb, rest) = split_word(line);
+    let (first, after) = split_word(rest);
+    let number = first.trim_start_matches('#').parse::<u64>().ok();
+    let (target, words) = match number {
+        Some(number) => (Some(number), after),
+        None => (None, rest),
+    };
+    let alone = words.is_empty();
+    match verb.to_lowercase().as_str() {
+        "a" | "y" | "yes" | "approve" | "allow" if alone => BoardCommand::Approve(target),
+        "d" | "n" | "no" | "deny" if alone => BoardCommand::Deny(target),
+        "d" | "n" | "no" | "deny" => {
+            BoardCommand::DenyWith(target, sanitize(words, MAX_NOTE_CHARS))
+        }
+        "v" | "view" if alone => BoardCommand::View(target),
+        "q" | "quit" | "exit" if rest.is_empty() => BoardCommand::Quit,
+        "?" | "h" | "help" if rest.is_empty() => BoardCommand::Help,
+        _ => BoardCommand::Unknown(sanitize(line, 40)),
     }
+}
+
+/// The first word and what follows it.
+fn split_word(text: &str) -> (&str, &str) {
+    let (word, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    (word, rest.trim_start())
 }
 
 /// Make agent-supplied text safe to print and at most `max` characters long.
@@ -78,10 +96,11 @@ pub fn format_age(ms: u64) -> String {
 }
 
 /// One-line reminder shown under the board.
-pub const HELP: &str = "a [n] approve · d [n] deny · enter refresh · ? help · q quit";
+pub const HELP: &str =
+    "a [n] approve · d [n] [why] deny · v [n] plan · enter refresh · ? help · q quit";
 
 /// Longer explanation, shown when the user types `?`.
-pub const HELP_LONG: &str = "Type a to approve or d to deny the card that is waiting. When several wait, add the number: a 7. Press enter to refresh, q to quit. Unanswered cards expire on their own and the agent then asks in its own prompt.";
+pub const HELP_LONG: &str = "Type a to approve or d to deny the card that is waiting. When several wait, add the number: a 7. Words after d are sent to the agent as the reason: d 7 add tests first. v shows a whole plan and v goes back. Press enter to refresh, q to quit. Unanswered cards expire on their own and the agent then asks in its own prompt.";
 
 /// Draw the whole board for a terminal `width` columns wide.
 pub fn render(snapshot: &StateSnapshot, now_ms: u64, width: usize) -> String {
@@ -157,6 +176,81 @@ pub fn render(snapshot: &StateSnapshot, now_ms: u64, width: usize) -> String {
     out
 }
 
+/// What a card asks for, in words.
+fn asked(tool: &str) -> String {
+    if tool == PLAN_TOOL {
+        "proposes a plan".to_owned()
+    } else {
+        sanitize(tool, 24)
+    }
+}
+
+/// The plan's text without the empty lines around it.
+fn plan_lines(approval: &PendingSummary) -> Vec<&str> {
+    let plan = approval.plan.as_deref().unwrap_or_default();
+    plan.trim_matches(['\n', '\r']).lines().collect()
+}
+
+fn plan_preview(approval: &PendingSummary, width: usize) -> String {
+    let lines = plan_lines(approval);
+    if lines.is_empty() {
+        return "      The plan was not sent. Read it in the agent's pane.\n".to_owned();
+    }
+    let mut out: String = lines
+        .iter()
+        .take(PLAN_LINES)
+        .map(|line| format!("      │ {}\n", sanitize(line, width)))
+        .collect();
+    let more = lines.len().saturating_sub(PLAN_LINES);
+    if more > 0 {
+        out.push_str(&format!(
+            "      │ … {more} more line(s): v {} shows all\n",
+            approval.id
+        ));
+    }
+    out
+}
+
+/// A card's whole plan, wrapped to the board's width.
+pub fn render_plan(approval: &PendingSummary, now_ms: u64, width: usize) -> String {
+    let width = width.clamp(40, 200);
+    let rule = "─".repeat(width.min(72));
+    let mut out = format!(
+        "Plan from {} · pane {} · #{}  (answers in {})\n{rule}\n",
+        approval.agent.display_name(),
+        sanitize(approval.pane.as_str(), 14),
+        approval.id,
+        format_age(approval.deadline_ms.saturating_sub(now_ms)),
+    );
+    for line in plan_lines(approval) {
+        for piece in wrapped(&sanitize(line, MAX_PLAN_BYTES), width - 1) {
+            out.push_str(&piece);
+            out.push('\n');
+        }
+    }
+    let id = approval.id;
+    out.push_str(&format!(
+        "{rule}\nv back · a {id} approve · d {id} [why] send it back\n"
+    ));
+    out
+}
+
+/// `line` in pieces of at most `columns` characters, cut at spaces when it can.
+fn wrapped(line: &str, columns: usize) -> Vec<String> {
+    let mut pieces = Vec::new();
+    let mut rest = line;
+    while let Some((end, _)) = rest.char_indices().nth(columns) {
+        let cut = match rest[..end].rfind(' ') {
+            Some(space) if space > 0 && !rest[end..].starts_with(' ') => space,
+            _ => end,
+        };
+        pieces.push(rest[..cut].to_owned());
+        rest = rest[cut..].strip_prefix(' ').unwrap_or(&rest[cut..]);
+    }
+    pieces.push(rest.to_owned());
+    pieces
+}
+
 fn render_card(approval: &PendingSummary, now_ms: u64, width: usize) -> String {
     let body_width = width.saturating_sub(9).max(20);
     let remaining = approval.deadline_ms.saturating_sub(now_ms);
@@ -171,9 +265,12 @@ fn render_card(approval: &PendingSummary, now_ms: u64, width: usize) -> String {
         risk,
         approval.agent.display_name(),
         sanitize(approval.pane.as_str(), 14),
-        sanitize(&approval.tool, 24),
+        asked(&approval.tool),
         format_age(remaining),
     );
+    if approval.tool == PLAN_TOOL {
+        card.push_str(&plan_preview(approval, body_width));
+    }
     if let Some(command) = &approval.command {
         card.push_str(&format!("      $ {}\n", sanitize(command, body_width)));
     }
@@ -219,6 +316,7 @@ mod tests {
             tool: "Bash".into(),
             command: Some(command.into()),
             paths: vec![],
+            plan: None,
             cwd: Some("/work".into()),
             risk: Risk::High,
             risk_reason: Some("deletes recursively and without asking".into()),
@@ -340,5 +438,44 @@ mod tests {
         assert_eq!(format_age(5_000), "5s");
         assert_eq!(format_age(125_000), "2m");
         assert_eq!(format_age(7_300_000), "2h");
+    }
+
+    #[test]
+    fn words_after_a_denial_are_the_reason() {
+        use BoardCommand::*;
+        assert_eq!(
+            parse_command("d Use the Existing Helper"),
+            DenyWith(None, "Use the Existing Helper".into())
+        );
+        assert_eq!(
+            parse_command("deny #3 add tests"),
+            DenyWith(Some(3), "add tests".into())
+        );
+        assert_eq!(parse_command("v"), View(None));
+        assert_eq!(parse_command("view 4"), View(Some(4)));
+        assert!(matches!(parse_command("v all"), Unknown(_)));
+        let DenyWith(_, note) = parse_command("d \u{1b}]0;x\u{7}") else {
+            panic!()
+        };
+        assert!(!note.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn a_whole_plan_is_wrapped_and_cannot_control_the_terminal() {
+        let mut card = card("unused");
+        card.tool = "ExitPlanMode".into();
+        card.command = None;
+        card.plan = Some(format!("\n\u{1b}[2J{}\nlast", "word ".repeat(40)));
+        let text = render_plan(&card, 0, 40);
+        assert!(!text.contains('\u{1b}'), "{text}");
+        assert!(
+            text.lines().all(|line| line.chars().count() <= 72),
+            "{text}"
+        );
+        assert!(text.contains("\nlast\n"), "{text}");
+        assert_eq!(wrapped("aaaa bbbb cccc", 9), ["aaaa bbbb", "cccc"]);
+        assert_eq!(wrapped("abcdefgh", 3), ["abc", "def", "gh"]);
+        card.plan = None;
+        assert!(plan_preview(&card, 40).contains("not sent"));
     }
 }

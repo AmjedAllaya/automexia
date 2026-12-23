@@ -429,6 +429,16 @@ pub fn rule_tokens(text: &str) -> Vec<String> {
 ///
 /// Redaction is token based, so the rest of the command stays readable.
 pub fn redact(command: &str) -> String {
+    redact_words(command, true)
+}
+
+/// Hide secrets in writing, where words such as "basic" and "token" are common:
+/// only assigned values and passwords in addresses are hidden.
+pub fn redact_prose(text: &str) -> String {
+    redact_words(text, false)
+}
+
+fn redact_words(command: &str, shell: bool) -> String {
     let mut out = Vec::new();
     let mut redact_next = false;
     for word in command.split_whitespace() {
@@ -444,12 +454,12 @@ pub fn redact(command: &str) -> String {
                 continue;
             }
         }
-        if word.starts_with('-') && secret_name(word) {
+        if shell && word.starts_with('-') && secret_name(word) {
             redact_next = true;
             out.push(word.to_owned());
             continue;
         }
-        if lower == "bearer" || lower == "basic" {
+        if shell && (lower == "bearer" || lower == "basic") {
             redact_next = true;
             out.push(word.to_owned());
             continue;

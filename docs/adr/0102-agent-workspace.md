@@ -220,6 +220,21 @@ in `claude -p`, so its card path is required; Codex documents no approval in
 No run has been made yet. The "Not yet verified natively" list above stands until
 one passes; then this section records the date, agent versions and platforms.
 
+## 2026-12-23 amendment: plans and notes
+
+- A `PermissionRequest` for Claude Code's `ExitPlanMode` carries the plan on its
+  card, bounded to 16 KiB. Claude Code acts on an approval of it only when the
+  answer returns the tool's input as `updatedInput`, so the hook process keeps
+  that input and echoes it; it is never sent to the host or written to the spool.
+- Approving a plan starts work, so an allow rule cannot do it: the person
+  answers the card. Deny rules and the timeout behave as for any call.
+- A denial can carry the person's words, which reach the agent as the reason.
+  They are not written to the audit log.
+- The plan is shown as written, except that values assigned to secrets and
+  passwords in addresses are hidden. It is not written to the audit log.
+- Verified against the documented hook format and reported behaviour of current
+  Claude Code, not yet against a live planning session.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is
