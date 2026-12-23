@@ -51,6 +51,7 @@ pub fn excerpt(log: &str) -> Vec<String> {
         plain(line)
             .replace("##[error]", "error: ")
             .replace("##[group]", "")
+            .replace("##[section]", "")
     }));
     shown
 }

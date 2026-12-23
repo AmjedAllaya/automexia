@@ -136,7 +136,9 @@ impl Model {
                 }
                 let none = match pull.kind {
                     Kind::GitHub => "Only GitHub Actions jobs have a log here",
-                    Kind::GitLab => "Only pipeline jobs have a log here",
+                    Kind::GitLab | Kind::AzureDevOps => {
+                        "Only pipeline jobs have a log here"
+                    }
                 };
                 self.notice = Some(Notice::Info(format!("{none}; o opens the web.")));
             }
@@ -145,7 +147,9 @@ impl Model {
                 if runs.is_empty() {
                     let none = match pull.kind {
                         Kind::GitHub => "No failed GitHub Actions job to run again.",
-                        Kind::GitLab => "No failed pipeline job to run again.",
+                        Kind::GitLab | Kind::AzureDevOps => {
+                            "No failed pipeline job to run again."
+                        }
                     };
                     self.notice = Some(Notice::Info(none.to_owned()));
                 } else {

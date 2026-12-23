@@ -794,6 +794,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "similar",
 ]
 
 [[package]]

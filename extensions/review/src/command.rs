@@ -11,6 +11,7 @@ use automexia_git_screen::command::hold;
 use clap::error::ErrorKind;
 use clap::Parser;
 
+use crate::azure::cli as az;
 use crate::forge::Source;
 use crate::gh::Cli;
 use crate::gitlab::cli as glab;
@@ -29,14 +30,16 @@ pub struct HostFacts {
     pub enabled: fn() -> bool,
     /// Wrap clap's help text for the destination terminal.
     pub present_help: fn(&str) -> String,
+    /// Open a web address in the person's browser.
+    pub open_address: fn(&str) -> io::Result<()>,
 }
 
 /// List the pull requests and merge requests waiting for your review, yours
 /// and those you take part in, read their checks, discussion and changes, send
-/// your review and merge. It works through the GitHub CLI (`gh`) and the
-/// GitLab CLI (`glab`), whichever are installed, and changes nothing you did
-/// not ask for. Press ? on the screen for its keys. When the output is not a
-/// terminal, the list is printed instead.
+/// your review and merge. It works through the GitHub CLI (`gh`), the GitLab
+/// CLI (`glab`) and the Azure CLI (`az`), whichever are installed, and changes
+/// nothing you did not ask for. Press ? on the screen for its keys. When the
+/// output is not a terminal, the list is printed instead.
 #[derive(Debug, Parser)]
 #[command(name = NAME, bin_name = "automexia review", about = ABOUT)]
 pub struct Arguments {
@@ -94,19 +97,51 @@ impl CommandProvider for Provider {
     }
 }
 
-const NEITHER: &str = "Reviews work through the GitHub CLI (gh) or the GitLab CLI \
-(glab), and neither was found on PATH. Install gh from https://cli.github.com or \
-glab from https://gitlab.com/gitlab-org/cli, sign in, then try again.";
+const NONE_FOUND: &str = "Reviews work through the GitHub CLI (gh), the GitLab CLI \
+(glab) or the Azure CLI (az), and none was found on PATH. Install gh from \
+https://cli.github.com, glab from https://gitlab.com/gitlab-org/cli or az from \
+https://aka.ms/installazurecli, sign in, then try again.";
 
-/// Every signed-in account of each program that is installed, asked at once.
-fn accounts(github: Option<Cli>, gitlab: Option<PathBuf>) -> Vec<Source> {
-    thread::scope(|scope| {
-        let gitlab = scope
-            .spawn(|| gitlab.map_or_else(Vec::new, |program| glab::sources(&program)));
-        let mut sources = github.map_or_else(Vec::new, |github| github.sources());
-        sources.extend(gitlab.join().unwrap_or_default());
-        sources
-    })
+/// The programs of the services that are installed.
+struct Installed {
+    github: Option<Cli>,
+    gitlab: Option<PathBuf>,
+    azure: Option<az::Launch>,
+}
+
+impl Installed {
+    fn find() -> Self {
+        Self {
+            github: Cli::find().ok(),
+            gitlab: glab::find().ok(),
+            azure: az::find().ok(),
+        }
+    }
+
+    fn any(&self) -> bool {
+        self.github.is_some() || self.gitlab.is_some() || self.azure.is_some()
+    }
+
+    /// Every signed-in account of each of them, asked at once.
+    fn accounts(self, open: fn(&str) -> io::Result<()>) -> Vec<Source> {
+        let Self {
+            github,
+            gitlab,
+            azure,
+        } = self;
+        thread::scope(|scope| {
+            let gitlab = scope.spawn(|| {
+                gitlab.map_or_else(Vec::new, |program| glab::sources(&program))
+            });
+            let azure = scope.spawn(|| {
+                azure.map_or_else(Vec::new, |launch| az::sources(&launch, open))
+            });
+            let mut sources = github.map_or_else(Vec::new, |github| github.sources());
+            sources.extend(gitlab.join().unwrap_or_default());
+            sources.extend(azure.join().unwrap_or_default());
+            sources
+        })
+    }
 }
 
 /// The list as text, or why there is none.
@@ -124,17 +159,18 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
                 .to_owned(),
         );
     }
-    let (github, gitlab) = (Cli::find().ok(), glab::find().ok());
-    if github.is_none() && gitlab.is_none() {
-        return Err(NEITHER.to_owned());
+    let installed = Installed::find();
+    if !installed.any() {
+        return Err(NONE_FOUND.to_owned());
     }
+    let open = host.open_address;
     let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
     if arguments.plain || !terminal {
-        let text = print(&accounts(github, gitlab))?;
+        let text = print(&installed.accounts(open))?;
         let _ = io::stdout().lock().write_all(text.as_bytes());
         return Ok(());
     }
-    screen::run(|| accounts(github, gitlab))
+    screen::run(|| installed.accounts(open))
         .map_err(|error| format!("The screen stopped: {error}"))
 }
 
@@ -146,6 +182,7 @@ mod tests {
         HostFacts {
             enabled,
             present_help: str::to_owned,
+            open_address: |_| Ok(()),
         }
     }
 

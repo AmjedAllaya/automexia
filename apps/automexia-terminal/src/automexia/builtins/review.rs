@@ -11,7 +11,7 @@ pub use automexia_review::{ID, MANIFEST};
 use automexia_review::command::{provider, HostFacts};
 
 use crate::automexia::extension_host::Registration;
-use crate::automexia::state;
+use crate::automexia::{desktop_open, state};
 
 /// The person's explicit choice in the extension list, or the manifest's
 /// default. A machine without a configuration directory keeps the default.
@@ -27,6 +27,7 @@ pub fn registration() -> Registration {
         command: Some(provider(HostFacts {
             enabled,
             present_help: crate::cli::present_help,
+            open_address: desktop_open::open,
         })),
     }
 }

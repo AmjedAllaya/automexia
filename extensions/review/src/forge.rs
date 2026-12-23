@@ -14,6 +14,7 @@ pub enum Kind {
     #[default]
     GitHub,
     GitLab,
+    AzureDevOps,
 }
 
 impl Kind {
@@ -21,6 +22,7 @@ impl Kind {
         match self {
             Self::GitHub => "GitHub",
             Self::GitLab => "GitLab",
+            Self::AzureDevOps => "Azure DevOps",
         }
     }
 
@@ -28,11 +30,12 @@ impl Kind {
     pub fn mark(self) -> char {
         match self {
             Self::GitHub => '#',
-            Self::GitLab => '!',
+            Self::GitLab | Self::AzureDevOps => '!',
         }
     }
 
-    /// `owner/name#12`, or `group/project!12` for a merge request.
+    /// `owner/name#12`, `group/project!12` for a merge request, or
+    /// `project/repository!12` on Azure DevOps.
     pub fn reference(self, repository: &str, number: u64) -> String {
         format!("{repository}{}{number}", self.mark())
     }
@@ -62,6 +65,13 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Missing(Kind::AzureDevOps) => formatter.write_str(
+                "The Azure CLI was not found on PATH. Install it from \
+                 https://aka.ms/installazurecli, run `az login`, then try again.",
+            ),
+            Self::SignedOut(Kind::AzureDevOps) => formatter.write_str(
+                "The Azure CLI is not signed in. Run `az login`, then try again.",
+            ),
             Self::Missing(Kind::GitHub) => formatter.write_str(
                 "The GitHub CLI was not found on PATH. Install it from \
                  https://cli.github.com, run `gh auth login`, then try again.",
@@ -111,6 +121,7 @@ impl From<io::Error> for Error {
 pub enum Verb {
     Post,
     Put,
+    Patch,
     Delete,
 }
 
@@ -119,6 +130,7 @@ impl Verb {
         match self {
             Self::Post => "POST",
             Self::Put => "PUT",
+            Self::Patch => "PATCH",
             Self::Delete => "DELETE",
         }
     }
