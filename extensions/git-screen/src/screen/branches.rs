@@ -5,6 +5,7 @@ use crate::screen::keys::Key;
 use crate::screen::model::{Effect, Focus, Mode, Model, TextArea};
 use crate::sync;
 use crate::text::printable;
+use crate::worktree;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Branches {
@@ -87,6 +88,7 @@ impl Model {
                 branches.move_to(branches.selected.saturating_sub(page));
             }
             Key::Char(' ') => return self.ask_switch(),
+            Key::Char('w') => return self.ask_worktree(),
             Key::Char('n') => {
                 self.mode = Mode::Name {
                     area: TextArea::default(),
@@ -118,6 +120,9 @@ impl Model {
         if branch.current {
             self.say(format!("You are on {name} already."));
             return None;
+        }
+        if let Some(folder) = branch.worktree {
+            return Some(Effect::Open(folder));
         }
         if self.status.has_conflicts() {
             self.say("Solve the conflicts before switching.");
@@ -271,6 +276,28 @@ impl Model {
         None
     }
 
+    /// `w`: open the branch's own folder, or make one.
+    fn ask_worktree(&mut self) -> Option<Effect> {
+        let branch = self.branches.branch()?.clone();
+        let name = printable(branch.name.as_bytes());
+        if branch.current {
+            self.say(format!("{name} is checked out right here."));
+            return None;
+        }
+        if let Some(folder) = branch.worktree {
+            return Some(Effect::Open(folder));
+        }
+        self.ask(
+            format!("Make a folder of its own for {name}?"),
+            vec![
+                "A worktree beside this one; your work here stays as it is.".to_owned(),
+                "z removes it again.".to_owned(),
+            ],
+            Effect::AddWorktree(Box::new(branch)),
+        );
+        None
+    }
+
     fn ask_delete(&mut self) {
         let Some(branch) = self.branches.branch().cloned() else {
             return;
@@ -282,6 +309,21 @@ impl Model {
         }
         if branch.current {
             self.say("Switch to another branch before deleting this one.");
+            return;
+        }
+        if let Some(folder) = &branch.worktree {
+            let folder_name = worktree::folder_name(folder);
+            self.ask(
+                format!("Remove the folder {folder_name}?"),
+                vec![
+                    format!("The branch {name} stays; d again deletes it."),
+                    "Git refuses when the folder has unsaved changes.".to_owned(),
+                ],
+                Effect::RemoveWorktree {
+                    path: folder.clone(),
+                    branch: branch.name.clone(),
+                },
+            );
             return;
         }
         let only = self.branches.about.only_here;

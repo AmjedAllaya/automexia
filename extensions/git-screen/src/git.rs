@@ -189,6 +189,17 @@ impl Git {
         })
     }
 
+    /// The repository of `folder`, such as another worktree, with the same Git
+    /// and environment.
+    pub fn at(&self, folder: &Path) -> Result<Self, GitError> {
+        if self.pinned {
+            return Err(GitError::NotARepository(
+                "The environment fixes which repository is shown.".to_owned(),
+            ));
+        }
+        Self::open_with(self.program.clone(), folder, self.environment.clone())
+    }
+
     /// The top folder of the working files.
     pub fn root(&self) -> &Path {
         &self.root

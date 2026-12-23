@@ -18,6 +18,7 @@ use crate::git::Git;
 use crate::stash;
 use crate::status::RepoPath;
 use crate::text::printable;
+use crate::worktree;
 
 /// Most steps remembered, and most bytes of a journal read.
 pub const MAX_STEPS: usize = 100;
@@ -143,6 +144,16 @@ pub enum Record {
         commit: String,
         message: String,
     },
+    /// A worktree was made for `branch`.
+    Worktree {
+        path: RepoPath,
+        branch: String,
+    },
+    /// The worktree of `branch` was removed.
+    Unworktree {
+        path: RepoPath,
+        branch: String,
+    },
 }
 
 impl Record {
@@ -168,6 +179,10 @@ impl Record {
             Self::Picked { title, .. } => format!("copied {title}"),
             Self::Stashed { .. } => "set changes aside".to_owned(),
             Self::Dropped { message, .. } => format!("took off the list: {message}"),
+            Self::Worktree { branch, .. } => format!("made a worktree for {branch}"),
+            Self::Unworktree { branch, .. } => {
+                format!("removed the worktree of {branch}")
+            }
         };
         crate::text::printable(text.as_bytes())
     }
@@ -462,6 +477,20 @@ fn preview_branches(git: &Git, record: &Record) -> Result<(Way, Vec<String>), Fa
             Way::Restore,
             vec!["It goes back on the list; your files stay as they are.".to_owned()],
         ),
+        Record::Worktree { path, .. } => (
+            Way::Restore,
+            vec![format!(
+                "The folder {} is removed; its branch stays.",
+                worktree::folder_name(path)
+            )],
+        ),
+        Record::Unworktree { path, .. } => (
+            Way::Restore,
+            vec![format!(
+                "The folder {} is made again.",
+                worktree::folder_name(path)
+            )],
+        ),
         _ => return Err(Failure("That step is not about a branch.".to_owned())),
     })
 }
@@ -544,7 +573,9 @@ pub fn preview(git: &Git, step: &Step) -> Result<Preview, Failure> {
         | Record::Rebase { .. }
         | Record::Picked { .. }
         | Record::Stashed { .. }
-        | Record::Dropped { .. } => preview_branches(git, &step.record)?,
+        | Record::Dropped { .. }
+        | Record::Worktree { .. }
+        | Record::Unworktree { .. } => preview_branches(git, &step.record)?,
     };
     Ok(Preview {
         way,
@@ -637,6 +668,8 @@ pub fn apply(git: &Git, journal: &mut Journal, step: &Step) -> Result<String, Fa
             branches::take_back(git, commit)?;
         }
         Record::Dropped { commit, message } => stash::keep_again(git, commit, message)?,
+        Record::Worktree { path, .. } => worktree::remove(git, path)?,
+        Record::Unworktree { path, branch } => worktree::restore(git, path, branch)?,
     }
     journal.forget(step)?;
     if let Some(record) = replaced {
