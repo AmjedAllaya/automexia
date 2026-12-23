@@ -7,7 +7,7 @@ use crate::text::{fit, printable, width};
 use crate::undo::now;
 
 /// The first letters of up to two words of a name.
-fn initials(name: &str) -> String {
+pub(super) fn initials(name: &str) -> String {
     name.split_whitespace()
         .filter_map(|word| word.chars().next())
         .take(2)

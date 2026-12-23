@@ -12,6 +12,7 @@ use crate::diff::Diff;
 use crate::history::Commit;
 use crate::patch::Patch;
 use crate::pick::{Chosen, Way};
+use crate::screen::blame::{Asked, Shown};
 use crate::screen::branches::Branches;
 use crate::screen::history::History;
 use crate::screen::keys::Key;
@@ -227,6 +228,8 @@ pub enum Effect {
     DropStash(Box<Stash>),
     /// Copy a commit onto the current branch.
     CherryPick(Box<Commit>),
+    /// Show who last changed each line of a file.
+    Blame(Asked),
     /// Ask what undoing this step of the journal would change.
     PreviewUndo(Box<Step>),
     Undo(Box<Step>),
@@ -270,6 +273,8 @@ pub enum Mode {
     Help {
         scroll: usize,
     },
+    /// A file with who last changed each line.
+    Blame(Box<Shown>),
     /// The box that searches the history.
     Search {
         area: TextArea,
@@ -510,6 +515,11 @@ impl Model {
                 self.name_key(key)
             }
             Mode::Choose { .. } => self.choose(&key),
+            Mode::Blame(_) => {
+                self.notice = None;
+                self.blame_key(&key);
+                None
+            }
             Mode::Help { scroll } => {
                 let scroll = *scroll;
                 self.mode = match key {
@@ -817,6 +827,7 @@ impl Model {
             Key::Char('c') => self.begin_commit(),
             Key::Char('A') => return Some(Effect::BeginAmend),
             Key::Char('s') => self.ask_set_aside(),
+            Key::Char('b') => return self.ask_blame(),
             Key::Char('e') => {
                 return self.entry().map(|entry| Effect::Edit(entry.path.clone()))
             }
