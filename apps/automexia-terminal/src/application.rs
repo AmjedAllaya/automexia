@@ -229,6 +229,17 @@ enum CloseIntent {
     Application,
 }
 
+/// Output may replace the clipboard only when the user turned that on, and only
+/// from the pane they are using: the active one of the focused window.
+fn admits_program_clipboard_write(
+    allowed: bool,
+    window_focused: bool,
+    active_route: usize,
+    source_route: usize,
+) -> bool {
+    allowed && window_focused && active_route == source_route
+}
+
 #[inline]
 fn close_requires_confirmation(intent: CloseIntent, enabled: bool) -> bool {
     enabled
@@ -1662,12 +1673,23 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     drop(terminal);
                 }
             }
-            RioEventType::Rio(
-                RioEvent::ClipboardLoad(..) | RioEvent::ClipboardStore(..),
-            ) => {
-                // Defense in depth: output-originated events never authorize
-                // desktop clipboard access. Explicit copy/paste uses its own
-                // user-action and live-route checks.
+            RioEventType::Rio(RioEvent::ClipboardStore(route_id, target, text)) => {
+                // The terminal sends this only when writes are allowed. Check
+                // again here, where the setting and the focus are current.
+                if let Some(route) = self.router.routes.get(&window_id) {
+                    if admits_program_clipboard_write(
+                        self.config.program_clipboard_write,
+                        route.window.is_focused,
+                        route.window.screen.context_manager.current().route_id,
+                        route_id,
+                    ) {
+                        self.router.clipboard.set(target, text);
+                    }
+                }
+            }
+            RioEventType::Rio(RioEvent::ClipboardLoad(..)) => {
+                // Output never reads the desktop clipboard. Explicit paste uses
+                // its own user-action and live-route checks.
             }
             RioEventType::Rio(RioEvent::PtyWrite(route_id, text)) => {
                 if let Some(route) = self.router.routes.get_mut(&window_id) {
@@ -4098,6 +4120,20 @@ where
     std::thread::sleep(crate::constants::BELL_DURATION);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod program_clipboard_tests {
+    use super::admits_program_clipboard_write;
+
+    #[test]
+    fn only_the_pane_in_use_may_replace_the_clipboard_and_only_when_allowed() {
+        assert!(admits_program_clipboard_write(true, true, 3, 3));
+        // Turned off, a background window, or another pane or tab.
+        assert!(!admits_program_clipboard_write(false, true, 3, 3));
+        assert!(!admits_program_clipboard_write(true, false, 3, 3));
+        assert!(!admits_program_clipboard_write(true, true, 3, 4));
+    }
 }
 
 #[cfg(test)]
