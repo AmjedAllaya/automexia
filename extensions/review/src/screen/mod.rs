@@ -427,10 +427,12 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
     }
 }
 
-/// Show the screen until the person leaves. `connect` finds the accounts,
+/// Show the screen until the person leaves. `folder` is the one the person is
+/// working in, the current one if none is given. `connect` finds the accounts,
 /// which takes a moment, so it is called once the screen is up. Comments that
 /// AI apps drafted are read from `drafts`.
 pub fn run(
+    folder: Option<PathBuf>,
     connect: impl FnOnce() -> Vec<Source>,
     drafts: Option<Suggestions>,
     trials: Option<Trials>,
@@ -439,7 +441,7 @@ pub fn run(
     let mut drafted = Drafted::new(drafts);
     let mut model = Model::default();
     model.beside.chats = chats;
-    let here = std::env::current_dir().ok();
+    let here = folder.or_else(|| std::env::current_dir().ok());
     model.work.here.clone_from(&here);
     let mut trials = Trier::new(trials, here, &mut model);
     let mut terminal = Terminal::enter()?;

@@ -176,9 +176,12 @@ through the GitHub CLI (`gh`) and changes only what you ask it to. See the
 
 | Command | Behavior |
 |---|---|
-| `automexia review` | Open a keyboard screen with the GitHub pull requests, GitLab merge requests and Azure DevOps pull requests waiting for your review, yours and those you take part in, across every account `gh`, `glab` and `az` are signed in to. Search with `/` (which also looks through this folder's commits and decisions and your saved chats), read one with its checks, security alerts, discussion and changes, or commit by commit on GitHub and GitLab, comment on lines, send your review, reply to and resolve conversations, commit the changes comments suggest and record decisions as files on GitHub and GitLab, read and re-run checks, try a change in a fresh copy of your clone, and merge. `i` lists the issues and work items assigned to you, reads one and starts a branch for it. `d` lists the deployments waiting for your approval, to approve or reject. Without a terminal it prints the list instead. |
+| `automexia review [<FOLDER>]` | Open a keyboard screen with the GitHub pull requests, GitLab merge requests and Azure DevOps pull requests waiting for your review, yours and those you take part in, across every account `gh`, `glab` and `az` are signed in to. Search with `/` (which also looks through this folder's commits and decisions and your saved chats), read one with its checks, security alerts, discussion and changes, or commit by commit on GitHub and GitLab, comment on lines, send your review, reply to and resolve conversations, commit the changes comments suggest and record decisions as files on GitHub and GitLab, read and re-run checks, try a change in a fresh copy of your clone, and merge. `i` lists the issues and work items assigned to you, reads one and starts a branch for it. `d` lists the deployments waiting for your approval, to approve or reject. Without a terminal it prints the list instead. |
 | `automexia review --plain` | Print the list, then exit. |
-| `automexia review --wait` | As the first form, but if the screen cannot open, show why and wait for `Enter`. |
+| `automexia review --wait [<FOLDER>]` | As the first form, but if the screen cannot open, show why and wait for `Enter`. The `Ctrl+Shift+R` shortcut uses it for the tab it opens. |
+
+`FOLDER`, the current one by default, is the clone whose commits and recorded
+decisions join the search, and where branches and trials are made.
 
 It exits with 1 when `gh` is missing or not signed in, or the extension is
 switched off, and with 2 for a usage mistake.

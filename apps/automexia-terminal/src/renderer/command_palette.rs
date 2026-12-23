@@ -231,10 +231,11 @@ const SHORTCUT_APPEARANCE: &str = "Alt+Shift+T";
 const SHORTCUT_CONNECTION_HUB: &str = "Cmd+Shift+H";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_CONNECTION_HUB: &str = "Ctrl+Shift+H";
-const SHORTCUT_GIT_SCREEN: &str = if cfg!(target_os = "macos") {
-    "Cmd+Shift+G"
+/// The keys of the screens that open in a tab: the Git screen, then Reviews.
+const SCREEN_SHORTCUTS: [&str; 2] = if cfg!(target_os = "macos") {
+    ["Cmd+Shift+G", "Cmd+Shift+R"]
 } else {
-    "Ctrl+Shift+G"
+    ["Ctrl+Shift+G", "Ctrl+Shift+R"]
 };
 #[cfg(target_os = "macos")]
 const SHORTCUT_SSH_PICKER: &str = "Cmd+Shift+J";
@@ -321,6 +322,7 @@ enum CommandIcon {
     Connections,
     SshConnect,
     GitBranch,
+    Review,
     Extension,
     Font,
     TabColor,
@@ -676,6 +678,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::GitBranch,
             accent: UiAccent::Cyan,
         },
+        OpenReviews => RowPresentation {
+            icon: CommandIcon::Review,
+            accent: UiAccent::Cyan,
+        },
         OpenConnections => RowPresentation {
             icon: CommandIcon::Connections,
             accent: UiAccent::Blue,
@@ -968,8 +974,13 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         title: "Git screen",
-        shortcut: SHORTCUT_GIT_SCREEN,
+        shortcut: SCREEN_SHORTCUTS[0],
         action: PaletteAction::OpenGitScreen,
+    },
+    Command {
+        title: "Reviews",
+        shortcut: SCREEN_SHORTCUTS[1],
+        action: PaletteAction::OpenReviews,
     },
     Command {
         title: "Connection Hub",
@@ -2291,6 +2302,14 @@ fn draw_command_icon(
             canvas.line(7.0, 8.0, 7.0, 14.0);
             canvas.line(16.0, 10.0, 16.0, 11.0);
             canvas.line(16.0, 11.0, 7.0, 14.0);
+        }
+        // A remark with a tick: what is waiting to be read and answered.
+        CommandIcon::Review => {
+            canvas.outline(2.0, 3.0, 18.0, 13.0, 3.0);
+            canvas.line(6.0, 16.0, 6.0, 20.0);
+            canvas.line(6.0, 20.0, 11.0, 16.0);
+            canvas.line(7.0, 9.5, 10.0, 12.5);
+            canvas.line(10.0, 12.5, 15.0, 6.5);
         }
         CommandIcon::Connections => {
             canvas.outline(2.0, 3.0, 18.0, 6.0, 2.5);

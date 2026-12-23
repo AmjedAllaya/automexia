@@ -1692,6 +1692,8 @@ terminals, SSH and WSL remain external evidence.
 ### reviews
 
 The review screen shows text written by strangers and uses a person's sign-in.
+Opening it from a shortcut starts a typed program, passes a folder only when it
+is one of this computer, and takes nothing a remote shell reported.
 Treat every title, body, comment, path and patch line as hostile: prove none can
 control the terminal, and that a repository or commit name cannot change which
 address is asked. Assert the exact arguments of every request, that nothing
