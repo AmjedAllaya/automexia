@@ -1171,6 +1171,16 @@
       "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"g\"), location: Standard }"
     },
     {
+      "action": "OpenReviews",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(ALT_SCREEN | VI | SEARCH)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Character(\"r\"), location: Standard }"
+    },
+    {
       "action": "OpenActionCenter",
       "effective": true,
       "mode": "BindingMode(0x0)",
@@ -1809,6 +1819,16 @@
       "platform": "Windows",
       "profile": "automexia",
       "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Named(F6), location: Standard }"
+    },
+    {
+      "action": "SetTabColor",
+      "effective": true,
+      "mode": "BindingMode(0x0)",
+      "not_mode": "BindingMode(ALT_SCREEN | VI | SEARCH)",
+      "origin": "built_in_or_legacy_user",
+      "platform": "Windows",
+      "profile": "automexia",
+      "trigger": "ModifiersState(SHIFT | CONTROL)+Keycode { key: Named(F11), location: Standard }"
     },
     {
       "action": "RestorePreviousSession",

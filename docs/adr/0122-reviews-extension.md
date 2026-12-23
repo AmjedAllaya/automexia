@@ -68,6 +68,12 @@ behavior with its own authority.
    sandbox, and the guide says so. The last command typed for each
    repository is kept in a private file.
 
+The application opens it too: `Ctrl+Shift+R` (`Cmd+Shift+R` on macOS), or
+**Reviews** in the command palette, starts `automexia review --wait` in a new
+tab, as the Git screen's shortcut does (ADR 0119). Reviews come from the
+person's accounts, so a pane without a known folder of this computer still
+opens them, without a folder.
+
 ## Alternatives considered
 
 - *Calling the GitHub API directly.* It needs a registered sign-in app, token
