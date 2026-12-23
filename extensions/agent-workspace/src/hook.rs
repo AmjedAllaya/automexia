@@ -9,14 +9,16 @@
 //! unless the user chose [`ErrorMode::Deny`].
 
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::adapter::adapter_for;
 use crate::agent::{AgentKind, PaneId};
+use crate::checkpoint;
 use crate::event::Outcome;
 use crate::protocol::HookRequest;
 use crate::spool::{AwaitError, Spool, HOST_STALE_AFTER};
+use crate::worktree::SystemGit;
 use crate::MAX_MESSAGE_BYTES;
 
 /// Extra time to wait beyond the host's own approval timeout.
@@ -37,6 +39,8 @@ pub const SPOOL_ENV: &str = "AUTOMEXIA_AGENT_SPOOL";
 pub const PANE_ENV: &str = "AUTOMEXIA_AGENT_PANE";
 /// `deny` blocks gated calls when the host cannot answer; anything else defers.
 pub const ON_ERROR_ENV: &str = "AUTOMEXIA_AGENT_ON_ERROR";
+/// `on` saves a checkpoint of the project before each prompt.
+pub const CHECKPOINTS_ENV: &str = "AUTOMEXIA_AGENT_CHECKPOINTS";
 /// Any non-empty value prints a diagnostic note when a hook says nothing.
 pub const DEBUG_ENV: &str = "AUTOMEXIA_AGENT_DEBUG";
 
@@ -71,6 +75,8 @@ pub struct HookConfig {
     /// The spool directory, from the pane's environment.
     pub spool_dir: Option<PathBuf>,
     pub on_error: ErrorMode,
+    /// Save a copy of the project's files before each prompt.
+    pub checkpoints: bool,
     /// Longest wait for an answer, whatever the host announces.
     pub max_wait: Duration,
 }
@@ -104,6 +110,7 @@ pub fn config_from_env(env: &dyn Fn(&str) -> Option<String>) -> HookConfig {
             Some("deny") => ErrorMode::Deny,
             _ => ErrorMode::Defer,
         },
+        checkpoints: get(CHECKPOINTS_ENV).as_deref() == Some("on"),
         max_wait: MAX_HOOK_WAIT,
     }
 }
@@ -163,6 +170,27 @@ pub fn run_hook(agent: AgentKind, payload: &[u8], config: &HookConfig) -> HookRu
         // Not started by Automexia: stay out of the way.
         return HookRun::silent(None);
     };
+    // Saved before the board is told anything: a checkpoint needs no board.
+    let missed = config
+        .checkpoints
+        .then(|| std::env::current_dir().ok())
+        .flatten()
+        .and_then(|folder| {
+            checkpoint::on_prompt(SystemGit::new(), agent, payload, &folder)
+        });
+    let mut run = report(agent, payload, config, pane, dir);
+    run.note = run.note.or(missed);
+    run
+}
+
+/// Tell the board about one event and wait for its answer where one is due.
+fn report(
+    agent: AgentKind,
+    payload: &[u8],
+    config: &HookConfig,
+    pane: &PaneId,
+    dir: &Path,
+) -> HookRun {
     let adapter = adapter_for(agent);
     let event = match adapter.parse(payload) {
         Ok(event) => event,
@@ -235,6 +263,7 @@ mod tests {
             pane: Some(PaneId::new("inst-1").unwrap()),
             spool_dir: Some(dir.to_path_buf()),
             on_error,
+            checkpoints: false,
             max_wait: Duration::from_secs(3),
         }
     }
@@ -284,6 +313,7 @@ mod tests {
             pane: None,
             spool_dir: None,
             on_error: ErrorMode::Deny,
+            checkpoints: true,
             max_wait: Duration::from_secs(1),
         };
         assert_eq!(
@@ -323,6 +353,9 @@ mod tests {
             };
             assert_eq!(config_from_env(&env).on_error, mode);
         }
+        let on = |name: &str| (name == CHECKPOINTS_ENV).then(|| "on".to_owned());
+        assert!(config_from_env(&on).checkpoints);
+        assert!(!config_from_env(&|_| None).checkpoints, "only when asked");
     }
 
     #[test]

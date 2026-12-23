@@ -30,7 +30,7 @@ impl fmt::Display for ConfigurationError {
 impl std::error::Error for ConfigurationError {}
 
 /// `[agents]` as it is written in the file.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Table {
     /// Make new panes known to the agent workspace.
@@ -39,6 +39,14 @@ struct Table {
     /// What an agent's hook does when Automexia cannot be asked.
     #[serde(default)]
     on_error: ErrorMode,
+    /// Save a copy of the project's files before each prompt.
+    #[serde(default = "saved")]
+    checkpoints: bool,
+}
+
+/// `checkpoints` is on when the file does not say.
+fn saved() -> bool {
+    true
 }
 
 /// The settings `table` describes. An absent table is the default: off, and a
@@ -55,6 +63,7 @@ pub fn settings_from_table(
     Ok(Settings {
         enabled: parsed.enabled,
         on_error: parsed.on_error,
+        checkpoints: parsed.checkpoints,
     })
 }
 
@@ -64,6 +73,7 @@ pub fn settings_to_table(settings: Settings) -> toml::Table {
     let table = Table {
         enabled: settings.enabled,
         on_error: settings.on_error,
+        checkpoints: settings.checkpoints,
     };
     match toml::Value::try_from(table) {
         Ok(toml::Value::Table(table)) => table,
@@ -88,6 +98,7 @@ mod tests {
         let absent = settings_from_table(None).unwrap();
         assert!(!absent.enabled);
         assert_eq!(absent.on_error, ErrorMode::Defer);
+        assert!(absent.checkpoints, "on once the workspace is on");
         assert_eq!(parse("").unwrap(), absent, "an empty table is the default");
     }
 
@@ -100,6 +111,7 @@ mod tests {
             parse("on-error = \"defer\"").unwrap().on_error,
             ErrorMode::Defer
         );
+        assert!(!parse("checkpoints = false").unwrap().checkpoints);
     }
 
     #[test]
@@ -135,6 +147,7 @@ mod tests {
             Settings {
                 enabled: true,
                 on_error: ErrorMode::Deny,
+                checkpoints: false,
             },
         ] {
             let table = settings_to_table(settings);

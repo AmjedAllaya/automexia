@@ -29,7 +29,7 @@ unlisted product capability is available.
 | Chats | `amx chat` keeps copies of ChatGPT, Claude and Gemini chats from their exports, to search, mark and write to Markdown, on your computer only | [Chats](user-guide/chats.md) |
 | AI app connector | `amx mcp` lets Claude, Codex, Gemini and other apps list and read your reviews, draft comments only you send, and save a chat; off until turned on | [Connector](user-guide/connector.md) |
 | Repository navigation | `amx repo` opens GitHub.com/GitLab.com repository or issue pages from local Git metadata, with offline preview | [Open a repository](user-guide/open-repository.md) |
-| Agent workspace | First version, off by default: shows which AI coding agent pane is working or waiting and answers approvals from one terminal board | [Agent workspace](user-guide/agent-workspace.md) |
+| Agent workspace | First version, off by default: shows which AI coding agent pane is working or waiting, answers approvals from one terminal board, and saves a restorable copy of the project before each prompt | [Agent workspace](user-guide/agent-workspace.md) |
 | Local and inline images | Bounded local raster preview plus Sixel, Kitty, and iTerm2 protocol images | [Image previews](IMAGE-PREVIEWS.md) |
 | OpenSSH interoperability | Ordinary system OpenSSH use and explicit, reviewed local inventory behavior described in the public guide | [Remote connections](guide/remote-connections.md), [SSH inventory](SSH-INVENTORY.md) |
 | Accessibility | Keyboard-only operation, focus models, high-contrast support, reduced motion, and renderer-neutral accessibility semantics | [Accessibility](ACCESSIBILITY.md) |
