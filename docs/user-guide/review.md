@@ -2,9 +2,9 @@
 
 The review screen lists the GitHub pull requests, GitLab merge requests and
 Azure DevOps pull requests waiting for you, reads them in the terminal, sends
-your review and merges. It changes something on those services only when you
-ask: sending a review or a reply, resolving a conversation, merging, or running
-failed checks again.
+your review and merges. It also lists the issues assigned to you. It changes
+something on those services only when you ask: sending a review or a reply,
+resolving a conversation, merging, or running failed checks again.
 
 ## Set up
 
@@ -73,6 +73,7 @@ changed, so its age is from when it was opened.
 | `j` `k`, arrows | Move |
 | `Enter` | Open the pull request |
 | `/` | Search, or open a pull request by name |
+| `i` | Show the [issues assigned to you](#issues-assigned-to-you) |
 | `o` | Open it in the web browser |
 | `R` | Ask again |
 | `?` | Show the keys |
@@ -99,6 +100,26 @@ space cannot be given to `repo:` or `project:`.
 
 To open one directly, give `/` its name, `acme/web#41`, `group/project!41` or
 `project/repository!41`, or paste its web address.
+
+## Issues assigned to you
+
+Press `i` in the list for the open issues assigned to you on GitHub and GitLab
+and the work items assigned to you on Azure DevOps, the newest change first. An
+account shows up to 50. A work item is listed until it is Closed, Done or
+Removed.
+
+`Enter` reads one with its description and its first 100 comments, and `o`
+opens it in the web browser. Nothing is written to the service.
+
+`b` starts a branch for it in the folder you opened Reviews in, which has to be
+a clone of its repository (for a work item, of any repository of its project).
+The branch is named from the number and the title, such as
+`12-fix-login-button`, and starts from the remote's default branch as last
+fetched. The screen says both and waits for `y`, then creates the branch and
+switches to it with `git switch`, so your Git hooks run as usual. It is not
+pushed. When the name is taken, or your uncommitted changes are in the way,
+Git refuses, nothing changes and the screen says why. To undo it, switch back
+with `git switch -` and remove it with `git branch -d <name>`.
 
 ## A pull request
 

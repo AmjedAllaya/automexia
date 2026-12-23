@@ -8,12 +8,15 @@ pub mod model;
 pub mod steps;
 pub mod trying;
 pub mod view;
+pub mod work;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod work_tests;
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use automexia_git_screen::screen::keys::Parser;
@@ -22,10 +25,11 @@ use automexia_git_screen::screen::terminal::Terminal;
 use crate::decision;
 use crate::fix::Change;
 use crate::forge::{Error, Forge, Source};
+use crate::issues::Issue;
 use crate::merge::{Merged, Method};
 use crate::suggest::Suggestions;
 use crate::trial::{self, Outcome, Trials};
-use crate::{inbox, pull, submit};
+use crate::{inbox, issues, pull, submit};
 
 use drafted::Drafted;
 
@@ -275,6 +279,33 @@ fn open_named(
     Ok(())
 }
 
+/// Read one issue with what was written on it.
+fn read_issue(model: &mut Model, sources: &[Source], issue: &Issue) -> Result<(), Error> {
+    let forge = &source(sources, issue.account)?.forge;
+    let discussion = forge.discussion(issue)?;
+    model.show_issue(issue.clone(), discussion);
+    Ok(())
+}
+
+/// The folder a branch is started in.
+fn here(model: &Model) -> Result<&Path, Error> {
+    let here = model.work.here.as_deref();
+    here.ok_or_else(|| Error::Refused("This folder cannot be read.".to_owned()))
+}
+
+/// Say where a branch for `issue` would start, and ask before making it.
+fn prepare_branch(model: &mut Model, issue: &Issue) -> Result<(), Error> {
+    let (_, from) = issues::start_point(here(model)?, issue).map_err(Error::Refused)?;
+    model.ask_to_start(issue, &from);
+    Ok(())
+}
+
+fn start_branch(model: &mut Model, issue: &Issue) -> Result<(), Error> {
+    let done = issues::start_branch(here(model)?, issue).map_err(Error::Refused)?;
+    model.notice = Some(Notice::Info(done));
+    Ok(())
+}
+
 /// Do what a key asked for. A failure is shown and changes nothing else.
 pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
     let done: Result<(), Error> = match effect {
@@ -309,6 +340,13 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::Resolve { node, resolved } => resolve(model, sources, node, *resolved),
         Effect::Apply { path, change } => apply(model, sources, path, change),
         Effect::Record { written } => record(model, sources, written),
+        Effect::Issues => issues::load(sources).map(|found| model.show_issues(found)),
+        Effect::ReadIssue { issue } => read_issue(model, sources, issue),
+        Effect::PrepareBranch { issue } => prepare_branch(model, issue),
+        Effect::StartBranch { issue } => start_branch(model, issue),
+        Effect::BrowseIssue { issue } => source(sources, issue.account)
+            .and_then(|source| source.forge.browse_issue(issue))
+            .map(|()| model.notice = Some(Notice::Info("Opened on the web.".to_owned()))),
         Effect::Commits => commits(model, sources),
         Effect::Commit { sha } => commit(model, sources, sha),
         Effect::Browse {
@@ -335,6 +373,7 @@ pub fn run(
     let mut drafted = Drafted::new(drafts);
     let mut model = Model::default();
     let here = std::env::current_dir().ok();
+    model.work.here.clone_from(&here);
     let mut trials = Trier::new(trials, here, &mut model);
     let mut terminal = Terminal::enter()?;
     let (columns, rows) = terminal.size();

@@ -14,6 +14,7 @@ mod ci;
 pub mod cli;
 mod diff;
 mod inbox;
+mod issues;
 mod load;
 mod merge;
 mod write;
@@ -31,7 +32,8 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use crate::forge::{Error, Forge, Found, Kind, Verb};
-use crate::inbox::is_azure_repository;
+use crate::inbox::{is_azure_name, is_azure_repository};
+use crate::issues::{Discussion, Issue};
 use crate::merge::{Gate, Merged, Method};
 use crate::pull::PullRequest;
 use crate::submit::Review;
@@ -185,6 +187,12 @@ impl AzureDevOps {
         Ok(self.me.get_or_init(|| id))
     }
 
+    fn view_on_the_web(&self, address: &str) -> Result<(), Error> {
+        (self.open)(address).map_err(|_| {
+            Error::Refused(format!("Azure DevOps: no browser opened. See {address}"))
+        })
+    }
+
     /// The address of a pull request on the web.
     fn address(&self, repository: &str, number: u64) -> Result<String, Error> {
         let (project, name) = names(repository)?;
@@ -268,9 +276,26 @@ impl Forge for AzureDevOps {
     }
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
-        let address = self.address(repository, number)?;
-        (self.open)(&address).map_err(|_| {
-            Error::Refused(format!("Azure DevOps: no browser opened. See {address}"))
-        })
+        self.view_on_the_web(&self.address(repository, number)?)
+    }
+
+    fn assigned(&self) -> Result<(Vec<Issue>, bool), Error> {
+        issues::assigned(self.api.as_ref())
+    }
+
+    fn discussion(&self, issue: &Issue) -> Result<Discussion, Error> {
+        issues::discussion(self.api.as_ref(), issue)
+    }
+
+    fn browse_issue(&self, issue: &Issue) -> Result<(), Error> {
+        if !is_azure_name(&issue.repository) {
+            return Err(Error::Unreadable("the work item"));
+        }
+        self.view_on_the_web(&format!(
+            "https://dev.azure.com/{}/{}/_workitems/edit/{}",
+            encode(&self.organization),
+            encode(&issue.repository),
+            issue.number
+        ))
     }
 }

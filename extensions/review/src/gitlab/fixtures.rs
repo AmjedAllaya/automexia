@@ -130,6 +130,12 @@ const JOBS: &str = r#"[
 const TRACE: &str = "section_start:1:test\r\u{1b}[0KRunning tests\n\
 login page opens\nsection_end:2:test\r\u{1b}[0K\nERROR: Job failed: exit code 1\n";
 
+const ISSUES: &str = r#"[{"iid":5,"title":"Shorten the token",
+"updated_at":"2026-12-22T12:00:00.000Z","labels":["security"],
+"references":{"full":"acme/tools/web#5"}},
+{"iid":6,"title":"Not a project","updated_at":"2026-12-22T12:00:00.000Z",
+"references":{"full":"--web#6"}}]"#;
+
 fn answer(path: &str, asked_for_changes: bool) -> Option<String> {
     let request = path.strip_prefix(PATH);
     let text = match request {
@@ -222,6 +228,17 @@ impl Api for Fake {
         if let (true, Some(head)) = (path.ends_with("/discussions"), self.suggests) {
             return Ok(suggesting(head).into_bytes());
         }
+        if path == "issues" {
+            return Ok(ISSUES.as_bytes().to_vec());
+        }
+        if path.ends_with("acme%2Ftools%2Fweb/issues/5") {
+            return Ok(br#"{"description":"The token is kept too long."}"#.to_vec());
+        }
+        if path.ends_with("acme%2Ftools%2Fweb/issues/5/notes") {
+            let notes = r#"[{"author":{"username":"kim"},"body":"changed the title",
+                "system":true},{"author":{"username":"kim"},"body":"An hour is enough."}]"#;
+            return Ok(notes.as_bytes().to_vec());
+        }
         if path == "merge_requests" {
             return Ok(list(fields).into_bytes());
         }
@@ -272,6 +289,13 @@ impl Api for Fake {
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
         if let Ok(mut sent) = self.sent.lock() {
             sent.push((format!("BROWSE {repository}!{number}"), String::new()));
+        }
+        Ok(())
+    }
+
+    fn browse_issue(&self, repository: &str, number: u64) -> Result<(), Error> {
+        if let Ok(mut sent) = self.sent.lock() {
+            sent.push((format!("BROWSE {repository}#{number}"), String::new()));
         }
         Ok(())
     }

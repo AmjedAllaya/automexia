@@ -316,3 +316,27 @@ fn the_command_of_each_repository_is_remembered() {
     assert_eq!(commands["acme/api"], "cargo test -p api");
     assert_eq!(commands.len(), 2);
 }
+
+#[test]
+fn an_azure_devops_address_names_its_project() {
+    for (address, project) in [
+        ("https://dev.azure.com/acme/Web%20Shop/_git/api", "web shop"),
+        ("https://acme@dev.azure.com/acme/Shop/_git/api", "shop"),
+        ("git@ssh.dev.azure.com:v3/acme/Shop/api", "shop"),
+        ("https://acme.visualstudio.com/Shop/_git/api", "shop"),
+        (
+            "https://acme.visualstudio.com/DefaultCollection/Shop/_git/api",
+            "shop",
+        ),
+        // Left out, because the repository has the project's name.
+        ("https://dev.azure.com/acme/_git/Shop", "shop"),
+        ("https://acme@dev.azure.com/acme/_git/Shop", "shop"),
+        ("https://acme.visualstudio.com/_git/Shop", "shop"),
+    ] {
+        assert_eq!(
+            azure_project(address).as_deref(),
+            Some(project),
+            "{address}"
+        );
+    }
+}
