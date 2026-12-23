@@ -65,6 +65,7 @@ the change one at a time.
 | `Space`, `a` | In the stashes: restore one, or restore and keep it | `git stash apply` |
 | `d` | In the stashes: drop one, after asking | `git stash drop` |
 | `y` | In the history: copy the commit onto your branch, after asking | `git cherry-pick` |
+| `b` | Show who last changed each line of the file | `git blame` |
 | `/` | In the history: search | `git log` |
 | `a` | In the history: show every branch | `git log --all` |
 | `t` | In the history: revert the commit, after asking | `git revert` |
@@ -201,6 +202,16 @@ newer. The screen never force-pushes `main`, `master`, `trunk`, `develop`,
 `development` or the remote's default branch, and leaves a branch that pushes
 elsewhere or follows another name to `git`.
 
+## Who changed a line
+
+Press `b` on a changed file to see it with the commit, author and age beside
+each run of lines; the line below the file names the selected line's commit.
+`Enter` opens that commit in the history. Lines you have not committed show as
+**you**.
+
+In the history, `b` shows the file as it was at the selected commit: the first
+one it changed, or the one you have scrolled to while reading the change.
+
 ## Setting work aside
 
 `s` in the changes puts them away for later: `a` takes every change, new files
@@ -277,5 +288,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Reordering or squashing commits, blame, worktrees and pull requests are not
-part of this screen. Use `git` for them.
+Reordering or squashing commits, worktrees and pull requests are not part of
+this screen. Use `git` for them.

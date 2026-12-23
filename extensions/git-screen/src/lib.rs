@@ -21,9 +21,11 @@
 //! * [`history`] reads the commits, and [`branches`] reads and changes branches.
 //! * [`sync`] fetches, rebases, updates a branch and safely replaces a remote one.
 //! * [`stash`] sets changes aside and brings them back.
+//! * [`blame`] says who last changed each line.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod actions;
+pub mod blame;
 pub mod branches;
 pub mod checks;
 pub mod command;

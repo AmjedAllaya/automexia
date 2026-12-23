@@ -165,6 +165,7 @@ impl Model {
             }
             Key::Char('t') => self.ask_revert(),
             Key::Char('y') => self.ask_copy(),
+            Key::Char('b') => return self.ask_blame(),
             Key::Char('n') => {
                 if let Some(commit) = history.commit() {
                     self.mode = Mode::Name {
