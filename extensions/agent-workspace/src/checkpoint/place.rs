@@ -81,42 +81,42 @@ fn is_linux_path(text: &str) -> bool {
 impl Place {
     /// The folder an agent's event names, for a hook whose own folder is
     /// `process`. `None` when the two cannot be matched.
-    pub fn for_hook(
-        reported: Option<&str>,
-        process: &Path,
-        windows: bool,
-    ) -> Option<Self> {
+    ///
+    /// The forms of the two paths tell the systems apart: only a Windows
+    /// process has a drive or a share as its folder.
+    pub fn for_hook(reported: Option<&str>, process: &Path) -> Option<Self> {
         let reported = reported?;
-        if windows && is_linux_path(reported) {
-            return match wsl_share(process) {
-                Some(share) => Some(share.place(Some(reported))),
-                // A Windows drive mounted in WSL (`/mnt/c/...`): the hook
-                // already runs in the same folder under its Windows name.
-                None => process
-                    .is_absolute_windows()
-                    .then(|| Self::Here(process.into())),
-            };
+        if is_linux_path(reported) {
+            if let Some(share) = wsl_share(process) {
+                return Some(share.place(Some(reported)));
+            }
+            // A Windows drive mounted in WSL (`/mnt/c/...`): the hook already
+            // runs in the same folder under its Windows name.
+            if process.is_absolute_windows() {
+                return Some(Self::Here(process.into()));
+            }
         }
-        let absolute = Path::new(reported).is_absolute()
-            || (windows && Path::new(reported).is_absolute_windows());
+        // `has_root` also covers Linux and macOS paths when this is judged on
+        // Windows, where they would not count as absolute.
+        let absolute =
+            Path::new(reported).has_root() || Path::new(reported).is_absolute_windows();
         absolute.then(|| Self::Here(reported.into()))
     }
 
     /// The folder a person named on the command line, or the one they are in.
-    pub fn for_command(named: Option<&Path>, process: &Path, windows: bool) -> Self {
-        if windows {
-            let linux = named
-                .and_then(Path::to_str)
-                .filter(|text| is_linux_path(text));
-            if let (Some(linux), Some(share)) = (linux, wsl_share(process)) {
-                return share.place(Some(linux));
-            }
-            let folder = named.map_or_else(|| process.to_owned(), |n| process.join(n));
-            if let Some(share) = wsl_share(&folder) {
-                return share.place(None);
-            }
+    pub fn for_command(named: Option<&Path>, process: &Path) -> Self {
+        let linux = named
+            .and_then(Path::to_str)
+            .filter(|text| is_linux_path(text));
+        if let (Some(linux), Some(share)) = (linux, wsl_share(process)) {
+            return share.place(Some(linux));
         }
-        Self::Here(named.map_or_else(|| process.to_owned(), |named| process.join(named)))
+        let folder =
+            named.map_or_else(|| process.to_owned(), |named| process.join(named));
+        match wsl_share(&folder) {
+            Some(share) => share.place(None),
+            None => Self::Here(folder),
+        }
     }
 
     /// The folder as Git is to be given it.
@@ -221,13 +221,13 @@ mod tests {
     fn a_hook_uses_the_folder_its_agent_names() {
         let here = Path::new("/somewhere/else");
         assert_eq!(
-            Place::for_hook(Some("/work/app"), here, false),
+            Place::for_hook(Some("/work/app"), here),
             Some(Place::Here("/work/app".into()))
         );
-        assert_eq!(Place::for_hook(Some("app"), here, false), None, "relative");
-        assert_eq!(Place::for_hook(None, here, false), None);
+        assert_eq!(Place::for_hook(Some("app"), here), None, "relative");
+        assert_eq!(Place::for_hook(None, here), None);
         assert_eq!(
-            Place::for_hook(Some(r"C:\code\app"), Path::new(r"C:\code\app"), true),
+            Place::for_hook(Some(r"C:\code\app"), Path::new(r"C:\code\app")),
             Some(Place::Here(r"C:\code\app".into()))
         );
     }
@@ -237,21 +237,17 @@ mod tests {
         for share in [UBUNTU, r"\\wsl$\Ubuntu"] {
             let process = format!(r"{share}\home\sam\app");
             assert_eq!(
-                Place::for_hook(Some("/home/sam/app"), Path::new(&process), true),
+                Place::for_hook(Some("/home/sam/app"), Path::new(&process)),
                 Some(wsl("Ubuntu", share, "/home/sam/app"))
             );
         }
         // A Windows drive seen from WSL is the hook's own folder.
         assert_eq!(
-            Place::for_hook(Some("/mnt/c/code/app"), Path::new(r"C:\code\app"), true),
+            Place::for_hook(Some("/mnt/c/code/app"), Path::new(r"C:\code\app")),
             Some(Place::Here(r"C:\code\app".into()))
         );
         assert_eq!(
-            Place::for_hook(Some("/home/sam"), Path::new("relative"), true),
-            None
-        );
-        assert_eq!(
-            Place::for_hook(Some("/home/sam"), Path::new(r"\\server\share\x"), true),
+            Place::for_hook(Some("/home/sam"), Path::new(r"\\server\share\x")),
             Some(Place::Here(r"\\server\share\x".into())),
             "another share is not a distribution"
         );
@@ -260,20 +256,20 @@ mod tests {
     #[test]
     fn a_command_works_in_the_current_or_the_named_folder() {
         assert_eq!(
-            Place::for_command(None, Path::new("/work/app"), false),
+            Place::for_command(None, Path::new("/work/app")),
             Place::Here("/work/app".into())
         );
         assert_eq!(
-            Place::for_command(Some(Path::new("sub")), Path::new("/work"), false),
+            Place::for_command(Some(Path::new("sub")), Path::new("/work")),
             Place::Here(Path::new("/work").join("sub"))
         );
         let inside = format!(r"{UBUNTU}\home\sam\app");
         assert_eq!(
-            Place::for_command(None, Path::new(&inside), true),
+            Place::for_command(None, Path::new(&inside)),
             wsl("Ubuntu", UBUNTU, "/home/sam/app")
         );
         assert_eq!(
-            Place::for_command(Some(Path::new("/srv/other")), Path::new(&inside), true),
+            Place::for_command(Some(Path::new("/srv/other")), Path::new(&inside)),
             wsl("Ubuntu", UBUNTU, "/srv/other")
         );
     }
