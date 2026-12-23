@@ -104,6 +104,20 @@ space cannot be given to `repo:` or `project:`.
 To open one directly, give `/` its name, `acme/web#41`, `group/project!41` or
 `project/repository!41`, or paste its web address.
 
+The same search also looks in places that are on your computer, and lists what
+holds every word under the pull requests, ten of each:
+
+- **Commits in this folder:** the messages of commits on any branch of the
+  clone you opened Reviews in.
+- **Decisions in this folder:** its [recorded decisions](#decisions), as they
+  are in your checkout.
+- **Saved chats:** the chats you imported, while **Chats** is turned on under
+  Extensions.
+
+Words with a colon, such as `repo:acme/web`, are for the services and are left
+out here. `Enter` on one of these reads it, and `Esc` goes back. What is on your
+computer is still listed when no service can be asked.
+
 ## Issues assigned to you
 
 Press `i` in the list for the open issues assigned to you on GitHub and GitLab
