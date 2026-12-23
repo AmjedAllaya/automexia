@@ -22,6 +22,7 @@ members = [
     "extensions/devops-openshift",
     "extensions/devops-teleport",
     "extensions/devops-ssh",
+    "extensions/git-screen",
     "automexia-image",
     "automexia-ui-model",
     "sugarloaf",
@@ -88,6 +89,7 @@ shell-integration-environment = "AUTOMEXIA_SHELL_INTEGRATION"
 [workspace.dependencies]
 accesskit = "=0.25.1"
 automexia-agent-workspace = { path = "extensions/agent-workspace", version = "0.0.6-alpha" }
+automexia-git-screen = { path = "extensions/git-screen", version = "0.0.6-alpha" }
 automexia-keybindings = { path = "automexia-keybindings", version = "0.0.6-alpha" }
 automexia-extension-api = { path = "automexia-extension-api", version = "0.0.6-alpha" }
 automexia-extension-runtime = { path = "automexia-extension-runtime", version = "0.0.6-alpha" }
