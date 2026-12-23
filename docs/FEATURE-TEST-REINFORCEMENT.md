@@ -1636,6 +1636,8 @@ choice of them with the content worked out without building a patch, and cover
 missing final line feeds, converted line endings, new and deleted files, and a
 file that changed after it was shown. History searches take typed text as a
 literal value, never as an option or a pattern, and a revert is refused for a
-commit that is not on the current branch. Pasted text and split input
+commit that is not on the current branch. A switch that Git refuses leaves the
+branch and the changes as they were, and each branch change is undone to the
+same commits, upstream and unsaved content. Pasted text and split input
 sequences must never press a key that changes anything. Windows consoles, macOS
 terminals, SSH and WSL remain external evidence.

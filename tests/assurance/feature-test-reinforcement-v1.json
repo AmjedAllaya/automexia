@@ -1061,6 +1061,8 @@
         "extensions/git-screen/src/screen/line_tests.rs",
         "extensions/git-screen/src/history.rs",
         "extensions/git-screen/src/screen/history_tests.rs",
+        "extensions/git-screen/src/branches.rs",
+        "extensions/git-screen/src/screen/branch_tests.rs",
         "extensions/git-screen/src/property_tests.rs",
         "extensions/git-screen/benches/screen.rs"
       ],

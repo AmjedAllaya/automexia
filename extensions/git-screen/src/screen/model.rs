@@ -5,11 +5,13 @@
 //! key can be tested without either.
 
 use crate::actions;
+use crate::branches::Branch;
 use crate::checks::Findings;
 use crate::diff::Diff;
 use crate::history::Commit;
 use crate::patch::Patch;
 use crate::pick::{Chosen, Way};
+use crate::screen::branches::Branches;
 use crate::screen::history::History;
 use crate::screen::keys::Key;
 use crate::status::{Entry, RepoPath, Status};
@@ -37,6 +39,7 @@ pub enum View {
     Changes,
     /// The commits.
     History,
+    Branches,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,6 +183,18 @@ pub enum Effect {
     Pull,
     /// Take a commit back with a new one.
     Revert(Box<Commit>),
+    /// Check out a branch, setting unsaved changes aside first if asked.
+    Switch {
+        branch: Box<Branch>,
+        set_aside: bool,
+    },
+    /// Make a branch here, or at `start`.
+    NewBranch {
+        name: String,
+        start: Option<String>,
+    },
+    DeleteBranches(Vec<Branch>),
+    Merge(Box<Branch>),
     /// Ask what undoing this step of the journal would change.
     PreviewUndo(Box<Step>),
     Undo(Box<Step>),
@@ -213,6 +228,17 @@ pub enum Mode {
     Search {
         area: TextArea,
     },
+    /// The box that names a new branch, which starts at `start` or here.
+    Name {
+        area: TextArea,
+        start: Option<String>,
+    },
+    /// A question with more answers than yes and no.
+    Choose {
+        question: String,
+        detail: Vec<String>,
+        choices: Vec<(char, &'static str, Effect)>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,6 +261,7 @@ pub struct Model {
     pub findings: Findings,
     pub view: View,
     pub history: History,
+    pub branches: Branches,
     pub rows: Vec<Row>,
     pub selected: usize,
     pub diff: Diff,
@@ -284,6 +311,7 @@ impl Model {
             findings: Findings::default(),
             view: View::Changes,
             history: History::default(),
+            branches: Branches::default(),
             rows: Vec::new(),
             selected: 0,
             diff: Diff::default(),
@@ -429,6 +457,11 @@ impl Model {
                 self.search_key(key);
                 None
             }
+            Mode::Name { .. } => {
+                self.notice = None;
+                self.name_key(key)
+            }
+            Mode::Choose { .. } => self.choose(&key),
             Mode::Help { scroll } => {
                 let scroll = *scroll;
                 self.mode = match key {
@@ -581,6 +614,7 @@ impl Model {
             Key::Char('q') | Key::Control('c') => return Some(Some(Effect::Quit)),
             Key::Char('1') => self.show_view(View::Changes),
             Key::Char('2') => self.show_view(View::History),
+            Key::Char('3') => self.show_view(View::Branches),
             Key::Char('P') => return Some(Some(Effect::Push)),
             Key::Char('p') => return Some(Some(Effect::Pull)),
             Key::Char('z') => {
@@ -602,8 +636,10 @@ impl Model {
         if let Some(effect) = self.common_key(&key) {
             return effect;
         }
-        if self.view == View::History {
-            return self.history_key(&key);
+        match self.view {
+            View::History => return self.history_key(&key),
+            View::Branches => return self.branch_key(&key),
+            View::Changes => {}
         }
         let reading = self.focus == Focus::Diff;
         if reading {
@@ -778,6 +814,25 @@ impl Model {
             self.mode = *back;
             None
         }
+    }
+
+    /// Only a listed letter agrees to anything; Enter does nothing.
+    fn choose(&mut self, key: &Key) -> Option<Effect> {
+        let Mode::Choose { choices, .. } = &self.mode else {
+            return None;
+        };
+        let chosen = match key {
+            Key::Char(pressed) => choices
+                .iter()
+                .find(|(letter, _, _)| letter == pressed)
+                .map(|(_, _, effect)| effect.clone()),
+            _ => None,
+        };
+        let stop = matches!(key, Key::Escape | Key::Control('c') | Key::Char('q' | 'n'));
+        if chosen.is_some() || stop {
+            self.mode = Mode::Browse;
+        }
+        chosen
     }
 
     fn timeline(&mut self, key: Key, selected: usize) -> Option<Effect> {
