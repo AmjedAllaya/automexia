@@ -39,7 +39,7 @@ fn configuration_table(name: &str) -> Result<Option<toml::Table>, String> {
     if product::try_config_dir_path().is_none() {
         return Err("this machine has no configuration directory".to_owned());
     }
-    let config = match Config::try_load() {
+    let config = match Config::try_load_settings() {
         Ok(config) => config,
         // No configuration file means no table: the defaults apply, as they do
         // when the application itself starts without one.

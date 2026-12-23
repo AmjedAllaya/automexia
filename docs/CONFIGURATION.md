@@ -16,11 +16,11 @@ Automexia uses one writable product root:
 
 The root contains `config.toml`, `themes/`, `extensions/`, `logs/`, and
 application-owned `state/`. Runtime font, appearance, shortcut and supported
-Settings choices use the private, versioned `state/user-preferences-v18.toml`
+Settings choices use the private, versioned `state/user-preferences-v19.toml`
 overlay. It contains explicit UI overrides, not a second general configuration.
 Version-12 preferences import only when both version-13 snapshots are absent;
 older versions import only when every newer snapshot pair is absent.
-Version 18 adds command spacing and imports version 17 without rewriting it. Version 17 adds the table overflow and value-color choices and imports version 16 without rewriting it. Version 16 adds typed, sparse core Settings overrides and imports version 15 without rewriting it. Version 15 adds bounded shared/per-tag information-bar styles and imports version 14 without rewriting it. Version 14 adds header height and imports version 13 without rewriting it. Version 13 added bounded terminal interface overrides. Version 12 added up to 16 shared color favorites. Version 11 added independent window-control style profiles. Version 10 added the
+Version 19 adds up to 16 recently applied colors and imports version 18 without rewriting it. Version 18 adds command spacing and imports version 17 without rewriting it. Version 17 adds the table overflow and value-color choices and imports version 16 without rewriting it. Version 16 adds typed, sparse core Settings overrides and imports version 15 without rewriting it. Version 15 adds bounded shared/per-tag information-bar styles and imports version 14 without rewriting it. Version 14 adds header height and imports version 13 without rewriting it. Version 13 added bounded terminal interface overrides. Version 12 added up to 16 shared color favorites. Version 11 added independent window-control style profiles. Version 10 added the
 selected theme name and validated palette. Version 9 added font and terminal palette overrides. Version 8 added command
 timestamp appearance; version 7 added inline table appearance.
 Version 6 added connected tag shapes. Older files remain unchanged
@@ -47,6 +47,13 @@ failure; see [ADR 0070](adr/0070-validated-startup-configuration.md).
 The main file must be a regular UTF-8 file no larger than 4 MiB. Each theme
 must be a regular UTF-8 file no larger than 1 MiB. Parse/read/theme failure is
 reported and runtime reload keeps the last known-good configuration.
+
+At startup there is no earlier configuration to keep, so a theme that cannot be
+used costs only its colors: the shell, keys, fonts and every other setting still
+apply, with the colors the configuration has without that theme. The same holds
+for an unreadable `[colors]` table. The report names the theme, the line and the
+color to fix. An error anywhere else in `config.toml` still starts Automexia with
+default settings.
 
 ## Settings coverage and ownership
 
@@ -138,7 +145,7 @@ blinking = false
 
 | Key | Type / default | Behavior |
 |---|---|---|
-| `working-dir` | path / unset | Initial directory. A leading `~` is the home folder of the computer running Automexia; for a folder inside WSL, pass `--cd` as a WSL argument. A folder that is missing or cannot be entered does not stop a session: it starts in the default folder and Automexia names the folder once. |
+| `working-dir` | path / unset | Initial directory. A leading `~` is the home folder of the computer running Automexia; for a folder inside WSL, pass `--cd` as a WSL argument. A folder that is missing or cannot be entered does not stop a session: it starts in the default folder and a warning names the folder once. |
 | `line-height` | float / `1.22` | Shared cell-line metric across every shell and OS; it does not insert blank PTY rows. To space commands apart instead, see [command spacing](#command-spacing). |
 | `theme` | string / empty | Loads `themes/<name>.toml`, or the built-in theme of that name (such as `obsidian-mist` or `catppuccin-mocha`) when no such file exists. |
 | `adaptive-theme` | `{ dark, light }` / unset | Names two themes selected by appearance, each a theme file or a built-in theme name. Both must load successfully. |
@@ -150,6 +157,7 @@ blinking = false
 | `ignore-selection-foreground-color` | bool / `false` | Keep cell foreground instead of the selection foreground. |
 | `confirm-before-quit` | bool / `true` | Confirm destructive application quit when required; intermediate OS-window close remains window-scoped. |
 | `copy-on-select` | bool / `false` | Copy selection automatically. Selection-aware `Ctrl+C` works independently. |
+| `program-clipboard-write` | bool / `false` | Let programs replace the clipboard with OSC 52; they can never read it. See [Terminal output permissions](#terminal-output-permissions). |
 | `hide-mouse-cursor-when-typing` | bool / `false` | Hide pointer during keyboard input. Legacy `hide-cursor-when-typing` is accepted. |
 | `draw-bold-text-with-light-colors` | bool / `false` | Map bold ANSI colors to the bright palette. |
 | `enable-scroll-bar` | bool / `true` | Show the renderer scrollbar. |
@@ -365,7 +373,9 @@ weight = 400
 
 `regular`, `bold`, `italic`, and `bold-italic` each accept `family`, `style`,
 and optional CSS-style `weight` (100…900). `style` is `"default"`, `false` to
-reuse regular, or a named face style. `symbol-map` entries use `start`, `end`,
+reuse regular, or a named face style. On macOS a named style draws that exact
+face, including a named instance of a variable font or a face inside a font
+collection. `symbol-map` entries use `start`, `end`,
 and `font-family` Unicode ranges. The default family is Cascadia Code and the
 default size is 18 pt. Runtime `Ctrl`/`Cmd` zoom applies to every open pane and
 window and is restored on the next launch. Reset clears the saved font override
@@ -392,8 +402,8 @@ oversized, linked, permission-denied, or contended file never replaces live
 configuration; Automexia reports a warning and uses the recovered snapshot or
 `config.toml` values. Invalid or newer current-version data is never replaced by an
 automatic predecessor import. To clear individual choices, use Reset. To clear all
-runtime overrides, close Automexia and move `user-preferences-v18.toml` and
-`user-preferences-v18.previous.toml` from the configuration root's `state/`
+runtime overrides, close Automexia and move `user-preferences-v19.toml` and
+`user-preferences-v19.previous.toml` from the configuration root's `state/`
 directory to a backup, together with any retained older version pairs; leaving
 older files would import their choices again. These files never store credentials, terminal contents,
 history, paths, tabs, panes, sessions, or provider state.
@@ -864,11 +874,28 @@ digest; this does not renew publisher signature trust after local profile tamper
 | `renderer.strategy` | `Events` or `Game` / `Events` | Event-driven rendering avoids continuous idle work. |
 | `renderer.disable-unfocused-render` | bool / `false` | Stop repainting unfocused windows; may delay purely visual idle updates. |
 | `renderer.disable-occluded-render` | bool / `false` | Stop repainting fully occluded windows. |
-| `renderer.use-cpu` | bool / `false` | Experimental solid-quad/glyph fallback; image overlays, filters, advanced underlines, and rounded corners are not fully equivalent. |
+| `renderer.use-cpu` | bool / `false` | Experimental solid-quad/glyph fallback; image overlays, filters, advanced underlines, and rounded corners are not fully equivalent. Linux also switches to it on its own when Vulkan cannot start; see below. |
 | `renderer.filters` | filter array / `[]` | WGPU-only shader filters. Treat third-party shader code as untrusted review input. |
 | `keyboard.disable-ctlseqs-alt` | bool / macOS true, others false | Use conventional Alt/Option word sequences instead of modified control sequences. |
 | `keyboard.ime-cursor-positioning` | bool / `true` | Place the Input Method Editor popup at the live cursor. |
 | `keyboard.forward-to-ime-modifier-mask` | modifier array / all four | Modifier set eligible for macOS IME forwarding. |
+
+### Linux without Vulkan 1.3
+
+The native Linux renderer needs the Vulkan loader (`libvulkan.so.1`) and a driver
+that offers Vulkan 1.3 for the window. Many virtual machines, containers, remote
+desktop sessions and older GPUs have neither. Automexia then starts with the CPU
+renderer, keeps the window opaque, and prints one line to standard error that
+names the reason. Nothing in your configuration or system is changed.
+
+To get GPU rendering back, install or update the Vulkan driver your distribution
+ships for your GPU. To stay on the CPU renderer and skip the GPU check at
+startup, set:
+
+```toml
+[renderer]
+use-cpu = true
+```
 
 ## Titles and developer logging
 
@@ -886,7 +913,15 @@ A named theme lives at `themes/<name>.toml`. The built-in themes need no file:
 `aurora-night`, `solar-dusk`, `forest-operator`, `arctic-glass`, `arctic-day`,
 `obsidian-mist`, `catppuccin-mocha` and `catppuccin-latte` load by name. A file
 with one of those names in `themes/` takes their place, and a broken one is
-reported instead of falling back to the bundled palette.
+reported instead of falling back to the bundled palette. `theme`,
+`adaptive-theme`, platform overrides and named profiles all look a name up this
+way. Dots are part of a name (`theme = "solar.v2"` reads `themes/solar.v2.toml`),
+a trailing `.toml` is accepted, and `"team/dark"` reads a subfolder.
+
+A theme may set only some colors. The others take the default dark palette, or,
+when its `background` is light, the colors of `arctic-day`, so a small light
+theme does not get white tab titles or near-white text. The `dim-*` colors and
+`light-foreground` follow your own colors when left out.
 
 ```toml
 [colors]
@@ -973,8 +1008,10 @@ modifier resources are not modelled and their queries are ignored.
 ## Hints
 
 Hints discover URLs/paths without executing terminal text as a shell command.
-The default rule recognizes hyperlinks and local-looking paths and opens them
-through a platform handler with `Ctrl+Alt+O`.
+The default rule recognizes hyperlinks, local-looking paths and file positions
+such as `src/main.rs:42:7`, and opens them with `Ctrl+Alt+O`. URLs and plain
+documents and folders go to the platform handler; code, scripts, programs and
+positions go to an editor, so a clicked link never runs anything.
 Keyboard labels now select for review; Enter performs the configured action.
 Tab/Shift+Tab navigate, Ctrl+Shift+C copies, Left/Right inspect long destinations,
 and Escape returns without shell input. See [keyboard hyperlinks](user-guide/hyperlinks.md)
@@ -998,6 +1035,37 @@ Built-in actions are `Open`, `Copy`, `Paste`, `Select`, and
 `MoveViModeCursor`. A command can be a string or `{ program, args }`, but matched
 terminal content is hostile input: prefer `Open`, which uses exact platform
 handler arguments without shell interpretation.
+
+### Editor for file positions
+
+`Open` sends a `file:line` link to the editor that
+[`amx edit`](user-guide/edit-file.md) uses: VS Code, unless `editor` in
+`amx.toml` names another or disables it. To use any other editor, set
+`open-file` under `[hints]`:
+
+```toml
+[hints]
+open-file = { program = "zed", args = ["{file}:{line}:{column}"] }
+```
+
+| Key | Meaning |
+|---|---|
+| `program` | A program name found on `PATH`, or a full path. A relative path is refused. |
+| `args` | At most 16 arguments of up to 1,024 bytes. `{file}`, `{line}` and `{column}` are replaced in each one. When none contains `{file}`, the file is added last. |
+| `terminal` | `true` for an editor that runs in the terminal. It opens in a new split. Defaults to `false`. |
+
+```toml
+[hints]
+open-file = { program = "nvim", args = ["+{line}"], terminal = true }
+```
+
+The program is started with exactly these arguments, without a shell. Name the
+editor itself rather than `sh`, `cmd` or `powershell`: a shell would read a file
+name as code. On Windows, give a `.cmd` launcher with its extension (for example
+`code.cmd`); it cannot be a `terminal = true` editor. In a WSL pane a terminal
+editor runs inside that distribution with the Linux path, and a desktop editor
+receives the Windows path. Give a full path when a desktop-launched Automexia
+does not see your shell's `PATH`.
 
 ## Custom bindings
 
@@ -1247,10 +1315,42 @@ entries are variable-name references and never contain saved values. See
 
 ## Terminal output permissions
 
-Terminal output cannot read, overwrite or clear the desktop clipboard with OSC 52.
-Use explicit Copy/Paste actions or their keyboard shortcuts. This also applies to
-output from remote sessions and inactive panes; focusing a window does not grant
-clipboard authority to its child programs.
+Terminal output cannot read or clear the desktop clipboard, and cannot replace
+it unless you allow that. Copy and paste with the explicit actions or their
+keyboard shortcuts.
+
+Programs such as tmux and Neovim, also over SSH, copy with a sequence called
+OSC 52. To let them, turn on Settings > Terminal & Output > Let programs copy to
+the clipboard, or set:
+
+```toml
+program-clipboard-write = true
+```
+
+The change applies to open terminals at once. While it is on:
+
+- A program can only replace the clipboard with text. It cannot read it: paste
+  requests are never answered, so paste with Automexia's own action. A program
+  that waits for an OSC 52 paste reply, such as Neovim's `"+p` over SSH, gets
+  none.
+- Only the pane you are using counts: the active pane and tab of the focused
+  window. Requests from other panes and from background windows are dropped, not
+  queued.
+- Empty or unreadable requests are ignored, so output cannot clear the
+  clipboard. One request holds at most about 750 KB of text.
+- The primary selection (`p` and `s` targets) exists on Linux only; those
+  requests do nothing on Windows and macOS.
+
+Anything that can print to the pane you are using can then replace your
+clipboard, including a remote host or a file you `cat`. Check text before you
+paste it into another application.
+
+The device report (`CSI c`) lists clipboard access (`52`) only while this is on,
+so programs that ask know whether copying works. Restart a program that asked
+before you changed the setting. Automexia does not claim selective erase, which
+it does not implement. In tmux, copy mode reaches the clipboard with tmux's
+default `set-clipboard external`; programs running inside tmux also need
+`set -g set-clipboard on`.
 
 Unfinished Kitty image uploads share a per-terminal limit of eight transfers and
 64 MiB of retained payload capacity. An upload idle for ten seconds expires even

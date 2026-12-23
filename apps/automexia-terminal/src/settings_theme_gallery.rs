@@ -11,6 +11,8 @@ pub(crate) struct ThemeContext {
     pub configured: Theme,
     pub saved: Option<ThemeSelection>,
     pub font_colors: bool,
+    /// Theme names selected by config.toml.
+    pub configured_names: Vec<String>,
 }
 #[derive(Clone, Debug)]
 pub(crate) enum ThemeIntent {
@@ -20,6 +22,8 @@ pub(crate) enum ThemeIntent {
     Import,
     Export(ThemeSelection),
     SaveCopy(ThemeSelection),
+    /// Remove the local theme with this file name from the library.
+    Remove(String),
     Cancel,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +36,7 @@ pub(super) enum GalleryTarget {
     Configuration,
     Back,
     Refresh,
+    Delete,
 }
 #[derive(Default)]
 pub(super) struct Gallery {
@@ -51,6 +56,8 @@ pub(super) struct Gallery {
     preview: Rect,
     notice: String,
     busy: bool,
+    /// The local entry whose removal waits for a second press.
+    confirm_delete: Option<String>,
 }
 const ACTIONS: [GalleryTarget; 7] = [
     GalleryTarget::Apply,
@@ -61,6 +68,30 @@ const ACTIONS: [GalleryTarget; 7] = [
     GalleryTarget::Refresh,
     GalleryTarget::Back,
 ];
+/// Delete comes last so that the other buttons keep their places.
+const LOCAL_ACTIONS: [GalleryTarget; 8] = [
+    GalleryTarget::Apply,
+    GalleryTarget::Customize,
+    GalleryTarget::Import,
+    GalleryTarget::Export,
+    GalleryTarget::Configuration,
+    GalleryTarget::Refresh,
+    GalleryTarget::Back,
+    GalleryTarget::Delete,
+];
+
+/// Whether the configured theme `name` loads the file `filename` in themes/.
+fn names_theme_file(name: &str, filename: &str) -> bool {
+    let stem = |text: &str| {
+        text.len()
+            .checked_sub(5)
+            .filter(|split| text.is_char_boundary(*split))
+            .filter(|split| text[*split..].eq_ignore_ascii_case(".toml"))
+            .map_or(text, |split| &text[..split])
+            .to_owned()
+    };
+    stem(name) == stem(filename)
+}
 
 /// Below this contrast against the card a swatch has no visible outline.
 const SWATCH_RING_CONTRAST: f32 = 1.5;
@@ -170,6 +201,8 @@ impl SettingsView {
                         GalleryTarget::Configuration => "Use configuration",
                         GalleryTarget::Refresh => "Refresh",
                         GalleryTarget::Back => "Back",
+                        GalleryTarget::Delete if gallery.confirming() => "Confirm delete",
+                        GalleryTarget::Delete => "Delete",
                         GalleryTarget::Row(_) => unreachable!(),
                     };
                     (
@@ -241,9 +274,28 @@ impl Gallery {
                 GalleryTarget::Export,
                 GalleryTarget::Back,
             ]
+        } else if self.local_filename().is_some() {
+            &LOCAL_ACTIONS
         } else {
             &ACTIONS
         }
+    }
+    /// The file name behind the selected entry, when it is a local theme.
+    fn local_filename(&self) -> Option<&str> {
+        self.entries
+            .get(self.selected)
+            .filter(|entry| entry.source == ThemeSource::Local)?
+            .id
+            .strip_prefix("local:")
+    }
+    fn confirming(&self) -> bool {
+        self.draft.is_none()
+            && self.confirm_delete.is_some()
+            && self.confirm_delete.as_deref()
+                == self
+                    .entries
+                    .get(self.selected)
+                    .map(|entry| entry.id.as_str())
     }
     fn unavailable(&self, target: GalleryTarget) -> Option<&'static str> {
         if matches!(target, GalleryTarget::Back | GalleryTarget::Row(_)) {
@@ -378,12 +430,34 @@ impl SettingsView {
         }
         .into();
         gallery.busy = false;
+        gallery.confirm_delete = None;
+        gallery.focus = gallery.focus.min(gallery.actions().len());
         self.pressed = None;
         self.layout_dirty = true;
         self.reveal_focus = true;
         if changed {
             self.gallery_preview();
         }
+    }
+    pub(crate) fn theme_removed(
+        &mut self,
+        entries: Vec<ThemeDescriptor>,
+        limited: bool,
+        kept_as: &str,
+    ) {
+        let Some(gallery) = &self.gallery else {
+            return;
+        };
+        let position = gallery.selected;
+        self.theme_inventory(entries, limited);
+        let Some(gallery) = &mut self.gallery else {
+            return;
+        };
+        // Stay where the removed entry was instead of jumping to the top.
+        gallery.selected = position.min(gallery.entries.len().saturating_sub(1));
+        gallery.focus = 0;
+        gallery.notice = format!("Removed. The file is kept as themes/{kept_as}");
+        self.gallery_preview();
     }
     pub(crate) fn theme_added(&mut self, entry: ThemeDescriptor) {
         let Some(gallery) = &mut self.gallery else {
@@ -405,6 +479,7 @@ impl SettingsView {
         gallery.fields.clear();
         gallery.busy = false;
         gallery.focus = 0;
+        gallery.confirm_delete = None;
         gallery.notice = "Imported locally. Preview now; Apply to use it.".into();
         self.pressed = None;
         self.gallery_preview();
@@ -458,6 +533,13 @@ impl SettingsView {
     }
     fn gallery_back(&mut self) {
         if let Some(gallery) = &mut self.gallery {
+            // Escape first withdraws a pending removal.
+            if gallery.confirming() {
+                gallery.confirm_delete = None;
+                gallery.notice = "Theme kept.".into();
+                self.layout_dirty = true;
+                return;
+            }
             if gallery.draft.take().is_some() {
                 gallery.original = None;
                 gallery.fields.clear();
@@ -529,9 +611,18 @@ impl SettingsView {
                     _ => (gallery.selected + 1).min(last),
                 };
                 if gallery.draft.is_none() {
+                    gallery.confirm_delete = None;
                     self.gallery_preview();
                 }
                 self.reveal_focus = true;
+            }
+            Key::Named(NamedKey::Delete)
+                if !repeat
+                    && gallery.focus == 0
+                    && gallery.draft.is_none()
+                    && gallery.local_filename().is_some() =>
+            {
+                self.gallery_activate(GalleryTarget::Delete);
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) if !repeat => {
                 let target = if gallery.focus == 0 {
@@ -540,8 +631,10 @@ impl SettingsView {
                     } else {
                         GalleryTarget::Apply
                     }
+                } else if let Some(target) = gallery.actions().get(gallery.focus - 1) {
+                    *target
                 } else {
-                    gallery.actions()[gallery.focus - 1]
+                    return;
                 };
                 self.gallery_activate(target);
             }
@@ -563,6 +656,7 @@ impl SettingsView {
             }
             gallery.selected = index;
             gallery.focus = 0;
+            gallery.confirm_delete = None;
             if gallery.draft.is_some() {
                 self.open_gallery_color();
             } else {
@@ -576,7 +670,31 @@ impl SettingsView {
             self.layout_dirty = true;
             return;
         }
+        let confirmed = gallery.confirming();
+        gallery.confirm_delete = None;
         match target {
+            GalleryTarget::Delete if gallery.draft.is_none() => {
+                let Some(filename) = gallery.local_filename().map(str::to_owned) else {
+                    return;
+                };
+                let configured = self.theme_context.as_ref().is_some_and(|context| {
+                    context
+                        .configured_names
+                        .iter()
+                        .any(|name| names_theme_file(name, &filename))
+                });
+                if configured {
+                    gallery.notice =
+                        "config.toml uses this theme. Change it there first.".into();
+                } else if confirmed {
+                    self.pending_theme = Some(ThemeIntent::Remove(filename));
+                } else {
+                    gallery.confirm_delete =
+                        gallery.entries.get(gallery.selected).map(|e| e.id.clone());
+                    gallery.notice =
+                        "Press Delete again to remove this theme. Esc keeps it.".into();
+                }
+            }
             GalleryTarget::Apply => {
                 if let Some(draft) = &gallery.draft {
                     self.pending_theme = Some(ThemeIntent::SaveCopy(draft.clone()));
@@ -1067,6 +1185,10 @@ impl SettingsView {
                     GalleryTarget::Export => ("Export…", ""),
                     GalleryTarget::Configuration => ("Use configuration", ""),
                     GalleryTarget::Refresh => ("Refresh", ""),
+                    GalleryTarget::Delete if gallery.confirming() => {
+                        ("Confirm delete", "")
+                    }
+                    GalleryTarget::Delete => ("Delete", ""),
                     GalleryTarget::Back => {
                         if gallery.draft.is_some() {
                             ("Cancel copy", "Esc")
@@ -1187,6 +1309,7 @@ mod tests {
             crate::settings_catalog::catalog(1, &base, &Default::default(), &[]).unwrap();
         view.open_with_section(catalog, Some(Section::Customizations));
         view.set_theme_context(ThemeContext {
+            configured_names: Vec::new(),
             configured: Theme {
                 colors: base.colors,
             },
@@ -1200,6 +1323,85 @@ mod tests {
     }
     fn key(view: &mut SettingsView, key: NamedKey) {
         view.key(&Key::Named(key), None, ModifiersState::empty(), false);
+    }
+    fn with_local_theme() -> (SettingsView, ThemeDescriptor) {
+        let mut view = gallery();
+        let mut library = theme_gallery::builtins();
+        let mine = ThemeDescriptor::parsed(
+            "local:user-mine-1.toml".into(),
+            "Mine".into(),
+            "Your local palette".into(),
+            ThemeSource::Local,
+            library[0].theme.clone().unwrap(),
+        );
+        library.push(mine.clone());
+        view.theme_inventory(library, false);
+        let index = view.gallery.as_ref().unwrap().entries.len() - 1;
+        view.gallery_activate(GalleryTarget::Row(index));
+        view.take_theme_intent();
+        (view, mine)
+    }
+    fn offers_delete(view: &SettingsView) -> bool {
+        view.gallery
+            .as_ref()
+            .unwrap()
+            .actions()
+            .contains(&GalleryTarget::Delete)
+    }
+    #[test]
+    fn only_a_local_theme_offers_delete_and_it_takes_two_presses() {
+        let (mut view, _) = with_local_theme();
+        assert!(offers_delete(&view));
+        view.gallery_activate(GalleryTarget::Delete);
+        assert!(view.take_theme_intent().is_none());
+        assert!(view.gallery.as_ref().unwrap().confirming());
+        // Escape withdraws the request and leaves the gallery open.
+        key(&mut view, NamedKey::Escape);
+        assert!(view.gallery.as_ref().is_some_and(|g| !g.confirming()));
+        key(&mut view, NamedKey::Delete);
+        key(&mut view, NamedKey::Delete);
+        assert!(matches!(
+            view.take_theme_intent(),
+            Some(ThemeIntent::Remove(file)) if file == "user-mine-1.toml"
+        ));
+        // Moving away withdraws it too, and a built-in theme cannot be deleted.
+        view.gallery_activate(GalleryTarget::Delete);
+        view.gallery_activate(GalleryTarget::Row(1));
+        assert!(!offers_delete(&view));
+        view.take_theme_intent();
+        view.gallery_activate(GalleryTarget::Delete);
+        assert!(view.take_theme_intent().is_none());
+    }
+    #[test]
+    fn a_theme_named_in_the_configuration_is_not_deleted() {
+        for configured in ["user-mine-1", "user-mine-1.toml"] {
+            let (mut view, _) = with_local_theme();
+            view.theme_context.as_mut().unwrap().configured_names =
+                vec![configured.into()];
+            view.gallery_activate(GalleryTarget::Delete);
+            view.gallery_activate(GalleryTarget::Delete);
+            assert!(view.take_theme_intent().is_none(), "{configured}");
+            assert!(view
+                .gallery
+                .as_ref()
+                .unwrap()
+                .notice
+                .contains("config.toml uses this theme"));
+        }
+    }
+    #[test]
+    fn after_a_removal_the_selection_stays_in_place_and_focus_is_valid() {
+        let (mut view, mine) = with_local_theme();
+        let position = view.gallery.as_ref().unwrap().selected;
+        // Focus the last button, which the next inventory no longer offers.
+        view.gallery.as_mut().unwrap().focus = 8;
+        view.theme_removed(theme_gallery::builtins(), false, "user-mine-1.toml.removed");
+        let g = view.gallery.as_ref().unwrap();
+        assert!(g.entries.iter().all(|entry| entry.id != mine.id));
+        assert_eq!(g.selected, position - 1);
+        assert_eq!(g.focus, 0);
+        assert!(g.notice.ends_with("themes/user-mine-1.toml.removed"));
+        key(&mut view, NamedKey::Enter);
     }
     #[test]
     fn a_swatch_that_would_vanish_into_its_card_gets_a_ring() {

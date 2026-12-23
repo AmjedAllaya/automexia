@@ -14,7 +14,9 @@ import re
 import shutil
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+from source_map import SourceTree
+
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 MAX_LOG_BYTES = 2 * 1024 * 1024
 ANSI = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
 

@@ -2211,10 +2211,10 @@
         {
           "id": "card",
           "rect_milli": [
-            220000,
-            160000,
-            520000,
-            420000
+            80000,
+            105200,
+            800000,
+            529600
           ]
         },
         {
@@ -2229,7 +2229,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "d6f5532f53b56f5ca8faf039aebda51052711502bbe53ec255641ce00a2c51e1",
+        "configuration_sha256": "26607106d139737bddb751edf1b1784738cdbc2ed7ef364f1b95d6a6ffc5696d",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2238,8 +2238,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2255,9 +2254,9 @@
         "theme": "arctic-day",
         "width": 960
       },
-      "image_sha256": "99dd3f46f323af4f4f09c5322a139b8b454bd3c4673c5e2bdb9ea8681e5fe69e",
+      "image_sha256": "3a2d2d7400f3120750c6fc23a790ebfc256b2965f1377f1c5f6769c67dbc26e5",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-arctic-day-125": {
@@ -2266,10 +2265,10 @@
         {
           "id": "card",
           "rect_milli": [
-            275000,
-            200000,
-            650000,
-            525000
+            100000,
+            131500,
+            1000000,
+            662000
           ]
         },
         {
@@ -2284,7 +2283,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "08d61ba83c6b101e5b79aab3e9f4fcd7aac9e2f25165737bd3202199b8dc9599",
+        "configuration_sha256": "4f00b746769f94029c45c98045f2fcce4ac8920d2df0c960fc62e974fef54ebb",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2293,8 +2292,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2310,9 +2308,9 @@
         "theme": "arctic-day",
         "width": 1200
       },
-      "image_sha256": "9bda8583a3d15a096604802a8e20113c57a4026882151e03216007ae07111dd0",
+      "image_sha256": "aa054073bb464709c84f0c967a7bc82bede0c4a8cf412d69efc9975c9751de8e",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-arctic-day-150": {
@@ -2321,10 +2319,10 @@
         {
           "id": "card",
           "rect_milli": [
-            330000,
-            240000,
-            780000,
-            630000
+            120000,
+            157800,
+            1200000,
+            794400
           ]
         },
         {
@@ -2339,7 +2337,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "97018994af9d5c388c71f56786ae6b0eadeb0eedff314f4fbbcba6b8e3d0e46a",
+        "configuration_sha256": "619cbcb55d3b2a7cebe89aa67252446fea7464df736b871532bd99d70e214b71",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2348,8 +2346,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2365,9 +2362,9 @@
         "theme": "arctic-day",
         "width": 1440
       },
-      "image_sha256": "11f8d11028f6df0bbd20401f5eba1344305127ccdd95cae3905b825dde28d0b5",
+      "image_sha256": "6ec14555bf63170f36e2456a6474d36b42ad1e03c2a230243cf4882761e23c6c",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-arctic-day-175": {
@@ -2377,9 +2374,9 @@
           "id": "card",
           "rect_milli": [
             28000,
-            192500,
+            28000,
             784000,
-            735000
+            1064000
           ]
         },
         {
@@ -2394,7 +2391,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "b634be518d6e094eef14f1f2c1dd8254c17b9daf002a30ad7d94c29afb04f433",
+        "configuration_sha256": "9d9709e2d569d3a7111db51c2f3d2b5f5b0e3152b8e1c0e19247c3270ca2eb53",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2403,8 +2400,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2420,9 +2416,9 @@
         "theme": "arctic-day",
         "width": 840
       },
-      "image_sha256": "3ff3e60fb3b6454b7ae027f299415ebc2b26490c989e9d495518ac281995fb47",
+      "image_sha256": "3b2daf9ef83af7b1fc5ba6884214ab5dd2820f8b08d9c4a55eb3e8d9db597d5f",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-arctic-day-200": {
@@ -2431,10 +2427,10 @@
         {
           "id": "card",
           "rect_milli": [
-            440000,
-            320000,
-            1040000,
-            840000
+            160000,
+            210400,
+            1600000,
+            1059200
           ]
         },
         {
@@ -2449,7 +2445,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "ec08c60ed8096883f519f1bce23fae78054c0a0ef2555d40eeb2308830a85b65",
+        "configuration_sha256": "9b80bf54d8f409863713cd8b2998298a207877c3a47033e8d2c943fda91271be",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2458,8 +2454,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2475,9 +2470,9 @@
         "theme": "arctic-day",
         "width": 1920
       },
-      "image_sha256": "bba57adbf9b7fe3ad86804ca2a69c35ba68b38c57defa43e71777da11febafe5",
+      "image_sha256": "feb9877cb12aebfe9f5ba988588eeac150c19232b87033e6bb2b1a40a7fada66",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-100": {
@@ -2486,10 +2481,10 @@
         {
           "id": "card",
           "rect_milli": [
-            220000,
-            160000,
-            520000,
-            420000
+            80000,
+            105200,
+            800000,
+            529600
           ]
         },
         {
@@ -2504,7 +2499,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "4853e1c7e5a93c5c8e869674d94b6a61892c19858605b1c050a10ed2f0c93c52",
+        "configuration_sha256": "4782d09850d9407ef7f8142a0c000ee5c8a4b4b472d5acc08874879489c82922",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2513,8 +2508,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2530,9 +2524,9 @@
         "theme": "arctic-glass",
         "width": 960
       },
-      "image_sha256": "63eaf1a553657fd024c1fb88e5597a987ceba14d16bf55c9b4cab4c58802cd75",
+      "image_sha256": "ddb50e530bb148b630b147e9604ee3f8c5a20892c6a6e365464d661e4c9fcfc3",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-125": {
@@ -2541,10 +2535,10 @@
         {
           "id": "card",
           "rect_milli": [
-            275000,
-            200000,
-            650000,
-            525000
+            100000,
+            131500,
+            1000000,
+            662000
           ]
         },
         {
@@ -2559,7 +2553,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "42f293762daf2890734f37d6a3e520b0e6946ec89d82a4891a2162e37a67518d",
+        "configuration_sha256": "fc2e2553618cde556fe46822e8c82addcdf3d55701fefb23a2a0aa57c7466809",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2568,8 +2562,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2585,9 +2578,9 @@
         "theme": "arctic-glass",
         "width": 1200
       },
-      "image_sha256": "cca4947a551fc100bb4085124be58a99dc10768f83d567e56d43e5bde7b0c26f",
+      "image_sha256": "397b0eda8595296706b8e77d4907db66aa4e255c730415198509cbbc62bfa6c9",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-150": {
@@ -2596,10 +2589,10 @@
         {
           "id": "card",
           "rect_milli": [
-            330000,
-            240000,
-            780000,
-            630000
+            120000,
+            157800,
+            1200000,
+            794400
           ]
         },
         {
@@ -2614,7 +2607,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "308796f5d41f156f305c3311dfe4a3a538ad4c4d4e08792b2f8b28c17b9b766b",
+        "configuration_sha256": "7e36bf4279db2e652d7446b60c35002556077a5cac2eed714c189891eb729b5f",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2623,8 +2616,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2640,9 +2632,9 @@
         "theme": "arctic-glass",
         "width": 1440
       },
-      "image_sha256": "f4158e8f98ce40a99793b2017d2d9ac7df4fb9df4a59e9d7f807275f44377b8b",
+      "image_sha256": "21752f64eab13c15a956cddab174585fcfb72814138dbe44db08bfcf50d8140e",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-175": {
@@ -2652,9 +2644,9 @@
           "id": "card",
           "rect_milli": [
             28000,
-            192500,
+            28000,
             784000,
-            735000
+            1064000
           ]
         },
         {
@@ -2669,7 +2661,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "ae868aac1247b2ad59edd5e91b65176e56db780edaf6552d2f093642f6fe4174",
+        "configuration_sha256": "58513c3531b74e60eb16afed21a020e12a765f94d3e6806315568e05c9f4115c",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2678,8 +2670,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2695,9 +2686,9 @@
         "theme": "arctic-glass",
         "width": 840
       },
-      "image_sha256": "7568a292d7e0d87eedf7708528941a1a7c6556995d19b605d5e23f0ddc663284",
+      "image_sha256": "26f35ac284ad30648081ec4bf655e0b279e1a48a4f2cf2b07bf2c88c973bb9c9",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-200": {
@@ -2706,10 +2697,10 @@
         {
           "id": "card",
           "rect_milli": [
-            440000,
-            320000,
-            1040000,
-            840000
+            160000,
+            210400,
+            1600000,
+            1059200
           ]
         },
         {
@@ -2724,7 +2715,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "0e0d5fd344cf3d3649cef7926eb8a717cd4541cbbda8544fb233752314211fff",
+        "configuration_sha256": "1e7f60382991b8a29721cb6642477861b7e9112fea8d0e909f14eee6b45c7c69",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2733,8 +2724,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2750,9 +2740,9 @@
         "theme": "arctic-glass",
         "width": 1920
       },
-      "image_sha256": "d94bc8b33e56bbc2bcc4da37a65fbff57c41024d2ca0ab2665c19d5ef4405a2e",
+      "image_sha256": "8c391d57a21695cd998f99c0da24cd17effc140c5d06383af5aefa141f5fb22d",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-100": {
@@ -2761,10 +2751,10 @@
         {
           "id": "card",
           "rect_milli": [
-            220000,
-            160000,
-            520000,
-            420000
+            80000,
+            105200,
+            800000,
+            529600
           ]
         },
         {
@@ -2779,7 +2769,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "04b019fb4d682e666db1e608c0399d44f658722ccc2282e6a7e3f310d6ae25be",
+        "configuration_sha256": "c84603977824b8ec1889612fb5dc7c85e1d1175a8b05241c753a769a622cc049",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2788,8 +2778,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2805,9 +2794,9 @@
         "theme": "aurora-night",
         "width": 960
       },
-      "image_sha256": "6ca3453bbd01fb8d2a69949cd0131b737719d966a54ec3ea5e8014f53723080c",
+      "image_sha256": "3bf2d17815070bdf5f7b3dee0b23dba0ce1c7f38f70b6424b255e7a0db7ca091",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-125": {
@@ -2816,10 +2805,10 @@
         {
           "id": "card",
           "rect_milli": [
-            275000,
-            200000,
-            650000,
-            525000
+            100000,
+            131500,
+            1000000,
+            662000
           ]
         },
         {
@@ -2834,7 +2823,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "8a75551c077842a58972dc5e143077a6d16ec75da65b56fc04cc2c2c8e5ae6ce",
+        "configuration_sha256": "8943464fa864178778ee1da193c8b39b987e51acef6e09bf3b4f1b1764dcd59c",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2843,8 +2832,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2860,9 +2848,9 @@
         "theme": "aurora-night",
         "width": 1200
       },
-      "image_sha256": "0725ee2c2d6e6c99919258c3395a039fca7e3fb2d40f39203d3f5a42383445a1",
+      "image_sha256": "d2e4b729ce3de896abbc51dad2ac5c2a08aade9ce818f05a589757936196b1f4",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-150": {
@@ -2871,10 +2859,10 @@
         {
           "id": "card",
           "rect_milli": [
-            330000,
-            240000,
-            780000,
-            630000
+            120000,
+            157800,
+            1200000,
+            794400
           ]
         },
         {
@@ -2889,7 +2877,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "89daf00cfbf7166699ae5fa5a3f3ce00d587554de534e2d031091c0bf84c3b99",
+        "configuration_sha256": "8d7a05c38c6739f4230d3bec38c7706924e4f656b8911abaf708c116db8bb70a",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2898,8 +2886,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2915,9 +2902,9 @@
         "theme": "aurora-night",
         "width": 1440
       },
-      "image_sha256": "da595f52d550f4c70a55414d6b9a456bd894589094339fc50b201ba578da4897",
+      "image_sha256": "105dd5720da514c4eb84df568328a7dedba90ad04d36b39b8a32af15f1fb1ea5",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-175": {
@@ -2927,9 +2914,9 @@
           "id": "card",
           "rect_milli": [
             28000,
-            192500,
+            28000,
             784000,
-            735000
+            1064000
           ]
         },
         {
@@ -2944,7 +2931,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "2fbb04026f38066704ebe63189ad2f33236ef2cc629ecbf9d17ef75753a2238a",
+        "configuration_sha256": "d3839fb6bbf478293b24e9f6f20f2487cc934799785a3782894ae6c7bd82b539",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -2953,8 +2940,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -2970,9 +2956,9 @@
         "theme": "aurora-night",
         "width": 840
       },
-      "image_sha256": "f0e7c460109c52360824a17610402c4388c0561ecfa13c93230c7c98a94629d8",
+      "image_sha256": "c1476dd5dd344223bc4abdd619e2258c062d70e526ab8959f1b1971b52c4dced",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-200": {
@@ -2981,10 +2967,10 @@
         {
           "id": "card",
           "rect_milli": [
-            440000,
-            320000,
-            1040000,
-            840000
+            160000,
+            210400,
+            1600000,
+            1059200
           ]
         },
         {
@@ -2999,7 +2985,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "fee09e7e9915e5e8516e157df83301992f8e68761af12bc05bf24e44c26992b0",
+        "configuration_sha256": "f54f683cb5eb7146e02b67c693b178de22b10892c84d8255e19714abd1d3b56f",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3008,8 +2994,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3025,9 +3010,9 @@
         "theme": "aurora-night",
         "width": 1920
       },
-      "image_sha256": "7bd6a466c16c0f829e7b61f13b52baa47d40268cdb7ae64684033b2b6a3cebcb",
+      "image_sha256": "047cb0106f2f5a2d0eb72d86a639ac83f9a6c581fb026ee3c07f9858f83ce607",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-100": {
@@ -3036,10 +3021,10 @@
         {
           "id": "card",
           "rect_milli": [
-            220000,
-            160000,
-            520000,
-            420000
+            80000,
+            105200,
+            800000,
+            529600
           ]
         },
         {
@@ -3054,7 +3039,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "c51295c71675693a9f543c421a1dc713a85e06d2bfd1a3429b10e1cb06e6cc73",
+        "configuration_sha256": "481b64fd1423ab085d1c1d1471765c11c3770bedbc8c214606fbef1109caa156",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3063,8 +3048,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3080,9 +3064,9 @@
         "theme": "catppuccin-latte",
         "width": 960
       },
-      "image_sha256": "9dfc640403a97d9e7c47ac02056a066831b5cc9ba09b83a46a5c841bc0965721",
+      "image_sha256": "af2060a20d095b5d9355c883629ecb9e39ffaefda626816e2cba5eafe70a62e7",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-125": {
@@ -3091,10 +3075,10 @@
         {
           "id": "card",
           "rect_milli": [
-            275000,
-            200000,
-            650000,
-            525000
+            100000,
+            131500,
+            1000000,
+            662000
           ]
         },
         {
@@ -3109,7 +3093,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "0172560d91d414211d2ab9a78b627e587d6a6a2979b0417af2a23fb1ffe14336",
+        "configuration_sha256": "78018f2a68ab2e145700aab9f54141543405047d1d714dfba36c610364807fa0",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3118,8 +3102,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3135,9 +3118,9 @@
         "theme": "catppuccin-latte",
         "width": 1200
       },
-      "image_sha256": "45a31a9b3d89a337c089a39a5c6c9b25ce50345515d8342438c6d570a2b74672",
+      "image_sha256": "d69177bc9e353c9d07219f3190a529bdc43f90c429d8f62f320469c4d3935fae",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-150": {
@@ -3146,10 +3129,10 @@
         {
           "id": "card",
           "rect_milli": [
-            330000,
-            240000,
-            780000,
-            630000
+            120000,
+            157800,
+            1200000,
+            794400
           ]
         },
         {
@@ -3164,7 +3147,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "8d13f49870f083d06f6215974c220279ce49e6c6227b9e9ef33d68ed5bd6e217",
+        "configuration_sha256": "7ba4b510303fbfc25097224d82adaa601f571c6cb6b25d1f34eb8d6f31401521",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3173,8 +3156,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3190,9 +3172,9 @@
         "theme": "catppuccin-latte",
         "width": 1440
       },
-      "image_sha256": "b579d11a9d9d8ed53662a1767c64c6eed20477a44f9460f999760c270b5b4408",
+      "image_sha256": "f2386b001381a72dcd7becd17fd1a8b0f5545dc1830ec5490b996ec03c61b96f",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-175": {
@@ -3202,9 +3184,9 @@
           "id": "card",
           "rect_milli": [
             28000,
-            192500,
+            28000,
             784000,
-            735000
+            1064000
           ]
         },
         {
@@ -3219,7 +3201,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "639913147a3d99dc1e1a34536e6f7a41397c14b846488cbcce6721266564e144",
+        "configuration_sha256": "6928271c475aca6a2cfe84dc179d46266f96ec58d7ae01570be1b2f190e38f47",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3228,8 +3210,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3245,9 +3226,9 @@
         "theme": "catppuccin-latte",
         "width": 840
       },
-      "image_sha256": "ed5f7549c22f74645034f6874a71872a2adfa190a4fbc8d2809420a80ea59a28",
+      "image_sha256": "414e58ac8c009c3c2eeaaa0a20c00b7338c033c1e5607f3ca9536032c2e6f9aa",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-200": {
@@ -3256,10 +3237,10 @@
         {
           "id": "card",
           "rect_milli": [
-            440000,
-            320000,
-            1040000,
-            840000
+            160000,
+            210400,
+            1600000,
+            1059200
           ]
         },
         {
@@ -3274,7 +3255,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "424b7b16f2b5fa5a4c9172aeace26a57e643cf965d815910671daef7dc2aaef9",
+        "configuration_sha256": "61bc5d424584e8a9629b3348870cbcbf100df22e9c2e5f85dc771b7bcbc3199e",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3283,8 +3264,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3300,9 +3280,9 @@
         "theme": "catppuccin-latte",
         "width": 1920
       },
-      "image_sha256": "64aa3ede5d0546684abc05f623285cc8bb5abd25c9eb25bfca12ba67d6d7ef0b",
+      "image_sha256": "3c9b548095f0f29adf76b4298ff8d337343efddcfc1135ecb205085b8473056a",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-100": {
@@ -3311,10 +3291,10 @@
         {
           "id": "card",
           "rect_milli": [
-            220000,
-            160000,
-            520000,
-            420000
+            80000,
+            105200,
+            800000,
+            529600
           ]
         },
         {
@@ -3329,7 +3309,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "12de107e2cbbbba7b741a7bc0d615266e7b23c1bd803d23ef7ac9c305f3c6f82",
+        "configuration_sha256": "8823ea43642d52dc929979636b9fe6f459d6085d43d094dc9eb11a11d3b165a0",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3338,8 +3318,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3355,9 +3334,9 @@
         "theme": "catppuccin-mocha",
         "width": 960
       },
-      "image_sha256": "e84ad7176bbbd58856c456bbcdc47174fbe6d3ec8541796da56e1e2d92ab0c4a",
+      "image_sha256": "0716b2f6465e1ff59942f20125222670363bc6171c07d42dca580408d46d12be",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-125": {
@@ -3366,10 +3345,10 @@
         {
           "id": "card",
           "rect_milli": [
-            275000,
-            200000,
-            650000,
-            525000
+            100000,
+            131500,
+            1000000,
+            662000
           ]
         },
         {
@@ -3384,7 +3363,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "d06f66d6282b39e92fe850c79c0cc87729d919ac15208214ce4e3a5fa5981d8d",
+        "configuration_sha256": "5606d271e832191361e33bf66be428a9f976fa3f9aad2fa705ad23ad6128e0b1",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3393,8 +3372,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3410,9 +3388,9 @@
         "theme": "catppuccin-mocha",
         "width": 1200
       },
-      "image_sha256": "5a5931d064dcbb6ea9ab5900e10728483b63906784c36fe64e1bbcabf86b5c98",
+      "image_sha256": "391b816aead9eef9ca346c6872507ce27c9d64df2a62e390bac428a1be9401b4",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-150": {
@@ -3421,10 +3399,10 @@
         {
           "id": "card",
           "rect_milli": [
-            330000,
-            240000,
-            780000,
-            630000
+            120000,
+            157800,
+            1200000,
+            794400
           ]
         },
         {
@@ -3439,7 +3417,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "385c7ba1ccea5f630444b9f07be920927d8d3fa6d5b69138e6b64b91514a632b",
+        "configuration_sha256": "83885bd02c73b03e1fcb7de42d8745713426f6bba4f4247a6b2a79d5b60a4401",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3448,8 +3426,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3465,9 +3442,9 @@
         "theme": "catppuccin-mocha",
         "width": 1440
       },
-      "image_sha256": "c9622449be67ae5b2e2751b67da3022d0d65d6c4037a8cd5923cbb442646d23f",
+      "image_sha256": "caf1dc05f04141af69e3488947fa817482b928fea8cef8abfbaa0e6d675c2b91",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-175": {
@@ -3477,9 +3454,9 @@
           "id": "card",
           "rect_milli": [
             28000,
-            192500,
+            28000,
             784000,
-            735000
+            1064000
           ]
         },
         {
@@ -3494,7 +3471,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "660280cd7db4c3dc8f24f5857ede5c96f622f3f4cc8ebbe89d05b590b7b1ed90",
+        "configuration_sha256": "dca46c60bcbcd615da5376c416a1fe3c0ac35f4f8f95f7744ef73723c301aab6",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3503,8 +3480,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3520,9 +3496,9 @@
         "theme": "catppuccin-mocha",
         "width": 840
       },
-      "image_sha256": "0ba81e327cf858977f2495d899c36d5e83edbdfc3f47ae9a7ddce07ba7ee7bc4",
+      "image_sha256": "825560bba9faed252ce8e4559ea9e32b64a0830a6d7c4ba5b53496aa8fff0e45",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-200": {
@@ -3531,10 +3507,10 @@
         {
           "id": "card",
           "rect_milli": [
-            440000,
-            320000,
-            1040000,
-            840000
+            160000,
+            210400,
+            1600000,
+            1059200
           ]
         },
         {
@@ -3549,7 +3525,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "9f0f57b5553d3198c8b840e95f7e0ba9bc28eb308ad98c62129e3a880cebeffa",
+        "configuration_sha256": "f410886b0bc148d6e34c3b03815c874013a0d75cff82d7f9fa146d2c2436b101",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3558,8 +3534,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3575,9 +3550,9 @@
         "theme": "catppuccin-mocha",
         "width": 1920
       },
-      "image_sha256": "3da290fbbc8f7803c4d55464c41781612353e417527febbb81961ce1f921dc8b",
+      "image_sha256": "a3ef87e57a6b6c61c8898d38adb85d60b5a1174f0cf7c2d3b5605cff3027287e",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-100": {
@@ -3586,10 +3561,10 @@
         {
           "id": "card",
           "rect_milli": [
-            220000,
-            160000,
-            520000,
-            420000
+            80000,
+            105200,
+            800000,
+            529600
           ]
         },
         {
@@ -3604,7 +3579,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "cdf50e029c049878402f99ef2a56e9b0a3db5785e9ccfbc142d81849e7db2df3",
+        "configuration_sha256": "f3ca7e47fbbdb1d84e900cf5a252a4adfc962c248091d3a79686ae2b476234fa",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3613,8 +3588,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3630,9 +3604,9 @@
         "theme": "forest-operator",
         "width": 960
       },
-      "image_sha256": "b7e5d4da5fc6b881fb3f136e8020d4881f1d392efefbdc0e995aa3356ed51b49",
+      "image_sha256": "cc45dd6724a6394526cbe64483cf1bf69d494003406b1333839d60437719455d",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-125": {
@@ -3641,10 +3615,10 @@
         {
           "id": "card",
           "rect_milli": [
-            275000,
-            200000,
-            650000,
-            525000
+            100000,
+            131500,
+            1000000,
+            662000
           ]
         },
         {
@@ -3659,7 +3633,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "1e8cd9d4c39a3cbecd2da4e8efdbf6ef879ee0c543a63f4175cf36b0b08dad01",
+        "configuration_sha256": "e9e52d96382a87e753f82398a4a2eeb5c59fbda326943e30ee5357b76607d5a4",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3668,8 +3642,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3685,9 +3658,9 @@
         "theme": "forest-operator",
         "width": 1200
       },
-      "image_sha256": "484666eb0f86ca7820c1d0954b0e07c412f7d1dec37bc24a749554d2abe32f13",
+      "image_sha256": "5ea3ede8c1bdef6cd64a2a4d3f08b2dafc338988a1627e6012765689ba16a7d5",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-150": {
@@ -3696,10 +3669,10 @@
         {
           "id": "card",
           "rect_milli": [
-            330000,
-            240000,
-            780000,
-            630000
+            120000,
+            157800,
+            1200000,
+            794400
           ]
         },
         {
@@ -3714,7 +3687,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "7e83bce2aa1b1462a1437e8c31ccb002119c576309adfcf6f78cc8fa4d874539",
+        "configuration_sha256": "00afa8dc3645122cb7e76c80b22f1d7f5f25278f59e8274cec72ed906bee7f7a",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3723,8 +3696,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3740,9 +3712,9 @@
         "theme": "forest-operator",
         "width": 1440
       },
-      "image_sha256": "489213eeda2fa374c16a7cf9be6debf3ab2608fc1851cb04b980bdecebd48c36",
+      "image_sha256": "71b80d4f6462aafb4c7071dabb2d200db6a4734b6d58cb90e526957f3cf592a9",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-175": {
@@ -3752,9 +3724,9 @@
           "id": "card",
           "rect_milli": [
             28000,
-            192500,
+            28000,
             784000,
-            735000
+            1064000
           ]
         },
         {
@@ -3769,7 +3741,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "2bd5afcb27a54db2c568c33e88d6579c3279b2a8a26af0ec011f4bd667c4d4f5",
+        "configuration_sha256": "4ca9aab76bca3e00b23290fedf3724b1e3705c9f1759a9085639b1785b883296",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3778,8 +3750,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3795,9 +3766,9 @@
         "theme": "forest-operator",
         "width": 840
       },
-      "image_sha256": "a24351e84b1249fbc4173abf9636f2777c7c8df7eaf36dfe025b4ef4ff3c7aae",
+      "image_sha256": "734ae571a1911bcf0a16616ad892a4efe451b989e039753b40f271c3e6cf290d",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-200": {
@@ -3806,10 +3777,10 @@
         {
           "id": "card",
           "rect_milli": [
-            440000,
-            320000,
-            1040000,
-            840000
+            160000,
+            210400,
+            1600000,
+            1059200
           ]
         },
         {
@@ -3824,7 +3795,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "0ba22e16dfc91ae912a0988f90455e39fde4c3511ab2a56817fbb9eed58b99fa",
+        "configuration_sha256": "470bf138571d062efdd4df0d2912540ca8f760225a3424e0dbd58c3bfc55a109",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3833,8 +3804,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3850,9 +3820,9 @@
         "theme": "forest-operator",
         "width": 1920
       },
-      "image_sha256": "56e65e7eb56ef245b61871a36d0c4241b2906b45c5e65ba8f2fe218e394b5d60",
+      "image_sha256": "0f4f48c551762535d7f364971ee8eb4cf048bc20552f0aa291c1aa292387dbf7",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-100": {
@@ -3861,10 +3831,10 @@
         {
           "id": "card",
           "rect_milli": [
-            220000,
-            160000,
-            520000,
-            420000
+            80000,
+            105200,
+            800000,
+            529600
           ]
         },
         {
@@ -3879,7 +3849,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "4c310c2b2c0eab02206094d5ab5aed9c746366a212e85423909941fb62a3b44e",
+        "configuration_sha256": "4aba08f2a06bb52b0ffd5a545abf68798f755b8c8c36e7680db1712a95b7c053",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3888,8 +3858,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3905,9 +3874,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "a26b62b9755cabeda6cdfdbfe859ba1e54f161bb61020e5e390337adf90a7949",
+      "image_sha256": "1707287180a73ebaab60690c4e8b599ff6acb8ed880f501c987977a8e40fbd05",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-125": {
@@ -3916,10 +3885,10 @@
         {
           "id": "card",
           "rect_milli": [
-            275000,
-            200000,
-            650000,
-            525000
+            100000,
+            131500,
+            1000000,
+            662000
           ]
         },
         {
@@ -3934,7 +3903,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "0db05b22f4e3eab64b2281de50bf12de8dea1a0904610a9ae97bc0070d70ebab",
+        "configuration_sha256": "face56ce87b6b003e057b642d3e17ceff04395437a93f10accca8a5bfe76ee8e",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3943,8 +3912,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -3960,9 +3928,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "3137f5a20367f0c6367a995625e7b225e7ee8003afc7835b7b4dfaa283ebdb2b",
+      "image_sha256": "9d3c7b4fe53cc14183e0598c4c5203f0c39e77fd6f908a5683cf4de758049a44",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-150": {
@@ -3971,10 +3939,10 @@
         {
           "id": "card",
           "rect_milli": [
-            330000,
-            240000,
-            780000,
-            630000
+            120000,
+            157800,
+            1200000,
+            794400
           ]
         },
         {
@@ -3989,7 +3957,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "a2490e25c705040101160945d9ce266cad24db5c670cbb4d55eab064c2dfb296",
+        "configuration_sha256": "aa7f25d44000892ed5612a9380ba467c1a32765c6693a2b96f97b59935982cee",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -3998,8 +3966,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -4015,9 +3982,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "0142061838e3828592112900c96975bd8815be317f573e7eff0fa79b18acb919",
+      "image_sha256": "79cf0c7519e465ad08ac4006ec83d1d841c0e89af1f2d4db96ca9e84e263eb71",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-175": {
@@ -4027,9 +3994,9 @@
           "id": "card",
           "rect_milli": [
             28000,
-            192500,
+            28000,
             784000,
-            735000
+            1064000
           ]
         },
         {
@@ -4044,7 +4011,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "0922fdf12217d6d90f1badb93a5947568caed365cd513cd9739e2364836d8a11",
+        "configuration_sha256": "63dbd635dc5b65c0ae113436dba571599d6a84653552ca7ac9e58c3d6291a353",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -4053,8 +4020,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -4070,9 +4036,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "12354a84d143ad8f7518094d627a795fa05d519cb6e86b884056bfaad015983b",
+      "image_sha256": "5bc5318aa3e58de3276dc3cc2ba4a19313da0bb14a9697f5f4bbd8fac4928f90",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-200": {
@@ -4081,10 +4047,10 @@
         {
           "id": "card",
           "rect_milli": [
-            440000,
-            320000,
-            1040000,
-            840000
+            160000,
+            210400,
+            1600000,
+            1059200
           ]
         },
         {
@@ -4099,7 +4065,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "3eda79b59c307f3560a87e336b5eb754d5511ae6796d4517a50d33e6eaa823fc",
+        "configuration_sha256": "58f1005a1294d4556b2c5bc5a7dbb48535f92fb40a320da962185188826f5ef7",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -4108,8 +4074,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -4125,9 +4090,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "deb5d7ab7e269d4712c4ae8b4edde955c19d35e97dbde934fd2ceac179ca3fbf",
+      "image_sha256": "71ebf21ac6002b3a569f7cc0844818ed369807d0eef001ef5d27c1182953b715",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-100": {
@@ -4136,10 +4101,10 @@
         {
           "id": "card",
           "rect_milli": [
-            220000,
-            160000,
-            520000,
-            420000
+            80000,
+            105200,
+            800000,
+            529600
           ]
         },
         {
@@ -4154,7 +4119,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "82a002b66099927a66364fe77fd14bef4ce9cd5a47ed8d373fad7b317dc11a72",
+        "configuration_sha256": "a42c96eec30c130692e6fc4d26a8efbd7389839cb3911c793ba2553435cb94d5",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -4163,8 +4128,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -4180,9 +4144,9 @@
         "theme": "solar-dusk",
         "width": 960
       },
-      "image_sha256": "48ae019997747dc9a8b9c8dba745faf9436b693bfb8564e5c3b41af3cebcfb23",
+      "image_sha256": "bc83054486ac439f79719651e1300639111ea5bfd72160f880cc6bd8896610c2",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-125": {
@@ -4191,10 +4155,10 @@
         {
           "id": "card",
           "rect_milli": [
-            275000,
-            200000,
-            650000,
-            525000
+            100000,
+            131500,
+            1000000,
+            662000
           ]
         },
         {
@@ -4209,7 +4173,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "838fe94aac6b74f0de349337322d0d9115a3a1d1e6d8ed5495879ee88024cc9b",
+        "configuration_sha256": "a59b8af4b71656bbc1de0c58b188799f13a0827ac988959576f037dfa953f5fc",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -4218,8 +4182,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -4235,9 +4198,9 @@
         "theme": "solar-dusk",
         "width": 1200
       },
-      "image_sha256": "a4310878742d2fde9ce2d20e86d99e12a360fb133d8b80850394f2aaa5a7f987",
+      "image_sha256": "38ef4460df4667e55ef0f738964902f8425ffbea5a12f2f8743c1a7a7af4e908",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-150": {
@@ -4246,10 +4209,10 @@
         {
           "id": "card",
           "rect_milli": [
-            330000,
-            240000,
-            780000,
-            630000
+            120000,
+            157800,
+            1200000,
+            794400
           ]
         },
         {
@@ -4264,7 +4227,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "567ea59aa708a7e5142a2e519007cec97f4a7ce79f37ff0ecd6964dc2e335383",
+        "configuration_sha256": "32972a3b9b9a9cf6d320156c2611adcf1efd48d94f634f80b79be6132096577d",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -4273,8 +4236,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -4290,9 +4252,9 @@
         "theme": "solar-dusk",
         "width": 1440
       },
-      "image_sha256": "c61d84d361aa7e12cc0d43c20f7e4a16459e62d205931ff1fe977216793d9155",
+      "image_sha256": "8a818e3390f76d923e48a20f54262f4158b19bf1ab678be57ff5fc609de1e763",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-175": {
@@ -4302,9 +4264,9 @@
           "id": "card",
           "rect_milli": [
             28000,
-            192500,
+            28000,
             784000,
-            735000
+            1064000
           ]
         },
         {
@@ -4319,7 +4281,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "64386cf4bf1dca3f8c3aea53eed18532f8f90a60adfeb32a094769dff11e12b0",
+        "configuration_sha256": "74581592cd52967fc013b1e46d758cfeb0d92e56bb05ee222d707a8fd4506157",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -4328,8 +4290,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -4345,9 +4306,9 @@
         "theme": "solar-dusk",
         "width": 840
       },
-      "image_sha256": "9cce581f285cc428c3f819e69d239dc5d9327ed83290710bd10877c67062cbbc",
+      "image_sha256": "f008f8f61f3183688f3e4de1fe0e056a9ca39fa7b846fd7e71befcda2cd8a30c",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-200": {
@@ -4356,10 +4317,10 @@
         {
           "id": "card",
           "rect_milli": [
-            440000,
-            320000,
-            1040000,
-            840000
+            160000,
+            210400,
+            1600000,
+            1059200
           ]
         },
         {
@@ -4374,7 +4335,7 @@
       ],
       "identity": {
         "architecture": "x86_64",
-        "configuration_sha256": "7fdf6a6afe24a5dabc9fc3f9abd195d9b8a73c6f290331cacfeecd5c03a33a6a",
+        "configuration_sha256": "6ad707b520798f3b335f7cc974a83b4df4f3f45bf23e70e2fffd6fb1fcb7a646",
         "display_server": "controlled",
         "driver": "cpu-v1",
         "evidence_kind": "controlled-raster",
@@ -4383,8 +4344,7 @@
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
           "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
           "16d00fae9fc289cda8c9ee4c578ccb4d410f3fa54ec0e5a3901c059b0248a970",
-          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e",
-          "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+          "95fb04b5aaae44c4cb698cfd1b62bddc44e899845f3c494c342d2b0bbf19572e"
         ],
         "font_size_milli": 16000,
         "gpu": "software",
@@ -4400,9 +4360,9 @@
         "theme": "solar-dusk",
         "width": 1920
       },
-      "image_sha256": "702cbe7ad0235f576d174305c61489b53c714f26f57c0984b9aa1c1354f26e53",
+      "image_sha256": "d94cddf7fcf1e6046cb0520cde0ada0488062ec56997ea1accd53f3cd814405f",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
       "source_dirty": false
     },
     "settings-customizations-arctic-day-100": {
@@ -13094,9 +13054,9 @@
         "theme": "arctic-day",
         "width": 960
       },
-      "image_sha256": "99641d8bf2c1b32785a8af83cc7dbdfb72bbf2dc3bc0b6faa97aa5e3974e4d61",
+      "image_sha256": "de24ee7085d015537bd7978ff4221d015fbb5e0dc4f582af8278afd8d964cfab",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-arctic-day-125": {
@@ -13148,9 +13108,9 @@
         "theme": "arctic-day",
         "width": 1200
       },
-      "image_sha256": "69f209ac9034752a737f03be9ec58bc80195a4522fe8278930edee2529754204",
+      "image_sha256": "7a21b62d50e1a5c835c555c7d99362bc02894c9ea6b8e01f931870ece56cc053",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-arctic-day-150": {
@@ -13202,9 +13162,9 @@
         "theme": "arctic-day",
         "width": 1440
       },
-      "image_sha256": "d5e8438ad7124b55b7c8e40c27e178807a64a0689622b6b2a89bfa75d8cd2547",
+      "image_sha256": "ebf067e194ff79da791089160fc0ea65641fbe7b9a695db90b0f181f414c53d7",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-arctic-day-175": {
@@ -13310,9 +13270,9 @@
         "theme": "arctic-day",
         "width": 1920
       },
-      "image_sha256": "d9e7e6856795584f26556ad73d03d8d19fc90bbc89ef797446a3791cb0a69e4a",
+      "image_sha256": "daa11882127c079641ba0411d365fbdf2314106b0e7fcb14bbcde17ab142fa96",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-arctic-glass-100": {
@@ -13364,9 +13324,9 @@
         "theme": "arctic-glass",
         "width": 960
       },
-      "image_sha256": "1b2cd468d7938177092f83b874dc78fae658de3e3bbf6b0150fe6adaaaf47ab1",
+      "image_sha256": "73add9411d1f42b91e226c99e1c3a987e032128de3fe8ae75cb2883bd592c891",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-arctic-glass-125": {
@@ -13418,9 +13378,9 @@
         "theme": "arctic-glass",
         "width": 1200
       },
-      "image_sha256": "76b58d3fb86d6a0c10b60e24bda1c1406bd0a7a4817a4cdff83af33ead868d83",
+      "image_sha256": "5a6b2c453730268505873f5acf86aff24d090f52751d09e69bd341badf408f11",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-arctic-glass-150": {
@@ -13472,9 +13432,9 @@
         "theme": "arctic-glass",
         "width": 1440
       },
-      "image_sha256": "7438a643b06f276f70cdda5d59766be9d7c6309292c2eaa45996809106ddc580",
+      "image_sha256": "d5347e0e9e2f27addb1cfdd3ba922f59c6d3a077772e4b0e5c90169787e1c1ef",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-arctic-glass-175": {
@@ -13580,9 +13540,9 @@
         "theme": "arctic-glass",
         "width": 1920
       },
-      "image_sha256": "4bcce0a2defd2d64fbb1dcf611d4bcec0ed5c747ee00ddc7e26290b207dd2716",
+      "image_sha256": "525fbf6721487519221d2d16afef30708e720e36ec98a8a30ca3e91c095596fa",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-aurora-night-100": {
@@ -13634,9 +13594,9 @@
         "theme": "aurora-night",
         "width": 960
       },
-      "image_sha256": "c1ee497faf78ac4747bf5d4c7b64b38cf96846b19704782d414299dacb82632a",
+      "image_sha256": "32ee5e9ad1b12742c7e0e539244926af7c43851bb2c159af2fd56f5e501c6a9e",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-aurora-night-125": {
@@ -13688,9 +13648,9 @@
         "theme": "aurora-night",
         "width": 1200
       },
-      "image_sha256": "11aaeb23061e4d88b29c6d740abb955cfbbcae8cf06da85191cee2a7ff13a7cf",
+      "image_sha256": "924973bdba110b540fc91faeb4e28225cc1d9f5b6e04fe93361e52380c1b50fd",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-aurora-night-150": {
@@ -13742,9 +13702,9 @@
         "theme": "aurora-night",
         "width": 1440
       },
-      "image_sha256": "7d8c242c2b503e38da37767558aeed39da81c91167cb5e8519b2993b56ff314f",
+      "image_sha256": "3bc9cd52baf474ce2715479b53ad1cc04bb678e2ea9f89d8263538b7f263316b",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-aurora-night-175": {
@@ -13850,9 +13810,9 @@
         "theme": "aurora-night",
         "width": 1920
       },
-      "image_sha256": "3be3c311d14993afc40e866871ad3e3892da8365613e2b90b2e03be90377236b",
+      "image_sha256": "981914dd07883e6bd2e9fe639026dbf56ab67e221667b7e920abe63b4c8c76d8",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-latte-100": {
@@ -13904,9 +13864,9 @@
         "theme": "catppuccin-latte",
         "width": 960
       },
-      "image_sha256": "6b84258f7148d96e9c23cd02f8f820e9a44c58bb023f63848dc382808ecc96a8",
+      "image_sha256": "7fd86b17f8d47848b22dcfdd99b6eabc24ba41ed8e3cab9e0267997b2aceb980",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-latte-125": {
@@ -13958,9 +13918,9 @@
         "theme": "catppuccin-latte",
         "width": 1200
       },
-      "image_sha256": "9b61786e4c68ff799f1b9d5875e491252d3ee3ef40512430d8ac7d3027a1748a",
+      "image_sha256": "8eb9221b8899eb192a213ece14ee72b3058de1f9d9827d88d6e0ffe8aec91246",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-latte-150": {
@@ -14012,9 +13972,9 @@
         "theme": "catppuccin-latte",
         "width": 1440
       },
-      "image_sha256": "e703733d6fc4cf70a74cdefffdcff19dfdf451518ab9e6beb9e7ed21cced7cb5",
+      "image_sha256": "9530b8184969448ac5a289a1b601b655b24b49b43ab7c34efb2b6a12d23153a2",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-latte-175": {
@@ -14120,9 +14080,9 @@
         "theme": "catppuccin-latte",
         "width": 1920
       },
-      "image_sha256": "0fb4d9f5c31b9e203835bc3a31a5aff43b5cbc2d0ffc3501232d266226f09984",
+      "image_sha256": "907d04751a095bfcace1e0d785b94492db863fd59b020c29b31b295c405fed44",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-mocha-100": {
@@ -14174,9 +14134,9 @@
         "theme": "catppuccin-mocha",
         "width": 960
       },
-      "image_sha256": "e2b56536506be32c951ba24024ff3ed869f7fe9ca54e474c120abca303df6918",
+      "image_sha256": "0aad66aa2d05035281c065022e313580e9edb8a360443af7f5ad733f05d33055",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-mocha-125": {
@@ -14228,9 +14188,9 @@
         "theme": "catppuccin-mocha",
         "width": 1200
       },
-      "image_sha256": "ee7b826b341ee4a46d5214c416952a619650cf128281300e753ae9df8d4ccf10",
+      "image_sha256": "11903d5130c7c460233cae9960822e75ecc8f37686e402c355d092eebc0f0e68",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-mocha-150": {
@@ -14282,9 +14242,9 @@
         "theme": "catppuccin-mocha",
         "width": 1440
       },
-      "image_sha256": "566dfb741e75369cf8ed70b3b69a5fefbdbd4231ccf902b9eec9a348459b35da",
+      "image_sha256": "2c48b42163a595d6e8069e742b1439de502d5f9a3f6d4cb131a0445f14f2c23e",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-mocha-175": {
@@ -14390,9 +14350,9 @@
         "theme": "catppuccin-mocha",
         "width": 1920
       },
-      "image_sha256": "c55130040e74d04e93ca5fc25e5235ddd5d91b784022dbce98b2763c2861a760",
+      "image_sha256": "1499c30863e6b627e54ad6b7b62cfd47a6ce2575f4d0bc2d5aa6e460730c8d00",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-forest-operator-100": {
@@ -14444,9 +14404,9 @@
         "theme": "forest-operator",
         "width": 960
       },
-      "image_sha256": "f116bcb4310c9f1e515b878611a2776d3cbedffdf907e8a7c1a7e15860323ffe",
+      "image_sha256": "1041c198d082c3c67243e787eb6c3ba7b347e1830a9ad6e1f727dc356f63157a",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-forest-operator-125": {
@@ -14498,9 +14458,9 @@
         "theme": "forest-operator",
         "width": 1200
       },
-      "image_sha256": "d6b6a5d5c14ce429742491ce6a91f695f598c0e80ee7594f65436d97e6390a44",
+      "image_sha256": "d512bd11c463ec7b35407f5233c79b3f06e02b7fdd4af16fc16fabfeb8a14a7d",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-forest-operator-150": {
@@ -14552,9 +14512,9 @@
         "theme": "forest-operator",
         "width": 1440
       },
-      "image_sha256": "5705acca65e059e0f29c11ccad57ded99534e8aa627fad1e2cc338ecb106c5b4",
+      "image_sha256": "84878c945d2696f7c29df1a32cef8814fcae889afeb7fef3c77b63f07b63f7b4",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-forest-operator-175": {
@@ -14660,9 +14620,9 @@
         "theme": "forest-operator",
         "width": 1920
       },
-      "image_sha256": "ed7dd22d55a89f84cfa2e77d0adc6cc596179162445781a758676d5d60eac581",
+      "image_sha256": "0c823c5fea5371a76a40667f7eca18ce3b0ad9d0dfe7f3a7da6432cc5f74872c",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-100": {
@@ -14714,9 +14674,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "55eebc7cec49e06231081586ca3852207a58a83a5774fe2ac3fc40003c271077",
+      "image_sha256": "ac36dc97d0a43d2e99b66d561ad84b4ad540e66520f46e06272dc329a3fb3f90",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-125": {
@@ -14768,9 +14728,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "4de7857389a11f6f7025ea3417de434fc3cdf237eb60b35d27deefe6ee1357da",
+      "image_sha256": "2bf5f25aa32c25d7ce4267930baf1638dca00b5f53019d9b3d6bb8698557b4c3",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-150": {
@@ -14822,9 +14782,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "fed8f9b233a4c3e47a065bd6c3f1285a483c230242c2236c721cd862d55cde74",
+      "image_sha256": "c1d0bdbc5360e8bd464185d8fed31f82dd4a0b919b415ba5d2ce5e471a3d7004",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-175": {
@@ -14930,9 +14890,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "1b0ade0c9c5ce6a573b9e243a34fcdb9e0175d3919bd640c2ce925165f600822",
+      "image_sha256": "7985aac59654fba43a173aed2cb44e891b8d18ef098d321c8f78380d04e6d37c",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-100": {
@@ -14984,9 +14944,9 @@
         "theme": "solar-dusk",
         "width": 960
       },
-      "image_sha256": "0977b7fd365bf5dd37aeabb17bfe34858c7e3b41d309c9e1b6c0a1cd4f6d7680",
+      "image_sha256": "a0d5aaddeb0b5d566f0542b4a4d0fcf6944968af05f35f2c451243a0db943825",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-125": {
@@ -15038,9 +14998,9 @@
         "theme": "solar-dusk",
         "width": 1200
       },
-      "image_sha256": "df2360834fd4d67851a73a480d2c94bc4dc26a11ab2520931c9d6c2e8ff3e68a",
+      "image_sha256": "da40e935804bf3b2c3f0c42c93fd5d5ca9a81d72b6c7d5bad00e7542397bb2f5",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-150": {
@@ -15092,9 +15052,9 @@
         "theme": "solar-dusk",
         "width": 1440
       },
-      "image_sha256": "0be249421381901bf7bdfce3fc9bcbcd3cc3767788301fb53fa32ca5e847fded",
+      "image_sha256": "9e4f73eea668a89537aebee3e3cfde778f481fb5b68a9a75b952a669f374f0c4",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-175": {
@@ -15200,9 +15160,9 @@
         "theme": "solar-dusk",
         "width": 1920
       },
-      "image_sha256": "79ea725cb06c0e9f247a69c3d3ec9c9f7304a3bdb3a98e9a6cf4b7c699d30db9",
+      "image_sha256": "42c3154acada23fb430cea3b0f9ae15a1c048629079bdd9d297d583d78c1ed5d",
       "schema": 1,
-      "source_commit": "cecbbf572f99687a11d7de394730cc92a192d150",
+      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
       "source_dirty": false
     },
     "settings-header-arctic-day-100": {

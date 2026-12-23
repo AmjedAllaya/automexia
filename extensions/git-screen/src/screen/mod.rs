@@ -1,0 +1,453 @@
+//! The keyboard screen: the session that carries out what the keys ask for,
+//! and the loop that draws it.
+
+pub mod editor;
+pub mod keys;
+pub mod model;
+pub mod terminal;
+pub mod view;
+
+#[cfg(test)]
+mod journey_tests;
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use crate::actions::{self, Failure};
+use crate::command::HostFacts;
+use crate::diff::{self, Diff, LineKind};
+use crate::git::Git;
+use crate::status::{RepoPath, Status};
+use crate::undo::{self, Journal, Step, Way};
+use crate::{checks, text};
+
+use keys::Parser;
+use model::{Effect, Mode, Model, Section, TextArea};
+use terminal::{while_shielded, Terminal};
+
+/// How long one wait for input lasts.
+const WAIT_MILLISECONDS: u32 = 100;
+/// The shortest time between two unasked reads of the repository.
+const IDLE_REFRESH: Duration = Duration::from_secs(2);
+/// Most bytes of a kept message that are read back.
+const MAX_DRAFT_BYTES: u64 = 64 * 1024;
+
+/// Runs a program that needs the terminal, and says whether it succeeded.
+pub trait Handover {
+    fn run(&mut self, command: Command) -> io::Result<bool>;
+}
+
+/// One repository on the screen.
+pub struct Session<'host> {
+    git: Git,
+    journal: Journal,
+    host: &'host HostFacts,
+    pub model: Model,
+    /// The file and section whose diff is loaded.
+    loaded: Option<(Section, RepoPath)>,
+}
+
+impl<'host> Session<'host> {
+    pub fn new(git: Git, host: &'host HostFacts) -> Self {
+        let name = git
+            .root()
+            .file_name()
+            .unwrap_or(git.root().as_os_str())
+            .to_string_lossy()
+            .into_owned();
+        let (journal, notice) = Journal::open(&git);
+        let mut session = Self {
+            git,
+            journal,
+            host,
+            model: Model::new(name),
+            loaded: None,
+        };
+        session.model.draft = session.read_draft();
+        session.refresh();
+        if let Some(notice) = notice {
+            session.model.fail(notice);
+        }
+        session
+    }
+
+    fn draft_file(&self) -> PathBuf {
+        actions::private_folder(&self.git).join("commit-draft")
+    }
+
+    fn read_draft(&self) -> String {
+        let file = self.draft_file();
+        let small = file
+            .metadata()
+            .is_ok_and(|data| data.len() <= MAX_DRAFT_BYTES);
+        if small {
+            fs::read_to_string(file).unwrap_or_default()
+        } else {
+            String::new()
+        }
+    }
+
+    fn keep_draft(&self, draft: &str) -> Result<(), Failure> {
+        let file = self.draft_file();
+        if draft.trim().is_empty() {
+            if file.exists() {
+                fs::remove_file(file)?;
+            }
+        } else {
+            fs::create_dir_all(actions::private_folder(&self.git))?;
+            fs::write(file, draft)?;
+        }
+        Ok(())
+    }
+
+    /// Read the repository again. Says whether anything on screen changed.
+    pub fn refresh(&mut self) -> bool {
+        let read = Status::read(&self.git).and_then(|status| {
+            let findings = checks::read(&self.git, &status)?;
+            Ok((status, findings))
+        });
+        let before = (
+            self.model.status.clone(),
+            self.model.findings.clone(),
+            self.model.diff.clone(),
+            self.model.steps.len(),
+        );
+        match read {
+            Ok((status, findings)) => self.model.update(status, findings),
+            Err(error) => self.model.fail(error.to_string()),
+        }
+        self.journal.reload();
+        self.model.steps = self.journal.steps().to_vec();
+        self.load_diff(true);
+        before
+            != (
+                self.model.status.clone(),
+                self.model.findings.clone(),
+                self.model.diff.clone(),
+                self.model.steps.len(),
+            )
+    }
+
+    /// Load the diff of the selected file when the selection moved, or again
+    /// when `reload` says the files may have changed.
+    pub fn load_diff(&mut self, reload: bool) {
+        let shown = self.model.shown();
+        let moved = shown != self.loaded;
+        if !moved && !reload {
+            return;
+        }
+        self.model.diff = match (self.model.row(), self.model.entry()) {
+            (Some(row), Some(entry)) => {
+                diff::read(&self.git, entry, row.section == Section::Staged)
+                    .unwrap_or_else(|error| Diff::note(error.to_string()))
+            }
+            _ => Diff::default(),
+        };
+        let last = self.model.diff.lines.len().saturating_sub(1);
+        self.model.diff_scroll = if moved {
+            0
+        } else {
+            self.model.diff_scroll.min(last)
+        };
+        self.loaded = shown;
+    }
+
+    /// The first changed line of the loaded diff, for opening an editor there.
+    fn first_changed_line(&self) -> u32 {
+        self.model
+            .diff
+            .lines
+            .iter()
+            .find(|line| line.kind == LineKind::Hunk)
+            .and_then(|line| {
+                let after = line.text.split(" +").nth(1)?;
+                after.split([',', ' ']).next()?.parse().ok()
+            })
+            .filter(|line| *line > 0)
+            .unwrap_or(1)
+    }
+
+    /// Carry out `effect`. `false` means the screen should close.
+    pub fn perform(&mut self, effect: Effect, terminal: &mut dyn Handover) -> bool {
+        let outcome = match effect {
+            Effect::Quit => return false,
+            Effect::Refresh => Ok(None),
+            other => self.act(other, terminal),
+        };
+        match outcome {
+            Ok(Some(message)) => self.model.say(message),
+            Ok(None) => {}
+            Err(failure) => self.model.fail(failure.0),
+        }
+        self.refresh();
+        true
+    }
+
+    fn act(
+        &mut self,
+        effect: Effect,
+        terminal: &mut dyn Handover,
+    ) -> Result<Option<String>, Failure> {
+        let message = match effect {
+            Effect::Quit | Effect::Refresh => return Ok(None),
+            Effect::Stage(entries) => {
+                let entries: Vec<_> = entries.iter().collect();
+                actions::stage(&self.git, &mut self.journal, &entries)?
+            }
+            Effect::Unstage(entries) => {
+                let entries: Vec<_> = entries.iter().collect();
+                let unborn = self.model.status.commit.is_none();
+                actions::unstage(&self.git, &mut self.journal, &entries, unborn)?
+            }
+            Effect::Resolve { path, forced } => {
+                if !forced && actions::has_conflict_markers(&self.git, &path) {
+                    self.model.ask(
+                        format!("Mark {} as solved?", path.shown()),
+                        vec!["It still holds conflict markers.".to_owned()],
+                        Effect::Resolve { path, forced: true },
+                    );
+                    return Ok(None);
+                }
+                actions::resolve(&self.git, &path)?
+            }
+            Effect::Discard(entry) => {
+                actions::discard(&self.git, &mut self.journal, &entry)?
+            }
+            Effect::BeginAmend => return self.begin_amend().map(|()| None),
+            Effect::Commit { message, amend } => {
+                self.commit(&message, amend, terminal)?
+            }
+            Effect::Push => {
+                let command = actions::push_command(&self.git, &self.model.status)?;
+                if !terminal.run(command)? {
+                    return Err(Failure(
+                        "Push failed. If the remote has new commits, press p first."
+                            .to_owned(),
+                    ));
+                }
+                "Pushed.".to_owned()
+            }
+            Effect::Pull => {
+                let command = actions::pull_command(&self.git, &self.model.status)?;
+                let previous = actions::head(&self.git)?;
+                if !terminal.run(command)? {
+                    return Err(Failure(
+                        "Pull stopped. If both sides have new commits, use git pull."
+                            .to_owned(),
+                    ));
+                }
+                actions::record_pull(&self.git, &mut self.journal, previous)?
+            }
+            Effect::PreviewUndo(step) => {
+                let preview = undo::preview(&self.git, &step)?;
+                self.model
+                    .ask(preview.question, preview.detail, Effect::Undo(step));
+                return Ok(None);
+            }
+            Effect::Undo(step) => self.undo(&step, terminal)?,
+            Effect::Edit(path) => return self.edit(&path, terminal).map(|()| None),
+            Effect::KeepDraft(draft) => {
+                self.keep_draft(&draft)?;
+                if draft.trim().is_empty() {
+                    return Ok(None);
+                }
+                "Message kept. Press c to continue it.".to_owned()
+            }
+        };
+        Ok(Some(message))
+    }
+
+    fn begin_amend(&mut self) -> Result<(), Failure> {
+        let Some(head) = actions::head(&self.git)? else {
+            return Err(Failure("There is no commit to change yet.".to_owned()));
+        };
+        if actions::is_published(&self.git, &head)? {
+            return Err(Failure(
+                "The last commit is already pushed. Make a new commit instead."
+                    .to_owned(),
+            ));
+        }
+        let message = self
+            .git
+            .read(["log", "-1", "--format=%B"], crate::git::MAX_ANSWER_BYTES)?;
+        let message = String::from_utf8_lossy(&message.stdout);
+        self.model.mode = Mode::Message {
+            area: TextArea::new(message.trim_end().to_owned()),
+            amend: true,
+        };
+        Ok(())
+    }
+
+    fn commit(
+        &mut self,
+        message: &str,
+        amend: bool,
+        terminal: &mut dyn Handover,
+    ) -> Result<String, Failure> {
+        if !amend {
+            // Kept before anything runs, so a failing hook loses nothing.
+            self.keep_draft(message)?;
+        }
+        let (command, pending) = actions::prepare_commit(&self.git, message, amend)?;
+        if !terminal.run(command)? {
+            let key = if amend { "A" } else { "c" };
+            return Err(Failure(format!(
+                "The commit did not happen. Press {key} to try again."
+            )));
+        }
+        if !amend {
+            self.model.draft.clear();
+            self.keep_draft("")?;
+        }
+        actions::record_commit(&self.git, &mut self.journal, pending)
+    }
+
+    fn undo(
+        &mut self,
+        step: &Step,
+        terminal: &mut dyn Handover,
+    ) -> Result<String, Failure> {
+        if undo::preview(&self.git, step)?.way != Way::Revert {
+            return undo::apply(&self.git, &mut self.journal, step);
+        }
+        let command = undo::revert_command(&self.git, step)?;
+        if !terminal.run(command)? {
+            return Err(Failure(
+                "The revert stopped. Solve it in the files, then commit.".to_owned(),
+            ));
+        }
+        self.journal.forget(step)?;
+        Ok("Reversed with a new commit. Press P to push it.".to_owned())
+    }
+
+    fn edit(
+        &mut self,
+        path: &RepoPath,
+        terminal: &mut dyn Handover,
+    ) -> Result<(), Failure> {
+        let file = actions::inside(&self.git, path)?;
+        if !file.is_file() {
+            return Err(Failure(format!("{} is not a file to open.", path.shown())));
+        }
+        let line = self.first_changed_line();
+        match editor::configured(&self.git, &file, line) {
+            Some(command) => {
+                terminal.run(command)?;
+            }
+            None => open_with_host(self.host, &file, line)?,
+        }
+        Ok(())
+    }
+}
+
+fn open_with_host(host: &HostFacts, file: &Path, line: u32) -> Result<(), Failure> {
+    (host.open_file)(file, line).map_err(|error| {
+        Failure(format!(
+            "No editor opened ({error}). Set one: git config --global core.editor vim"
+        ))
+    })
+}
+
+/// The command as a person would type it, without the options the screen adds.
+fn typed(command: &Command) -> String {
+    let program = Path::new(command.get_program())
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let mut words = vec![program];
+    let mut arguments = command.get_args();
+    while let Some(argument) = arguments.next() {
+        let argument = argument.to_string_lossy();
+        if matches!(argument.as_ref(), "-C" | "-c" | "--git-dir" | "--work-tree") {
+            arguments.next();
+        } else {
+            words.push(argument.into_owned());
+        }
+    }
+    text::printable(words.join(" ").as_bytes())
+}
+
+struct OnTerminal<'a> {
+    terminal: &'a mut Terminal,
+    handed_over: bool,
+}
+
+impl Handover for OnTerminal<'_> {
+    fn run(&mut self, mut command: Command) -> io::Result<bool> {
+        self.terminal.suspend()?;
+        self.handed_over = true;
+        let mut out = io::stdout();
+        let _ = writeln!(out, "$ {}", typed(&command));
+        let succeeded =
+            while_shielded(|| command.status()).map(|status| status.success());
+        if !matches!(succeeded, Ok(true)) {
+            let _ = writeln!(out, "\nPress Enter to return to the Git screen.");
+            let _ = io::stdin().read_line(&mut String::new());
+        }
+        self.terminal.resume()?;
+        succeeded
+    }
+}
+
+/// Show `git` on the terminal until the person leaves.
+pub fn run(git: Git, host: &HostFacts) -> io::Result<()> {
+    let mut session = Session::new(git, host);
+    let mut terminal = Terminal::enter()?;
+    let mut parser = Parser::default();
+    let mut size = (0, 0);
+    let mut draw = true;
+    let mut read_at = Instant::now();
+    let mut cost = Duration::ZERO;
+    loop {
+        let current = terminal.size();
+        draw |= current != size;
+        size = current;
+        if draw {
+            session.load_diff(false);
+            let frame = view::render(&mut session.model, size.0, size.1);
+            terminal.draw(&frame)?;
+            draw = false;
+        }
+        let bytes = terminal.read(WAIT_MILLISECONDS)?;
+        let keys = if bytes.is_empty() {
+            parser.flush().into_iter().collect()
+        } else {
+            parser.feed(&bytes)
+        };
+        if keys.is_empty() {
+            // Notice what other panes did, less often in a slow repository.
+            if session.model.mode == Mode::Browse
+                && read_at.elapsed() >= IDLE_REFRESH.max(cost * 10)
+            {
+                let started = Instant::now();
+                draw = session.refresh();
+                cost = started.elapsed();
+                read_at = Instant::now();
+            }
+            continue;
+        }
+        draw = true;
+        for key in keys {
+            let Some(effect) = session.model.key(key) else {
+                continue;
+            };
+            let mut hand = OnTerminal {
+                terminal: &mut terminal,
+                handed_over: false,
+            };
+            if !session.perform(effect, &mut hand) {
+                return Ok(());
+            }
+            read_at = Instant::now();
+            // Keys typed before a question or another program was seen must
+            // not answer it.
+            if hand.handed_over || session.model.mode != Mode::Browse {
+                break;
+            }
+        }
+    }
+}

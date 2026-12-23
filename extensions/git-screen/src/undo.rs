@@ -1,0 +1,429 @@
+//! The journal of what the screen did, and how each step is taken back.
+//!
+//! The journal lives in the repository's private folder, so it survives closing
+//! the screen and is never committed or pushed. A step is only undone when the
+//! repository still looks the way that step left it, or after the person has
+//! been told what will be replaced.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::actions::{self, Failure};
+use crate::git::Git;
+use crate::status::RepoPath;
+
+/// Most steps remembered, and most bytes of a journal read.
+pub const MAX_STEPS: usize = 100;
+const MAX_JOURNAL_BYTES: u64 = 8 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum StoredPath {
+    Text(String),
+    Bytes(Vec<u8>),
+}
+
+impl Serialize for RepoPath {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        match std::str::from_utf8(&self.0) {
+            Ok(text) => StoredPath::Text(text.to_owned()),
+            Err(_) => StoredPath::Bytes(self.0.clone()),
+        }
+        .serialize(to)
+    }
+}
+
+impl<'de> Deserialize<'de> for RepoPath {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        Ok(match StoredPath::deserialize(from)? {
+            StoredPath::Text(text) => Self(text.into_bytes()),
+            StoredPath::Bytes(bytes) => Self(bytes),
+        })
+    }
+}
+
+/// What a path on disk was, with its content named in the object store.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FileState {
+    Absent,
+    File { blob: String, executable: bool },
+    Link { blob: String },
+}
+
+/// What the index held for a path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexEntry {
+    pub mode: String,
+    pub blob: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathIndex {
+    pub path: RepoPath,
+    pub before: Option<IndexEntry>,
+    pub after: Option<IndexEntry>,
+}
+
+/// One step that can be taken back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Record {
+    Discard {
+        path: RepoPath,
+        before: FileState,
+        after: FileState,
+    },
+    Index {
+        paths: Vec<PathIndex>,
+        what: String,
+    },
+    Commit {
+        previous: Option<String>,
+        created: String,
+        amend: bool,
+        summary: String,
+    },
+    Pull {
+        previous: String,
+        now: String,
+    },
+}
+
+impl Record {
+    /// The step in a few words, for the list of what can be undone.
+    pub fn title(&self) -> String {
+        let text = match self {
+            Self::Discard { path, .. } => format!("discarded {}", path.shown()),
+            Self::Index { what, .. } => what.clone(),
+            Self::Commit { amend, summary, .. } => {
+                let verb = if *amend { "changed commit" } else { "commit" };
+                format!("{verb} {summary}")
+            }
+            Self::Pull { .. } => "pull".to_owned(),
+        };
+        crate::text::printable(text.as_bytes())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    /// Seconds since 1970.
+    pub at: u64,
+    pub record: Record,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Stored {
+    version: u32,
+    steps: Vec<Step>,
+}
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// The remembered steps, oldest first.
+#[derive(Debug)]
+pub struct Journal {
+    file: PathBuf,
+    steps: Vec<Step>,
+}
+
+impl Journal {
+    /// Read the repository's journal. A journal that cannot be understood is
+    /// set aside under another name, never overwritten, and the second value
+    /// says so.
+    pub fn open(git: &Git) -> (Self, Option<String>) {
+        let file = actions::private_folder(git).join("undo.json");
+        let mut journal = Self {
+            file,
+            steps: Vec::new(),
+        };
+        match read(&journal.file) {
+            Ok(steps) => {
+                journal.steps = steps.unwrap_or_default();
+                (journal, None)
+            }
+            Err(()) => {
+                let aside = journal.file.with_extension("unreadable");
+                let _ = fs::rename(&journal.file, &aside);
+                let notice = format!(
+                    "The undo journal could not be read and was kept as {}.",
+                    aside.display()
+                );
+                (journal, Some(notice))
+            }
+        }
+    }
+
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+
+    /// Take in what another screen on the same repository recorded.
+    pub fn reload(&mut self) {
+        if let Ok(Some(steps)) = read(&self.file) {
+            self.steps = steps;
+        }
+    }
+
+    fn save(&self) -> Result<(), Failure> {
+        let folder = self.file.parent().unwrap_or(&self.file);
+        fs::create_dir_all(folder)?;
+        let stored = Stored {
+            version: 1,
+            steps: self.steps.clone(),
+        };
+        let bytes =
+            serde_json::to_vec(&stored).map_err(|error| Failure(error.to_string()))?;
+        let temporary = self.file.with_extension("new");
+        fs::write(&temporary, bytes)?;
+        fs::rename(&temporary, &self.file)?;
+        Ok(())
+    }
+
+    pub fn push(&mut self, record: Record) -> Result<(), Failure> {
+        self.reload();
+        self.steps.push(Step { at: now(), record });
+        let excess = self.steps.len().saturating_sub(MAX_STEPS);
+        self.steps.drain(..excess);
+        self.save()
+    }
+
+    /// Drop a step that was undone.
+    pub fn forget(&mut self, step: &Step) -> Result<(), Failure> {
+        self.reload();
+        if let Some(index) = self.steps.iter().rposition(|other| other == step) {
+            self.steps.remove(index);
+        }
+        self.save()
+    }
+}
+
+/// The stored steps: `Ok(None)` without a journal, `Err` when there is one that
+/// cannot be understood.
+fn read(file: &Path) -> Result<Option<Vec<Step>>, ()> {
+    match fs::metadata(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Ok(data) if data.len() <= MAX_JOURNAL_BYTES => fs::read(file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Stored>(&bytes).ok())
+            .filter(|stored| stored.version == 1)
+            .map(|stored| Some(stored.steps))
+            .ok_or(()),
+        _ => Err(()),
+    }
+}
+
+/// How one step would be undone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Put saved files or index entries back.
+    Restore,
+    /// Move the branch back to where it was before a commit that exists only
+    /// here, keeping its changes staged.
+    Uncommit,
+    /// Add a commit that reverses one that is already pushed.
+    Revert,
+    /// Move the branch back to before a pull.
+    Unpull,
+}
+
+/// What undoing a step will change, to be agreed to first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Preview {
+    pub way: Way,
+    pub question: String,
+    pub detail: Vec<String>,
+}
+
+fn index_matches(git: &Git, paths: &[PathIndex]) -> Result<bool, Failure> {
+    let names: Vec<RepoPath> = paths.iter().map(|path| path.path.clone()).collect();
+    let current = actions::index_entries(git, &names)?;
+    Ok(paths
+        .iter()
+        .all(|path| current.get(&path.path) == path.after.as_ref()))
+}
+
+/// Explain how `step` would be undone, or why it cannot be.
+pub fn preview(git: &Git, step: &Step) -> Result<Preview, Failure> {
+    let question = format!("Undo: {}?", step.record.title());
+    let changed_since = "It changed since then. What is there now will be replaced, \
+                         and saved so this can be undone too.";
+    let (way, detail) = match &step.record {
+        Record::Discard {
+            path,
+            after,
+            before,
+        } => {
+            let mut detail = vec![match before {
+                FileState::Absent => format!("{} will be removed.", path.shown()),
+                _ => format!("{} comes back as it was.", path.shown()),
+            }];
+            if actions::file_state(git, path)? != *after {
+                detail.push(changed_since.to_owned());
+            }
+            (Way::Restore, detail)
+        }
+        Record::Index { paths, .. } => {
+            let mut detail = vec![format!(
+                "What is staged for {} file(s) goes back. Files on disk stay.",
+                paths.len()
+            )];
+            if !index_matches(git, paths)? {
+                detail.push(changed_since.to_owned());
+            }
+            (Way::Restore, detail)
+        }
+        Record::Commit { created, .. } => {
+            if actions::head(git)?.as_ref() != Some(created) {
+                return Err(Failure(
+                    "The branch moved since that commit, so it is left alone.".to_owned(),
+                ));
+            }
+            if actions::is_published(git, created)? {
+                (
+                    Way::Revert,
+                    vec![
+                        "This commit is already pushed, so history is kept.".to_owned(),
+                        "A new commit will reverse it. Push it with P.".to_owned(),
+                    ],
+                )
+            } else {
+                (
+                    Way::Uncommit,
+                    vec!["The commit is removed and its changes stay staged.".to_owned()],
+                )
+            }
+        }
+        Record::Pull { now, previous } => {
+            if actions::head(git)?.as_ref() != Some(now) {
+                return Err(Failure(
+                    "The branch moved since that pull, so it is left alone.".to_owned(),
+                ));
+            }
+            let short = previous.get(..7).unwrap_or(previous);
+            (
+                Way::Unpull,
+                vec![format!(
+                    "The branch goes back to {short}. Unsaved changes are kept."
+                )],
+            )
+        }
+    };
+    Ok(Preview {
+        way,
+        question,
+        detail,
+    })
+}
+
+/// Undo `step` the way [`preview`] described. A [`Way::Revert`] runs a commit,
+/// so the caller runs [`revert_command`] itself and then forgets the step.
+pub fn apply(git: &Git, journal: &mut Journal, step: &Step) -> Result<String, Failure> {
+    let way = preview(git, step)?.way;
+    // What is about to be replaced, when it is not what the step left.
+    let mut replaced = None;
+    match &step.record {
+        Record::Discard {
+            path,
+            before,
+            after,
+        } => {
+            let current = actions::file_state(git, path)?;
+            actions::restore_state(git, path, before)?;
+            if current != *after {
+                replaced = Some(Record::Discard {
+                    path: path.clone(),
+                    before: current,
+                    after: before.clone(),
+                });
+            }
+        }
+        Record::Index { paths, what } => {
+            let names: Vec<RepoPath> =
+                paths.iter().map(|path| path.path.clone()).collect();
+            let current = actions::index_entries(git, &names)?;
+            let differs = !index_matches(git, paths)?;
+            let wanted: Vec<_> = paths
+                .iter()
+                .map(|path| (path.path.clone(), path.before.clone()))
+                .collect();
+            actions::set_index(git, &wanted)?;
+            if differs {
+                replaced = Some(Record::Index {
+                    paths: paths
+                        .iter()
+                        .map(|path| PathIndex {
+                            path: path.path.clone(),
+                            before: current.get(&path.path).cloned(),
+                            after: path.before.clone(),
+                        })
+                        .collect(),
+                    what: format!("undo of {what}"),
+                });
+            }
+        }
+        Record::Commit { previous, .. } => match way {
+            Way::Revert => {
+                return Err(Failure("This commit is already pushed.".to_owned()))
+            }
+            _ => match previous {
+                Some(previous) => {
+                    git.change(["reset", "--quiet", "--soft", previous], &[])?;
+                }
+                None => {
+                    git.change(["update-ref", "-d", "HEAD"], &[])?;
+                }
+            },
+        },
+        Record::Pull { previous, .. } => {
+            // `--keep` refuses rather than losing a change on disk.
+            git.change(["reset", "--quiet", "--keep", previous], &[])?;
+        }
+    }
+    journal.forget(step)?;
+    if let Some(record) = replaced {
+        journal.push(record)?;
+    }
+    Ok(format!("Undone: {}.", step.record.title()))
+}
+
+/// The command that reverses the pushed commit of `step`.
+pub fn revert_command(git: &Git, step: &Step) -> Result<std::process::Command, Failure> {
+    match &step.record {
+        Record::Commit { created, .. } => {
+            Ok(git.command(["revert", "--no-edit", created]))
+        }
+        _ => Err(Failure("That step is not a commit.".to_owned())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_that_are_not_utf8_survive_the_journal() {
+        for path in [RepoPath::new("src/é.rs"), RepoPath(vec![b'a', 0xff])] {
+            let text = serde_json::to_string(&path).expect("json");
+            assert_eq!(serde_json::from_str::<RepoPath>(&text).expect("path"), path);
+        }
+    }
+
+    #[test]
+    fn titles_are_safe_to_show() {
+        let record = Record::Commit {
+            previous: None,
+            created: "a".to_owned(),
+            amend: false,
+            summary: "bad \u{1b}[31m title".to_owned(),
+        };
+        assert_eq!(record.title(), "commit bad ·[31m title");
+    }
+}

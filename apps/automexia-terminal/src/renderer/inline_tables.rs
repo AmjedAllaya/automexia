@@ -2,6 +2,7 @@
 use super::table_style::{Rule, TableStyle};
 use super::ui_theme::{self, color_u8, UiTheme};
 use crate::automexia::api::SemanticSeverity;
+use crate::automexia::output_semantics::{OutputClassification, OutputDomain};
 use crate::context::renderable::RenderableContent;
 use automexia_ui_model::tables::{CellRole, TableRowKind, ELLIPSIS};
 use rio_backend::config::{
@@ -48,7 +49,7 @@ fn clipped_rect(
 /// Typographic colors for value shapes, derived from the terminal palette so a
 /// theme change retargets them. Explicit table, status, ANSI and selection
 /// colors always keep priority over these.
-pub(super) struct RoleColors {
+pub(crate) struct RoleColors {
     muted: [f32; 4],
     number: [f32; 4],
     network: [f32; 4],
@@ -56,7 +57,7 @@ pub(super) struct RoleColors {
 }
 
 impl RoleColors {
-    pub(super) fn new(theme: &UiTheme) -> Self {
+    pub(crate) fn new(theme: &UiTheme) -> Self {
         // A path is mostly plain text with a cool lean toward the accent, so it
         // reads as one unit without competing with status and number colors.
         let path = std::array::from_fn(|channel| {
@@ -69,7 +70,7 @@ impl RoleColors {
             path,
         }
     }
-    pub(super) fn color(&self, role: CellRole) -> Option<[f32; 4]> {
+    pub(crate) fn color(&self, role: CellRole) -> Option<[f32; 4]> {
         match role {
             CellRole::Plain => None,
             CellRole::Id | CellRole::Time => Some(self.muted),
@@ -80,12 +81,59 @@ impl RoleColors {
     }
 }
 
-/// A calm status marks only the cells that carry it; alerts keep the whole row.
-fn is_calm(severity: SemanticSeverity) -> bool {
-    matches!(
+/// The status color a classified row gets under the user's highlight settings.
+#[derive(Clone, Copy)]
+pub(crate) struct RowStatus {
+    pub foreground: Option<[f32; 4]>,
+    /// Still translucent; composite it over the terminal background.
+    pub background: Option<[f32; 4]>,
+    pub severity: SemanticSeverity,
+}
+
+impl RowStatus {
+    /// A calm status marks only the cells that carry it; alerts keep the whole
+    /// row.
+    pub(crate) fn is_calm(&self) -> bool {
+        matches!(
+            self.severity,
+            SemanticSeverity::Success | SemanticSeverity::Info | SemanticSeverity::Debug
+        )
+    }
+}
+
+/// Every table surface derives a row's status the same way.
+pub(crate) fn status_row_colors(
+    classification: Option<OutputClassification>,
+    highlight: Option<HighlightAppearance>,
+    kubernetes_highlight: Option<HighlightAppearance>,
+    colors: &Colors,
+) -> Option<RowStatus> {
+    let classification = classification?;
+    let appearance = match classification.domain {
+        OutputDomain::General => highlight,
+        OutputDomain::Kubernetes => kubernetes_highlight,
+        OutputDomain::Uncertain => None,
+    }?;
+    let severity = classification.severity?;
+    let tint = (appearance.style != HighlightStyle::Foreground)
+        .then(|| {
+            crate::automexia::presentation::output_background(
+                &appearance,
+                colors,
+                severity,
+            )
+        })
+        .flatten();
+    let foreground = (appearance.style != HighlightStyle::Background).then(|| {
+        crate::automexia::presentation::output_ink(&appearance, colors, severity, tint)
+            .map(|channel| f32::from(channel) / 255.0)
+    });
+    let background = tint.map(|color| color.map(|channel| f32::from(channel) / 255.0));
+    Some(RowStatus {
+        foreground,
+        background,
         severity,
-        SemanticSeverity::Success | SemanticSeverity::Info | SemanticSeverity::Debug
-    )
+    })
 }
 
 /// One generated ellipsis cell. It has no source text: it never joins the
@@ -252,50 +300,24 @@ pub(super) fn draw(
             // looks the same whatever its first words classify as.
             let classification =
                 (!is_rule && !is_header).then_some(classification).flatten();
-            let row_colors = classification.and_then(|classification| {
-                use crate::automexia::output_semantics::OutputDomain;
-                let appearance = match classification.domain {
-                    OutputDomain::General => options.highlight,
-                    OutputDomain::Kubernetes => options.kubernetes_highlight,
-                    OutputDomain::Uncertain => None,
-                }?;
-                let severity = classification.severity?;
-                let tint = (appearance.style != HighlightStyle::Foreground)
-                    .then(|| {
-                        crate::automexia::presentation::output_background(
-                            &appearance,
-                            &colors,
-                            severity,
-                        )
-                    })
-                    .flatten();
-                let foreground =
-                    (appearance.style != HighlightStyle::Background).then(|| {
-                        crate::automexia::presentation::output_ink(
-                            &appearance,
-                            &colors,
-                            severity,
-                            tint,
-                        )
-                        .map(|channel| f32::from(channel) / 255.0)
-                    });
-                let background =
-                    tint.map(|color| color.map(|channel| f32::from(channel) / 255.0));
-                Some((foreground, background, severity))
-            });
-            let row_severity = row_colors.map(|(_, _, severity)| severity);
-            let (row_foreground, status_background, _) =
-                row_colors.unwrap_or((None, None, SemanticSeverity::Info));
+            let status = status_row_colors(
+                classification,
+                options.highlight,
+                options.kubernetes_highlight,
+                &colors,
+            );
+            let row_foreground = status.and_then(|status| status.foreground);
+            let status_background = status.and_then(|status| status.background);
             // A calm status narrows to the cells whose own text carries it.
             // When no cell does, the whole row keeps the status color.
-            let status_cells = row_severity
-                .filter(|severity| semantic && !is_header && is_calm(*severity))
-                .and_then(|severity| {
+            let status_cells = status
+                .filter(|status| semantic && !is_header && status.is_calm())
+                .and_then(|status| {
                     surface
                         .cell_severities()
                         .get(ri)
-                        .filter(|cells| cells.contains(&Some(severity)))
-                        .map(|cells| (cells.as_slice(), severity))
+                        .filter(|cells| cells.contains(&Some(status.severity)))
+                        .map(|cells| (cells.as_slice(), status.severity))
                 });
             let command_background = (!is_header
                 && !is_rule

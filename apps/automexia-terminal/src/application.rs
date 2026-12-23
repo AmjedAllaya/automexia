@@ -34,6 +34,7 @@ use crate::automexia::preferences::{
     MAX_FONT_POINTS, MIN_FONT_POINTS,
 };
 
+mod color_preview;
 mod fonts;
 mod profiles;
 mod recovery;
@@ -229,6 +230,17 @@ enum CloseIntent {
     Application,
 }
 
+/// Output may replace the clipboard only when the user turned that on, and only
+/// from the pane they are using: the active one of the focused window.
+fn admits_program_clipboard_write(
+    allowed: bool,
+    window_focused: bool,
+    active_route: usize,
+    source_route: usize,
+) -> bool {
+    allowed && window_focused && active_route == source_route
+}
+
 #[inline]
 fn close_requires_confirmation(intent: CloseIntent, enabled: bool) -> bool {
     enabled
@@ -366,6 +378,7 @@ impl Application<'_> {
                 matches!(
                     preference_load.source,
                     runtime_preferences::PreferenceSource::Previous
+                        | runtime_preferences::PreferenceSource::Version18Previous
                         | runtime_preferences::PreferenceSource::Version17Previous
                         | runtime_preferences::PreferenceSource::Version16Previous
                         | runtime_preferences::PreferenceSource::Version15Previous
@@ -1662,12 +1675,23 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     drop(terminal);
                 }
             }
-            RioEventType::Rio(
-                RioEvent::ClipboardLoad(..) | RioEvent::ClipboardStore(..),
-            ) => {
-                // Defense in depth: output-originated events never authorize
-                // desktop clipboard access. Explicit copy/paste uses its own
-                // user-action and live-route checks.
+            RioEventType::Rio(RioEvent::ClipboardStore(route_id, target, text)) => {
+                // The terminal sends this only when writes are allowed. Check
+                // again here, where the setting and the focus are current.
+                if let Some(route) = self.router.routes.get(&window_id) {
+                    if admits_program_clipboard_write(
+                        self.config.program_clipboard_write,
+                        route.window.is_focused,
+                        route.window.screen.context_manager.current().route_id,
+                        route_id,
+                    ) {
+                        self.router.clipboard.set(target, text);
+                    }
+                }
+            }
+            RioEventType::Rio(RioEvent::ClipboardLoad(..)) => {
+                // Output never reads the desktop clipboard. Explicit paste uses
+                // its own user-action and live-route checks.
             }
             RioEventType::Rio(RioEvent::PtyWrite(route_id, text)) => {
                 if let Some(route) = self.router.routes.get_mut(&window_id) {
@@ -1897,6 +1921,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             RioEventType::Rio(RioEvent::ApplyShortcutEdit) => {
                 self.apply_shortcut_edit(window_id)
             }
+            RioEventType::Rio(RioEvent::CheckForUpdates) => {
+                self.look_for_update_now(window_id);
+            }
             RioEventType::Rio(RioEvent::UpdateCheckTick) => {
                 if let Some(checks) = &self.update_checks {
                     checks.tick(self.config.updates.check_automatically);
@@ -2023,11 +2050,19 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         // core's `WindowId`. Convert once at this boundary.
         let window_id: rio_backend::event::WindowId = window_id.into();
 
+        if matches!(event, WindowEvent::RedrawRequested) {
+            self.sync_color_preview(window_id, event_loop.system_theme());
+        }
+
         let window_count = self.router.routes.len();
         let route = match self.router.routes.get_mut(&window_id) {
             Some(window) => window,
             None => return,
         };
+
+        // A switch made by the previous event is reported before this one can
+        // send input to the newly focused program.
+        route.window.screen.sync_terminal_focus();
 
         // A palette/welcome Enter can open a child before its physical release.
         // Retire that gesture before any child can consume the release or act
@@ -2242,6 +2277,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                 == crate::renderer::connection_hub::ConnectionHubHit::CopyCommand
                             {
                                 route.window.screen.copy_reviewed_openssh_command(
+                                    &mut self.router.clipboard,
+                                );
+                            } else if hit
+                                == crate::renderer::connection_hub::ConnectionHubHit::CopySelected
+                            {
+                                route.window.screen.copy_selected_openssh_command(
                                     &mut self.router.clipboard,
                                 );
                             } else {
@@ -3713,11 +3754,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
 
             WindowEvent::RedrawRequested => {
                 if route.window.screen.settings_view.is_open() {
-                    route
-                        .window
-                        .screen
-                        .settings_view
-                        .set_color_favorites(&self.user_preferences.color_favorites);
+                    let view = &mut route.window.screen.settings_view;
+                    view.set_color_favorites(&self.user_preferences.color_favorites);
+                    view.set_recent_colors(&self.user_preferences.recent_colors);
+                    view.set_terminal_palette(&self.config.colors);
                 }
                 let maximized = route.window.winit_window.is_maximized();
                 if let Some(island) = route.window.screen.renderer.island.as_mut() {
@@ -3852,6 +3892,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_update_checks(event_loop);
         #[cfg(windows)]
         self.finish_wsl_setup();
+        // Also covers switches that no window event follows, such as a pane
+        // whose program exited or a restored session.
+        self.router.sync_terminal_focus();
         #[cfg(windows)]
         self.finish_wsl_resources();
         #[cfg(windows)]
@@ -4082,6 +4125,20 @@ where
     std::thread::sleep(crate::constants::BELL_DURATION);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod program_clipboard_tests {
+    use super::admits_program_clipboard_write;
+
+    #[test]
+    fn only_the_pane_in_use_may_replace_the_clipboard_and_only_when_allowed() {
+        assert!(admits_program_clipboard_write(true, true, 3, 3));
+        // Turned off, a background window, or another pane or tab.
+        assert!(!admits_program_clipboard_write(false, true, 3, 3));
+        assert!(!admits_program_clipboard_write(true, false, 3, 3));
+        assert!(!admits_program_clipboard_write(true, true, 3, 4));
+    }
 }
 
 #[cfg(test)]

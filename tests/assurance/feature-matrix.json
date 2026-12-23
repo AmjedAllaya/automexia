@@ -1776,6 +1776,124 @@
           "rationale": "macOS compiles the library and helper in CI and installs nothing yet; native test execution and system certificates are checked with its apply step."
         }
       }
+    },
+    {
+      "id": "git-screen",
+      "title": "Keyboard Git screen: changes, staging, commit, push, pull and undo",
+      "components": [
+        "extensions/git-screen",
+        "apps/automexia-terminal"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/user-guide/git-screen.md"
+        ],
+        "reference": [
+          "docs/CLI-REFERENCE.md#git-screen"
+        ],
+        "explanation": [
+          "docs/adr/0119-git-screen-extension.md"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/screen/view.rs",
+            "docs/user-guide/git-screen.md"
+          ],
+          "rationale": "Keyboard only; every state has a symbol or word besides colour, NO_COLOR is honored, narrow panes show one panel, and a plain text summary exists. No screen reader has been run against the screen."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/screen/journey_tests.rs",
+            "extensions/git-screen/src/screen/model.rs",
+            "extensions/git-screen/src/status.rs",
+            "extensions/git-screen/src/actions.rs",
+            "extensions/git-screen/src/undo.rs",
+            "apps/automexia-terminal/tests/git_command.rs"
+          ],
+          "rationale": "Keys are driven against real repositories with a local remote; the readers and the model have unit tests."
+        },
+        "security": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/git.rs",
+            "extensions/git-screen/src/text.rs",
+            "extensions/git-screen/src/checks.rs",
+            "extensions/git-screen/src/screen/keys.rs",
+            "extensions/git-screen/src/property_tests.rs",
+            "docs/adr/0119-git-screen-extension.md"
+          ],
+          "rationale": "Repository content is hostile: typed argv without a shell, literal pathspecs, fsmonitor and external diff off for reads, defused control characters, pasted text that presses no key, and restores confined to the working files."
+        },
+        "performance": {
+          "level": "controlled",
+          "evidence": [
+            "extensions/git-screen/benches/screen.rs"
+          ],
+          "rationale": "Parsing and drawing are benchmarked on demand. The screen runs in its own process, never on the terminal's input, PTY, resize or renderer paths, so it is not part of the same-host ratchet."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/git.rs",
+            "extensions/git-screen/src/screen/terminal.rs",
+            "extensions/git-screen/src/diff.rs",
+            "extensions/git-screen/src/undo.rs"
+          ],
+          "rationale": "Output, diff lines, file sizes, listed entries and journal steps are bounded; every child is waited for and the terminal is restored on every exit path."
+        },
+        "storage_hygiene": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/undo.rs",
+            "extensions/git-screen/src/actions.rs",
+            "extensions/git-screen/src/screen/journey_tests.rs"
+          ],
+          "rationale": "The journal and draft stay in .git/automexia, written atomically and bounded; saved copies are unreferenced Git objects that Git prunes."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/undo.rs",
+            "extensions/git-screen/src/screen/journey_tests.rs"
+          ],
+          "rationale": "A damaged journal is set aside, a failing hook keeps the message, a repository that changed is reported before anything is replaced, and missing Git is explained."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "rationale": "The screen is text in terminal cells drawn by any terminal; it changes no pixels of the application."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#windows-compile",
+            "extensions/git-screen/src/screen/terminal/windows.rs"
+          ],
+          "rationale": "CI compiles the console code; it has not been exercised in a native Windows console."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            "extensions/git-screen/src/screen/journey_tests.rs",
+            "apps/automexia-terminal/tests/git_command.rs",
+            ".github/workflows/ci.yml#quality"
+          ],
+          "rationale": "Unit, property and journey tests run in the pull request quality job."
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#macos-compile",
+            "extensions/git-screen/src/screen/terminal/unix.rs"
+          ],
+          "rationale": "CI compiles the Unix terminal code; it has not been exercised natively on macOS."
+        }
+      }
     }
   ]
 }

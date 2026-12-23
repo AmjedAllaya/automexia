@@ -69,6 +69,10 @@ pub enum RioErrorType {
     PasteRejected,
     PasteDestinationChanged,
 
+    /// A clicked file position did not open. Fixed public text: the link and
+    /// its path come from terminal output and are never included.
+    FileLinkNotOpened(&'static str),
+
     // reports that are ignored by RioErrorType
     IgnoredReport,
 }
@@ -112,7 +116,7 @@ impl std::fmt::Display for RioErrorType {
             RioErrorType::IgnoredReport => write!(f, ""),
             // The dialog shows one line per line and cuts long ones short.
             RioErrorType::WorkingDirectoryUnavailable(directory) => {
-                write!(f, "Automexia could not open this folder:\n\n")?;
+                write!(f, "Could not open this folder:\n\n")?;
                 for line in folder_lines(directory) {
                     writeln!(f, "{line}")?;
                 }
@@ -120,6 +124,7 @@ impl std::fmt::Display for RioErrorType {
             }
             RioErrorType::PasteRejected => write!(f, "Paste cancelled. Check the destination pane and keep clipboard text at or below 1 MiB."),
             RioErrorType::PasteDestinationChanged => write!(f, "Paste cancelled. The terminal input could not be verified. Check the active shell and paste again."),
+            RioErrorType::FileLinkNotOpened(reason) => write!(f, "{reason}"),
             RioErrorType::InvalidConfigurationFormat(message) => {
                 write!(f, "Found an issue loading the configuration file:\n\n{message}\n\nAutomexia kept the last known-good configuration; safe defaults are used only when no prior configuration exists")
             }
@@ -175,8 +180,22 @@ mod tests {
     }
 
     #[test]
+    fn folder_warning_opens_with_the_problem_like_the_other_load_warnings() {
+        let warning = RioErrorType::WorkingDirectoryUnavailable("/fixture".to_owned());
+        assert!(warning
+            .to_string()
+            .starts_with("Could not open this folder:\n\n/fixture\n"));
+    }
+
+    #[test]
     fn paste_warning_is_fixed_actionable_text_without_payload_or_provider_error() {
         assert_eq!(RioErrorType::PasteRejected.to_string(), "Paste cancelled. Check the destination pane and keep clipboard text at or below 1 MiB.");
         assert_eq!(RioErrorType::PasteDestinationChanged.to_string(), "Paste cancelled. The terminal input could not be verified. Check the active shell and paste again.");
+    }
+
+    #[test]
+    fn file_link_warning_shows_only_the_fixed_reason() {
+        let warning = RioErrorType::FileLinkNotOpened("No such file.");
+        assert_eq!(warning.to_string(), "No such file.");
     }
 }

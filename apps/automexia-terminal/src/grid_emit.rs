@@ -2404,7 +2404,45 @@ pub fn build_row_fg(
     );
 }
 
+/// Asks one row build for the text color it gives the cell at `column`.
+pub(crate) struct CellProbe {
+    pub column: usize,
+    pub foreground: Option<[u8; 4]>,
+}
+
+/// The cell a click on `column` means, and whether it shows a character. The
+/// second half of a wide character means the character itself.
+pub(crate) fn clicked_cell(row: &Row<Square>, column: usize) -> (usize, bool) {
+    use rio_backend::crosswords::square::Wide;
+    let column = match row[Column(column)].wide() {
+        Wide::Spacer => column.saturating_sub(1),
+        _ => column,
+    };
+    let square = row[Column(column)];
+    let blank = square.is_bg_only() || matches!(square.c(), '\0' | ' ' | '\t');
+    (column, !blank)
+}
+
+/// The color a person sees at a clicked cell: the text color where it shows a
+/// character, else the cell background over the terminal background.
+pub(crate) fn seen_color(
+    text: Option<[u8; 4]>,
+    background: [u8; 4],
+    terminal: [u8; 4],
+) -> [u8; 3] {
+    if let Some([red, green, blue, _]) = text {
+        return [red, green, blue];
+    }
+    let alpha = u32::from(background[3]);
+    std::array::from_fn(|index| {
+        let over = u32::from(background[index]) * alpha;
+        let under = u32::from(terminal[index]) * (255 - alpha);
+        ((over + under + 127) / 255) as u8
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) fn build_row_fg_classified(
     row: &Row<Square>,
     cols: usize,
@@ -2433,6 +2471,64 @@ pub(crate) fn build_row_fg_classified(
     classification: Option<OutputClassification>,
     input_accents: Option<InputColorRow<'_>>,
     output_accents: Option<OutputPaint<'_>>,
+) {
+    build_row_fg_probed(
+        row,
+        cols,
+        y,
+        style_table,
+        extras_table,
+        renderer,
+        term_colors,
+        rasterizer,
+        grid,
+        size_px,
+        cell_w,
+        cell_h,
+        row_sel,
+        row_hints,
+        font_library,
+        route_id,
+        cursor_col_for_row,
+        fg_scratch,
+        classification,
+        input_accents,
+        output_accents,
+        None,
+    );
+}
+
+/// The same row build, also answering a color pick about one of its cells.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_row_fg_probed(
+    row: &Row<Square>,
+    cols: usize,
+    y: u16,
+    style_table: &[Style],
+    extras_table: &ExtrasMap,
+    renderer: &Renderer,
+    term_colors: &TermColors,
+    rasterizer: &mut GridGlyphRasterizer,
+    grid: &mut GridRenderer,
+    size_px: f32,
+    cell_w: f32,
+    cell_h: f32,
+    row_sel: Option<RowSelection>,
+    row_hints: &[RowHint],
+    font_library: &FontLibrary,
+    route_id: usize,
+    // Column of the cursor on this row, or `None` if the cursor isn't
+    // on this row (different row, or hidden). When `Some`, the
+    // run-extension loop breaks the run around the cursor cell so
+    // partial ligature lookahead (e.g. `grap` waiting for `h` to form
+    // `graph`) can't make pre-cursor cells visually disappear while
+    // the user is mid-typing.
+    cursor_col_for_row: Option<u16>,
+    fg_scratch: &mut Vec<CellText>,
+    classification: Option<OutputClassification>,
+    input_accents: Option<InputColorRow<'_>>,
+    output_accents: Option<OutputPaint<'_>>,
+    probe: Option<&mut CellProbe>,
 ) {
     fg_scratch.clear();
 
@@ -2485,6 +2581,11 @@ pub(crate) fn build_row_fg_classified(
         });
         semantic_or_cell_fg(accent, square, style, renderer, term_colors)
     };
+    if let Some(probe) = probe.filter(|probe| probe.column < cols) {
+        let square = row[Column(probe.column)];
+        let style = resolve_style(style_table, square);
+        probe.foreground = Some(foreground_for_cell(square, style, probe.column));
+    }
     // Consulted in the per-cell sprite hook and the run-extension break.
     let use_drawable_chars = renderer.use_drawable_chars();
 

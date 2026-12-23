@@ -18,12 +18,22 @@ pub struct ThemeSelection {
     pub theme: Theme,
 }
 
+/// The saved palette is read leniently, unlike an import: it sits inside the
+/// preferences file, so a color added by a newer version must not make an older
+/// one discard every saved setting.
 fn deserialize_palette<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Theme, D::Error> {
     let value = toml::Value::deserialize(deserializer)?;
+    if value
+        .get("colors")
+        .and_then(toml::Value::as_table)
+        .is_none()
+    {
+        return Err(serde::de::Error::custom(ThemeError::MissingColors));
+    }
     let text = toml::to_string(&value).map_err(serde::de::Error::custom)?;
-    Theme::parse_for_gallery(&text).map_err(serde::de::Error::custom)
+    Theme::parse(&text).map_err(serde::de::Error::custom)
 }
 
 impl ThemeSelection {
@@ -205,6 +215,24 @@ pub fn edit_color(theme: &Theme, key: &str, color: [u8; 4]) -> Result<Theme, The
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_saved_palette_from_a_newer_version_still_loads() {
+        let decode = |text: &str| toml::from_str::<ThemeSelection>(text);
+        let saved = decode(
+            "name = 'Mine'\n[theme.colors]\nred = '#123456'\nsparkle = '#ffffff'\n",
+        )
+        .unwrap();
+        assert_eq!(
+            saved.theme.colors.red,
+            rio_backend::config::colors::hex_to_color_arr("#123456")
+        );
+        for damaged in [
+            "name = 'Mine'\n[theme]\n",
+            "name = 'Mine'\n[theme.colors]\nred = 'none'\n",
+        ] {
+            assert!(decode(damaged).is_err(), "{damaged}");
+        }
+    }
     #[test]
     fn builtin_tab_foregrounds_are_legible_on_their_palette() {
         for entry in builtins() {

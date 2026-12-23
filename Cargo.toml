@@ -22,6 +22,7 @@ members = [
     "extensions/devops-openshift",
     "extensions/devops-teleport",
     "extensions/devops-ssh",
+    "extensions/git-screen",
     "automexia-image",
     "automexia-ui-model",
     "sugarloaf",
@@ -88,6 +89,7 @@ shell-integration-environment = "AUTOMEXIA_SHELL_INTEGRATION"
 [workspace.dependencies]
 accesskit = "=0.25.1"
 automexia-agent-workspace = { path = "extensions/agent-workspace", version = "0.0.6-alpha" }
+automexia-git-screen = { path = "extensions/git-screen", version = "0.0.6-alpha" }
 automexia-keybindings = { path = "automexia-keybindings", version = "0.0.6-alpha" }
 automexia-extension-api = { path = "automexia-extension-api", version = "0.0.6-alpha" }
 automexia-extension-runtime = { path = "automexia-extension-runtime", version = "0.0.6-alpha" }
@@ -188,6 +190,7 @@ dashmap = "6.2.1"
 # Keep PNG's miniz_oxide 0.8 family; 1.1.10 adds a second compression engine.
 flate2 = "=1.1.9"
 tar = { version = "=0.4.47", default-features = false }
+winreg = "0.56.0"
 configparser = { version = "3.2.0", default-features = false }
 time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
 zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }

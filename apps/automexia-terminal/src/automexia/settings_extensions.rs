@@ -52,7 +52,7 @@ pub fn extension_settings(
         if membership.get(manifest.id) != Some(&true) {
             continue;
         }
-        if has_own_settings_page(manifest.id) {
+        if adds_no_settings_row(manifest.id) {
             continue;
         }
         if manifest.id == super::builtins::devops::ID {
@@ -123,17 +123,17 @@ pub fn extension_settings(
     Ok(entries)
 }
 
-/// The agent workspace is an extension with its own settings page (`[agents]`,
-/// owned by the extension). It is neither a provider adapter nor a DevOps
-/// feature, so it adds no row to this projection, and in particular not the
-/// provider-activation notice that belongs to provider adapters.
+/// Extensions that are neither provider adapters nor DevOps features add no
+/// row to this projection, and in particular not the provider-activation notice
+/// that belongs to provider adapters. The agent workspace has its own settings
+/// page (`[agents]`, owned by the extension); the Git screen has no settings.
 #[cfg(not(target_arch = "wasm32"))]
-fn has_own_settings_page(id: &str) -> bool {
-    id == super::builtins::agent_workspace::ID
+fn adds_no_settings_row(id: &str) -> bool {
+    id == super::builtins::agent_workspace::ID || id == super::builtins::git_screen::ID
 }
 
 #[cfg(target_arch = "wasm32")]
-fn has_own_settings_page(_id: &str) -> bool {
+fn adds_no_settings_row(_id: &str) -> bool {
     false
 }
 

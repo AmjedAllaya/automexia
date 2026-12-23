@@ -45,91 +45,73 @@ function Test-AutomexiaSharedColorPicker {
     $null = Wait-Color { param($s) $s.settings.search_bytes -eq 10 }
     Color-Row 'fonts.colors.foreground'
     $state = Wait-Color { param($s) $s.settings.ready -and $s.settings.color_editor.id -eq 'fonts.colors.foreground' }
-    $script:testStage = 'palette-first Tab order'
-    foreach ($focus in @('Suggested', 'Favorites', 'FavoriteToggle')) {
-        Color-Key 0x09
-        Color-Focus $focus
+    function Color-Reopen([string]$Draft) {
+        $null = Wait-Color { param($s) $s.settings.ready -and -not $s.settings.save_pending -and $null -eq $s.settings.color_editor }
+        Color-Row 'fonts.colors.foreground'
+        $state = Wait-Color { param($s) $s.settings.ready -and $s.settings.color_editor.id -eq 'fonts.colors.foreground' -and (-not $Draft -or ($s.settings.color_editor.draft_color -join ',') -eq $Draft) }
+        Color-Focus 'Value'
+        return $state
     }
-    $script:testStage = 'F2 and empty favorites stay in their navigation scope'
-    Color-Key 0x71
-    $null = Wait-Color { param($s) $s.settings.color_editor.palette.browsing -and $s.settings.color_editor.palette.favorites }
-    Color-Key 0x09
-    Color-Key 0x27
-    Color-Focus 'Favorites'
+    function Color-Count([string]$Row, [int]$Count) {
+        $null = Wait-Color { param($s) $s.settings.ready -and -not $s.settings.save_pending -and @($s.settings.color_editor.palette.controls | Where-Object focus -like "Swatch($Row, *").Count -eq $Count }
+    }
+    $script:testStage = 'Tab visits the field, swatches, buttons and picker'
+    Color-Focus 'Value'
+    foreach ($focus in @('Copy', 'Swatch(*', 'Save', 'Reset', 'Cancel', 'Apply', 'Area', 'Hue')) {
+        Color-Key 0x09
+        $null = Wait-Color { param($s) $s.settings.ready -and $s.settings.color_editor.palette.focus -like $focus }
+    }
     Color-Key 0x1B
-    $null = Wait-Color { param($s) $null -ne $s.settings.color_editor -and -not $s.settings.color_editor.palette.browsing }
-    $script:testStage = 'F1 and wrapping suggested swatches'
-    Color-Key 0x70
-    $state = Wait-Color { param($s) $s.settings.color_editor.palette.browsing -and $s.settings.color_editor.palette.focus -eq 'Swatch(0)' }
-    $count = @($state.settings.color_editor.palette.controls | Where-Object focus -like 'Swatch*').Count
-    for ($index = 1; $index -le $count * 2; $index++) {
-        Color-Key 0x09
-        Color-Focus ('Swatch({0})' -f ($index % $count))
-    }
+    $state = Color-Reopen ''
+    $script:testStage = 'arrows move through the swatch grid'
+    Color-Key 0x28
+    $null = Wait-Color { param($s) $s.settings.color_editor.palette.focus -like 'Swatch(*' }
+    Color-Key 0x24
+    $null = Wait-Color { param($s) $s.settings.color_editor.palette.focus -like 'Swatch(*, 0)' }
     Color-Key 0x25
-    Color-Focus ('Swatch({0})' -f ($count - 1))
+    $null = Wait-Color { param($s) $s.settings.color_editor.palette.focus -notlike 'Swatch(*, 0)' }
     Color-Key 0x27
-    Color-Focus 'Swatch(0)'
+    $null = Wait-Color { param($s) $s.settings.color_editor.palette.focus -like 'Swatch(*, 0)' }
     Color-Key 0x1B
-    Color-Focus 'Suggested'
-    Color-Key 0x0D
-    Color-Focus 'Swatch(0)'
-    $script:testStage = "suggestion draft and cancellation"
+    $state = Color-Reopen ''
+    $script:testStage = 'theme swatch draft and apply'
     $old = $state.settings.color_editor.draft_color -join ','
-    Color-Key 0x0D
+    Color-Control 'Swatch(Theme, 1)'
     $state = Wait-Color { param($s) $s.settings.ready -and $null -ne $s.settings.color_editor -and ($s.settings.color_editor.draft_color -join ',') -ne $old }
     Color-Focus 'Apply'
     $chosen = $state.settings.color_editor.draft_color -join ','
     Color-Key 0x58
     Color-Key 0x41
-    $null = Wait-Color { param($s) $s.settings.ready -and -not $s.settings.save_pending -and $null -eq $s.settings.color_editor }
-    Color-Row 'fonts.colors.foreground'
-    $state = Wait-Color { param($s) $s.settings.ready -and ($s.settings.color_editor.draft_color -join ',') -eq $chosen }
-    $old = $chosen
-    Color-Control 'Suggested'
-    Color-Control 'Swatch(1)'
+    $state = Color-Reopen $chosen
+    $script:testStage = 'swatch draft and cancellation'
+    Color-Control 'Swatch(Theme, 4)'
     Color-Focus 'Apply'
     Color-Key 0x58
     Color-Key 0x1B
-    $null = Wait-Color { param($s) $s.settings.ready -and $null -eq $s.settings.color_editor }
-    Color-Row 'fonts.colors.foreground'
-    $state = Wait-Color { param($s) $s.settings.ready -and ($s.settings.color_editor.draft_color -join ',') -eq $old }
-    $script:testStage = 'custom color and persisted favorite'
+    $state = Color-Reopen $chosen
+    $script:testStage = 'custom color is saved and offered as recent'
     if (-not [AutomexiaResizeDriver]::ReplaceColorHex($window, '#ABCDEF')) { throw 'Color custom input failed' }
-    $state = Wait-Color { param($s) $s.settings.ready -and ($s.settings.color_editor.draft_color -join ',') -eq '171,205,239,255' }
+    $null = Wait-Color { param($s) $s.settings.ready -and ($s.settings.color_editor.draft_color -join ',') -eq '171,205,239,255' }
     Color-Key 0x72
-    Color-Focus 'FavoriteToggle'
-    $null = Wait-Color { param($s) -not $s.settings.save_pending -and $null -ne $s.settings.color_editor }
-    Color-Key 0x41
+    Color-Count 'Saved' 1
+    Color-Key 0x0D
     $null = Wait-Color { param($s) $s.settings.ready -and -not $s.settings.save_pending -and $null -eq $s.settings.color_editor }
     $preferences = Join-Path $configRoot $preferenceRelativePath
-    if ((Get-Content -LiteralPath $preferences -Raw) -notmatch 'color-favorites\s*=\s*\[\s*\[\s*171,\s*205,\s*239,\s*255') { throw 'Custom color did not persist as favorite' }
-    Color-Row 'fonts.colors.foreground'
-    Color-Control 'Favorites'
-    $state = Wait-Color { param($s) $s.settings.ready -and $s.settings.color_editor.palette.favorites -and @($s.settings.color_editor.palette.controls | Where-Object focus -like 'Swatch*').Count -eq 1 }
-    Color-Focus 'Swatch(0)'
-    Color-Key 0x09
-    Color-Focus 'Swatch(0)'
+    $stored = Get-Content -LiteralPath $preferences -Raw
+    if ($stored -notmatch 'color-favorites\s*=\s*\[\s*\[\s*171,\s*205,\s*239,\s*255') { throw 'Saved color did not persist' }
+    if ($stored -notmatch 'recent-colors\s*=\s*\[\s*\[\s*171,\s*205,\s*239,\s*255') { throw 'Applied color did not persist as recent' }
+    $state = Color-Reopen '171,205,239,255'
     if (-not [string]::IsNullOrWhiteSpace($ModalCaptureDirectory)) {
         $null = New-Item -ItemType Directory -Force -Path $ModalCaptureDirectory
-        $null = [AutomexiaResizeDriver]::CaptureClientFrame($window, (Join-Path $ModalCaptureDirectory 'favorites.png'))
+        $null = [AutomexiaResizeDriver]::CaptureClientFrame($window, (Join-Path $ModalCaptureDirectory 'picker.png'))
     }
-    Color-Control 'Swatch(0)'
+    $script:testStage = 'Delete removes the saved color'
+    Color-Key 0x28
+    Color-Focus 'Swatch(Saved, 0)'
+    Color-Key 0x2E
+    Color-Count 'Saved' 0
+    Color-Control 'Swatch(Recent, 0)'
     Color-Focus 'Apply'
-    Color-Key 0x58
-    Color-Key 0x41
-    $null = Wait-Color { param($s) $s.settings.ready -and -not $s.settings.save_pending -and $null -eq $s.settings.color_editor }
-    Color-Row 'fonts.colors.foreground'
-    $null = Wait-Color { param($s) ($s.settings.color_editor.draft_color -join ',') -eq '171,205,239,255' }
-    Color-Key 0x71
-    Color-Focus 'Swatch(0)'
-    Color-Key 0x72
-    $null = Wait-Color { param($s) $s.settings.ready -and -not $s.settings.save_pending -and @($s.settings.color_editor.palette.controls | Where-Object focus -like 'Swatch*').Count -eq 0 }
-    Color-Key 0x09
-    Color-Focus 'Favorites'
-    Color-Control 'Suggested'
-    $state = Wait-Color { param($s) $s.settings.ready -and -not $s.settings.color_editor.palette.favorites }
-    if (-not [string]::IsNullOrWhiteSpace($ModalCaptureDirectory)) { $null = [AutomexiaResizeDriver]::CaptureClientFrame($window, (Join-Path $ModalCaptureDirectory 'suggested.png')) }
     Color-Key 0x1B
     Color-Key 0x1B
     Color-Key 0x1B
@@ -159,5 +141,5 @@ function Test-AutomexiaSharedColorPicker {
     $state = Wait-Color { param($s) $s.settings.ready -and $s.settings.color_editor.id -eq 'tab.color' -and ($s.settings.color_editor.draft_color -join ',') -eq '120,154,188,255' }
     Color-Key 0x1B
     $null = Wait-Color { param($s) -not $s.settings.open }
-    Write-Output 'PASS: palette-first Tab, F1/F2/F3, empty/single/wrapping swatches, nested Escape, draft cancellation, persisted favorites and tab color delegation'
+    Write-Output 'PASS: Tab order, swatch arrows, F3 save and Delete, draft cancellation, persisted saved and recent colors and tab color delegation'
 }

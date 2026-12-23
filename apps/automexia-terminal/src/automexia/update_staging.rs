@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use automexia_update::checksums::is_plain_file_name;
+use automexia_update::notes::MAX_KEPT_BYTES;
 use automexia_update::{MAX_RECEIPT_BYTES, RECEIPT_FILE};
 use automexia_update_helper::{
     open_unchangeable, Download, Held, Installation, Proof, Stored, PROOF_FILES,
@@ -15,6 +16,8 @@ use super::private_fs::{self, PrivateFsError, WriteLock};
 
 const FOLDER: &str = "updates";
 const LOCK: &str = "staging.lock";
+/// What changed in the releases an update crosses.
+const NOTES: &str = "whats-new.json";
 /// Holds the copy of the helper that runs a Windows installer.
 const FINISHER: &str = "finisher";
 /// Every release asset starts with this, so only downloads are ever cleared.
@@ -55,6 +58,12 @@ impl ThisCopy {
         let folder = fs::canonicalize(data)?.join(FOLDER);
         private_fs::ensure_private_child_directory(&folder).map_err(refused)?;
         Ok(folder)
+    }
+
+    /// The bytes last given to [`Installation::keep_notes`].
+    pub fn kept_notes(&self) -> io::Result<Option<Vec<u8>>> {
+        private_fs::read_bounded_regular(&self.folder()?.join(NOTES), MAX_KEPT_BYTES)
+            .map_err(refused)
     }
 }
 
@@ -159,6 +168,18 @@ impl Installation for ThisCopy {
                 manifest,
             },
         ))
+    }
+
+    fn keep_notes(&self, notes: &[u8]) -> io::Result<()> {
+        let folder = self.folder()?;
+        private_fs::atomic_write_private(
+            &folder,
+            &folder.join(NOTES),
+            notes,
+            MAX_KEPT_BYTES,
+            ".notes-",
+        )
+        .map_err(refused)
     }
 
     fn held(&self, name: &str) -> io::Result<Option<Held>> {
@@ -334,6 +355,19 @@ mod tests {
         fs::remove_file(root.path().join("data").join(FOLDER).join("SHA256SUMS"))
             .unwrap();
         assert_eq!(copy.proof().unwrap(), None);
+    }
+
+    #[test]
+    fn the_notes_are_kept_for_the_next_start() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = copy(root.path());
+        assert_eq!(copy.kept_notes().unwrap(), None);
+        copy.keep_notes(b"earlier").unwrap();
+        copy.keep_notes(b"later").unwrap();
+        // A new download does not take them away.
+        download(&copy, NAME, b"package").keep().unwrap();
+        assert_eq!(copy.kept_notes().unwrap().unwrap(), b"later");
+        assert!(copy.keep_notes(&vec![b' '; MAX_KEPT_BYTES + 1]).is_err());
     }
 
     #[test]
