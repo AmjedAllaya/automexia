@@ -671,6 +671,7 @@ mod tests {
             updated_ms: 5,
             panes: vec![],
             pending: vec![],
+            overlaps: vec![],
             audit_errors: 0,
             last_audit_error: None,
         };
