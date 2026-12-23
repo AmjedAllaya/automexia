@@ -15,6 +15,8 @@ use crate::pick::{Chosen, Way};
 use crate::screen::branches::Branches;
 use crate::screen::history::History;
 use crate::screen::keys::Key;
+use crate::screen::stashes::Stashes;
+use crate::stash::Stash;
 use crate::status::{Entry, RepoPath, Status};
 use crate::sync::Replacement;
 use crate::undo::Step;
@@ -42,6 +44,8 @@ pub enum View {
     /// The commits.
     History,
     Branches,
+    /// Changes set aside.
+    Stashes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,6 +215,18 @@ pub enum Effect {
     /// Replace a remote branch with this one.
     Replace(Box<Replacement>),
     Fetch,
+    /// Set every change aside, or those of one file.
+    SetAside {
+        file: Option<RepoPath>,
+    },
+    /// Bring a set aside entry back; `drop` takes it off the list.
+    Restore {
+        stash: Box<Stash>,
+        drop: bool,
+    },
+    DropStash(Box<Stash>),
+    /// Copy a commit onto the current branch.
+    CherryPick(Box<Commit>),
     /// Ask what undoing this step of the journal would change.
     PreviewUndo(Box<Step>),
     Undo(Box<Step>),
@@ -292,6 +308,7 @@ pub struct Model {
     pub view: View,
     pub history: History,
     pub branches: Branches,
+    pub stashes: Stashes,
     pub rows: Vec<Row>,
     pub selected: usize,
     pub diff: Diff,
@@ -342,6 +359,7 @@ impl Model {
             view: View::Changes,
             history: History::default(),
             branches: Branches::default(),
+            stashes: Stashes::default(),
             rows: Vec::new(),
             selected: 0,
             diff: Diff::default(),
@@ -734,6 +752,7 @@ impl Model {
             Key::Char('1') => self.show_view(View::Changes),
             Key::Char('2') => self.show_view(View::History),
             Key::Char('3') => self.show_view(View::Branches),
+            Key::Char('4') => self.show_view(View::Stashes),
             Key::Char('P') => return Some(Some(Effect::Push)),
             Key::Char('p') => return Some(self.pull()),
             Key::Char('f') => return Some(Some(Effect::Fetch)),
@@ -761,6 +780,7 @@ impl Model {
         match self.view {
             View::History => return self.history_key(&key),
             View::Branches => return self.branch_key(&key),
+            View::Stashes => return self.stash_key(&key),
             View::Changes => {}
         }
         let reading = self.focus == Focus::Diff;
@@ -796,6 +816,7 @@ impl Model {
             Key::Char('d') => self.discard(),
             Key::Char('c') => self.begin_commit(),
             Key::Char('A') => return Some(Effect::BeginAmend),
+            Key::Char('s') => self.ask_set_aside(),
             Key::Char('e') => {
                 return self.entry().map(|entry| Effect::Edit(entry.path.clone()))
             }

@@ -20,6 +20,7 @@
 //! * [`conflict`] reads a conflicted file and takes one side of a conflict.
 //! * [`history`] reads the commits, and [`branches`] reads and changes branches.
 //! * [`sync`] fetches, rebases, updates a branch and safely replaces a remote one.
+//! * [`stash`] sets changes aside and brings them back.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod actions;
@@ -33,6 +34,7 @@ pub mod history;
 pub mod patch;
 pub mod pick;
 pub mod screen;
+pub mod stash;
 pub mod status;
 pub mod sync;
 pub mod text;
