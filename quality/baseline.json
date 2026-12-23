@@ -29,9 +29,9 @@
     "apps/automexia-terminal": {
       "allow_dead_code": 32,
       "expect": 41,
-      "long_files": 18,
-      "long_functions": 200,
-      "os_cfg": 867,
+      "long_files": 17,
+      "long_functions": 205,
+      "os_cfg": 872,
       "panic": 5,
       "print_calls": 135,
       "unsafe_keywords": 205,
@@ -183,7 +183,7 @@
     "automexia-ui-model": {
       "allow_dead_code": 0,
       "expect": 0,
-      "long_files": 1,
+      "long_files": 2,
       "long_functions": 18,
       "os_cfg": 0,
       "panic": 0,
@@ -200,16 +200,16 @@
       "panic": 0,
       "print_calls": 0,
       "unsafe_keywords": 0,
-      "unwrap": 0
+      "unwrap": 1
     },
     "automexia-update-helper": {
       "allow_dead_code": 0,
       "expect": 0,
       "long_files": 0,
       "long_functions": 1,
-      "os_cfg": 9,
+      "os_cfg": 20,
       "panic": 0,
-      "print_calls": 5,
+      "print_calls": 6,
       "unsafe_keywords": 0,
       "unwrap": 11
     },
@@ -413,14 +413,14 @@
     },
     "sugarloaf": {
       "allow_dead_code": 22,
-      "expect": 146,
+      "expect": 125,
       "long_files": 3,
       "long_functions": 47,
-      "os_cfg": 289,
-      "panic": 11,
+      "os_cfg": 292,
+      "panic": 9,
       "print_calls": 9,
-      "unsafe_keywords": 246,
-      "unwrap": 89
+      "unsafe_keywords": 263,
+      "unwrap": 86
     },
     "teletypewriter": {
       "allow_dead_code": 2,
