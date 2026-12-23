@@ -310,6 +310,8 @@ xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp" \
 
 The driver requires Xvfb, xauth, xdotool, ImageMagick, and all three shells.
 CI uses Mesa lavapipe for Vulkan; it rejects an unexpected CPU fallback.
+`--hide-gpu` instead leaves Vulkan configured, hides every driver and requires
+the CPU fallback to start and pass the same scenarios.
 Add `--backend webgpu` to a build with the `wgpu` feature to check WGPU separately.
 These scenarios do not certify every Wayland compositor, hardware GPU or physical
 display scale.

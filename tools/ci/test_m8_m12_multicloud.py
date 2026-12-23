@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_m8_m12_multicloud as policy
+from source_map import logical
 
 
 class M8M12ContractTests(unittest.TestCase):
@@ -81,8 +82,8 @@ class M8M12ContractTests(unittest.TestCase):
             with self.subTest(file_name=file_name, parent=parent):
                 def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
                     source = original(path, maximum)
-                    normalized = path.as_posix()
-                    if path.name == file_name and parent in normalized:
+                    normalized = logical(path).as_posix()
+                    if logical(path).name == file_name and parent in normalized:
                         return source.replace(token, "removed-contract-token")
                     return source
 
@@ -92,7 +93,7 @@ class M8M12ContractTests(unittest.TestCase):
 
         def activation(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if "devops-openshift/src/implementation.rs" in path.as_posix():
+            if "devops-openshift/src/implementation.rs" in logical(path).as_posix():
                 source = source.replace("execution_enabled: false", "execution_enabled: true")
             return source
 
@@ -121,7 +122,7 @@ class M8M12ContractTests(unittest.TestCase):
             with self.subTest(file_name=file_name, token=token):
                 def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
                     source = original(path, maximum)
-                    return source.replace(token, "removed-contract-token") if path.name == file_name else source
+                    return source.replace(token, "removed-contract-token") if logical(path).name == file_name else source
 
                 with mock.patch.object(policy, "bounded_text", side_effect=mutated):
                     with self.assertRaises(policy.MultiCloudContractError):
@@ -132,7 +133,7 @@ class M8M12ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
             source = original(path, maximum)
-            if path.name == "s1-assurance-policy-v1.json":
+            if logical(path).name == "s1-assurance-policy-v1.json":
                 document = json.loads(source)
                 for suite in document["required_suites"]:
                     coverage = suite.get("coverage", {})
@@ -156,7 +157,7 @@ class M8M12ContractTests(unittest.TestCase):
             with self.subTest(file_name=file_name):
                 def mutated(path, maximum=policy.MAX_EVIDENCE_BYTES):
                     source = original(path, maximum)
-                    return source.replace(token, "removed-multicloud-check") if path.name == file_name else source
+                    return source.replace(token, "removed-multicloud-check") if logical(path).name == file_name else source
 
                 with mock.patch.object(policy, "bounded_text", side_effect=mutated):
                     with self.assertRaisesRegex(policy.MultiCloudContractError, "missing M8-M12 evidence"):

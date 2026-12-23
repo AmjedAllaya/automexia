@@ -18,9 +18,10 @@ import native
 import qa_process
 import qa
 from workload import SEARCH_QUERY
+from source_map import SourceTree
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+ROOT = SourceTree.at(HERE.parents[2])
 SCENARIOS = ('idle', 'input', 'resize', 'search', 'four-pane', 'output', 'kitty', 'iterm2', 'sixel')
 SCENARIO_METRICS = {
     'idle': ('startup_window', 'startup_terminal_frame', 'idle_rss', 'idle_cpu', 'idle_frames', 'idle_gpu'),
