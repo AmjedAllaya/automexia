@@ -235,6 +235,13 @@ one passes; then this section records the date, agent versions and platforms.
 - Verified against the documented hook format and reported behaviour of current
   Claude Code, not yet against a live planning session.
 
+## 2026-12-23 amendment: shared files
+
+The host remembers, for each pane's current session, up to 128 files its file
+tools set out to write, from the tool call event, and reports a file that two
+panes share. Nothing reads the file system, and shell commands are not parsed for
+writes. The list is in memory and the published state only, not the audit log.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is

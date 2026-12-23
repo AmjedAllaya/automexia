@@ -135,6 +135,21 @@ scrolling stays where you put it. A plan is always shown to you: an allow rule,
 even one for every tool, does not approve it, while a deny rule still blocks it.
 Values assigned to secrets and passwords in addresses are hidden.
 
+### Two agents on one file
+
+When two panes' agents change the same file, the board says which file and who,
+so you can stop one before its work overwrites the other's:
+
+```text
+! More than one agent is changing the same file:
+    /home/me/shop/src/prices.py
+      Claude Code 1f2e9a-3, Codex 1f2e9a-5
+```
+
+It follows the agents' file editing tools, from the start of each session until
+it ends. Files that a shell command changes are not seen. To keep agents apart,
+give each task [a worktree of its own](#one-worktree-per-agent-task).
+
 ### Being told when a card waits
 
 You do not have to watch the board. When a card starts to wait, the board
