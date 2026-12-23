@@ -15,7 +15,7 @@ use std::time::Duration;
 use crate::adapter::adapter_for;
 use crate::agent::{AgentKind, PaneId};
 use crate::checkpoint;
-use crate::event::Outcome;
+use crate::event::{EventKind, Outcome};
 use crate::protocol::HookRequest;
 use crate::spool::{AwaitError, Spool, HOST_STALE_AFTER};
 use crate::worktree::SystemGit;
@@ -183,6 +183,17 @@ pub fn run_hook(agent: AgentKind, payload: &[u8], config: &HookConfig) -> HookRu
     run
 }
 
+/// Keep the note of which agent works in this pane up to date.
+fn note_pane(spool: &Spool, pane: &PaneId, agent: AgentKind, event: EventKind) {
+    match event {
+        EventKind::SessionStart | EventKind::UserPrompt => {
+            let _ = spool.note_agent(pane, agent);
+        }
+        EventKind::SessionEnd => spool.forget_agent(pane),
+        _ => {}
+    }
+}
+
 /// Tell the board about one event and wait for its answer where one is due.
 fn report(
     agent: AgentKind,
@@ -196,6 +207,7 @@ fn report(
         Ok(event) => event,
         Err(error) => return HookRun::silent(format!("ignored hook payload: {error}")),
     };
+    note_pane(&Spool::new(dir), pane, agent, event.kind);
     let denied = |reason: &str| HookRun {
         stdout: adapter.encode(
             &event,
@@ -305,6 +317,20 @@ mod tests {
             seen
         });
         (stop, handle)
+    }
+
+    #[test]
+    fn the_pane_is_noted_even_without_a_board_and_forgotten_at_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = config(dir.path(), ErrorMode::Defer);
+        let pane = cfg.pane.clone().unwrap();
+        let spool = Spool::new(dir.path());
+        let start = br#"{"session_id":"s","cwd":"/w","hook_event_name":"SessionStart"}"#;
+        run_hook(AgentKind::Codex, start, &cfg);
+        assert_eq!(spool.agent_in(&pane), Some(AgentKind::Codex));
+        let end = br#"{"session_id":"s","hook_event_name":"SessionEnd"}"#;
+        run_hook(AgentKind::Codex, end, &cfg);
+        assert_eq!(spool.agent_in(&pane), None);
     }
 
     #[test]

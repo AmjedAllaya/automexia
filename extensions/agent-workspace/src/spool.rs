@@ -25,6 +25,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use crate::agent::{AgentKind, PaneId};
 use crate::protocol::{
     self, DecodeError, HookRequest, HookResponse, RequestId, PROTOCOL_VERSION,
 };
@@ -35,6 +36,11 @@ const REQUESTS: &str = "req";
 const RESPONSES: &str = "res";
 const HOST: &str = "host.json";
 const STATE: &str = "state.json";
+const PANES: &str = "panes";
+/// A note about an agent that ended without saying so is swept after this.
+const STALE_NOTE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+/// The longest a pane note can be.
+const MAX_NOTE_BYTES: u64 = 32;
 /// A host that has not refreshed `host.json` for this long is treated as gone.
 pub const HOST_STALE_AFTER: Duration = Duration::from_secs(10);
 /// How often a running host should call [`Spool::heartbeat`].
@@ -110,6 +116,41 @@ impl Spool {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    // ---- pane notes ------------------------------------------------------
+
+    /// Note which agent works in `pane`, so Automexia can hand it things. No
+    /// host has to run.
+    pub fn note_agent(&self, pane: &PaneId, agent: AgentKind) -> io::Result<()> {
+        let folder = self.dir.join(PANES);
+        create_private_dir(&folder)?;
+        for entry in fs::read_dir(&folder)?.flatten() {
+            let old = entry
+                .metadata()
+                .and_then(|found| found.modified())
+                .is_ok_and(|time| time.elapsed().is_ok_and(|age| age > STALE_NOTE));
+            if old {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        fs::write(folder.join(pane.as_str()), agent.id())
+    }
+
+    /// The agent in `pane` ended.
+    pub fn forget_agent(&self, pane: &PaneId) {
+        let _ = fs::remove_file(self.dir.join(PANES).join(pane.as_str()));
+    }
+
+    /// The agent that last said it works in `pane`.
+    pub fn agent_in(&self, pane: &PaneId) -> Option<AgentKind> {
+        let mut text = String::new();
+        File::open(self.dir.join(PANES).join(pane.as_str()))
+            .ok()?
+            .take(MAX_NOTE_BYTES)
+            .read_to_string(&mut text)
+            .ok()?;
+        AgentKind::from_id(&text)
     }
 
     // ---- host side -------------------------------------------------------
@@ -354,7 +395,6 @@ fn create_private_dir(path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{AgentKind, PaneId};
     use crate::event::{EventKind, HookEvent, Outcome};
 
     fn spool() -> (tempfile::TempDir, Spool) {
@@ -384,6 +424,19 @@ mod tests {
             started_ms: 0,
             approval_timeout_secs: 120,
         }
+    }
+
+    #[test]
+    fn a_pane_note_names_its_agent_until_the_session_ends() {
+        let (_dir, spool) = spool();
+        let pane = PaneId::new("inst-1").unwrap();
+        assert_eq!(spool.agent_in(&pane), None);
+        spool.note_agent(&pane, AgentKind::Codex).unwrap();
+        assert_eq!(spool.agent_in(&pane), Some(AgentKind::Codex));
+        spool.note_agent(&pane, AgentKind::ClaudeCode).unwrap();
+        assert_eq!(spool.agent_in(&pane), Some(AgentKind::ClaudeCode));
+        spool.forget_agent(&pane);
+        assert_eq!(spool.agent_in(&pane), None);
     }
 
     #[test]
