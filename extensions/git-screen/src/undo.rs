@@ -17,6 +17,7 @@ use crate::branches;
 use crate::git::Git;
 use crate::stash;
 use crate::status::RepoPath;
+use crate::submodule::{self, Moved};
 use crate::text::printable;
 use crate::worktree;
 
@@ -154,6 +155,19 @@ pub enum Record {
         path: RepoPath,
         branch: String,
     },
+    /// A file was named in a list, such as `.gitignore`, and its index entry
+    /// changed with it.
+    Listed {
+        list: RepoPath,
+        before: FileState,
+        after: FileState,
+        index: Vec<PathIndex>,
+        what: String,
+    },
+    /// Submodules were downloaded or put at the recorded commit.
+    Submodules {
+        moved: Vec<Moved>,
+    },
 }
 
 impl Record {
@@ -183,6 +197,11 @@ impl Record {
             Self::Unworktree { branch, .. } => {
                 format!("removed the worktree of {branch}")
             }
+            Self::Listed { what, .. } => what.clone(),
+            Self::Submodules { moved } => match moved.as_slice() {
+                [one] => format!("updated submodule {}", one.path.shown()),
+                many => format!("updated {} submodules", many.len()),
+            },
         };
         crate::text::printable(text.as_bytes())
     }
@@ -417,6 +436,62 @@ fn going_back(
     ))
 }
 
+/// [`preview`] for a named file and for submodules.
+fn preview_files(git: &Git, record: &Record) -> Result<(Way, Vec<String>), Failure> {
+    let detail = match record {
+        Record::Listed {
+            list, after, index, ..
+        } => {
+            let mut detail = vec![format!(
+                "{} and what is staged go back. Your files stay.",
+                list.shown()
+            )];
+            if actions::file_state(git, list)? != *after || !index_matches(git, index)? {
+                detail.push(
+                    "It changed since then. What is there now will be replaced."
+                        .to_owned(),
+                );
+            }
+            detail
+        }
+        Record::Submodules { moved } => submodule::going_back(git, moved)?,
+        _ => Vec::new(),
+    };
+    Ok((Way::Restore, detail))
+}
+
+/// [`apply`] for a named file and for submodules. Returns what was replaced
+/// when it is not what the step left.
+fn apply_files(git: &Git, record: &Record) -> Result<Option<Record>, Failure> {
+    match record {
+        Record::Listed {
+            list,
+            before,
+            after,
+            index,
+            ..
+        } => {
+            let current = actions::file_state(git, list)?;
+            actions::restore_state(git, list, before)?;
+            let wanted: Vec<_> = index
+                .iter()
+                .map(|one| (one.path.clone(), one.before.clone()))
+                .collect();
+            actions::set_index(git, &wanted)?;
+            Ok((current != *after).then(|| Record::Discard {
+                path: list.clone(),
+                before: current,
+                after: before.clone(),
+            }))
+        }
+        Record::Submodules { moved } => {
+            submodule::take_back(git, moved)?;
+            Ok(None)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// [`preview`] for the steps that changed branches.
 fn preview_branches(git: &Git, record: &Record) -> Result<(Way, Vec<String>), Failure> {
     Ok(match record {
@@ -576,6 +651,9 @@ pub fn preview(git: &Git, step: &Step) -> Result<Preview, Failure> {
         | Record::Dropped { .. }
         | Record::Worktree { .. }
         | Record::Unworktree { .. } => preview_branches(git, &step.record)?,
+        Record::Listed { .. } | Record::Submodules { .. } => {
+            preview_files(git, &step.record)?
+        }
     };
     Ok(Preview {
         way,
@@ -670,6 +748,9 @@ pub fn apply(git: &Git, journal: &mut Journal, step: &Step) -> Result<String, Fa
         Record::Dropped { commit, message } => stash::keep_again(git, commit, message)?,
         Record::Worktree { path, .. } => worktree::remove(git, path)?,
         Record::Unworktree { path, branch } => worktree::restore(git, path, branch)?,
+        Record::Listed { .. } | Record::Submodules { .. } => {
+            replaced = apply_files(git, &step.record)?;
+        }
     }
     journal.forget(step)?;
     if let Some(record) = replaced {

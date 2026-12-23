@@ -68,6 +68,9 @@ the change one at a time.
 | `b` | Show who last changed each line of the file | `git blame` |
 | `i` | In the history: tidy your commits from the selected one | `git rebase -i` |
 | `w` | In the branches: give the branch a folder of its own, or open it | `git worktree add` |
+| `u` | In the changes: download or reset submodules, after asking | `git submodule update --init --recursive` |
+| `i` | Leave a new file out of Git | `git rm --cached`, `.gitignore` |
+| `L` | Keep a file in Git LFS, after asking | `git lfs track` |
 | `/` | In the history: search | `git log` |
 | `a` | In the history: show every branch | `git log --all` |
 | `t` | In the history: revert the commit, after asking | `git revert` |
@@ -261,6 +264,34 @@ each other.
   while the folder has changes that would be lost.
 - `z` removes a folder you made, or makes a removed one again.
 
+## Submodules
+
+A submodule's row says `submodule`, and reading it lists the commits it gained
+(`>`) and lost (`<`). Git leaves submodules as they are when branches change, so
+one can be missing or behind, and the second line says so.
+
+- `u` downloads the missing ones and puts changed ones at the commit your branch
+  records. It first lists each one, the address it downloads from and the commits
+  of its own that would be left out.
+- `z` puts them back: a new one is emptied again, and a moved one returns to its
+  branch or commit.
+- `Space` records a submodule's new commit. Edits not committed inside it are
+  not part of your repository; commit them there first.
+- `a` does not stage a submodule that is behind, which would take back commits.
+
+## Large files and secrets
+
+A file over 5 MB, or one that looks like it holds a secret, is worth a second
+look before it is committed.
+
+- `i` takes a new file out of the commit and names it in `.gitignore`. The file
+  stays on disk. It is refused for a file Git already tracks.
+- `L` keeps a file in [Git LFS](https://git-lfs.com/), when Git LFS is
+  installed: it adds a line to `.gitattributes`, stages both and, where needed,
+  runs `git lfs install` for this repository. The content is uploaded on push.
+  Commits already made keep theirs.
+- `z` takes either back.
+
 ## Warnings
 
 The second line lists what deserves a look before you commit or push:
@@ -269,6 +300,7 @@ The second line lists what deserves a look before you commit or push:
 - a possible secret: a key or `.env` file, or a staged line shaped like a
   private key or access token;
 - a changed file over 5 MB;
+- a submodule that is not downloaded or is behind;
 - no branch checked out;
 - commits on the remote that you do not have yet.
 
@@ -289,6 +321,8 @@ Press `z`, choose a step and press `Enter` to see what would change, then `y`.
 | Pull | Moving the branch back, keeping unsaved changes |
 | Switch or new branch | Going back, deleting the new branch and restoring changes set aside |
 | Delete a branch | Making it again where it pointed |
+| Leave a file out, or give it to Git LFS | Restoring the list and what was staged |
+| Update submodules | Emptying new ones and returning moved ones |
 | Copy a commit, not yet pushed | Moving the branch back, keeping unsaved changes |
 | Set changes aside | Bringing them back |
 | Restore or drop a stash | Putting it back on the list; dropped ones last about two weeks |
@@ -322,5 +356,4 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Submodules and pull requests are not part of this screen. Use `git` for
-them.
+Pull requests are not part of this screen.
