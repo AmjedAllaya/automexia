@@ -81,6 +81,7 @@ it for every key.
 
 | Feature | Windows / Linux / BSD | macOS |
 |---|---|---|
+| [**G**it screen](git-screen.md) for this pane's folder | `Ctrl+Shift+G` | `Cmd+Shift+G` |
 | **L**ist fonts | `Ctrl+Shift+L` | `Cmd+Shift+L` |
 | Toggle appearance **T**heme | `Alt+Shift+T` | `Cmd+Alt+Shift+T` |
 

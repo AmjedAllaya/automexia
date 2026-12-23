@@ -241,6 +241,16 @@ impl Journal {
         self.save()
     }
 
+    /// Delete the journal, and any set aside because it could not be read.
+    /// The saved copies are unreferenced objects, which Git removes itself.
+    pub fn clear(&mut self) -> Result<(), Failure> {
+        for extension in ["json", "unreadable", "new"] {
+            actions::remove_if_there(&self.file.with_extension(extension))?;
+        }
+        self.steps.clear();
+        Ok(())
+    }
+
     /// Drop a step that was undone.
     pub fn forget(&mut self, step: &Step) -> Result<(), Failure> {
         self.reload();

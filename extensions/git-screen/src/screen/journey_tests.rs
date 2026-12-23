@@ -437,6 +437,46 @@ fn a_damaged_journal_is_set_aside_and_never_overwritten() {
     assert_eq!(repo.open().model.steps.len(), 1);
 }
 
+#[test]
+fn what_the_screen_keeps_is_forgotten_only_after_yes() {
+    let mut repo = Repo::with_remote();
+    let folder = repo.work().join(".git/automexia");
+    repo.write("a.txt", "two\n");
+    let mut session = repo.open();
+    repo.press(&mut session, &[Key::Char('a'), Key::Char('c')]);
+    session.model.key(Key::Char('s'));
+    repo.press(&mut session, &[Key::Control('s')]);
+    repo.write("a.txt", "three\n");
+    repo.press(
+        &mut session,
+        &[Key::Char('R'), Key::Char('a'), Key::Char('c')],
+    );
+    session.model.key(Key::Char('k'));
+    repo.press(&mut session, &[Key::Escape]);
+    fs::write(folder.join("undo.unreadable"), "old").expect("a file");
+    let kept = ["undo.json", "commit-draft", "commit-message"];
+    assert!(kept.iter().all(|name| folder.join(name).exists()));
+    let history = repo.git(&["log", "--format=%H"]);
+
+    repo.press(
+        &mut session,
+        &[Key::Char('z'), Key::Char('x'), Key::Char('n')],
+    );
+    assert!(matches!(session.model.mode, Mode::Timeline { .. }));
+    assert!(kept.iter().all(|name| folder.join(name).exists()));
+
+    repo.press(&mut session, &[Key::Char('x'), Key::Char('y')]);
+    assert_eq!(said(&session).0, Severity::Info);
+    assert!(session.model.steps.is_empty() && session.model.draft.is_empty());
+    for name in kept.iter().chain(&["undo.unreadable"]) {
+        assert!(!folder.join(name).exists(), "{name}");
+    }
+    // Files and history are as they were.
+    assert_eq!(repo.read("a.txt"), "three\n");
+    assert_eq!(repo.git(&["log", "--format=%H"]), history);
+    assert!(repo.open().model.steps.is_empty());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_saved_copy_is_never_written_outside_the_repository() {

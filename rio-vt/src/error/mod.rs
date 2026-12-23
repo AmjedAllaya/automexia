@@ -73,6 +73,10 @@ pub enum RioErrorType {
     /// its path come from terminal output and are never included.
     FileLinkNotOpened(&'static str),
 
+    /// The Git screen did not open. Fixed public text: no folder, shell report
+    /// or program path is included.
+    GitScreenNotOpened(&'static str),
+
     // reports that are ignored by RioErrorType
     IgnoredReport,
 }
@@ -125,6 +129,7 @@ impl std::fmt::Display for RioErrorType {
             RioErrorType::PasteRejected => write!(f, "Paste cancelled. Check the destination pane and keep clipboard text at or below 1 MiB."),
             RioErrorType::PasteDestinationChanged => write!(f, "Paste cancelled. The terminal input could not be verified. Check the active shell and paste again."),
             RioErrorType::FileLinkNotOpened(reason) => write!(f, "{reason}"),
+            RioErrorType::GitScreenNotOpened(reason) => write!(f, "{reason}"),
             RioErrorType::InvalidConfigurationFormat(message) => {
                 write!(f, "Found an issue loading the configuration file:\n\n{message}\n\nAutomexia kept the last known-good configuration; safe defaults are used only when no prior configuration exists")
             }
@@ -197,5 +202,7 @@ mod tests {
     fn file_link_warning_shows_only_the_fixed_reason() {
         let warning = RioErrorType::FileLinkNotOpened("No such file.");
         assert_eq!(warning.to_string(), "No such file.");
+        let warning = RioErrorType::GitScreenNotOpened("No folder.");
+        assert_eq!(warning.to_string(), "No folder.");
     }
 }

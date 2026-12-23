@@ -12,6 +12,7 @@ mod command_actions;
 mod compatibility;
 mod connection_hub;
 mod file_link;
+mod git_screen;
 mod grid_lifecycle;
 pub mod hint;
 mod ime;
@@ -3082,6 +3083,7 @@ impl Screen<'_> {
                     }
                     Act::OpenConnectionHub => self.open_connection_hub(),
                     Act::OpenSshPicker => self.open_ssh_picker(),
+                    Act::OpenGitScreen => self.open_git_screen(),
                     Act::ViewTableOutput => {
                         if !key.repeat {
                             self.open_table_view(true);
@@ -6534,6 +6536,7 @@ impl Screen<'_> {
             PaletteAction::OpenMarket => self.open_extension_marketplace(),
             PaletteAction::OpenActions => self.open_action_center(),
             PaletteAction::OpenSshPicker => self.open_ssh_picker(),
+            PaletteAction::OpenGitScreen => self.open_git_screen(),
             PaletteAction::OpenConnections => {
                 self.open_connection_hub();
             }
