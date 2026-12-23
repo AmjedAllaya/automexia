@@ -4,13 +4,15 @@ use std::hint::black_box;
 
 use automexia_git_screen::branches::Branch;
 use automexia_git_screen::checks::{secrets_in_diff, Findings};
+use automexia_git_screen::compare::{Comparison, Counts, Touched};
 use automexia_git_screen::diff;
 use automexia_git_screen::history::parse_log;
 use automexia_git_screen::patch::Patch;
+use automexia_git_screen::screen::compare::Shown;
 use automexia_git_screen::screen::keys::{Key, Parser};
-use automexia_git_screen::screen::model::Model;
+use automexia_git_screen::screen::model::{Mode, Model};
 use automexia_git_screen::screen::view::render;
-use automexia_git_screen::status;
+use automexia_git_screen::status::{self, RepoPath};
 use criterion::{criterion_group, criterion_main, Criterion};
 
 fn status_output(files: usize) -> Vec<u8> {
@@ -109,6 +111,28 @@ fn screen(criterion: &mut Criterion) {
             down = !down;
             branches.key(if down { Key::Char('j') } else { Key::Char('k') });
             render(&mut branches, 200, 60)
+        });
+    });
+
+    let mut compared = Model::new("repo".to_owned());
+    compared.mode = Mode::Compare(Box::new(Shown {
+        comparison: Comparison {
+            files: (0..5_000)
+                .map(|number| Touched {
+                    path: RepoPath(format!("src/module_{number}/file.rs").into_bytes()),
+                    sides: [Some(Counts::default()), Some(Counts::default())],
+                })
+                .collect(),
+            ..Comparison::default()
+        },
+        ..Shown::default()
+    }));
+    criterion.bench_function("compare_key_and_frame_5000_files_200x60", |bencher| {
+        let mut down = true;
+        bencher.iter(|| {
+            down = !down;
+            compared.key(if down { Key::Char('j') } else { Key::Char('k') });
+            render(&mut compared, 200, 60)
         });
     });
 
