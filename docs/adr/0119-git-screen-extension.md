@@ -76,6 +76,13 @@ extension.
     filters and hooks to that repository when they are not set up; undo leaves
     them there.
 
+13. **A pull request is opened by the person's `gh`.** Automexia holds no token
+    and calls no server itself. Nothing is asked until the person presses `o` on
+    a branch the remote already has, and nothing is created until they submit the
+    form. `gh` runs without prompts, with each value joined to its flag and a
+    time limit. The template is read from the commit, so a link in the working
+    folder cannot bring another file into the description.
+
 ## Alternatives considered
 
 - *Drive an installed tool such as lazygit.* It would need another install, and
@@ -111,7 +118,8 @@ program cannot use a pane's console.
 - Tidying commits hands Git its to-do list through `GIT_SEQUENCE_EDITOR`, the
   one place a command line is given to a shell, as Git runs its editors. It
   holds only a fixed `cp` and the quoted path of the list in `.git/automexia`.
-- Pull requests are later work.
+- Reading and reviewing pull requests belongs to the reviews extension
+  (ADR 0121).
 - Copies kept for undo are unreferenced Git objects, which `git gc` prunes after
   its grace period. The guide says so.
 

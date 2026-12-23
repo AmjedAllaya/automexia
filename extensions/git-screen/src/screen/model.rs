@@ -12,11 +12,13 @@ use crate::diff::Diff;
 use crate::history::Commit;
 use crate::patch::Patch;
 use crate::pick::{Chosen, Way};
+use crate::propose::Request;
 use crate::screen::blame::{Asked, Shown};
 use crate::screen::branches::Branches;
 use crate::screen::compare::Shown as Compared;
 use crate::screen::history::History;
 use crate::screen::keys::Key;
+use crate::screen::propose::Compose;
 use crate::screen::stashes::Stashes;
 use crate::screen::tidy::Tidy;
 use crate::stash::Stash;
@@ -278,6 +280,20 @@ pub enum Effect {
     Edit(RepoPath),
     /// Keep a message that was not committed.
     KeepDraft(String),
+    /// Look for the branch's pull request, or start writing one.
+    BeginPropose,
+    Propose(Box<Request>),
+    KeepProposal(Box<Compose>),
+    /// Show the branch's pull request in the browser.
+    ViewPull,
+}
+
+impl Effect {
+    /// What to show while the effect waits for a server.
+    pub fn waits_for(&self) -> Option<&'static str> {
+        matches!(self, Self::BeginPropose | Self::Propose(_) | Self::ViewPull)
+            .then_some("Asking GitHub…")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -307,6 +323,8 @@ pub enum Mode {
     Compare(Box<Compared>),
     /// The newest commits being reordered, joined or dropped.
     Tidy(Box<Tidy>),
+    /// A pull request being written.
+    Propose(Box<Compose>),
     /// The box that searches the history.
     Search {
         area: TextArea,
@@ -549,6 +567,7 @@ impl Model {
         match &self.mode {
             Mode::Browse => self.browse(key),
             Mode::Message { .. } => self.message(key),
+            Mode::Propose(_) => self.compose_key(key),
             Mode::Confirm { .. } => self.answer(key),
             Mode::Timeline { selected } => self.timeline(key, *selected),
             Mode::Search { .. } => {
@@ -811,6 +830,13 @@ impl Model {
         }
     }
 
+    /// Whether `o` takes a side of the conflict being read.
+    fn reading_conflict(&self) -> bool {
+        self.view == View::Changes
+            && self.focus == Focus::Diff
+            && self.diff.conflict.is_some()
+    }
+
     /// The keys that mean the same in every view. `None` for any other key.
     fn common_key(&mut self, key: &Key) -> Option<Option<Effect>> {
         match key {
@@ -820,6 +846,9 @@ impl Model {
             Key::Char('3') => self.show_view(View::Branches),
             Key::Char('4') => self.show_view(View::Stashes),
             Key::Char('P') => return Some(Some(Effect::Push)),
+            Key::Char('o') if !self.reading_conflict() => {
+                return Some(Some(Effect::BeginPropose))
+            }
             Key::Char('p') => return Some(self.pull()),
             Key::Char('f') => return Some(Some(Effect::Fetch)),
             Key::Char('z') => {
