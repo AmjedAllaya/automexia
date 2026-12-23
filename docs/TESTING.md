@@ -67,6 +67,11 @@ Benchmark iterations assert exact scores and action identities on a 1,024-action
 inventory and a maximum-length candidate. Same-host setup/search measurements
 do not certify native input-to-frame latency or provider/network performance.
 
+In the application, the search worker answers whatever query is latest once its
+short coalescing window closes, so a paused typist can get an intermediate
+result. Its latest-query test therefore holds the worker while the queries
+arrive instead of relying on how fast the machine submits them.
+
 ## Shortcut editor assurance
 
 Current source adds palette badge double-click and contextual F2 editing. Owners
@@ -1104,10 +1109,24 @@ python tools/ci/validate_repository.py
 git diff --check
 ```
 
+Some extension crates keep operations that no product surface runs yet behind
+the off-by-default `planned-operations` Cargo feature. A default build leaves
+them out, and so do their tests. CI checks and tests with `--all-features`; add
+that flag when you change such a crate, for example
+`cargo test -p automexia-devops-teleport --all-features --locked`.
+
 Use the narrower package and test owner first, then expand to the workspace.
 The contributor command `cargo ready` is the final local gate when applicable.
 Use the complete CI-equivalent command only when the change or policy requires
 it.
+
+Lint levels shared by the workspace live in `[workspace.lints]` in the root
+manifest. Every first-party member opts in with `[lints] workspace = true`, and
+`python tools/ci/check_workspace_lints.py` fails when one does not. The vendored
+crates under `third-party/` keep their upstream lint settings. A product crate
+that has no `unsafe` code also declares `#![forbid(unsafe_code)]`, so the
+compiler, not only review, keeps it that way. Engine crates are left out of that
+rule so that changes to them stay limited to what their own tests cover.
 
 GitHub's free hosted `CI` workflow is the automatic push and pull-request
 authority. The local pre-push hook is intentionally dormant and exits without
@@ -1326,6 +1345,15 @@ within 500 ms. Its failing baseline restores consumption before asserting, so
 the test does not leak a blocked writer. The final-tail regression waits for
 native EOF before reading, compares exact retained bytes through 1/7/14/64-byte
 reads, and checks empty reads between chunks.
+
+Pane close must not depend on the program in the pane. One regression fills the
+input pipe until the writer worker is blocked in its native write and requires
+the drop to finish within five seconds; it closes the read end before it
+asserts, so a failing baseline leaves no thread behind. Another drops many new
+readers whose pipes stay silent. The ring tests require a message that crosses
+the 64 KiB wrap to be accepted and delivered by one call each. A real ConPTY case
+closes a silent and an output-flooding program that never read their input. The
+pull-request Windows job runs these with the rest of the library tests.
 
 The real ConPTY regression runs a bounded profile-free PowerShell output
 fixture, observes ring saturation, then exercises explicit shutdown and fallback
@@ -2980,6 +3008,8 @@ hardware, OS, toolchain, profile and configuration. This measures catalog,
 visibility, layout and draw emission, not GPU presentation or native compositor
 blur/transparency. Native platform verification remains separate evidence.
 
+`color_editor_paint_benchmark` reports the color editor's draw emission the same
+way, with sixteen saved colors on screen.
 
 The interface tests also exercise the settings publication decision, edit-to-renderer
 updates, header height at 100-300% scale, paint/hit/reservation agreement, grouped

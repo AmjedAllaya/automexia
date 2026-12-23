@@ -14,6 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_command_productivity_cp22 as policy  # noqa: E402
+from source_map import logical
 
 
 class WorkflowBoundaryTests(unittest.TestCase):
@@ -120,9 +121,9 @@ class Cp22ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "activation.rs":
+            if logical(path).name == "activation.rs":
                 source = source.replace("LayerIdentity::ShellUser", "LayerIdentity::User")
-            if path.name == "worker.rs":
+            if logical(path).name == "worker.rs":
                 source = source.replace("latest_by_route", "latest")
             return source
 
@@ -135,7 +136,7 @@ class Cp22ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "action_surface.rs":
+            if logical(path).name == "action_surface.rs":
                 source = source.replace(
                     "unavailable_before_placeholder", "post_prompt_unavailable"
                 )
@@ -167,7 +168,7 @@ class Cp22LifecycleMutationTests(unittest.TestCase):
         original_read = policy.bounded_text
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
-            key = path.relative_to(policy.ROOT).as_posix()
+            key = logical(path).relative_to(policy.ROOT).as_posix()
             result = changed if key == relative else original_read(path, maximum)
             if key == self.worker:
                 # The inherited checker demanded this obsolete application token.

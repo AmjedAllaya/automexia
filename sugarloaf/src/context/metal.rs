@@ -33,6 +33,25 @@ pub struct MetalRenderPass<'a> {
     _phantom: std::marker::PhantomData<&'a ()>,
 }
 
+/// Keeps the last frame at the top left while the layer has new bounds.
+///
+/// By default a layer stretches its contents to fill its bounds, so after sleep
+/// and wake, or a move to a screen with another scale, the previous frame fills
+/// the window, smeared, until a new one is drawn. Pinned to the top left, it
+/// keeps its size and is cropped instead.
+fn pin_contents_top_left(layer: &MetalLayer) {
+    #[link(name = "QuartzCore", kind = "framework")]
+    extern "C" {
+        static kCAGravityTopLeft: *const Object;
+    }
+    // SAFETY: `layer` is a live CAMetalLayer, which responds to
+    // `setContentsGravity:`, and the argument is QuartzCore's own constant.
+    unsafe {
+        let layer = layer.as_ptr() as *mut Object;
+        let _: () = msg_send![layer, setContentsGravity: kCAGravityTopLeft];
+    }
+}
+
 impl MetalContext {
     // type Device = Device;
     // type Queue = CommandQueue;
@@ -135,6 +154,8 @@ impl MetalContext {
         layer.set_drawable_size(drawable_size);
         layer.set_contents_scale(scale as f64);
 
+        pin_contents_top_left(&layer);
+
         // Attach layer to window
         unsafe {
             match sugarloaf_window.window_handle().unwrap().as_raw() {
@@ -217,5 +238,25 @@ impl MetalContext {
 
     pub fn supports_f16(&self) -> bool {
         self.supports_f16
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_resized_layer_keeps_its_last_frame_at_the_top_left() {
+        let layer = MetalLayer::new();
+        pin_contents_top_left(&layer);
+        // SAFETY: `contentsGravity` returns an NSString that the live layer
+        // holds, and `UTF8String` of it is a NUL-terminated string.
+        let gravity = unsafe {
+            let layer = layer.as_ptr() as *mut Object;
+            let gravity: *mut Object = msg_send![layer, contentsGravity];
+            let utf8: *const std::ffi::c_char = msg_send![gravity, UTF8String];
+            std::ffi::CStr::from_ptr(utf8)
+        };
+        assert_eq!(gravity.to_str(), Ok("topLeft"));
     }
 }

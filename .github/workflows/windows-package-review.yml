@@ -206,7 +206,7 @@ jobs:
           binary="$(find "$staged" -type f -name automexia -print -quit)"
           test -n "$binary"
           mkdir -p "target/$PACKAGE_TARGET/release"
-          for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper; do
+          for runtime in automexia amx automexia-suggestion-helper automexia-ssh-helper automexia-update-helper; do
             cp "$(dirname "$binary")/$runtime" "target/$PACKAGE_TARGET/release/$runtime"
             chmod 0755 "target/$PACKAGE_TARGET/release/$runtime"
           done

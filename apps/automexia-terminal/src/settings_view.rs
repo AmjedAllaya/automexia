@@ -35,8 +35,13 @@ use unicode_segmentation::UnicodeSegmentation;
 mod font_picker;
 pub(crate) use font_picker::FontPickerIntent;
 use font_picker::{FontPicker, FontPickerTarget};
-#[path = "settings_color_picker.rs"]
+#[path = "settings_color_picker/mod.rs"]
 mod color_picker;
+#[path = "settings_editor_card.rs"]
+mod editor_card;
+#[path = "settings_text_editor.rs"]
+mod text_editor;
+use text_editor::safe_editor_text;
 
 #[path = "settings_accessibility.rs"]
 mod accessibility;
@@ -118,6 +123,8 @@ struct ColorEditor {
     anchor: Option<usize>,
     focus: ColorFocus,
     composing: bool,
+    /// The value shown on opening; `None` while the target has no color.
+    original: Option<SettingValue>,
     last_valid_color: Option<[u8; 4]>,
     show_favorites: bool,
     palette_browsing: bool,
@@ -128,6 +135,8 @@ struct ColorEditor {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ColorFavoriteIntent {
     Remember([u8; 4]),
+    /// Kept only while a favorite slot is free.
+    RememberTyped([u8; 4]),
     Forget([u8; 4]),
 }
 
@@ -145,15 +154,6 @@ fn numeric_fragment(value: &str) -> bool {
     value.len() <= MAX_NUMERIC_BYTES
         && value.bytes().all(|byte| {
             byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'+' | b'e' | b'E')
-        })
-}
-
-fn safe_editor_text(value: &str, max_bytes: usize, allow_empty: bool) -> bool {
-    value.len() <= max_bytes
-        && (allow_empty || !value.trim().is_empty())
-        && !value.chars().any(|ch| {
-            ch.is_control()
-                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         })
 }
 
@@ -226,7 +226,7 @@ struct SettingsConfirmation {
     action: ConfirmedSettingsAction,
     revision: u64,
     title: String,
-    description: &'static str,
+    description: std::borrow::Cow<'static, str>,
     accept_label: &'static str,
     accept_selected: bool,
 }
@@ -236,6 +236,8 @@ struct ConfirmationGeometry {
     card: Rect,
     cancel: Rect,
     accept: Rect,
+    /// The wrapped text would push the buttons out of the card.
+    cramped: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EventResult {
@@ -1800,7 +1802,11 @@ impl SettingsView {
             | WindowEvent::HoveredFileCancelled => {}
             WindowEvent::Focused(false) => {
                 self.dismiss_confirmation();
-                self.cancel_color();
+                // Keep the color draft: another window is often where the color
+                // to paste comes from. Only an unfinished composition ends.
+                if let Some(editor) = &mut self.color_editor {
+                    editor.composing = false;
+                }
                 self.cancel_numeric();
                 self.preedit.clear();
                 self.pressed = None;
@@ -1986,7 +1992,7 @@ impl SettingsView {
             return false;
         }
         if self.color_editor.is_some() {
-            return self.paste_color(text);
+            return self.paste_color_expression(text);
         }
         if self.numeric_editor.is_some() {
             return self.paste_numeric(text);
@@ -2158,16 +2164,21 @@ impl SettingsView {
                 .and_then(|catalog| catalog.get(&editor.id))
                 .map_or("Value", |entry| entry.label.as_str());
             let valid = editor_value(editor).is_some();
-            if editor.text_limits.is_some()
-                && editor.id.as_str().starts_with("configuration.")
-            {
-                return format!("Edit TOML patch. {name}. Draft: {}. Enter exports a validated patch to the clipboard. Merge it in config.toml; no file is changed automatically. Tab: controls. Escape: cancel.", editor.draft);
-            }
             if editor.text_limits.is_some() {
-                return format!("Edit text. {name}. Draft: {}. {}. Tab changes focus between text, Apply, Cancel and Reset. Escape cancels the draft.", editor.draft,
-                    if valid { "Ready to apply" } else { "Invalid text; Apply unavailable" });
+                return self.text_editor_summary(editor, name);
             }
-            return format!("Edit color. {name}. Hex value: {}. {}. F1: Suggested. F2: Favorites. F3: Save or remove draft favorite. Tab visits Suggested, Favorites, Save favorite, Apply, Cancel, Reset and Hex. Inside colors, Tab and arrows wrap; Enter chooses a draft and Escape returns to the palette button. Outside colors, Escape cancels the draft. Reset restores configuration.", editor.draft, if valid { "Ready to apply" } else { "Invalid color; Apply unavailable" });
+            let state = if valid {
+                "Ready to apply"
+            } else if editor.original.is_none() && editor.draft.is_empty() {
+                "No color set; Apply unavailable"
+            } else {
+                "Invalid color; Apply unavailable"
+            };
+            let notice = editor
+                .feedback
+                .as_deref()
+                .map_or_else(String::new, |feedback| format!(" {feedback}"));
+            return format!("Edit color. {name}. Hex value: {}. {state}.{notice} F1: Suggested. F2: Favorites. F3: Save or remove draft favorite. Tab visits Suggested, Favorites, Save favorite, Apply, Cancel, Reset and Hex. Inside colors, Tab and arrows wrap; Enter chooses a draft and Escape returns to the palette button. Outside colors, Escape cancels the draft. Reset restores configuration.", editor.draft);
         }
         let mut text = format!(
             "{}. Search: {}. {}",
@@ -2577,6 +2588,20 @@ impl SettingsView {
         };
         match catalog.validate_edit(&edit) {
             Ok(edit) => {
+                // Writing WSL's configuration waits for a yes.
+                let asked = (edit.change == Change::Activate)
+                    .then(|| catalog.get(&edit.id))
+                    .flatten()
+                    .and_then(crate::settings_wsl::confirmation);
+                if let Some(asked) = asked {
+                    self.ask_confirmation(
+                        ConfirmedSettingsAction::Setting(edit),
+                        asked.title,
+                        asked.description,
+                        asked.accept,
+                    );
+                    return;
+                }
                 self.pending = Some(edit);
                 self.status.clear();
             }
@@ -2602,6 +2627,15 @@ impl SettingsView {
         else {
             return;
         };
+        // WSL actions hold no value to reset. Its memory size and time after
+        // closing are Automexia's own picks, so they go back without a question.
+        if let Some(request) = crate::settings_wsl::request(entry.id.as_str()) {
+            use crate::settings_wsl::Request;
+            if matches!(request, Request::Limit | Request::AfterClose) {
+                self.queue(Change::Reset);
+            }
+            return;
+        }
         let edit = Edit {
             revision: catalog.revision(),
             id: entry.id.clone(),
@@ -2625,7 +2659,7 @@ impl SettingsView {
         &mut self,
         action: ConfirmedSettingsAction,
         title: String,
-        description: &'static str,
+        description: impl Into<std::borrow::Cow<'static, str>>,
         accept_label: &'static str,
     ) {
         if self.confirmation.is_some()
@@ -2641,7 +2675,7 @@ impl SettingsView {
             action,
             revision: catalog.revision(),
             title,
-            description,
+            description: description.into(),
             accept_label,
             accept_selected: false,
         });
@@ -2753,7 +2787,8 @@ impl SettingsView {
     }
 
     fn confirmation_fits(&self) -> bool {
-        self.width >= self.font.max(10.0) * 17.0 + 32.0
+        !self.confirmation_geometry.cramped
+            && self.width >= self.font.max(10.0) * 17.0 + 32.0
             && self.height >= self.font.max(10.0) * 1.45 * 8.0 + 48.0
     }
 
@@ -2781,7 +2816,7 @@ impl SettingsView {
             },
         );
         let description_lines = wrapped(
-            confirmation.description,
+            &confirmation.description,
             (width - 48.0).max(1.0),
             canvas.text(),
             &DrawOpts {
@@ -2790,7 +2825,7 @@ impl SettingsView {
             },
         );
         let title_height = title_lines.len().min(2) as f32 * line;
-        let description_height = description_lines.len().min(3) as f32 * line * 0.85;
+        let description_height = description_lines.len().min(6) as f32 * line * 0.85;
         let button_height = (line + 8.0).max(32.0);
         let height = (40.0
             + title_height
@@ -2809,6 +2844,14 @@ impl SettingsView {
         };
         self.confirmation_geometry = ConfirmationGeometry {
             card,
+            // A long description wraps to more lines in a narrow window.
+            cramped: 20.0
+                + title_height
+                + 8.0
+                + description_height
+                + 20.0
+                + button_height
+                > height,
             ..Default::default()
         };
         let card = self.confirmation_geometry.card;
@@ -2860,7 +2903,7 @@ impl SettingsView {
                 card,
             );
         }
-        for (index, text) in description_lines.iter().take(3).enumerate() {
+        for (index, text) in description_lines.iter().take(6).enumerate() {
             label(
                 canvas,
                 Rect {
@@ -3817,11 +3860,16 @@ impl SettingsView {
         let mut rows = Vec::new();
         let mut top = 0.0;
         let mut previous_section = None;
-        let grouped_header = self
+        let grouped_page = self
             .customizations
             .as_ref()
             .and_then(|navigation| navigation.active_key.as_ref())
-            .is_some_and(|key| key.as_str() == "interface.header.background");
+            .is_some_and(|key| {
+                matches!(
+                    key.as_str(),
+                    "interface.header.background" | "interface.background.opacity"
+                )
+            });
         if let Some((view, catalog)) = self.view.as_ref().zip(self.catalog.as_ref()) {
             let is_navigation = |id: &SettingId| {
                 self.is_category_root() || slot_id_from_page(id).is_some()
@@ -3847,7 +3895,7 @@ impl SettingsView {
                 } else {
                     control_caption(entry)
                 };
-                let group = if grouped_header {
+                let group = if grouped_page {
                     crate::settings_catalog::interface_control_section(id.as_str())
                 } else if self.customizations.is_none()
                     && self.profiles.is_none()
@@ -6503,6 +6551,11 @@ fn display_value(entry: &SettingDescriptor) -> String {
         SettingValue::Action if entry.id.as_str() == "profiles.import" => "Import".into(),
         SettingValue::Action if entry.id.as_str() == "profiles.refresh" => {
             "Refresh".into()
+        }
+        SettingValue::Action
+            if entry.id.as_str().starts_with(crate::settings_wsl::PREFIX) =>
+        {
+            crate::settings_wsl::caption(entry.id.as_str()).into()
         }
         SettingValue::Action => "Open".into(),
     }

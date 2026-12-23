@@ -12,8 +12,10 @@ use automexia_connectivity::connections::{
     validate_provider_capsule, validate_provider_context, AuthState, EnvironmentRisk,
     OpaqueReference, ProviderCapsule, ProviderContextFreshness, ProviderContextProvenance,
     ProviderContextTemplate, ProviderKind, ProviderProvenanceKind, ProviderScopeBinding,
-    TransportDescriptor, CONNECTION_SCHEMA_VERSION, MAX_IDENTIFIER_BYTES, MAX_STRING_BYTES,
+    CONNECTION_SCHEMA_VERSION, MAX_IDENTIFIER_BYTES, MAX_STRING_BYTES,
 };
+#[cfg(feature = "planned-operations")]
+use automexia_connectivity::connections::{TransportDescriptor};
 use automexia_extension_api::{Capability, ExtensionManifest};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
@@ -147,10 +149,6 @@ pub struct ReviewedKubeconfigSource {
 impl ReviewedKubeconfigSource {
     pub fn public_snapshot(&self) -> &KubeconfigSourceSnapshot {
         &self.snapshot
-    }
-
-    pub fn into_public_snapshot(self) -> KubeconfigSourceSnapshot {
-        self.snapshot
     }
 }
 
@@ -1069,6 +1067,7 @@ impl fmt::Debug for KubeCliPlan {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn build_authentication_check(
     capsule: &ProviderCapsule,
 ) -> Result<KubeCliPlan, KubeAdapterError> {
@@ -1139,6 +1138,7 @@ pub fn build_provider_quick_action(
         )
     })
 }
+#[cfg(feature = "planned-operations")]
 pub fn build_exec(
     capsule: &ProviderCapsule,
     workload: &str,
@@ -1253,6 +1253,7 @@ pub fn scope_value<'a>(
         })
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExactExecPluginGrant {
@@ -1267,6 +1268,7 @@ pub struct ExactExecPluginGrant {
     output_limit_bytes: usize,
 }
 
+#[cfg(feature = "planned-operations")]
 impl ExactExecPluginGrant {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -1296,6 +1298,7 @@ impl ExactExecPluginGrant {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecPluginReview {
@@ -1315,6 +1318,7 @@ pub struct ExecPluginReview {
     execution_enabled: bool,
 }
 
+#[cfg(feature = "planned-operations")]
 impl ExecPluginReview {
     pub fn session_id(&self) -> u64 {
         self.session_id
@@ -1329,6 +1333,7 @@ impl ExecPluginReview {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn review_exec_plugin(
     capsule: &ProviderCapsule,
     user_reference: &str,
@@ -1374,6 +1379,7 @@ pub fn review_exec_plugin(
     })
 }
 
+#[cfg(feature = "planned-operations")]
 fn validate_exact_exec_grant(grant: &ExactExecPluginGrant) -> Result<(), KubeAdapterError> {
     validate_cli_value(&grant.executable_id, "executable-id")?;
     if grant.executable_sha256.len() != 64
@@ -1410,6 +1416,7 @@ fn validate_exact_exec_grant(grant: &ExactExecPluginGrant) -> Result<(), KubeAda
     Ok(())
 }
 
+#[cfg(feature = "planned-operations")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KubeClientCompatibility {
     Current,
@@ -1418,6 +1425,7 @@ pub enum KubeClientCompatibility {
     Invalid,
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn kubectl_compatibility(output: &str) -> KubeClientCompatibility {
     let Some(version) = parse_version(output) else {
         return KubeClientCompatibility::Invalid;
@@ -1431,6 +1439,7 @@ pub fn kubectl_compatibility(output: &str) -> KubeClientCompatibility {
     }
 }
 
+#[cfg(feature = "planned-operations")]
 pub fn kubectl_supports_native_exec_policy(output: &str) -> bool {
     parse_version(output).is_some_and(|version| {
         version[0] == 1 && (35..=36).contains(&version[1])
@@ -1524,7 +1533,7 @@ fn validate_reference(reference: &OpaqueReference, field: &'static str) -> Resul
 fn validate_public_value(value: &str, _field: &'static str) -> Result<(), KubeAdapterError> {
     if value.is_empty()
         || value.len() > MAX_STRING_BYTES
-        || value.chars().any(unsafe_character)
+        || value.chars().any(automexia_text::is_forbidden)
     {
         return Err(KubeAdapterError::new(
             KubeAdapterErrorCode::UnsafePublicField,
@@ -1572,18 +1581,6 @@ fn validate_environment_name(name: &str) -> Result<(), KubeAdapterError> {
         ));
     }
     Ok(())
-}
-
-fn unsafe_character(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{061c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
 }
 
 fn server_origin(server: &str) -> Result<String, KubeAdapterError> {
@@ -1648,8 +1645,9 @@ fn hex_digest(bytes: &[u8]) -> String {
     output
 }
 
+#[cfg(feature = "planned-operations")]
 fn parse_version(output: &str) -> Option<[u32; 4]> {
-    if output.len() > 4_096 || output.chars().any(unsafe_character) {
+    if output.len() > 4_096 || output.chars().any(automexia_text::is_forbidden) {
         return None;
     }
     let token = output

@@ -10,12 +10,13 @@ import re
 import sys
 import tomllib
 from typing import Any
+from source_map import SourceTree, logical_name
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT_PATH = ROOT / "tests/fixtures/command-productivity/cp0-contract-v1.json"
 THREATS_PATH = ROOT / "tests/fixtures/command-productivity/cp0-threats-v1.json"
-POLICY_DOCUMENT_MAX_BYTES = 262_144
+POLICY_DOCUMENT_MAX_BYTES = 393_216
 SCANNED_SOURCE_MAX_BYTES = 2_097_152
 SCANNED_SOURCE_MAX_FILES = 10_000
 EXPECTED_CONTRACT_SHA256 = (
@@ -235,6 +236,11 @@ CP2_PERSISTENCE_FILES = {
 }
 CP4_APPLICATION_FILES = {
     "apps/automexia-terminal/src/automexia/quick_actions/providers.rs",
+}
+# ADR 0115: the read-only view of the hosts saved in the SSH manager. It adds,
+# changes and removes nothing, and opens no connection, process or file.
+SSH_HOST_FILES = {
+    "apps/automexia-terminal/src/automexia/quick_actions/ssh_hosts.rs",
 }
 CP31_PUBLICATION_FILES = {
     "apps/automexia-terminal/src/automexia/quick_actions/aliases.rs",
@@ -895,7 +901,7 @@ def workspace_runtime_files(root: Path) -> list[Path]:
 
 
 def validate_shortcut_identity_source(root: Path, runtime_files: list[Path]) -> set[str]:
-    present = {path.relative_to(root).as_posix() for path in runtime_files}
+    present = {logical_name(root, path.relative_to(root)) for path in runtime_files}
     if SHORTCUT_IDENTITY_FILE not in present:
         return set()
     content = re.sub(r"//[^\n]*", "", read_lower(root / SHORTCUT_IDENTITY_FILE))
@@ -909,9 +915,9 @@ def validate_shortcut_identity_source(root: Path, runtime_files: list[Path]) -> 
 
 def validate_pure_action_sources(root: Path, runtime_files: list[Path]) -> set[str]:
     present = {
-        path.relative_to(root).as_posix()
+        logical_name(root, path.relative_to(root))
         for path in runtime_files
-        if path.relative_to(root).as_posix().startswith(
+        if logical_name(root, path.relative_to(root)).startswith(
             "automexia-command-productivity/src/actions/"
         )
     }
@@ -937,9 +943,9 @@ def validate_pure_action_sources(root: Path, runtime_files: list[Path]) -> set[s
 
 def validate_persistence_sources(root: Path, runtime_files: list[Path]) -> set[str]:
     present = {
-        path.relative_to(root).as_posix()
+        logical_name(root, path.relative_to(root))
         for path in runtime_files
-        if path.relative_to(root).as_posix().startswith(
+        if logical_name(root, path.relative_to(root)).startswith(
             "apps/automexia-terminal/src/automexia/quick_actions/"
         )
     }
@@ -951,11 +957,13 @@ def validate_persistence_sources(root: Path, runtime_files: list[Path]) -> set[s
         | CP32_PACK_FILES
         | CP33_WORKSPACE_FILES
         | CP4_APPLICATION_FILES
+        | SSH_HOST_FILES
     )
     cp31_present = present & CP31_PUBLICATION_FILES
     cp32_present = present & CP32_PACK_FILES
     cp33_present = present & CP33_WORKSPACE_FILES
     cp4_present = present & CP4_APPLICATION_FILES
+    ssh_present = present & SSH_HOST_FILES
     if (
         not CP2_PERSISTENCE_FILES.issubset(present)
         or present - expected
@@ -963,6 +971,7 @@ def validate_persistence_sources(root: Path, runtime_files: list[Path]) -> set[s
         or (cp32_present and cp32_present != CP32_PACK_FILES)
         or (cp33_present and cp33_present != CP33_WORKSPACE_FILES)
         or (cp4_present and cp4_present != CP4_APPLICATION_FILES)
+        or (ssh_present and ssh_present != SSH_HOST_FILES)
     ):
         baseline = CP2_PERSISTENCE_FILES
         if cp31_present:
@@ -973,6 +982,8 @@ def validate_persistence_sources(root: Path, runtime_files: list[Path]) -> set[s
             baseline |= CP33_WORKSPACE_FILES
         if cp4_present:
             baseline |= CP4_APPLICATION_FILES
+        if ssh_present:
+            baseline |= SSH_HOST_FILES
         unexpected = sorted(present.symmetric_difference(baseline))
         raise CommandProductivityError(
             "CP2.1/CP3.1/CP3.2/CP3.3/CP4 application source set is not the exact "
@@ -999,6 +1010,8 @@ def validate_persistence_sources(root: Path, runtime_files: list[Path]) -> set[s
                 if relative in CP33_WORKSPACE_FILES
                 else "CP4 provider composition"
                 if relative in CP4_APPLICATION_FILES
+                else "SSH host directory"
+                if relative in SSH_HOST_FILES
                 else "CP2.1 persistence"
             )
             raise CommandProductivityError(
@@ -1018,7 +1031,7 @@ def validate_persistence_sources(root: Path, runtime_files: list[Path]) -> set[s
 def validate_shell_pre_activation(root: Path = ROOT) -> int:
     shell_files = source_files(root, "shell-integration")
     for path in shell_files:
-        relative = path.relative_to(root).as_posix()
+        relative = logical_name(root, path.relative_to(root))
         if relative in CP1_ALLOWED_SHELL_FILES or relative in CP5_INERT_SHELL_FILES:
             continue
         shell_text = normalized_source(path)
@@ -1101,10 +1114,10 @@ def validate_pre_activation(root: Path = ROOT) -> dict[str, int]:
         for hook in sorted(SHELL_PROVIDER_HOOKS):
             if hook in normalized:
                 raise CommandProductivityError(
-                    f"{path.relative_to(root).as_posix()} invokes completion/provider work on an interactive path: {hook!r}"
+                    f"{logical_name(root, path.relative_to(root))} invokes completion/provider work on an interactive path: {hook!r}"
                 )
-        if path.relative_to(root).as_posix() not in test_files:
-            validate_interactive_grid_boundary(path.relative_to(root).as_posix(), content)
+        if logical_name(root, path.relative_to(root)) not in test_files:
+            validate_interactive_grid_boundary(logical_name(root, path.relative_to(root)), content)
 
     runtime_files = workspace_runtime_files(root)
     pure_action_files = validate_pure_action_sources(root, runtime_files)
@@ -1126,9 +1139,9 @@ def validate_pre_activation(root: Path = ROOT) -> dict[str, int]:
         for hook in sorted(SHELL_PROVIDER_HOOKS):
             if hook in normalized:
                 raise CommandProductivityError(
-                f"{path.relative_to(root).as_posix()} activates a completion/provider hook before CP1: {hook!r}"
+                f"{logical_name(root, path.relative_to(root))} activates a completion/provider hook before CP1: {hook!r}"
             )
-        if path.relative_to(root).as_posix() in allowed_runtime_files:
+        if logical_name(root, path.relative_to(root)) in allowed_runtime_files:
             continue
         marker = next(
             (item for item in sorted(PRODUCTIVITY_MARKERS) if item in content),
@@ -1136,7 +1149,7 @@ def validate_pre_activation(root: Path = ROOT) -> dict[str, int]:
         )
         if marker is not None:
             raise CommandProductivityError(
-                f"{path.relative_to(root).as_posix()} activates command-productivity runtime code during non-runtime CP0: {marker!r}"
+                f"{logical_name(root, path.relative_to(root))} activates command-productivity runtime code during non-runtime CP0: {marker!r}"
             )
 
     shell_test = read_lower(root / "tools/ci/test_shell_integration.ps1")
@@ -1153,6 +1166,7 @@ def validate_pre_activation(root: Path = ROOT) -> dict[str, int]:
         "cp4_provider_action_files": len(CP4_PROVIDER_ACTION_FILES),
         "cp5_suggestion_source_files": len(CP5_SUGGESTION_SOURCE_FILES),
         "cp4_application_files": len(persistence_files & CP4_APPLICATION_FILES),
+        "ssh_host_files": len(persistence_files & SSH_HOST_FILES),
         "cp2_persistence_files": len(persistence_files),
         "interactive_files": len(interactive_files),
         "runtime_files": len(runtime_files),
@@ -1288,6 +1302,7 @@ def main() -> int:
         f"cp4_provider_action_files={counts['cp4_provider_action_files']}, "
         f"cp5_suggestion_source_files={counts['cp5_suggestion_source_files']}, "
         f"cp4_application_files={counts['cp4_application_files']}, "
+        f"ssh_host_files={counts['ssh_host_files']}, "
         f"cp2_persistence_files={counts['cp2_persistence_files']})"
     )
     return 0
