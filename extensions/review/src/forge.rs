@@ -1,0 +1,201 @@
+//! What the screen asks of the place pull requests are on, whichever it is.
+
+use std::fmt;
+use std::io;
+
+use crate::inbox::Item;
+use crate::merge::{Gate, Merged, Method};
+use crate::pull::PullRequest;
+use crate::submit::Review;
+
+/// The service a pull request is on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    #[default]
+    GitHub,
+    GitLab,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::GitHub => "GitHub",
+            Self::GitLab => "GitLab",
+        }
+    }
+
+    /// What the service writes between a repository and a number.
+    pub fn mark(self) -> char {
+        match self {
+            Self::GitHub => '#',
+            Self::GitLab => '!',
+        }
+    }
+
+    /// `owner/name#12`, or `group/project!12` for a merge request.
+    pub fn reference(self, repository: &str, number: u64) -> String {
+        format!("{repository}{}{number}", self.mark())
+    }
+}
+
+/// Why a service could not be asked.
+#[derive(Debug)]
+pub enum Error {
+    /// The service's program is not on `PATH`.
+    Missing(Kind),
+    SignedOut(Kind),
+    /// The service or its program refused; the text says which and why.
+    Refused(String),
+    TooLarge,
+    TooSlow,
+    /// An answer that is not what was asked for.
+    Unreadable(&'static str),
+    /// Commits arrived after what was read, so nothing was sent.
+    Moved,
+    /// Commits arrived after what was read, so it is not offered for merging.
+    Changed,
+    /// Something was sent and no answer came.
+    Unconfirmed,
+    Io(io::Error),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing(Kind::GitHub) => formatter.write_str(
+                "The GitHub CLI was not found on PATH. Install it from \
+                 https://cli.github.com, run `gh auth login`, then try again.",
+            ),
+            Self::Missing(Kind::GitLab) => formatter.write_str(
+                "The GitLab CLI was not found on PATH. Install it from \
+                 https://gitlab.com/gitlab-org/cli, run `glab auth login`, then \
+                 try again.",
+            ),
+            Self::SignedOut(Kind::GitHub) => formatter.write_str(
+                "The GitHub CLI is not signed in. Run `gh auth login`, then try again.",
+            ),
+            Self::SignedOut(Kind::GitLab) => formatter.write_str(
+                "The GitLab CLI is not signed in. Run `glab auth login`, then try \
+                 again.",
+            ),
+            Self::Refused(message) => formatter.write_str(message),
+            Self::TooLarge => formatter.write_str("The answer is too large to show."),
+            Self::TooSlow => formatter.write_str("No answer within 30 seconds."),
+            Self::Unreadable(what) => {
+                write!(formatter, "The answer about {what} could not be read.")
+            }
+            // These fit one line of a narrow screen.
+            Self::Unconfirmed => formatter.write_str(
+                "No answer, so it may be sent. Check the web (o) before resending.",
+            ),
+            Self::Changed => formatter
+                .write_str("New commits arrived since you read it. R reads them first."),
+            Self::Moved => formatter.write_str(
+                "Not sent: new commits arrived. R reads them; your words are kept.",
+            ),
+            Self::Io(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// How something is changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verb {
+    Post,
+    Put,
+    Delete,
+}
+
+impl Verb {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Delete => "DELETE",
+        }
+    }
+}
+
+/// Pull requests one account found.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// Without their account, which the asker fills in.
+    pub items: Vec<Item>,
+    /// There were more than are listed.
+    pub more: bool,
+    /// One of the questions failed, though another was answered.
+    pub failed: Option<Error>,
+}
+
+/// One signed-in account on one service.
+pub trait Forge: Sync {
+    fn kind(&self) -> Kind;
+
+    /// Pull requests waiting for this account, its own and those it takes
+    /// part in.
+    fn inbox(&self) -> Result<Found, Error>;
+
+    fn search(&self, typed: &str) -> Result<Found, Error>;
+
+    /// Everything about one pull request.
+    fn load(&self, repository: &str, number: u64) -> Result<PullRequest, Error>;
+
+    /// Send `review`, unless commits have arrived since the one that was
+    /// read. The text says what did not go as asked.
+    fn review(
+        &self,
+        repository: &str,
+        number: u64,
+        review: &Review,
+    ) -> Result<Option<String>, Error>;
+
+    /// Answer the conversation that comment `started` began.
+    fn reply(&self, pull: &PullRequest, started: u64, body: &str) -> Result<(), Error>;
+
+    /// Resolve the conversation the service calls `thread`, or open it again.
+    fn set_resolved(
+        &self,
+        pull: &PullRequest,
+        thread: &str,
+        resolved: bool,
+    ) -> Result<(), Error>;
+
+    /// How `pull` can be merged and what stands in the way.
+    fn gate(&self, pull: &PullRequest) -> Result<Gate, Error>;
+
+    fn merge(
+        &self,
+        pull: &PullRequest,
+        method: Method,
+        delete_branch: bool,
+    ) -> Result<Merged, Error>;
+
+    /// Have the service merge it once its checks and rules allow.
+    fn merge_when_ready(&self, pull: &PullRequest, method: Method) -> Result<(), Error>;
+
+    /// The part of a job's log worth reading.
+    fn log(&self, pull: &PullRequest, job: u64) -> Result<Vec<String>, Error>;
+
+    /// Run the failed jobs of these runs again.
+    fn rerun(&self, pull: &PullRequest, runs: &[u64]) -> Result<(), Error>;
+
+    /// Show a pull request in the web browser.
+    fn browse(&self, repository: &str, number: u64) -> Result<(), Error>;
+}
+
+/// An account to ask.
+pub struct Source {
+    /// What tells this account from the others, empty when nothing has to.
+    pub label: String,
+    /// The server it is on, such as `github.com`.
+    pub host: String,
+    pub forge: Box<dyn Forge>,
+}

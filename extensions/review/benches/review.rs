@@ -24,6 +24,8 @@ fn pull(lines: usize) -> PullRequest {
         patch: Some(patch),
     };
     PullRequest {
+        kind: Default::default(),
+        ci_project: None,
         repository: "acme/web".to_owned(),
         number: 1,
         title: "Add values".to_owned(),
