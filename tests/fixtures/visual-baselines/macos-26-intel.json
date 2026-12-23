@@ -1714,9 +1714,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "ca8eebacfeece62241ecb20fd9426f8a689cc48d4191acc46e01b70746521396",
+      "image_sha256": "76935061bc00a5489a5158b4c764f022c71e34d7f467c2c995069d242e772577",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-background-obsidian-mist-125": {
@@ -1768,9 +1768,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "c73ebb16ddf7f885abcd9300092b36cff5670dad4a90d06ecef57d626a8b011d",
+      "image_sha256": "c4489b72e6e30300b71bdb347c21ebe6c59f2f1c7185f621fd10c637d0399940",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-background-obsidian-mist-150": {
@@ -1822,9 +1822,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "dbb09257e380a2c03b8244375fe92e58ddb1498aa04b30dbc2648d7bd110d3c9",
+      "image_sha256": "afa3cfbdde183e3893d291641c78ffcb0fa462af8092ce243e3b42eb9f261c3c",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-background-obsidian-mist-175": {
@@ -1876,9 +1876,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "8609777e64c4f4fcc07f74b32d6c3e728c016c777f4bf031bfea6cd83ad34792",
+      "image_sha256": "926fd7d6318a6e4d05dbf37b7461b6b2c056e4c50a8c7b108aefeda6e1011cbf",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-background-obsidian-mist-200": {
@@ -1930,9 +1930,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "93a5465d6ae02c6d7757508ac83c966fd761b5a2b7077ec6a8b84831db7ea6bb",
+      "image_sha256": "98aed02c190696e7bb61bab19221662bfe9163db40437a3c21c1eb9ef4aaf54d",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-background-solar-dusk-100": {
@@ -3905,9 +3905,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "952218d0859e7c5e1dd71f7279ffb2d302454058bda2a18ec50942c813a9ab25",
+      "image_sha256": "bf30d538b69dd30eb67f2f7bdee951f77451f1de2caa1469f2645d34a74c5732",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-125": {
@@ -3960,9 +3960,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "69fc3c0cefdb06fa79d52c382d1a84bc1427290bde17745114a7b432dbb53b06",
+      "image_sha256": "ab98c18c00049236959b66407fc8e714a4dd939ba65479a6a5c76960ec7170e2",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-150": {
@@ -4015,9 +4015,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "28c277296637ac159dbbf879a88e41adb6aa76ec277c8905c85241cf8ee5d5c3",
+      "image_sha256": "321b0e023265916d5fbf7e9281aef33860e316b5b369d82d6ac41d43e1951a40",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-175": {
@@ -4070,9 +4070,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "d2889d130b2a7ca4ebc0656b2769aec91ae8fc910aaf79559a1b67def9f622fd",
+      "image_sha256": "f7741bdb8b5fa58f4c42f094ea30e57a88871698cb94bc4ad85825256e53ea6b",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-200": {
@@ -4125,9 +4125,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "06c04186f01ba53efbe8a2a348dda077105c1269562b8974c6bae5a6a6f19879",
+      "image_sha256": "07bd8e7617a023c406cca6246df0c414ebc6ec8bb477fdb97d1c1168bf461b35",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-100": {
@@ -6074,9 +6074,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "26bc99897f013db7e52896122e6137386105f19db3511f34d3dfa9cb27d75be5",
+      "image_sha256": "8b739d832b2c194aed44087ec97221ad2105beae9f1441a0130c19689a712a2b",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-customizations-obsidian-mist-125": {
@@ -6128,9 +6128,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "2ce9224295418f435419f2776874a4a4b7b9ecb4ee70d736f7abaf55aa14edc5",
+      "image_sha256": "deba81746f6c24b9ea009457c1f171cbaba0f443ece057e70802884f07e422ca",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-customizations-obsidian-mist-150": {
@@ -6182,9 +6182,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "47e4af461395a8cd90ee14fe411dc7e13979dc27a4cb640588bf921512634802",
+      "image_sha256": "4e1a6defb39872977b5524c010f066a5f49c004e588c54f60f980201ed6e3bf1",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-customizations-obsidian-mist-175": {
@@ -6236,9 +6236,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "f61a7048833063757cce4529d2acd8d12bbb3e5579f50c5969be825e10ddc3db",
+      "image_sha256": "6e676e52e3bc695c1b57015eff2a9502d27f68a1a88c172ddac2bb574d0ba252",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-customizations-obsidian-mist-200": {
@@ -6290,9 +6290,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "a1531e939de35bd3bd18ded2b595d6083c56aa875a1ad746914f91d470cd250d",
+      "image_sha256": "97d83c8a25ec3c5833d5cb5d7150b4fcfdcc3a9344aea8cb33019dbc2471f6b7",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-customizations-solar-dusk-100": {
@@ -8234,9 +8234,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "9c685f42049200f6e4f7baff9acbceb5e6e9fc4ea608502d6e52674aa04251c9",
+      "image_sha256": "6c3de0c5d9d171c7a8963c6c3727ff9118991922e1a0fb9aff061ffe8c396946",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-font-picker-obsidian-mist-125": {
@@ -8288,9 +8288,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "8bf7844afbd568225ba6ed45e343c5d242aa6c3f942b967f21c012b9c17214ec",
+      "image_sha256": "c4bd4bbef9dab24c09ced17343c5d4ebb40292f5ebdbf70e7a7587830695c167",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-font-picker-obsidian-mist-150": {
@@ -8342,9 +8342,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "c1cca9f4ecb99f2ca064520f86c826e87fda6f75992c55d0f59d8f89e182c6f8",
+      "image_sha256": "02af3035113d0a4914ff4515abd4675a718a9550fd345fa733a4baa32f15ad67",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-font-picker-obsidian-mist-175": {
@@ -8396,9 +8396,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "7e665f1e5b43bef042132829a975c7dda317494c0f8d0d1e689be48ad3d5a556",
+      "image_sha256": "079da13004c5a3957cbf1cc4f2e8fc97906e35e1989e2e958265ed96ee46f7dc",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-font-picker-obsidian-mist-200": {
@@ -8450,9 +8450,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "0d8ffcd70c67ab735b3be34662725fe1b96648b7705f80142cfe1f71ad4b9d52",
+      "image_sha256": "d16a4890d5d7d6b1778423e55926b585e2becfddb560b7797afd52bdf12c708d",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-font-picker-solar-dusk-100": {
@@ -10394,9 +10394,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "09e010356815ddd739e3c38a4388466e44b202aaf8891ecc12b6cb3acda1fa4a",
+      "image_sha256": "c041caeb2a18402569b3fd260dfb0b66bba46290ae5912d936b06612b599e50f",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-fonts-obsidian-mist-125": {
@@ -10448,9 +10448,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "7a36d7f63edde3a7cc23f15c83bbfdfff5f7e65062cc1cfe615eae8f9deb4dec",
+      "image_sha256": "bcff4068ecda46aeb5dbbc32bb9da2b6825c81ee27463253d901909d298828c9",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-fonts-obsidian-mist-150": {
@@ -10502,9 +10502,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "a005771aab5d4e9cc4ffae7da82489701eb7bc7c4cfbafee1ce7938e67c9074c",
+      "image_sha256": "34f1bfbf9d93d4fb6247e7542453d0f3d7ff6383b41545d2a2fea5ae838ea3a1",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-fonts-obsidian-mist-175": {
@@ -10556,9 +10556,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "e562bc6ef91a9464563f6203a4c59d05bc634592b5bc3d4c53817a2f6c7d3de9",
+      "image_sha256": "e5cfde7ab27567ee904601bee866084f8c6f60e2efcf1fcab57f99523f04a447",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-fonts-obsidian-mist-200": {
@@ -10610,9 +10610,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "03d0003200a94bbfa4998a1d2861081f7d08582f6aad868a4d1dd9e753ead343",
+      "image_sha256": "2238ce077981825cd99d9d9c4e100736ef0575bddbc0aac8b7b6daeeae6ef494",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-fonts-solar-dusk-100": {
@@ -12554,9 +12554,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "5992bd1a4e4c1cf87747e4a3b9430440c21ce2cfa4378122e7a6bd845513d8b0",
+      "image_sha256": "80baf20b5197cbe0f2e1a73a20ab8b6d68441ae33867f1dc0ee7369cc6a80478",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-footer-obsidian-mist-125": {
@@ -12608,9 +12608,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "1a93106955dd88c0cc185034ebd4530fdd6d864962002ff5fa8b6105995b5657",
+      "image_sha256": "8173acdbb393e7d1e3a0247bdcf12cf8b943b199aa02ccf6b5c24c1316bd4637",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-footer-obsidian-mist-150": {
@@ -12662,9 +12662,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "0ae70d0cc431570df6bc46a912bf4fcfd55252257a066c86f162981767650d0b",
+      "image_sha256": "e9177dd80640254a27512ddd64b443778eb122c4fb0ac5a33b4ee2bdd783fac3",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-footer-obsidian-mist-175": {
@@ -12716,9 +12716,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "3c59a01276ee767f32432410fc11a45002723db0fa35ab0a8dd64848b8e82b31",
+      "image_sha256": "0cbfa2ee8b44eeac76d4a3011f71694949ffa44395e593edd02e56e86e47bea6",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-footer-obsidian-mist-200": {
@@ -12770,9 +12770,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "f65c624f61d38e502255b0a46115de1af184868ab68af532bb4bdee6c3827f77",
+      "image_sha256": "0978a05e6bc4ce65f7180b3f1a97e3a5488427816d38432342810d319bb5de80",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-footer-solar-dusk-100": {
@@ -14714,9 +14714,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "bd541a85232b2d89651aaa1d24954433c541e0cb7b43d887d3d4f2650486d716",
+      "image_sha256": "e3a6f5d6db80aa84dd9e52bfa7c44d1f520dada5ed5550b657451c6e785083fc",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-125": {
@@ -14768,9 +14768,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "2a03a116bbbf734e0d46654a3feaf18f888e04fae527ece66c928a3b364b5317",
+      "image_sha256": "3227aa22d684cec605c3c9cacbab4888630bb35892b49f872df0a2e91e026446",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-150": {
@@ -14822,9 +14822,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "166ea8ca92f55a4735b3f907867dea5bbd910848cacce3d7e16457ae0cf0800c",
+      "image_sha256": "54665dd4d3881a344eb204734c77a01f3ff9a8892194eb5121653441792f0f44",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-175": {
@@ -14876,9 +14876,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "c9a77967f9ce552cc47a401a58c3f1013a8c3a588561f49806343941374290c8",
+      "image_sha256": "ae3ff63d65672451e6c3bdf3889af51d7cbb34a2811a8c91a30116c0cb440ce2",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-200": {
@@ -14930,9 +14930,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "317bfddbfa7c88c9326235eeed1cb3b914de3b4d24d6198e79786516d4a831e4",
+      "image_sha256": "e5a22d534615325715d8f09786893968044e942136d74aa6324260b86d034a95",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-100": {
@@ -16874,9 +16874,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "e045b722bd90489760e3397ed978a81faf58cbc9bce84285a2ea26a3a3846158",
+      "image_sha256": "bd0cad6c1cc18b30286acad2ca69a443c5f6e0dbf9d7d45f0f02c18155e99cdf",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-header-obsidian-mist-125": {
@@ -16928,9 +16928,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "298f42437a2f2926c7570101852f8fb15dae1a4877dadeec82b96d866636dfae",
+      "image_sha256": "606bad5b10427213eccd41044e3d9ac80b1d0e346abc4d560b2c3e34dda2cf11",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-header-obsidian-mist-150": {
@@ -16982,9 +16982,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "0a1efe10034c6bf906aa0d380ad1a252de73884166b687e795b8602059598540",
+      "image_sha256": "f9026a05e89ec579244b7bcb28b5586e454986d00ef35addca2208fd89a9efb0",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-header-obsidian-mist-175": {
@@ -17036,9 +17036,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "1675c5fe499bc0a38efeefb898d63f0036af294c60cd17ef580627c6d302b97b",
+      "image_sha256": "5a8a217c621269dd4404734aecc9d38259140e50af001cf6d1fcdc62e3b8ce5a",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-header-obsidian-mist-200": {
@@ -17090,9 +17090,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "d4452eabbd417f886971eb3216704502783b1fb62a869d4f6ff0616af21206c7",
+      "image_sha256": "dc6a489494c506247336195bf3f082ba7888ba28e73e10024dfd6a6560f06342",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-header-solar-dusk-100": {
@@ -19034,9 +19034,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "11ecd2713177e5f072b44dc18e8d78d4a12cc1af1b18d567a4b0e1731ced4092",
+      "image_sha256": "1ac4e9343a12836adc24a0cb429b3e307e87654771adf1c32ce14f92df2137f2",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-obsidian-mist-125": {
@@ -19088,9 +19088,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "d5b468ebe2d90ead382ae2334a23fd78a121828b6c55a9f53081f208b45f0225",
+      "image_sha256": "250b9e7ebf75f2ef43ace07892b93eba9bb7d6892514c59b99571fa46d4b1c1d",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-obsidian-mist-150": {
@@ -19142,9 +19142,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "b826a2da2010e9a10fc00f0a9427bf3056bede4ba1ecef54aa8f4613b47ad7bf",
+      "image_sha256": "9ec0ae17377b5fe0bf283972698d3fcbf0f53585385031d29cd5180349021860",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-obsidian-mist-175": {
@@ -19196,9 +19196,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "8464f2ee895381aeb43e9e0a2948eb0e4c5282fd59ee492c51aa29c90f8a8567",
+      "image_sha256": "9049cf7af6b9f14b0f6cf10c538a9138a5a9dd024c82f4a61bc601bd76020c81",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-obsidian-mist-200": {
@@ -19250,9 +19250,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "c47f394a6790202e4b9b1798d3a4979a341ca406a540fa6e545847a3f7181720",
+      "image_sha256": "a6f636af52092ce7068ed1d4b3264c07956fd00792fa9ba9245463e57b0781a0",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-severity-arctic-day-100": {
@@ -20924,9 +20924,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "c75828947eba744315a72d03da429162416d7f4afdade3accdcc43b925daf06b",
+      "image_sha256": "e7bb6de95c207ef6343a40bb7282ea5444e8747e3848f02fc167912d5e606803",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-severity-obsidian-mist-125": {
@@ -20978,9 +20978,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "539ffef86e8065da91a4c04e7730a032a9abefbd55cb140f535cc6908f387f8a",
+      "image_sha256": "c77b59763cafa39074afb53b4c686850e87f05db8a42307e70b0e392a4c7c743",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-severity-obsidian-mist-150": {
@@ -21032,9 +21032,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "c728afed7d6ef6297f8972dd7d66a42f94482e86533f942e390c2d4258bf10db",
+      "image_sha256": "8bdccaa8a271dd8a5c5271334a52584a27c047564c97d7d941b650be71e8bf05",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-severity-obsidian-mist-175": {
@@ -21086,9 +21086,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "55513115396b65765ba0af22c4f53e3bb49bbfd1c2d927c1c9b650315aebb913",
+      "image_sha256": "e4bb97c6569e886da532b6b84f5e004a1309fa7673441ed6d4e699c12907a614",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-severity-obsidian-mist-200": {
@@ -21140,9 +21140,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "1377afac2bb2a5c33dd1f5ecab39a96af9b60439aaa5b9bb1f1801a77ed21428",
+      "image_sha256": "7835a2e627171f398a326916246a9f763039c790d6bca252bb8d74876634a1ef",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-kubernetes-severity-solar-dusk-100": {
@@ -24164,9 +24164,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "9f6c29369a1c0d210d6a7fe7e0230550853aa6b7f75983bcf7797b08ae0ccc1d",
+      "image_sha256": "91935c2f3c136e794ad8c399ac78fe9eb639ba981e2dce89191a18ade930d5b1",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-band-obsidian-mist-125": {
@@ -24218,9 +24218,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "9d9db6b82621371d6c41f87955e937c4fe73b9cbd54374ef33fe954e5bb31982",
+      "image_sha256": "970b33379481015856bab892bb09f49f748adc3f7d0f250ec3200ec856c8b228",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-band-obsidian-mist-150": {
@@ -24272,9 +24272,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "76063c587cb7dcf5c877b1404c79e74062cb6b89475be0d54fd106cb3728e1d9",
+      "image_sha256": "c61f46d0be09c381d6bc404d309194ffa969c2a5611187626a4d5be394610dc4",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-band-obsidian-mist-175": {
@@ -24326,9 +24326,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "30ca80d43ef0ff15a3fabf8ae4bdb5ca3dd5ef242c00856cc130b8cf7fe21c71",
+      "image_sha256": "2ca1224d16c92aab8794d262c36420038caea463f5f5bd4b16d365f49b3dd156",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-band-obsidian-mist-200": {
@@ -24380,9 +24380,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "21c2ff80801a24e9be1735a65f5d6efe51c8406133747c0e8e423c29e03700d9",
+      "image_sha256": "777bb4df55cb1ba2dbd90e42b769b956adca219fbc5b765cec82e4a52ba407bd",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-band-solar-dusk-100": {
@@ -25514,9 +25514,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "77831c7408b17655f4c51f36ddb2bff52d7d0edf83908e8f4f97b5b1e3376187",
+      "image_sha256": "bbcaa60cada83f81f83a771ac65cd89816f40fa6bdc2b270dc5bad941d2008cb",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-obsidian-mist-125": {
@@ -25568,9 +25568,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "2e459a7511ee839994fab45b4a99010a6add96f2816ab20126baa21b2a8f3d93",
+      "image_sha256": "17a544169ca552a6a531d795878f4b59761020de3f37086df0fec524e7f90e33",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-obsidian-mist-150": {
@@ -25622,9 +25622,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "779a394b1cf6ea2142f6ba3c8bd8bdbf9038b9699dc8037caf3bf25f2eec28a5",
+      "image_sha256": "ed32cb8f7d925d882b51afd77d137baff78495a3a7b47eacee9fbede69d54c98",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-obsidian-mist-175": {
@@ -25676,9 +25676,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "341670f2ecaa00134ed3843c44db949fa0c100f5f1e83d452e375a3f91e1f2e9",
+      "image_sha256": "ca41091cd8d001ee3697a0705055cce1f05a9b482f139ab447f95b73b2db2bc9",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-obsidian-mist-200": {
@@ -25730,9 +25730,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "ca4561ea3aa243308eb8b920f6004d120f3266b7279f1731e04112eee6612f3b",
+      "image_sha256": "43089077b374f86fbacdedbb0845652f19a86aff16e05e9116ae6310ced3eb63",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-severity-arctic-day-100": {
@@ -27404,9 +27404,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "894083ab630de82de1b609ba855b89e2a8aaa29a732e9da014c213cb28d9ee0e",
+      "image_sha256": "5cada09b205e48a6bb40e1fa1f000a20b6dcacdd79a85435e23bb92aa3896408",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-severity-obsidian-mist-125": {
@@ -27458,9 +27458,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "d5265d8aa64df1dc4b8c5505c868fd7ba1d454a13af71a6c9b0abad2c6198d4f",
+      "image_sha256": "d0cc9f7fa524434cf4dc2592756df1f66e661abb38a5cc688c605336bde1e661",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-severity-obsidian-mist-150": {
@@ -27512,9 +27512,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "ba1dd0a422065747b5125113fd3ae5c81f54e63a805e8118073a87d827f032f6",
+      "image_sha256": "b9d85d87ec9820b62cc45b7f1655d5e814b9593ade9d6fe353f0b06f4a990f32",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-severity-obsidian-mist-175": {
@@ -27566,9 +27566,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "f4bc9eff7b2ce96f623af7b1c8c010116ddf9288c9fe7bece4dbc8c258a0b087",
+      "image_sha256": "e10ee3e5bcf3abbe5ac20c31c3cbb3d9b468bad9bb24f0eca4c7debd9129569b",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-severity-obsidian-mist-200": {
@@ -27620,9 +27620,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "f37f1dd38313fd4fc1047b8a2790fc659baa5b3a15b177ee49c32fac3067ca10",
+      "image_sha256": "07e3a5a0d3675aff25692e340bbb82af6638d6a54267a37df43dc4065622113d",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-output-severity-solar-dusk-100": {
@@ -29834,9 +29834,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "d9c1c3e6f8db17ac85d9d6705ded88334f95cef72a27186cfc0860cc47e84e17",
+      "image_sha256": "fd212de25e5ca7ce5a7caa88d283066ff7a8fa824cb64dc59c59a0b8e33cb5bd",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-page-obsidian-mist-125": {
@@ -29888,9 +29888,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "20d20639928e6a3a841e90c5c8248021843267dd93a287922321f83efc55fff0",
+      "image_sha256": "4e42dee8dc195e5dacde1a2b944f76a844e6537ea7eaf995bb1338277db2f8e3",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-page-obsidian-mist-150": {
@@ -29942,9 +29942,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "d8a675b98b1335bd62e1388decb1b176978737423ed39e9f7f4e16587f5b1710",
+      "image_sha256": "d16ddb663b1eab4beb49e6c0010f996bad66c0488bd9d77127a0b44d08437a26",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-page-obsidian-mist-175": {
@@ -29996,9 +29996,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "393c8b6794990db52dd27e7190daadee1c3af6b7553762830124fe6794b808f5",
+      "image_sha256": "77319d50f00ae2d5aa205b7c940d9cf0b4e8dc0083261940b23160bd0bf1ad55",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-page-obsidian-mist-200": {
@@ -30050,9 +30050,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "cfbaf6783ef3f07f48f3c606cdfa5db7d75ff155f5056fce79c744df0d4a8954",
+      "image_sha256": "2e0c5f0c284391207e350ff50e54aeb768b0e61ee0b401e0bd54a7f8c08ece2f",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-page-solar-dusk-100": {
@@ -31994,9 +31994,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "2338f876988e80cd4429db6189ab9959dd93a0a427058798145c1f43cbdc5804",
+      "image_sha256": "8f62f2b2990b0ea5de2c3961ffcb31bbf3fe9d2e79c4e0368fceb6834381b6d3",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-root-obsidian-mist-125": {
@@ -32048,9 +32048,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "16ef0c1e835a1bb5626696019d00b7075bee447048b99a09cf17aefac3690066",
+      "image_sha256": "eaa2ac770c8af302621a59cb0a9acf5e54c46f663bdcbc548e92c1888d460296",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-root-obsidian-mist-150": {
@@ -32102,9 +32102,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "e67134885261e119eb3581efb68fa63803bb0de31522b05ff2b428a52906f8a0",
+      "image_sha256": "72e98d330107b28c3972eb9a33f8eb43d8f449dc33317b649137261d1ae29598",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-root-obsidian-mist-175": {
@@ -32156,9 +32156,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "e01544f9ab0a564af1b2fd31f81d95fd27cb7af184fa6d8adaf6b42331db43fa",
+      "image_sha256": "f1dbd49e4e8b04a63c137997ce209d919f12725e28033daadb1a4ec10be8dc0a",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-root-obsidian-mist-200": {
@@ -32210,9 +32210,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "55ff20d21be306d7c8f9858128c89db134ad6ff5cdf71d509c11276478a65330",
+      "image_sha256": "6f3b01abd546cd7377cded1b67f963d6f12c8fc1b286370b392a4ed797ba9d85",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-package-root-solar-dusk-100": {
@@ -34154,9 +34154,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "6cfdf856edbe7599a7bb5b02e275d3b5659b140c910c24b00fe51fc3c781c5c4",
+      "image_sha256": "2c7a19324c6e8123a6f4458e1e715df75f2d4d6d473f78247952eac72908e73c",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-panes-obsidian-mist-125": {
@@ -34208,9 +34208,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "202bd97ab8b3d61f6bbc0d6fed17dbf09b785ccaa9acb7b3fd7792358b4962c0",
+      "image_sha256": "c0f5608d7f92c64da43a4332ff9b6c3dd45ac7f008a03fdda551f00bf2ba5433",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-panes-obsidian-mist-150": {
@@ -34262,9 +34262,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "38a343e1b5f7a45040af0f3eaf1dd124f8639c990ac395f3fc0bb36756874a04",
+      "image_sha256": "fdada197054f4faa2111e0c7e9afc614048eb908630bb41621a606ce46f8647f",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-panes-obsidian-mist-175": {
@@ -34316,9 +34316,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "a3773b4cbf7a9d5e2518c819c39707dd81fac439ea230abba400a9feab730099",
+      "image_sha256": "30e5fa73c8c88f1acd01352417f8735778fb092b84433f17aa9118f5e2b9d9e6",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-panes-obsidian-mist-200": {
@@ -34370,9 +34370,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "cb8575e362785306f857a123e9ddb11de71598b365fa0d913769614f8c8819b7",
+      "image_sha256": "099d5523c9deaa139ef34dd1ad1af554333e1f9df9af2845ad225867f3e475ca",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-panes-solar-dusk-100": {
@@ -36314,9 +36314,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "a5ea80e0c61c1d595bf7501bbdddafae7d558129050d62fc4e11aa6d5063386d",
+      "image_sha256": "7cd49e9eca0e6808c9708aee3eaefca7385afd0268d35d7ccefc4e65e831c9ff",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profile-edit-obsidian-mist-125": {
@@ -36368,9 +36368,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "403a4c0624fcfb9e055a3028e43846b7c729142ff5fb676b2b4088538545155d",
+      "image_sha256": "627ea5be247afc07c7603db1d8093fd2c1cc6a3650c6d7120ee163ae20663a88",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profile-edit-obsidian-mist-150": {
@@ -36422,9 +36422,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "8e1d7e4fb8d9c9898a88f698954d893fb5dad8a5be94e6f37565c7b973087286",
+      "image_sha256": "7bb33da78761739026c658ffc34846d78b07722fd88123346c78334f91ce72bb",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profile-edit-obsidian-mist-175": {
@@ -36476,9 +36476,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "1b1d8bf8d0e75e76fbb0bc3405f5fe1540ed82320b0fa839ef1ac06dc3bb038b",
+      "image_sha256": "c2e1aaebaad077164336c344f585536ed15db33dffd934f4c477aaf75b572201",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profile-edit-obsidian-mist-200": {
@@ -36530,9 +36530,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "e3f92233464fc67d257f08cab10a47821e0add0cfa874e69fb3777a0ecc6d484",
+      "image_sha256": "8c8ad1edf37ac58e238db8dbb27270552ae04f593eff9ede59bdda6e19a671c5",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profile-edit-solar-dusk-100": {
@@ -38474,9 +38474,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "73a06d385d6949c0bcac6d5c6e420e581d1ef9515f53cd512a0b536c3dfa4244",
+      "image_sha256": "f5ab8ddf712d1e5c18ff65f2db4da972ee3963e08eb51d51b07dd9aa8bd81db2",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profiles-obsidian-mist-125": {
@@ -38528,9 +38528,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "3164832dd47bbab566a897b2f0acf2b8a7b7c0f47893fd674aa4ee15971825e2",
+      "image_sha256": "d71a622708b5fb845c873e9dd81655e070e9e54a72a93a4a56bbbc2d1e1ed366",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profiles-obsidian-mist-150": {
@@ -38582,9 +38582,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "6a27e2f53a0d1e569075aef9fe7605467e57b4fb57370ae9e9e208f3df324275",
+      "image_sha256": "0b7dd3abeeaa5e7f54af2ddc7da076a05ea7aaa0b569ceedd14f8a9476b30181",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profiles-obsidian-mist-175": {
@@ -38636,9 +38636,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "9774f4cba5386261bfab004746882dfcd580d6355e4c0794ca9c2565e6b27deb",
+      "image_sha256": "bb28ab2eccd3144d783c986a6183485408c4beb18c225b12e36652ae8e33bd62",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profiles-obsidian-mist-200": {
@@ -38690,9 +38690,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "a9a5014951e8790ea784d6f156b92a55b9b15758e22dcd6c9fa9ddc916d91911",
+      "image_sha256": "1380414d82bc5ad43ad1c3e31d2bd253c1c92ee124446b60298f6a28e54b3bce",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-profiles-solar-dusk-100": {
@@ -40634,9 +40634,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "d2b344b87c7ef57c4246c573888004295945bb6ee685535570ed305869ed0d33",
+      "image_sha256": "43f9be880758977fd12c28c5ac43f0a986f910e0e24dbc489d9b9be49197e3b2",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tables-obsidian-mist-125": {
@@ -40688,9 +40688,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "5011e3b3b903c62c25fdb79599250d383e4908df1a89e0f96c426bf2d10f9d54",
+      "image_sha256": "5e12149608a485436ac02fd6afa496d677d6b8b0807211980c770e655d38e512",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tables-obsidian-mist-150": {
@@ -40742,9 +40742,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "b2ceb92f40219bb7d5410fc5fb96dc025a49324fcbc45cdbc81637754005ce54",
+      "image_sha256": "985d42f8f85276ef506c7ed58fc0fc3226505d3a8cb7dedf1ca69dfff3d01e17",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tables-obsidian-mist-175": {
@@ -40796,9 +40796,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "c4918c82c21924c6611910c7e0364ade2f7d5fc476b0e852be8f047db62d05dc",
+      "image_sha256": "8f028e136e2aeeaf74ac27ec174da6d388a5b1a1a106715880026b7b3e819355",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tables-obsidian-mist-200": {
@@ -40850,9 +40850,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "0d43e8a6142544cd453b1b8c69ce7e82239879aba08dac3859bec387e9362f82",
+      "image_sha256": "10fe1c161dae2554c43f0f01ebf4379cb482a15529b9852ba20d49b710fbd26f",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tables-solar-dusk-100": {
@@ -42794,9 +42794,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "f216fc3939ccf18ecfa926ebc3a7c8e345bb5de7085af4e7db84eeb325afe58d",
+      "image_sha256": "55db1d80e0996eb64b86c99391ae4436b4428d67d2e30baa618cbc54e7cb91fc",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tag-page-obsidian-mist-125": {
@@ -42848,9 +42848,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "92f54aee98c172a03434a64d97a5a529340370ce6775336d437a21a5290da737",
+      "image_sha256": "9cead8d9f529d5a823c6fa62e4bfdf5cef412a62f779b18893109aec422e955b",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tag-page-obsidian-mist-150": {
@@ -42902,9 +42902,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "39196c3d3f1f2ac50600608a58a9cfdf8bd7d808662064e54a6453ba4e790c82",
+      "image_sha256": "483930e30d6eff1c38c602f470bc51f45b660560afed99e4d1a002c4e0eaf367",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tag-page-obsidian-mist-175": {
@@ -42956,9 +42956,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "3dbf6e2be82f3826c433ddd5e1a8fb50e785dc93f4ee7d74dfdb86adabc4d692",
+      "image_sha256": "c875acd05879ab6d2d93554991c97f481c8293dab4d21f79629970a0b2996cb6",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tag-page-obsidian-mist-200": {
@@ -43010,9 +43010,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "20b83bf8416b3b14536a205ee1a00104a2536807eb90512bb54490a2a2996329",
+      "image_sha256": "0532cdbb07b0d8742dcc6fc6b5bf1e031704e4f2bf2c5d4eee25276ce74ab9f5",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tag-page-solar-dusk-100": {
@@ -44954,9 +44954,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "dc56c602aaa816da5268e76f210050598e3537bf0291f24adeee577c3592e33a",
+      "image_sha256": "023b92a7a9b2c1a409278ec68b154e822fb146f352ade2d7087cbca3fa5915e5",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tags-obsidian-mist-125": {
@@ -45008,9 +45008,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "78718dbde3a575557ddbb2877873b5703fa5b9d300c712237a7928dc7be7227c",
+      "image_sha256": "4cc7a3ea113444da1f576c56287c50c0e10cbd6fbb2dfa5b08213c074a4e2649",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tags-obsidian-mist-150": {
@@ -45062,9 +45062,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "249aff612debb04651bfe9da9466ce7d06ad52b26f90ecb0871682dfc118b06d",
+      "image_sha256": "e3d10cfc91585bdd6d70240cbeab7d71002743dae02ef542f9bcb4e6f8f4a8bd",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tags-obsidian-mist-175": {
@@ -45116,9 +45116,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "d44da0d6b0f33811c17bf7cc9d740ea4f792f6b4ffe68e5a9e21400726858dd9",
+      "image_sha256": "fd63afd552c553598081f8a567d0ba0ccee7f6a477990e18a11549e432f8fa69",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tags-obsidian-mist-200": {
@@ -45170,9 +45170,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "c2e0ff70cda7177356f583812bc5dcac4e79682b0cb12f43d9e63b7351c0ea0e",
+      "image_sha256": "3b134586a690e8562396821e6543945af2f6b0d7d1c1821c17e6cc59c0744f5b",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-tags-solar-dusk-100": {
@@ -47114,9 +47114,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "af6701c9a43313730068ddf2c8792f008251564d6cd879ec1af12a0616ba38bf",
+      "image_sha256": "9dacdc6e5a14c489f539ba8a3a093ef0ebe3fc00c152fc39adbd459634e04ce1",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-terminal-interface-obsidian-mist-125": {
@@ -47168,9 +47168,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "124c362dabee15209694481ecac83e325c4aee3e45042981d7329921ccfc4bc1",
+      "image_sha256": "77251b4ad1c6dda04dadac74c187e4d1145fe14136b2843d6a48bf53d8ac40fc",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-terminal-interface-obsidian-mist-150": {
@@ -47222,9 +47222,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "dc0619877de3ff25a3c0606bdaff16f4979a6a19519a506db5612a0a0c8f8a4c",
+      "image_sha256": "9c649dcf2c486e59c487407c317336034f475a60d74e693e0b91ccb6361433f9",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-terminal-interface-obsidian-mist-175": {
@@ -47276,9 +47276,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "77109581dd2f93b1b7b5790f9a18bf1cc02447e6925737ac53a279c147cc6eab",
+      "image_sha256": "a89044703a78ed59019ba344deba6a1401841f85cff6fa55ad051f73e860a13b",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-terminal-interface-obsidian-mist-200": {
@@ -47330,9 +47330,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "42e90ee559a0269e709b55b93195c08c097644ddfd276a03f3ed961801817f4c",
+      "image_sha256": "5b43d1c193f93c7eb980c3dc80fefa77f1b89d5055d9d4b65e04e873d9c0fab1",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-terminal-interface-solar-dusk-100": {
@@ -49274,9 +49274,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "7d4bd6553788f11c918ccd51bacb81b473b2d1114464f0e64086ae96bb0109bf",
+      "image_sha256": "5898ad62b2474f8f5e961ca375da321ee90f4672506d94553a5d89bd74e98548",
       "schema": 1,
-      "source_commit": "75ac3d06cd85d9e17618aaeb10042080f544d1a5",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-theme-gallery-obsidian-mist-125": {
@@ -49328,9 +49328,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "28ffebf2405a2ee9701f72f6d9eec7658534a2932e8d6087e9e5fbce4564b942",
+      "image_sha256": "ae3c27f763e8725d85337f88637dc909b4c5e31e48ca0d43823a3867f938096b",
       "schema": 1,
-      "source_commit": "75ac3d06cd85d9e17618aaeb10042080f544d1a5",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-theme-gallery-obsidian-mist-150": {
@@ -49382,9 +49382,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "a408fee53eaf99dbc338bcb63e5756c0fe53edd8f6e83e75bc90ea9ab2b3c719",
+      "image_sha256": "c836e57179f9e74ba86e78be4cd9d72ead549479185a2f1850e61ea7f20cb4d0",
       "schema": 1,
-      "source_commit": "75ac3d06cd85d9e17618aaeb10042080f544d1a5",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-theme-gallery-obsidian-mist-175": {
@@ -49436,9 +49436,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "01725122feb2ee02d3af19871b5ba92cc8fa02dabd3b8a2476a9e2e8ec792d52",
+      "image_sha256": "5be0800355a3875e6551194be474bfda9df823903ec8cbf2bc19e84b486e81bf",
       "schema": 1,
-      "source_commit": "75ac3d06cd85d9e17618aaeb10042080f544d1a5",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-theme-gallery-obsidian-mist-200": {
@@ -49490,9 +49490,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "3f9f49c9bd0c853da37c014f3de87f7a24178908eaaecb4c67a3d3579db8714d",
+      "image_sha256": "8ed2a3c88eca6e9734ae8d0725afcab4b5f5a78d47f20efba129ff451fc8221f",
       "schema": 1,
-      "source_commit": "75ac3d06cd85d9e17618aaeb10042080f544d1a5",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-theme-gallery-solar-dusk-100": {
@@ -51434,9 +51434,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "863d80b016f6379c03cc1acd70f4815c90daac6d640535896d765a9ab3b981e3",
+      "image_sha256": "94eda5221f627a716cd4776aa9e3d45f9f3bdfd4af6844bc40fc822c338eb2a2",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-timestamps-obsidian-mist-125": {
@@ -51488,9 +51488,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "f2ab9a35b306bf20bc1e543f73f08baec3515c48ea2617ac3ee44c5cae85920e",
+      "image_sha256": "c9aa8013cc10468dca37cd68542bfbe2bd00951c1d40908788739c9b9850bfa3",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-timestamps-obsidian-mist-150": {
@@ -51542,9 +51542,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "f1630ada19bdffacfc25e8e773ae665e79135781d68fcd5c6c911cb05f4bf51d",
+      "image_sha256": "70a2237ec51bfe34f67283607a7d042dc8a1158c077430e843ec3ff7a4906fc4",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-timestamps-obsidian-mist-175": {
@@ -51596,9 +51596,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "76582985ecb0ebef06e5ee2d4cbe9f49de8f9e418f478b779055364dbe16c823",
+      "image_sha256": "ca2abdcec70c5ed47de8270b526942f9a1e6a93ee6f5932adadaf8445402425a",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-timestamps-obsidian-mist-200": {
@@ -51650,9 +51650,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "e99ef2c661db6bf206bbd0d0eab8dfd0c2422e67ab933b4af1966c6be2623891",
+      "image_sha256": "991546a798b4df24b4e587b6e5daf98b654c802688334e43527255d8a3816f12",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-timestamps-solar-dusk-100": {
@@ -53594,9 +53594,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "8d7126d8b68fb8172719d9eba5465fc18eb2cec1651005b42d132b54672e1d71",
+      "image_sha256": "9c4dc8da3946c4e27d0d1398c02032a07c6c37f6360146f90a7f4b26026e2c5f",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-window-controls-obsidian-mist-125": {
@@ -53648,9 +53648,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "bdd4cbfaca148382409f30ce8151829c2833055d40de628386dd21bea8252b56",
+      "image_sha256": "d1bd367e349a82ea9461ed0f1d05a3e27174a7ac5a6ce0d4de92ea19339717eb",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-window-controls-obsidian-mist-150": {
@@ -53702,9 +53702,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "2d779abc5e14e17013952144703572bcb5a1d9534ab9a26cd2ca87e9ff111568",
+      "image_sha256": "7e601a622ac49e722cf8bcadfb47431a213775ef1f60b6c753483a9b78c43f52",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-window-controls-obsidian-mist-175": {
@@ -53756,9 +53756,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "d1b8782ffa048ed5abdf3eea6720e74ebbbaa2b0aaba1280941d4a505ddb8225",
+      "image_sha256": "47356cfd54a0aabbfb77baadd501d48bb8033b523f15dc09677f57736319c6a4",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-window-controls-obsidian-mist-200": {
@@ -53810,9 +53810,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "e251ae89d399b83c6c718d55a5af273f08f86d9cee65b4b4d205f1ba75832f14",
+      "image_sha256": "7533f744407141a57f703da503a7ad5f0457551a6b111a32217eedc8fa60afa5",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "settings-window-controls-solar-dusk-100": {
@@ -56033,9 +56033,9 @@
         "theme": "obsidian-mist",
         "width": 800
       },
-      "image_sha256": "27986857cd5d3bc2adf9419e7f64ce649d337b427275da97a1104fa89cd79a9a",
+      "image_sha256": "bf0597f472e4c4dfcafe9cea24df5efe912e0a5b51b2512b7227cf47d917bbd8",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "terminal-obsidian-mist-125": {
@@ -56096,9 +56096,9 @@
         "theme": "obsidian-mist",
         "width": 1000
       },
-      "image_sha256": "d99dc6a5e421b192ab986e1a2d07b429aefbbf7a7d23aa66de72f98bf7343fcf",
+      "image_sha256": "611e7c38620d57dbe61b4197e7e6b6f107f9943cd60c725a4d878d02556bc203",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "terminal-obsidian-mist-150": {
@@ -56159,9 +56159,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "1b47b38152b0ac9918fe59362b0769b2cf858ef4bbdd33f9c3c4009db7e5b034",
+      "image_sha256": "f0f617dffef3c40c0191ac7176262bbee682cc14643cc5e4b9e3346b044a50b8",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "terminal-obsidian-mist-175": {
@@ -56222,9 +56222,9 @@
         "theme": "obsidian-mist",
         "width": 1400
       },
-      "image_sha256": "fa6ba68375ec6b927633a927893e6d23498ec77b9f7186f3947b95845bf3aacd",
+      "image_sha256": "7af61bd1a11c51a007c0baec208092b7dc3bddd51dc6d6c92a612e77aad42cad",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "terminal-obsidian-mist-200": {
@@ -56285,9 +56285,9 @@
         "theme": "obsidian-mist",
         "width": 1600
       },
-      "image_sha256": "7274fb6fa55c29e996ed51fa9bedc16facaf0e1ab8320df032532f0973b1fc2c",
+      "image_sha256": "7abb814c3fabbe0836a85a73cd2afd44999850ee85f41ca94eca025e7d75a28e",
       "schema": 1,
-      "source_commit": "3c733c23b02f162dec6cb060ccb3e2c968aa5da8",
+      "source_commit": "0e5a258929e6c7cb3fcf212a13320ba1fef86396",
       "source_dirty": false
     },
     "terminal-solar-dusk-100": {

@@ -1313,6 +1313,23 @@ mod tests {
                 },
             )
             .unwrap();
+        // Hold the worker in a callback while the queries arrive. Otherwise a
+        // slow machine can pause this thread for longer than the coalescing
+        // window, and the worker rightly publishes what is latest by then.
+        let (held, holding) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        runtime
+            .submit_mutation(
+                9,
+                1,
+                ActionMutation::Create(action(64)),
+                Box::new(move || {
+                    let _ = held.send(());
+                    let _ = released.recv_timeout(Duration::from_secs(10));
+                }),
+            )
+            .unwrap();
+        holding.recv_timeout(Duration::from_secs(10)).unwrap();
         let (sender, receiver) = mpsc::channel();
         for index in 0..500 {
             let sender = sender.clone();
@@ -1325,8 +1342,15 @@ mod tests {
                 }),
             );
         }
-        let woke = receiver.recv_timeout(Duration::from_secs(3)).unwrap();
+        drop(sender);
+        release.send(()).unwrap();
+        let woke = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(woke, 499);
+        // Every replaced query dropped its callback, so no other can follow.
+        assert_eq!(
+            receiver.recv_timeout(Duration::from_secs(10)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
         let result = runtime.take_result(8, 1).unwrap();
         assert_eq!(result.query, "action 499");
     }

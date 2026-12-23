@@ -729,8 +729,14 @@ Try **Aurora Night** for cyan/violet, **Solar Dusk** for amber/rose,
 background pixels off) with soft, natural colors and gentler text contrast,
 **Catppuccin Mocha** for the dark pastel Catppuccin look, **Catppuccin Latte** for
 its light counterpart, or **Arctic Day** for a light background. Obsidian Mist is a
-comfort theme, not a high-contrast one; text and the accent colors still meet the
-4.5:1 readability floor. Both Catppuccin themes use the official Catppuccin
+comfort theme, not a high-contrast one; every text color reads at 5.7:1 or better
+on its black background, and the text on selections and search matches at 7:1 or
+better. Its six accent hues are spaced and set at alternating lightness so red and
+green, and blue and magenta, stay apart for readers with red-green or other color
+vision differences; a selection, a search match and the focused match each have
+their own surface. On its true-black canvas, cards, input borders and the
+selected row in Settings sit a little farther above the canvas than they do in
+the other themes, so the layers still read. Both Catppuccin themes use the official Catppuccin
 colors. Latte was designed for softer contrast than this floor allows, so its
 theme file darkens the few accents that fall below it (green, yellow, blue,
 magenta, cyan and some bright variants) and lists each change; Mocha changes only
