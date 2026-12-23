@@ -157,7 +157,7 @@ impl Repo {
         session.load_diff(false);
     }
 
-    fn commit(&mut self, session: &mut Session<'_>, title: &str) {
+    pub(super) fn commit(&mut self, session: &mut Session<'_>, title: &str) {
         let mut keys = vec![Key::Char('c')];
         keys.extend(title.chars().map(Key::Char));
         keys.push(Key::Control('s'));

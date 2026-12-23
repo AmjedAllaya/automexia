@@ -13,8 +13,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::actions::{self, Failure};
+use crate::branches;
 use crate::git::Git;
 use crate::status::RepoPath;
+use crate::text::printable;
 
 /// Most steps remembered, and most bytes of a journal read.
 pub const MAX_STEPS: usize = 100;
@@ -90,6 +92,27 @@ pub enum Record {
         previous: String,
         now: String,
     },
+    /// Another branch was checked out. `stash` holds changes set aside first.
+    Switch {
+        from: Place,
+        to: String,
+        stash: Option<String>,
+    },
+    /// A branch was made at `commit` and checked out.
+    Branch {
+        name: String,
+        commit: String,
+        from: Place,
+        stash: Option<String>,
+    },
+    Delete {
+        branches: Vec<Gone>,
+    },
+    Merge {
+        previous: String,
+        now: String,
+        name: String,
+    },
 }
 
 impl Record {
@@ -103,9 +126,32 @@ impl Record {
                 format!("{verb} {summary}")
             }
             Self::Pull { .. } => "pull".to_owned(),
+            Self::Switch { to, .. } => format!("switched to {to}"),
+            Self::Branch { name, .. } => format!("new branch {name}"),
+            Self::Delete { branches } => match branches.as_slice() {
+                [one] => format!("deleted branch {}", one.name),
+                many => format!("deleted {} branches", many.len()),
+            },
+            Self::Merge { name, .. } => format!("merged {name}"),
         };
         crate::text::printable(text.as_bytes())
     }
+}
+
+/// What was checked out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Place {
+    Branch(String),
+    /// A commit without a branch.
+    Commit(String),
+}
+
+/// A deleted branch, with what is needed to make it again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gone {
+    pub name: String,
+    pub commit: String,
+    pub upstream: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,6 +296,95 @@ fn index_matches(git: &Git, paths: &[PathIndex]) -> Result<bool, Failure> {
         .all(|path| current.get(&path.path) == path.after.as_ref()))
 }
 
+/// Refuse to undo a switch once something else is checked out.
+fn still_on(git: &Git, name: &str) -> Result<(), Failure> {
+    match branches::place(git)? {
+        Place::Branch(current) if current == name => Ok(()),
+        _ => Err(Failure(format!(
+            "You are no longer on {}, so that step is left alone.",
+            printable(name.as_bytes())
+        ))),
+    }
+}
+
+fn leaving(from: &Place, set_aside: bool) -> Vec<String> {
+    let back = match from {
+        Place::Branch(name) => printable(name.as_bytes()),
+        Place::Commit(commit) => commit.get(..7).unwrap_or(commit).to_owned(),
+    };
+    let mut detail = vec![format!("You go back to {back}.")];
+    if set_aside {
+        detail.push("The changes set aside come back.".to_owned());
+    }
+    detail
+}
+
+fn return_to(git: &Git, from: &Place, stash: Option<&str>) -> Result<(), Failure> {
+    branches::go(git, from)?;
+    if let Some(stash) = stash {
+        branches::take_back(git, stash)?;
+    }
+    Ok(())
+}
+
+/// [`preview`] for the steps that changed branches.
+fn preview_branches(git: &Git, record: &Record) -> Result<(Way, Vec<String>), Failure> {
+    Ok(match record {
+        Record::Switch { from, to, stash } => {
+            still_on(git, to)?;
+            (Way::Restore, leaving(from, stash.is_some()))
+        }
+        Record::Branch {
+            name,
+            commit,
+            from,
+            stash,
+        } => {
+            still_on(git, name)?;
+            if actions::head(git)?.as_ref() != Some(commit) {
+                return Err(Failure(
+                    "The new branch has commits now, so it is kept.".to_owned(),
+                ));
+            }
+            let mut detail = leaving(from, stash.is_some());
+            detail.push("The new branch is deleted.".to_owned());
+            (Way::Restore, detail)
+        }
+        Record::Delete { branches } => {
+            let detail = branches
+                .iter()
+                .take(5)
+                .map(|gone| format!("{} comes back.", printable(gone.name.as_bytes())))
+                .collect();
+            (Way::Restore, detail)
+        }
+        Record::Merge { previous, now, .. } => {
+            if actions::head(git)?.as_ref() != Some(now) {
+                return Err(Failure(
+                    "The branch moved since that merge, so it is left alone.".to_owned(),
+                ));
+            }
+            // Only this branch having been pushed makes going back a rewrite.
+            if git
+                .read(["merge-base", "--is-ancestor", now, "@{upstream}"], 1)
+                .is_ok()
+            {
+                return Err(Failure(
+                    "That merge is already pushed, so it is left as it is.".to_owned(),
+                ));
+            }
+            let short = previous.get(..7).unwrap_or(previous);
+            (
+                Way::Unpull,
+                vec![format!(
+                    "The branch goes back to {short}. Unsaved changes are kept."
+                )],
+            )
+        }
+        _ => return Err(Failure("That step is not about a branch.".to_owned())),
+    })
+}
+
 /// Explain how `step` would be undone, or why it cannot be.
 pub fn preview(git: &Git, step: &Step) -> Result<Preview, Failure> {
     let question = format!("Undo: {}?", step.record.title());
@@ -315,6 +450,10 @@ pub fn preview(git: &Git, step: &Step) -> Result<Preview, Failure> {
                 )],
             )
         }
+        Record::Switch { .. }
+        | Record::Branch { .. }
+        | Record::Delete { .. }
+        | Record::Merge { .. } => preview_branches(git, &step.record)?,
     };
     Ok(Preview {
         way,
@@ -382,16 +521,39 @@ pub fn apply(git: &Git, journal: &mut Journal, step: &Step) -> Result<String, Fa
                 }
             },
         },
-        Record::Pull { previous, .. } => {
+        Record::Pull { previous, .. } | Record::Merge { previous, .. } => {
             // `--keep` refuses rather than losing a change on disk.
             git.change(["reset", "--quiet", "--keep", previous], &[])?;
         }
+        Record::Switch { from, stash, .. } => return_to(git, from, stash.as_deref())?,
+        Record::Branch {
+            name, from, stash, ..
+        } => {
+            return_to(git, from, stash.as_deref())?;
+            git.change(["branch", "--quiet", "-D", "--", name], &[])?;
+        }
+        Record::Delete { branches } => bring_back(git, branches)?,
     }
     journal.forget(step)?;
     if let Some(record) = replaced {
         journal.push(record)?;
     }
     Ok(format!("Undone: {}.", step.record.title()))
+}
+
+fn bring_back(git: &Git, branches: &[Gone]) -> Result<(), Failure> {
+    for gone in branches {
+        if branches::exists(git, &gone.name)? {
+            continue;
+        }
+        git.change(["branch", "--quiet", &gone.name, &gone.commit], &[])?;
+        if let Some(upstream) = &gone.upstream {
+            // The remote branch may be gone too; the branch still is back.
+            let follow = format!("--set-upstream-to={upstream}");
+            let _ = git.change(["branch", "--quiet", &follow, &gone.name], &[]);
+        }
+    }
+    Ok(())
 }
 
 /// The command that reverses the pushed commit of `step`.

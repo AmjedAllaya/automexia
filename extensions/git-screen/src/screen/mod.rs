@@ -1,6 +1,8 @@
 //! The keyboard screen: the session that carries out what the keys ask for,
 //! and the loop that draws it.
 
+pub mod branches;
+mod branches_view;
 pub mod editor;
 pub mod history;
 mod history_view;
@@ -9,6 +11,8 @@ pub mod model;
 pub mod terminal;
 pub mod view;
 
+#[cfg(test)]
+mod branch_tests;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]
@@ -23,6 +27,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::actions::{self, Failure};
+use crate::branches::{self as branch, Branch};
 use crate::command::HostFacts;
 use crate::diff::{self, Diff};
 use crate::git::Git;
@@ -62,6 +67,12 @@ pub struct Session<'host> {
     logged: Option<(String, bool, usize, Vec<u8>)>,
     /// The commit whose detail is loaded.
     shown_commit: Option<String>,
+    /// The view the last load was for.
+    seen: View,
+    /// Where the branches pointed when their list was read.
+    listed: Option<Vec<u8>>,
+    /// The branch and commit whose description is loaded.
+    shown_branch: Option<(String, String)>,
 }
 
 impl<'host> Session<'host> {
@@ -81,6 +92,9 @@ impl<'host> Session<'host> {
             loaded: None,
             logged: None,
             shown_commit: None,
+            seen: View::Changes,
+            listed: None,
+            shown_branch: None,
         };
         session.model.draft = session.read_draft();
         session.refresh();
@@ -140,7 +154,10 @@ impl<'host> Session<'host> {
         self.load_diff(true);
         let history = self.model.history.clone();
         self.load_history(true);
+        let branches = self.model.branches.clone();
+        self.load_branches(true);
         history != self.model.history
+            || branches != self.model.branches
             || before
                 != (
                     self.model.status.clone(),
@@ -192,11 +209,23 @@ impl<'host> Session<'host> {
             )
             .map(|captured| captured.stdout)
             .unwrap_or_default();
-        let head = self
-            .git
-            .answer(["rev-parse", "--verify", "--quiet", "HEAD"]);
-        references.extend(head.ok().flatten().unwrap_or_default().into_bytes());
+        for question in [
+            ["rev-parse", "--verify", "--quiet", "HEAD"],
+            ["rev-parse", "--symbolic-full-name", "--quiet", "HEAD"],
+        ] {
+            let answer = self.git.answer(question).ok().flatten();
+            references.extend(answer.unwrap_or_default().into_bytes());
+        }
         references
+    }
+
+    /// Load what the history or branches view shows. Entering a view looks
+    /// again, since branches may have moved while another was shown.
+    pub fn load_view(&mut self) {
+        let entered =
+            std::mem::replace(&mut self.seen, self.model.view) != self.model.view;
+        self.load_history(entered);
+        self.load_branches(entered);
     }
 
     /// Load what the history view shows. `check` also looks whether branches
@@ -239,6 +268,44 @@ impl<'host> Session<'host> {
         };
         self.model.history.scroll = 0;
         self.shown_commit = commit;
+    }
+
+    /// Load what the branches view shows. `check` also looks whether branches
+    /// moved since the list was read.
+    pub fn load_branches(&mut self, check: bool) {
+        if self.model.view != View::Branches {
+            return;
+        }
+        if check || self.listed.is_none() {
+            let references = self.references();
+            if self.listed.as_ref() != Some(&references) {
+                match branch::read(&self.git) {
+                    Ok(list) => self.model.branches.update(list),
+                    Err(failure) => self.model.fail(failure.0),
+                }
+                self.listed = Some(references);
+                self.shown_branch = None;
+            }
+        }
+        let shown = self
+            .model
+            .branches
+            .branch()
+            .map(|branch| (branch.reference.clone(), branch.commit.clone()));
+        if shown == self.shown_branch {
+            return;
+        }
+        self.model.branches.about = match self.model.branches.branch() {
+            Some(found) => {
+                branch::about(&self.git, found).unwrap_or_else(|failure| branch::About {
+                    lines: Diff::note(failure.0),
+                    only_here: 0,
+                })
+            }
+            None => branch::About::default(),
+        };
+        self.model.branches.scroll = 0;
+        self.shown_branch = shown;
     }
 
     /// Carry out `effect`. `false` means the screen should close.
@@ -330,6 +397,17 @@ impl<'host> Session<'host> {
                 actions::record_pull(&self.git, &mut self.journal, previous)?
             }
             Effect::Revert(commit) => self.revert(&commit, terminal)?,
+            Effect::Switch {
+                branch: to,
+                set_aside,
+            } => branch::switch(&self.git, &mut self.journal, &to, set_aside)?,
+            Effect::NewBranch { name, start } => {
+                branch::create(&self.git, &mut self.journal, &name, start.as_deref())?
+            }
+            Effect::DeleteBranches(gone) => {
+                branch::delete(&self.git, &mut self.journal, &gone)?
+            }
+            Effect::Merge(other) => self.merge(&other, terminal)?,
             Effect::PreviewUndo(step) => {
                 let preview = undo::preview(&self.git, &step)?;
                 self.model
@@ -392,6 +470,22 @@ impl<'host> Session<'host> {
             self.keep_draft("")?;
         }
         actions::record_commit(&self.git, &mut self.journal, pending)
+    }
+
+    fn merge(
+        &mut self,
+        other: &Branch,
+        terminal: &mut dyn Handover,
+    ) -> Result<String, Failure> {
+        let command = branch::merge_command(&self.git, other)?;
+        let previous = actions::head(&self.git)?;
+        if !terminal.run(command)? {
+            return Err(Failure(
+                "The merge stopped. Solve it in Changes and commit, or git merge --abort."
+                    .to_owned(),
+            ));
+        }
+        branch::record_merge(&self.git, &mut self.journal, previous, other)
     }
 
     fn revert(
@@ -521,7 +615,7 @@ pub fn run(git: Git, host: &HostFacts) -> io::Result<()> {
         size = current;
         if draw {
             session.load_diff(false);
-            session.load_history(false);
+            session.load_view();
             let frame = view::render(&mut session.model, size.0, size.1);
             terminal.draw(&frame)?;
             draw = false;
@@ -548,7 +642,7 @@ pub fn run(git: Git, host: &HostFacts) -> io::Result<()> {
         for key in keys {
             // An earlier key in this batch may have moved to another file.
             session.load_diff(false);
-            session.load_history(false);
+            session.load_view();
             let focus = session.model.focus;
             let Some(effect) = session.model.key(key) else {
                 continue;
