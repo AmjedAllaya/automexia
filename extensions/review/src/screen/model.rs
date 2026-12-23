@@ -17,6 +17,7 @@ use crate::suggest::Suggestion;
 
 use super::actions::{self, Confirm, Merging};
 use super::content::{self, Under};
+use super::steps::Steps;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -32,6 +33,10 @@ pub enum Mode {
     Log,
     /// Whether and how it can be merged.
     Merge,
+    /// Its commits.
+    Commits,
+    /// What one of them changed.
+    Commit,
     Help,
 }
 
@@ -112,6 +117,12 @@ pub enum Effect {
         path: String,
         change: Change,
     },
+    /// Read the list of commits.
+    Commits,
+    /// Read what one commit changed.
+    Commit {
+        sha: String,
+    },
     /// Commit the record of a decision to the pull request's branch.
     Record {
         written: String,
@@ -144,6 +155,8 @@ pub struct Model {
     pub replies: BTreeMap<u64, String>,
     /// Decisions written and not committed, by the pull request's reference.
     pub decisions: BTreeMap<String, String>,
+    /// The commits of the pull request on screen.
+    pub steps: Option<Steps>,
     /// The cursor is on a conversation, so its keys are shown.
     pub on_thread: bool,
     /// That conversation suggests a change that can be applied.
@@ -199,6 +212,7 @@ impl Default for Model {
             writing: None,
             replies: BTreeMap::new(),
             decisions: BTreeMap::new(),
+            steps: None,
             on_thread: false,
             on_suggestion: false,
             submit_row: 0,
@@ -264,8 +278,11 @@ impl Model {
             .pull
             .as_ref()
             .is_some_and(|old| old.reference() == pull.reference());
-        // Opened from the list, it starts with what it is for.
-        if !again || self.mode == Mode::Inbox {
+        // Opened from the list, it starts with what it is for. So does one
+        // read again, whose commits may have changed.
+        let stepping = matches!(self.mode, Mode::Commits | Mode::Commit);
+        self.steps = None;
+        if !again || stepping || self.mode == Mode::Inbox {
             self.mode = Mode::Brief;
         }
         if again {
@@ -797,6 +814,7 @@ impl Model {
                 self.write_decision();
             }
             Key::Char('C') if self.mode == Mode::Brief => self.open_checks(),
+            Key::Char('H') if self.mode == Mode::Brief => return Some(Effect::Commits),
             Key::Char('m') if self.mode == Mode::Brief => return self.ask_to_merge(),
             Key::Char('?') => {
                 self.before_help = self.mode;
@@ -839,6 +857,8 @@ impl Model {
                 Mode::Checks => return self.checks_key(key),
                 Mode::Log => self.log_key(key),
                 Mode::Merge => self.merge_key(key),
+                Mode::Commits => return self.commits_key(key),
+                Mode::Commit => return self.commit_key(key),
                 Mode::Help => {}
             },
         }

@@ -136,6 +136,13 @@ fn answer(path: &str, asked_for_changes: bool) -> Option<String> {
         Some("") => REQUEST,
         Some("/diffs") => DIFFS,
         Some("/discussions") => DISCUSSIONS,
+        Some("/commits") => {
+            r#"[{"id":"c0ffee00","title":"Second","author_name":"Sam",
+                "created_at":"2026-12-23T07:00:00.000Z"},
+                {"id":"--exec","title":"Not a commit"},
+                {"id":"0a11","title":"First","author_name":"Sam",
+                "created_at":"2026-12-22T07:00:00.000Z"}]"#
+        }
         Some("/approvals") => {
             r#"{"approved_by":[{"user":{"username":"kim"}}],"approvals_left":1}"#
         }
@@ -153,6 +160,7 @@ fn answer(path: &str, asked_for_changes: bool) -> Option<String> {
                 r#"[{"id":3,"name":"preview","status":"manual"}]"#
             }
             "projects/5/jobs/2/trace" => TRACE,
+            "projects/acme%2Ftools%2Fweb/repository/commits/0a11/diff" => DIFFS,
             "projects/acme%2Ftools%2Fweb" => {
                 r#"{"squash_option":"default_off","default_branch":"main"}"#
             }

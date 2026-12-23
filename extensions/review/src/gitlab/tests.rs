@@ -431,3 +431,16 @@ fn a_decision_is_a_new_file_on_the_merge_requests_branch() {
     assert_eq!(body["content"], "IyBECg==");
     assert!(body.get("last_commit_id").is_none(), "{body}");
 }
+
+#[test]
+fn a_merge_requests_commits_are_listed_oldest_first_and_read_one_by_one() {
+    let source = Fake::default().source();
+    let pull = source.forge.load(PROJECT, 7).expect("read");
+    let commits = source.forge.commits(&pull).expect("commits");
+    let titles: Vec<_> = commits.iter().map(|commit| commit.title.as_str()).collect();
+    // A name that cannot be a commit is left out.
+    assert_eq!(titles, ["First", "Second"]);
+    let files = source.forge.commit_files(&pull, "0a11").expect("files");
+    assert_eq!(files.len(), 2);
+    assert!(source.forge.commit_files(&pull, "../x").is_err());
+}

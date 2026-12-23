@@ -24,11 +24,12 @@ use automexia_git_screen::text::printable;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
+use crate::commits::Commit;
 use crate::fix::Change;
 use crate::forge::{Error, Forge, Found, Kind, Verb};
 use crate::inbox::is_project;
 use crate::merge::{Gate, Merged, Method};
-use crate::pull::PullRequest;
+use crate::pull::{ChangedFile, PullRequest};
 use crate::submit::Review;
 
 /// Most of each list asked for, which is one page.
@@ -149,6 +150,18 @@ impl Forge for GitLab {
         message: &str,
     ) -> Result<(), Error> {
         write::create(self.api.as_ref(), pull, path, content, message)
+    }
+
+    fn commits(&self, pull: &PullRequest) -> Result<Vec<Commit>, Error> {
+        load::commits(self.api.as_ref(), pull)
+    }
+
+    fn commit_files(
+        &self,
+        pull: &PullRequest,
+        sha: &str,
+    ) -> Result<Vec<ChangedFile>, Error> {
+        load::commit_files(self.api.as_ref(), pull, sha)
     }
 
     fn gate(&self, pull: &PullRequest) -> Result<Gate, Error> {

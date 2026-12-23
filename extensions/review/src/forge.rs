@@ -3,10 +3,11 @@
 use std::fmt;
 use std::io;
 
+use crate::commits::Commit;
 use crate::fix::Change;
 use crate::inbox::Item;
 use crate::merge::{Gate, Merged, Method};
-use crate::pull::PullRequest;
+use crate::pull::{ChangedFile, PullRequest};
 use crate::submit::Review;
 
 /// The service a pull request is on.
@@ -206,6 +207,23 @@ pub trait Forge: Send + Sync {
         let _ = (pull, path, content, message);
         let why = format!("{} cannot commit from here.", self.kind().name());
         Err(Error::Refused(why))
+    }
+
+    /// The commits of `pull`, oldest first, as many as one page holds.
+    fn commits(&self, pull: &PullRequest) -> Result<Vec<Commit>, Error> {
+        let _ = pull;
+        let why = format!("{} commits are read on the web (o).", self.kind().name());
+        Err(Error::Refused(why))
+    }
+
+    /// What commit `sha` of `pull` changed.
+    fn commit_files(
+        &self,
+        pull: &PullRequest,
+        sha: &str,
+    ) -> Result<Vec<ChangedFile>, Error> {
+        let _ = (pull, sha);
+        Err(Error::Unreadable("the commit"))
     }
 
     /// How `pull` can be merged and what stands in the way.

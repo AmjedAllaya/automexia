@@ -136,6 +136,16 @@ Azure DevOps gives no diff, so both versions of each changed file are fetched
 and compared on your computer. A large pull request takes longer to open there,
 and a file over 512 KiB shows no lines.
 
+## Commit by commit
+
+Press `H` on the summary to read a change the way it was built, which helps when
+one pull request holds many steps, as work by an AI agent often does. The commits
+are listed oldest first; `Enter` shows what one changed, `n` and `p` go to the
+next and the previous commit, `]` and `[` to another file of it, and `Esc` goes
+back. Commits are only read here: comments, viewed marks and your review belong
+to the whole change. The first 100 commits are listed, and Azure DevOps commits
+are read on the web (`o`).
+
 ## Conversations
 
 Comments on lines show under their line, with the replies under each; a

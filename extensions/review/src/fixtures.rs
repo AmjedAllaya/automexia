@@ -198,6 +198,23 @@ fn answer(path: &str) -> Option<String> {
             "body":"It returns the error.","path":"src/auth/token.rs","line":31,
             "original_line":31,"side":"RIGHT"}]"#
             .to_owned(),
+        "repos/acme/web/pulls/41/commits" => r#"[
+            {"sha":"0a11","author":{"login":"dana"},"commit":{
+            "message":"Add fetch\n\nSo tokens are fresh.",
+            "author":{"name":"Dana","date":"2026-12-22T08:00:00Z"}}},
+            {"sha":"a1f9c3e0","author":null,"commit":{"message":"Test \u001b it",
+            "author":{"name":"Sam","date":"2026-12-23T07:00:00Z"}}}]"#
+            .to_owned(),
+        "repos/acme/web/commits/0a11" => format!(
+            r#"{{"files":[{{"filename":"src/auth/token.rs","status":"modified",
+            "additions":1,"deletions":1,"patch":"{PATCH}"}}]}}"#
+        ),
+        "repos/acme/web/commits/a1f9c3e0" => r#"{"files":[
+            {"filename":"tests/token.rs","status":"added","additions":1,
+            "deletions":0,"patch":"@@ -0,0 +1 @@\n+assert!(fresh());"},
+            {"filename":"notes.md","status":"added","additions":1,"deletions":0,
+            "patch":"@@ -0,0 +1 @@\n+Notes."}]}"#
+            .to_owned(),
         "repos/acme/web/contents/src/auth/token.rs" => return Some(kept()),
         "repos/acme/web/issues/41/comments" => {
             r#"[{"user":{"login":"sam"},"body":"Nice fix \u001b[31m"}]"#.to_owned()
