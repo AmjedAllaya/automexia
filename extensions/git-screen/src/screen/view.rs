@@ -8,7 +8,9 @@ use std::borrow::Cow;
 use crate::diff::{DiffLine, LineKind};
 use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
 use crate::screen::{blame, branches_view, history_view, stashes, tidy};
-use crate::status::{Change, Entry};
+use crate::status::{Change, Entry, RepoPath};
+use crate::storage;
+use crate::submodule::State;
 use crate::text::{fit, fit_end, printable, width};
 use crate::undo::now;
 
@@ -130,6 +132,33 @@ fn size(bytes: u64) -> String {
     format!("{} MB", bytes.div_ceil(1024 * 1024))
 }
 
+/// How many more there are than the one named.
+fn others(count: usize) -> String {
+    if count > 1 {
+        format!(" +{}", count - 1)
+    } else {
+        String::new()
+    }
+}
+
+/// The first submodule that is not as the branch records it. New commits in
+/// one are ordinary work, so they are not warned about.
+fn submodule_warning(model: &Model) -> Option<String> {
+    let mut wrong = model
+        .findings
+        .submodules
+        .iter()
+        .filter(|found| found.state != State::Ahead);
+    let first = wrong.next()?;
+    let more = others(1 + wrong.count());
+    let what = match first.state {
+        State::Missing => "is not downloaded: u gets it",
+        State::Behind => "is behind: u updates it",
+        State::Diverged | State::Ahead => "is at other commits: u resets it",
+    };
+    Some(format!("submodule {}{more} {what}", first.path.shown()))
+}
+
 fn warnings(model: &Model) -> Line {
     let mut found = Vec::new();
     let conflicts = model
@@ -148,18 +177,28 @@ fn warnings(model: &Model) -> Line {
         }
         None => {}
     }
-    if let Some(first) = model.findings.secrets.first() {
-        let more = model.findings.secrets.len() - 1;
-        let more = if more > 0 {
-            format!(" +{more}")
-        } else {
-            String::new()
+    // Only a file Git does not track yet can simply be left out.
+    let new =
+        |path: &RepoPath| {
+            model.status.entries.iter().any(|entry| {
+                entry.path == *path && storage::ignore_refusal(entry).is_none()
+            })
         };
-        found.push(format!("possible secret: {}{more}", first.shown()));
+    if let Some(first) = model.findings.secrets.first() {
+        let more = others(model.findings.secrets.len());
+        let fix = if new(first) { " (i leaves it out)" } else { "" };
+        found.push(format!("possible secret: {}{more}{fix}", first.shown()));
     }
     if let Some((path, bytes)) = model.findings.large.first() {
-        found.push(format!("large file: {} ({})", path.shown(), size(*bytes)));
+        let fix = if new(path) {
+            "i leaves it out, L uses LFS"
+        } else {
+            "L uses LFS"
+        };
+        let size = size(*bytes);
+        found.push(format!("large file: {} ({size}: {fix})", path.shown()));
     }
+    found.extend(submodule_warning(model));
     if model.status.branch.is_none() && model.status.commit.is_some() {
         found.push("commits without a branch are easy to lose".to_owned());
     }
@@ -218,6 +257,12 @@ fn file_row(model: &Model, row: Row, selected: bool, columns: usize) -> Line {
     }
     if model.findings.secrets.contains(&entry.path) {
         word = "! secret?";
+    }
+    if entry.submodule && row.section != Section::Conflicts {
+        word = "submodule";
+        if row.section == Section::Changes && model.findings.is_stale(&entry.path) {
+            word = "! behind";
+        }
     }
     let mut name = entry.path.shown();
     if let (Some(original), Section::Staged) = (&entry.original, row.section) {
@@ -477,7 +522,7 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 36] = [
+pub const HELP: [(&str, &str, &str); 39] = [
     ("j k ↑ ↓", "Move", ""),
     ("1 2 3 4", "Changes, history, branches, stashes", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
@@ -534,6 +579,17 @@ pub const HELP: [(&str, &str, &str); 36] = [
     ("b", "Who last changed each line of a file", "git blame"),
     ("i", "History: tidy the commits from here", "git rebase -i"),
     ("w", "Branches: a folder of its own", "git worktree add"),
+    (
+        "u",
+        "Changes: get or reset submodules",
+        "git submodule update",
+    ),
+    (
+        "i",
+        "Changes: leave a new file out of Git",
+        "git rm --cached",
+    ),
+    ("L", "Changes: keep a file in Git LFS", "git lfs track"),
     (
         "d D",
         "Branches: delete one, or all merged",

@@ -52,7 +52,7 @@ impl Session<'_> {
             Effect::Merge(other) => {
                 self.merge(&other.name, &other.reference, terminal)?
             }
-            _ => return Ok(None),
+            other => return self.act_on_storage(other, terminal),
         };
         Ok(Some(message))
     }

@@ -7,6 +7,7 @@ use std::path::Path;
 
 use crate::git::{Git, GitError};
 use crate::status::{RepoPath, Status};
+use crate::submodule;
 
 /// A file larger than this is worth a second look before it is committed.
 pub const LARGE_FILE_BYTES: u64 = 5 * 1024 * 1024;
@@ -107,6 +108,17 @@ pub struct Findings {
     pub large: Vec<(RepoPath, u64)>,
     /// A merge, rebase or similar that stopped part way.
     pub unfinished: Option<&'static str>,
+    /// Submodules that are not as the branch records them.
+    pub submodules: Vec<submodule::Finding>,
+}
+
+impl Findings {
+    /// Whether staging `path` would take back commits the branch records.
+    pub fn is_stale(&self, path: &RepoPath) -> bool {
+        self.submodules
+            .iter()
+            .any(|found| found.path == *path && found.is_stale())
+    }
 }
 
 /// The operation a repository is in the middle of, if any.
@@ -127,6 +139,8 @@ pub fn unfinished_operation(git_dir: &Path) -> Option<&'static str> {
 pub fn read(git: &Git, status: &Status) -> Result<Findings, GitError> {
     let mut findings = Findings {
         unfinished: unfinished_operation(git.git_dir()),
+        // A list that cannot be read must not hide the other warnings.
+        submodules: submodule::findings(git, status).unwrap_or_default(),
         ..Findings::default()
     };
     for entry in &status.entries {

@@ -19,7 +19,8 @@ use crate::screen::keys::Key;
 use crate::screen::stashes::Stashes;
 use crate::screen::tidy::Tidy;
 use crate::stash::Stash;
-use crate::status::{Entry, RepoPath, Status};
+use crate::status::{Change, Entry, RepoPath, Status};
+use crate::submodule;
 use crate::sync::Replacement;
 use crate::tidy::Plan;
 use crate::undo::Step;
@@ -175,6 +176,14 @@ pub enum Effect {
         forced: bool,
     },
     Discard(Entry),
+    /// Work out what getting or resetting the submodules would do.
+    BeginSubmodules,
+    UpdateSubmodules(submodule::Plan),
+    /// Take a new file out of the commit and name it in `.gitignore`.
+    Ignore(Entry),
+    /// Check that Git LFS can take a file, then ask.
+    BeginLfs(Entry),
+    Lfs(Entry),
     /// Take only some changed lines of a file.
     Pick {
         entry: Entry,
@@ -853,6 +862,9 @@ impl Model {
             Key::Char('A') => return Some(Effect::BeginAmend),
             Key::Char('s') => self.ask_set_aside(),
             Key::Char('b') => return self.ask_blame(),
+            Key::Char('u') => return Some(Effect::BeginSubmodules),
+            Key::Char('i') => return self.entry().cloned().map(Effect::Ignore),
+            Key::Char('L') => return self.entry().cloned().map(Effect::BeginLfs),
             Key::Char('e') => {
                 return self.entry().map(|entry| Effect::Edit(entry.path.clone()))
             }
@@ -867,6 +879,13 @@ impl Model {
     fn toggle(&mut self) -> Option<Effect> {
         let row = self.row()?;
         let entry = self.entry()?.clone();
+        let only_inside = entry.submodule
+            && !entry.submodule_moved
+            && entry.worktree == Some(Change::Modified);
+        if row.section == Section::Changes && only_inside {
+            self.say("Only a submodule's commit is recorded: commit inside it first.");
+            return None;
+        }
         Some(match row.section {
             Section::Conflicts => Effect::Resolve {
                 path: entry.path,
@@ -880,8 +899,23 @@ impl Model {
     /// Stage every change, or, when nothing is left to stage, unstage all.
     /// Conflicts are never swept up.
     fn toggle_all(&mut self) -> Option<Effect> {
-        let changes = self.entries_in(Section::Changes);
+        let mut changes = self.entries_in(Section::Changes);
         if !changes.is_empty() {
+            // Recording a submodule left behind would take commits back.
+            let mut behind = None;
+            changes.retain(|entry| {
+                let stale = self.findings.is_stale(&entry.path);
+                if stale {
+                    behind = Some(entry.path.shown());
+                }
+                !stale
+            });
+            if let (true, Some(name)) = (changes.is_empty(), behind) {
+                self.say(format!(
+                    "{name} is behind: u updates it, space records it as it is."
+                ));
+                return None;
+            }
             return Some(Effect::Stage(changes));
         }
         let staged = self.entries_in(Section::Staged);
