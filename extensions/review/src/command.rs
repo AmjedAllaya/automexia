@@ -9,7 +9,7 @@ use automexia_git_screen::command::hold;
 use clap::error::ErrorKind;
 use clap::Parser;
 
-use crate::gh::{Cli, Host};
+use crate::gh::{Cli, Source};
 use crate::screen::{self, model::Model, view};
 
 /// The command word the application routes to this extension.
@@ -89,9 +89,9 @@ impl CommandProvider for Provider {
 }
 
 /// The list as text, or why there is none.
-fn print(host: &dyn Host) -> Result<String, String> {
+fn print(sources: &[Source]) -> Result<String, String> {
     let mut model = Model::default();
-    model.show_inbox(crate::inbox::load(host).map_err(|error| error.to_string())?);
+    model.show_inbox(crate::inbox::load(sources).map_err(|error| error.to_string())?);
     Ok(view::plain(&model, screen::now()))
 }
 
@@ -106,11 +106,12 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
     let github = Cli::find().map_err(|error| error.to_string())?;
     let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
     if arguments.plain || !terminal {
-        let text = print(&github)?;
+        let text = print(&github.sources())?;
         let _ = io::stdout().lock().write_all(text.as_bytes());
         return Ok(());
     }
-    screen::run(&github).map_err(|error| format!("The screen stopped: {error}"))
+    screen::run(|| github.sources())
+        .map_err(|error| format!("The screen stopped: {error}"))
 }
 
 #[cfg(test)]
@@ -149,7 +150,7 @@ mod tests {
 
     #[test]
     fn the_plain_list_is_printed_from_what_github_answers() {
-        let text = print(&crate::fixtures::Fake::default()).expect("a list");
+        let text = print(&[crate::fixtures::source()]).expect("a list");
         assert!(
             text.contains("acme/api#9  My own change  by dana"),
             "{text}"

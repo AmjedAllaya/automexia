@@ -1101,6 +1101,7 @@
       "needed_tests": [
         "Negative and boundary cases for hostile answers: control and direction characters in every text, repository and commit names that would leave the request path, oversized and unreadable answers.",
         "A missing, signed-out, slow and refusing CLI each say what to do and leave the screen as it was.",
+        "Another account's token reaches only that run's environment and is never shown; each pull request is read with the account that listed it.",
         "Whole journeys from the list to a viewed change, at every pane size."
       ],
       "verification_reinforcements": [

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use automexia_git_screen::screen::keys::Key;
+use automexia_git_screen::text::printable;
 
 use crate::inbox::{Inbox, Item};
 use crate::pull::PullRequest;
@@ -18,13 +19,28 @@ pub enum Mode {
     Help,
 }
 
+/// The longest search that can be typed.
+const LONGEST_QUERY: usize = 256;
+
 /// Something that has to be asked of GitHub, or leaving.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     Quit,
     Reload,
-    Open { repository: String, number: u64 },
-    Browse { repository: String, number: u64 },
+    /// Search, or open the pull request the words name.
+    Search {
+        query: String,
+    },
+    Open {
+        account: usize,
+        repository: String,
+        number: u64,
+    },
+    Browse {
+        account: usize,
+        repository: String,
+        number: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +53,14 @@ pub struct Model {
     pub inbox: Inbox,
     pub selected: usize,
     pub pull: Option<PullRequest>,
+    /// The account the pull request was read with.
+    pub account: usize,
+    /// The search being typed.
+    pub typing: Option<String>,
+    /// What was searched for, while the results are listed.
+    pub query: Option<String>,
+    /// The inbox and the place in it, while results are listed over it.
+    behind: Option<(Inbox, usize)>,
     pub mode: Mode,
     /// Where the list of keys goes back to.
     before_help: Mode,
@@ -62,6 +86,10 @@ impl Default for Model {
             inbox: Inbox::default(),
             selected: 0,
             pull: None,
+            account: 0,
+            typing: None,
+            query: None,
+            behind: None,
             mode: Mode::Inbox,
             before_help: Mode::Inbox,
             brief_scroll: 0,
@@ -96,15 +124,38 @@ impl Model {
         self.inbox = inbox;
     }
 
+    /// List what a search found, over the inbox.
+    pub fn show_results(&mut self, query: &str, results: Inbox) {
+        if self.behind.is_none() {
+            self.behind = Some((std::mem::take(&mut self.inbox), self.selected));
+        }
+        if self.query.as_deref() != Some(query) {
+            self.selected = 0;
+        }
+        self.query = Some(query.to_owned());
+        self.show_inbox(results);
+    }
+
+    fn leave_results(&mut self) {
+        if let Some((inbox, selected)) = self.behind.take() {
+            self.inbox = inbox;
+            self.selected = selected;
+        }
+        self.query = None;
+    }
+
     /// Show a pull request just read. Reading it again keeps the place.
     pub fn show_pull(&mut self, pull: PullRequest) {
         let again = self.pull.as_ref().is_some_and(|old| {
             old.repository == pull.repository && old.number == pull.number
         });
+        // Opened from the list, it starts with what it is for.
+        if !again || self.mode == Mode::Inbox {
+            self.mode = Mode::Brief;
+        }
         if again {
             self.file = self.file.min(pull.files.len().saturating_sub(1));
         } else {
-            self.mode = Mode::Brief;
             self.brief_scroll = 0;
             self.file = 0;
             self.line = 0;
@@ -147,21 +198,50 @@ impl Model {
     fn open(&self) -> Option<Effect> {
         let item = self.selected_item()?;
         Some(Effect::Open {
+            account: item.account,
             repository: item.repository.clone(),
             number: item.number,
         })
     }
 
     /// The pull request on screen, or the one selected in the list.
-    fn shown(&self) -> Option<(String, u64)> {
+    fn shown(&self) -> Option<(usize, String, u64)> {
         match (self.mode, &self.pull) {
             (Mode::Brief | Mode::Reading, Some(pull)) => {
-                Some((pull.repository.clone(), pull.number))
+                Some((self.account, pull.repository.clone(), pull.number))
             }
             _ => self
                 .selected_item()
-                .map(|item| (item.repository.clone(), item.number)),
+                .map(|item| (item.account, item.repository.clone(), item.number)),
         }
+    }
+
+    /// The keys of the search line, where letters are only letters.
+    fn typing_key(&mut self, key: &Key) -> Option<Effect> {
+        let typed = self.typing.as_mut()?;
+        let room = LONGEST_QUERY.saturating_sub(typed.chars().count());
+        match key {
+            Key::Char(character) if !character.is_control() && room > 0 => {
+                typed.push(*character);
+            }
+            Key::Paste(text) => {
+                let first = text.lines().next().unwrap_or_default();
+                typed.extend(printable(first.as_bytes()).chars().take(room));
+            }
+            Key::Backspace => {
+                typed.pop();
+            }
+            Key::Control('u') => typed.clear(),
+            Key::Control('c') => return Some(Effect::Quit),
+            Key::Escape => self.typing = None,
+            Key::Enter => {
+                let query = typed.trim().to_owned();
+                self.typing = None;
+                return (!query.is_empty()).then_some(Effect::Search { query });
+            }
+            _ => {}
+        }
+        None
     }
 
     pub fn key(&mut self, key: &Key) -> Option<Effect> {
@@ -172,6 +252,9 @@ impl Model {
             return None;
         }
         self.notice = None;
+        if self.typing.is_some() {
+            return self.typing_key(key);
+        }
         match key {
             Key::Char('q') | Key::Control('c') => return Some(Effect::Quit),
             Key::Char('?') => {
@@ -179,15 +262,28 @@ impl Model {
                 self.mode = Mode::Help;
             }
             Key::Char('o') => {
-                return self
-                    .shown()
-                    .map(|(repository, number)| Effect::Browse { repository, number });
+                return self.shown().map(|(account, repository, number)| {
+                    Effect::Browse {
+                        account,
+                        repository,
+                        number,
+                    }
+                });
             }
             Key::Char('R') => {
-                return Some(match self.shown() {
-                    Some((repository, number)) if self.mode != Mode::Inbox => {
-                        Effect::Open { repository, number }
+                return Some(match (self.shown(), &self.query) {
+                    (Some((account, repository, number)), _)
+                        if self.mode != Mode::Inbox =>
+                    {
+                        Effect::Open {
+                            account,
+                            repository,
+                            number,
+                        }
                     }
+                    (_, Some(query)) => Effect::Search {
+                        query: query.clone(),
+                    },
                     _ => Effect::Reload,
                 });
             }
@@ -209,6 +305,8 @@ impl Model {
             Key::Char('g') | Key::Home => self.selected = 0,
             Key::Char('G') | Key::End => self.selected = last,
             Key::Enter | Key::Right | Key::Char('l') => return self.open(),
+            Key::Char('/') => self.typing = Some(String::new()),
+            Key::Escape => self.leave_results(),
             _ => {}
         }
         None
