@@ -9,6 +9,7 @@ pub mod history;
 mod history_view;
 pub mod keys;
 pub mod model;
+pub mod propose;
 pub mod stashes;
 mod storage_steps;
 mod sync_steps;
@@ -28,6 +29,8 @@ mod history_tests;
 mod journey_tests;
 #[cfg(test)]
 mod line_tests;
+#[cfg(test)]
+mod propose_tests;
 #[cfg(test)]
 mod stash_tests;
 #[cfg(test)]
@@ -53,7 +56,7 @@ use crate::branches as branch;
 use crate::command::HostFacts;
 use crate::conflict::{self, Conflicted, Side};
 use crate::diff::{self, Diff};
-use crate::git::Git;
+use crate::git::{find_program, Git};
 use crate::history as log;
 use crate::stash;
 use crate::status::{RepoPath, Status};
@@ -101,6 +104,8 @@ pub struct Session<'host> {
     shown_branch: Option<(String, String)>,
     /// The set aside entry whose changes are loaded.
     shown_stash: Option<String>,
+    /// The GitHub CLI, when one is installed.
+    hub: Option<PathBuf>,
 }
 
 impl<'host> Session<'host> {
@@ -124,6 +129,7 @@ impl<'host> Session<'host> {
             listed: None,
             shown_branch: None,
             shown_stash: None,
+            hub: std::env::var_os("PATH").and_then(|path| find_program("gh", &path)),
         };
         session.model.draft = session.read_draft();
         session.refresh();
@@ -777,6 +783,12 @@ pub fn run(git: Git, host: &HostFacts) -> io::Result<()> {
             let Some(effect) = session.model.key(key) else {
                 continue;
             };
+            // A server can take seconds, so say what is happening first.
+            if let Some(waiting) = effect.waits_for() {
+                session.model.say(waiting);
+                let frame = view::render(&mut session.model, size.0, size.1);
+                terminal.draw(&frame)?;
+            }
             let mut hand = OnTerminal {
                 terminal: &mut terminal,
                 handed_over: false,

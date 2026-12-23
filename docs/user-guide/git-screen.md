@@ -84,6 +84,7 @@ the change one at a time.
 | `C` | Go on with a merge, rebase, cherry-pick or revert | `git rebase --continue` |
 | `X` | Give up a merge, rebase, cherry-pick, revert or bisect, after asking | `git merge --abort` |
 | `d`, `D` | In the branches: delete one, or all merged ones, after asking | `git branch -D` |
+| `o` | Open a pull request for the branch, or show the one it has | `gh pr create` |
 | `R` | Read the repository again | `git status` |
 | `?` | Show these keys | |
 | `q` | Leave | |
@@ -206,6 +207,27 @@ work your branch never had, such as someone else's commit; `p` brings it in. It 
 newer. The screen never force-pushes `main`, `master`, `trunk`, `develop`,
 `development` or the remote's default branch, and leaves a branch that pushes
 elsewhere or follows another name to `git`.
+
+## Pull requests
+
+Once a branch is pushed, press `o` to open a pull request for it. It needs the
+[GitHub CLI](https://cli.github.com) installed and signed in with
+`gh auth login`, and a remote on GitHub.
+
+The form starts with what your commits already say. One commit gives the title
+and the description; several give the branch's name as the title and a list of
+their titles. A committed `pull_request_template.md` (in `.github`, the top
+folder or `docs`) replaces the description, ready to fill in.
+
+The first line is the title. `Tab` moves to the reviewers, separated by spaces
+or commas, and `Ctrl+D` makes it a draft. `Ctrl+S` opens it and shows its
+address. `Esc` keeps what you typed for the next time, and a request that GitHub
+refuses leaves it on the screen with the reason.
+
+When the branch already has an open pull request, `o` offers to show it in your
+browser. It goes into the repository's default branch, or the one named by
+`git config branch.<name>.gh-merge-base`. To read, review and merge pull
+requests, use [`amx review`](review.md).
 
 ## Who changed a line
 
@@ -356,4 +378,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Pull requests are not part of this screen.
+Pull requests are opened here only for GitHub. Other hosts, several pull request
+templates to choose from and labels are left to their own tools.

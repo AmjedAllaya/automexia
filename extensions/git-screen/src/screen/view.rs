@@ -7,6 +7,7 @@ use std::borrow::Cow;
 
 use crate::diff::{DiffLine, LineKind};
 use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
+use crate::screen::propose;
 use crate::screen::{blame, branches_view, history_view, stashes, tidy};
 use crate::status::{Change, Entry, RepoPath};
 use crate::storage;
@@ -44,7 +45,7 @@ const CHROME_ROWS: usize = 5;
 /// Most lines of warnings, and the pane rows that allow each one.
 const MAX_WARNING_LINES: usize = 3;
 const ROWS_PER_WARNING_LINE: usize = 8;
-const TITLE_GUIDE: usize = 72;
+pub(super) const TITLE_GUIDE: usize = 72;
 
 pub fn line(style: Style, text: impl Into<String>) -> Line {
     vec![(style, text.into())]
@@ -485,11 +486,28 @@ fn message(
     let mut lines = vec![line(Style::Title, heading), line(Style::Dim, "")];
     let top = lines.len();
     let height = rows.saturating_sub(top + 2).max(1);
+    let (column, row) = text_box(area, columns, height, &mut lines);
+    lines.push(line(Style::Dim, ""));
+    lines.push(line(
+        counter_style,
+        format!("title {title_length}/{TITLE_GUIDE}"),
+    ));
+    (lines, (column, top + row))
+}
+
+/// Draw the part of `area` around its cursor, at most `height` lines. Gives the
+/// cursor's column and the line it is on among those drawn.
+pub(super) fn text_box(
+    area: &TextArea,
+    columns: usize,
+    height: usize,
+    lines: &mut Vec<Line>,
+) -> (usize, usize) {
     let (row, column) = area.position();
     let first = (row + 1).saturating_sub(height);
-    let text: Vec<&str> = area.text.split('\n').collect();
     let mut cursor_column = 0;
-    for (index, content) in text.iter().enumerate().skip(first).take(height) {
+    let text = area.text.split('\n').enumerate();
+    for (index, content) in text.skip(first).take(height) {
         // The line with the cursor scrolls sideways to keep it in view.
         if index == row {
             let before: String = content.chars().take(column).collect();
@@ -500,19 +518,14 @@ fn message(
                 start
             } else {
                 cursor_column = width(&before);
-                (*content).to_owned()
+                content.to_owned()
             };
             lines.push(line(Style::Plain, shown));
         } else {
-            lines.push(line(Style::Plain, *content));
+            lines.push(line(Style::Plain, content));
         }
     }
-    lines.push(line(Style::Dim, ""));
-    lines.push(line(
-        counter_style,
-        format!("title {title_length}/{TITLE_GUIDE}"),
-    ));
-    (lines, (cursor_column, top + row - first))
+    (cursor_column, row - first)
 }
 
 fn age(at: u64, now: u64) -> String {
@@ -556,7 +569,7 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 39] = [
+pub const HELP: [(&str, &str, &str); 40] = [
     ("j k ↑ ↓", "Move", ""),
     ("1 2 3 4", "Changes, history, branches, stashes", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
@@ -610,6 +623,7 @@ pub const HELP: [(&str, &str, &str); 39] = [
         "git stash pop",
     ),
     ("y", "History: copy the commit here", "git cherry-pick"),
+    ("o", "Open or see the pull request", "gh pr create"),
     ("b", "Who last changed each line of a file", "git blame"),
     ("i", "History: tidy the commits from here", "git rebase -i"),
     ("w", "Branches: a folder of its own", "git worktree add"),
@@ -679,6 +693,7 @@ fn key_hints(model: &Model) -> Cow<'static, str> {
 fn fixed_hints(model: &Model) -> &'static str {
     match &model.mode {
         Mode::Message { .. } => "ctrl+s commit   enter new line   esc back",
+        Mode::Propose(_) => "ctrl+s open   ctrl+d draft   tab reviewers   esc back",
         Mode::Confirm { .. } => "y yes   n no",
         Mode::Timeline { .. } => "enter preview   x forget all   esc back",
         Mode::Help { .. } => "j k scroll   esc close",
@@ -735,14 +750,22 @@ fn fixed_hints(model: &Model) -> &'static str {
     }
 }
 
-/// Draw `model` in a pane of `columns` by `rows`.
-pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
-    let columns = columns.max(1);
-    let warned = warning_lines(model, columns, rows);
-    let above = 2 + warned.len();
-    let body_rows = rows.saturating_sub(CHROME_ROWS + warned.len()).max(1);
-    model.page = body_rows.saturating_sub(1).max(1);
-    follow(model, body_rows);
+/// A place on the screen.
+fn cell(column: usize, row: usize) -> (u16, u16) {
+    (
+        u16::try_from(column).unwrap_or(u16::MAX),
+        u16::try_from(row).unwrap_or(u16::MAX),
+    )
+}
+
+/// What fills the middle of the screen, and the cursor when it is being typed
+/// in. `above` is the number of lines over it.
+fn body_of(
+    model: &Model,
+    columns: usize,
+    body_rows: usize,
+    above: usize,
+) -> (Vec<Line>, Option<(u16, u16)>) {
     let mut cursor = None;
     let body = match &model.mode {
         Mode::Browse if model.view == View::History => {
@@ -767,12 +790,14 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
             lines
         }
         Mode::Browse => browse(model, columns, body_rows),
+        Mode::Propose(compose) => {
+            let (lines, (column, row)) = propose::view(compose, columns, body_rows);
+            cursor = Some(cell(column, above + row));
+            lines
+        }
         Mode::Message { area, amend } => {
             let (lines, (column, row)) = message(model, area, *amend, columns, body_rows);
-            cursor = Some((
-                u16::try_from(column).unwrap_or(u16::MAX),
-                u16::try_from(above + row).unwrap_or(u16::MAX),
-            ));
+            cursor = Some(cell(column, above + row));
             lines
         }
         Mode::Confirm {
@@ -787,6 +812,18 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
         Mode::Blame(shown) => blame::browse(shown, columns, body_rows),
         Mode::Tidy(shown) => tidy::browse(shown, columns, body_rows),
     };
+    (body, cursor)
+}
+
+/// Draw `model` in a pane of `columns` by `rows`.
+pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
+    let columns = columns.max(1);
+    let warned = warning_lines(model, columns, rows);
+    let above = 2 + warned.len();
+    let body_rows = rows.saturating_sub(CHROME_ROWS + warned.len()).max(1);
+    model.page = body_rows.saturating_sub(1).max(1);
+    follow(model, body_rows);
+    let (body, mut cursor) = body_of(model, columns, body_rows, above);
     let rule = line(Style::Dim, "─".repeat(columns));
     let notice = match (&model.mode, &model.notice) {
         (Mode::Search { area }, _) | (Mode::Name { area, .. }, _) => {
@@ -796,10 +833,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
                 "new branch: "
             };
             let (shown, column) = input_box(label, area, columns);
-            cursor = Some((
-                u16::try_from(column).unwrap_or(u16::MAX),
-                u16::try_from(above + body_rows + 1).unwrap_or(u16::MAX),
-            ));
+            cursor = Some(cell(column, above + body_rows + 1));
             shown
         }
         (_, Some(notice)) => {
