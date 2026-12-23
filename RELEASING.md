@@ -301,6 +301,12 @@ registry releases or create replacement audit exemptions.
 
 ## Dispatching the first alpha
 
+Alphas follow the [weekly release train](docs/RELEASE-TRAIN.md): it prepares the
+release pull request and rehearses it, and on Sunday a person merges it, then
+builds and publishes as described here. The [checklists](docs/RELEASE-TRAIN.md#checklists)
+give the order. The same steps release by hand at any other time, for example for
+a fix that cannot wait.
+
 After the workflow implementation has passed CI and merged to main, run
 `first-alpha.yml` from main with `acknowledgement=unsigned-first-alpha`.
 The workflow builds, tests and signs the complete bundle with read-only

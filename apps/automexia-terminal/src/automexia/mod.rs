@@ -96,8 +96,15 @@ mod update_install;
 pub mod update_staging;
 #[cfg(feature = "visual-test-hooks")]
 pub mod visual_test_hooks;
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub mod whats_new;
 #[cfg(windows)]
 pub(crate) mod windows_pipe_security;
 #[cfg(any(windows, test))]
 #[doc(hidden)]
 pub mod wsl;
+/// WSL resource profiles build on every platform, so that their rules are
+/// tested everywhere; only reading WSL is Windows code.
+#[doc(hidden)]
+pub mod wsl_resources;

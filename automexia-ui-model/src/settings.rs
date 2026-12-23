@@ -671,9 +671,7 @@ impl ViewState {
 fn safe_text(value: &str, limit: usize, empty: bool) -> bool {
     value.len() <= limit
         && (empty || !value.trim().is_empty())
-        && !value
-            .chars()
-            .any(|c| c.is_control() || matches!(c as u32,0x202a..=0x202e|0x2066..=0x2069))
+        && !value.chars().any(automexia_text::is_forbidden)
 }
 
 fn validate_descriptor(entry: &SettingDescriptor) -> Result<usize, SettingsError> {

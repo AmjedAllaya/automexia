@@ -689,6 +689,33 @@ A source test, cross-compile, or mocked platform result cannot replace native
 runtime evidence. Documentation must distinguish implemented source, shipped
 behavior, and external release prerequisites.
 
+## Workspace dependency rules
+
+`architecture/rules.toml` assigns every Cargo workspace member to one area:
+foundation, engine, vendored, domain, adapters, embedding, app, test support or
+tooling. Each area lists the areas its members may depend on, and a crate may
+always depend on its own area. The engine and foundation areas depend on
+nothing outside themselves, domain crates use only foundation crates, adapters
+use domain and foundation crates, and nothing depends on the application.
+
+`tools/ci/check_architecture.py` reads the Cargo manifests, without running
+cargo, and fails the repository policy check when
+
+- a workspace crate has no area, or an area lists a crate that does not exist;
+- a normal, build or dev dependency, on any target, crosses areas the rules do
+  not allow;
+- the workspace dependency graph has a cycle;
+- an engine crate names the product more often than the count recorded in the
+  rules file.
+
+Dependencies that break the rules today are listed as exceptions with the
+cleanup step that removes each one. The list can only shrink, because an
+exception that no longer matches a denied dependency also fails the check.
+A new crate must be added to an area in the same pull request, and a new
+cross-area dependency needs either a different design or an explicit,
+reviewed exception. `python3 tools/ci/check_architecture.py --report` prints
+the current graph by area.
+
 ## Current maintenance ownership
 
 The existing Rust terminal/session, VT, renderer, platform and capability
@@ -861,6 +888,26 @@ copies the bundle out of the mounted image into a hidden folder beside the
 installed one and swaps the two, keeping the old one for `rollback`. See [ADR 0114](adr/0114-in-app-updates.md) and the
 [updates guide](UPDATES.md).
 
+## Untrusted text ownership
+
+`automexia-text` holds the one rule for characters that text from outside
+Automexia may not contain: controls, line and paragraph separators,
+bidirectional marks, embeddings, overrides and isolates, zero-width and
+invisible format characters, and the byte-order mark. A caller rejects, drops
+or replaces such a character and does not define its own set.
+
+There are two named relaxations:
+
+- tabs and line feeds are kept for text that is laid out in lines;
+- the zero-width joiner and non-joiner are kept for file paths and for text that
+  is only shown to a person, because emoji and Persian and Indic words need
+  them. Names, identities and commands do not keep them.
+
+A caller that must also keep carriage returns says so where it calls the rule.
+
+The vendored engine crates (`rio-vt`, `rio-backend`) keep their own filters,
+because the engine does not depend on Automexia crates.
+
 ## SSH integration ownership
 
 `automexia-ssh-integration` owns pure invocation, effective-config, bundled shell
@@ -896,3 +943,13 @@ environment access. The ecosystem crate fixes the manifest depth and string
 bounds on top of it, and the connectivity crate re-exports the unbounded form
 for connection records and provider adapters. A new strict decoder is not
 written beside it.
+
+## Color picker ownership
+
+`automexia-ui-model::color` is the renderer-independent color model: parsing of
+typed and pasted colors, HSV and HSL conversions that round-trip every byte
+value, contrast over a surface, shades and spoken names. It performs no I/O and
+holds no state. In the application, `settings_color_picker/` owns the picker's
+state, layout, drawing and input. `settings_text_editor.rs` owns the plain text
+dialog, which shares the modal card and the single modal editor, so every modal
+guard covers both.

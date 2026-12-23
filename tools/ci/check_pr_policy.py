@@ -43,6 +43,9 @@ PROTECTED_PREFIXES = (
 PROTECTED_EXACT_PATHS = {
     ".github/BRANCH-PROTECTION.md",
     ".github/repository-protection.json",
+    ".claude/settings.json",
+    "tools/ci/check_attribution.py",
+    "tools/ci/test_attribution.py",
     "docs/SESSION-LAUNCH-BROKER.md",
     "tools/ci/check_pr_policy.py",
     "tools/ci/repository_protection.py",

@@ -9,8 +9,9 @@ import sys
 from typing import Any
 
 import check_command_productivity_cp31 as cp31
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONTRACT = ROOT / "tests/fixtures/command-productivity/cp33-contract-v1.json"
 MAX_POLICY_BYTES = 262_144
 EXPECTED_NATIVE_SOURCES = ["powershell", "bash", "zsh", "fish", "cmd", "git"]

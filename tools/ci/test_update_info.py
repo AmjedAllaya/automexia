@@ -124,6 +124,24 @@ class NotesTests(unittest.TestCase):
                 update_info.parse_notes(text, "1.2.3")
 
 
+class ClientVectorTests(unittest.TestCase):
+    """The installed program's tests read a file this tool wrote; keep them one."""
+
+    def test_the_client_fixture_is_what_this_tool_writes(self):
+        notes = (
+            "# Automexia Terminal 1.2.3-alpha\n\n"
+            "A small release for testing the notes.\n\n"
+            "**Themes.** Adds `obsidian` and more.\n\n"
+            "**Fixes.** One fix, with a [link](https://example.invalid/x).\n"
+        )
+        written = update_info.build(
+            version="1.2.3-alpha", commit="0123456789abcdef0123456789abcdef01234567", notes=notes,
+            linux_glibc="2.35", macos="11.0", urgency="security",
+        )
+        fixture = ROOT / "automexia-update/tests/fixtures/update-info.json"
+        self.assertEqual(written, fixture.read_bytes())
+
+
 class FileTests(unittest.TestCase):
     def test_the_same_inputs_give_the_same_bytes_and_validate(self):
         data = build()

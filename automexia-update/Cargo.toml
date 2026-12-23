@@ -23,3 +23,6 @@ criterion = { workspace = true }
 [[bench]]
 name = "verify_release"
 harness = false
+
+[lints]
+workspace = true

@@ -554,11 +554,15 @@ fn builtin_themes() -> Vec<(String, Colors)> {
 }
 
 /// The themes whose review frames are written: the reference dark and light
-/// themes and both Catppuccin flavors.
+/// themes, both Catppuccin flavors and the true-black Obsidian Mist.
 fn is_reviewed(slug: &str) -> bool {
     matches!(
         slug,
-        "aurora-night" | "arctic-day" | "catppuccin-mocha" | "catppuccin-latte"
+        "aurora-night"
+            | "arctic-day"
+            | "catppuccin-mocha"
+            | "catppuccin-latte"
+            | "obsidian-mist"
     )
 }
 

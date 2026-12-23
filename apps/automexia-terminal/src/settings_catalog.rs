@@ -244,6 +244,9 @@ pub(crate) fn interface_control_section(id: &str) -> Option<&'static str> {
             _ => "This tag: spacing and borders",
         });
     }
+    if id.starts_with("interface.background.spacing-") {
+        return Some("Command spacing");
+    }
     if !id.starts_with("interface.header.") {
         return None;
     }
@@ -478,6 +481,7 @@ pub(crate) fn reset_customizations(
         CustomizationResetScope::Area(CustomizationArea::Terminal) => {
             next.visual.interface = Default::default();
             next.visual.window_controls = Default::default();
+            next.visual.spacing = Default::default();
             next.fonts = Default::default();
             next.font_size = None;
             next.theme_selection = None;
@@ -488,6 +492,7 @@ pub(crate) fn reset_customizations(
                 reset_customizations(current, &CustomizationResetScope::All, packages)?;
             next.visual.interface = current.visual.interface.clone();
             next.visual.window_controls = current.visual.window_controls;
+            next.visual.spacing = current.visual.spacing;
             next.fonts = current.fonts.clone();
             next.font_size = current.font_size;
             next.theme_selection = current.theme_selection.clone();

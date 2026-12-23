@@ -3,6 +3,7 @@
 mod controller;
 mod credential_editor;
 mod direct_openssh;
+mod forward_spec;
 mod library;
 mod persistence_support;
 mod profile_editor;
