@@ -13,5 +13,3 @@ Fixed
 - The multiline paste review and the WSL setup dialog have a visible edge.
 - Theme gallery swatches that match the card behind them, such as a light
   theme's own background, are outlined so they can be seen.
-- Connection Hub section tabs are wide enough for their labels, so shortcut
-  keys no longer overlap the next tab.
