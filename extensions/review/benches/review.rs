@@ -1,0 +1,64 @@
+//! What the screen does between an answer from GitHub and the next frame.
+
+use std::hint::black_box;
+
+use automexia_review::pull::{ChangedFile, PullRequest};
+use automexia_review::screen::content;
+use automexia_review::screen::model::{Mode, Model};
+use automexia_review::screen::view::render;
+use criterion::{criterion_group, criterion_main, Criterion};
+
+fn pull(lines: usize) -> PullRequest {
+    let mut patch = format!("@@ -0,0 +1,{lines} @@");
+    for index in 0..lines {
+        patch.push_str(&format!("\n+let value_{index} = {index};"));
+    }
+    let file = ChangedFile {
+        path: "src/values.rs".to_owned(),
+        previous: None,
+        added: true,
+        removed: false,
+        additions: lines as u64,
+        deletions: 0,
+        patch: Some(patch),
+    };
+    PullRequest {
+        repository: "acme/web".to_owned(),
+        number: 1,
+        title: "Add values".to_owned(),
+        author: "dana".to_owned(),
+        draft: false,
+        head: "values".to_owned(),
+        base: "main".to_owned(),
+        commit: "a1f9c3e0".to_owned(),
+        conflicts: false,
+        description: vec!["A long paragraph. ".repeat(200)],
+        additions: lines as u64,
+        deletions: 0,
+        changed: 1,
+        files: vec![file],
+        checks: Vec::new(),
+        verdicts: Default::default(),
+        line_comments: Vec::new(),
+        conversation: Vec::new(),
+    }
+}
+
+fn review(criterion: &mut Criterion) {
+    let long = pull(5_000);
+    criterion.bench_function("lay_out_change_of_5000_lines", |bencher| {
+        bencher.iter(|| content::change(black_box(&long), &long.files[0], 119));
+    });
+
+    let mut model = Model::default();
+    model.show_pull(long.clone());
+    for (name, mode) in [("draw_brief", Mode::Brief), ("draw_change", Mode::Reading)] {
+        model.mode = mode;
+        criterion.bench_function(name, |bencher| {
+            bencher.iter(|| render(black_box(&mut model), 120, 40, 0));
+        });
+    }
+}
+
+criterion_group!(benches, review);
+criterion_main!(benches);

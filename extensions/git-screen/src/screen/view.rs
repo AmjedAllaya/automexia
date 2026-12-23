@@ -47,12 +47,12 @@ const MAX_WARNING_LINES: usize = 3;
 const ROWS_PER_WARNING_LINE: usize = 8;
 const TITLE_GUIDE: usize = 72;
 
-pub(super) fn line(style: Style, text: impl Into<String>) -> Line {
+pub fn line(style: Style, text: impl Into<String>) -> Line {
     vec![(style, text.into())]
 }
 
 /// Cut `parts` to `columns` and pad to exactly that width.
-pub(super) fn padded(parts: Line, columns: usize) -> Line {
+pub fn padded(parts: Line, columns: usize) -> Line {
     let mut used = 0;
     let mut kept = Line::new();
     for (style, text) in parts {

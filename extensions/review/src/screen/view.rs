@@ -1,0 +1,262 @@
+//! Drawing the screen.
+
+use automexia_git_screen::screen::view::{line, padded, Frame, Line, Style};
+use automexia_git_screen::text::{fit, width};
+
+use crate::inbox::Item;
+use crate::pull::PullRequest;
+use crate::reading;
+
+use super::content;
+use super::model::{Mode, Model, Notice};
+
+/// Lines that are not the body: header, context, rule, rule, notice, keys.
+const CHROME_ROWS: usize = 6;
+
+const HELP: [(&str, &str); 9] = [
+    ("j k ↑ ↓", "Move"),
+    ("enter", "Open a pull request, then read its changes"),
+    ("esc", "Go back"),
+    ("] [", "Reading: the next or the previous file"),
+    ("space", "Reading: mark the file viewed and go on"),
+    ("o", "Open the pull request in the web browser"),
+    ("R", "Ask GitHub again"),
+    ("?", "These keys"),
+    ("q", "Leave"),
+];
+
+/// How long ago `then` was, briefly.
+pub fn age(now: u64, then: u64) -> String {
+    let seconds = now.saturating_sub(then);
+    match seconds {
+        0..=59 => "now".to_owned(),
+        60..=3_599 => format!("{}m", seconds / 60),
+        3_600..=86_399 => format!("{}h", seconds / 3_600),
+        _ => format!("{}d", seconds / 86_400),
+    }
+}
+
+/// One pull request in the list, with what fits of its repository and author.
+fn item_line(item: &Item, selected: bool, columns: usize, now: u64) -> Line {
+    let pointer = if selected { "▸ " } else { "  " };
+    let start = format!("{pointer}#{} ", item.number);
+    let draft = if item.draft { "draft · " } else { "" };
+    let mut end = format!(
+        "  {draft}{} · {} · {}",
+        item.repository,
+        item.author,
+        age(now, item.updated)
+    );
+    let room = columns.saturating_sub(width(&start));
+    // The title keeps at least half the line.
+    end = fit(&end, room / 2);
+    let title = fit(&item.title, room.saturating_sub(width(&end)));
+    let gap = room.saturating_sub(width(&title) + width(&end));
+    let style = if selected {
+        Style::Selected
+    } else {
+        Style::Plain
+    };
+    let dim = if selected {
+        Style::Selected
+    } else {
+        Style::Dim
+    };
+    vec![
+        (style, format!("{start}{title}{}", " ".repeat(gap))),
+        (dim, end),
+    ]
+}
+
+/// The groups and their pull requests, scrolled so the selected one shows.
+fn inbox(model: &Model, columns: usize, rows: usize, now: u64) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut chosen = 0;
+    let mut group = None;
+    for (index, item) in model.inbox.items.iter().enumerate() {
+        if group != Some(item.group) {
+            group = Some(item.group);
+            lines.push(line(Style::Title, item.group.title()));
+        }
+        if index == model.selected {
+            chosen = lines.len();
+        }
+        lines.push(item_line(item, index == model.selected, columns, now));
+    }
+    if model.inbox.more {
+        lines.push(line(
+            Style::Dim,
+            "More are on the web: only 50 of each are listed.",
+        ));
+    }
+    if lines.is_empty() && model.notice.is_none() {
+        lines.push(line(Style::Plain, "No open pull request concerns you."));
+    }
+    // One line above keeps the group's title in view at the top.
+    let skip = (chosen + 1)
+        .saturating_sub(rows)
+        .min(chosen.saturating_sub(1));
+    lines.into_iter().skip(skip).collect()
+}
+
+fn reading_lines(
+    model: &mut Model,
+    pull: &PullRequest,
+    columns: usize,
+    rows: usize,
+) -> Vec<Line> {
+    let Some(file) = pull.files.get(model.file) else {
+        return Vec::new();
+    };
+    let lines = content::change(pull, file, columns.saturating_sub(1));
+    model.lines = lines.len();
+    model.line = model.line.min(lines.len().saturating_sub(1));
+    let lowest = (model.line + 1).saturating_sub(rows);
+    model.scroll = model.scroll.min(model.line).max(lowest);
+    lines
+        .into_iter()
+        .enumerate()
+        .skip(model.scroll)
+        .take(rows)
+        .map(|(at, mut parts)| {
+            // A symbol as well as a style tells where the cursor is.
+            let mark = if at == model.line {
+                (Style::Selected, "▸".to_owned())
+            } else {
+                (Style::Plain, " ".to_owned())
+            };
+            parts.insert(0, mark);
+            parts
+        })
+        .collect()
+}
+
+/// The second line: where in the pull request the screen is.
+fn context(model: &Model, pull: Option<&PullRequest>) -> Line {
+    let waiting = model
+        .inbox
+        .items
+        .iter()
+        .filter(|item| item.group == crate::inbox::Group::ReviewRequested)
+        .count();
+    match (model.mode, pull) {
+        (Mode::Reading, Some(pull)) => {
+            let Some(file) = pull.files.get(model.file) else {
+                return Line::new();
+            };
+            let mut parts = line(
+                Style::Title,
+                format!("{}/{}  {}", model.file + 1, pull.files.len(), file.path),
+            );
+            if let Some(why) = reading::risk(file) {
+                parts.push((Style::Warning, format!("  ! {why}")));
+            }
+            if model.is_viewed(model.file) {
+                parts.push((Style::Added, "  ✓ viewed".to_owned()));
+            }
+            parts
+        }
+        (Mode::Brief, Some(pull)) => line(
+            Style::Dim,
+            format!("read at {}", pull.commit.get(..7).unwrap_or(&pull.commit)),
+        ),
+        _ => line(Style::Plain, format!("{waiting} waiting for your review")),
+    }
+}
+
+fn hints(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Inbox => "enter open   o web   R refresh   ? keys   q quit",
+        Mode::Brief => "enter read   o web   esc back   ? keys   q quit",
+        Mode::Reading => "space viewed   ] next file   esc back   o web   ? keys",
+        Mode::Help => "esc back",
+    }
+}
+
+/// The screen at `columns` by `rows`, with ages counted from `now`.
+pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame {
+    let body_rows = rows.saturating_sub(CHROME_ROWS).max(1);
+    model.page = body_rows.saturating_sub(1).max(1);
+    let pull = model.pull.take();
+    let header = match (model.mode, &pull) {
+        (Mode::Brief | Mode::Reading, Some(pull)) => line(
+            Style::Title,
+            format!("{} #{}", pull.repository, pull.number),
+        ),
+        _ => line(Style::Title, "Reviews"),
+    };
+    // The pull request is put back for the parts that ask the model about it.
+    model.pull = pull;
+    let context = context(model, model.pull.as_ref());
+    let body = match model.mode {
+        Mode::Inbox => inbox(model, columns, body_rows, now),
+        Mode::Help => HELP
+            .iter()
+            .map(|(keys, meaning)| {
+                let mut parts = line(Style::Title, format!("{keys:<9}"));
+                parts.push((Style::Plain, (*meaning).to_owned()));
+                parts
+            })
+            .collect(),
+        Mode::Brief => model.pull.as_ref().map_or_else(Vec::new, |pull| {
+            let lines = content::brief(model, pull, columns);
+            let last = lines.len().saturating_sub(body_rows);
+            lines
+                .into_iter()
+                .skip(model.brief_scroll.min(last))
+                .collect()
+        }),
+        Mode::Reading => match model.pull.take() {
+            Some(pull) => {
+                let lines = reading_lines(model, &pull, columns, body_rows);
+                model.pull = Some(pull);
+                lines
+            }
+            None => Vec::new(),
+        },
+    };
+    let notice = match &model.notice {
+        Some(Notice::Info(text)) => line(Style::Plain, text.clone()),
+        Some(Notice::Error(text)) => line(Style::Error, text.clone()),
+        None => Line::new(),
+    };
+    let rule = line(Style::Dim, "─".repeat(columns));
+    let mut lines = vec![header, context, rule.clone()];
+    let mut body = body.into_iter();
+    lines.extend((0..body_rows).map(|_| body.next().unwrap_or_default()));
+    lines.extend([rule, notice, line(Style::Dim, hints(model.mode))]);
+    lines.truncate(rows);
+    Frame {
+        lines: lines
+            .into_iter()
+            .map(|parts| padded(parts, columns))
+            .collect(),
+        cursor: None,
+    }
+}
+
+/// The inbox as plain text, for pipes, scripts and screen readers.
+pub fn plain(model: &Model, now: u64) -> String {
+    let mut out = String::new();
+    let mut group = None;
+    for item in &model.inbox.items {
+        if group != Some(item.group) {
+            group = Some(item.group);
+            out.push_str(item.group.title());
+            out.push_str(":\n");
+        }
+        let draft = if item.draft { " (draft)" } else { "" };
+        out.push_str(&format!(
+            "  {}#{}  {}{draft}  by {}, {}\n",
+            item.repository,
+            item.number,
+            item.title,
+            item.author,
+            age(now, item.updated)
+        ));
+    }
+    if model.inbox.items.is_empty() {
+        out.push_str("No open pull request concerns you.\n");
+    }
+    out
+}

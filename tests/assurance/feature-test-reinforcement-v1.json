@@ -1070,6 +1070,58 @@
         "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
         "Native Windows console and macOS terminal behavior, and use over SSH and in WSL, remain external until exercised and reported separately."
       ]
+    },
+    {
+      "id": "reviews",
+      "risk": "high",
+      "current_assurance": "partially-enforced",
+      "plan_anchor": "reviews",
+      "flags": {
+        "visual": false,
+        "native": false,
+        "security": true,
+        "persistence": false,
+        "performance": false
+      },
+      "test_layers": [
+        "unit-contract",
+        "boundary-table",
+        "integration",
+        "performance-resource",
+        "property-fuzz"
+      ],
+      "oracles": [
+        "exact-state",
+        "model-invariant",
+        "side-effect-absence"
+      ],
+      "interaction_partners": [
+        "git-screen"
+      ],
+      "needed_tests": [
+        "Negative and boundary cases for hostile answers: control and direction characters in every text, repository and commit names that would leave the request path, oversized and unreadable answers.",
+        "A missing, signed-out, slow and refusing CLI each say what to do and leave the screen as it was.",
+        "Whole journeys from the list to a viewed change, at every pane size."
+      ],
+      "verification_reinforcements": [
+        "Every request the screen makes is a GET, and its arguments are asserted exactly.",
+        "Draw every screen at narrow, short and wide sizes and check it keeps exactly its own rows."
+      ],
+      "checker_reinforcements": [
+        "Hold the extension sources to the changed-line coverage ratchet and keep the benchmark listed as performance evidence."
+      ],
+      "evidence_owners": [
+        "extensions/review/src/gh.rs",
+        "extensions/review/src/inbox.rs",
+        "extensions/review/src/pull.rs",
+        "extensions/review/src/screen/tests.rs",
+        "extensions/review/src/property_tests.rs",
+        "extensions/review/benches/review.rs"
+      ],
+      "exit_criteria": [
+        "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
+        "A native run with a signed-in account remains external."
+      ]
     }
   ]
 }
