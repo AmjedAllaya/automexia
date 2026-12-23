@@ -68,10 +68,19 @@ fn check_lines(pull: &PullRequest) -> Vec<Line> {
         .iter()
         .filter(|check| check.outcome == Outcome::Passed)
         .count();
-    let mut lines = vec![line(
-        Style::Title,
-        format!("Checks: {passed} of {} passed", pull.checks.len()),
-    )];
+    let skipped = pull
+        .checks
+        .iter()
+        .filter(|check| check.outcome == Outcome::Skipped)
+        .count();
+    // A skipped check neither passed nor failed, so it is counted apart.
+    let ran = pull.checks.len() - skipped;
+    let summary = match (ran, skipped) {
+        (0, _) => format!("Checks: {skipped} skipped"),
+        (_, 0) => format!("Checks: {passed} of {ran} passed"),
+        _ => format!("Checks: {passed} of {ran} passed, {skipped} skipped"),
+    };
+    let mut lines = vec![line(Style::Title, summary)];
     // What did not pass is named; the rest is in the count.
     lines.extend(
         pull.checks

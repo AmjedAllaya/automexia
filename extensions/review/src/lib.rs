@@ -15,11 +15,13 @@
 //! * [`inbox`] asks which pull requests concern you.
 //! * [`pull`] reads one of them.
 //! * [`reading`] orders its files and marks the ones to look at closely.
+//! * `markup` takes out what a description holds for a web page only.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod command;
 pub mod gh;
 pub mod inbox;
+mod markup;
 pub mod pull;
 pub mod reading;
 pub mod screen;
