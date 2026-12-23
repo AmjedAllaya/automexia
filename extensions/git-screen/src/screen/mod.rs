@@ -10,6 +10,7 @@ mod history_view;
 pub mod keys;
 pub mod model;
 pub mod stashes;
+mod storage_steps;
 mod sync_steps;
 pub mod terminal;
 pub mod tidy;
@@ -29,6 +30,10 @@ mod journey_tests;
 mod line_tests;
 #[cfg(test)]
 mod stash_tests;
+#[cfg(test)]
+mod storage_tests;
+#[cfg(test)]
+mod submodule_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

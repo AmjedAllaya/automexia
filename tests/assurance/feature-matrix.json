@@ -1836,6 +1836,8 @@
             "extensions/git-screen/src/property_tests.rs",
             "extensions/git-screen/src/sync.rs",
             "extensions/git-screen/src/tidy.rs",
+            "extensions/git-screen/src/submodule.rs",
+            "extensions/git-screen/src/storage.rs",
             "docs/adr/0119-git-screen-extension.md"
           ],
           "rationale": "Repository content is hostile: typed argv without a shell, literal pathspecs, fsmonitor and external diff off for reads, defused control characters, pasted text that presses no key, and restores confined to the working files."
