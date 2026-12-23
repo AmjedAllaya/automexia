@@ -15,6 +15,7 @@ fn hostile(description: &str, patch: &str) -> PullRequest {
     PullRequest {
         kind: Default::default(),
         ci_project: None,
+        alerts: Default::default(),
         earlier: Vec::new(),
         stack: Vec::new(),
         repository: "acme/web".to_owned(),

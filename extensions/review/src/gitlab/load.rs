@@ -7,6 +7,7 @@ use automexia_git_screen::text::printable;
 use serde::Deserialize;
 
 use super::{ci, merge_request_path, name, project, read, Api, User, PAGE};
+use crate::alerts::Alerts;
 use crate::commits::{commit as commit_of, is_commit, Commit};
 use crate::decision;
 use crate::fix::{self, Suggested};
@@ -376,6 +377,7 @@ pub(super) fn load(
         },
     );
     Ok(PullRequest {
+        alerts: Alerts::in_files(&files),
         earlier,
         stack,
         kind: Kind::GitLab,

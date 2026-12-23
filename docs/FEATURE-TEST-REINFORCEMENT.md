@@ -1711,7 +1711,10 @@ is bounded and ends even when requests point at each other, and a branch in a
 copy or the default branch never stacks anything. Reading the issues assigned
 to a person writes nothing to a service. A branch is made only after `y`, only
 in a clone of the issue's repository, with a name from which Git can read no
-option, and a refusal from Git leaves the clone as it was. A real account, Windows
+option, and a refusal from Git leaves the clone as it was. A key on an added
+line is named by file and line and never repeated, and a security check that
+is off, refused or garbled is reported as not run, never as clean. A real
+account, Windows
 consoles and macOS terminals remain external evidence.
 
 Trying a change runs a stranger's code. Prove with real repositories that

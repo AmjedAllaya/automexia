@@ -38,6 +38,8 @@ pub(crate) struct Fake {
     pub(crate) suggests: bool,
     /// Other open requests are built under and over #41.
     pub(crate) stacked: bool,
+    /// The change adds a weak package, and code scanning found something.
+    pub(crate) flawed: bool,
 }
 
 /// One account, the only one.
@@ -166,6 +168,24 @@ const DECIDED: &[u8] = br##"{"data":{"repository":{"object":{"entries":[
 {"name":"notes.txt","object":{"text":"# Not a record\n\n- Files: src/auth/token.rs\n"}}
 ]}}}}"##;
 
+const REVIEWED: &str = r#"[
+{"change_type":"added","name":"left-pad","version":"0.0.1","manifest":"package-lock.json",
+"vulnerabilities":[{"severity":"low","advisory_ghsa_id":"GHSA-aaaa","advisory_summary":"Slow"}]},
+{"change_type":"added","name":"tokens","version":"1.2.0","manifest":"package-lock.json",
+"vulnerabilities":[{"severity":"critical","advisory_ghsa_id":"GHSA-bbbb",
+"advisory_summary":"Forged \u001b[31mtokens"}]},
+{"change_type":"removed","name":"old","version":"1.0.0",
+"vulnerabilities":[{"severity":"high","advisory_summary":"Gone with it"}]}]"#;
+
+/// Line 31 of the file is added by the change, and line 90 is not.
+const SCANNED: &str = r#"[
+{"number":4,"rule":{"description":"Token is logged","severity":"error",
+"security_severity_level":"high"},"tool":{"name":"CodeQL"},
+"most_recent_instance":{"location":{"path":"src/auth/token.rs","start_line":31}}},
+{"number":2,"rule":{"description":"Old finding","severity":"warning"},
+"tool":{"name":"CodeQL"},
+"most_recent_instance":{"location":{"path":"src/auth/token.rs","start_line":90}}}]"#;
+
 const ASSIGNED: &[u8] = br#"{"data":{"search":{"pageInfo":{"hasNextPage":false},
 "nodes":[{"number":12,"title":"Fix login button","updatedAt":"2026-12-22T09:00:00Z",
 "repository":{"nameWithOwner":"acme/web"},"labels":{"nodes":[{"name":"bug"}]}},
@@ -287,6 +307,14 @@ impl Host for Fake {
         }
         if self.who == As::Expired {
             return Err(refused("Bad credentials (HTTP 401)"));
+        }
+        if path.contains("/dependency-graph/compare/") {
+            let changes = if self.flawed { REVIEWED } else { "[]" };
+            return Ok(changes.as_bytes().to_vec());
+        }
+        if path.ends_with("/code-scanning/alerts") {
+            let alerts = if self.flawed { SCANNED } else { "[]" };
+            return Ok(alerts.as_bytes().to_vec());
         }
         if path == "search/issues" {
             return Ok(search(self.who, query).into_bytes());

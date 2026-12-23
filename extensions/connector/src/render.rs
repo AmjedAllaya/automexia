@@ -63,6 +63,16 @@ fn about(pull: &PullRequest) -> String {
             text.push_str(&format!("- {}: {outcome}\n", check.name));
         }
     }
+    let keys = pull.alerts.keys.iter().map(|(path, number)| {
+        format!("{path}:{number} adds what looks like a key or token")
+    });
+    let alerts: Vec<String> = keys.chain(pull.alerts.found.iter().cloned()).collect();
+    if !alerts.is_empty() {
+        text.push_str("\nSecurity alerts:\n");
+        for alert in alerts {
+            text.push_str(&format!("- {alert}\n"));
+        }
+    }
     if !pull.verdicts.is_empty() {
         text.push_str("\nReviews:\n");
         for (reviewer, verdict) in &pull.verdicts {
@@ -174,4 +184,22 @@ pub(crate) fn pull(pull: &PullRequest, only: Option<&str>) -> Result<String, Str
         text.push_str(&cut(names, 8_000));
     }
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_is_told_what_the_change_brings() {
+        let mut read = crate::fixtures::pull_request();
+        assert!(!about(&read).contains("Security"));
+        read.alerts.keys = vec![("src/token.rs".to_owned(), 31)];
+        read.alerts.found = vec!["CodeQL, high: Token is logged".to_owned()];
+        let text = about(&read);
+        assert!(text.contains(
+            "\nSecurity alerts:\n- src/token.rs:31 adds what looks like a key or token\n\
+             - CodeQL, high: Token is logged\n"
+        ));
+    }
 }
