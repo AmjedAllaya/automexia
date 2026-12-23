@@ -1480,6 +1480,15 @@ so a failure reproduces. Changing the cursor's visibility, shape or blinking is
 damage of the cursor row (`cursor_style_tests`), and repeating the current style
 is not.
 
+Synchronized output (`CSI ? 2026 h`, and the older `DCS = 1 s` form) has parser
+tests in `rio-vt`. Output that arrives before the begin marker in the same read
+is applied at once, and everything after the marker is held until the end marker,
+the 150 ms timeout or the 2 MiB limit. The tests split a stream at every byte to
+show that the result does not depend on where PTY reads end, and a PTY worker
+test shows that a program which exits inside an update keeps its last output.
+The `sync_frames` case of the `vt_input` benchmark measures framed redraws in
+reads of the worker's size.
+
 Kitty Unicode placeholders have their own tests in `rio-vt`
 (`kitty_upload_tests`, `ansi::kitty_virtual`, `ansi::graphics::kitty_texture_tests`),
 taken from the behaviour Rio's tests pin down. They feed real APC sequences through
