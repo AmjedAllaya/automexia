@@ -76,6 +76,7 @@ listed or summarized here.
 | [0121](adr/0121-workspace-areas-and-cleanup-decisions.md) | Workspace areas, ratchets and cleanup decisions |
 | [0122](adr/0122-reviews-extension.md) | Pull request reviews as an off-by-default extension that reads GitHub through the GitHub CLI |
 | [0123](adr/0123-chats-extension.md) | Saved AI chats as a first-party extension that reads the services' export files |
+| [0124](adr/0124-merge-requests-through-glab.md) | GitLab merge requests in the same review screen, read through the GitLab CLI |
 
 ## When an ADR is required
 

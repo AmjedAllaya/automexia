@@ -1,6 +1,6 @@
 [package]
 name = "automexia-review"
-description = "Pull request review extension for Automexia: your inbox, checks and changes in the terminal."
+description = "Review extension for Automexia: GitHub pull requests and GitLab merge requests in the terminal."
 publish = false
 version.workspace = true
 authors.workspace = true
