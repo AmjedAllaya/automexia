@@ -102,6 +102,12 @@ fn a_pull_request_is_read_with_changes_worked_out_from_both_versions() {
     let fake = Fake::default();
     let pull = fake.forge().load(REPOSITORY, 41).expect("read");
     assert_eq!(pull.reference(), "Web Shop/api!41");
+    let stack: Vec<_> = pull
+        .stack
+        .iter()
+        .map(|one| (one.number, one.level, one.current))
+        .collect();
+    assert_eq!(stack, [(41, 0, true), (44, 1, false)]);
     assert_eq!(
         (pull.head.as_str(), pull.base.as_str()),
         ("fix-token", "main")

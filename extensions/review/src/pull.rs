@@ -14,6 +14,7 @@ use crate::gh::Host;
 use crate::inbox::{is_repository, login, seconds, Person, State};
 use crate::markup::readable;
 use crate::reading;
+use crate::stack;
 use crate::threads::{self, Thread};
 
 /// Most of each list asked for, which is one page.
@@ -115,6 +116,8 @@ pub struct PullRequest {
     pub checks: Vec<Check>,
     /// Decisions recorded on the base branch about files changed here.
     pub earlier: Vec<Earlier>,
+    /// The stack it is part of, lowest first; empty when it stands alone.
+    pub stack: Vec<stack::Layer>,
     /// The GitLab project the checks ran in, which for a copy of the
     /// repository is not this one.
     pub ci_project: Option<u64>,
@@ -127,6 +130,17 @@ pub struct PullRequest {
 }
 
 impl PullRequest {
+    /// The open request this one is stacked directly on.
+    pub fn below(&self) -> Option<&stack::Layer> {
+        let level = self.stack.iter().find(|layer| layer.current)?.level;
+        let under = level.checked_sub(1)?;
+        // Only the requests under this one are listed before it.
+        self.stack
+            .iter()
+            .take_while(|layer| !layer.current)
+            .find(|layer| layer.level == under)
+    }
+
     /// Such as `acme/web#41` or `acme/web!41`.
     pub fn reference(&self) -> String {
         self.kind.reference(&self.repository, self.number)
@@ -410,7 +424,7 @@ pub fn load(
     ];
     let [files, runs, combined, reviews, comments, conversation] = &paths;
     // Asked at once, so that it takes as long as the slowest of them.
-    let (files, runs, combined, reviews, comments, conversation, threads, records) =
+    let (files, runs, combined, reviews, comments, conversation, threads, more) =
         thread::scope(|scope| {
             let files = scope.spawn(|| ask::<Vec<File>>(host, files, "the files"));
             let runs = scope.spawn(|| ask::<CheckRuns>(host, runs, "the checks"));
@@ -425,6 +439,7 @@ pub fn load(
             let base = &pull.base.name;
             let records =
                 scope.spawn(move || decision::on_github(host, repository, base));
+            let open = scope.spawn(|| stack::on_github(host, repository));
             (
                 joined(files),
                 joined(runs),
@@ -433,15 +448,19 @@ pub fn load(
                 joined(comments),
                 joined(conversation),
                 joined(threads),
-                joined(records),
+                (joined(records), joined(open)),
             )
         });
+    let (records, open) = more;
     let mut files: Vec<ChangedFile> = files?.into_iter().map(changed_file).collect();
     reading::order(&mut files);
     // Without them everything still reads; only the reminder is missing.
     let earlier = decision::matching(&records.unwrap_or_default(), &files);
+    let branch_here = branch_here(&pull, repository);
+    let stack = stack_of(&pull, number, branch_here, open);
     Ok(PullRequest {
         earlier,
+        stack,
         kind: Kind::GitHub,
         repository: repository.to_owned(),
         number,
@@ -461,10 +480,7 @@ pub fn load(
             repository: repo.full_name.clone(),
             branch: pull.head.name.clone(),
         }),
-        branch_here: pull
-            .head
-            .repo
-            .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(repository)),
+        branch_here,
         description: lines(pull.body.as_deref()),
         additions: pull.additions,
         deletions: pull.deletions,
@@ -481,6 +497,28 @@ pub fn load(
             .map(|comment| (login(comment.user), lines(comment.body.as_deref())))
             .collect(),
     })
+}
+
+/// Its branch is in the repository itself, not in someone's copy.
+fn branch_here(pull: &Pull, repository: &str) -> bool {
+    let head = pull.head.repo.as_ref();
+    head.is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(repository))
+}
+
+/// The stack `pull` is part of. Nothing when the open requests cannot be
+/// listed, which hides only the stack.
+fn stack_of(
+    pull: &Pull,
+    number: u64,
+    branch_here: bool,
+    open: Result<(String, Vec<stack::Open>), Error>,
+) -> Vec<stack::Layer> {
+    let Ok((default, open)) = open else {
+        return Vec::new();
+    };
+    let (title, head, base) = (&pull.title, &pull.head.name, &pull.base.name);
+    let this = stack::Open::new(number, title, head, base, branch_here);
+    stack::around(&open, &this, &default)
 }
 
 fn joined<T>(asked: thread::ScopedJoinHandle<'_, Result<T, Error>>) -> Result<T, Error> {

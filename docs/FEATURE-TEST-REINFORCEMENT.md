@@ -1706,8 +1706,10 @@ is a new file and never replaces one, and one that cannot be read never stops a
 pull request from opening. Prove another account's token reaches only
 that run's environment and is never shown, and that each pull request is read
 with the account that listed it. Drive the keys from the list, through a search,
-to a viewed change against a made-up GitHub, at narrow and short sizes. A real
-account, Windows consoles and macOS terminals remain external evidence.
+to a viewed change against a made-up GitHub, at narrow and short sizes. A stack
+is bounded and ends even when requests point at each other, and a branch in a
+copy or the default branch never stacks anything. A real account, Windows
+consoles and macOS terminals remain external evidence.
 
 Trying a change runs a stranger's code. Prove with real repositories that
 nothing starts without `y`, that the copy holds the commit being read and is

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use automexia_git_screen::screen::view::{line, Line, Style};
-use automexia_git_screen::text::{printable, width};
+use automexia_git_screen::text::{fit, printable, width};
 
 use crate::pull::{ChangedFile, LineComment, Outcome, PullRequest, Verdict};
 use crate::reading;
@@ -177,6 +177,26 @@ fn earlier_lines(pull: &PullRequest, columns: usize) -> Vec<Line> {
     lines
 }
 
+/// The requests this one is built on, and those built on it.
+fn stack_lines(pull: &PullRequest, columns: usize) -> Vec<Line> {
+    let mark = pull.kind.mark();
+    let mut lines = vec![line(Style::Title, "Part of a stack, the bottom first")];
+    lines.extend(pull.stack.iter().map(|layer| {
+        let (lead, style) = if layer.current {
+            ("▸", Style::Title)
+        } else {
+            (" ", Style::Plain)
+        };
+        let indent = "  ".repeat(layer.level.min(MOST_INDENTS));
+        let text = format!("{lead} {indent}{mark}{} {}", layer.number, layer.title);
+        line(style, fit(&text, columns))
+    }));
+    lines
+}
+
+/// A taller stack stops moving to the right.
+const MOST_INDENTS: usize = 6;
+
 /// Earlier decisions listed on the summary.
 const SHOWN_EARLIER: usize = 3;
 
@@ -218,6 +238,10 @@ pub fn brief(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
     }
     if let Some(tried) = model.tried_here().and_then(|tried| tried.line()) {
         lines.push(tried);
+    }
+    if !pull.stack.is_empty() {
+        lines.push(Line::new());
+        lines.extend(stack_lines(pull, columns));
     }
     lines.push(Line::new());
     lines.extend(check_lines(pull));

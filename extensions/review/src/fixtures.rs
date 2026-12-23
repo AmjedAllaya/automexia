@@ -36,6 +36,8 @@ pub(crate) struct Fake {
     pub(crate) resolved: Arc<Mutex<bool>>,
     /// The reply in that conversation suggests a change.
     pub(crate) suggests: bool,
+    /// Other open requests are built under and over #41.
+    pub(crate) stacked: bool,
 }
 
 /// One account, the only one.
@@ -144,6 +146,17 @@ fn listed(items: &[String]) -> String {
         items.join(",")
     )
 }
+
+/// One open request rests on #41's branch, one stands apart, and #41 goes into
+/// the branch of #38, which is not the default one.
+const STACKED: &[u8] = br#"{"data":{"repository":{
+"defaultBranchRef":{"name":"stable"},"pullRequests":{"nodes":[
+{"number":38,"title":"Start the release","headRefName":"main",
+"baseRefName":"stable","isCrossRepository":false},
+{"number":44,"title":"Log refreshes","headRefName":"log-refresh",
+"baseRefName":"fix-token","isCrossRepository":false},
+{"number":45,"title":"Other work","headRefName":"other",
+"baseRefName":"main","isCrossRepository":false}]}}}}"#;
 
 /// Two decisions on the base branch, one of them about a file of #41, and a
 /// file that is not a record.
@@ -321,6 +334,9 @@ impl Host for Fake {
         _typed: &[(&str, &str)],
     ) -> Result<Vec<u8>, Error> {
         let resolved = self.resolved.lock().is_ok_and(|resolved| *resolved);
+        if self.stacked && query.contains("pullRequests(states:OPEN") {
+            return Ok(STACKED.to_vec());
+        }
         if query.contains("entries") {
             return Ok(DECIDED.to_vec());
         }

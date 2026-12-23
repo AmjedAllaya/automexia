@@ -15,6 +15,7 @@ use crate::forge::{Error, Kind};
 use crate::inbox::State;
 use crate::pull::{self, ChangedFile, LineComment, PullRequest, Verdict};
 use crate::reading;
+use crate::stack;
 use crate::threads::Thread;
 
 /// Most files whose changes are read.
@@ -502,6 +503,46 @@ fn joined<T>(asked: thread::ScopedJoinHandle<'_, Result<T, Error>>) -> Result<T,
 }
 
 /// Everything about one pull request.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Defaults {
+    default_branch: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Waiting {
+    pull_request_id: u64,
+    title: String,
+    source_ref_name: String,
+    target_ref_name: String,
+    /// Present when its branch is in someone's copy.
+    fork_source: Option<serde::de::IgnoredAny>,
+}
+
+/// The default branch and the open pull requests of a repository.
+fn open_requests(
+    api: &dyn Api,
+    repository: &str,
+) -> Result<(String, Vec<stack::Open>), Error> {
+    let path = repository_path(repository)?;
+    let what = "the open pull requests";
+    let defaults: Defaults = read(api, &path, &[], what)?;
+    let query = [("searchCriteria.status", "active"), ("$top", "100")];
+    let listed: Vec<Waiting> = list(api, &format!("{path}/pullrequests"), &query, what)?;
+    let open = listed.into_iter().map(|one| {
+        stack::Open::new(
+            one.pull_request_id,
+            &one.title,
+            branch(&one.source_ref_name),
+            branch(&one.target_ref_name),
+            one.fork_source.is_none(),
+        )
+    });
+    let default = defaults.default_branch.unwrap_or_default();
+    Ok((printable(branch(&default).as_bytes()), open.collect()))
+}
+
 pub(super) fn load(
     api: &dyn Api,
     repository: &str,
@@ -516,7 +557,8 @@ pub(super) fn load(
         .or_else(|| commit_of(info.last_merge_target_commit.as_ref()).map(str::to_owned));
     let threads = format!("{}/threads", pull_path(repository, number)?);
     let iteration = latest.iteration.to_string();
-    let (files, threads, evaluations, statuses) = thread::scope(|scope| {
+    let (files, threads, evaluations, statuses, open) = thread::scope(|scope| {
+        let open = scope.spawn(|| open_requests(api, repository));
         let threads = scope.spawn(|| {
             // Comments are placed where they are in the newest push.
             let query = [("$iteration", iteration.as_str())];
@@ -532,13 +574,29 @@ pub(super) fn load(
             joined(threads),
             joined(evaluations),
             joined(statuses),
+            joined(open),
         )
     });
     let mut files = files?;
     reading::order(&mut files);
     let mut said = Said::default();
     threads?.into_iter().for_each(|thread| said.add(thread));
+    // Without it everything still reads; only the stack is missing.
+    let stack = open.map_or_else(
+        |_| Vec::new(),
+        |(default, open)| {
+            let this = stack::Open::new(
+                number,
+                &info.title,
+                info.head(),
+                branch(&info.target_ref_name),
+                info.branch_here(),
+            );
+            stack::around(&open, &this, &default)
+        },
+    );
     Ok(PullRequest {
+        stack,
         kind: Kind::AzureDevOps,
         repository: repository.to_owned(),
         number,
