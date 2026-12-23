@@ -44,9 +44,13 @@ extension.
    than replaced. Undo checks that the repository still looks as the step left
    it and says so when it does not. Restoring refuses paths that leave the
    working files or enter `.git`.
-6. **No history rewriting that needs force.** A pushed commit is reverted with a
-   new commit, amend is refused once a commit is on a remote-tracking branch,
-   pull only fast-forwards, and there is no force push.
+6. **Rewriting is asked for, and others' work is kept.** A pushed commit is
+   reverted with a new commit, amend is refused once a commit is on a
+   remote-tracking branch, and pull only fast-forwards. A rebase is asked for and
+   recorded. A remote branch is only replaced after its lost commits are listed,
+   with an explicit refspec and `--force-with-lease --force-if-includes`, when it
+   has the same name, is followed and pushed to on one remote, and is not a main
+   branch.
 7. **On by default.** Unlike extensions that act on their own, this one does
    nothing until its command is typed, so starting it switched off would only
    add a step. The switch in the extension list turns the command off.
@@ -96,7 +100,7 @@ program cannot use a pane's console.
 - The application gains one binding file,
   `automexia/builtins/git_screen.rs`, and one dependency on the extension crate.
 - `git` becomes a command name that no core command may take.
-- Starting a rebase or a cherry-pick, and pull requests, are later work.
+- Reordering commits, cherry-pick and pull requests are later work.
 - Copies kept for undo are unreferenced Git objects, which `git gc` prunes after
   its grace period. The guide says so.
 

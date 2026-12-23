@@ -16,6 +16,7 @@ use crate::screen::branches::Branches;
 use crate::screen::history::History;
 use crate::screen::keys::Key;
 use crate::status::{Entry, RepoPath, Status};
+use crate::sync::Replacement;
 use crate::undo::Step;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,6 +197,20 @@ pub enum Effect {
     },
     DeleteBranches(Vec<Branch>),
     Merge(Box<Branch>),
+    /// Replay the current branch on this one.
+    Rebase(Box<Branch>),
+    /// Fetch the main branch `base` and rebase onto it, or merge it.
+    Update {
+        base: String,
+        merge: bool,
+    },
+    /// Fetch the followed branch and rebase onto it, or merge it.
+    Integrate {
+        merge: bool,
+    },
+    /// Replace a remote branch with this one.
+    Replace(Box<Replacement>),
+    Fetch,
     /// Ask what undoing this step of the journal would change.
     PreviewUndo(Box<Step>),
     Undo(Box<Step>),
@@ -720,7 +735,8 @@ impl Model {
             Key::Char('2') => self.show_view(View::History),
             Key::Char('3') => self.show_view(View::Branches),
             Key::Char('P') => return Some(Some(Effect::Push)),
-            Key::Char('p') => return Some(Some(Effect::Pull)),
+            Key::Char('p') => return Some(self.pull()),
+            Key::Char('f') => return Some(Some(Effect::Fetch)),
             Key::Char('z') => {
                 if self.steps.is_empty() {
                     self.say("Nothing to undo yet. A push cannot be undone.");

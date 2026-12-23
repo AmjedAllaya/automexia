@@ -1,8 +1,8 @@
 # Git screen
 
 The Git screen shows what changed in a repository and lets you stage, commit,
-push, pull, look through the history, work with branches, solve conflicts and
-undo from the keyboard. In a shell inside a repository, run:
+push, pull, rebase, look through the history, work with branches, solve
+conflicts and undo from the keyboard. In a shell inside a repository, run:
 
 ```sh
 amx git
@@ -55,8 +55,9 @@ the change one at a time.
 | `a` | Stage every change, or unstage all | `git add`, `git reset` |
 | `c` | Write a commit message | `git commit` |
 | `A` | Change the last commit, before it is pushed | `git commit --amend` |
-| `P` | Push; a new branch gets its remote branch | `git push` |
-| `p` | Pull, when no merge is needed | `git pull --ff-only` |
+| `P` | Push; a new branch gets its remote branch; asks before replacing one | `git push` |
+| `f` | Fetch what the remotes have | `git fetch --all --prune` |
+| `p` | Pull; asks to rebase or merge when both sides have new commits | `git pull --ff-only` |
 | `d` | Discard unstaged changes to the file or the marked lines, after asking | `git checkout -- <file>` |
 | `z` | List what can be undone | |
 | `e` | Open the file in your editor | |
@@ -66,6 +67,8 @@ the change one at a time.
 | `n` | New branch here, or at the commit under the cursor | `git checkout -b` |
 | `Space` | In the branches: switch to it | `git checkout` |
 | `M` | In the branches: merge it into yours, after asking | `git merge` |
+| `r` | In the branches: rebase yours onto it, after asking | `git rebase --autostash` |
+| `u` | In the branches: update yours from the main branch | `git fetch`, `git rebase` or `git merge` |
 | `o`, `t`, `b` | In a conflict: take the first side, the second or both | |
 | `n`, `N` | In a conflict: go to the next or the previous one | |
 | `C` | Go on with a merge, rebase, cherry-pick or revert | `git rebase --continue` |
@@ -164,6 +167,31 @@ file is binary, a link or a submodule, or it is very large or its markers cannot
 be told apart from its content. Edit such a file with `e`, or use `git`, and then
 mark it solved.
 
+## Updating a branch
+
+- `f` reads what the remotes have. Branches deleted there show as `gone`.
+- `p` pulls. When both your branch and its remote branch have new commits, it
+  asks whether to rebase yours on them or merge them.
+- `u` brings the newest main branch into yours: press `r` to rebase or `m` to
+  merge. It fetches first. The main branch is the remote's default one, or
+  `main`, `master` or `trunk`.
+- `r` rebases your branch onto the selected one. Unsaved changes are set aside
+  and put back by Git; if they no longer fit, they show as conflicts and
+  `git stash` keeps a copy.
+- A rebase that stops on a conflict is solved as above, then `C` goes on.
+- `z` takes a rebase or merge back while its result is not pushed.
+
+## Replacing a remote branch
+
+After a rebase or an amend, the remote branch holds your old commits, so a plain
+push is refused. `P` then lists what the remote has that your branch does not,
+and asks before replacing it. It runs `git push --force-with-lease
+--force-if-includes` for that one branch, so Git refuses when the remote holds
+work your branch never had, such as someone else's commit; `p` brings it in. It needs Git 2.30 or
+newer. The screen never force-pushes `main`, `master`, `trunk`, `develop`,
+`development` or the remote's default branch, and leaves a branch that pushes
+elsewhere or follows another name to `git`.
+
 ## Warnings
 
 The second line lists what deserves a look before you commit or push:
@@ -192,7 +220,7 @@ Press `z`, choose a step and press `Enter` to see what would change, then `y`.
 | Pull | Moving the branch back, keeping unsaved changes |
 | Switch or new branch | Going back, deleting the new branch and restoring changes set aside |
 | Delete a branch | Making it again where it pointed |
-| Merge not yet pushed | Moving the branch back, keeping unsaved changes |
+| Merge or rebase not yet pushed | Moving the branch back, keeping unsaved changes |
 
 The journal holds the last 100 steps and survives closing the screen. It lives
 in the repository's `.git/automexia` folder, together with a kept commit
@@ -222,5 +250,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Starting a rebase or a cherry-pick, blame, a list of stashes, worktrees and
-pull requests are not part of this screen. Use `git` for them.
+Reordering or squashing commits, cherry-pick, blame, a list of stashes,
+worktrees and pull requests are not part of this screen. Use `git` for them.

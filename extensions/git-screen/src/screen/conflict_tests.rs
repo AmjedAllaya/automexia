@@ -133,7 +133,7 @@ fn a_rebase_goes_on_after_its_conflicts_are_solved() {
         .replace("bottom\n", "side bottom\nmain bottom\n");
     assert_eq!(repo.read("a.txt"), both);
     repo.press(&mut session, &[Key::Escape, Key::Char(' '), Key::Char('C')]);
-    assert_eq!(said(&session).1, "The rebase is finished.");
+    assert_eq!(said(&session).1, "The rebase is finished. z takes it back.");
     assert_eq!(session.model.findings.unfinished, None);
     assert_eq!(repo.git(&["log", "-2", "--format=%s"]), "Main\nSide");
     assert_eq!(repo.read("a.txt"), both);

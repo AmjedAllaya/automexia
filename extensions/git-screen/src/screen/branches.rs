@@ -3,6 +3,7 @@
 use crate::branches::{finished, short_of, About, Branch};
 use crate::screen::keys::Key;
 use crate::screen::model::{Effect, Focus, Mode, Model, TextArea};
+use crate::sync;
 use crate::text::printable;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -93,6 +94,8 @@ impl Model {
                 };
             }
             Key::Char('M') => self.ask_merge(),
+            Key::Char('r') => self.ask_rebase(),
+            Key::Char('u') => self.ask_update(),
             Key::Char('d') => self.ask_delete(),
             Key::Char('D') => self.ask_tidy(),
             _ => {}
@@ -177,6 +180,95 @@ impl Model {
             vec!["Your hooks and signing run as usual.".to_owned()],
             Effect::Merge(Box::new(branch)),
         );
+    }
+
+    fn ask_rebase(&mut self) {
+        let Some(branch) = self.branches.branch().cloned() else {
+            return;
+        };
+        let name = printable(branch.name.as_bytes());
+        let Some(current) = self.status.branch.clone() else {
+            self.say("Switch to a branch first.");
+            return;
+        };
+        if branch.current {
+            self.say("Choose the branch to rebase onto, not the one you are on.");
+            return;
+        }
+        if branch.merged {
+            self.say(format!("{name} is already in {current}."));
+            return;
+        }
+        let mut detail = vec![format!(
+            "Your commits that {name} lacks are made again on it."
+        )];
+        if let Some(upstream) = &self.status.upstream {
+            let upstream = printable(upstream.as_bytes());
+            detail.push(format!(
+                "If some are on {upstream}, P then asks to replace it."
+            ));
+        }
+        detail.push("z takes it back.".to_owned());
+        self.ask(
+            format!("Rebase {current} onto {name}?"),
+            detail,
+            Effect::Rebase(Box::new(branch)),
+        );
+    }
+
+    fn ask_update(&mut self) {
+        let Some(current) = self.status.branch.clone() else {
+            self.say("Switch to a branch first.");
+            return;
+        };
+        let Some(base) = sync::main_branch(&self.branches.list) else {
+            self.say("No main branch was found. Select one and press r or M.");
+            return;
+        };
+        if base == current {
+            self.say(format!(
+                "{current} is the main branch. p gets its new commits."
+            ));
+            return;
+        }
+        let shown = printable(base.as_bytes());
+        let update = |merge| Effect::Update {
+            base: base.clone(),
+            merge,
+        };
+        self.mode = Mode::Choose {
+            question: format!("Get the newest {shown} into {current}?"),
+            detail: vec![
+                "r  rebase: your commits are made again on top".to_owned(),
+                "m  merge: a merge commit joins them".to_owned(),
+                "esc  not now".to_owned(),
+            ],
+            choices: vec![('r', "rebase", update(false)), ('m', "merge", update(true))],
+        };
+    }
+
+    /// `p`: a pull, or a choice when both sides have new commits.
+    pub(super) fn pull(&mut self) -> Option<Effect> {
+        let status = &self.status;
+        let diverged = status.ahead > 0 && status.behind > 0;
+        let (Some(upstream), true) = (&status.upstream, diverged) else {
+            return Some(Effect::Pull);
+        };
+        let upstream = printable(upstream.as_bytes());
+        self.mode = Mode::Choose {
+            question: format!("Bring the new commits of {upstream} into yours?"),
+            detail: vec![
+                "r  rebase: your commits are made again on top".to_owned(),
+                "m  merge: a merge commit joins them".to_owned(),
+                "After your own rebase or amend, use P to replace it.".to_owned(),
+                "esc  not now".to_owned(),
+            ],
+            choices: vec![
+                ('r', "rebase", Effect::Integrate { merge: false }),
+                ('m', "merge", Effect::Integrate { merge: true }),
+            ],
+        };
+        None
     }
 
     fn ask_delete(&mut self) {
