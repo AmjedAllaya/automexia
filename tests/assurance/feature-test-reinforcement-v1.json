@@ -1059,6 +1059,8 @@
         "extensions/git-screen/src/patch.rs",
         "extensions/git-screen/src/pick.rs",
         "extensions/git-screen/src/screen/line_tests.rs",
+        "extensions/git-screen/src/history.rs",
+        "extensions/git-screen/src/screen/history_tests.rs",
         "extensions/git-screen/src/property_tests.rs",
         "extensions/git-screen/benches/screen.rs"
       ],
