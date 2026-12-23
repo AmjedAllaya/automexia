@@ -66,6 +66,7 @@ the change one at a time.
 | `d` | In the stashes: drop one, after asking | `git stash drop` |
 | `y` | In the history: copy the commit onto your branch, after asking | `git cherry-pick` |
 | `b` | Show who last changed each line of the file | `git blame` |
+| `i` | In the history: tidy your commits from the selected one | `git rebase -i` |
 | `/` | In the history: search | `git log` |
 | `a` | In the history: show every branch | `git log --all` |
 | `t` | In the history: revert the commit, after asking | `git revert` |
@@ -212,6 +213,24 @@ each run of lines; the line below the file names the selected line's commit.
 In the history, `b` shows the file as it was at the selected commit: the first
 one it changed, or the one you have scrolled to while reading the change.
 
+## Tidying commits
+
+Before you share a branch, select the oldest commit you want to change in the
+history and press `i`. The commits from there to the newest are listed, oldest
+first, as Git replays them.
+
+- `p` keeps a commit, `s` joins it into the one above with both messages, `f`
+  joins it and drops its message, `r` asks for a new message and `d` drops it.
+- `J` and `K` move the selected commit down or up.
+- `Enter` shows the history this would make, newest first, and asks. `n` goes
+  back to the list.
+
+Git opens your editor for the messages it needs. A clash stops the rebase: solve
+it as in [Conflicts](#conflicts), then press `C`, or `X` to give up. `z` takes
+the whole tidying back while it is not pushed. Lists with merges are refused,
+and so are commits of `main` that are already shared. Tidying shared commits of
+another branch makes `P` ask to replace its remote branch.
+
 ## Setting work aside
 
 `s` in the changes puts them away for later: `a` takes every change, new files
@@ -288,5 +307,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Reordering or squashing commits, worktrees and pull requests are not part of
-this screen. Use `git` for them.
+Worktrees, submodules and pull requests are not part of this screen. Use
+`git` for them.

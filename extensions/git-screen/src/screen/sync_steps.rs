@@ -7,9 +7,11 @@ use crate::history::Commit;
 use crate::status::Status;
 use crate::sync::{self, Replacement};
 use crate::text::printable;
+use crate::tidy::{self, Plan};
 use crate::undo::Record;
 
-use super::model::Effect;
+use super::model::{Effect, Mode};
+use super::tidy::Tidy;
 use super::{Handover, Session};
 
 impl Session<'_> {
@@ -252,6 +254,49 @@ impl Session<'_> {
             ));
         }
         self.record_copy(current, previous, commit.title.clone())
+    }
+
+    /// Open the list of commits from `oldest` to tidy.
+    pub(super) fn begin_tidy(&mut self, oldest: &str) -> Result<(), Failure> {
+        branch::finish_first(&self.git)?;
+        let current = sync::current(&self.git)?;
+        let plan = tidy::read(&self.git, oldest)?;
+        if plan.published && branch::MAIN_NAMES.contains(&current.as_str()) {
+            return Err(Failure(format!(
+                "Those commits are already shared on {}, so they stay as they are.",
+                printable(current.as_bytes())
+            )));
+        }
+        self.model.mode = Mode::Tidy(Box::new(Tidy { plan, selected: 0 }));
+        Ok(())
+    }
+
+    pub(super) fn tidy(
+        &mut self,
+        plan: &Plan,
+        terminal: &mut dyn Handover,
+    ) -> Result<String, Failure> {
+        branch::finish_first(&self.git)?;
+        let current = sync::current(&self.git)?;
+        let previous = actions::head(&self.git)?.unwrap_or_default();
+        if plan.items.iter().all(|item| item.hash != previous) {
+            return Err(Failure(
+                "The branch changed meanwhile. Choose the commit again.".to_owned(),
+            ));
+        }
+        let succeeded = terminal.run(tidy::command(&self.git, plan)?)?;
+        if !succeeded {
+            return Err(Failure(
+                if crate::checks::unfinished_operation(self.git.git_dir()).is_some() {
+                    "The rebase stopped. Solve it in Changes, then C goes on; X aborts."
+                } else {
+                    "The commits were left as they are."
+                }
+                .to_owned(),
+            ));
+        }
+        self.record_rebase(current, previous, "the new order")
+            .map(|said| said.replacen("Rebased", "Tidied", 1))
     }
 
     /// Write down a commit copied onto `current`.

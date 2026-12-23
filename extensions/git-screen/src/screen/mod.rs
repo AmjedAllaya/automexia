@@ -12,6 +12,7 @@ pub mod model;
 pub mod stashes;
 mod sync_steps;
 pub mod terminal;
+pub mod tidy;
 pub mod view;
 
 #[cfg(test)]
@@ -30,6 +31,8 @@ mod line_tests;
 mod stash_tests;
 #[cfg(test)]
 mod sync_tests;
+#[cfg(test)]
+mod tidy_tests;
 
 use std::fs;
 use std::io::{self, Write};
@@ -435,6 +438,8 @@ impl<'host> Session<'host> {
             }
             Effect::CherryPick(commit) => self.copy(&commit, terminal)?,
             Effect::Blame(asked) => return self.blame(asked).map(|()| None),
+            Effect::BeginTidy(oldest) => return self.begin_tidy(&oldest).map(|()| None),
+            Effect::Tidy(plan) => self.tidy(&plan, terminal)?,
             Effect::Rebase(onto) => self.rebase(&onto, terminal)?,
             Effect::Update { base, merge } => self.update(&base, merge, terminal)?,
             Effect::Integrate { merge } => self.integrate(merge, terminal)?,

@@ -22,6 +22,7 @@
 //! * [`sync`] fetches, rebases, updates a branch and safely replaces a remote one.
 //! * [`stash`] sets changes aside and brings them back.
 //! * [`blame`] says who last changed each line.
+//! * [`tidy`] reorders, joins, rewords or drops the newest commits.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod actions;
@@ -40,6 +41,7 @@ pub mod stash;
 pub mod status;
 pub mod sync;
 pub mod text;
+pub mod tidy;
 pub mod undo;
 
 #[cfg(test)]
