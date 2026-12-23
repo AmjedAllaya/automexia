@@ -8,16 +8,30 @@
 
 pub use automexia_review::{ID, MANIFEST};
 
+use std::path::PathBuf;
+
 use automexia_review::command::{provider, HostFacts};
+use automexia_review::suggest::Files;
 
 use crate::automexia::extension_host::Registration;
-use crate::automexia::{desktop_open, state};
+use crate::automexia::{desktop_open, private_fs, state};
 
 /// The person's explicit choice in the extension list, or the manifest's
 /// default. A machine without a configuration directory keeps the default.
-fn enabled() -> bool {
+pub(super) fn enabled() -> bool {
     state::explicit_choice(&MANIFEST).unwrap_or(MANIFEST.default_enabled)
 }
+
+/// Where comments drafted by AI apps wait for the person.
+pub(super) fn drafts() -> Option<PathBuf> {
+    Some(rio_backend::config::product::try_config_dir_path()?.join("review-drafts"))
+}
+
+pub(super) const FILES: Files = Files {
+    ensure_folder: private_fs::extension_folder,
+    read: private_fs::extension_read,
+    write: private_fs::extension_write,
+};
 
 /// The extension's offer to the extension host.
 pub fn registration() -> Registration {
@@ -28,6 +42,8 @@ pub fn registration() -> Registration {
             enabled,
             present_help: crate::cli::present_help,
             open_address: desktop_open::open,
+            drafts,
+            files: FILES,
         })),
     }
 }

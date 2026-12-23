@@ -3,11 +3,13 @@
 use automexia_git_screen::screen::keys::Key;
 use automexia_git_screen::screen::view::text;
 
+use super::drafted::Drafted;
 use super::model::{Effect, Mode, Model, Notice};
 use super::{perform, view};
 use crate::fixtures::{As, Fake};
 use crate::gh::Source;
 use crate::inbox::seconds;
+use crate::suggest::Suggestions;
 
 fn now() -> u64 {
     seconds("2026-12-23T09:00:00Z")
@@ -649,4 +651,117 @@ fn with_no_account_the_screen_says_how_to_sign_in() {
         &model.notice,
         Some(Notice::Error(text)) if text.contains("glab auth login")
     ));
+}
+
+/// #41 with a comment an app drafted on the line it adds.
+fn with_a_draft(folder: &std::path::Path) -> (Model, Fake, Vec<Source>, Drafted) {
+    let held = Suggestions::new(folder.join("drafts"), crate::fixtures::files());
+    let (mut model, host, sources) = opened();
+    press(&mut model, &sources, &[Key::Enter]);
+    let pull = model.pull.as_ref().expect("a pull request");
+    let line = super::content::anchors(pull, "src/auth/token.rs")
+        .into_iter()
+        .find(|anchor| anchor.line == 31 && !anchor.old_side)
+        .expect("the added line");
+    held.add(
+        "github.com",
+        "acme/web#41",
+        "codex",
+        &line,
+        "Handle the error.",
+    )
+    .expect("drafted");
+    let mut drafted = Drafted::new(Some(held));
+    drafted.offer(&mut model, &sources);
+    (model, host, sources, drafted)
+}
+
+fn waiting(folder: &std::path::Path) -> usize {
+    Suggestions::new(folder.join("drafts"), crate::fixtures::files())
+        .list("github.com", "acme/web#41")
+        .expect("listed")
+        .len()
+}
+
+#[test]
+fn a_drafted_comment_is_shown_as_such_and_kept_until_dealt_with() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let (mut model, host, sources, mut drafted) = with_a_draft(folder.path());
+    assert_eq!(
+        model.notice,
+        Some(Notice::Info(
+            "1 drafted comment was added. It is sent only if you send it.".to_owned()
+        ))
+    );
+    press(&mut model, &sources, &[Key::Enter]);
+    let code = screen(&mut model, 100, 30);
+    for part in ["codex drafted this, not sent:", "Handle the error."] {
+        assert!(code.contains(part), "{part}\n{code}");
+    }
+    // Reading it again adds nothing twice.
+    drafted.offer(&mut model, &sources);
+    assert_eq!(model.drafts["acme/web#41"].remarks.len(), 1);
+    // Untouched, it is kept, so leaving needs no second thought.
+    press(&mut model, &sources, &[Key::Escape, Key::Escape]);
+    assert_eq!(model.key(&Key::Char('q')), Some(Effect::Quit));
+    drafted.forget(&mut model);
+    assert_eq!(waiting(folder.path()), 1);
+
+    // Deleting it forgets it.
+    press(&mut model, &sources, &[Key::Enter, Key::Char('S')]);
+    press(
+        &mut model,
+        &sources,
+        &[Key::Down, Key::Down, Key::Down, Key::Char('x')],
+    );
+    assert!(model.drafts.is_empty(), "{:?}", model.drafts);
+    drafted.forget(&mut model);
+    assert_eq!(waiting(folder.path()), 0);
+    assert!(sent(&host).is_empty());
+}
+
+#[test]
+fn a_drafted_comment_goes_out_only_with_the_persons_review() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let (mut model, host, sources, mut drafted) = with_a_draft(folder.path());
+    drafted.forget(&mut model);
+    assert!(sent(&host).is_empty());
+    assert_eq!(waiting(folder.path()), 1);
+    // Approve takes no words.
+    press(
+        &mut model,
+        &sources,
+        &[Key::Char('S'), Key::Down, Key::Enter],
+    );
+    drafted.forget(&mut model);
+    let (_, body) = sent(&host).pop().expect("a review");
+    assert_eq!(body["comments"][0]["body"], "Handle the error.");
+    assert_eq!(waiting(folder.path()), 0);
+}
+
+#[test]
+fn the_review_page_points_out_what_an_app_drafted_until_you_change_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let (mut model, _, sources, _) = with_a_draft(folder.path());
+    press(&mut model, &sources, &[Key::Char('S')]);
+    let page = screen(&mut model, 100, 30);
+    for part in [
+        "1 comment drafted by an app: read before sending.",
+        "src/auth/token.rs:31  (codex) Handle the error.",
+    ] {
+        assert!(page.contains(part), "{part}\n{page}");
+    }
+    // Changed, the words are yours.
+    press(
+        &mut model,
+        &sources,
+        &[Key::Down, Key::Down, Key::Down, Key::Enter],
+    );
+    write(&mut model, &sources, " Please.");
+    if model.mode != Mode::Submit {
+        press(&mut model, &sources, &[Key::Char('S')]);
+    }
+    let page = screen(&mut model, 100, 30);
+    assert!(page.contains("Handle the error. Please."), "{page}");
+    assert!(!page.contains("drafted by"), "{page}");
 }

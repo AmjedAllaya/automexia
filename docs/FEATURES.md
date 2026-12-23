@@ -27,6 +27,7 @@ unlisted product capability is available.
 | Git screen | `amx git` shows changed files, diffs and warnings, and stages, commits, pushes, pulls and undoes from the keyboard with the installed Git; `--all` lists what is unsaved or unpushed in every repository under a folder, and `--practice` teaches the keys on a made-up repository | [Git screen](user-guide/git-screen.md) |
 | Reviews | `amx review` lists the pull requests waiting for you across your accounts, searches them, sends your review, merges, and reads them with their checks and changes, through the GitHub CLI; off until turned on | [Reviews](user-guide/review.md) |
 | Chats | `amx chat` keeps copies of ChatGPT, Claude and Gemini chats from their exports, to search, mark and write to Markdown, on your computer only | [Chats](user-guide/chats.md) |
+| AI app connector | `amx mcp` lets Claude, Codex, Gemini and other apps list and read your reviews, draft comments only you send, and save a chat; off until turned on | [Connector](user-guide/connector.md) |
 | Repository navigation | `amx repo` opens GitHub.com/GitLab.com repository or issue pages from local Git metadata, with offline preview | [Open a repository](user-guide/open-repository.md) |
 | Agent workspace | First version, off by default: shows which AI coding agent pane is working or waiting and answers approvals from one terminal board | [Agent workspace](user-guide/agent-workspace.md) |
 | Local and inline images | Bounded local raster preview plus Sixel, Kitty, and iTerm2 protocol images | [Image previews](IMAGE-PREVIEWS.md) |

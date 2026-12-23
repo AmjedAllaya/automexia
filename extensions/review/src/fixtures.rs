@@ -312,3 +312,16 @@ impl Host for Fake {
         Ok(())
     }
 }
+
+/// Ordinary files, where the application gives private ones.
+pub(crate) fn files() -> crate::suggest::Files {
+    crate::suggest::Files {
+        ensure_folder: |folder| {
+            std::fs::create_dir_all(folder).map_err(|error| error.to_string())
+        },
+        read: |path, _| std::fs::read(path).map_err(|error| error.to_string()),
+        write: |path, bytes| {
+            std::fs::write(path, bytes).map_err(|error| error.to_string())
+        },
+    }
+}

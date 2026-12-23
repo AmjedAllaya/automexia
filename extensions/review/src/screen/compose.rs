@@ -107,8 +107,19 @@ pub fn submit(
                 plural(pull.files.len() as u64, "file"),
             ),
         ),
-        Line::new(),
     ];
+    // They go out under your name, so they are pointed out before that.
+    let drafted = draft
+        .remarks
+        .iter()
+        .filter(|one| one.drafted_by().is_some());
+    let drafted = drafted.count();
+    if drafted > 0 {
+        let many = plural(drafted as u64, "comment");
+        let said = format!("{many} drafted by an app: read before sending.");
+        lines.push(line(Style::Warning, said));
+    }
+    lines.push(Line::new());
     let mut chosen = 0;
     let row_of = |lines: &mut Vec<Line>, row: usize, text: String| {
         let selected = row == model.submit_row;
@@ -146,8 +157,11 @@ pub fn submit(
         } else {
             "(line gone) "
         };
+        let by = remark
+            .drafted_by()
+            .map_or_else(String::new, |by| format!("({by}) "));
         let words = remark.body.lines().next().unwrap_or_default();
-        let text = format!("{}:{}  {gone}{words}", remark.on.path, remark.on.line);
+        let text = format!("{}:{}  {gone}{by}{words}", remark.on.path, remark.on.line);
         let row = Decision::ALL.len() + at;
         chosen = row_of(&mut lines, row, text).unwrap_or(chosen);
     }

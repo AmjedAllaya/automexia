@@ -4,18 +4,16 @@
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
-use std::thread;
 
 use automexia_extension_api::integration::{CommandProvider, CommandSurface};
 use automexia_git_screen::command::hold;
 use clap::error::ErrorKind;
 use clap::Parser;
 
-use crate::azure::cli as az;
+use crate::accounts::{Installed, NONE_FOUND};
 use crate::forge::Source;
-use crate::gh::Cli;
-use crate::gitlab::cli as glab;
 use crate::screen::{self, model::Model, view};
+use crate::suggest::{Files, Suggestions};
 
 /// The command word the application routes to this extension.
 pub const NAME: &str = "review";
@@ -32,6 +30,10 @@ pub struct HostFacts {
     pub present_help: fn(&str) -> String,
     /// Open a web address in the person's browser.
     pub open_address: fn(&str) -> io::Result<()>,
+    /// Where comments drafted by AI apps wait.
+    pub drafts: fn() -> Option<PathBuf>,
+    /// How private files are handled.
+    pub files: Files,
 }
 
 /// List the pull requests and merge requests waiting for your review, yours
@@ -97,53 +99,6 @@ impl CommandProvider for Provider {
     }
 }
 
-const NONE_FOUND: &str = "Reviews work through the GitHub CLI (gh), the GitLab CLI \
-(glab) or the Azure CLI (az), and none was found on PATH. Install gh from \
-https://cli.github.com, glab from https://gitlab.com/gitlab-org/cli or az from \
-https://aka.ms/installazurecli, sign in, then try again.";
-
-/// The programs of the services that are installed.
-struct Installed {
-    github: Option<Cli>,
-    gitlab: Option<PathBuf>,
-    azure: Option<az::Launch>,
-}
-
-impl Installed {
-    fn find() -> Self {
-        Self {
-            github: Cli::find().ok(),
-            gitlab: glab::find().ok(),
-            azure: az::find().ok(),
-        }
-    }
-
-    fn any(&self) -> bool {
-        self.github.is_some() || self.gitlab.is_some() || self.azure.is_some()
-    }
-
-    /// Every signed-in account of each of them, asked at once.
-    fn accounts(self, open: fn(&str) -> io::Result<()>) -> Vec<Source> {
-        let Self {
-            github,
-            gitlab,
-            azure,
-        } = self;
-        thread::scope(|scope| {
-            let gitlab = scope.spawn(|| {
-                gitlab.map_or_else(Vec::new, |program| glab::sources(&program))
-            });
-            let azure = scope.spawn(|| {
-                azure.map_or_else(Vec::new, |launch| az::sources(&launch, open))
-            });
-            let mut sources = github.map_or_else(Vec::new, |github| github.sources());
-            sources.extend(gitlab.join().unwrap_or_default());
-            sources.extend(azure.join().unwrap_or_default());
-            sources
-        })
-    }
-}
-
 /// The list as text, or why there is none.
 fn print(sources: &[Source]) -> Result<String, String> {
     let mut model = Model::default();
@@ -170,7 +125,8 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
         let _ = io::stdout().lock().write_all(text.as_bytes());
         return Ok(());
     }
-    screen::run(|| installed.accounts(open))
+    let drafts = (host.drafts)().map(|folder| Suggestions::new(folder, host.files));
+    screen::run(|| installed.accounts(open), drafts)
         .map_err(|error| format!("The screen stopped: {error}"))
 }
 
@@ -183,6 +139,8 @@ mod tests {
             enabled,
             present_help: str::to_owned,
             open_address: |_| Ok(()),
+            drafts: || None,
+            files: crate::fixtures::files(),
         }
     }
 

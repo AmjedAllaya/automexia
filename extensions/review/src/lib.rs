@@ -25,9 +25,11 @@
 //! * [`merge`] says whether and how one can be merged, and merges it.
 //! * [`checks`] reads why a check failed and runs failed jobs again.
 //! * [`threads`] replies to conversations on lines and resolves them.
+//! * [`suggest`] keeps comments an AI app drafted until you send or delete them.
 //! * `markup` takes out what a description holds for a web page only.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
+pub mod accounts;
 pub mod azure;
 pub mod checks;
 pub mod command;
@@ -43,6 +45,7 @@ pub mod reading;
 mod run;
 pub mod screen;
 pub mod submit;
+pub mod suggest;
 pub mod threads;
 
 #[cfg(test)]

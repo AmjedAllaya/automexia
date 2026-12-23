@@ -2133,6 +2133,119 @@
           "rationale": "CI compiles the code; it has not been exercised natively on macOS."
         }
       }
+    },
+    {
+      "id": "connector",
+      "title": "AI app connector: read reviews, draft comments and save chats over the Model Context Protocol",
+      "components": [
+        "extensions/connector",
+        "extensions/review",
+        "apps/automexia-terminal"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/user-guide/connector.md"
+        ],
+        "reference": [
+          "docs/CLI-REFERENCE.md#ai-app-connector"
+        ],
+        "explanation": [
+          "docs/adr/0126-ai-app-connector.md"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "pr",
+          "evidence": [
+            "extensions/review/src/screen/content.rs",
+            "extensions/review/src/screen/tests.rs"
+          ],
+          "rationale": "The server is read by programs. A drafted comment is named in words on the review screen, not by colour alone. No screen reader has been run against the screen."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "extensions/connector/src/tests.rs",
+            "extensions/review/src/suggest.rs",
+            "extensions/review/src/screen/tests.rs",
+            "apps/automexia-terminal/tests/connector_command.rs"
+          ],
+          "rationale": "Both protocol eras and every tool are driven against a made-up service, and the built executable is started the way an app starts it."
+        },
+        "security": {
+          "level": "pr",
+          "evidence": [
+            "extensions/connector/src/tools.rs",
+            "extensions/connector/src/tests.rs",
+            "extensions/review/src/suggest.rs",
+            "apps/automexia-terminal/src/automexia/builtins/connector.rs",
+            "docs/adr/0126-ai-app-connector.md"
+          ],
+          "rationale": "Off until turned on, no tool changes anything on a service, messages and answers are bounded, pull request text is marked as written by others, and drafts are private files sent only by the person."
+        },
+        "performance": {
+          "level": "controlled",
+          "evidence": [
+            "extensions/connector/benches/connector.rs"
+          ],
+          "rationale": "Listing tools and reading a large change are benchmarked on demand. The server runs in its own process, never on the terminal's input, PTY, resize or renderer paths."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "extensions/connector/src/protocol.rs",
+            "extensions/connector/src/tools.rs",
+            "extensions/connector/src/render.rs",
+            "extensions/review/src/suggest.rs"
+          ],
+          "rationale": "Message, answer, remembered pull request and draft sizes and counts are bounded, and the server ends with its input."
+        },
+        "storage_hygiene": {
+          "level": "pr",
+          "evidence": [
+            "extensions/review/src/suggest.rs",
+            "apps/automexia-terminal/src/automexia/builtins/connector.rs"
+          ],
+          "rationale": "One private file for each drafted comment, removed once it is sent or deleted, under a fixed limit."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "extensions/connector/src/tests.rs",
+            "extensions/review/src/suggest.rs"
+          ],
+          "rationale": "Unreadable and oversized messages are answered with an error and the server goes on; a damaged draft is left out."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "rationale": "Nothing is drawn; a drafted comment uses the review screen's existing text styles."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#windows-compile"
+          ],
+          "rationale": "CI compiles the code; no AI app has started it on native Windows."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            "extensions/connector/src/tests.rs",
+            "apps/automexia-terminal/tests/connector_command.rs",
+            ".github/workflows/ci.yml#quality"
+          ],
+          "rationale": "Unit, property and command tests run in the pull request quality job."
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#macos-compile"
+          ],
+          "rationale": "CI compiles the code; it has not been exercised natively on macOS."
+        }
+      }
     }
   ]
 }

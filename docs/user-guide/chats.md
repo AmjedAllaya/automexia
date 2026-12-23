@@ -8,6 +8,10 @@ Nothing signs in anywhere. You download an export from the service, and Chats
 reads the file. A saved chat shows the day of its last message and changes only
 when you import a newer export.
 
+With the [AI app connector](connector.md), you can also ask an app to save the
+chat you are in: "Save this chat to Automexia". That copy is what the app sent,
+and saving it again under the same title replaces it.
+
 ## Get your export
 
 | Service | Where | What you get |

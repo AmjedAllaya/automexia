@@ -99,6 +99,7 @@ automexia-agent-workspace = { workspace = true }
 automexia-ecosystem = { workspace = true }
 automexia-ecosystem-runtime = { workspace = true }
 automexia-chats = { workspace = true }
+automexia-connector = { workspace = true }
 automexia-git-screen = { workspace = true }
 automexia-review = { workspace = true }
 automexia-update = { workspace = true }
