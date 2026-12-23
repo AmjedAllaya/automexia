@@ -163,7 +163,7 @@ fn a_branch_is_started_only_after_yes_in_a_clone_of_its_repository() {
     model.work.here = Some(setup.clone.clone());
     press(&mut model, &sources, &[Key::Char('i'), Key::Char('b')]);
     let asked = screen(&mut model);
-    let question = "Make 12-fix-login-button from origin/main and switch to it? y / n";
+    let question = "Switch to new 12-fix-login-button from origin/main? y / n";
     assert!(asked.contains(question), "{asked}");
 
     press(&mut model, &sources, &[Key::Char('n')]);
@@ -208,5 +208,14 @@ fn a_work_item_is_started_in_any_repository_of_its_project() {
     model.work.here = Some(setup.clone.clone());
     press(&mut model, &sources, &[Key::Char('i'), Key::Char('b')]);
     let asked = screen(&mut model);
-    assert!(asked.contains("Make 31-keep-the-basket"), "{asked}");
+    assert!(
+        asked.contains("Switch to new 31-keep-the-basket"),
+        "{asked}"
+    );
+    // A long name is shortened so that the question stays whole.
+    model.confirm = None;
+    model.work.assigned.issues[0].title = "word ".repeat(30);
+    press(&mut model, &sources, &[Key::Char('b')]);
+    let asked = screen(&mut model);
+    assert!(asked.contains("from origin/main? y / n"), "{asked}");
 }
