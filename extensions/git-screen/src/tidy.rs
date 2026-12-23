@@ -2,7 +2,6 @@
 //! drop, written as the to-do list of `git rebase --interactive`.
 
 use std::fs;
-use std::path::Path;
 use std::process::Command;
 
 use crate::actions::{self, Failure};
@@ -195,10 +194,12 @@ pub fn command(git: &Git, plan: &Plan) -> Result<Command, Failure> {
     fs::create_dir_all(&folder)?;
     let todo = folder.join("rebase-todo");
     fs::write(&todo, plan.todo())?;
-    // Git's shell takes forward slashes on Windows too.
-    let path = shell_path(&todo).ok_or_else(|| {
+    // Git names its folder with forward slashes, which its shell takes on
+    // every platform.
+    let private = git.git_dir().to_str().ok_or_else(|| {
         Failure("The repository's path cannot be passed to Git.".to_owned())
     })?;
+    let path = format!("{private}/automexia/rebase-todo");
     let mut command = git.command(["rebase", "--interactive", "--autostash"]);
     match &plan.base {
         Some(base) => command.arg(base),
@@ -207,15 +208,6 @@ pub fn command(git: &Git, plan: &Plan) -> Result<Command, Failure> {
     // Git copies the list over its own instead of opening an editor for it.
     command.env("GIT_SEQUENCE_EDITOR", format!("cp {}", quoted(&path)));
     Ok(command)
-}
-
-fn shell_path(path: &Path) -> Option<String> {
-    let text = path.to_str()?;
-    Some(if cfg!(windows) {
-        text.replace('\\', "/")
-    } else {
-        text.to_owned()
-    })
 }
 
 #[cfg(test)]
