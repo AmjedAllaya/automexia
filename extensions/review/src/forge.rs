@@ -6,6 +6,7 @@ use std::io;
 use crate::commits::Commit;
 use crate::fix::Change;
 use crate::inbox::Item;
+use crate::issues::{Discussion, Issue};
 use crate::merge::{Gate, Merged, Method};
 use crate::pull::{ChangedFile, PullRequest};
 use crate::submit::Review;
@@ -247,6 +248,25 @@ pub trait Forge: Send + Sync {
 
     /// Show a pull request in the web browser.
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error>;
+
+    /// Open issues assigned to this account, without their account, and
+    /// whether there were more than are listed.
+    fn assigned(&self) -> Result<(Vec<Issue>, bool), Error> {
+        let why = format!("{} issues are read on the web.", self.kind().name());
+        Err(Error::Refused(why))
+    }
+
+    /// What has been written about one of them.
+    fn discussion(&self, issue: &Issue) -> Result<Discussion, Error> {
+        let _ = issue;
+        Err(Error::Unreadable("the issue"))
+    }
+
+    /// Show an issue in the web browser.
+    fn browse_issue(&self, issue: &Issue) -> Result<(), Error> {
+        let _ = issue;
+        Err(Error::Unreadable("the issue"))
+    }
 }
 
 /// An account to ask.

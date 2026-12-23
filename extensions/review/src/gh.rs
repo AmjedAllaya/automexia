@@ -56,6 +56,8 @@ pub trait Host: Send + Sync {
     ) -> Result<(), Error>;
     /// Show a pull request in the web browser.
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error>;
+    /// Show an issue in the web browser.
+    fn browse_issue(&self, repository: &str, number: u64) -> Result<(), Error>;
 }
 
 /// An access token, which is never shown.
@@ -210,6 +212,20 @@ impl Cli {
     }
 
     /// `repository` as the CLI's `--repo` takes it.
+    /// `gh pr view --web`, or the same for an issue.
+    fn view_on_the_web(
+        &self,
+        what: &str,
+        repository: &str,
+        number: u64,
+    ) -> Result<(), Error> {
+        let number = number.to_string();
+        let repository = self.repository_argument(repository);
+        let arguments =
+            [what, "view", &number, "--repo", &repository, "--web"].map(OsString::from);
+        capture(self.command(&arguments)?, MAX_ANSWER_BYTES, DEADLINE).map(|_| ())
+    }
+
     fn repository_argument(&self, repository: &str) -> String {
         match self.host.as_deref() {
             Some(host) if host != PUBLIC_HOST => format!("{host}/{repository}"),
@@ -369,11 +385,11 @@ impl Host for Cli {
     }
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
-        let number = number.to_string();
-        let repository = self.repository_argument(repository);
-        let arguments =
-            ["pr", "view", &number, "--repo", &repository, "--web"].map(OsString::from);
-        capture(self.command(&arguments)?, MAX_ANSWER_BYTES, DEADLINE).map(|_| ())
+        self.view_on_the_web("pr", repository, number)
+    }
+
+    fn browse_issue(&self, repository: &str, number: u64) -> Result<(), Error> {
+        self.view_on_the_web("issue", repository, number)
     }
 }
 

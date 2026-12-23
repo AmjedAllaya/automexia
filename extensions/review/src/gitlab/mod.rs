@@ -11,6 +11,7 @@
 mod ci;
 pub mod cli;
 mod inbox;
+mod issues;
 mod load;
 mod merge;
 mod write;
@@ -28,6 +29,7 @@ use crate::commits::Commit;
 use crate::fix::Change;
 use crate::forge::{Error, Forge, Found, Kind, Verb};
 use crate::inbox::is_project;
+use crate::issues::{Discussion, Issue};
 use crate::merge::{Gate, Merged, Method};
 use crate::pull::{ChangedFile, PullRequest};
 use crate::submit::Review;
@@ -45,6 +47,8 @@ pub trait Api: Send + Sync {
         -> Result<Vec<u8>, Error>;
     /// Show a merge request in the web browser.
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error>;
+    /// Show an issue in the web browser.
+    fn browse_issue(&self, repository: &str, number: u64) -> Result<(), Error>;
 }
 
 /// An account in one of GitLab's answers.
@@ -191,5 +195,17 @@ impl Forge for GitLab {
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
         self.api.browse(repository, number)
+    }
+
+    fn assigned(&self) -> Result<(Vec<Issue>, bool), Error> {
+        issues::assigned(self.api.as_ref())
+    }
+
+    fn discussion(&self, issue: &Issue) -> Result<Discussion, Error> {
+        issues::discussion(self.api.as_ref(), issue)
+    }
+
+    fn browse_issue(&self, issue: &Issue) -> Result<(), Error> {
+        self.api.browse_issue(&issue.repository, issue.number)
     }
 }

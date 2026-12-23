@@ -243,6 +243,21 @@ impl Api for Fake {
             json!({"value": [status(1, "failed"), status(2, "succeeded")]})
         } else if path.ends_with("/policy/evaluations") {
             state.policies.clone().unwrap_or_else(policies)
+        } else if path == "_apis/wit/workitems" {
+            json!({"value": [{"id": 31, "fields": {
+                "System.TeamProject": "Web Shop",
+                "System.Title": "Keep the basket",
+                "System.ChangedDate": "2026-12-22T11:00:00.5Z",
+                "System.Tags": "shop; basket",
+            }}]})
+        } else if path == "_apis/wit/workitems/31" {
+            let description = "<div>It empties.</div><div>Every night.</div>";
+            json!({"id": 31, "fields": {"System.Description": description}})
+        } else if path == "Web%20Shop/_apis/wit/workItems/31/comments" {
+            json!({"comments": [{
+                "text": "<p>Seen twice.</p>",
+                "createdBy": {"displayName": "Sam Lee"},
+            }]})
         } else if path == "Web%20Shop/_apis/git/repositories/api" {
             json!({"defaultBranch": "refs/heads/main"})
         } else if path.ends_with("/builds/900/timeline") {
@@ -269,6 +284,10 @@ impl Api for Fake {
         _query: &[(&str, &str)],
         body: Option<&[u8]>,
     ) -> Result<Vec<u8>, Error> {
+        // A question that is asked with a body changes nothing.
+        if path == "_apis/wit/wiql" {
+            return Ok(json!({"workItems": [{"id": 31}]}).to_string().into_bytes());
+        }
         let mut state = self.state();
         // One that is not JSON is recorded as nothing, which no test expects.
         let body: Value = body

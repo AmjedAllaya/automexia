@@ -11,10 +11,11 @@ use crate::gh::Host;
 use crate::inbox::{
     self, is_repository, login, seconds, Group, Item, Person, State, PER_GROUP,
 };
+use crate::issues::{Discussion, Issue};
 use crate::merge::{self, Gate, Merged, Method};
 use crate::pull::{self, ChangedFile, PullRequest};
 use crate::submit::{self, Review};
-use crate::{checks, threads};
+use crate::{checks, github_issues, threads};
 
 /// What the inbox asks of each account.
 const GROUPS: [(Group, &str); 3] = [
@@ -232,5 +233,20 @@ impl Forge for GitHub {
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
         self.0.browse(repository, number)
+    }
+
+    fn assigned(&self) -> Result<(Vec<Issue>, bool), Error> {
+        github_issues::assigned(self.0.as_ref())
+    }
+
+    fn discussion(&self, issue: &Issue) -> Result<Discussion, Error> {
+        github_issues::discussion(self.0.as_ref(), issue)
+    }
+
+    fn browse_issue(&self, issue: &Issue) -> Result<(), Error> {
+        if !inbox::is_repository(&issue.repository) {
+            return Err(Error::Unreadable("the issue"));
+        }
+        self.0.browse_issue(&issue.repository, issue.number)
     }
 }
