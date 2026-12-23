@@ -19,12 +19,12 @@ use super::settings::Settings;
 // the spool directory a pane's hooks write requests to, the pane's identity
 // (`<instance>-<route>`), `defer` or `deny` for when Automexia cannot be asked,
 // and the user's switch for hooks to explain on stderr why they stayed silent.
-use crate::hook::{DEBUG_ENV, ON_ERROR_ENV, PANE_ENV, SPOOL_ENV};
+use crate::hook::{CHECKPOINTS_ENV, DEBUG_ENV, ON_ERROR_ENV, PANE_ENV, SPOOL_ENV};
 use crate::installer::CLI_ENV;
 
 /// Every variable the extension owns.
 ///
-/// The four assigned ones are set for each pane and cleared at startup, so a
+/// The assigned ones are set for each pane and cleared at startup, so a
 /// copy inherited from an outer Automexia pane never makes an inner Automexia
 /// report to the wrong place. `/p` converts a path between Windows and Linux
 /// form in both directions across WSL interop; a plain name is copied as it is
@@ -35,6 +35,7 @@ pub(super) const OWNED_VARIABLES: &[OwnedVariable] = &[
     OwnedVariable::assigned(SPOOL_ENV, WslForwarding::PathConverted),
     OwnedVariable::assigned(PANE_ENV, WslForwarding::Copied),
     OwnedVariable::assigned(ON_ERROR_ENV, WslForwarding::Copied),
+    OwnedVariable::assigned(CHECKPOINTS_ENV, WslForwarding::Copied),
     OwnedVariable::assigned(CLI_ENV, WslForwarding::PathConverted),
     OwnedVariable::user_switch(DEBUG_ENV, WslForwarding::Copied),
 ];
@@ -102,6 +103,10 @@ pub(super) fn pane_environment(
         (SPOOL_ENV, instance.spool.clone()),
         (PANE_ENV, format!("{}-{route_id}", instance.instance)),
         (ON_ERROR_ENV, settings.on_error.variable_value().to_owned()),
+        (
+            CHECKPOINTS_ENV,
+            if settings.checkpoints { "on" } else { "off" }.to_owned(),
+        ),
     ];
     if let Some(cli) = &instance.cli {
         variables.push((CLI_ENV, cli.clone()));
@@ -165,11 +170,14 @@ mod tests {
             Settings {
                 enabled: true,
                 on_error: ErrorMode::Deny,
+                checkpoints: false,
             },
             7,
         )
         .expect("variables");
         assert_eq!(lookup(&deny, ON_ERROR_ENV), Some("deny"));
+        assert_eq!(lookup(&defer, CHECKPOINTS_ENV), Some("on"));
+        assert_eq!(lookup(&deny, CHECKPOINTS_ENV), Some("off"));
     }
 
     #[test]
@@ -212,7 +220,10 @@ mod tests {
             .filter(|variable| variable.role() == VariableRole::Assigned)
             .map(OwnedVariable::name)
             .collect();
-        assert_eq!(assigned, [SPOOL_ENV, PANE_ENV, ON_ERROR_ENV, CLI_ENV]);
+        assert_eq!(
+            assigned,
+            [SPOOL_ENV, PANE_ENV, ON_ERROR_ENV, CHECKPOINTS_ENV, CLI_ENV]
+        );
         let switches: Vec<_> = OWNED_VARIABLES
             .iter()
             .filter(|variable| variable.role() == VariableRole::UserSwitch)

@@ -23,6 +23,7 @@
 //! [`PaneEnvironmentProvider`]: automexia_extension_api::integration::PaneEnvironmentProvider
 //! [`CommandProvider`]: automexia_extension_api::integration::CommandProvider
 
+mod checkpoints;
 mod command;
 mod configuration;
 mod console;
@@ -160,6 +161,7 @@ mod tests {
         settings.publish(Settings {
             enabled: true,
             on_error: ErrorMode::Deny,
+            ..Settings::default()
         });
         let environment = provider
             .pane_environment(pane(2))
@@ -180,6 +182,7 @@ mod tests {
             SettingsHandle::new(Settings {
                 enabled: true,
                 on_error: ErrorMode::Defer,
+                ..Settings::default()
             }),
         );
         let provider = integration.environment_provider();
@@ -209,6 +212,7 @@ mod tests {
             SettingsHandle::new(Settings {
                 enabled: true,
                 on_error: ErrorMode::Defer,
+                ..Settings::default()
             }),
         )
         .environment_provider()
