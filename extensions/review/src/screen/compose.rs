@@ -11,7 +11,7 @@ use super::model::{Model, Writing};
 
 /// `text` cut into rows of at most `room` columns that keep every character,
 /// after a space where there is one.
-fn rows_of(text: &str, room: usize) -> Vec<&str> {
+pub fn rows_of(text: &str, room: usize) -> Vec<&str> {
     let mut rows = Vec::new();
     let mut rest = text;
     while width(rest) > room {

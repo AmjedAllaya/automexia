@@ -171,12 +171,12 @@ switched off, and with 2 for a usage mistake.
 ## Reviews
 
 Served by the Reviews extension, which is off until you turn it on. It works
-through the GitHub CLI (`gh`) and changes nothing until you send a review. See the
+through the GitHub CLI (`gh`) and changes only what you ask it to. See the
 [review guide](user-guide/review.md).
 
 | Command | Behavior |
 |---|---|
-| `automexia review` | Open a keyboard screen with the pull requests waiting for your review, yours and those you take part in, across every account `gh` is signed in to. Search with `/`, read one with its checks, discussion and changes, comment on lines and send your review. Without a terminal it prints the list instead. |
+| `automexia review` | Open a keyboard screen with the pull requests waiting for your review, yours and those you take part in, across every account `gh` is signed in to. Search with `/`, read one with its checks, discussion and changes, comment on lines, send your review, read and re-run checks, and merge. Without a terminal it prints the list instead. |
 | `automexia review --plain` | Print the list, then exit. |
 | `automexia review --wait` | As the first form, but if the screen cannot open, show why and wait for `Enter`. |
 
