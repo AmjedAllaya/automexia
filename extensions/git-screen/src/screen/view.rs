@@ -7,6 +7,7 @@ use std::borrow::Cow;
 
 use crate::diff::{DiffLine, LineKind};
 use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
+use crate::screen::split;
 use crate::screen::{blame, branches_view, compare, history_view, stashes, tidy};
 use crate::status::{Change, Entry, RepoPath};
 use crate::storage;
@@ -415,6 +416,14 @@ fn follow(model: &mut Model, rows: usize) {
 }
 
 fn browse(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
+    if model.split && model.focus == Focus::Diff && columns >= split::COLUMNS {
+        let cursor = split::Cursor {
+            line: model.line,
+            marked: model.marked(),
+        };
+        let lines = &model.diff.lines;
+        return split::draw(lines, model.diff_scroll, Some(cursor), columns, rows);
+    }
     if columns < WIDE_COLUMNS {
         let lines = match model.focus {
             Focus::List => list(model, columns, rows),
@@ -556,7 +565,7 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 40] = [
+pub const HELP: [(&str, &str, &str); 41] = [
     ("j k ↑ ↓", "Move", ""),
     ("1 2 3 4", "Changes, history, branches, stashes", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
@@ -594,6 +603,7 @@ pub const HELP: [(&str, &str, &str); 40] = [
     ),
     ("z", "Undo a stage, discard, commit or pull", ""),
     ("e", "Open the file in your editor", ""),
+    ("|", "A change as two columns, old and new", ""),
     ("/", "History: words, author:, file:, line:", "git log"),
     ("a", "History: show every branch", "git log --all"),
     ("t", "History: take back a commit", "git revert"),
@@ -809,7 +819,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
         Mode::Timeline { selected } => timeline(model, *selected, body_rows),
         Mode::Help { scroll } => help(*scroll, columns, body_rows, model.practice),
         Mode::Blame(shown) => blame::browse(shown, columns, body_rows),
-        Mode::Compare(shown) => compare::browse(shown, columns, body_rows),
+        Mode::Compare(shown) => compare::browse(shown, columns, body_rows, model.split),
         Mode::Tidy(shown) => tidy::browse(shown, columns, body_rows),
     };
     let rule = line(Style::Dim, "─".repeat(columns));

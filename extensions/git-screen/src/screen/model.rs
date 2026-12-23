@@ -365,6 +365,8 @@ pub struct Model {
     pub steps: Vec<Step>,
     /// Lines a page of the diff moves, set when the screen is drawn.
     pub page: usize,
+    /// Show a change being read in two columns, old and new.
+    pub split: bool,
     /// The repository is the made-up one, so `?` also lists things to try.
     pub practice: bool,
 }
@@ -414,6 +416,7 @@ impl Model {
             prepared: String::new(),
             steps: Vec::new(),
             page: 10,
+            split: false,
             practice: false,
         }
     }
@@ -830,9 +833,20 @@ impl Model {
             Key::Char('C') => return Some(self.continue_operation()),
             Key::Char('X') => self.abort_operation(),
             Key::Char('?') => self.mode = Mode::Help { scroll: 0 },
+            Key::Char('|') => self.toggle_split(),
             _ => return None,
         }
         Some(None)
+    }
+
+    /// `|`: a change in two columns, or back in one.
+    pub(super) fn toggle_split(&mut self) {
+        self.split = !self.split;
+        self.say(if self.split {
+            "Old and new side by side, while reading a change in a wide pane."
+        } else {
+            "One column again."
+        });
     }
 
     fn browse(&mut self, key: Key) -> Option<Effect> {

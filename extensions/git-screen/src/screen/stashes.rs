@@ -4,6 +4,7 @@
 use crate::diff::Diff;
 use crate::screen::keys::Key;
 use crate::screen::model::{Effect, Focus, Mode, Model};
+use crate::screen::split;
 use crate::screen::view::{diff_line, line, two_panels, Line, Style, WIDE_COLUMNS};
 use crate::stash::Stash;
 use crate::text::{fit_end, printable, width};
@@ -177,6 +178,10 @@ fn about(model: &Model, rows: usize) -> Vec<Line> {
 }
 
 pub(super) fn browse(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
+    if model.split && model.focus == Focus::Diff && columns >= split::COLUMNS {
+        let lines = &model.stashes.about.lines;
+        return split::draw(lines, model.stashes.scroll, None, columns, rows);
+    }
     if columns < WIDE_COLUMNS {
         return match model.focus {
             Focus::List => list(model, columns, rows),
