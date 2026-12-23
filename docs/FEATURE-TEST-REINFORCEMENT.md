@@ -1713,3 +1713,13 @@ a path. Prove each service's format gives exactly what was said, without tool
 calls or hidden text, packed and unpacked. Importing again must keep marks and
 never replace a newer copy with an older one. Real exports from each service,
 Windows consoles and macOS terminals remain external evidence.
+
+### connector
+
+Whatever an AI app sends, and whatever a pull request says, is hostile. Prove no
+message can stop the server or make it write more than one line in answer, that
+no tool changes anything on a service, and that a drafted comment is sent only
+with the person's review. Prove a comment goes only on a line of the change,
+that each switched-off extension reaches nothing, and that both protocol eras
+connect. Real accounts, AI apps acting on real reviews, Windows and macOS remain
+external evidence.

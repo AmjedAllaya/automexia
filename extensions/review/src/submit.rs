@@ -68,11 +68,34 @@ pub struct Anchor {
     pub text: String,
 }
 
+/// The AI app a comment was drafted by, until the person sends or deletes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// The drafted comment it came from.
+    pub id: u64,
+    /// The app, as it calls itself.
+    pub by: String,
+    /// The person has changed the words since.
+    pub edited: bool,
+}
+
 /// A comment written on a line and not sent yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Remark {
     pub on: Anchor,
     pub body: String,
+    /// Set when the person did not write it themselves.
+    pub from: Option<Origin>,
+}
+
+impl Remark {
+    /// The app that drafted it, while the words are still the app's.
+    pub fn drafted_by(&self) -> Option<&str> {
+        self.from
+            .as_ref()
+            .filter(|origin| !origin.edited)
+            .map(|origin| origin.by.as_str())
+    }
 }
 
 /// A review not sent yet.
@@ -105,10 +128,17 @@ impl Draft {
             }
             (Some(at), false) => {
                 if let Some(remark) = self.remarks.get_mut(at) {
+                    if let Some(origin) = &mut remark.from {
+                        origin.edited |= remark.body != body;
+                    }
                     remark.body = body;
                 }
             }
-            (None, false) => self.remarks.push(Remark { on, body }),
+            (None, false) => self.remarks.push(Remark {
+                on,
+                body,
+                from: None,
+            }),
             (None, true) => {}
         }
     }

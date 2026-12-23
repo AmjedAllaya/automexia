@@ -87,6 +87,8 @@ The Reviews command starts off, since it talks to services with the person's
 sign-in ([ADR 0121](adr/0121-reviews-extension.md),
 [ADR 0123](adr/0123-merge-requests-through-glab.md),
 [ADR 0124](adr/0124-azure-devops-through-az.md)).
+The AI app connector starts off too, since it shows another program what that
+sign-in can see ([ADR 0125](adr/0125-ai-app-connector.md)).
 When an extension had a setting before it had a switch, it decides how the two
 combine and says so in its ADR; the agent workspace lets an explicit switch win
 and otherwise keeps honoring `[agents] enabled`. The application hands the

@@ -3,6 +3,7 @@
 pub mod actions;
 mod compose;
 pub mod content;
+pub mod drafted;
 pub mod model;
 pub mod view;
 
@@ -14,11 +15,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use automexia_git_screen::screen::keys::Parser;
 use automexia_git_screen::screen::terminal::Terminal;
-use automexia_git_screen::text::printable;
 
-use crate::forge::{Error, Forge, Kind, Source};
+use crate::forge::{Error, Forge, Source};
 use crate::merge::{Merged, Method};
+use crate::suggest::Suggestions;
 use crate::{inbox, pull, submit};
+
+use drafted::Drafted;
 
 use model::{Effect, Mode, Model, Notice};
 
@@ -212,45 +215,16 @@ fn open(
     Ok(())
 }
 
-/// Open a pull request that was named, with the first account of its service
-/// that can read it, on its server when an address said which.
+/// Open a pull request that was named.
 fn open_named(
     model: &mut Model,
     sources: &[Source],
     named: &inbox::Named,
 ) -> Result<(), Error> {
-    let host = named.host.as_deref();
-    let mut first = None;
-    for (account, source) in sources.iter().enumerate() {
-        // `name/name!12` is written the same on GitLab and Azure DevOps.
-        let kind = source.forge.kind();
-        let either =
-            host.is_none() && named.kind == Kind::GitLab && kind == Kind::AzureDevOps;
-        if (kind != named.kind && !either)
-            || host.is_some_and(|host| !source.host.eq_ignore_ascii_case(host))
-        {
-            continue;
-        }
-        match open(model, sources, account, &named.repository, named.number) {
-            Ok(()) => return Ok(()),
-            Err(error) => {
-                first.get_or_insert(error);
-            }
-        }
-    }
-    Err(first.unwrap_or_else(|| nobody(named.kind, host)))
-}
-
-/// Why nothing that was named can be read.
-fn nobody(kind: Kind, host: Option<&str>) -> Error {
-    match host {
-        Some(host) => Error::Refused(format!(
-            "{}: no account is signed in to {}.",
-            kind.name(),
-            printable(host.as_bytes())
-        )),
-        None => Error::SignedOut(kind),
-    }
+    let (account, found) = inbox::load_named(sources, named)?;
+    model.account = account;
+    model.show_pull(found);
+    Ok(())
 }
 
 /// Do what a key asked for. A failure is shown and changes nothing else.
@@ -298,8 +272,13 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
 }
 
 /// Show the screen until the person leaves. `connect` finds the accounts,
-/// which takes a moment, so it is called once the screen is up.
-pub fn run(connect: impl FnOnce() -> Vec<Source>) -> io::Result<()> {
+/// which takes a moment, so it is called once the screen is up. Comments that
+/// AI apps drafted are read from `drafts`.
+pub fn run(
+    connect: impl FnOnce() -> Vec<Source>,
+    drafts: Option<Suggestions>,
+) -> io::Result<()> {
+    let mut drafted = Drafted::new(drafts);
     let mut model = Model::default();
     let mut terminal = Terminal::enter()?;
     let (columns, rows) = terminal.size();
@@ -320,6 +299,8 @@ pub fn run(connect: impl FnOnce() -> Vec<Source>) -> io::Result<()> {
             terminal.draw(&view::render(&mut model, size.0, size.1, now()))?;
             model.notice = None;
             perform(&mut model, &sources, &effect);
+            drafted.forget(&mut model);
+            drafted.offer(&mut model, &sources);
             // Keys typed while waiting were meant for the screen before.
             while !terminal.read(0)?.is_empty() {}
             parser = Parser::default();
@@ -337,7 +318,9 @@ pub fn run(connect: impl FnOnce() -> Vec<Source>) -> io::Result<()> {
         };
         for key in keys {
             draw = true;
-            match model.key(&key) {
+            let effect = model.key(&key);
+            drafted.forget(&mut model);
+            match effect {
                 Some(Effect::Quit) => return Ok(()),
                 Some(effect) => {
                     waiting = Some(effect);

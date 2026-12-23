@@ -25,6 +25,7 @@ fn review(decision: Decision, summary: &str, lines: &[(u64, bool)]) -> Review {
     let remarks = lines
         .iter()
         .map(|(line, old_side)| Remark {
+            from: None,
             on: Anchor {
                 path: "src/auth.rs".to_owned(),
                 renamed_from: None,

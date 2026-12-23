@@ -77,6 +77,7 @@ listed or summarized here.
 | [0122](adr/0122-chats-extension.md) | Saved AI chats as a first-party extension that reads the services' export files |
 | [0123](adr/0123-merge-requests-through-glab.md) | GitLab merge requests in the same review screen, read through the GitLab CLI |
 | [0124](adr/0124-azure-devops-through-az.md) | Azure DevOps pull requests in the same review screen, reached through the Azure CLI |
+| [0125](adr/0125-ai-app-connector.md) | AI apps read reviews, draft comments and save chats through a server that cannot post |
 
 ## When an ADR is required
 
