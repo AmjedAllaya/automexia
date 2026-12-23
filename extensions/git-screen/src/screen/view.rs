@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use crate::diff::{DiffLine, LineKind};
 use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
-use crate::screen::{blame, branches_view, history_view, stashes};
+use crate::screen::{blame, branches_view, history_view, stashes, tidy};
 use crate::status::{Change, Entry};
 use crate::text::{fit, fit_end, printable, width};
 use crate::undo::now;
@@ -477,7 +477,7 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 34] = [
+pub const HELP: [(&str, &str, &str); 35] = [
     ("j k ↑ ↓", "Move", ""),
     ("1 2 3 4", "Changes, history, branches, stashes", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
@@ -532,6 +532,7 @@ pub const HELP: [(&str, &str, &str); 34] = [
     ),
     ("y", "History: copy the commit here", "git cherry-pick"),
     ("b", "Who last changed each line of a file", "git blame"),
+    ("i", "History: tidy the commits from here", "git rebase -i"),
     (
         "d D",
         "Branches: delete one, or all merged",
@@ -591,6 +592,9 @@ fn fixed_hints(model: &Model) -> &'static str {
         Mode::Timeline { .. } => "enter preview   x forget all   esc back",
         Mode::Help { .. } => "j k scroll   esc close",
         Mode::Blame(_) => "j k move   enter go to its commit   esc back",
+        Mode::Tidy(_) => {
+            "p pick s squash f fixup r reword d drop  J K move  enter preview  esc"
+        }
         Mode::Search { .. } => "enter find   esc back",
         Mode::Name { .. } => "enter create   esc back",
         Mode::Choose { .. } => "press a letter   esc stay",
@@ -612,7 +616,7 @@ fn fixed_hints(model: &Model) -> &'static str {
             if model.focus == Focus::Diff {
                 "j k scroll   esc back   ? keys"
             } else {
-                "enter read  / find  a all  t revert  y copy  n branch  ? keys"
+                "enter read  / find  a all  t revert  y copy  i tidy  b blame  ? keys"
             }
         }
         Mode::Browse if model.focus == Focus::Diff => {
@@ -689,6 +693,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
         Mode::Timeline { selected } => timeline(model, *selected, body_rows),
         Mode::Help { scroll } => help(*scroll, columns, body_rows),
         Mode::Blame(shown) => blame::browse(shown, columns, body_rows),
+        Mode::Tidy(shown) => tidy::browse(shown, columns, body_rows),
     };
     let rule = line(Style::Dim, "─".repeat(columns));
     let notice = match (&model.mode, &model.notice) {

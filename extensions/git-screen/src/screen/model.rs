@@ -17,9 +17,11 @@ use crate::screen::branches::Branches;
 use crate::screen::history::History;
 use crate::screen::keys::Key;
 use crate::screen::stashes::Stashes;
+use crate::screen::tidy::Tidy;
 use crate::stash::Stash;
 use crate::status::{Entry, RepoPath, Status};
 use crate::sync::Replacement;
+use crate::tidy::Plan;
 use crate::undo::Step;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,6 +232,9 @@ pub enum Effect {
     CherryPick(Box<Commit>),
     /// Show who last changed each line of a file.
     Blame(Asked),
+    /// List the commits from this one to tidy.
+    BeginTidy(String),
+    Tidy(Box<Plan>),
     /// Ask what undoing this step of the journal would change.
     PreviewUndo(Box<Step>),
     Undo(Box<Step>),
@@ -275,6 +280,8 @@ pub enum Mode {
     },
     /// A file with who last changed each line.
     Blame(Box<Shown>),
+    /// The newest commits being reordered, joined or dropped.
+    Tidy(Box<Tidy>),
     /// The box that searches the history.
     Search {
         area: TextArea,
@@ -473,7 +480,12 @@ impl Model {
             .collect()
     }
 
-    fn confirm(&mut self, question: String, detail: Vec<String>, effect: Effect) {
+    pub(super) fn confirm(
+        &mut self,
+        question: String,
+        detail: Vec<String>,
+        effect: Effect,
+    ) {
         let back = std::mem::replace(&mut self.mode, Mode::Browse);
         self.mode = Mode::Confirm {
             question,
@@ -515,6 +527,11 @@ impl Model {
                 self.name_key(key)
             }
             Mode::Choose { .. } => self.choose(&key),
+            Mode::Tidy(_) => {
+                self.notice = None;
+                self.tidy_key(&key);
+                None
+            }
             Mode::Blame(_) => {
                 self.notice = None;
                 self.blame_key(&key);
