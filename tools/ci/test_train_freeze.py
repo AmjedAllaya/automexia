@@ -16,8 +16,9 @@ import yaml
 import release_train as train
 import train_fake
 import train_freeze as tool
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 UTC = datetime.timezone.utc
 
 

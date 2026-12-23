@@ -297,6 +297,7 @@ impl From<String> for Action {
             "openthemegallery" => Some(Action::OpenThemeGallery),
             "restoreprevioussession" => Some(Action::RestorePreviousSession),
             "openprofiles" => Some(Action::OpenProfiles),
+            "checkforupdates" => Some(Action::CheckForUpdates),
             "selectprevtab" => Some(Action::SelectPrevTab),
             "selectnexttab" => Some(Action::SelectNextTab),
             "selectprevlocaltab" => Some(Action::SelectPrevLocalTab),
@@ -510,6 +511,7 @@ pub enum Action {
     OpenThemeGallery,
     RestorePreviousSession,
     OpenProfiles,
+    CheckForUpdates,
 
     /// Create a new Automexia tab.
     TabCreateNew,
@@ -1321,6 +1323,7 @@ fn discovery_key_bindings(primary: ModifiersState) -> Vec<KeyBinding> {
         Key::Named(F2), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenTerminalAppearance;
         Key::Named(F3), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenThemeGallery;
         Key::Named(F5), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenProfiles;
+        Key::Named(F6), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::CheckForUpdates;
         Key::Named(F12), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::RestorePreviousSession;
     )
 }
