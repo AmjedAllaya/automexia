@@ -945,6 +945,19 @@ class FreePlanContractTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertRegex(completed.stderr, r"automatic free hosted|scheduled")
 
+    def test_a_newer_merge_cannot_cancel_the_run_of_an_older_main_commit(self) -> None:
+        for old, new in (
+            ("pull_request.number || github.sha }}", "pull_request.number || github.ref }}"),
+            (
+                "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                "cancel-in-progress: true",
+            ),
+        ):
+            with self.subTest(mutation=new):
+                completed = self.run_checker_with_replacement(old, new)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn("its own run", completed.stderr)
+
     def test_the_reviewed_scheduled_workflows_are_exactly_the_watch_the_trend_and_the_train(self) -> None:
         completed = self.run_checker(
             ("workflows/s1-assurance.yml", "\nschedule:\n  - cron: '0 0 * * *'\n")
@@ -1631,6 +1644,9 @@ class FreePlanContractTests(unittest.TestCase):
              "          persist-credentials: false\n\n      - name: Enforce title", "full history"),
             ("python3 tools/ci/check_pr_policy.py --format-approvals",
              "python3 tools/ci/check_pr_policy.py --count-approvals", "exact-head approval collection"),
+            ('git show "$BASE_SHA:tools/ci/check_attribution.py"',
+             'git show "$HEAD_SHA:tools/ci/check_attribution.py"', "attribution check from the base commit"),
+            ('          python3 "$tool"\n', '          true\n', "attribution check run"),
             ("vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'report'", "vars.AUTOMEXIA_PROTECTED_PATH_REVIEW || 'enforce'",
              "review-mode repository variable"),
             ("vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '2'", "vars.AUTOMEXIA_PROTECTED_PATH_MIN_APPROVALS || '0'",

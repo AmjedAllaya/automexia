@@ -31,6 +31,8 @@ pub enum ThemeOperation {
     Scan,
     Import(PathBuf),
     SaveCopy(ThemeSelection),
+    /// Take the local theme with this file name out of the library.
+    Remove(String),
     Export {
         selection: ThemeSelection,
         destination: PathBuf,
@@ -44,6 +46,12 @@ pub enum ThemeOutcome {
     },
     Imported(ThemeDescriptor),
     Saved(ThemeDescriptor),
+    /// The inventory after a removal, and the name the file was kept under.
+    Removed {
+        entries: Vec<ThemeDescriptor>,
+        limited: bool,
+        kept_as: String,
+    },
     Exported,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,6 +261,44 @@ fn local_name(path: &Path) -> String {
         .unwrap_or("Local theme")
         .replace('-', " ")
 }
+fn is_theme_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
+}
+/// Rename a listed theme so that no loader reads it. The palette stays on disk:
+/// renaming it back restores it.
+fn remove(
+    root: &Path,
+    filename: &str,
+    cancelled: &AtomicBool,
+) -> Result<String, ThemeIoError> {
+    let name = Path::new(filename);
+    // The library lists plain file names; anything else was not listed.
+    if name.file_name() != Some(name.as_os_str()) || !is_theme_file(name) {
+        return Err(ThemeIoError::UnsafeFile);
+    }
+    let directory = root.join("themes");
+    private_fs::inspect_directory(&directory).map_err(map_io)?;
+    let source = directory.join(name);
+    fs::symlink_metadata(&source).map_err(|_| ThemeIoError::Io)?;
+    private_fs::reject_link_or_non_file(&source).map_err(map_io)?;
+    for suffix in 1..=MAX_LOCAL_THEMES {
+        check_cancel(cancelled)?;
+        let kept = match suffix {
+            1 => format!("{filename}.removed"),
+            _ => format!("{filename}.removed-{suffix}"),
+        };
+        let target = directory.join(&kept);
+        // An earlier removal of the same name is never overwritten.
+        if fs::symlink_metadata(&target).is_ok() {
+            continue;
+        }
+        fs::rename(&source, &target).map_err(|_| ThemeIoError::Io)?;
+        private_fs::sync_directory(&directory).map_err(map_io)?;
+        return Ok(kept);
+    }
+    Err(ThemeIoError::Limit)
+}
 fn scan(root: &Path, cancelled: &AtomicBool) -> Result<ThemeOutcome, ThemeIoError> {
     let mut entries = theme_gallery::builtins();
     let directory = root.join("themes");
@@ -278,11 +324,7 @@ fn scan(root: &Path, cancelled: &AtomicBool) -> Result<ThemeOutcome, ThemeIoErro
             break;
         }
         let entry = entry.map_err(|_| ThemeIoError::Io)?;
-        if entry
-            .path()
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
-        {
+        if is_theme_file(&entry.path()) {
             paths.push(entry.path());
         }
     }
@@ -401,9 +443,16 @@ fn save_copy(
     private_fs::inspect_directory(root).map_err(map_io)?;
     let directory = root.join("themes");
     private_fs::ensure_private_child_directory(&directory).map_err(map_io)?;
+    // Only theme files count: removed themes and other files do not fill the
+    // library.
     if fs::read_dir(&directory)
         .map_err(|_| ThemeIoError::Io)?
-        .take(MAX_LOCAL_THEMES)
+        .take(MAX_SCAN_ENTRIES)
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .is_ok_and(|entry| is_theme_file(&entry.path()))
+        })
         .count()
         >= MAX_LOCAL_THEMES
     {
@@ -464,6 +513,18 @@ fn perform(
         }
         ThemeOperation::SaveCopy(selection) => {
             save_copy(root, selection, cancelled).map(ThemeOutcome::Saved)
+        }
+        ThemeOperation::Remove(filename) => {
+            let kept_as = remove(root, &filename, cancelled)?;
+            let ThemeOutcome::Inventory { entries, limited } = scan(root, cancelled)?
+            else {
+                return Err(ThemeIoError::Worker);
+            };
+            Ok(ThemeOutcome::Removed {
+                entries,
+                limited,
+                kept_as,
+            })
         }
         ThemeOperation::Export {
             selection,

@@ -92,7 +92,7 @@ fn native_handler_path(text: &str) -> io::Result<String> {
     Ok(text.into())
 }
 
-fn guest_destination(distribution: &str, path: &str) -> io::Result<String> {
+pub(super) fn guest_destination(distribution: &str, path: &str) -> io::Result<String> {
     if distribution.is_empty()
         || distribution.len() > 96
         || !windows_directory_component(distribution)

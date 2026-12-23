@@ -49,6 +49,7 @@ EXPECTED_WORKFLOWS = {
     "windows-editor-native.yml": "Windows editor native checks",
     "performance-trend.yml": "Performance trend (scheduled)",
     "real-agent-sessions.yml": "Real agent sessions",
+    "install-channels.yml": "Install channels",
 }
 EXPECTED_DEFAULT_BRANCH_EVIDENCE_WORKFLOWS = [
     "ci.yml",

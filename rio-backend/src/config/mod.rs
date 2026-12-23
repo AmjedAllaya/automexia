@@ -23,6 +23,7 @@ pub mod profiles;
 pub mod provenance;
 pub mod renderer;
 pub mod theme;
+pub mod theme_loader;
 pub mod title;
 pub mod updates;
 pub mod window;
@@ -49,7 +50,7 @@ use std::path::{Path, PathBuf};
 use std::{default::Default, fs::File};
 #[cfg(feature = "renderer")]
 use sugarloaf::font::fonts::SugarloafFonts;
-use theme::{AdaptiveColors, AdaptiveTheme, AppearanceTheme, Theme};
+use theme::{AdaptiveColors, AdaptiveTheme, AppearanceTheme};
 use tracing::warn;
 
 /// `program` of `None` means no program was configured, so the user's default
@@ -383,6 +384,38 @@ pub fn config_file_content() -> String {
     default_config_file_content()
 }
 
+struct SelectedThemes {
+    theme: String,
+    colors: Colors,
+    adaptive_colors: Option<AdaptiveColors>,
+    problem: Option<String>,
+}
+
+/// Apply [`theme::complete_light_palette`] to every palette written in a
+/// configuration document.
+fn complete_light_tables(document: &mut toml::Value) {
+    if let Some(colors) = document.get_mut("colors") {
+        theme::complete_light_palette(colors);
+    }
+    if let Some(adaptive) = document.get_mut("adaptive_colors") {
+        for appearance in ["dark", "light"] {
+            if let Some(colors) = adaptive.get_mut(appearance) {
+                theme::complete_light_palette(colors);
+            }
+        }
+    }
+}
+
+/// The same document without its color tables, when it has any.
+fn without_color_tables(content: &str) -> Option<String> {
+    let mut document: toml::Table = toml::from_str(content).ok()?;
+    let colors = document.remove("colors");
+    let adaptive = document.remove("adaptive_colors");
+    (colors.is_some() || adaptive.is_some())
+        .then(|| toml::to_string(&document).ok())
+        .flatten()
+}
+
 fn read_bounded_utf8(
     path: &Path,
     max_bytes: u64,
@@ -466,16 +499,6 @@ impl Config {
         Ok(decoded)
     }
 
-    fn load_theme(path: &Path) -> Result<Theme, String> {
-        if path.exists() {
-            let content =
-                read_bounded_utf8(path, product::MAX_THEME_FILE_BYTES, "theme")?;
-            Theme::parse(&content).map_err(|error| error.to_string())
-        } else {
-            Err(String::from("filepath does not exist"))
-        }
-    }
-
     /// Validate an in-memory configuration using the same schema as the file loader.
     /// Theme files and process/environment effects are resolved by the existing adapter.
     pub fn parse(content: &str) -> Result<Self, ConfigError> {
@@ -510,12 +533,15 @@ impl Config {
             #[serde(flatten)]
             config: Config,
         }
-        let document: toml::Value =
+        let mut document: toml::Value =
             toml::from_str(content).map_err(|error: toml::de::Error| {
                 ConfigError::ErrLoadingConfig(error.to_string())
             })?;
         let sources = provenance::SettingSources::from_document(&document)
             .map_err(|error| ConfigError::ErrLoadingConfig(error.into()))?;
+        // After recording which settings the user wrote: colors a light palette
+        // leaves out must not come from the dark defaults.
+        complete_light_tables(&mut document);
         let input: ConfigInput =
             document.try_into().map_err(|error: toml::de::Error| {
                 ConfigError::ErrLoadingConfig(error.to_string())
@@ -552,42 +578,60 @@ impl Config {
         }
     }
 
-    fn resolve_themes(&mut self, theme_root: &Path) -> Result<(), ConfigError> {
+    /// Every selected palette that loads. A theme that fails leaves its place
+    /// to the palette the configuration has without it, and is reported.
+    fn selected_themes(&self, theme_root: &Path) -> SelectedThemes {
         let theme = self
             .active_platform_config()
             .and_then(|platform| platform.theme.as_ref())
             .unwrap_or(&self.theme)
             .clone();
-        // A file in the configuration's themes/ directory wins, so an edited
-        // copy keeps working; otherwise a bundled theme of the same name loads.
-        let load = |name: &str| {
-            let path = theme_root.join(name).with_extension("toml");
-            match builtin_themes::find(name) {
-                Some(builtin) if !path.exists() => {
-                    Theme::parse(builtin.source).map_err(|error| error.to_string())
+        let mut problems: Vec<String> = Vec::new();
+        let mut load =
+            |name: &str, fallback: Colors| match theme_loader::load(theme_root, name) {
+                Ok(theme) => theme.colors,
+                Err(error) => {
+                    let problem = error.to_string();
+                    if !problems.contains(&problem) {
+                        problems.push(problem);
+                    }
+                    fallback
                 }
-                _ => Self::load_theme(&path),
-            }
-            .map(|theme| theme.colors)
-            .map_err(ConfigError::ErrLoadingTheme)
-        };
+            };
         let colors = if theme.is_empty() {
             self.colors
         } else {
-            load(&theme)?
+            load(&theme, self.colors)
         };
         let adaptive_colors = if let Some(adaptive) = &self.adaptive_theme {
             Some(AdaptiveColors {
-                light: Some(load(&adaptive.light)?),
-                dark: Some(load(&adaptive.dark)?),
+                light: Some(load(&adaptive.light, colors)),
+                dark: Some(load(&adaptive.dark, colors)),
             })
         } else {
             self.adaptive_colors.clone()
         };
-        // Publish only after the complete selected palette set has loaded.
-        self.theme = theme;
-        self.colors = colors;
-        self.adaptive_colors = adaptive_colors;
+        SelectedThemes {
+            theme,
+            colors,
+            adaptive_colors,
+            problem: (!problems.is_empty()).then(|| problems.join("\n")),
+        }
+    }
+
+    fn apply_themes(&mut self, selected: SelectedThemes) {
+        self.theme = selected.theme;
+        self.colors = selected.colors;
+        self.adaptive_colors = selected.adaptive_colors;
+    }
+
+    /// Publish only after the complete selected palette set has loaded.
+    fn resolve_themes(&mut self, theme_root: &Path) -> Result<(), ConfigError> {
+        let selected = self.selected_themes(theme_root);
+        if let Some(problem) = selected.problem {
+            return Err(ConfigError::ErrLoadingTheme(problem));
+        }
+        self.apply_themes(selected);
         Ok(())
     }
 
@@ -631,6 +675,68 @@ impl Config {
         default_colors: Colors,
     ) -> Result<Self, ConfigError> {
         Self::try_load_with_palette_defaults(|_| Ok(default_colors))
+    }
+
+    /// Load the settings of a configuration whose theme may be unusable, for
+    /// readers that do not paint.
+    pub fn try_load_settings() -> Result<Self, ConfigError> {
+        Self::try_load_tolerating_theme_errors(|_| Ok(Colors::default()))
+            .map(|(config, _)| config)
+    }
+
+    /// Load for startup, where there is no earlier configuration to keep: a
+    /// theme or `[colors]` table that cannot be used costs those colors, never
+    /// the shell, keys, fonts and other settings. The problem is returned too.
+    pub fn try_load_tolerating_theme_errors(
+        select_defaults: impl Fn(&Self) -> Result<Colors, ConfigError>,
+    ) -> Result<(Self, Option<ConfigError>), ConfigError> {
+        Self::try_load_from_path_tolerating_theme_errors(
+            &config_file_path(),
+            &config_dir_path().join("themes"),
+            select_defaults,
+        )
+    }
+
+    fn try_load_from_path_tolerating_theme_errors(
+        path: &Path,
+        theme_root: &Path,
+        select_defaults: impl Fn(&Self) -> Result<Colors, ConfigError>,
+    ) -> Result<(Self, Option<ConfigError>), ConfigError> {
+        if !path.exists() {
+            return Err(ConfigError::PathNotFound);
+        }
+        let content =
+            read_bounded_utf8(path, product::MAX_CONFIG_FILE_BYTES, "configuration")
+                .map_err(ConfigError::ErrLoadingConfig)?;
+        let mut problems = Vec::new();
+        let mut decoded =
+            match Self::decode_with_palette_defaults(&content, &select_defaults) {
+                Ok(decoded) => decoded,
+                Err(error) => {
+                    let decoded = without_color_tables(&content)
+                        .and_then(|content| {
+                            Self::decode_with_palette_defaults(&content, &select_defaults)
+                                .ok()
+                        })
+                        .ok_or_else(|| error.clone())?;
+                    if let ConfigError::ErrLoadingConfig(reason) = error {
+                        problems.push(format!(
+                            "The colors in config.toml were skipped:\n{reason}"
+                        ));
+                    }
+                    decoded
+                }
+            };
+        let mut selected = decoded.selected_themes(theme_root);
+        problems.extend(selected.problem.take());
+        decoded.apply_themes(selected);
+        let problem = (!problems.is_empty()).then(|| {
+            ConfigError::ErrLoadingTheme(format!(
+                "{}\n\nThe rest of your configuration is applied.",
+                problems.join("\n")
+            ))
+        });
+        Ok((decoded, problem))
     }
 
     /// Select omitted-palette defaults from a validated candidate, without environment mutation.
@@ -1113,13 +1219,17 @@ mod tests {
         let oversized = directory_owner.path().join("oversized-theme.toml");
         let file = File::create(&oversized).unwrap();
         file.set_len(product::MAX_THEME_FILE_BYTES + 1).unwrap();
-        let error = Config::load_theme(&oversized).unwrap_err();
+        let error = theme_loader::load(directory_owner.path(), "oversized-theme")
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("theme exceeds the maximum size"));
         fs::remove_file(&oversized).unwrap();
 
         let invalid_utf8 = directory_owner.path().join("invalid-theme.toml");
         fs::write(&invalid_utf8, [0xff, 0xfe, 0xfd]).unwrap();
-        let error = Config::load_theme(&invalid_utf8).unwrap_err();
+        let error = theme_loader::load(directory_owner.path(), "invalid-theme")
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("as UTF-8"));
         fs::remove_file(&invalid_utf8).unwrap();
     }

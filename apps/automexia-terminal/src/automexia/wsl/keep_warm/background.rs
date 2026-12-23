@@ -199,7 +199,7 @@ fn spawn_detached(program: &Path) -> std::io::Result<()> {
 /// The `[wsl]` settings. Automexia itself falls back to defaults when its
 /// configuration cannot be read.
 fn settings() -> rio_backend::config::Wsl {
-    rio_backend::config::Config::try_load()
+    rio_backend::config::Config::try_load_settings()
         .map(|config| config.wsl)
         .unwrap_or_default()
 }

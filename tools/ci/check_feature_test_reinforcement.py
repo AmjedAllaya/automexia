@@ -17,9 +17,10 @@ import sys
 from typing import Any
 
 from markdown_anchors import markdown_anchors as _markdown_anchors
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 DEFAULT_CONTRACT = ROOT / "tests/assurance/feature-test-reinforcement-v1.json"
 
 RISKS = {"critical", "high", "medium", "research"}

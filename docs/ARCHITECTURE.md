@@ -481,6 +481,12 @@ tabs. Focus is a stable route rather than an inferred screen coordinate.
 Geometric navigation, pointer focus, divider resize, search, and selection
 operate on the selected route only.
 
+A program that enables focus reporting (DECSET 1004) receives `CSI I` when its
+pane gains the keyboard and `CSI O` when it loses it, whether the window, tab,
+pane or pane tab changed. Each window's context manager compares the focused
+route with the last one it reported, before each window event and after each
+event batch, so a new way to switch needs no report of its own.
+
 Fresh splits use normal launch defaults. A clone copies only the documented
 launch context and creates an independent session and PTY.
 
@@ -943,3 +949,13 @@ environment access. The ecosystem crate fixes the manifest depth and string
 bounds on top of it, and the connectivity crate re-exports the unbounded form
 for connection records and provider adapters. A new strict decoder is not
 written beside it.
+
+## Color picker ownership
+
+`automexia-ui-model::color` is the renderer-independent color model: parsing of
+typed and pasted colors, HSV and HSL conversions that round-trip every byte
+value, contrast over a surface, shades and spoken names. It performs no I/O and
+holds no state. In the application, `settings_color_picker/` owns the picker's
+state, layout, drawing and input. `settings_text_editor.rs` owns the plain text
+dialog, which shares the modal card and the single modal editor, so every modal
+guard covers both.

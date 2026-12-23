@@ -3,7 +3,8 @@
 
 ## Summary
 
-<!-- What changed and why? -->
+<!-- What changed and why? Releases go out on Sundays; CONTRIBUTING.md explains
+the freeze windows and the release-fix label. -->
 
 ## Ownership and impact
 

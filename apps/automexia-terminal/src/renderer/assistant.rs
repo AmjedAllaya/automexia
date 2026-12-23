@@ -23,7 +23,10 @@ const CLOSE_SIZE: f32 = 30.0;
 const ACTION_HEIGHT: f32 = 36.0;
 const HEADER_HEIGHT: f32 = 72.0;
 const LINE_HEIGHT: f32 = 19.0;
-const MAX_VISIBLE_LINES: usize = 8;
+const MAX_VISIBLE_LINES: usize = 14;
+/// Width allowed for each character of the fixed-width body text, with room to
+/// spare for wide glyphs.
+const BODY_COLUMN: f32 = 8.0;
 const ORDER: u8 = 29;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,10 +87,18 @@ impl AssistantOverlay {
         self.hovered_button = None;
     }
 
-    fn body_line_count(&self) -> usize {
+    /// The report wrapped to `width`, with one line more than can be shown so
+    /// that a cut report can say it was cut.
+    fn body_lines(&self, width: f32) -> Vec<String> {
         self.error
             .as_ref()
-            .map(|error| error.report.to_string().lines().count().max(1))
+            .map(|error| {
+                wrap_report(
+                    &error.report.to_string(),
+                    (width / BODY_COLUMN) as usize,
+                    MAX_VISIBLE_LINES + 1,
+                )
+            })
             .unwrap_or_default()
     }
 
@@ -99,7 +110,15 @@ impl AssistantOverlay {
             MARGIN
         };
         let width = IDEAL_WIDTH.min((viewport.width - margin * 2.0).max(1.0));
-        let height = IDEAL_HEIGHT.min((viewport.height - margin * 2.0).max(1.0));
+        let compact_width = width < 360.0;
+        let text_width = width - 2.0 * if compact_width { 12.0 } else { PADDING };
+        let lines = self.body_lines(text_width).len().min(MAX_VISIBLE_LINES);
+        // Grow past the usual size for a longer report, within the window.
+        let wanted =
+            HEADER_HEIGHT + lines as f32 * LINE_HEIGHT + 8.0 + ACTION_HEIGHT + PADDING;
+        let height = IDEAL_HEIGHT
+            .max(wanted)
+            .min((viewport.height - margin * 2.0).max(1.0));
         let card = Rect {
             x: ((viewport.width - width) * 0.5).max(0.0),
             y: ((viewport.height - height) * 0.5).max(0.0),
@@ -131,10 +150,7 @@ impl AssistantOverlay {
         };
         let body_top = card.y + if compact { 48.0 } else { HEADER_HEIGHT };
         let body_height = (docs.y - body_top - 8.0).max(0.0);
-        let visible_lines = self
-            .body_line_count()
-            .min(MAX_VISIBLE_LINES)
-            .min((body_height / LINE_HEIGHT).floor() as usize);
+        let visible_lines = lines.min((body_height / LINE_HEIGHT).floor() as usize);
         Layout {
             card,
             close,
@@ -305,9 +321,15 @@ impl AssistantOverlay {
             let body_x = card.x + inset;
             let body_y = card.y + if layout.compact { 51.0 } else { HEADER_HEIGHT };
             let available_width = (card.width - inset * 2.0).max(1.0);
-            let report = error.report.to_string();
-            for (index, line) in report.lines().take(layout.visible_lines).enumerate() {
-                let line = elide_end(sugarloaf, line, available_width, &body);
+            let lines = self.body_lines(available_width);
+            let cut = lines.len() > layout.visible_lines;
+            for (index, line) in lines.iter().take(layout.visible_lines).enumerate() {
+                let line = if cut && index + 1 == layout.visible_lines {
+                    std::borrow::Cow::Owned(format!("{line} …"))
+                } else {
+                    std::borrow::Cow::Borrowed(line.as_str())
+                };
+                let line = elide_end(sugarloaf, &line, available_width, &body);
                 sugarloaf.text_mut().draw(
                     body_x,
                     body_y + index as f32 * LINE_HEIGHT,
@@ -379,6 +401,33 @@ impl AssistantOverlay {
     }
 }
 
+/// Break `report` into at most `limit` lines of `columns` characters, between
+/// words where possible. Lines that fit are kept as written.
+fn wrap_report(report: &str, columns: usize, limit: usize) -> Vec<String> {
+    let columns = columns.max(1);
+    let mut lines = Vec::new();
+    for source in report.lines() {
+        let mut rest = source;
+        loop {
+            if lines.len() >= limit {
+                return lines;
+            }
+            let Some((end, _)) = rest.char_indices().nth(columns) else {
+                lines.push(rest.to_owned());
+                break;
+            };
+            let at = if rest[end..].starts_with(' ') {
+                end
+            } else {
+                rest[..end].rfind(' ').filter(|at| *at > 0).unwrap_or(end)
+            };
+            lines.push(rest[..at].trim_end().to_owned());
+            rest = rest[at..].trim_start();
+        }
+    }
+    lines
+}
+
 fn rounded(
     sugarloaf: &mut Sugarloaf,
     x: f32,
@@ -402,6 +451,36 @@ mod tests {
             report: rio_backend::error::RioErrorType::ConfigurationNotFound,
         });
         overlay
+    }
+
+    #[test]
+    fn long_reports_wrap_between_words_and_keep_short_lines_as_written() {
+        assert_eq!(
+            wrap_report("  |\n\nalpha beta gamma", 10, 9),
+            ["  |", "", "alpha beta", "gamma"]
+        );
+        assert_eq!(wrap_report("abcdefgh", 3, 9), ["abc", "def", "gh"]);
+        assert_eq!(wrap_report("ééé ééé", 3, 9), ["ééé", "ééé"]);
+        // Work is bounded however long the report is.
+        assert_eq!(wrap_report(&"word ".repeat(100_000), 10, 4).len(), 4);
+    }
+
+    #[test]
+    fn a_longer_report_grows_the_card_within_the_window() {
+        let mut overlay = active_overlay();
+        let usual = overlay.layout((800.0, 600.0, 1.0));
+        overlay.set_error(RioError {
+            level: RioErrorLevel::Warning,
+            report: rio_backend::error::RioErrorType::InvalidConfigurationTheme(
+                "Theme \"x\" was not found. ".repeat(20),
+            ),
+        });
+        let grown = overlay.layout((800.0, 600.0, 1.0));
+        assert!(grown.card.height > usual.card.height);
+        assert!(grown.visible_lines > usual.visible_lines);
+        let short = overlay.layout((800.0, 260.0, 1.0));
+        assert!(short.card.height <= 260.0);
+        assert!(short.visible_lines < grown.visible_lines);
     }
 
     #[test]
