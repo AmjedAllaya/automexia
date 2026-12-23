@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use super::diff::{self, Patch};
 use super::{ci, list, name, pull_path, read, repository_path, Api, Identity};
+use crate::alerts::Alerts;
 use crate::forge::{Error, Kind};
 use crate::inbox::State;
 use crate::pull::{self, ChangedFile, LineComment, PullRequest, Verdict};
@@ -614,6 +615,7 @@ pub(super) fn load(
         additions: files.iter().map(|file| file.additions).sum(),
         deletions: files.iter().map(|file| file.deletions).sum(),
         changed: latest.changes.len() as u64,
+        alerts: Alerts::in_files(&files),
         files,
         // Without them everything still reads; only the checks are missing.
         checks: ci::checks(

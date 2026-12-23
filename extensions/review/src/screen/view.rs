@@ -231,7 +231,11 @@ fn context(model: &Model, pull: Option<&PullRequest>) -> Line {
                 Style::Title,
                 format!("{}/{}  {}", model.file + 1, pull.files.len(), file.path),
             );
-            if let Some(why) = reading::risk(file) {
+            let why = match pull.alerts.key_line(&file.path) {
+                Some(number) => Some(format!("key or token on line {number}")),
+                None => reading::risk(file).map(str::to_owned),
+            };
+            if let Some(why) = why {
                 parts.push((Style::Warning, format!("  ! {why}")));
             }
             if model.is_viewed(model.file) {

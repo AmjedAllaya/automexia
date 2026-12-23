@@ -1152,3 +1152,59 @@ fn the_summary_recalls_what_was_decided_about_its_files() {
     assert!(!brief.contains("One theme"), "{brief}");
     assert!(!brief.contains("Not a record"), "{brief}");
 }
+
+#[test]
+fn what_a_change_brings_is_said_in_its_brief_and_before_merging() {
+    let mut host = Fake::default();
+    host.flawed = true;
+    let sources = vec![host.source("")];
+    let mut model = listed(&sources);
+    press(&mut model, &sources, &[Key::Enter]);
+    let brief = screen(&mut model, 100, 40);
+    let order: Vec<_> = [
+        "Security",
+        "! tokens 1.2.0 has a critical severity flaw",
+        "! CodeQL, high: Token is logged at src/auth/token.rs:31",
+        "! left-pad 0.0.1 has a low severity flaw",
+        "Checks:",
+    ]
+    .iter()
+    .map(|part| {
+        brief
+            .find(part)
+            .unwrap_or_else(|| panic!("{part}\n{brief}"))
+    })
+    .collect();
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{brief}");
+    // Only what the change brings, and none of it can colour the terminal.
+    assert!(!brief.contains("Old finding"), "{brief}");
+    assert!(!brief.contains("Gone with it"), "{brief}");
+    assert!(!brief.contains('\u{1b}'), "{brief}");
+
+    press(&mut model, &sources, &[Key::Char('m')]);
+    let merging = screen(&mut model, 100, 30);
+    assert!(merging.contains("It has security alerts"), "{merging}");
+}
+
+#[test]
+fn a_key_on_an_added_line_is_pointed_out_where_it_is() {
+    let (mut model, _, sources) = opened();
+    press(&mut model, &sources, &[Key::Enter]);
+    let clean = screen(&mut model, 100, 30);
+    assert!(clean.contains("GitHub reports no flaws"), "{clean}");
+    assert!(!clean.contains("Security\n"), "{clean}");
+
+    let pull = model.pull.as_mut().expect("a pull request");
+    pull.alerts.keys = vec![("src/auth/token.rs".to_owned(), 31)];
+    let brief = screen(&mut model, 100, 40);
+    for part in [
+        "! src/auth/token.rs:31 adds what looks like a key or token",
+        "! holds a key or token",
+    ] {
+        assert!(brief.contains(part), "{part}\n{brief}");
+    }
+    // It is the first file to read, and says so there too.
+    press(&mut model, &sources, &[Key::Enter]);
+    let code = screen(&mut model, 100, 30);
+    assert!(code.contains("! key or token on line 31"), "{code}");
+}

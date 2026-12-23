@@ -157,6 +157,27 @@ Azure DevOps gives no diff, so both versions of each changed file are fetched
 and compared on your computer. A large pull request takes longer to open there,
 and a file over 512 KiB shows no lines.
 
+## Security alerts
+
+The summary of a pull request points out what deserves a look before it is
+merged, and the merge screen reminds you:
+
+- **A key or token on an added line**, on all three services. Automexia looks
+  for common shapes, such as AWS, GitHub, GitLab, Slack and Google keys and
+  private key blocks, in the lines the change adds. It catches common
+  accidents and is not a full scanner: it does not search earlier commits or
+  files too large to be shown. The value is not repeated, and the file and
+  line are named. If it is real, treat it as leaked and replace it.
+- **Added packages with known flaws**, on GitHub, from its dependency review.
+- **Code scanning alerts on added lines**, on GitHub, from the results for the
+  pull request.
+
+GitHub gives the last two only where the repository has them turned on and
+your account may read them; private repositories may need a paid plan. When it
+does not answer, the summary says which was not checked. GitLab's and Azure
+DevOps' own security findings are read on the web. A short list of alerts is
+shown, the worst first.
+
 ## Stacked pull requests
 
 A pull request that goes into the branch of another open one, or that others
