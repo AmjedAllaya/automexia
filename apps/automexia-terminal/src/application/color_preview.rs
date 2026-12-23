@@ -174,6 +174,7 @@ mod tests {
             &market,
         );
         crate::settings_catalog::color_setting_ids(base, preferences, &market, &snapshot)
+            .unwrap()
     }
 
     #[test]

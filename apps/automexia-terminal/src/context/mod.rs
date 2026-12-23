@@ -1,6 +1,7 @@
 mod closing_routes;
 pub(crate) mod command_actions;
 pub mod external_tool_runner;
+mod focus;
 pub mod launch;
 pub mod launch_broker;
 pub(crate) mod paste;
@@ -396,6 +397,8 @@ pub struct ContextManagerConfig {
     pub title: rio_backend::config::title::Title,
     pub keyboard: rio_backend::config::keyboard::Keyboard,
     pub scrollback_history_limit: usize,
+    /// Whether panes let programs replace the clipboard with OSC 52.
+    pub program_clipboard_write: bool,
 }
 
 const DEFAULT_CONTEXT_CAPACITY: usize = 28;
@@ -437,6 +440,9 @@ pub struct ContextManager<T: EventListener> {
     contexts: SmallVec<[ContextGrid<T>; DEFAULT_CONTEXT_CAPACITY]>,
     current_index: usize,
     current_route: usize,
+    /// The pane last reported as focused (DECSET 1004); `None` while the
+    /// window is unfocused. A new window counts as focused until told not.
+    focused_route: Option<usize>,
     #[allow(unused)]
     capacity: usize,
     event_proxy: T,
@@ -611,6 +617,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             config.scrollback_history_limit,
         );
         terminal.set_default_cursor_style(cursor_state.0.state.content, cursor_state.1);
+        terminal.set_program_clipboard_write(config.program_clipboard_write);
         let terminal: Arc<FairMutex<Crosswords<T>>> = Arc::new(FairMutex::new(terminal));
 
         #[cfg(not(target_os = "windows"))]
@@ -973,6 +980,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             config.scrollback_history_limit,
         );
         terminal.set_default_cursor_style(cursor_state.0.state.content, cursor_state.1);
+        terminal.set_program_clipboard_write(config.program_clipboard_write);
         if history.is_some_and(|history| !terminal.restore_display(history)) {
             return Err("Invalid recovered display history".into());
         }
@@ -1180,6 +1188,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         Ok(ContextManager {
             current_index: 0,
             current_route: initial_route,
+            focused_route: Some(initial_route),
             contexts: smallvec![ContextGrid::new(
                 initial_context,
                 scaled_margin,
@@ -1225,6 +1234,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         Ok(ContextManager {
             current_index: 0,
             current_route: initial_route,
+            focused_route: Some(initial_route),
             contexts: smallvec![ContextGrid::new(
                 initial_context,
                 Margin::default(),
@@ -1643,6 +1653,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
     pub fn open_profiles(&self) {
         self.event_proxy
             .send_event(RioEvent::OpenProfiles, self.window_id);
+    }
+
+    pub fn check_for_updates(&self) {
+        self.event_proxy
+            .send_event(RioEvent::CheckForUpdates, self.window_id);
     }
 
     pub fn open_theme_gallery(&self) {
@@ -2311,6 +2326,25 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         self.config.keyboard = config.keyboard.clone();
         self.config.cwd = config.navigation.current_working_directory;
         self.config.scrollback_history_limit = config.scrollback_history_limit;
+        if self.config.program_clipboard_write != config.program_clipboard_write {
+            self.config.program_clipboard_write = config.program_clipboard_write;
+            // Every live terminal, including hidden local tabs and closed tabs
+            // that can still be restored.
+            let parked = self
+                .parked_topologies
+                .iter_mut()
+                .map(|entry| &mut entry.grid);
+            for grid in self.contexts.iter_mut().chain(parked) {
+                for item in grid.contexts_mut().values_mut() {
+                    for context in item.contexts_mut() {
+                        context
+                            .terminal
+                            .lock()
+                            .set_program_clipboard_write(config.program_clipboard_write);
+                    }
+                }
+            }
+        }
         crate::automexia::builtins::agent_workspace::publish_settings(config);
         if cursor_changed {
             for grid in self.contexts_mut() {
@@ -2978,6 +3012,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
             title: config.title,
             keyboard: config.keyboard,
             scrollback_history_limit: config.scrollback_history_limit,
+            program_clipboard_write: config.program_clipboard_write,
         };
 
         let current = self.current();
@@ -4072,6 +4107,57 @@ pub mod test {
         manager.add_context(true, 2);
         assert_eq!(manager.len(), 3);
         assert_eq!(manager.config.scrollback_history_limit, 4321);
+    }
+
+    #[test]
+    fn the_clipboard_permission_reaches_every_live_terminal() {
+        let window_id = WindowId::from(0);
+        let mut manager =
+            ContextManager::start_with_capacity(3, VoidListener {}, window_id).unwrap();
+        manager.add_context(true, 1);
+        // A closed tab that can still be restored keeps a live terminal too.
+        let parked = create_dead_context(
+            VoidListener {},
+            window_id,
+            100,
+            100,
+            ContextDimension::default(),
+        );
+        manager.parked_topologies.push_back(ParkedTopLevel {
+            grid: ContextGrid::new(
+                parked,
+                Margin::default(),
+                manager.config.split_color,
+                manager.config.split_active_color,
+                manager.config.panel,
+            ),
+            index: 0,
+            parked_at: Instant::now(),
+        });
+        let allowed = |manager: &ContextManager<VoidListener>| {
+            manager
+                .contexts
+                .iter()
+                .chain(manager.parked_topologies.iter().map(|entry| &entry.grid))
+                .flat_map(|grid| grid.contexts().values())
+                .flat_map(|item| item.contexts())
+                .map(|context| context.terminal.lock().program_clipboard_write())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(allowed(&manager), [false; 3]);
+
+        let mut config = rio_backend::config::Config {
+            program_clipboard_write: true,
+            ..Default::default()
+        };
+        manager.update_core_preferences(&config, false);
+        assert_eq!(allowed(&manager), [true; 3]);
+        assert!(manager.config.program_clipboard_write);
+
+        config.program_clipboard_write = false;
+        manager.update_core_preferences(&config, false);
+        assert_eq!(allowed(&manager), [false; 3]);
+        assert!(!manager.config.program_clipboard_write);
     }
 
     #[test]

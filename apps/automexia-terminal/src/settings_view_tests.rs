@@ -63,6 +63,7 @@ fn live_terminal_backdrop_settings_paint_only_opaque_cards() {
                 } else if page == "gallery" {
                     let base = rio_backend::config::Config::default();
                     view.set_theme_context(ThemeContext {
+                        configured_names: Vec::new(),
                         configured: rio_backend::config::theme::Theme {
                             colors: base.colors,
                         },
@@ -1352,6 +1353,7 @@ fn gallery_current_highlight_stays_distinct_from_keyboard_preview_across_palette
             let mut view = opened();
             view.fit(width, height, font);
             view.set_theme_context(ThemeContext {
+                configured_names: Vec::new(),
                 configured: palette.clone(),
                 saved: library[0].selection(),
                 font_colors: false,
@@ -1480,6 +1482,7 @@ fn gallery_inventory_change_cancels_pointer_press_on_reindexed_rows() {
     view.fit(1280.0, 900.0, 16.0);
     let library = crate::automexia::theme_gallery::builtins();
     view.set_theme_context(ThemeContext {
+        configured_names: Vec::new(),
         configured: library[0].theme.clone().unwrap(),
         saved: library[2].selection(),
         font_colors: false,
@@ -1529,6 +1532,7 @@ fn gallery_preview_sample_glyphs_do_not_overlap_caption() {
         let mut view = opened();
         view.fit(width, height, font);
         view.set_theme_context(ThemeContext {
+            configured_names: Vec::new(),
             configured: palette.clone(),
             saved: None,
             font_colors: false,

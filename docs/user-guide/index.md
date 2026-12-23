@@ -21,6 +21,7 @@ Use this guide for shells, command-line tools, workspaces, and system OpenSSH.
 - [Open a directory](open-directory.md)
 - [Edit a file](edit-file.md)
 - [Open a repository](open-repository.md)
+- [Git screen](git-screen.md)
 - [Productivity](productivity.md)
 - [Customization](customization.md)
 - [Files and images](files-and-images.md)

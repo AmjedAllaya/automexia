@@ -305,6 +305,30 @@ impl Application<'_> {
         }
     }
 
+    /// Keep the color the editor just applied among the recent ones, in every
+    /// window.
+    fn remember_applied_color(&mut self, window_id: rio_backend::event::WindowId) {
+        let applied = self
+            .router
+            .routes
+            .get_mut(&window_id)
+            .and_then(|route| route.window.screen.settings_view.take_recent_color());
+        let Some(color) = applied else {
+            return;
+        };
+        if !self.user_preferences.remember_recent_color(color) {
+            return;
+        }
+        for route in self.router.routes.values_mut() {
+            route
+                .window
+                .screen
+                .settings_view
+                .set_recent_colors(&self.user_preferences.recent_colors);
+        }
+        self.save_settings_preferences();
+    }
+
     pub(super) fn apply_settings_edit(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -341,23 +365,7 @@ impl Application<'_> {
                 self.save_settings_preferences();
             }
         }
-        let applied = self
-            .router
-            .routes
-            .get_mut(&window_id)
-            .and_then(|route| route.window.screen.settings_view.take_recent_color());
-        if let Some(color) = applied {
-            if self.user_preferences.remember_recent_color(color) {
-                for route in self.router.routes.values_mut() {
-                    route
-                        .window
-                        .screen
-                        .settings_view
-                        .set_recent_colors(&self.user_preferences.recent_colors);
-                }
-                self.save_settings_preferences();
-            }
-        }
+        self.remember_applied_color(window_id);
         if let Some(route) = self.router.routes.get_mut(&window_id) {
             if let Some((target, color)) =
                 route.window.screen.settings_view.take_tab_color_edit()

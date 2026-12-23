@@ -60,7 +60,10 @@ pub(crate) fn choice_for_key(
     key: &PhysicalKey,
     modifiers: ModifiersState,
 ) -> Option<usize> {
-    let held = if cfg!(target_os = "macos") {
+    let held = if matches!(
+        crate::bindings::registry::platform_family(),
+        automexia_keybindings::PlatformFamily::Macos
+    ) {
         modifiers.super_key()
     } else {
         modifiers.alt_key() && !modifiers.control_key()

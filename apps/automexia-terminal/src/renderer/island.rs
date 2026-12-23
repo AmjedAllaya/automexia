@@ -58,7 +58,11 @@ struct PickerRenderContext {
 
 /// One hint line under the rename field.
 const fn picker_footer(roomy: bool) -> &'static str {
-    match (cfg!(target_os = "macos"), roomy) {
+    let command = matches!(
+        crate::bindings::registry::platform_family(),
+        automexia_keybindings::PlatformFamily::Macos
+    );
+    match (command, roomy) {
         (true, true) => "Cmd+0–8 color · Enter rename · Esc close",
         (true, false) => "Cmd+0–8 color · Esc close",
         (false, true) => "Alt+0–8 color · Enter rename · Esc close",

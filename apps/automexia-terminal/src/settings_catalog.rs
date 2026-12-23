@@ -1396,33 +1396,34 @@ pub(crate) fn color_setting_ids(
     preferences: &UserPreferences,
     market: &[MarketItem],
     snapshot: &SlotPageSnapshot,
-) -> Vec<settings::SettingId> {
+) -> Result<Vec<settings::SettingId>, SettingsError> {
     use rio_backend::config::presentation::WindowControlStyle;
     let palette = &base.colors;
     let effective = preferences.apply_to(base);
-    let mut rows = catalog_with_palette(1, base, preferences, market, palette)
-        .unwrap()
+    let mut rows = catalog_with_palette(1, base, preferences, market, palette)?
         .entries()
         .to_vec();
-    rows.extend(interface::descriptors(base, &effective, preferences, palette).unwrap());
+    rows.extend(interface::descriptors(
+        base,
+        &effective,
+        preferences,
+        palette,
+    )?);
     for catalog in [
         table_settings_catalog(1, base, preferences, palette),
         font_settings_catalog(1, base, preferences, palette),
         timestamp_settings_catalog(1, base, preferences, palette),
     ] {
-        rows.extend(catalog.unwrap().entries().to_vec());
+        rows.extend(catalog?.entries().to_vec());
     }
     for &style in WindowControlStyle::ALL {
-        rows.extend(
-            window_controls::descriptors(
-                snapshot.controls_base,
-                snapshot.controls,
-                snapshot.controls_user,
-                &snapshot.palette,
-                style,
-            )
-            .unwrap(),
-        );
+        rows.extend(window_controls::descriptors(
+            snapshot.controls_base,
+            snapshot.controls,
+            snapshot.controls_user,
+            &snapshot.palette,
+            style,
+        )?);
     }
     for slot in automexia_ui_model::information_bar::STANDARD_ROLES {
         let id = automexia_ui_model::information_bar::role_id(slot);
@@ -1437,7 +1438,7 @@ pub(crate) fn color_setting_ids(
         .collect();
     ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     ids.dedup();
-    ids
+    Ok(ids)
 }
 
 /// Validate against current membership and revision before publishing any override.

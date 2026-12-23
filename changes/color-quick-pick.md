@@ -4,8 +4,8 @@ Added
   color, or an empty cell to take its background. It works on every platform
   and needs no screen capture permission.
 - One-click tab colors in the tab menu, also with Alt (Cmd on macOS) and a
-  number key, and a **Set Tab Color** command on `Ctrl+Shift+F6`
-  (`Cmd+Shift+F6` on macOS). See
+  number key, and a **Set Tab Color** command on `Ctrl+Shift+F11`
+  (`Cmd+Shift+F11` on macOS). See
   [customization](../docs/user-guide/customization.md).
 
 Fixed

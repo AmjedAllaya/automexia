@@ -753,6 +753,13 @@ impl Router<'_> {
         );
     }
 
+    /// Report pane and tab switches made since the last call, in every window.
+    pub fn sync_terminal_focus(&mut self) {
+        for route in self.routes.values_mut() {
+            route.window.screen.sync_terminal_focus();
+        }
+    }
+
     /// Notify every terminal session before route destruction begins. This is
     /// intentionally separate from `routes.clear()` so graceful PTY budgets run
     /// concurrently instead of once per pane, tab, or window.

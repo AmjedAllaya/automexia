@@ -1,0 +1,151 @@
+//! The `automexia git` command, served through the application's extension
+//! host.
+
+use std::ffi::OsString;
+use std::io::{self, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+
+use automexia_extension_api::integration::{CommandProvider, CommandSurface};
+use clap::error::ErrorKind;
+use clap::Parser;
+
+use crate::git::Git;
+use crate::screen::{self, view, Session};
+
+/// The command word the application routes to this extension.
+pub const NAME: &str = "git";
+
+/// The one-line description, as the application's help lists it.
+pub const ABOUT: &str = "Review, stage, commit, push and undo from the keyboard.";
+
+/// What the extension needs from the application that hosts it.
+#[derive(Clone, Copy, Debug)]
+pub struct HostFacts {
+    /// Whether the extension's switch in the extension list is on.
+    pub enabled: fn() -> bool,
+    /// Wrap clap's help text for the destination terminal.
+    pub present_help: fn(&str) -> String,
+    /// Open a file at a line with the application's editor preference.
+    pub open_file: fn(&Path, u32) -> Result<(), String>,
+}
+
+/// Open a keyboard screen for daily Git work in this terminal. Press ? on the
+/// screen for its keys. When the output is not a terminal, the changes are
+/// printed instead.
+#[derive(Debug, Parser)]
+#[command(name = NAME, bin_name = "automexia git", about = ABOUT)]
+pub struct Arguments {
+    /// A folder inside the repository. Defaults to the current folder.
+    pub folder: Option<PathBuf>,
+    /// Print the changed files as plain text instead of opening the screen.
+    #[arg(long)]
+    pub plain: bool,
+}
+
+struct Provider {
+    host: HostFacts,
+}
+
+/// The command the extension offers the host.
+pub fn provider(host: HostFacts) -> Box<dyn CommandProvider> {
+    Box::new(Provider { host })
+}
+
+impl CommandProvider for Provider {
+    fn surface(&self) -> CommandSurface {
+        CommandSurface {
+            name: NAME,
+            about: ABOUT,
+        }
+    }
+
+    fn run(&self, arguments: Vec<OsString>) -> i32 {
+        let arguments = match Arguments::try_parse_from(
+            std::iter::once(OsString::from(NAME)).chain(arguments),
+        ) {
+            Ok(arguments) => arguments,
+            Err(error) => {
+                if error.kind() == ErrorKind::DisplayHelp {
+                    let help = (self.host.present_help)(&error.to_string());
+                    // A closed pipe is the reader's choice, not a failure.
+                    let _ = io::stdout().lock().write_all(help.as_bytes());
+                } else {
+                    let _ = error.print();
+                }
+                return error.exit_code();
+            }
+        };
+        match open(&self.host, &arguments) {
+            Ok(()) => 0,
+            Err(message) => {
+                let _ = writeln!(io::stderr(), "Error: {message}");
+                1
+            }
+        }
+    }
+}
+
+fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
+    if !(host.enabled)() {
+        return Err(
+            "The Git screen is turned off. Turn it on under Extensions in the \
+             command palette."
+                .to_owned(),
+        );
+    }
+    let folder = arguments.folder.clone().unwrap_or_else(|| ".".into());
+    let git = Git::open(&folder).map_err(|error| error.to_string())?;
+    let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+    if arguments.plain || !terminal {
+        let session = Session::new(git, host);
+        if let Some(notice) = &session.model.notice {
+            let _ = writeln!(io::stderr(), "{}", notice.text);
+        }
+        let text = view::plain(&session.model);
+        let _ = io::stdout().lock().write_all(text.as_bytes());
+        return Ok(());
+    }
+    screen::run(git, host).map_err(|error| format!("The screen stopped: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(enabled: fn() -> bool) -> HostFacts {
+        HostFacts {
+            enabled,
+            present_help: str::to_owned,
+            open_file: |_, _| Ok(()),
+        }
+    }
+
+    fn words(words: &[&str]) -> Vec<OsString> {
+        words.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn the_surface_is_valid_and_usage_mistakes_exit_with_two() {
+        let command = provider(host(|| true));
+        command.surface().validate().expect("a valid command");
+        assert_eq!(command.run(words(&["--no-such-option"])), 2);
+        assert_eq!(command.run(words(&["a", "b"])), 2);
+        assert_eq!(command.run(words(&["--help"])), 0);
+    }
+
+    #[test]
+    fn a_switched_off_extension_and_a_plain_folder_say_why() {
+        let off = host(|| false);
+        let arguments = Arguments {
+            folder: None,
+            plain: true,
+        };
+        assert!(open(&off, &arguments).unwrap_err().contains("turned off"));
+        let folder = tempfile::tempdir().expect("a folder");
+        let missing = Arguments {
+            folder: Some(folder.path().join("nothing")),
+            plain: true,
+        };
+        assert!(open(&host(|| true), &missing).is_err());
+    }
+}
