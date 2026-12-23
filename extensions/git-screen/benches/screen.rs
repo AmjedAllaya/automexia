@@ -8,11 +8,13 @@ use automexia_git_screen::compare::{Comparison, Counts, Touched};
 use automexia_git_screen::diff;
 use automexia_git_screen::git::find_program;
 use automexia_git_screen::history::parse_log;
+use automexia_git_screen::overview::{self, Repository, State, Summary};
 use automexia_git_screen::patch::Patch;
 use automexia_git_screen::practice::Practice;
 use automexia_git_screen::screen::compare::Shown;
 use automexia_git_screen::screen::keys::{Key, Parser};
 use automexia_git_screen::screen::model::{Mode, Model};
+use automexia_git_screen::screen::overview::List;
 use automexia_git_screen::screen::view::render;
 use automexia_git_screen::status::{self, RepoPath};
 use criterion::{criterion_group, criterion_main, Criterion};
@@ -170,5 +172,35 @@ fn practice(criterion: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, screen, practice);
+/// Looking for repositories and drawing their list, apart from asking Git.
+fn repositories(criterion: &mut Criterion) {
+    let home = tempfile::tempdir().expect("a folder");
+    let folders: Vec<_> = (0..overview::MAX_REPOSITORIES)
+        .map(|index| {
+            home.path()
+                .join(format!("group_{}/repo_{index}", index % 10))
+        })
+        .collect();
+    for folder in &folders {
+        std::fs::create_dir_all(folder.join(".git")).expect("folders");
+    }
+    criterion.bench_function("find_200_repositories", |bencher| {
+        bencher.iter(|| overview::find(black_box(home.path())));
+    });
+    let read = folders.into_iter().map(|folder| Repository {
+        folder,
+        state: State::Read(Summary {
+            branch: Some("main".to_owned()),
+            changed: 3,
+            remote: true,
+            ..Summary::default()
+        }),
+    });
+    let mut list = List::new(home.path().to_owned(), read.collect(), false);
+    criterion.bench_function("draw_list_of_200_repositories", |bencher| {
+        bencher.iter(|| list.frame(black_box(200), 60));
+    });
+}
+
+criterion_group!(benches, screen, practice, repositories);
 criterion_main!(benches);

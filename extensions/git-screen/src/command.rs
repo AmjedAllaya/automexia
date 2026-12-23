@@ -10,7 +10,9 @@ use clap::error::ErrorKind;
 use clap::Parser;
 
 use crate::git::{find_program, Git, GitError};
+use crate::overview;
 use crate::practice::Practice;
+use crate::screen::overview::List;
 use crate::screen::{self, view, Session};
 
 /// The command word the application routes to this extension.
@@ -52,6 +54,10 @@ pub struct Arguments {
     /// and it is deleted when you leave.
     #[arg(long, conflicts_with = "folder")]
     pub practice: bool,
+    /// List every repository under the folder, with what is not committed, not
+    /// pushed or set aside. Nothing is changed or fetched.
+    #[arg(long, conflicts_with = "practice")]
+    pub all: bool,
 }
 
 struct Provider {
@@ -100,6 +106,28 @@ impl CommandProvider for Provider {
     }
 }
 
+/// The repositories under the folder, as a list to open them from.
+fn overview_of(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
+    let folder = arguments.folder.clone().unwrap_or_else(|| ".".into());
+    let root = std::path::absolute(&folder)
+        .map_err(|error| format!("The folder cannot be used: {error}"))?;
+    if !root.is_dir() {
+        return Err(format!("{} is not a folder.", folder.display()));
+    }
+    let program = std::env::var_os("PATH")
+        .and_then(|path| find_program("git", &path))
+        .ok_or_else(|| GitError::Missing.to_string())?;
+    let found = overview::find(&root);
+    let repositories = overview::read_all(&program, &found.folders);
+    let list = List::new(root, repositories, found.more);
+    if arguments.plain || !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        let _ = io::stdout().lock().write_all(list.plain().as_bytes());
+        return Ok(());
+    }
+    screen::overview::run(list, &program, host)
+        .map_err(|error| format!("The screen stopped: {error}"))
+}
+
 /// Keep the reason in view until the person presses Enter. Input that has
 /// ended is not waited for.
 fn hold(input: &mut impl BufRead, output: &mut impl Write) {
@@ -116,6 +144,9 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
              command palette."
                 .to_owned(),
         );
+    }
+    if arguments.all {
+        return overview_of(host, arguments);
     }
     // Held until the screen closes, which removes the practice folder.
     let practice = arguments
@@ -185,6 +216,7 @@ mod tests {
             plain: true,
             wait: false,
             practice: false,
+            all: false,
         };
         assert!(open(&off, &arguments).unwrap_err().contains("turned off"));
         let folder = tempfile::tempdir().expect("a folder");
@@ -193,6 +225,7 @@ mod tests {
             plain: true,
             wait: false,
             practice: false,
+            all: false,
         };
         assert!(open(&host(|| true), &missing).is_err());
     }
