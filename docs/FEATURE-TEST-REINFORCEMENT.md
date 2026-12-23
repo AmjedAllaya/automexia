@@ -1682,7 +1682,10 @@ commit that is not on the current branch. A switch that Git refuses leaves the
 branch and the changes as they were, and each branch change is undone to the
 same commits, upstream and unsaved content. Comparing two branches only reads:
 references, index and files stay as they were, and a file name that looks like a
-pattern selects only itself. Pasted text and split input
+pattern selects only itself. The practice repository must reach nothing outside
+its own folder: do every exercise it offers with its keys, start it from a shell
+that names another repository and author, and check that the folder is gone
+afterwards. Pasted text and split input
 sequences must never press a key that changes anything. Opening from a shortcut
 starts a typed program only for a folder of this computer or of a reported Linux
 distribution, never for a remote pane, and a tab that cannot open the screen

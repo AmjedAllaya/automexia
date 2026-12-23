@@ -32,6 +32,8 @@ mod journey_tests;
 #[cfg(test)]
 mod line_tests;
 #[cfg(test)]
+mod practice_tests;
+#[cfg(test)]
 mod stash_tests;
 #[cfg(test)]
 mod storage_tests;
@@ -138,6 +140,14 @@ impl<'host> Session<'host> {
         session
     }
 
+    /// Say that this is the made-up repository, and where its exercises are.
+    pub(crate) fn practising(mut self) -> Self {
+        self.model.practice = true;
+        self.model
+            .say("Practice only: your projects are not touched. ? shows what to try.");
+        self
+    }
+
     fn draft_file(&self) -> PathBuf {
         actions::private_folder(&self.git).join("commit-draft")
     }
@@ -167,6 +177,27 @@ impl<'host> Session<'host> {
         Ok(())
     }
 
+    /// The message Git prepared for a merge that stopped, without its notes.
+    fn prepared_message(&self) -> String {
+        if self.model.findings.unfinished != Some("merge") {
+            return String::new();
+        }
+        let file = self.git.git_dir().join("MERGE_MSG");
+        let small = file
+            .metadata()
+            .is_ok_and(|data| data.len() <= MAX_DRAFT_BYTES);
+        // Git removes its own notes, whatever marks them in this repository.
+        small
+            .then(|| fs::read(file).ok())
+            .flatten()
+            .and_then(|message| {
+                let arguments = ["stripspace", "--strip-comments"];
+                self.git.change(arguments, &message).ok()
+            })
+            .map(|message| String::from_utf8_lossy(&message).trim_end().to_owned())
+            .unwrap_or_default()
+    }
+
     /// Read the repository again. Says whether anything on screen changed.
     pub fn refresh(&mut self) -> bool {
         let read = Status::read(&self.git).and_then(|status| {
@@ -183,6 +214,7 @@ impl<'host> Session<'host> {
             Ok((status, findings)) => self.model.update(status, findings),
             Err(error) => self.model.fail(error.to_string()),
         }
+        self.model.prepared = self.prepared_message();
         self.journal.reload();
         self.model.steps = self.journal.steps().to_vec();
         self.load_diff(true);
@@ -769,8 +801,7 @@ impl Handover for OnTerminal<'_> {
 }
 
 /// Show `git` on the terminal until the person leaves.
-pub fn run(git: Git, host: &HostFacts) -> io::Result<()> {
-    let mut session = Session::new(git, host);
+pub fn run(mut session: Session<'_>) -> io::Result<()> {
     let mut terminal = Terminal::enter()?;
     let mut parser = Parser::default();
     let mut size = (0, 0);

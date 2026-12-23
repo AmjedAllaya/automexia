@@ -42,6 +42,20 @@ A symbol and a word tell each file's state, so nothing depends on colour, and
 `NO_COLOR` turns colour off. A pane narrower than 90 columns shows the list and
 the change one at a time.
 
+## Trying the keys safely
+
+`amx git --practice` opens the screen on a made-up repository. It has staged,
+changed and new files, one the screen warns about, a commit waiting to be
+pulled, a branch that conflicts when merged and an entry set aside. Press `?`
+for eight short exercises that go through them.
+
+Nothing of yours is read or changed. The repository, the "remote" it pushes to
+and its Git settings are one new folder in Automexia's configuration folder, or
+in the system's temporary folder without one. The repository, settings and
+author that your shell names are left out, and nothing reaches the network. The
+folder is removed when you leave. One left by a screen that was killed is
+removed the next time, once it is a day old.
+
 ## Keys
 
 | Key | What it does | Git command |
@@ -196,8 +210,9 @@ meaning. The key line repeats the names.
 - `z` puts a taken conflict back.
 - `Esc`, then `Space`, marks the file solved. If markers are left in it, the
   screen asks first.
-- `C` goes on once no file is in conflict. A merge asks for its message; the
-  others run Git's `--continue`, which may open your editor.
+- `C` goes on once no file is in conflict. A merge asks for its message, with
+  the one Git prepared already filled in; the others run Git's `--continue`,
+  which may open your editor.
 - `X` gives the whole operation up, after asking. This drops what you solved.
 
 Some conflicts have no sides to choose from here: one side removed the file, the

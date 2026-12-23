@@ -359,10 +359,14 @@ pub struct Model {
     pub notice: Option<Notice>,
     /// A message written but not committed.
     pub draft: String,
+    /// The message Git prepared for a merge that stopped.
+    pub prepared: String,
     /// The journal, oldest first.
     pub steps: Vec<Step>,
     /// Lines a page of the diff moves, set when the screen is drawn.
     pub page: usize,
+    /// The repository is the made-up one, so `?` also lists things to try.
+    pub practice: bool,
 }
 
 fn belongs(entry: &Entry, section: Section) -> bool {
@@ -407,8 +411,10 @@ impl Model {
             mode: Mode::Browse,
             notice: None,
             draft: String::new(),
+            prepared: String::new(),
             steps: Vec::new(),
             page: 10,
+            practice: false,
         }
     }
 
@@ -967,8 +973,13 @@ impl Model {
         } else if !self.status.has_staged() && self.findings.unfinished != Some("merge") {
             self.say("Nothing is staged. Press space on a file, or a for all.");
         } else {
+            let text = if self.draft.is_empty() {
+                &self.prepared
+            } else {
+                &self.draft
+            };
             self.mode = Mode::Message {
-                area: TextArea::new(self.draft.clone()),
+                area: TextArea::new(text.clone()),
                 amend: false,
             };
         }
@@ -986,6 +997,12 @@ impl Model {
                 if amend {
                     return None;
                 }
+                // Git's own message, left as it was, is not the person's draft.
+                let text = if text == self.prepared {
+                    String::new()
+                } else {
+                    text
+                };
                 self.draft.clone_from(&text);
                 return Some(Effect::KeepDraft(text));
             }
@@ -1293,6 +1310,27 @@ mod tests {
             model.key(Key::Char('y')),
             Some(Effect::Commit { .. })
         ));
+    }
+
+    #[test]
+    fn gits_merge_message_is_offered_and_is_not_kept_as_a_draft() {
+        let mut model = model(&[]);
+        model.findings.unfinished = Some("merge");
+        model.prepared = "Merge branch 'topic'".to_owned();
+        model.key(Key::Char('C'));
+        assert!(matches!(
+            &model.mode,
+            Mode::Message { area, .. } if area.text == "Merge branch 'topic'"
+        ));
+        let kept = model.key(Key::Escape);
+        assert_eq!(kept, Some(Effect::KeepDraft(String::new())));
+        assert_eq!(model.draft, "");
+
+        // Words the person added are theirs to keep.
+        model.key(Key::Char('C'));
+        model.key(Key::Char('!'));
+        model.key(Key::Escape);
+        assert_eq!(model.draft, "Merge branch 'topic'!");
     }
 
     #[test]

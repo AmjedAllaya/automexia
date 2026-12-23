@@ -21,6 +21,35 @@ const MAX_ERROR_BYTES: u64 = 8 * 1024;
 /// Most bytes of an answer to a short question.
 pub const MAX_ANSWER_BYTES: usize = 64 * 1024;
 
+/// Variables that would make Git use another repository, add settings or
+/// change who a commit is by. A repository that is kept apart runs without
+/// them.
+const OUTSIDE_VARIABLES: [&str; 17] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_TEMPLATE_DIR",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_AUTHOR_DATE",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "GIT_COMMITTER_DATE",
+];
+
+pub(crate) fn leave_outside(command: &mut Command) {
+    for name in OUTSIDE_VARIABLES {
+        command.env_remove(name);
+    }
+}
+
 /// Why Git could not answer.
 #[derive(Debug)]
 pub enum GitError {
@@ -72,6 +101,8 @@ pub struct Git {
     /// The environment chose the repository, so the same choice is passed on
     /// as absolute paths after the folder changes.
     pinned: bool,
+    /// Kept apart from the variables of the shell that started the screen.
+    apart: bool,
     environment: Vec<(OsString, OsString)>,
 }
 
@@ -152,10 +183,33 @@ impl Git {
         folder: &Path,
         environment: Vec<(OsString, OsString)>,
     ) -> Result<Self, GitError> {
-        let pinned = std::env::var_os("GIT_DIR").is_some()
-            || std::env::var_os("GIT_WORK_TREE").is_some();
+        Self::open_as(program, folder, environment, false)
+    }
+
+    /// Open a repository of the screen's own, such as the practice one. The
+    /// shell's choice of repository, settings and author does not reach it.
+    pub(crate) fn open_apart(
+        program: PathBuf,
+        folder: &Path,
+        environment: Vec<(OsString, OsString)>,
+    ) -> Result<Self, GitError> {
+        Self::open_as(program, folder, environment, true)
+    }
+
+    fn open_as(
+        program: PathBuf,
+        folder: &Path,
+        environment: Vec<(OsString, OsString)>,
+        apart: bool,
+    ) -> Result<Self, GitError> {
+        let pinned = !apart
+            && (std::env::var_os("GIT_DIR").is_some()
+                || std::env::var_os("GIT_WORK_TREE").is_some());
         let ask = |argument: &str| -> Result<Vec<u8>, GitError> {
             let mut command = Command::new(&program);
+            if apart {
+                leave_outside(&mut command);
+            }
             command
                 .arg("-C")
                 .arg(folder)
@@ -185,6 +239,7 @@ impl Git {
             root: path_from_bytes(&root),
             git_dir: path_from_bytes(&git_dir),
             pinned,
+            apart,
             environment,
         })
     }
@@ -197,7 +252,12 @@ impl Git {
                 "The environment fixes which repository is shown.".to_owned(),
             ));
         }
-        Self::open_with(self.program.clone(), folder, self.environment.clone())
+        Self::open_as(
+            self.program.clone(),
+            folder,
+            self.environment.clone(),
+            self.apart,
+        )
     }
 
     /// The top folder of the working files.
@@ -227,6 +287,9 @@ impl Git {
         S: AsRef<OsStr>,
     {
         let mut command = Command::new(&self.program);
+        if self.apart {
+            leave_outside(&mut command);
+        }
         if self.pinned {
             command
                 .arg("--git-dir")
@@ -302,7 +365,7 @@ impl Git {
     }
 }
 
-fn capture(mut command: Command, limit: usize) -> Result<Captured, GitError> {
+pub(crate) fn capture(mut command: Command, limit: usize) -> Result<Captured, GitError> {
     command
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -364,6 +427,35 @@ mod tests {
         assert_eq!(find_program("git", &joined), Some(program));
         assert_eq!(find_program("git", OsStr::new("relative")), None);
         assert_eq!(find_program("git", OsStr::new("")), None);
+    }
+
+    #[test]
+    fn a_repository_kept_apart_drops_the_shells_choices() {
+        let program = std::env::var_os("PATH")
+            .and_then(|path| find_program("git", &path))
+            .expect("these tests need Git");
+        let folder = tempfile::tempdir().expect("a folder");
+        let mut init = Command::new(&program);
+        leave_outside(&mut init);
+        init.arg("-C").arg(folder.path()).args(["init", "--quiet"]);
+        capture(init, MAX_ANSWER_BYTES).expect("a repository");
+
+        let own = vec![("GIT_CONFIG_NOSYSTEM".into(), "1".into())];
+        let apart = Git::open_apart(program.clone(), folder.path(), own).expect("apart");
+        let command = apart.command(["status"]);
+        let changed: Vec<_> = command.get_envs().collect();
+        for name in OUTSIDE_VARIABLES {
+            let gone = changed.contains(&(OsStr::new(name), None));
+            assert!(gone, "{name} would reach the repository");
+        }
+        // What the caller adds itself still arrives.
+        let added = (OsStr::new("GIT_CONFIG_NOSYSTEM"), Some(OsStr::new("1")));
+        assert!(changed.contains(&added), "{changed:?}");
+
+        // The person's own repositories are opened as before.
+        let ordinary =
+            Git::open_with(program, folder.path(), Vec::new()).expect("ordinary");
+        assert_eq!(ordinary.command(["status"]).get_envs().count(), 0);
     }
 
     #[test]

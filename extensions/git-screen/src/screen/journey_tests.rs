@@ -17,11 +17,12 @@ pub(super) const HOST: HostFacts = HostFacts {
     enabled: || true,
     present_help: str::to_owned,
     open_file: |_, _| Ok(()),
+    practice_home: || None,
 };
 
 /// Runs what would take the terminal, without one.
 #[derive(Default)]
-struct Captured {
+pub(super) struct Captured {
     ran: Vec<String>,
 }
 
@@ -410,8 +411,12 @@ fn a_conflict_is_shown_and_solved() {
     repo.write("a.txt", "both\n");
     repo.press(&mut session, &[Key::Char(' ')]);
     assert!(!session.model.status.has_conflicts());
-    repo.commit(&mut session, "Merge side");
-    assert_eq!(repo.git(&["log", "-1", "--format=%s"]), "Merge side");
+    // The message Git prepared is there to be kept.
+    repo.press(&mut session, &[Key::Char('c'), Key::Control('s')]);
+    assert_eq!(
+        repo.git(&["log", "-1", "--format=%s"]),
+        "Merge branch 'side'"
+    );
     // Moving the branch back would lose the merge, so it is not offered.
     assert!(session.model.steps.is_empty());
 }
