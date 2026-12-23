@@ -339,6 +339,31 @@ fn review(criterion: &mut Criterion) {
         bencher.iter(|| render(black_box(&mut assigned), 120, 40, 0));
     });
 
+    let mut deploying = Model::default();
+    let deployment = automexia_review::deployments::Deployment {
+        kind: Default::default(),
+        repository: "acme/web".to_owned(),
+        what: "Release: Ship the newest version".to_owned(),
+        environment: "production".to_owned(),
+        from: "main".to_owned(),
+        by: "dana".to_owned(),
+        since: 1_798_000_000,
+        handle: automexia_review::deployments::Handle::GitHub {
+            run: 1,
+            environment: 2,
+        },
+        account: 0,
+        label: String::new(),
+    };
+    deploying.show_deployments(automexia_review::deployments::Waiting {
+        deployments: vec![deployment; 100],
+        looked: 10,
+        problems: Vec::new(),
+    });
+    criterion.bench_function("draw_100_waiting_deployments", |bencher| {
+        bencher.iter(|| render(black_box(&mut deploying), 120, 40, 1_798_100_000));
+    });
+
     let mut model = Model::default();
     model.show_pull(long.clone());
     for (name, mode) in [("draw_brief", Mode::Brief), ("draw_change", Mode::Reading)] {

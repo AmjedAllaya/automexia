@@ -243,6 +243,15 @@ impl Api for Fake {
             json!({"value": [status(1, "failed"), status(2, "succeeded")]})
         } else if path.ends_with("/policy/evaluations") {
             state.policies.clone().unwrap_or_else(policies)
+        } else if path == "Web%20Shop/_apis/pipelines/approvals" {
+            json!({"count": 2, "value": [
+                {"id": "0a1b-2c3d", "status": "pending",
+                 "createdOn": "2026-12-23T06:00:00.1234567Z",
+                 "instructions": "Check the basket first.\nThen say yes.",
+                 "pipeline": {"name": "Shop", "owner": {"name": "20261223.1"}}},
+                {"id": "0e4f", "status": "approved",
+                 "createdOn": "2026-12-22T06:00:00Z"},
+            ]})
         } else if path == "_apis/wit/workitems" {
             json!({"value": [{"id": 31, "fields": {
                 "System.TeamProject": "Web Shop",

@@ -12,6 +12,7 @@
 
 mod ci;
 pub mod cli;
+mod deployments;
 mod diff;
 mod inbox;
 mod issues;
@@ -31,6 +32,7 @@ use automexia_git_screen::text::printable;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
+use crate::deployments::Deployment;
 use crate::forge::{Error, Forge, Found, Kind, Verb};
 use crate::inbox::{is_azure_name, is_azure_repository};
 use crate::issues::{Discussion, Issue};
@@ -277,6 +279,24 @@ impl Forge for AzureDevOps {
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
         self.view_on_the_web(&self.address(repository, number)?)
+    }
+
+    /// Approvals belong to a project, not to one of its repositories.
+    fn scope_of(&self, repository: &str) -> String {
+        let project = repository.split_once('/').map(|(project, _)| project);
+        project.unwrap_or(repository).to_owned()
+    }
+
+    fn deployments(&self, project: &str) -> Result<Vec<Deployment>, Error> {
+        deployments::waiting(self.api.as_ref(), project, self.me()?)
+    }
+
+    fn decide_deployment(
+        &self,
+        deployment: &Deployment,
+        approve: bool,
+    ) -> Result<(), Error> {
+        deployments::decide(self.api.as_ref(), deployment, approve)
     }
 
     fn assigned(&self) -> Result<(Vec<Issue>, bool), Error> {
