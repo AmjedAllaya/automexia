@@ -5,6 +5,7 @@ use crate::compare::{Comparison, Counts, Look};
 use crate::diff::Diff;
 use crate::screen::keys::Key;
 use crate::screen::model::{Effect, Focus, Mode, Model};
+use crate::screen::split;
 use crate::screen::view::{diff_line, line, two_panels, Line, Style, WIDE_COLUMNS};
 use crate::text::{fit_end, width};
 
@@ -46,6 +47,9 @@ impl Model {
 
     /// The keys while two branches are compared.
     pub(super) fn compare_key(&mut self, key: &Key) {
+        if matches!(key, Key::Char('|')) {
+            self.toggle_split();
+        }
         let page = self.page.max(1);
         let Mode::Compare(shown) = &mut self.mode else {
             return;
@@ -190,9 +194,21 @@ fn change(shown: &Shown, rows: usize) -> Vec<Line> {
     lines
 }
 
-pub(super) fn browse(shown: &Shown, columns: usize, rows: usize) -> Vec<Line> {
+pub(super) fn browse(
+    shown: &Shown,
+    columns: usize,
+    rows: usize,
+    split: bool,
+) -> Vec<Line> {
     let mut lines = heading(shown, columns);
     let rows = rows.saturating_sub(lines.len());
+    if split && shown.reading && columns >= split::COLUMNS {
+        lines.push(line(Style::Title, title(shown)));
+        let height = rows.saturating_sub(1);
+        let change = &shown.diff.lines;
+        lines.extend(split::draw(change, shown.scroll, None, columns, height));
+        return lines;
+    }
     let focus = if shown.reading {
         Focus::Diff
     } else {

@@ -158,6 +158,18 @@ fn screen(criterion: &mut Criterion) {
     });
 }
 
+/// A change of 5000 lines read in two columns.
+fn side_by_side(criterion: &mut Criterion) {
+    let mut model = Model::new("repo".to_owned());
+    model.update(status::parse(&status_output(1)), Findings::default());
+    model.diff = diff::parse(&long_change(5_000), false);
+    model.key(Key::Enter);
+    model.key(Key::Char('|'));
+    criterion.bench_function("side_by_side_frame_5000_lines_200x60", |bencher| {
+        bencher.iter(|| render(black_box(&mut model), 200, 60));
+    });
+}
+
 /// Preparing the practice repository, which is mostly Git starting.
 fn practice(criterion: &mut Criterion) {
     let path = std::env::var_os("PATH");
@@ -202,5 +214,5 @@ fn repositories(criterion: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, screen, practice, repositories);
+criterion_group!(benches, screen, side_by_side, practice, repositories);
 criterion_main!(benches);
