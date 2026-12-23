@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use crate::diff::{DiffLine, LineKind};
 use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
-use crate::screen::{branches_view, history_view};
+use crate::screen::{branches_view, history_view, stashes};
 use crate::status::{Change, Entry};
 use crate::text::{fit, fit_end, printable, width};
 use crate::undo::now;
@@ -96,6 +96,7 @@ fn tabs(model: &Model) -> Line {
         (View::Changes, "1 changes"),
         (View::History, "2 history"),
         (View::Branches, "3 branches"),
+        (View::Stashes, "4 stashes"),
     ]
     .into_iter()
     .flat_map(|(view, name)| {
@@ -476,9 +477,9 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 30] = [
+pub const HELP: [(&str, &str, &str); 33] = [
     ("j k ↑ ↓", "Move", ""),
-    ("1 2 3", "Show changes, history or branches", ""),
+    ("1 2 3 4", "Changes, history, branches, stashes", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
     (
         "space",
@@ -523,6 +524,13 @@ pub const HELP: [(&str, &str, &str); 30] = [
     ("r", "Branches: rebase yours onto it", "git rebase"),
     ("u", "Branches: update yours from main", "git fetch, rebase"),
     ("f", "Fetch what the remotes have", "git fetch --all"),
+    ("s", "Set changes aside", "git stash push -u"),
+    (
+        "space a",
+        "Stashes: restore, or keep a copy",
+        "git stash pop",
+    ),
+    ("y", "History: copy the commit here", "git cherry-pick"),
     (
         "d D",
         "Branches: delete one, or all merged",
@@ -591,11 +599,18 @@ fn fixed_hints(model: &Model) -> &'static str {
                 "space switch  n new  r rebase  u update  M merge  d delete  ? keys"
             }
         }
+        Mode::Browse if model.view == View::Stashes => {
+            if model.focus == Focus::Diff {
+                "j k scroll   esc back   ? keys"
+            } else {
+                "space restore   a keep a copy   d drop   enter read   ? keys"
+            }
+        }
         Mode::Browse if model.view == View::History => {
             if model.focus == Focus::Diff {
                 "j k scroll   esc back   ? keys"
             } else {
-                "enter read   / find   a all   t revert   n branch   ? keys"
+                "enter read  / find  a all  t revert  y copy  n branch  ? keys"
             }
         }
         Mode::Browse if model.focus == Focus::Diff => {
@@ -637,6 +652,9 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
         Mode::Search { .. } => history_view::browse(model, columns, body_rows),
         Mode::Browse if model.view == View::Branches => {
             branches_view::browse(model, columns, body_rows)
+        }
+        Mode::Browse if model.view == View::Stashes => {
+            stashes::browse(model, columns, body_rows)
         }
         Mode::Name { .. } if model.view == View::History => {
             history_view::browse(model, columns, body_rows)
