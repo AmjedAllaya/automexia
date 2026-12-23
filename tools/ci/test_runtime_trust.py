@@ -9,6 +9,7 @@ from pathlib import Path
 import unittest
 
 import yaml
+from source_map import SourceTree
 
 
 MODULE_PATH = Path(__file__).with_name("check_runtime_trust.py")
@@ -17,7 +18,7 @@ if SPEC is None or SPEC.loader is None:
     raise RuntimeError("could not load tools/ci/check_runtime_trust.py")
 TRUST = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(TRUST)
-ROOT = MODULE_PATH.parents[2]
+ROOT = SourceTree.at(MODULE_PATH.parents[2])
 
 
 class RuntimeTrustTests(unittest.TestCase):

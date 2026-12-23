@@ -98,13 +98,23 @@ struct ListedAsset {
 }
 
 /// The newest release in a GitHub releases listing that is an update for
-/// `installed` on `channel`. Drafts, unknown tags and releases whose signed files
-/// are not all uploaded are skipped. The listing's own order is not relied on.
+/// `installed` on `channel`.
 pub fn newest_update(
     listing: &[u8],
     installed: Version,
     channel: Channel,
 ) -> Result<Option<Candidate>, ListingError> {
+    Ok(updates(listing, installed, channel)?.first().copied())
+}
+
+/// Every release in the listing that is an update for `installed` on `channel`,
+/// newest first. Drafts, unknown tags and releases whose signed files are not
+/// all uploaded are skipped. The listing's own order is not relied on.
+pub fn updates(
+    listing: &[u8],
+    installed: Version,
+    channel: Channel,
+) -> Result<Vec<Candidate>, ListingError> {
     if listing.len() > MAX_LISTING_BYTES {
         return Err(ListingError::TooLarge);
     }
@@ -117,13 +127,18 @@ pub fn newest_update(
     {
         return Err(ListingError::TooLarge);
     }
-    Ok(releases
+    let mut versions: Vec<Version> = releases
         .iter()
         .filter(|release| !release.draft && has_signed_files(release))
         .filter_map(|release| Version::from_tag(&release.tag_name))
         .filter(|version| channel.offers(installed, *version))
-        .max()
-        .map(|version| Candidate { version }))
+        .collect();
+    versions.sort_unstable_by(|left, right| right.cmp(left));
+    versions.dedup();
+    Ok(versions
+        .into_iter()
+        .map(|version| Candidate { version })
+        .collect())
 }
 
 fn has_signed_files(release: &ListedRelease) -> bool {

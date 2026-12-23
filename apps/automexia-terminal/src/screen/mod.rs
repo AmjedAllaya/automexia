@@ -1705,6 +1705,8 @@ impl Screen<'_> {
             .select_current_based_on_pointer(&self.mouse)
         {
             self.context_manager.select_route_from_current_grid();
+            // Before the click or wheel itself reaches the newly focused pane.
+            self.sync_terminal_focus();
             self.dismiss_suggestions(
                 crate::automexia::suggestions::SuggestionInvalidation::PaneChanged,
             );
@@ -2855,6 +2857,14 @@ impl Screen<'_> {
                     }
                     Act::OpenThemeGallery => self.context_manager.open_theme_gallery(),
                     Act::OpenProfiles => self.context_manager.open_profiles(),
+                    Act::CheckForUpdates => {
+                        if crate::automexia::update_background::switched_on() {
+                            self.context_manager.check_for_updates();
+                        } else {
+                            // The terminal program keeps the key.
+                            ignore_chars = Some(false);
+                        }
+                    }
                     Act::ConfigEditor => {
                         self.context_manager.switch_to_settings();
                         self.resize_top_or_bottom_line();
@@ -4360,6 +4370,8 @@ impl Screen<'_> {
             self.begin_action_review(&id);
         } else if let Some(choice) = self.renderer.command_palette.get_review_choice() {
             self.apply_reviewed_action(choice, clipboard);
+        } else if self.renderer.command_palette.is_whats_new() {
+            self.renderer.command_palette.set_enabled(false);
         } else if let Some(font) = self.renderer.command_palette.get_selected_font() {
             clipboard.set(rio_backend::clipboard::ClipboardType::Clipboard, font);
             self.renderer.command_palette.set_enabled(false);
@@ -4447,7 +4459,10 @@ impl Screen<'_> {
         ) {
             Ok(Some(index)) => {
                 self.renderer.command_palette.selected_index = index;
-                self.activate_palette_selection(clipboard);
+                // A click in something to read must not take it away.
+                if !self.renderer.command_palette.is_whats_new() {
+                    self.activate_palette_selection(clipboard);
+                }
                 self.mark_dirty();
                 true
             }
@@ -6177,15 +6192,13 @@ impl Screen<'_> {
             self.mouse.left_button_state = ElementState::Released;
         }
 
-        if self.get_mode().contains(Mode::FOCUS_IN_OUT) {
-            let chr = if is_focused { "I" } else { "O" };
+        self.sync_terminal_focus();
+    }
 
-            let msg = format!("\x1b[{chr}");
-            self.ctx_mut()
-                .current_mut()
-                .messenger
-                .send_write(msg.into_bytes());
-        }
+    /// Report the focused pane to programs that asked for focus reports.
+    pub fn sync_terminal_focus(&mut self) {
+        self.context_manager
+            .sync_terminal_focus(self.renderer.is_window_focused);
     }
 
     #[inline]
@@ -6406,7 +6419,7 @@ impl Screen<'_> {
             &self.renderer.named_colors,
             creating,
         );
-        self.renderer.render_close_confirmation(&mut self.sugarloaf);
+        self.renderer.render_topmost_dialogs(&mut self.sugarloaf);
         self.sugarloaf.render();
     }
 
@@ -6506,6 +6519,7 @@ impl Screen<'_> {
             }
             PaletteAction::OpenThemeGallery => self.context_manager.open_theme_gallery(),
             PaletteAction::OpenProfiles => self.context_manager.open_profiles(),
+            PaletteAction::CheckForUpdates => self.context_manager.check_for_updates(),
             PaletteAction::OpenTerminalAppearance => {
                 self.context_manager.open_terminal_appearance()
             }
@@ -6713,12 +6727,7 @@ impl Screen<'_> {
             self.remember_menu_back_key(key);
         }
         // Retain ownership across view closure for Kitty as well as Win32.
-        if key.state == ElementState::Pressed
-            && !self.overlay_key_releases.contains(&key.physical_key)
-            && self.overlay_key_releases.len() < 512
-        {
-            self.overlay_key_releases.push(key.physical_key);
-        }
+        self.retain_overlay_key(key);
         // Retain ownership of key-up even when Escape just closed the view.
         #[cfg(windows)]
         if key.state == ElementState::Pressed {
@@ -6815,6 +6824,17 @@ impl Screen<'_> {
         let items = crate::automexia::runtime::market_items();
         self.renderer.command_palette.set_enabled(true);
         self.renderer.command_palette.enter_market_mode(items);
+        self.mark_dirty();
+    }
+
+    /// Show what an update brought.
+    pub fn show_whats_new(&mut self, lines: Vec<crate::automexia::whats_new::NoteLine>) {
+        self.dismiss_suggestions(
+            crate::automexia::suggestions::SuggestionInvalidation::ModalOpened,
+        );
+        self.renderer.confirm_quit.clear_notice();
+        self.renderer.command_palette.set_enabled(true);
+        self.renderer.command_palette.enter_whats_new_mode(lines);
         self.mark_dirty();
     }
 
@@ -7307,7 +7327,7 @@ impl Screen<'_> {
         self.render_paste_preview();
         #[cfg(windows)]
         self.render_wsl_setup_dialog();
-        self.renderer.render_close_confirmation(&mut self.sugarloaf);
+        self.renderer.render_topmost_dialogs(&mut self.sugarloaf);
 
         // Phase 2.2/2.3: per-panel CellBg + CellText emission with
         // per-row dirty gating. Iterates every panel in the active
@@ -8502,6 +8522,12 @@ impl Screen<'_> {
     }
 
     fn remember_hint_key(&mut self, key: &rio_window::event::KeyEvent) {
+        self.retain_overlay_key(key);
+    }
+
+    /// An overlay that took this key keeps it until release, so that a repeat
+    /// cannot reach the terminal after the overlay closes.
+    fn retain_overlay_key(&mut self, key: &rio_window::event::KeyEvent) {
         if key.state == ElementState::Pressed
             && !self.overlay_key_releases.contains(&key.physical_key)
             && self.overlay_key_releases.len() < 512

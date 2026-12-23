@@ -568,6 +568,9 @@ pub trait Handler {
     /// `CSI > 4 ; level m`.
     fn report_modify_other_keys(&mut self) {}
 
+    /// The kitty image just stored was sent without an id.
+    fn mark_kitty_image_anonymous(&mut self, _image_id: u32) {}
+
     /// Send a kitty graphics protocol response
     fn kitty_graphics_response(&mut self, _response: String) {}
 
@@ -1007,6 +1010,9 @@ impl<'a, H: Handler + 'a> Performer<'a, H> {
 
                 debug!("[process_apc_buffer] Kitty graphics parsed successfully");
 
+                // Read before the handler calls below borrow it again.
+                let anonymous_image = chunking_state.take_anonymous_image();
+
                 if let Some(graphic_data) = response.graphic_data {
                     debug!(
                         "[process_apc_buffer] Graphic data present: id={}, {}x{}",
@@ -1022,6 +1028,9 @@ impl<'a, H: Handler + 'a> Performer<'a, H> {
                     } else {
                         // a=t: Transmit only
                         self.handler.store_graphic(graphic_data);
+                    }
+                    if let Some(image_id) = anonymous_image {
+                        self.handler.mark_kitty_image_anonymous(image_id);
                     }
                 } else if let Some(placement) = response.placement_request {
                     debug!(

@@ -146,6 +146,18 @@ A shared directory is not exclusive ownership. Identify task-owned files/contrac
 
 ## Git, integration, and publication
 
+### No AI-assistant attribution
+
+Work is credited to the people responsible for it, never to the assistant that helped write it. No label or approval turns this rule off.
+
+- Name a branch for its change, such as `fix/...` or `feat/...`, never with an assistant prefix such as `claude/`.
+- Commit with the repository owner's or the contributor's own author, committer and DCO sign-off, never an assistant identity.
+- Add no `Co-Authored-By`, session or similar trailer, no "Generated with" footer and no session or project link to a commit message, pull request title, description or comment, code comment or document.
+- Naming Claude Code as a product that Automexia supports is not attribution.
+- When a tool adds attribution by itself, turn that off (`.claude/settings.json` does for Claude Code) or remove it before merging, including from the squash commit message.
+
+`tools/ci/check_attribution.py` enforces this in the required `Pull request policy` check.
+
 Load `$automexia-integration-delivery` only when the requested workflow reaches conflict resolution, staging, commit, push, or PR preparation. A commit does not authorize push; a push does not authorize force push, tag movement, release, deployment, or publication. Preserve shared history. Authorized commits must be coherent, accurately described, DCO-signed, and private-data free; authorized pushes must be remotely verified.
 
 Load `$automexia-release-readiness` for release/packaging work. Signing, notarization, credential use, tagging, upload, publication, and distribution changes require their own explicit authority.

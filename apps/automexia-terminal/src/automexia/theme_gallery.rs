@@ -18,12 +18,22 @@ pub struct ThemeSelection {
     pub theme: Theme,
 }
 
+/// The saved palette is read leniently, unlike an import: it sits inside the
+/// preferences file, so a color added by a newer version must not make an older
+/// one discard every saved setting.
 fn deserialize_palette<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Theme, D::Error> {
     let value = toml::Value::deserialize(deserializer)?;
+    if value
+        .get("colors")
+        .and_then(toml::Value::as_table)
+        .is_none()
+    {
+        return Err(serde::de::Error::custom(ThemeError::MissingColors));
+    }
     let text = toml::to_string(&value).map_err(serde::de::Error::custom)?;
-    Theme::parse_for_gallery(&text).map_err(serde::de::Error::custom)
+    Theme::parse(&text).map_err(serde::de::Error::custom)
 }
 
 impl ThemeSelection {
@@ -206,6 +216,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_saved_palette_from_a_newer_version_still_loads() {
+        let decode = |text: &str| toml::from_str::<ThemeSelection>(text);
+        let saved = decode(
+            "name = 'Mine'\n[theme.colors]\nred = '#123456'\nsparkle = '#ffffff'\n",
+        )
+        .unwrap();
+        assert_eq!(
+            saved.theme.colors.red,
+            rio_backend::config::colors::hex_to_color_arr("#123456")
+        );
+        for damaged in [
+            "name = 'Mine'\n[theme]\n",
+            "name = 'Mine'\n[theme.colors]\nred = 'none'\n",
+        ] {
+            assert!(decode(damaged).is_err(), "{damaged}");
+        }
+    }
+    #[test]
     fn builtin_tab_foregrounds_are_legible_on_their_palette() {
         for entry in builtins() {
             let colors = entry.selection().unwrap().theme.colors;
@@ -254,20 +282,85 @@ mod tests {
                 != theme.colors.background));
         }
     }
-    #[test]
-    fn obsidian_mist_is_true_black_and_deliberately_soft() {
-        let descriptor = builtins()
+    fn obsidian_mist() -> rio_backend::config::colors::Colors {
+        builtins()
             .into_iter()
             .find(|entry| entry.id == "builtin:obsidian-mist")
-            .expect("Obsidian Mist is a built-in theme");
-        assert_eq!(descriptor.appearance, AppearanceTheme::Dark);
-        let colors = descriptor.theme.unwrap().colors;
+            .expect("Obsidian Mist is a built-in theme")
+            .theme
+            .unwrap()
+            .colors
+    }
+    /// OKLab coordinates of an opaque sRGB color (Ottosson's reference
+    /// matrices), the space in which equal distances look equally different.
+    fn oklab([red, green, blue, _]: [f32; 4]) -> [f32; 3] {
+        let linear = |channel: f32| {
+            if channel <= 0.04045 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let (r, g, b) = (linear(red), linear(green), linear(blue));
+        let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+        let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+        let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+        [
+            0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+            1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+            0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+        ]
+    }
+    fn distance(a: [f32; 4], b: [f32; 4]) -> f32 {
+        let (a, b) = (oklab(a), oklab(b));
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    }
+    /// Machado, Oliveira and Fernandes (2009) full-severity simulation of a
+    /// color as seen with deuteranopia or protanopia, applied to linear light.
+    fn dichromat(color: [f32; 4], matrix: [[f32; 3]; 3]) -> [f32; 4] {
+        let linear = |channel: f32| {
+            if channel <= 0.04045 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let encode = |channel: f32| {
+            let channel = channel.clamp(0.0, 1.0);
+            if channel <= 0.003_130_8 {
+                channel * 12.92
+            } else {
+                1.055 * channel.powf(1.0 / 2.4) - 0.055
+            }
+        };
+        let rgb = [linear(color[0]), linear(color[1]), linear(color[2])];
+        let seen = matrix.map(|row| row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]);
+        [encode(seen[0]), encode(seen[1]), encode(seen[2]), 1.0]
+    }
+    const DEUTERANOPIA: [[f32; 3]; 3] = [
+        [0.367_322, 0.860_646, -0.227_968],
+        [0.280_085, 0.672_501, 0.047_413],
+        [-0.011_820, 0.042_940, 0.968_881],
+    ];
+    const PROTANOPIA: [[f32; 3]; 3] = [
+        [0.152_286, 1.052_583, -0.204_868],
+        [0.114_503, 0.786_281, 0.099_216],
+        [-0.003_882, -0.048_116, 1.051_998],
+    ];
+    #[test]
+    fn obsidian_mist_is_true_black_and_deliberately_soft() {
+        let colors = obsidian_mist();
         // Pure black lets an OLED panel switch its background pixels off.
         assert_eq!(colors.background.0, [0.0, 0.0, 0.0, 1.0]);
         let on_black = |ink| automexia_ui_model::contrast_ratio(ink, colors.background.0);
         // Comfortable to read, yet well below the glare of white on black.
         assert!((7.0..=11.0).contains(&on_black(colors.foreground)));
-        assert!(on_black(colors.dim_foreground.unwrap()) >= 4.5);
+        // Secondary text (tabs, descriptions, dim cells) keeps a clear margin
+        // above the 4.5:1 floor, because the chrome lowers it again on raised
+        // surfaces.
+        assert!(on_black(colors.dim_foreground.unwrap()) >= 6.0);
+        assert_eq!(colors.tabs, colors.dim_foreground.unwrap());
+        assert_eq!(colors.tabs_active, colors.foreground);
         // ANSI black is a surface colour; every other palette ink stays legible
         // without any of them approaching white.
         for (name, ink) in [
@@ -289,9 +382,159 @@ mod tests {
         ] {
             let ratio = on_black(ink);
             assert!(
-                (4.5..=13.0).contains(&ratio),
+                (5.5..=13.0).contains(&ratio),
                 "{name} reads at {ratio:.2}:1 on black"
             );
+        }
+        // Dim prompt text, the dimmest ink, still clears the margin.
+        assert!(on_black(colors.light_black) >= 5.5);
+    }
+    #[test]
+    fn obsidian_mist_neutrals_form_one_ordered_family() {
+        let c = obsidian_mist();
+        let ladder = [
+            c.black,
+            c.light_black,
+            c.dim_foreground.unwrap(),
+            c.white,
+            c.foreground,
+            c.light_white,
+        ];
+        // Each step is lighter than the one before, so tabs, dim text, plain
+        // text and bold text keep a stable order.
+        for pair in ladder.windows(2) {
+            assert!(oklab(pair[0])[0] < oklab(pair[1])[0], "{pair:?}");
+        }
+        // The light neutrals share one warm hue and carry almost no color, so
+        // borders and dim text derived from them stay neutral.
+        let hue = |color| {
+            let [_, a, b] = oklab(color);
+            b.atan2(a).to_degrees().rem_euclid(360.0)
+        };
+        let chroma = |color| {
+            let [_, a, b] = oklab(color);
+            a.hypot(b)
+        };
+        let family = &ladder[1..];
+        for color in family {
+            assert!(chroma(*color) <= 0.015, "{color:?}");
+            assert!((hue(*color) - hue(c.foreground)).abs() <= 20.0, "{color:?}");
+        }
+    }
+    #[test]
+    fn obsidian_mist_accents_stay_apart_for_every_reader() {
+        let c = obsidian_mist();
+        let sets = [
+            (
+                "normal",
+                [c.red, c.yellow, c.green, c.cyan, c.blue, c.magenta],
+            ),
+            (
+                "bright",
+                [
+                    c.light_red,
+                    c.light_yellow,
+                    c.light_green,
+                    c.light_cyan,
+                    c.light_blue,
+                    c.light_magenta,
+                ],
+            ),
+        ];
+        // Smallest OKLab distance allowed between any two accents, as seen
+        // normally and with deuteranopia or protanopia. The previous palette
+        // measured 0.056 / 0.021 / 0.013 for its normal set.
+        for (set, inks) in sets {
+            for (view, matrix, floor) in [
+                ("normal vision", None, 0.065),
+                ("deuteranopia", Some(DEUTERANOPIA), 0.03),
+                ("protanopia", Some(PROTANOPIA), 0.04),
+            ] {
+                for (index, a) in inks.iter().enumerate() {
+                    for b in &inks[index + 1..] {
+                        let (a, b) = match matrix {
+                            Some(matrix) => {
+                                (dichromat(*a, matrix), dichromat(*b, matrix))
+                            }
+                            None => (*a, *b),
+                        };
+                        let gap = distance(a, b);
+                        assert!(gap >= floor, "{set} accents, {view}: {gap:.3}");
+                    }
+                }
+            }
+        }
+        // Red and green also differ in lightness, which is what a reader with
+        // red-green color blindness relies on.
+        assert!((oklab(c.red)[0] - oklab(c.green)[0]).abs() >= 0.04);
+        // Each bright accent is lighter than its normal partner.
+        for (normal, bright) in [
+            (c.red, c.light_red),
+            (c.yellow, c.light_yellow),
+            (c.green, c.light_green),
+            (c.cyan, c.light_cyan),
+            (c.blue, c.light_blue),
+            (c.magenta, c.light_magenta),
+        ] {
+            assert!(oklab(bright)[0] > oklab(normal)[0] + 0.05);
+        }
+    }
+    #[test]
+    fn obsidian_mist_tells_selection_search_and_focused_match_apart() {
+        let c = obsidian_mist();
+        let ratio = automexia_ui_model::contrast_ratio;
+        // Each highlight is a separate surface, so a search never reads as a
+        // selection, and each is visible against pure black.
+        let surfaces = [
+            c.selection_background,
+            c.search_match_background,
+            c.search_focused_match_background,
+        ];
+        for (index, a) in surfaces.iter().enumerate() {
+            assert!(ratio(*a, c.background.0) >= 1.5, "{a:?}");
+            for b in &surfaces[index + 1..] {
+                assert!(distance(*a, *b) >= 0.07, "{a:?} and {b:?}");
+            }
+        }
+        // The text carried by each highlight is comfortable, not just legal.
+        assert!(ratio(c.selection_foreground, c.selection_background) >= 7.0);
+        assert!(ratio(c.search_match_foreground, c.search_match_background) >= 7.0);
+        assert!(
+            ratio(
+                c.search_focused_match_foreground,
+                c.search_focused_match_background
+            ) >= 7.0
+        );
+        assert!(ratio(c.hint_foreground, c.hint_background) >= 7.0);
+        // Pane separators can be seen on black; the focused one is an indicator.
+        assert!(ratio(c.split, c.background.0) >= 1.3);
+        assert!(ratio(c.split_active, c.background.0) >= 3.0);
+        // ANSI black paints visible blocks (status lines, fzf rows) on black.
+        assert!(ratio(c.black, c.background.0) >= 1.4);
+    }
+    #[test]
+    fn obsidian_mist_severity_text_reads_on_every_default_highlight_background() {
+        use crate::automexia::presentation::{
+            output_background, output_foreground, OUTPUT_COLOR_BINDINGS,
+        };
+        use rio_backend::config::presentation::{HighlightAppearance, HighlightStyle};
+        let colors = obsidian_mist();
+        // Background mode paints all five severities from their built-in tints.
+        let appearance = HighlightAppearance {
+            style: HighlightStyle::Background,
+            ..HighlightAppearance::default()
+        };
+        for binding in &OUTPUT_COLOR_BINDINGS {
+            let ink = output_foreground(&appearance, &colors, binding.severity)
+                .map(|channel| f32::from(channel) / 255.0);
+            let tint = output_background(&appearance, binding.severity)
+                .unwrap_or_else(|| panic!("{} has no background", binding.label));
+            let alpha = f32::from(tint[3]) / 255.0;
+            // The tint is painted over the terminal's pure black.
+            let surface = [0, 1, 2].map(|i| f32::from(tint[i]) / 255.0 * alpha);
+            let surface = [surface[0], surface[1], surface[2], 1.0];
+            let ratio = automexia_ui_model::contrast_ratio(ink, surface);
+            assert!(ratio >= 5.5, "{} text reads at {ratio:.2}:1", binding.label);
         }
     }
     #[test]

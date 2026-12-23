@@ -671,6 +671,10 @@ open **Customizations → Terminal Appearance → Theme**.
   Enter to edit. **Save copy** adds your palette to the local library and applies it.
 - **Import** adds a validated TOML palette to the library; **Export** saves the
   current palette as a TOML file. **Refresh** discovers local changes.
+- **Delete** (or the Delete key) appears for your local themes and asks for a
+  second press. The file is renamed to `<name>.toml.removed` in `themes/`, so
+  renaming it back restores the theme. A theme that `config.toml` names is kept
+  until you choose another there. Colors you have applied stay applied.
 - **Use configuration** removes the UI theme override and follows `config.toml`.
 
 The applied theme stays in its normal library position with a full-card highlight
@@ -687,8 +691,14 @@ Try **Aurora Night** for cyan/violet, **Solar Dusk** for amber/rose,
 background pixels off) with soft, natural colors and gentler text contrast,
 **Catppuccin Mocha** for the dark pastel Catppuccin look, **Catppuccin Latte** for
 its light counterpart, or **Arctic Day** for a light background. Obsidian Mist is a
-comfort theme, not a high-contrast one; text and the accent colors still meet the
-4.5:1 readability floor. Both Catppuccin themes use the official Catppuccin
+comfort theme, not a high-contrast one; every text color reads at 5.7:1 or better
+on its black background, and the text on selections and search matches at 7:1 or
+better. Its six accent hues are spaced and set at alternating lightness so red and
+green, and blue and magenta, stay apart for readers with red-green or other color
+vision differences; a selection, a search match and the focused match each have
+their own surface. On its true-black canvas, cards, input borders and the
+selected row in Settings sit a little farther above the canvas than they do in
+the other themes, so the layers still read. Both Catppuccin themes use the official Catppuccin
 colors. Latte was designed for softer contrast than this floor allows, so its
 theme file darkens the few accents that fall below it (green, yellow, blue,
 magenta, cyan and some bright variants) and lists each change; Mocha changes only
