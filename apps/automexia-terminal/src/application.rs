@@ -34,6 +34,7 @@ use crate::automexia::preferences::{
     MAX_FONT_POINTS, MIN_FONT_POINTS,
 };
 
+mod color_preview;
 mod fonts;
 mod profiles;
 mod recovery;
@@ -377,6 +378,7 @@ impl Application<'_> {
                 matches!(
                     preference_load.source,
                     runtime_preferences::PreferenceSource::Previous
+                        | runtime_preferences::PreferenceSource::Version18Previous
                         | runtime_preferences::PreferenceSource::Version17Previous
                         | runtime_preferences::PreferenceSource::Version16Previous
                         | runtime_preferences::PreferenceSource::Version15Previous
@@ -2048,6 +2050,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         // core's `WindowId`. Convert once at this boundary.
         let window_id: rio_backend::event::WindowId = window_id.into();
 
+        if matches!(event, WindowEvent::RedrawRequested) {
+            self.sync_color_preview(window_id, event_loop.system_theme());
+        }
+
         let window_count = self.router.routes.len();
         let route = match self.router.routes.get_mut(&window_id) {
             Some(window) => window,
@@ -2998,7 +3004,17 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     ) {
                         route.request_overlay_redraw();
                     }
-                    route.window.winit_window.set_cursor(CursorIcon::Default);
+                    let clickable = route
+                        .window
+                        .screen
+                        .renderer
+                        .command_palette
+                        .is_pointer_target(mx, my, (win_w, win_size.height, scale));
+                    route.window.winit_window.set_cursor(if clickable {
+                        CursorIcon::Pointer
+                    } else {
+                        CursorIcon::Default
+                    });
                     return;
                 }
 
@@ -3748,11 +3764,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
 
             WindowEvent::RedrawRequested => {
                 if route.window.screen.settings_view.is_open() {
-                    route
-                        .window
-                        .screen
-                        .settings_view
-                        .set_color_favorites(&self.user_preferences.color_favorites);
+                    let view = &mut route.window.screen.settings_view;
+                    view.set_color_favorites(&self.user_preferences.color_favorites);
+                    view.set_recent_colors(&self.user_preferences.recent_colors);
+                    view.set_terminal_palette(&self.config.colors);
                 }
                 let maximized = route.window.winit_window.is_maximized();
                 if let Some(island) = route.window.screen.renderer.island.as_mut() {

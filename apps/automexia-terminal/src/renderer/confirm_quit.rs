@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 use crate::renderer::responsive::{elide_end, Viewport};
-use crate::renderer::ui_theme::{color_u8, UiTheme, MODAL_SHADOW as SHADOW};
+use crate::renderer::ui_theme::{color_u8, UiTheme};
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
 use std::borrow::Cow;
@@ -519,7 +519,7 @@ impl ConfirmQuit {
             card.y + 9.0,
             card.width,
             card.height,
-            SHADOW,
+            theme.modal_shadow(),
             14.0,
         );
         rounded(

@@ -115,14 +115,20 @@ pub(crate) fn status_row_colors(
         OutputDomain::Uncertain => None,
     }?;
     let severity = classification.severity?;
+    let tint = (appearance.style != HighlightStyle::Foreground)
+        .then(|| {
+            crate::automexia::presentation::output_background(
+                &appearance,
+                colors,
+                severity,
+            )
+        })
+        .flatten();
     let foreground = (appearance.style != HighlightStyle::Background).then(|| {
-        crate::automexia::presentation::output_foreground(&appearance, colors, severity)
+        crate::automexia::presentation::output_ink(&appearance, colors, severity, tint)
             .map(|channel| f32::from(channel) / 255.0)
     });
-    let background = (appearance.style != HighlightStyle::Foreground)
-        .then(|| crate::automexia::presentation::output_background(&appearance, severity))
-        .flatten()
-        .map(|color| color.map(|channel| f32::from(channel) / 255.0));
+    let background = tint.map(|color| color.map(|channel| f32::from(channel) / 255.0));
     Some(RowStatus {
         foreground,
         background,

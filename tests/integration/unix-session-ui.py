@@ -782,7 +782,7 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                         restart()
                         assert_body("reset-restart", 1.0)
                     # Config remains the test-owned source; no UI save rewrites it.
-                    saved = config / "state/user-preferences-v18.toml"
+                    saved = config / "state/user-preferences-v19.toml"
                     if saved.exists():
                         preferences = tomllib.loads(saved.read_text(encoding="utf-8"))
                         check("opacity" not in preferences.get("visual", {}).get("interface", {}),
@@ -952,7 +952,7 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                      sample_tag(shared_style, "tags.slot.user.page")[3]),
                      "inherit did not restore shared geometry and complete its save")
                 tag_search("")
-                saved_tags = tomllib.loads((config / "state/user-preferences-v18.toml").read_text(encoding="utf-8"))["visual"]["information-bar"]["styles"]
+                saved_tags = tomllib.loads((config / "state/user-preferences-v19.toml").read_text(encoding="utf-8"))["visual"]["information-bar"]["styles"]
                 check(saved_tags["shared"]["size"] == 125 and "user" not in saved_tags.get("tags", {}),
                       "tag styles did not persist through their existing preference owner")
                 for _ in range(3):
@@ -1144,15 +1144,13 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 wait(lambda s: s.get("settings", {}).get("active_category") == "interface.header.background",
                      "header appearance page did not open")
                 color_row()
-                color_focus("Hex")
-                palette_control("Suggested")
-                suggested = color_focus("Swatch(0)")
-                swatch = color_editor(suggested)["palette"]["controls"][-1]
+                opened = color_focus("Value")
+                swatch = [c for c in color_editor(opened)["palette"]["controls"]
+                          if c["focus"].startswith("Swatch(Theme, ")][-1]
                 chosen = swatch["value"]
                 palette_control(swatch["focus"])
                 selected = color_focus("Apply")
                 check(color_editor(selected)["draft_color"] == chosen, "pointer selection changed color")
-                check(not color_editor(selected)["palette"]["browsing"], "selection trapped palette focus")
                 capture("color-selected")
                 key("x")  # Must not replace the selected value with a text character.
                 selected = color_focus("Apply")
@@ -1161,21 +1159,33 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 wait(lambda s: s.get("settings", {}).get("ready") and not color_editor(s) and
                      not s["settings"].get("save_pending"), "Apply shortcut did not save color")
                 color_row()
-                selected = color_focus("Hex")
+                selected = color_focus("Value")
                 check(color_editor(selected)["draft_color"] == chosen,
                       f"Apply shortcut color mismatch: chosen={chosen}, reopened={color_editor(selected)['draft_color']}")
                 key("F3")
-                color_focus("FavoriteToggle")
-                palette_control("Favorites")
-                color_focus("Swatch(0)")
+                wait(lambda s: s.get("settings", {}).get("ready") and
+                     not s["settings"].get("save_pending") and any(
+                         c["focus"] == "Swatch(Saved, 0)"
+                         for c in color_editor(s).get("palette", {}).get("controls", [])),
+                     "saved color was not offered")
+
+                def swatch_focus(s):
+                    focus = color_editor(s).get("palette", {}).get("focus") or ""
+                    return focus if focus.startswith("Swatch(") else ""
+
+                key("Down")  # Into the grid, at the row holding the color.
+                entered = wait(swatch_focus, "Down did not reach the swatches")
+                if not swatch_focus(entered).startswith("Swatch(Saved"):
+                    key("Down")
+                color_focus("Swatch(Saved, 0)")
                 key("Return")
                 selected = color_focus("Apply")
-                check(color_editor(selected)["draft_color"] == chosen, "keyboard favorite changed color")
+                check(color_editor(selected)["draft_color"] == chosen, "keyboard saved color changed it")
                 key("x")
                 key("Escape")
                 wait(lambda s: not color_editor(s), "Escape did not cancel chosen color")
                 color_row()
-                selected = color_focus("Hex")
+                selected = color_focus("Value")
                 check(color_editor(selected)["draft_color"] == chosen, "cancellation changed saved color")
                 key("Escape")
                 wait(lambda s: not color_editor(s), "color editor did not close")
@@ -1295,11 +1305,12 @@ def native_failure_state(state: dict) -> dict:
             focus = palette.get("focus")
             # Fixed control identities only; never include draft hex or values.
             if isinstance(focus, str) and (focus in (
-                    "Favorites", "Suggested", "FavoriteToggle", "Hex", "Apply", "Cancel")
-                    or re.fullmatch(r"Swatch\([0-9]{1,3}\)", focus)):
+                    "Area", "Hue", "Opacity", "Original", "Value", "Copy", "Save",
+                    "Reset", "Cancel", "Apply")
+                    or re.fullmatch(
+                        r"Format\((Hex|Rgb|Hsl)\)|"
+                        r"Swatch\((Shades|Theme|Saved|Recent), [0-9]{1,2}\)", focus)):
                 result["settings"]["color_focus"] = focus
-            if type(palette.get("browsing")) is bool:
-                result["settings"]["color_browsing"] = palette["browsing"]
     for key in ("scale_factor", "window_width", "window_height", "palette_enabled", "prompt_active"):
         value = state.get(key)
         if isinstance(value, (int, float)) and math.isfinite(value):
@@ -1311,7 +1322,7 @@ def record_picker_state(history: list, state: dict) -> None:
     # Keep only fixed semantic state transitions. No colors, text, paths or IDs.
     settings = native_failure_state(state).get("settings", {})
     keys = ("catalog_revision", "last_color_dismissal", "previous_color_dismissal",
-            "color_open_generation", "color_focus", "color_browsing")
+            "color_open_generation", "color_focus")
     current = {key: settings[key] for key in keys if key in settings}
     if "color_focus" not in current and not history:
         return

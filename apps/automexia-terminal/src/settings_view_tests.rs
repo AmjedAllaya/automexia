@@ -8,6 +8,7 @@ use rio_backend::sugarloaf::{
     text::Text,
 };
 use rio_window::event::{DeviceId, Ime};
+use rio_window::window::CursorIcon;
 
 #[cfg(feature = "native-gui-test-hooks")]
 #[path = "settings_visual_quality_tests.rs"]
@@ -90,6 +91,24 @@ fn live_terminal_backdrop_settings_paint_only_opaque_cards() {
                 assert!(raster.rects.iter().any(|(bounds, color)|
                     *bounds == card.array() && color[3] == 1.0),
                     "{page}: opaque card must remain");
+                // Framed like the command menu's card: a one-pixel theme
+                // border with the themed surface painted inside it.
+                let border = raster.rects.iter().position(|(bounds, color)| {
+                    *bounds == card.array() && *color == theme.border
+                });
+                let inner = [
+                    card.x + 1.0,
+                    card.y + 1.0,
+                    card.width - 2.0,
+                    card.height - 2.0,
+                ];
+                let surface = raster.rects.iter().position(|(bounds, color)| {
+                    *bounds == inner && *color == theme.surface
+                });
+                assert!(
+                    matches!((border, surface), (Some(edge), Some(fill)) if edge < fill),
+                    "{page}: card border"
+                );
                 for ([x, y, w, h], _) in raster.rects {
                     assert!(x >= card.x - 0.01 && y >= card.y - 0.01
                         && x + w <= card.x + card.width + 0.01
@@ -1313,15 +1332,20 @@ impl Canvas for Raster {
     ) {
         self.shapes
             .push(ShapeCall::Arc(center, radius, angles, width));
-        self.rect(
-            [
-                center.0 - radius,
-                center.1 - radius,
-                radius * 2.0 + width,
-                radius * 2.0 + width,
-            ],
-            color,
-        );
+        let steps = (radius * 4.0 / width.max(0.5)).ceil().max(1.0) as usize;
+        for step in 0..=steps {
+            let angle = (angles.0 + (angles.1 - angles.0) * step as f32 / steps as f32)
+                .to_radians();
+            self.rect(
+                [
+                    center.0 + radius * angle.cos() - width * 0.5,
+                    center.1 + radius * angle.sin() - width * 0.5,
+                    width,
+                    width,
+                ],
+                color,
+            );
+        }
     }
 }
 fn theme() -> UiTheme {
@@ -1962,6 +1986,11 @@ fn color_editor_graphic_tracks_valid_unsaved_draft_and_keeps_last_valid_on_error
     named(&mut view, NamedKey::Enter);
     view.enter_preview_item(SettingId::new("output.severity.error").unwrap());
     let color_id = SettingId::new("output.backgrounds.error").unwrap();
+    let theme_error_tint = crate::automexia::presentation::OUTPUT_BACKGROUND_BINDINGS[0]
+        .resolve(
+            &Default::default(),
+            &rio_backend::config::Config::default().colors,
+        );
     assert!(view.view.as_mut().unwrap().focus(&color_id));
     view.focus = Focus::List;
     named(&mut view, NamedKey::Enter);
@@ -1986,7 +2015,8 @@ fn color_editor_graphic_tracks_valid_unsaved_draft_and_keeps_last_valid_on_error
     );
     assert_eq!(
         view.catalog.as_ref().unwrap().get(&color_id).unwrap().value,
-        SettingValue::Color([105, 12, 25, 86])
+        SettingValue::Color(theme_error_tint),
+        "the unsaved draft leaves the stored color at the theme's tint"
     );
     assert!(replace_color(&mut view, "#12"));
     let mut invalid = Raster::new(1.0);
@@ -6192,30 +6222,88 @@ fn shared_color_picker_cancellation_diagnostic_tracks_site_and_resets_on_open() 
     );
 }
 
+fn focus_of(view: &SettingsView) -> ColorFocus {
+    view.color_editor.as_ref().unwrap().focus
+}
+
+fn color_of(view: &SettingsView) -> [u8; 4] {
+    match editor_value(view.color_editor.as_ref().unwrap()) {
+        Some(SettingValue::Color(color)) => color,
+        other => panic!("unexpected draft {other:?}"),
+    }
+}
+
+fn control_bounds(view: &SettingsView, focus: ColorFocus) -> Rect {
+    view.color_controls()
+        .into_iter()
+        .find(|(candidate, _)| *candidate == focus)
+        .unwrap_or_else(|| panic!("{focus:?} is not shown"))
+        .1
+}
+
+fn click(view: &mut SettingsView, focus: ColorFocus) {
+    // A pointer never reaches controls that have not been drawn since a change.
+    view.paint(&mut Raster::new(1.0), theme());
+    let bounds = control_bounds(view, focus);
+    pointer_event(view, bounds, 1.0, ElementState::Pressed);
+    pointer_event(view, bounds, 1.0, ElementState::Released);
+}
+
+fn shift(view: &mut SettingsView, key: NamedKey) {
+    view.key(&Key::Named(key), None, ModifiersState::SHIFT, false);
+}
+
+fn typed(view: &mut SettingsView, text: &str, repeat: bool) {
+    view.key(
+        &Key::Character(text.into()),
+        Some(text),
+        ModifiersState::empty(),
+        repeat,
+    );
+}
+
+fn tab_to(view: &mut SettingsView, focus: ColorFocus) {
+    for _ in 0..24 {
+        if focus_of(view) == focus {
+            return;
+        }
+        named(view, NamedKey::Tab);
+    }
+    panic!("Tab never reached {focus:?}");
+}
+
+/// Tabs into the swatch grid and walks to `row`.
+fn focus_swatch(view: &mut SettingsView, row: SwatchRow) {
+    for _ in 0..24 {
+        if matches!(focus_of(view), ColorFocus::Swatch(..)) {
+            break;
+        }
+        named(view, NamedKey::Tab);
+    }
+    for key in [NamedKey::ArrowUp, NamedKey::ArrowDown] {
+        for _ in 0..16 {
+            if matches!(focus_of(view), ColorFocus::Swatch(shown, _) if shown == row) {
+                return;
+            }
+            named(view, key);
+        }
+    }
+    panic!("the arrows never reached {row:?}");
+}
+
 #[test]
 fn shared_color_picker_selection_keeps_shortcuts_and_text_input_separate() {
     for alpha in [false, true] {
-        for favorites in [false, true] {
+        for row in [SwatchRow::Theme, SwatchRow::Saved] {
             for selection in [Some(NamedKey::Enter), Some(NamedKey::Space), None] {
                 for action in ["apply", "enter", "cancel", "reset", "edit"] {
                     let mut view = opened_color(alpha);
-                    let favorite = [18, 52, 86, if alpha { 120 } else { 255 }];
-                    view.set_color_favorites(&[favorite]);
+                    let saved = [18, 52, 86, if alpha { 120 } else { 255 }];
+                    view.set_color_favorites(&[saved]);
                     view.paint(&mut Raster::new(1.0), theme());
-                    named(
-                        &mut view,
-                        if favorites {
-                            NamedKey::F2
-                        } else {
-                            NamedKey::F1
-                        },
-                    );
+                    focus_swatch(&mut view, row);
                     named(&mut view, NamedKey::End);
-                    let expected = if favorites {
-                        favorite
-                    } else {
-                        [196, 213, 125, 255]
-                    };
+                    let expected = *view.swatch_colors(row).last().unwrap();
                     if let Some(selection) = selection {
                         named(&mut view, selection);
                         view.key(
@@ -6226,37 +6314,20 @@ fn shared_color_picker_selection_keeps_shortcuts_and_text_input_separate() {
                         );
                     } else {
                         view.paint(&mut Raster::new(1.5), theme());
-                        let focus = view.color_editor.as_ref().unwrap().focus;
-                        let bounds = view
-                            .color_palette_controls()
-                            .into_iter()
-                            .find(|(candidate, _)| *candidate == focus)
-                            .unwrap()
-                            .1;
+                        let bounds = control_bounds(&view, focus_of(&view));
                         pointer_event(&mut view, bounds, 1.5, ElementState::Pressed);
                         pointer_event(&mut view, bounds, 1.5, ElementState::Released);
                     }
                     let editor =
                         view.color_editor.as_ref().expect("selection only previews");
                     assert_eq!(editor.focus, ColorFocus::Apply);
-                    assert!(!editor.palette_browsing);
                     assert!(editor.anchor.is_none());
                     assert_eq!(editor_value(editor), Some(SettingValue::Color(expected)));
                     assert!(view.take_edit().is_none());
-                    // Text, clipboard and delayed IME events must not steal ownership.
-                    view.key(
-                        &Key::Character("x".into()),
-                        Some("x"),
-                        ModifiersState::empty(),
-                        false,
-                    );
-                    view.key(
-                        &Key::Character("a".into()),
-                        Some("a"),
-                        ModifiersState::empty(),
-                        true,
-                    );
-                    assert!(!view.paste("#BADBAD"));
+                    // Text, fragments and delayed IME events must not reach the draft.
+                    typed(&mut view, "x", false);
+                    typed(&mut view, "a", true);
+                    assert!(!view.paste("not a color"));
                     for event in [
                         Ime::Preedit("#BADBAD".into(), None),
                         Ime::Commit("#BADBAD".into()),
@@ -6267,17 +6338,11 @@ fn shared_color_picker_selection_keeps_shortcuts_and_text_input_separate() {
                             1.0,
                         );
                     }
-                    view.set_color_favorites(&[favorite, [9, 8, 7, 255]]);
+                    view.set_color_favorites(&[saved, [9, 8, 7, 255]]);
                     view.fit(1000., 760., 18.);
                     view.paint(&mut Raster::new(1.0), theme());
-                    assert_eq!(
-                        view.color_editor.as_ref().unwrap().focus,
-                        ColorFocus::Apply
-                    );
-                    assert_eq!(
-                        editor_value(view.color_editor.as_ref().unwrap()),
-                        Some(SettingValue::Color(expected))
-                    );
+                    assert_eq!(focus_of(&view), ColorFocus::Apply);
+                    assert_eq!(color_of(&view), expected);
                     assert!(view.preedit.is_empty());
                     assert!(view.query().is_empty());
                     assert!(view.take_edit().is_none());
@@ -6288,25 +6353,15 @@ fn shared_color_picker_selection_keeps_shortcuts_and_text_input_separate() {
                             assert!(view.take_edit().is_none());
                         }
                         "reset" => {
-                            view.key(
-                                &Key::Character("r".into()),
-                                Some("r"),
-                                ModifiersState::empty(),
-                                false,
-                            );
+                            typed(&mut view, "r", false);
                             assert!(view.confirmation.is_some());
                             assert!(view.take_edit().is_none());
                             confirm_requested_settings_action(&mut view);
                             assert_eq!(view.take_edit().unwrap().change, Change::Reset);
                         }
                         "edit" => {
-                            let input = view.color_geometry.input;
-                            pointer_event(&mut view, input, 1.0, ElementState::Pressed);
-                            pointer_event(&mut view, input, 1.0, ElementState::Released);
-                            assert_eq!(
-                                view.color_editor.as_ref().unwrap().focus,
-                                ColorFocus::Hex
-                            );
+                            click(&mut view, ColorFocus::Value);
+                            assert_eq!(focus_of(&view), ColorFocus::Value);
                             assert!(replace_color(&mut view, "#ABCDEF"));
                             named(&mut view, NamedKey::Enter);
                             assert_eq!(
@@ -6316,12 +6371,7 @@ fn shared_color_picker_selection_keeps_shortcuts_and_text_input_separate() {
                         }
                         _ => {
                             if action == "apply" {
-                                view.key(
-                                    &Key::Character("a".into()),
-                                    Some("a"),
-                                    ModifiersState::empty(),
-                                    false,
-                                );
+                                typed(&mut view, "a", false);
                             } else {
                                 named(&mut view, NamedKey::Enter);
                             }
@@ -6339,224 +6389,144 @@ fn shared_color_picker_selection_keeps_shortcuts_and_text_input_separate() {
 }
 
 #[test]
-fn shared_color_picker_keyboard_tab_starts_with_palette_actions() {
+fn shared_color_picker_keyboard_tab_visits_every_control_once_in_visual_order() {
     let mut view = opened_color(false);
     view.paint(&mut Raster::new(1.0), theme());
-    for expected in [
-        ColorFocus::Suggested,
-        ColorFocus::Favorites,
-        ColorFocus::FavoriteToggle,
-        ColorFocus::Apply,
-        ColorFocus::Cancel,
+    assert_eq!(focus_of(&view), ColorFocus::Value);
+    let order = [
+        ColorFocus::Copy,
+        ColorFocus::Swatch(SwatchRow::Shades, 0),
+        ColorFocus::Save,
         ColorFocus::Reset,
-        ColorFocus::Hex,
-    ] {
+        ColorFocus::Pick,
+        ColorFocus::Cancel,
+        ColorFocus::Apply,
+        ColorFocus::Area,
+        ColorFocus::Hue,
+        ColorFocus::Original,
+        ColorFocus::Format(ValueFormat::Hex),
+        ColorFocus::Value,
+    ];
+    for expected in order {
         named(&mut view, NamedKey::Tab);
-        assert_eq!(view.color_editor.as_ref().unwrap().focus, expected);
+        assert_eq!(focus_of(&view), expected);
         assert!(view.take_edit().is_none());
         assert!(view.take_color_favorite_intent().is_none());
     }
-}
-
-#[test]
-fn shared_color_picker_keyboard_group_enters_wrapping_swatches_and_escape_returns() {
-    for group in [ColorFocus::Suggested, ColorFocus::Favorites] {
-        let mut view = opened_color(false);
-        view.set_color_favorites(&[[1, 2, 3, 255], [4, 5, 6, 255]]);
-        view.paint(&mut Raster::new(1.0), theme());
-        named(&mut view, NamedKey::Tab);
-        if group == ColorFocus::Favorites {
-            named(&mut view, NamedKey::Tab);
-        }
-        let original = view.color_editor.as_ref().unwrap().draft.clone();
-        named(&mut view, NamedKey::Enter);
-        assert_eq!(
-            view.color_editor.as_ref().unwrap().focus,
-            ColorFocus::Swatch(0)
-        );
-        let count = view.color_palette_colors().len();
-        for index in 1..=count * 2 {
-            named(&mut view, NamedKey::Tab);
-            assert_eq!(
-                view.color_editor.as_ref().unwrap().focus,
-                ColorFocus::Swatch(index % count)
-            );
-        }
-        view.key(
-            &Key::Named(NamedKey::Tab),
-            None,
-            ModifiersState::SHIFT,
-            false,
-        );
-        assert_eq!(
-            view.color_editor.as_ref().unwrap().focus,
-            ColorFocus::Swatch(count - 1)
-        );
-        named(&mut view, NamedKey::ArrowRight);
-        assert_eq!(
-            view.color_editor.as_ref().unwrap().focus,
-            ColorFocus::Swatch(0)
-        );
-        named(&mut view, NamedKey::Escape);
-        let editor = view
-            .color_editor
-            .as_ref()
-            .expect("Escape leaves the grid, not the picker");
-        assert_eq!(editor.focus, group);
-        assert_eq!(editor.draft, original);
-        view.key(
-            &Key::Named(NamedKey::Escape),
-            None,
-            ModifiersState::empty(),
-            true,
-        );
-        assert!(
-            view.color_editor.is_some(),
-            "held Escape must not discard the draft"
-        );
-        assert!(view.take_edit().is_none());
-        named(&mut view, NamedKey::Escape);
-        assert!(view.color_editor.is_none());
+    for expected in order.iter().rev().skip(1) {
+        shift(&mut view, NamedKey::Tab);
+        assert_eq!(focus_of(&view), *expected);
     }
 }
 
 #[test]
-fn shared_color_picker_keyboard_shortcuts_grid_bounds_and_explicit_selection() {
-    for count in [0, 1, 7, 8, 9, 16] {
-        let mut view = opened_color(false);
-        let favorites: Vec<_> = (0..count).map(|i| [i as u8, 90, 120, 255]).collect();
-        view.set_color_favorites(&favorites);
-        view.paint(&mut Raster::new(1.0), theme());
-        named(&mut view, NamedKey::F2);
-        let first = if count == 0 {
-            ColorFocus::Favorites
-        } else {
-            ColorFocus::Swatch(0)
-        };
-        assert_eq!(view.color_editor.as_ref().unwrap().focus, first);
-        for _ in 0..3 {
-            for _ in 0..count.max(1) {
-                named(&mut view, NamedKey::Tab);
-            }
-            assert_eq!(view.color_editor.as_ref().unwrap().focus, first);
-        }
-        for key in [
-            NamedKey::ArrowLeft,
-            NamedKey::ArrowUp,
-            NamedKey::ArrowRight,
-            NamedKey::ArrowDown,
-        ] {
-            for _ in 0..count.max(1) {
-                named(&mut view, key);
-            }
-            assert_eq!(view.color_editor.as_ref().unwrap().focus, first);
-        }
-        let draft = view.color_editor.as_ref().unwrap().draft.clone();
-        view.key(
-            &Key::Character("a".into()),
-            Some("a"),
-            ModifiersState::empty(),
-            false,
-        );
-        view.key(
-            &Key::Character("r".into()),
-            Some("r"),
-            ModifiersState::empty(),
-            false,
-        );
-        assert!(view.confirmation.is_none());
-        assert!(view.take_edit().is_none());
-        assert_eq!(view.color_editor.as_ref().unwrap().draft, draft);
-        named(&mut view, NamedKey::Enter);
-        if count == 0 {
-            assert_eq!(
-                view.color_editor.as_ref().unwrap().focus,
-                ColorFocus::Favorites
-            );
-            named(&mut view, NamedKey::Escape);
-            assert!(view.color_editor.is_some());
-        } else {
-            assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Apply);
-            assert!(
-                view.take_edit().is_none(),
-                "choosing is distinct from applying"
-            );
-            named(&mut view, NamedKey::F3);
-            assert_eq!(
-                view.take_color_favorite_intent(),
-                Some(ColorFavoriteIntent::Forget(favorites[0]))
-            );
-            view.key(
-                &Key::Named(NamedKey::F3),
-                None,
-                ModifiersState::empty(),
-                true,
-            );
-            assert!(view.take_color_favorite_intent().is_none());
-        }
-        named(&mut view, NamedKey::F1);
-        assert!(matches!(
-            view.color_editor.as_ref().unwrap().focus,
-            ColorFocus::Swatch(_)
-        ));
-        named(&mut view, NamedKey::Escape);
-        assert_eq!(
-            view.color_editor.as_ref().unwrap().focus,
-            ColorFocus::Suggested
-        );
-    }
-}
-
-#[test]
-fn shared_color_picker_keyboard_favorite_refresh_preserves_grid_and_resize_exits_safely()
-{
+fn shared_color_picker_keyboard_arrows_move_through_the_swatch_grid() {
     let mut view = opened_color(false);
     view.set_color_favorites(&[[1, 2, 3, 255], [4, 5, 6, 255]]);
     view.paint(&mut Raster::new(1.0), theme());
-    named(&mut view, NamedKey::F2);
-    named(&mut view, NamedKey::Tab);
-    view.set_color_favorites(&[[4, 5, 6, 255], [1, 2, 3, 255]]);
+    focus_swatch(&mut view, SwatchRow::Theme);
+    named(&mut view, NamedKey::Home);
+    let theme_row = SwatchRow::Theme;
+    let count = view.swatch_colors(theme_row).len();
+    assert!(count > 2);
+    let original = draft_of(&view);
+    for (key, expected) in [
+        (NamedKey::ArrowLeft, count - 1),
+        (NamedKey::ArrowRight, 0),
+        (NamedKey::End, count - 1),
+        (NamedKey::Home, 0),
+    ] {
+        named(&mut view, key);
+        assert_eq!(focus_of(&view), ColorFocus::Swatch(theme_row, expected));
+    }
+    named(&mut view, NamedKey::End);
+    named(&mut view, NamedKey::ArrowDown);
     assert_eq!(
-        view.color_editor.as_ref().unwrap().focus,
-        ColorFocus::Swatch(0)
+        focus_of(&view),
+        ColorFocus::Swatch(SwatchRow::Saved, 1),
+        "a shorter row clamps the column"
     );
+    named(&mut view, NamedKey::ArrowUp);
+    assert_eq!(focus_of(&view), ColorFocus::Swatch(theme_row, 1));
+    assert_eq!(draft_of(&view), original, "moving is not choosing");
+    named(&mut view, NamedKey::Tab);
+    assert_eq!(focus_of(&view), ColorFocus::Save);
+    shift(&mut view, NamedKey::Tab);
+    assert!(matches!(focus_of(&view), ColorFocus::Swatch(..)));
+    view.key(
+        &Key::Named(NamedKey::Escape),
+        None,
+        ModifiersState::empty(),
+        true,
+    );
+    assert!(
+        view.color_editor.is_some(),
+        "held Escape must not discard the draft"
+    );
+    named(&mut view, NamedKey::Escape);
+    assert!(view.color_editor.is_none());
+    assert!(view.take_edit().is_none());
+}
+
+#[test]
+fn shared_color_picker_wrapped_rows_keep_full_size_swatches_and_arrow_order() {
+    let mut view = opened_color(false);
+    view.fit(340.0, 640.0, 14.0);
+    view.paint(&mut Raster::new(1.0), theme());
+    let cells: Vec<_> = view
+        .color_controls()
+        .into_iter()
+        .filter(|(focus, _)| matches!(focus, ColorFocus::Swatch(SwatchRow::Theme, _)))
+        .map(|(_, bounds)| bounds)
+        .collect();
+    assert_eq!(cells.len(), view.swatch_colors(SwatchRow::Theme).len());
+    let per_line = cells.iter().filter(|cell| cell.y == cells[0].y).count();
+    assert!(
+        per_line < cells.len(),
+        "sixteen colors cannot share one line"
+    );
+    assert!(cells.iter().all(|cell| cell.width >= 24.0));
+    focus_swatch(&mut view, SwatchRow::Theme);
+    named(&mut view, NamedKey::Home);
+    named(&mut view, NamedKey::ArrowDown);
+    assert_eq!(
+        focus_of(&view),
+        ColorFocus::Swatch(SwatchRow::Theme, per_line)
+    );
+    named(&mut view, NamedKey::ArrowUp);
+    assert_eq!(focus_of(&view), ColorFocus::Swatch(SwatchRow::Theme, 0));
+}
+
+#[test]
+fn shared_color_picker_saved_row_refresh_keeps_focus_and_resize_recovers() {
+    let mut view = opened_color(false);
+    view.set_color_favorites(&[[1, 2, 3, 255], [4, 5, 6, 255]]);
+    view.paint(&mut Raster::new(1.0), theme());
+    focus_swatch(&mut view, SwatchRow::Saved);
+    let first = ColorFocus::Swatch(SwatchRow::Saved, 0);
+    assert_eq!(focus_of(&view), first);
+    view.set_color_favorites(&[[4, 5, 6, 255], [1, 2, 3, 255]]);
+    assert_eq!(focus_of(&view), first);
     named(&mut view, NamedKey::Delete);
     assert_eq!(
         view.take_color_favorite_intent(),
         Some(ColorFavoriteIntent::Forget([4, 5, 6, 255]))
     );
     view.set_color_favorites(&[[1, 2, 3, 255]]);
-    named(&mut view, NamedKey::Tab);
-    assert_eq!(
-        view.color_editor.as_ref().unwrap().focus,
-        ColorFocus::Swatch(0)
-    );
+    assert_eq!(focus_of(&view), first);
     view.set_color_favorites(&[]);
-    named(&mut view, NamedKey::Tab);
-    assert_eq!(
-        view.color_editor.as_ref().unwrap().focus,
-        ColorFocus::Favorites
-    );
-    named(&mut view, NamedKey::Escape);
-    named(&mut view, NamedKey::Tab);
-    assert_eq!(
-        view.color_editor.as_ref().unwrap().focus,
-        ColorFocus::FavoriteToggle
-    );
-    named(&mut view, NamedKey::F1);
-    let focus = view.color_editor.as_ref().unwrap().focus;
+    assert_eq!(focus_of(&view), ColorFocus::Value);
+    focus_swatch(&mut view, SwatchRow::Theme);
+    let focus = focus_of(&view);
     view.set_color_favorites(&[[7, 8, 9, 255]]);
-    assert_eq!(
-        view.color_editor.as_ref().unwrap().focus,
-        focus,
-        "favorite refresh cannot steal suggested focus"
-    );
+    assert_eq!(focus_of(&view), focus, "a refresh cannot steal another row");
     view.fit(320., 360., 18.);
     view.paint(&mut Raster::new(1.0), theme());
-    assert!(view.color_palette_controls().is_empty());
-    assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
-    named(&mut view, NamedKey::F1);
-    assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
+    assert!(!view.color_controls().iter().any(|(focus, _)| matches!(
+        focus,
+        ColorFocus::Area | ColorFocus::Hue | ColorFocus::Swatch(SwatchRow::Theme, _)
+    )));
+    assert_eq!(focus_of(&view), ColorFocus::Value);
     assert!(replace_color(&mut view, "#112233"));
 }
 
@@ -6570,12 +6540,12 @@ fn shared_color_picker_keyboard_shortcuts_respect_modifiers_ime_and_text_editors
         ModifiersState::ALT,
         ModifiersState::SHIFT,
     ] {
-        for key in [NamedKey::F1, NamedKey::F2, NamedKey::F3, NamedKey::Tab] {
+        for key in [NamedKey::F3, NamedKey::Tab] {
             if modifiers == ModifiersState::SHIFT && key == NamedKey::Tab {
                 continue;
             }
             view.key(&Key::Named(key), None, modifiers, false);
-            assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
+            assert_eq!(focus_of(&view), ColorFocus::Value);
             assert!(view.take_color_favorite_intent().is_none());
         }
     }
@@ -6584,15 +6554,17 @@ fn shared_color_picker_keyboard_shortcuts_respect_modifiers_ime_and_text_editors
         ModifiersState::empty(),
         1.0,
     );
-    for key in [NamedKey::F1, NamedKey::F2, NamedKey::F3] {
-        named(&mut view, key);
-    }
-    assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
+    named(&mut view, NamedKey::F3);
+    assert_eq!(focus_of(&view), ColorFocus::Value);
     assert!(view.color_editor.as_ref().unwrap().composing);
     assert!(view.take_color_favorite_intent().is_none());
     named(&mut view, NamedKey::Escape);
     assert!(replace_color(&mut view, "invalid"));
     named(&mut view, NamedKey::F3);
+    assert!(view.take_color_favorite_intent().is_none());
+    assert!(replace_color(&mut view, "#123456"));
+    // S is ordinary text while the value field has the keyboard.
+    typed(&mut view, "s", false);
     assert!(view.take_color_favorite_intent().is_none());
     assert!(replace_color(&mut view, "#123456"));
     named(&mut view, NamedKey::F3);
@@ -6607,6 +6579,12 @@ fn shared_color_picker_keyboard_shortcuts_respect_modifiers_ime_and_text_editors
         true,
     );
     assert!(view.take_color_favorite_intent().is_none());
+    tab_to(&mut view, ColorFocus::Apply);
+    typed(&mut view, "s", false);
+    assert_eq!(
+        view.take_color_favorite_intent(),
+        Some(ColorFavoriteIntent::Remember([18, 52, 86, 255]))
+    );
     assert!(view.take_edit().is_none());
 
     let mut text = opened();
@@ -6614,15 +6592,235 @@ fn shared_color_picker_keyboard_shortcuts_respect_modifiers_ime_and_text_editors
     named(&mut text, NamedKey::Tab);
     named(&mut text, NamedKey::Enter);
     text.paint(&mut Raster::new(1.0), theme());
-    let original = text.color_editor.as_ref().unwrap().draft.clone();
-    for key in [NamedKey::F1, NamedKey::F2, NamedKey::F3] {
-        named(&mut text, key);
-    }
-    assert_eq!(text.color_editor.as_ref().unwrap().draft, original);
-    assert_eq!(text.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
+    let original = draft_of(&text);
+    named(&mut text, NamedKey::F3);
+    assert_eq!(draft_of(&text), original);
+    assert_eq!(focus_of(&text), ColorFocus::Value);
     assert!(text.take_color_favorite_intent().is_none());
     named(&mut text, NamedKey::Tab);
-    assert_eq!(text.color_editor.as_ref().unwrap().focus, ColorFocus::Apply);
+    assert_eq!(focus_of(&text), ColorFocus::Apply);
+}
+
+#[test]
+fn shared_color_picker_drag_follows_the_pointer_outside_each_control() {
+    // SAFETY: this ID is confined to constructing pure adapter events.
+    let device = unsafe { DeviceId::dummy() };
+    let moved = |view: &mut SettingsView, x: f32, y: f32| {
+        view.event(
+            &WindowEvent::CursorMoved {
+                device_id: device,
+                position: rio_window::dpi::PhysicalPosition::new(
+                    f64::from(x),
+                    f64::from(y),
+                ),
+            },
+            ModifiersState::empty(),
+            1.0,
+        );
+    };
+    let button = |view: &mut SettingsView, state: ElementState| {
+        view.event(
+            &WindowEvent::MouseInput {
+                device_id: device,
+                state,
+                button: MouseButton::Left,
+            },
+            ModifiersState::empty(),
+            1.0,
+        );
+    };
+    let middle = |rect: Rect| (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
+    let mut view = opened_color(true);
+    view.paint(&mut Raster::new(1.0), theme());
+
+    let area = control_bounds(&view, ColorFocus::Area);
+    let (x, y) = middle(area);
+    moved(&mut view, x, y);
+    assert_eq!(view.pointer_icon(), CursorIcon::Crosshair);
+    button(&mut view, ElementState::Pressed);
+    assert_eq!(focus_of(&view), ColorFocus::Area);
+    // Past the top right corner: full saturation and brightness.
+    moved(&mut view, area.x + area.width + 200.0, area.y - 200.0);
+    assert_eq!(color_of(&view), [0, 128, 255, 255]);
+    button(&mut view, ElementState::Released);
+    moved(&mut view, x, y);
+    assert_eq!(color_of(&view), [0, 128, 255, 255], "release ends the drag");
+
+    let hue = control_bounds(&view, ColorFocus::Hue);
+    let (x, y) = middle(hue);
+    moved(&mut view, x, y);
+    assert_eq!(view.pointer_icon(), CursorIcon::Pointer);
+    button(&mut view, ElementState::Pressed);
+    assert_eq!(view.pointer_icon(), CursorIcon::Grabbing);
+    moved(&mut view, hue.x - 200.0, y);
+    assert_eq!(color_of(&view), [255, 0, 0, 255]);
+    button(&mut view, ElementState::Released);
+
+    let opacity = control_bounds(&view, ColorFocus::Opacity);
+    let (x, y) = middle(opacity);
+    moved(&mut view, x, y);
+    button(&mut view, ElementState::Pressed);
+    moved(&mut view, opacity.x - 200.0, y);
+    assert_eq!(color_of(&view), [255, 0, 0, 0]);
+    moved(&mut view, opacity.x + opacity.width + 200.0, y);
+    assert_eq!(color_of(&view), [255, 0, 0, 255]);
+    button(&mut view, ElementState::Released);
+    assert!(view.take_edit().is_none(), "dragging only previews");
+
+    let (x, y) = middle(control_bounds(&view, ColorFocus::Value));
+    moved(&mut view, x, y);
+    assert_eq!(view.pointer_icon(), CursorIcon::Text);
+    moved(&mut view, 1.0, 1.0);
+    assert_eq!(view.pointer_icon(), CursorIcon::Default);
+}
+
+#[test]
+fn shared_color_picker_keyboard_steps_the_area_and_sliders() {
+    let mut view = opened_color(true);
+    view.paint(&mut Raster::new(1.0), theme());
+    let hsv = |view: &SettingsView| view.color_editor.as_ref().unwrap().hsv;
+    let close = |left: f32, right: f32| (left - right).abs() < 0.001;
+
+    tab_to(&mut view, ColorFocus::Area);
+    named(&mut view, NamedKey::ArrowRight);
+    assert!(close(hsv(&view).saturation, 0.68));
+    shift(&mut view, NamedKey::ArrowUp);
+    assert!(close(hsv(&view).value, 0.30));
+    named(&mut view, NamedKey::Home);
+    assert!(close(hsv(&view).saturation, 0.0));
+    assert!(close(hsv(&view).hue, 210.0), "gray keeps the hue");
+    named(&mut view, NamedKey::End);
+    assert!(close(hsv(&view).saturation, 1.0));
+
+    tab_to(&mut view, ColorFocus::Hue);
+    for (key, expected) in [
+        (NamedKey::ArrowRight, 211.0),
+        (NamedKey::PageUp, 241.0),
+        (NamedKey::End, 359.0),
+        (NamedKey::Home, 0.0),
+    ] {
+        named(&mut view, key);
+        assert!(close(hsv(&view).hue, expected), "{key:?}");
+    }
+
+    tab_to(&mut view, ColorFocus::Opacity);
+    for (key, expected) in [
+        (NamedKey::Home, 0),
+        (NamedKey::End, 255),
+        (NamedKey::PageDown, 191),
+    ] {
+        named(&mut view, key);
+        assert_eq!(color_of(&view)[3], expected, "{key:?}");
+    }
+    assert!(view.take_edit().is_none());
+    let expected = color_of(&view);
+    named(&mut view, NamedKey::Enter);
+    assert_eq!(
+        view.take_edit().unwrap().change,
+        Change::Set(SettingValue::Color(expected))
+    );
+}
+
+#[test]
+fn shared_color_picker_value_field_switches_notation_without_changing_the_color() {
+    let mut view = opened_color(false);
+    view.paint(&mut Raster::new(1.0), theme());
+    click(&mut view, ColorFocus::Format(ValueFormat::Rgb));
+    assert_eq!(draft_of(&view), "rgb(17, 34, 51)");
+    click(&mut view, ColorFocus::Format(ValueFormat::Hsl));
+    assert_eq!(draft_of(&view), "hsl(210.0, 50.0%, 13.3%)");
+    assert_eq!(color_of(&view), [17, 34, 51, 255]);
+    click(&mut view, ColorFocus::Value);
+    assert!(replace_color(&mut view, "rgb(1, 2, 3)"));
+    assert_eq!(color_of(&view), [1, 2, 3, 255]);
+    click(&mut view, ColorFocus::Format(ValueFormat::Hex));
+    assert_eq!(draft_of(&view), "#010203");
+
+    tab_to(&mut view, ColorFocus::Format(ValueFormat::Hex));
+    for (key, format) in [
+        (NamedKey::ArrowRight, ValueFormat::Rgb),
+        (NamedKey::ArrowLeft, ValueFormat::Hex),
+        (NamedKey::ArrowLeft, ValueFormat::Hsl),
+    ] {
+        named(&mut view, key);
+        assert_eq!(focus_of(&view), ColorFocus::Format(format));
+        assert_eq!(view.color_editor.as_ref().unwrap().format, format);
+        assert_eq!(color_of(&view), [1, 2, 3, 255]);
+    }
+}
+
+#[test]
+fn shared_color_picker_original_half_of_the_preview_goes_back() {
+    let mut view = opened_color(false);
+    view.paint(&mut Raster::new(1.0), theme());
+    assert!(replace_color(&mut view, "#ABCDEF"));
+    click(&mut view, ColorFocus::Original);
+    assert_eq!(color_of(&view), [17, 34, 51, 255]);
+    assert!(replace_color(&mut view, "#ABCDEF"));
+    tab_to(&mut view, ColorFocus::Original);
+    named(&mut view, NamedKey::Enter);
+    assert!(view.color_editor.is_some(), "Enter on it does not apply");
+    assert_eq!(color_of(&view), [17, 34, 51, 255]);
+}
+
+#[test]
+fn shared_color_picker_applied_colors_are_offered_as_recent() {
+    let mut view = opened_color(false);
+    view.paint(&mut Raster::new(1.0), theme());
+    assert!(view.swatch_colors(SwatchRow::Recent).is_empty());
+    assert!(replace_color(&mut view, "#ABCDEF"));
+    named(&mut view, NamedKey::Enter);
+    let applied = view.take_recent_color().unwrap();
+    assert_eq!(applied, [171, 205, 239, 255]);
+    assert!(view.take_recent_color().is_none());
+
+    let mut again = opened_color(false);
+    again.set_recent_colors(&[applied, applied]);
+    again.paint(&mut Raster::new(1.0), theme());
+    assert_eq!(again.swatch_colors(SwatchRow::Recent), [applied]);
+    click(&mut again, ColorFocus::Swatch(SwatchRow::Recent, 0));
+    assert_eq!(color_of(&again), applied);
+    assert!(
+        again.take_recent_color().is_none(),
+        "choosing is not applying"
+    );
+}
+
+#[test]
+fn shared_color_picker_copy_writes_the_shown_notation() {
+    let mut view = opened_color(false);
+    view.paint(&mut Raster::new(1.0), theme());
+    assert_eq!(view.clipboard_copy().as_deref(), Some("#112233"));
+    click(&mut view, ColorFocus::Copy);
+    assert_eq!(view.take_color_copy().as_deref(), Some("#112233"));
+    assert!(view.take_color_copy().is_none());
+    assert!(view.accessibility_summary().contains("Copied."));
+    click(&mut view, ColorFocus::Format(ValueFormat::Rgb));
+    tab_to(&mut view, ColorFocus::Apply);
+    assert_eq!(view.clipboard_copy().as_deref(), Some("rgb(17, 34, 51)"));
+    tab_to(&mut view, ColorFocus::Value);
+    assert!(replace_color(&mut view, "#12"));
+    assert!(view.clipboard_copy().is_none());
+}
+
+#[test]
+fn shared_color_picker_full_saved_row_refuses_more_and_says_why() {
+    let mut view = opened_color(false);
+    let saved: Vec<_> = (0..16).map(|value| [value * 15, 40, 80, 255]).collect();
+    view.set_color_favorites(&saved);
+    view.paint(&mut Raster::new(1.0), theme());
+    assert!(replace_color(&mut view, "#010203"));
+    named(&mut view, NamedKey::F3);
+    assert!(view.take_color_favorite_intent().is_none());
+    assert!(view
+        .accessibility_summary()
+        .contains("Saved colors are full"));
+    click(&mut view, ColorFocus::Swatch(SwatchRow::Saved, 3));
+    named(&mut view, NamedKey::F3);
+    assert_eq!(
+        view.take_color_favorite_intent(),
+        Some(ColorFavoriteIntent::Forget(saved[3]))
+    );
 }
 
 fn draft_of(view: &SettingsView) -> String {
@@ -6679,41 +6877,31 @@ fn shared_color_picker_paste_keeps_ordinary_editing_for_fragments() {
 
 #[test]
 fn shared_color_picker_swatches_keep_the_draft_opacity() {
-    let pick = |view: &mut SettingsView, tab: ColorFocus| {
+    let pick = |view: &mut SettingsView, row: SwatchRow| {
         view.paint(&mut Raster::new(1.0), theme());
-        view.activate_color(tab);
-        let swatch = view.color_palette_colors()[0];
-        view.activate_color(ColorFocus::Swatch(0));
+        let swatch = view.swatch_colors(row)[0];
+        click(view, ColorFocus::Swatch(row, 0));
         swatch
     };
     let mut view = opened_color(true);
     assert!(replace_color(&mut view, "#11223380"));
-    let [red, green, blue, _] = pick(&mut view, ColorFocus::Suggested);
-    assert_eq!(
-        editor_value(view.color_editor.as_ref().unwrap()),
-        Some(SettingValue::Color([red, green, blue, 0x80]))
-    );
+    let [red, green, blue, _] = pick(&mut view, SwatchRow::Theme);
+    assert_eq!(color_of(&view), [red, green, blue, 0x80]);
     view.paint(&mut Raster::new(1.0), theme());
     let editor = view.color_editor.as_ref().unwrap();
-    let colors = view.color_palette_colors();
+    let colors = view.swatch_colors(SwatchRow::Theme);
     assert!(color_picker::swatch_selected(colors[0], &colors, editor));
 
     // A saved translucent color brings its own opacity with it.
     view.set_color_favorites(&[[9, 8, 7, 64]]);
-    pick(&mut view, ColorFocus::Favorites);
+    pick(&mut view, SwatchRow::Saved);
     assert_eq!(draft_of(&view), "#09080740");
 
     // Nothing visible to keep from a fully transparent draft.
     let mut clear = opened_color(true);
     assert!(replace_color(&mut clear, "#11223300"));
-    let [.., alpha] = {
-        pick(&mut clear, ColorFocus::Suggested);
-        match editor_value(clear.color_editor.as_ref().unwrap()) {
-            Some(SettingValue::Color(color)) => color,
-            other => panic!("unexpected draft {other:?}"),
-        }
-    };
-    assert_eq!(alpha, 255);
+    pick(&mut clear, SwatchRow::Theme);
+    assert_eq!(color_of(&clear)[3], 255);
 }
 
 #[test]
@@ -6792,6 +6980,222 @@ fn tab_color_unchanged_apply_and_reset_of_no_color_write_nothing() {
     assert!(!empty.is_open());
 }
 
+fn draft_of_preview(view: &SettingsView) -> Option<[u8; 4]> {
+    match view.color_preview() {
+        Some(ColorPreview::Setting { draft, .. } | ColorPreview::Tab { draft, .. }) => {
+            draft
+        }
+        None => panic!("no color editor to preview"),
+    }
+}
+
+fn color_sample(overridden: bool) -> ColorSample {
+    ColorSample {
+        colors: rio_backend::config::colors::Colors::default(),
+        presentation: rio_backend::config::presentation::Presentation::default(),
+        overridden,
+    }
+}
+
+fn state_of(view: &SettingsView) -> Option<&'static str> {
+    view.color_state().map(|state| state.label())
+}
+
+/// An open editor for the color setting `id`.
+fn opened_color_setting(id: &str, width: f32, height: f32) -> SettingsView {
+    let mut entry = color_catalog(2, true).entries()[0].clone();
+    entry.id = SettingId::new(id).unwrap();
+    let mut view = SettingsView::default();
+    view.fit(width, height, 14.0);
+    view.open(Catalog::new(2, vec![entry]).unwrap());
+    named(&mut view, NamedKey::Tab);
+    named(&mut view, NamedKey::Enter);
+    assert!(view.color_editor.is_some(), "{id} did not open");
+    view
+}
+
+#[test]
+fn color_preview_follows_the_draft_and_ends_on_every_way_out() {
+    let mut view = opened_color(true);
+    assert!(matches!(
+        view.color_preview(),
+        Some(ColorPreview::Setting {
+            revision: 2,
+            draft: None,
+            ..
+        })
+    ));
+    assert!(replace_color(&mut view, "#102030FF"));
+    assert_eq!(draft_of_preview(&view), Some([16, 32, 48, 255]));
+    // Half-typed text keeps showing the last color that could be applied.
+    assert!(replace_color(&mut view, "#10"));
+    assert_eq!(draft_of_preview(&view), Some([16, 32, 48, 255]));
+    // Asking about a reset shows the saved color again.
+    tab_to(&mut view, ColorFocus::Reset);
+    named(&mut view, NamedKey::Enter);
+    assert!(view.confirmation.is_some());
+    assert_eq!(draft_of_preview(&view), None);
+    named(&mut view, NamedKey::Escape);
+    assert_eq!(draft_of_preview(&view), Some([16, 32, 48, 255]));
+    // Going back to the original ends the preview without closing.
+    view.paint(&mut Raster::new(1.0), theme());
+    click(&mut view, ColorFocus::Original);
+    assert_eq!(draft_of_preview(&view), None);
+
+    for leave in ["escape", "apply", "close"] {
+        let mut view = opened_color(true);
+        assert!(replace_color(&mut view, "#102030FF"));
+        match leave {
+            "escape" => named(&mut view, NamedKey::Escape),
+            "apply" => named(&mut view, NamedKey::Enter),
+            _ => view.close(),
+        }
+        assert_eq!(view.color_preview(), None, "{leave}");
+    }
+}
+
+#[test]
+fn tab_color_preview_names_its_tab_and_only_changes_are_drafts() {
+    let mut view = tab_color_view(false);
+    assert!(matches!(
+        view.color_preview(),
+        Some(ColorPreview::Tab { draft: None, .. })
+    ));
+    assert_eq!(state_of(&view), Some("Following theme"));
+    assert!(view.paste("#0A141E"));
+    assert_eq!(draft_of_preview(&view), Some([10, 20, 30, 255]));
+    assert_eq!(state_of(&view), Some("Preview, not saved"));
+
+    let colored = tab_color_view(true);
+    assert_eq!(draft_of_preview(&colored), None);
+    assert_eq!(state_of(&colored), Some("Custom color"));
+}
+
+#[test]
+fn color_editor_title_says_where_the_color_comes_from() {
+    let mut view = opened_color(true);
+    assert_eq!(state_of(&view), None, "unknown until the host resolved it");
+    view.set_color_sample(Some(color_sample(false)));
+    assert_eq!(state_of(&view), Some("Following theme"));
+    assert!(view.accessibility_summary().contains("Following theme."));
+    view.set_color_sample(Some(color_sample(true)));
+    assert_eq!(state_of(&view), Some("Custom color"));
+    assert!(replace_color(&mut view, "#102030FF"));
+    assert_eq!(state_of(&view), Some("Preview, not saved"));
+}
+
+#[test]
+fn color_sample_takes_room_only_while_the_picker_keeps_its_controls() {
+    let ids = [
+        "fonts.colors.cursor",
+        "fonts.colors.bright-red",
+        "interface.header.background",
+        "window-controls.soft.close",
+        "tables.colors.header",
+        "timestamps.colors.success",
+        "output.backgrounds.debug",
+        "kubernetes.colors.info",
+        "command_output.backgrounds.failure",
+        "tags.slot.kubernetes.color",
+    ];
+    for id in ids {
+        for (width, height, sampled) in [
+            (1280.0, 800.0, true),
+            (880.0, 580.0, true),
+            (520.0, 900.0, true),
+            (880.0, 420.0, false),
+            (360.0, 640.0, true),
+            (360.0, 480.0, false),
+        ] {
+            // The editor follows a window that is resized under it.
+            let mut view = opened_color_setting(id, 1280.0, 800.0);
+            view.fit(width, height, 14.0);
+            view.paint(&mut Raster::new(1.0), theme());
+            let without = view.color_geometry;
+            view.set_color_sample(Some(color_sample(false)));
+            view.paint(&mut Raster::new(1.0), theme());
+            let g = view.color_geometry;
+            let at = format!("{id} at {width}x{height}");
+            assert_eq!(g.sample.height > 0.0, sampled, "{at}");
+            if !sampled {
+                assert_eq!(g.card, without.card, "{at}");
+                continue;
+            }
+            let controls = view.color_controls();
+            for (focus, bounds) in &controls {
+                assert!(
+                    bounds.intersect(g.sample).is_none(),
+                    "{at}: {focus:?} is under the sample"
+                );
+            }
+            for part in [g.preview, g.help, g.contrast] {
+                assert!(
+                    part.height == 0.0 || part.intersect(g.sample).is_none(),
+                    "{at}"
+                );
+            }
+            assert!(g.sample.y >= g.card.y, "{at}");
+            assert!(
+                g.sample.y + g.sample.height <= g.apply.y,
+                "{at}: the sample reaches the buttons"
+            );
+            assert!(
+                g.card.y >= 0.0 && g.card.y + g.card.height <= height,
+                "{at}"
+            );
+            assert!(
+                controls.iter().any(|(focus, _)| matches!(
+                    focus,
+                    ColorFocus::Swatch(SwatchRow::Theme, _)
+                )),
+                "{at}: the theme row stays"
+            );
+        }
+    }
+}
+
+#[test]
+fn color_sample_shows_the_edited_color_in_its_context() {
+    for (id, expected) in [
+        ("fonts.colors.cursor", "cursor"),
+        ("output.backgrounds.error", "error"),
+        ("interface.footer.background", "footer"),
+    ] {
+        let mut view = opened_color_setting(id, 1280.0, 800.0);
+        let mut sample = color_sample(false);
+        let edited = [1.0, 0.0, 0.5, 1.0];
+        match expected {
+            "cursor" => sample.colors.cursor = edited,
+            "error" => {
+                sample.presentation.highlight.error_background =
+                    Some(rio_backend::config::presentation::Rgba::from_bytes([
+                        255, 0, 128, 255,
+                    ]));
+            }
+            _ => {
+                sample.presentation.interface.footer.background =
+                    Some(rio_backend::config::presentation::Rgba::from_bytes([
+                        255, 0, 128, 255,
+                    ]));
+            }
+        }
+        view.set_color_sample(Some(sample));
+        let mut raster = Raster::new(1.0);
+        view.paint(&mut raster, theme());
+        let area = view.color_geometry.sample;
+        assert!(
+            raster.rects.iter().any(|([x, y, ..], color)| {
+                area.contains(*x + 0.5, *y + 0.5)
+                    && color
+                        .iter()
+                        .zip([1.0, 0.0, 0.5, 1.0])
+                        .all(|(a, b)| (a - b).abs() < 0.01)
+            }),
+            "{id}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "same-host color editor paint benchmark; run explicitly with --ignored"]
 fn color_editor_paint_benchmark() {
@@ -6802,7 +7206,6 @@ fn color_editor_paint_benchmark() {
     assert!(replace_color(&mut view, "#01020380"));
     let mut raster = Raster::new(1.0);
     view.paint(&mut raster, theme());
-    view.activate_color(ColorFocus::Favorites);
     let mut reports = Vec::new();
     for (width, height) in [(720.0, 560.0), (1920.0, 1080.0)] {
         view.fit(width, height, 16.0);
@@ -6814,13 +7217,36 @@ fn color_editor_paint_benchmark() {
             let start = std::time::Instant::now();
             view.paint(std::hint::black_box(&mut raster), theme());
             let elapsed = start.elapsed().as_nanos();
-            assert_eq!(view.color_palette_colors().len(), 16);
+            assert_eq!(view.swatch_colors(SwatchRow::Saved).len(), 16);
             if iteration >= 20 {
                 samples.push(elapsed);
             }
         }
         samples.sort_unstable();
-        reports.push(serde_json::json!({"viewport": [width, height], "samples": samples.len(), "warmup": 20, "paint_ns": {"p50": samples[99], "p95": samples[189]}, "scope": "color editor draw emission with 16 favorites; excludes GPU/present"}));
+        reports.push(serde_json::json!({"viewport": [width, height], "samples": samples.len(), "warmup": 20, "paint_ns": {"p50": samples[99], "p95": samples[189]}, "scope": "color editor draw emission with 16 saved colors; excludes GPU/present"}));
+    }
+    // The same editor with each of the heavier samples beside it.
+    for id in ["tables.colors.header", "timestamps.colors.success"] {
+        let (width, height) = (1920.0, 1080.0);
+        let mut view = opened_color_setting(id, width, height);
+        view.set_color_favorites(&favorites);
+        view.set_color_sample(Some(color_sample(false)));
+        view.paint(&mut raster, theme());
+        assert!(view.color_geometry.sample.height > 0.0, "{id}");
+        let mut samples = Vec::new();
+        for iteration in 0..220 {
+            raster.rects.clear();
+            raster.shapes.clear();
+            raster.text.clear();
+            let start = std::time::Instant::now();
+            view.paint(std::hint::black_box(&mut raster), theme());
+            let elapsed = start.elapsed().as_nanos();
+            if iteration >= 20 {
+                samples.push(elapsed);
+            }
+        }
+        samples.sort_unstable();
+        reports.push(serde_json::json!({"viewport": [width, height], "sample": id, "samples": samples.len(), "warmup": 20, "paint_ns": {"p50": samples[99], "p95": samples[189]}}));
     }
     println!("{}", serde_json::json!({"color_editor": reports}));
 }
@@ -6830,17 +7256,16 @@ fn shared_color_picker_keyboard_offers_swatches_without_implicit_apply() {
     let mut view = opened_color(false);
     view.paint(&mut Raster::new(1.0), theme());
     named(&mut view, NamedKey::ArrowDown);
-    assert_ne!(
-        view.color_editor.as_ref().unwrap().focus,
-        ColorFocus::Hex,
-        "Down from custom input must reach suggested colors"
+    assert!(
+        matches!(focus_of(&view), ColorFocus::Swatch(..)),
+        "Down from the value field must reach the swatches"
     );
     named(&mut view, NamedKey::Enter);
     assert!(
         view.take_edit().is_none(),
         "choosing a swatch only updates the draft"
     );
-    assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Apply);
+    assert_eq!(focus_of(&view), ColorFocus::Apply);
     named(&mut view, NamedKey::Enter);
     assert!(matches!(
         view.take_edit().map(|edit| edit.change),
@@ -7039,26 +7464,14 @@ fn color_editor_alpha_preserves_exact_bytes_and_rgb_defaults_to_opaque() {
 fn color_editor_cancel_reset_and_focus_cycle_are_explicit_and_restore_the_list() {
     let mut view = opened_color(true);
     assert!(replace_color(&mut view, "#00000000"));
-    named(&mut view, NamedKey::Tab);
-    assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Apply);
-    named(&mut view, NamedKey::Tab);
-    assert_eq!(
-        view.color_editor.as_ref().unwrap().focus,
-        ColorFocus::Cancel
-    );
+    tab_to(&mut view, ColorFocus::Cancel);
     named(&mut view, NamedKey::Enter);
     assert!(view.is_open());
     assert!(view.color_editor.is_none());
     assert_eq!(view.focus, Focus::List);
     assert!(view.take_edit().is_none());
     named(&mut view, NamedKey::Enter);
-    view.key(
-        &Key::Named(NamedKey::Tab),
-        None,
-        ModifiersState::SHIFT,
-        false,
-    );
-    assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Reset);
+    tab_to(&mut view, ColorFocus::Reset);
     named(&mut view, NamedKey::Enter);
     confirm_requested_settings_action(&mut view);
     assert_eq!(view.take_edit().unwrap().change, Change::Reset);
@@ -9544,70 +9957,59 @@ fn dependent_settings_refresh_paint_benchmark() {
 }
 
 #[test]
-fn shared_color_picker_custom_apply_favorites_cancel_reset_and_invalid_are_distinct() {
+fn shared_color_picker_custom_apply_save_cancel_reset_and_invalid_are_distinct() {
     for action in [ColorFocus::Apply, ColorFocus::Cancel, ColorFocus::Reset] {
         let mut view = opened_color(true);
         assert!(replace_color(&mut view, "#12345678"));
         view.activate_color(action);
+        assert!(view.take_color_favorite_intent().is_none());
         if action == ColorFocus::Apply {
-            assert!(matches!(
-                view.take_color_favorite_intent(),
-                Some(ColorFavoriteIntent::RememberTyped([18, 52, 86, 120]))
-            ));
+            assert_eq!(view.take_recent_color(), Some([18, 52, 86, 120]));
             assert!(view.take_edit().is_some());
         } else {
-            assert!(view.take_color_favorite_intent().is_none());
+            assert!(view.take_recent_color().is_none());
             assert!(view.take_edit().is_none());
         }
     }
     let mut view = opened_color(false);
     assert!(replace_color(&mut view, "invalid"));
     view.activate_color(ColorFocus::Apply);
-    view.activate_color(ColorFocus::FavoriteToggle);
+    view.activate_color(ColorFocus::Save);
+    view.activate_color(ColorFocus::Copy);
     assert!(view.take_color_favorite_intent().is_none());
+    assert!(view.take_color_copy().is_none());
     assert!(view.take_edit().is_none());
     assert!(view.color_editor.is_some());
 }
 
 #[test]
-fn shared_color_picker_favorites_are_exact_contextual_and_removable() {
+fn shared_color_picker_saved_colors_are_exact_contextual_and_removable() {
     for alpha in [false, true] {
         let mut view = opened_color(alpha);
         view.set_color_favorites(&[[1, 2, 3, 4], [5, 6, 7, 255]]);
-        view.activate_color(ColorFocus::Favorites);
         view.paint(&mut Raster::new(1.0), theme());
-        let colors = view.color_palette_colors();
+        let colors = view.swatch_colors(SwatchRow::Saved);
         assert_eq!(colors.len(), if alpha { 2 } else { 1 });
         let first = colors[0];
-        let bounds = view
-            .color_palette_controls()
-            .into_iter()
-            .find(|(f, _)| *f == ColorFocus::Swatch(0))
-            .unwrap()
-            .1;
-        pointer_event(&mut view, bounds, 1.0, ElementState::Pressed);
-        pointer_event(&mut view, bounds, 1.0, ElementState::Released);
-        assert_eq!(
-            editor_value(view.color_editor.as_ref().unwrap()),
-            Some(SettingValue::Color(first))
-        );
+        click(&mut view, ColorFocus::Swatch(SwatchRow::Saved, 0));
+        assert_eq!(color_of(&view), first);
         assert!(view.take_edit().is_none());
         assert!(view.take_color_favorite_intent().is_none());
-        view.activate_color(ColorFocus::FavoriteToggle);
-        assert!(
-            matches!(view.take_color_favorite_intent(), Some(ColorFavoriteIntent::Forget(c)) if c == first)
+        click(&mut view, ColorFocus::Save);
+        assert_eq!(
+            view.take_color_favorite_intent(),
+            Some(ColorFavoriteIntent::Forget(first))
         );
-        named(&mut view, NamedKey::F2);
+        focus_swatch(&mut view, SwatchRow::Saved);
+        named(&mut view, NamedKey::Home);
         named(&mut view, NamedKey::Delete);
-        assert!(
-            matches!(view.take_color_favorite_intent(), Some(ColorFavoriteIntent::Forget(c)) if c == first)
+        assert_eq!(
+            view.take_color_favorite_intent(),
+            Some(ColorFavoriteIntent::Forget(first))
         );
         view.set_color_favorites(&[]);
-        assert_eq!(
-            view.color_editor.as_ref().unwrap().focus,
-            ColorFocus::Favorites
-        );
-        assert!(view.color_palette_colors().is_empty());
+        assert_eq!(focus_of(&view), ColorFocus::Value);
+        assert!(view.swatch_colors(SwatchRow::Saved).is_empty());
     }
 }
 
@@ -9615,27 +10017,21 @@ fn shared_color_picker_favorites_are_exact_contextual_and_removable() {
 fn shared_color_picker_ignores_stale_pointer_and_text_editor_has_no_palette() {
     let mut view = opened_color(false);
     view.set_color_favorites(&[[1, 2, 3, 255]]);
-    view.activate_color(ColorFocus::Favorites);
     view.paint(&mut Raster::new(1.0), theme());
-    let old = view.color_editor.as_ref().unwrap().draft.clone();
-    let rect = view
-        .color_palette_controls()
-        .into_iter()
-        .find(|(f, _)| *f == ColorFocus::Swatch(0))
-        .unwrap()
-        .1;
+    let old = draft_of(&view);
+    let rect = control_bounds(&view, ColorFocus::Swatch(SwatchRow::Saved, 0));
     pointer_event(&mut view, rect, 1.0, ElementState::Pressed);
     view.set_color_favorites(&[[4, 5, 6, 255]]);
     pointer_event(&mut view, rect, 1.0, ElementState::Released);
-    assert_eq!(view.color_editor.as_ref().unwrap().draft, old);
+    assert_eq!(draft_of(&view), old);
     let mut text = opened();
     text.refresh(text_catalog(2));
     named(&mut text, NamedKey::Tab);
     named(&mut text, NamedKey::Enter);
     text.paint(&mut Raster::new(1.0), theme());
-    assert!(text.color_palette_controls().is_empty());
+    assert!(text.color_controls().is_empty());
     named(&mut text, NamedKey::ArrowDown);
-    assert_eq!(text.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
+    assert_eq!(focus_of(&text), ColorFocus::Value);
     assert!(text.take_color_favorite_intent().is_none());
 }
 
@@ -9647,36 +10043,40 @@ fn shared_color_picker_layout_and_semantics_across_themes_and_scales() {
             (720., 560., 14., 1.),
             (340., 540., 16., 1.5),
             (960., 740., 24., 2.),
+            (1920., 1080., 10., 1.),
+            (360., 420., 12., 1.),
         ] {
             let mut view = opened_color(true);
+            view.set_color_favorites(&[[1, 2, 3, 255], [4, 5, 6, 64]]);
+            view.set_recent_colors(&[[7, 8, 9, 255]]);
             view.fit(width, height, font);
             let mut raster = Raster::new(scale);
             view.paint(&mut raster, theme);
             assert!(!view.color_requires_larger_window());
-            let g = view.color_geometry;
-            assert!(
-                g.palette.y >= g.help.y + g.help.height,
-                "help must not overlap suggestions"
-            );
-            assert!(
-                g.palette.y >= g.preview.y + g.preview.height,
-                "preview must not overlap suggestions"
-            );
-            assert!(g.palette.y + g.palette.height <= g.apply.y);
-            for (_, rect) in view.color_palette_controls() {
-                assert!(rect.width >= 24.0 && rect.height >= 24.0);
+            let card = view.color_geometry.card;
+            assert!(card.x >= 0.0 && card.x + card.width <= width);
+            assert!(card.y >= 0.0 && card.y + card.height <= height);
+            let controls = view.color_controls();
+            for (index, (focus, rect)) in controls.iter().enumerate() {
+                let size = (width, height, font, *focus, *rect);
+                assert!(rect.width >= 24.0 && rect.height >= 24.0, "{size:?}");
                 assert!(
-                    rect.x >= g.card.x && rect.x + rect.width <= g.card.x + g.card.width
+                    rect.x >= card.x && rect.x + rect.width <= card.x + card.width,
+                    "{size:?}"
                 );
                 assert!(
-                    rect.y >= g.card.y
-                        && rect.y + rect.height <= g.card.y + g.card.height
+                    rect.y >= card.y && rect.y + rect.height <= card.y + card.height,
+                    "{size:?}"
                 );
+                for (other, next) in &controls[index + 1..] {
+                    let apart = rect.x + rect.width <= next.x
+                        || next.x + next.width <= rect.x
+                        || rect.y + rect.height <= next.y
+                        || next.y + next.height <= rect.y;
+                    assert!(apart, "{size:?} overlaps {other:?} {next:?}");
+                }
             }
             assert!(view.color_palette_snapshot().is_object());
-            named(&mut view, NamedKey::ArrowDown);
-            named(&mut view, NamedKey::Enter);
-            view.paint(&mut Raster::new(scale), theme);
             let surface = view.accessibility_surface(
                 scale,
                 accesskit::Rect::new(
@@ -9686,42 +10086,41 @@ fn shared_color_picker_layout_and_semantics_across_themes_and_scales() {
                     f64::from(height * scale),
                 ),
             );
-            let swatches: Vec<_> = surface
+            let labels: Vec<_> = surface
                 .elements
                 .iter()
-                .filter(|e| {
-                    e.node
-                        .label()
-                        .is_some_and(|label| label.starts_with("Color #"))
-                })
+                .filter_map(|element| element.node.label())
                 .collect();
-            assert_eq!(swatches.len(), view.color_palette_colors().len());
-            for (caption, shortcut) in [
-                ("Suggested colors", "F1:"),
-                ("Favorite colors", "F2:"),
-                ("Save favorite", "F3:"),
-            ] {
-                let element = surface
-                    .elements
-                    .iter()
-                    .find(|e| e.node.label() == Some(caption))
-                    .unwrap();
-                assert!(element
-                    .node
-                    .description()
-                    .is_some_and(|text| text.starts_with(shortcut)));
-            }
-            assert_eq!(
-                swatches
-                    .iter()
-                    .filter(|e| e.node.toggled() == Some(accesskit::Toggled::True))
-                    .count(),
-                1
-            );
-            assert!(surface
-                .elements
+            let swatches = labels
                 .iter()
-                .any(|e| e.node.label() == Some("Save favorite")));
+                .filter(|label| {
+                    ["Shade ", "Theme color ", "Saved color ", "Recent color "]
+                        .iter()
+                        .any(|prefix| {
+                            label.strip_prefix(prefix).is_some_and(|rest| {
+                                rest.starts_with(|c: char| c.is_ascii_digit())
+                            })
+                        })
+                })
+                .count();
+            let shown = controls
+                .iter()
+                .filter(|(focus, _)| matches!(focus, ColorFocus::Swatch(..)))
+                .count();
+            assert_eq!(swatches, shown);
+            for (focus, label) in [
+                (ColorFocus::Area, "Saturation and brightness"),
+                (ColorFocus::Hue, "Hue"),
+                (ColorFocus::Opacity, "Opacity"),
+                (ColorFocus::Copy, "Copy color"),
+                (ColorFocus::Save, "Save color"),
+                (ColorFocus::Format(ValueFormat::Hsl), "HSL notation"),
+                (ColorFocus::Original, "Go back to the current color"),
+            ] {
+                if controls.iter().any(|(candidate, _)| *candidate == focus) {
+                    assert!(labels.contains(&label), "{label} is not exposed");
+                }
+            }
         }
     }
 }
@@ -9730,17 +10129,11 @@ fn shared_color_picker_layout_and_semantics_across_themes_and_scales() {
 fn shared_color_picker_selection_keeps_swatch_pixels_and_small_windows_keep_hex() {
     let mut view = opened_color(false);
     view.set_color_favorites(&[[203, 74, 35, 255]]);
-    view.activate_color(ColorFocus::Favorites);
     view.paint(&mut Raster::new(1.), theme());
-    view.activate_color(ColorFocus::Swatch(0));
+    click(&mut view, ColorFocus::Swatch(SwatchRow::Saved, 0));
     let mut raster = Raster::new(1.);
     view.paint(&mut raster, theme());
-    let bounds = view
-        .color_palette_controls()
-        .into_iter()
-        .find(|(focus, _)| *focus == ColorFocus::Swatch(0))
-        .unwrap()
-        .1;
+    let bounds = control_bounds(&view, ColorFocus::Swatch(SwatchRow::Saved, 0));
     let pixel = raster.pixels(720, 560, false)
         [(bounds.y as usize + 14) * 720 + bounds.x as usize + 4];
     assert_eq!(
@@ -9749,18 +10142,13 @@ fn shared_color_picker_selection_keeps_swatch_pixels_and_small_windows_keep_hex(
     );
     view.fit(320., 360., 18.);
     view.paint(&mut Raster::new(1.), theme());
-    assert!(view.color_palette_controls().is_empty());
-    assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Apply);
-    view.key(
-        &Key::Named(NamedKey::Tab),
-        None,
-        ModifiersState::SHIFT,
-        false,
-    );
-    assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
+    assert!(!view
+        .color_controls()
+        .iter()
+        .any(|(focus, _)| matches!(focus, ColorFocus::Area | ColorFocus::Hue)));
+    assert_eq!(focus_of(&view), ColorFocus::Apply);
+    tab_to(&mut view, ColorFocus::Value);
     assert!(replace_color(&mut view, "#112234"));
-    named(&mut view, NamedKey::ArrowDown);
-    assert_eq!(view.color_editor.as_ref().unwrap().focus, ColorFocus::Hex);
     named(&mut view, NamedKey::Enter);
     assert!(matches!(
         view.take_edit().unwrap().change,
@@ -10702,6 +11090,159 @@ fn the_tag_list_sits_right_under_the_sample_tags_with_no_hole_between() {
             list.y + list.height <= panel.y + panel.height,
             "{width}x{height}: the list stays inside the preview panel"
         );
+    }
+}
+
+#[test]
+fn picking_from_terminal_steps_aside_keeps_opacity_and_returns_to_apply() {
+    let mut view = opened_color(true);
+    assert!(replace_color(&mut view, "#10203080"));
+    view.paint(&mut Raster::new(1.0), theme());
+    let editor_card = view.color_geometry.card;
+    click(&mut view, ColorFocus::Pick);
+    assert!(view.picking_from_terminal());
+    assert_eq!(
+        draft_of_preview(&view),
+        None,
+        "the terminal shows its own colors"
+    );
+    view.paint(&mut Raster::new(1.0), theme());
+    let hint = view.color_geometry.card;
+    assert!(hint.height < editor_card.height * 0.5);
+    assert!(view.color_controls().is_empty());
+
+    // The hint is not terminal content.
+    pointer_event(&mut view, hint, 1.0, ElementState::Pressed);
+    pointer_event(&mut view, hint, 1.0, ElementState::Released);
+    assert_eq!(view.take_color_pick(), None);
+
+    let cell = Rect {
+        x: 10.0,
+        y: 400.0,
+        width: 2.0,
+        height: 2.0,
+    };
+    pointer_event(&mut view, cell, 1.0, ElementState::Pressed);
+    pointer_event(&mut view, cell, 1.0, ElementState::Released);
+    assert_eq!(view.take_color_pick(), Some((11.0, 401.0)));
+    assert_eq!(view.take_color_pick(), None, "one click is answered once");
+
+    view.finish_color_pick(None);
+    assert!(view.picking_from_terminal(), "a miss keeps picking");
+    view.finish_color_pick(Some([200, 100, 50]));
+    assert!(!view.picking_from_terminal());
+    assert_eq!(focus_of(&view), ColorFocus::Apply);
+    assert_eq!(color_of(&view), [200, 100, 50, 128]);
+    assert_eq!(draft_of_preview(&view), Some([200, 100, 50, 128]));
+    assert!(
+        view.take_edit().is_none(),
+        "picking never applies by itself"
+    );
+}
+
+#[test]
+fn picking_from_terminal_is_keyboard_reachable_and_cancels_without_a_change() {
+    let mut view = opened_color(false);
+    assert!(replace_color(&mut view, "#102030"));
+    // Typing the letter into the value field must not start picking.
+    assert_eq!(focus_of(&view), ColorFocus::Value);
+    view.key(
+        &Key::Character("i".into()),
+        Some("i"),
+        ModifiersState::empty(),
+        false,
+    );
+    assert!(!view.picking_from_terminal());
+    assert!(replace_color(&mut view, "#102030"));
+    named(&mut view, NamedKey::Tab);
+    assert_ne!(focus_of(&view), ColorFocus::Value);
+    view.key(
+        &Key::Character("i".into()),
+        Some("i"),
+        ModifiersState::empty(),
+        false,
+    );
+    assert!(view.picking_from_terminal());
+    assert!(
+        !view.paste("#FFFFFF"),
+        "a paste must not change a hidden draft"
+    );
+    named(&mut view, NamedKey::Enter);
+    assert!(view.picking_from_terminal());
+    assert!(view.take_edit().is_none());
+
+    named(&mut view, NamedKey::Escape);
+    assert!(!view.picking_from_terminal());
+    assert!(view.color_editor.is_some());
+    assert_eq!(focus_of(&view), ColorFocus::Pick);
+    assert_eq!(color_of(&view), [16, 32, 48, 255]);
+    named(&mut view, NamedKey::Enter);
+    assert!(view.picking_from_terminal(), "Enter on the control picks");
+
+    // SAFETY: this ID is confined to constructing pure adapter events.
+    let device = unsafe { DeviceId::dummy() };
+    let result = view.event(
+        &WindowEvent::MouseInput {
+            device_id: device,
+            state: ElementState::Released,
+            button: MouseButton::Right,
+        },
+        ModifiersState::empty(),
+        1.0,
+    );
+    assert!(result.consumed && !result.closed);
+    assert!(!view.picking_from_terminal());
+    named(&mut view, NamedKey::Escape);
+    assert!(view.color_editor.is_none());
+}
+
+#[test]
+fn picking_from_terminal_leaves_the_wheel_to_the_terminal() {
+    let mut view = opened_color(false);
+    view.paint(&mut Raster::new(1.0), theme());
+    click(&mut view, ColorFocus::Pick);
+    // SAFETY: this ID is confined to constructing pure adapter events.
+    let device = unsafe { DeviceId::dummy() };
+    let wheel = WindowEvent::MouseWheel {
+        device_id: device,
+        delta: rio_window::event::MouseScrollDelta::LineDelta(0.0, 1.0),
+        phase: TouchPhase::Moved,
+    };
+    assert!(!view.event(&wheel, ModifiersState::empty(), 1.0).consumed);
+    assert!(view.picking_from_terminal());
+}
+
+#[test]
+fn pick_control_is_shown_clear_of_the_other_controls() {
+    for (width, height) in [
+        (1100.0, 900.0),
+        (960.0, 620.0),
+        (720.0, 560.0),
+        (460.0, 700.0),
+    ] {
+        for alpha in [false, true] {
+            let mut view = opened_color(alpha);
+            view.fit(width, height, 14.0);
+            view.paint(&mut Raster::new(1.0), theme());
+            let card = view.color_geometry.card;
+            let pick = control_bounds(&view, ColorFocus::Pick);
+            assert!(
+                pick.x >= card.x
+                    && pick.y >= card.y
+                    && pick.x + pick.width <= card.x + card.width + 0.001
+                    && pick.y + pick.height <= card.y + card.height + 0.001,
+                "{width}x{height}: {pick:?} outside {card:?}"
+            );
+            for (focus, other) in view.color_controls() {
+                assert!(
+                    focus == ColorFocus::Pick
+                        || pick.intersect(other).is_none_or(|overlap| {
+                            overlap.width <= 0.0 || overlap.height <= 0.0
+                        }),
+                    "{width}x{height}: Pick overlaps {focus:?}"
+                );
+            }
+        }
     }
 }
 

@@ -11,11 +11,11 @@ use crate::renderer::responsive::{elide_end, elide_start, Viewport};
 use crate::renderer::scrollbar;
 use crate::renderer::ui_theme::{
     color_u8, UiAccent, UiTheme, CARD_RADIUS, CONTROL_RADIUS, KEYCAP_RADIUS,
-    MODAL_SHADOW as SHADOW_COLOR,
 };
 use automexia_ui_model::quick_actions::{
-    QuickActionListItem, QuickActionReviewView, QuickActionRisk,
+    risk_label, QuickActionListItem, QuickActionReviewView, QuickActionRisk, RowStyle,
 };
+use automexia_ui_model::{ensure_contrast, MIN_TEXT_CONTRAST};
 use rio_backend::sugarloaf::text::DrawOpts;
 use rio_backend::sugarloaf::Sugarloaf;
 use std::time::Instant;
@@ -94,6 +94,10 @@ const SHORTCUT_NEW_TAB: &str = "Ctrl+T";
 const SHORTCUT_NEW_LOCAL_TAB: &str = "Cmd+Shift+T";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_NEW_LOCAL_TAB: &str = "Ctrl+Shift+T";
+const SHORTCUT_TAB_COLOR: &str = match crate::bindings::registry::platform_family() {
+    automexia_keybindings::PlatformFamily::Macos => "Cmd+Shift+F11",
+    _ => "Ctrl+Shift+F11",
+};
 #[cfg(target_os = "macos")]
 const SHORTCUT_CLOSE_TAB: &str = "Cmd+Shift+W";
 #[cfg(not(target_os = "macos"))]
@@ -313,13 +317,146 @@ enum CommandIcon {
     SshConnect,
     Extension,
     Font,
+    TabColor,
     Power,
+    Plus,
+    Pencil,
+    Check,
+    Trash,
+    Help,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct RowPresentation {
     icon: CommandIcon,
     accent: UiAccent,
+}
+
+/// The picture that tells what a Quick Actions row does, so rows are told apart
+/// without reading them.
+fn control_presentation(id: &str, style: RowStyle) -> RowPresentation {
+    use automexia_ui_model::quick_action_manager as manager;
+    use automexia_ui_model::quick_actions as actions;
+    let icon = match id {
+        "new-action" | "add-step" | "add-argument" => CommandIcon::Plus,
+        actions::STARTERS_CONTROL_ID => CommandIcon::Toolbox,
+        actions::HELP_CONTROL_ID => CommandIcon::Help,
+        actions::SHARE_CONTROL_ID
+        | actions::SHARE_EXPORT_CONTROL_ID
+        | actions::SHARE_IMPORT_CONTROL_ID => CommandIcon::ConfigFile,
+        actions::SHARE_APPLY_CONTROL_ID
+        | actions::SHARE_REPLACE_CONTROL_ID
+        | "save"
+        | manager::MANAGER_BULK_ON_CONTROL_ID => CommandIcon::Check,
+        actions::PREVIEW_CONTROL_ID | manager::MANAGER_FILTER_CONTROL_ID => {
+            CommandIcon::Search
+        }
+        "duplicate" | manager::MANAGER_DUPLICATE_CONTROL_ID => CommandIcon::Copy,
+        id if id.starts_with("remove-argument:") => CommandIcon::Trash,
+        "delete"
+        | "confirm-delete"
+        | "discard"
+        | "remove-step"
+        | "cancel-workflow"
+        | manager::MANAGER_DELETE_CONTROL_ID
+        | manager::MANAGER_CONFIRM_DELETE_CONTROL_ID
+        | manager::MANAGER_BULK_DELETE_CONTROL_ID
+        | manager::MANAGER_BULK_CONFIRM_DELETE_CONTROL_ID => CommandIcon::Trash,
+        actions::BACK_TO_LIST_CONTROL_ID
+        | actions::STARTER_UP_CONTROL_ID
+        | actions::SHARE_MENU_CONTROL_ID
+        | manager::MANAGER_BACK_CONTROL_ID
+        | "editor"
+        | "cancel-edit"
+        | "review-workflow" => CommandIcon::Back,
+        "progress"
+        | "pause-workflow"
+        | "resume-workflow"
+        | manager::MANAGER_UNDO_CONTROL_ID => CommandIcon::History,
+        actions::CREATE_COMMAND_CONTROL_ID => CommandIcon::Code,
+        actions::CREATE_BLANKS_CONTROL_ID => CommandIcon::CommandActions,
+        actions::CREATE_STEPS_CONTROL_ID | "new-workflow" | "run-workflow" => {
+            CommandIcon::CommandActions
+        }
+        actions::CREATE_SSH_CONTROL_ID
+        | actions::SSH_HOST_CONTROL_ID
+        | actions::SSH_HOST_ASK_CONTROL_ID => CommandIcon::Connections,
+        id if id.starts_with(actions::STARTER_PACK_PREFIX) => CommandIcon::Toolbox,
+        id if id.starts_with(actions::SSH_HOST_PICK_PREFIX)
+            || id.starts_with(actions::SSH_HOST_USE_PREFIX) =>
+        {
+            CommandIcon::Connections
+        }
+        id if id.starts_with(manager::MANAGER_OPEN_PREFIX)
+            || id.starts_with(actions::STARTER_ACTION_PREFIX)
+            || id.starts_with("inspect-workflow:")
+            || id.starts_with("step:") =>
+        {
+            CommandIcon::Code
+        }
+        id if id.starts_with(actions::STARTER_ADD_PREFIX) => CommandIcon::Plus,
+        _ => CommandIcon::Pencil,
+    };
+    let accent = if style == RowStyle::Danger {
+        UiAccent::Danger
+    } else {
+        UiAccent::Cyan
+    };
+    RowPresentation { icon, accent }
+}
+
+/// Whether choosing the row moves to another page, shown with a `›`.
+fn opens_a_page(id: &str) -> bool {
+    use automexia_ui_model::quick_action_manager as manager;
+    use automexia_ui_model::quick_actions as actions;
+    matches!(
+        id,
+        "new-action"
+            | "manage"
+            | "progress"
+            | "delete"
+            | "name"
+            | "description"
+            | "command"
+            | "executable"
+            | "timeout"
+            | "add-argument"
+            | actions::STARTERS_CONTROL_ID
+            | actions::SHARE_CONTROL_ID
+            | actions::HELP_CONTROL_ID
+            | actions::PREVIEW_CONTROL_ID
+            | actions::TABLE_ROW_CONTROL_ID
+            | actions::SSH_HOST_CONTROL_ID
+            | actions::CREATE_COMMAND_CONTROL_ID
+            | actions::CREATE_BLANKS_CONTROL_ID
+            | actions::CREATE_STEPS_CONTROL_ID
+            | actions::CREATE_SSH_CONTROL_ID
+            | manager::MANAGER_EDIT_CONTROL_ID
+            | manager::MANAGER_BULK_CONTROL_ID
+            | manager::MANAGER_DELETE_CONTROL_ID
+            | manager::MANAGER_BULK_DELETE_CONTROL_ID
+    ) || [
+        actions::STARTER_PACK_PREFIX,
+        actions::STARTER_ACTION_PREFIX,
+        actions::BLANK_QUESTION_PREFIX,
+        actions::TABLE_COLUMN_PREFIX,
+        manager::MANAGER_OPEN_PREFIX,
+        "argument:",
+        "step:",
+    ]
+    .iter()
+    .any(|prefix| id.starts_with(prefix))
+}
+
+/// Whether a trailing label names a key, which is drawn as a keycap. Every other
+/// trailing label is a value or a note, drawn as plain text so it never looks
+/// like something to press.
+fn is_key_label(label: &str) -> bool {
+    label == "Esc"
+        || label == "Enter"
+        || ["Ctrl+", "Cmd+", "Alt+", "Shift+"]
+            .iter()
+            .any(|prefix| label.starts_with(prefix))
 }
 
 fn command_presentation(action: PaletteAction) -> RowPresentation {
@@ -461,6 +598,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::ThemeGallery,
             accent: UiAccent::Purple,
         },
+        SetTabColor => RowPresentation {
+            icon: CommandIcon::TabColor,
+            accent: UiAccent::Purple,
+        },
         ToggleAppearanceTheme => RowPresentation {
             icon: CommandIcon::Theme,
             accent: UiAccent::Warning,
@@ -589,6 +730,11 @@ const COMMANDS: &[Command] = &[
         title: "Close Other Tabs",
         shortcut: SHORTCUT_CLOSE_OTHER_TABS,
         action: PaletteAction::TabCloseUnfocused,
+    },
+    Command {
+        title: "Set Tab Color",
+        shortcut: SHORTCUT_TAB_COLOR,
+        action: PaletteAction::SetTabColor,
     },
     Command {
         title: "Next Tab",
@@ -837,6 +983,66 @@ const COMMANDS: &[Command] = &[
     },
 ];
 
+/// What the Quick Actions list knows besides the actions it shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HomeState {
+    /// Whether any action is saved, even one that this terminal does not offer.
+    pub has_saved: bool,
+    /// Whether a workflow has been started, so its progress can be opened.
+    pub has_run: bool,
+}
+
+impl Default for HomeState {
+    fn default() -> Self {
+        Self {
+            has_saved: true,
+            has_run: false,
+        }
+    }
+}
+
+/// The choices below the saved actions on the Quick Actions list, as
+/// `(identifier, label, trailing note)`. Searching offers every choice; the
+/// list at rest offers only the ones that can do something now.
+fn home_controls(
+    home: HomeState,
+    searching: bool,
+) -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    use automexia_ui_model::quick_actions as actions;
+    [
+        ("new-action", "New Quick Action", "Ctrl+N", true),
+        (
+            actions::STARTERS_CONTROL_ID,
+            "Add ready-made actions",
+            "Git, Docker…",
+            true,
+        ),
+        ("new-workflow", "New workflow", "Ctrl+Shift+N", searching),
+        (
+            "manage",
+            "Edit or delete actions",
+            "",
+            home.has_saved || searching,
+        ),
+        (
+            actions::SHARE_CONTROL_ID,
+            actions::SHARE_PAGE_TITLE,
+            "",
+            true,
+        ),
+        (actions::HELP_CONTROL_ID, actions::HELP_PAGE_TITLE, "", true),
+        (
+            "progress",
+            "Workflow progress",
+            "",
+            home.has_run || searching,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, _, _, shown)| *shown)
+    .map(|(id, title, detail, _)| (id, title, detail))
+}
+
 /// What the palette is currently browsing and filtering over.
 ///
 /// `Commands` is the default — fuzzy-matches against the static
@@ -867,6 +1073,7 @@ enum PaletteMode {
     QuickActions {
         items: Vec<QuickActionListItem>,
         notice: String,
+        home: HomeState,
     },
     QuickActionPlaceholder {
         prompt: String,
@@ -888,6 +1095,7 @@ enum PaletteRow<'a> {
         id: &'a str,
         title: &'a str,
         detail: &'a str,
+        style: RowStyle,
     },
     LastCommand(LastCommandAction),
     Navigation(Option<Category>),
@@ -926,10 +1134,77 @@ enum PaletteRow<'a> {
     },
     ReviewCopy {
         risk: QuickActionRisk,
+        /// Copy is the only operation, so it is the main one.
+        primary: bool,
     },
+    /// Opens the saved action being reviewed, to change or delete it.
+    ReviewManage,
+}
+
+/// How a row is drawn. `Classic` is the command menu's look; the others belong
+/// to Quick Actions, where a row has to say by itself whether it can be chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowLook {
+    Classic,
+    Heading,
+    Text,
+    Code,
+    Button,
+    Primary,
+    Danger,
 }
 
 impl<'a> PaletteRow<'a> {
+    /// Whether choosing the row does anything. A row that does nothing is drawn
+    /// as text, never highlighted, and never takes the keyboard focus.
+    fn is_interactive(&self) -> bool {
+        match *self {
+            PaletteRow::ActionControl { id, .. } => !id.is_empty(),
+            PaletteRow::QuickActionNotice { .. } | PaletteRow::ReviewCommand { .. } => {
+                false
+            }
+            _ => true,
+        }
+    }
+
+    /// What the row stands for, so assistive technology can follow it as the
+    /// list changes.
+    fn identity(&self) -> Option<String> {
+        match self {
+            PaletteRow::ActionControl { id, .. } => Some(format!("control:{id}")),
+            PaletteRow::Command { title, .. } => Some(format!("command:{title}")),
+            PaletteRow::Navigation(category) => Some(format!("navigation:{category:?}")),
+            PaletteRow::Font { family } => Some(format!("font:{family}")),
+            PaletteRow::Market { id, .. } => Some(format!("extension:{id}")),
+            PaletteRow::QuickAction { item } => Some(format!("quick-action:{}", item.id)),
+            PaletteRow::LastCommand(action) => {
+                Some(format!("last-command:{}", action.label()))
+            }
+            _ => None,
+        }
+    }
+
+    fn look(&self) -> RowLook {
+        match *self {
+            PaletteRow::ActionControl { style, .. } => match style {
+                RowStyle::Button => RowLook::Button,
+                RowStyle::Primary => RowLook::Primary,
+                RowStyle::Danger => RowLook::Danger,
+                RowStyle::Heading => RowLook::Heading,
+                RowStyle::Text => RowLook::Text,
+                RowStyle::Code => RowLook::Code,
+            },
+            PaletteRow::QuickAction { .. } | PaletteRow::ReviewManage => RowLook::Button,
+            PaletteRow::QuickActionNotice { .. } => RowLook::Text,
+            PaletteRow::ReviewCommand { .. } => RowLook::Code,
+            PaletteRow::ReviewInsert { .. }
+            | PaletteRow::PlaceholderContinue(_)
+            | PaletteRow::ReviewCopy { primary: true, .. } => RowLook::Primary,
+            PaletteRow::ReviewCopy { .. } => RowLook::Button,
+            _ => RowLook::Classic,
+        }
+    }
+
     fn title(&self) -> &'a str {
         match *self {
             PaletteRow::ActionControl { title, .. } => title,
@@ -946,6 +1221,7 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::ReviewCommand { command, .. } => command,
             PaletteRow::ReviewInsert { label, .. } => label,
             PaletteRow::ReviewCopy { .. } => "Copy command",
+            PaletteRow::ReviewManage => "Edit or delete this action",
         }
     }
 
@@ -967,9 +1243,10 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::LastCommand(_) => "Enter",
             PaletteRow::PlaceholderContinue(_) => "Enter",
             PaletteRow::ReviewCommand { context, .. } => context,
-            PaletteRow::ReviewInsert { risk, .. } | PaletteRow::ReviewCopy { risk } => {
-                risk_label(risk)
-            }
+            PaletteRow::ReviewManage => "",
+            PaletteRow::ReviewInsert { risk, .. } => risk_label(risk),
+            // Copying changes nothing, so it carries no warning.
+            PaletteRow::ReviewCopy { .. } => "",
         }
     }
 
@@ -987,14 +1264,18 @@ impl<'a> PaletteRow<'a> {
             | PaletteRow::ReviewCommand { .. }
             | PaletteRow::ReviewInsert { .. }
             | PaletteRow::LastCommand(_)
-            | PaletteRow::ReviewCopy { .. } => None,
+            | PaletteRow::ReviewCopy { .. }
+            | PaletteRow::ReviewManage => None,
         }
     }
 
     fn presentation(&self) -> RowPresentation {
         match *self {
-            PaletteRow::ActionControl { .. } => RowPresentation {
-                icon: CommandIcon::Code,
+            PaletteRow::ActionControl { id, style, .. } => {
+                control_presentation(id, style)
+            }
+            PaletteRow::ReviewManage => RowPresentation {
+                icon: CommandIcon::Pencil,
                 accent: UiAccent::Cyan,
             },
             PaletteRow::Navigation(Some(category)) => category.presentation(),
@@ -1053,20 +1334,11 @@ impl<'a> PaletteRow<'a> {
                 icon: CommandIcon::Paste,
                 accent: risk_accent(risk),
             },
-            PaletteRow::ReviewCopy { risk } => RowPresentation {
+            PaletteRow::ReviewCopy { risk, .. } => RowPresentation {
                 icon: CommandIcon::Copy,
                 accent: risk_accent(risk),
             },
         }
-    }
-}
-
-const fn risk_label(risk: QuickActionRisk) -> &'static str {
-    match risk {
-        QuickActionRisk::ReadOnly => "Read-only",
-        QuickActionRisk::Mutating => "Mutating",
-        QuickActionRisk::Destructive => "Destructive",
-        QuickActionRisk::Privileged => "Privileged",
     }
 }
 
@@ -1075,6 +1347,368 @@ const fn risk_accent(risk: QuickActionRisk) -> UiAccent {
         QuickActionRisk::ReadOnly => UiAccent::Success,
         QuickActionRisk::Mutating => UiAccent::Warning,
         QuickActionRisk::Destructive | QuickActionRisk::Privileged => UiAccent::Danger,
+    }
+}
+
+/// Where one Quick Actions row is drawn.
+struct RowFrame {
+    x: f32,
+    y: f32,
+    width: f32,
+    selected: bool,
+}
+
+/// A small label that names the group of rows below it.
+fn draw_heading_row(
+    sugarloaf: &mut Sugarloaf,
+    frame: &RowFrame,
+    title: &str,
+    note: &str,
+    theme: &UiTheme,
+) {
+    let y = frame.y + RESULT_ITEM_HEIGHT - 19.0;
+    let note_options = DrawOpts {
+        font_size: SHORTCUT_FONT_SIZE,
+        color: color_u8(theme.muted_text),
+        ..DrawOpts::default()
+    };
+    let note = elide_end(
+        sugarloaf,
+        note,
+        trailing_label_max_width(frame.width),
+        &note_options,
+    );
+    let note_width = if note.is_empty() {
+        0.0
+    } else {
+        let width = sugarloaf.text_mut().measure(&note, &note_options);
+        sugarloaf.text_mut().draw(
+            frame.x + frame.width - width - 12.0,
+            y,
+            &note,
+            &note_options,
+        );
+        width + 12.0
+    };
+    let options = DrawOpts {
+        font_size: SHORTCUT_FONT_SIZE,
+        color: color_u8(ensure_contrast(
+            theme.accent,
+            theme.background,
+            MIN_TEXT_CONTRAST + 0.1,
+        )),
+        bold: true,
+        ..DrawOpts::default()
+    };
+    let title = title.to_uppercase();
+    let label = elide_end(
+        sugarloaf,
+        &title,
+        (frame.width - 24.0 - note_width).max(0.0),
+        &options,
+    );
+    sugarloaf
+        .text_mut()
+        .draw(frame.x + 12.0, y, &label, &options);
+}
+
+/// An explanation. It is plain text so that nothing suggests pressing it.
+fn draw_text_row(
+    sugarloaf: &mut Sugarloaf,
+    frame: &RowFrame,
+    message: &str,
+    note: &str,
+    theme: &UiTheme,
+) {
+    let options = DrawOpts {
+        font_size: RESULT_FONT_SIZE - 1.0,
+        color: color_u8(theme.muted_text),
+        ..DrawOpts::default()
+    };
+    let note_options = DrawOpts {
+        font_size: SHORTCUT_FONT_SIZE,
+        color: color_u8(theme.muted_text),
+        ..DrawOpts::default()
+    };
+    let note = elide_end(
+        sugarloaf,
+        note,
+        trailing_label_max_width(frame.width),
+        &note_options,
+    );
+    let note_width = if note.is_empty() {
+        0.0
+    } else {
+        let width = sugarloaf.text_mut().measure(&note, &note_options);
+        sugarloaf.text_mut().draw(
+            frame.x + frame.width - width - 12.0,
+            frame.y + (RESULT_ITEM_HEIGHT - RESULT_FONT_SIZE) / 2.0 + 1.0,
+            &note,
+            &note_options,
+        );
+        width + 12.0
+    };
+    let message = elide_end(
+        sugarloaf,
+        message,
+        (frame.width - 24.0 - note_width).max(0.0),
+        &options,
+    );
+    sugarloaf.text_mut().draw(
+        frame.x + 12.0,
+        frame.y + (RESULT_ITEM_HEIGHT - RESULT_FONT_SIZE) / 2.0,
+        &message,
+        &options,
+    );
+}
+
+/// One line of a command, to read. Consecutive lines join into one block;
+/// `[first, last]` say whether this line starts or ends it.
+fn draw_code_row(
+    sugarloaf: &mut Sugarloaf,
+    frame: &RowFrame,
+    command: &str,
+    context: &str,
+    [first, last]: [bool; 2],
+    theme: &UiTheme,
+) {
+    let top = frame.y + if first { 4.0 } else { 0.0 };
+    let bottom = frame.y + RESULT_ITEM_HEIGHT - if last { 4.0 } else { 0.0 };
+    sugarloaf.rect(
+        None,
+        frame.x,
+        top,
+        frame.width,
+        bottom - top,
+        theme.surface,
+        DEPTH_ELEMENT,
+        ORDER,
+    );
+    sugarloaf.rect(
+        None,
+        frame.x,
+        top,
+        3.0,
+        bottom - top,
+        theme.blue,
+        DEPTH_ELEMENT + 0.02,
+        ORDER,
+    );
+    let text_y = frame.y + (RESULT_ITEM_HEIGHT - RESULT_FONT_SIZE) / 2.0 - 1.0;
+    let context_options = DrawOpts {
+        font_size: SHORTCUT_FONT_SIZE,
+        color: color_u8(theme.muted_text),
+        ..DrawOpts::default()
+    };
+    let context = elide_end(
+        sugarloaf,
+        context,
+        trailing_label_max_width(frame.width),
+        &context_options,
+    );
+    let context_width = if context.is_empty() {
+        0.0
+    } else {
+        let width = sugarloaf.text_mut().measure(&context, &context_options);
+        sugarloaf.text_mut().draw(
+            frame.x + frame.width - width - 12.0,
+            text_y + 2.0,
+            &context,
+            &context_options,
+        );
+        width + 12.0
+    };
+    let options = DrawOpts {
+        font_size: RESULT_FONT_SIZE,
+        color: color_u8(theme.text),
+        ..DrawOpts::default()
+    };
+    let command = elide_end(
+        sugarloaf,
+        command,
+        (frame.width - 28.0 - context_width).max(0.0),
+        &options,
+    );
+    sugarloaf
+        .text_mut()
+        .draw(frame.x + 16.0, text_y, &command, &options);
+}
+
+/// The colours of a button row: its card and the text on it.
+struct ButtonColors {
+    fill: [f32; 4],
+    border: [f32; 4],
+    text: [f32; 4],
+    note: [f32; 4],
+}
+
+impl ButtonColors {
+    fn new(look: RowLook, selected: bool, theme: &UiTheme) -> Self {
+        let (fill, border) = match look {
+            RowLook::Primary => (
+                theme.accent,
+                if selected { theme.text } else { theme.accent },
+            ),
+            _ => (
+                if selected {
+                    theme.raised
+                } else {
+                    theme.surface
+                },
+                match look {
+                    RowLook::Danger => theme.danger,
+                    _ if selected => theme.accent,
+                    _ => theme.border,
+                },
+            ),
+        };
+        let text = match look {
+            RowLook::Primary => theme.background,
+            RowLook::Danger => theme.danger,
+            _ => theme.text,
+        };
+        let text = ensure_contrast(text, fill, MIN_TEXT_CONTRAST + 0.1);
+        Self {
+            fill,
+            border,
+            text,
+            note: if look == RowLook::Primary {
+                text
+            } else {
+                theme.muted_text
+            },
+        }
+    }
+}
+
+/// A row that does something: a card with an icon, a label, an optional note,
+/// and `›` when it opens another page.
+fn draw_button_row(
+    sugarloaf: &mut Sugarloaf,
+    frame: &RowFrame,
+    row: &PaletteRow<'_>,
+    look: RowLook,
+    presentation: RowPresentation,
+    theme: &UiTheme,
+) {
+    let colors = ButtonColors::new(look, frame.selected, theme);
+    stroke_rounded_rect(
+        sugarloaf,
+        frame.x,
+        frame.y + 2.0,
+        frame.width,
+        RESULT_ITEM_HEIGHT - 4.0,
+        if frame.selected { 2.0 } else { 1.0 },
+        CONTROL_RADIUS,
+        colors.border,
+        colors.fill,
+        DEPTH_ELEMENT,
+        ORDER,
+    );
+
+    let icon_x = frame.x + 12.0;
+    draw_command_icon(
+        sugarloaf,
+        presentation.icon,
+        icon_x,
+        frame.y + (RESULT_ITEM_HEIGHT - RESULT_ICON_SIZE) / 2.0 - 1.0,
+        if look == RowLook::Button {
+            presentation.accent.color(theme)
+        } else {
+            colors.text
+        },
+        colors.fill,
+    );
+
+    let mut right = frame.x + frame.width - 12.0;
+    let opens = match *row {
+        PaletteRow::ActionControl { id, .. } => opens_a_page(id),
+        PaletteRow::QuickAction { .. } | PaletteRow::ReviewManage => true,
+        _ => false,
+    };
+    let text_y = frame.y + (RESULT_ITEM_HEIGHT - RESULT_FONT_SIZE) / 2.0 - 1.0;
+    if opens {
+        let options = DrawOpts {
+            font_size: RESULT_FONT_SIZE + 3.0,
+            color: color_u8(colors.note),
+            ..DrawOpts::default()
+        };
+        let width = sugarloaf.text_mut().measure("›", &options);
+        right -= width;
+        sugarloaf
+            .text_mut()
+            .draw(right, text_y - 2.0, "›", &options);
+        right -= 10.0;
+    }
+
+    let note = row.shortcut();
+    if !note.is_empty() {
+        // A keycap sits on the canvas colour, except on the filled button.
+        let keycap = if look == RowLook::Primary {
+            colors.fill
+        } else {
+            theme.background
+        };
+        right = draw_button_note(sugarloaf, frame, note, right, colors.note, keycap);
+    }
+
+    let title_x = icon_x + RESULT_ICON_SIZE + 12.0;
+    let options = DrawOpts {
+        font_size: RESULT_FONT_SIZE,
+        color: color_u8(colors.text),
+        bold: look == RowLook::Primary,
+        ..DrawOpts::default()
+    };
+    let title = elide_end(sugarloaf, row.title(), (right - title_x).max(0.0), &options);
+    sugarloaf.text_mut().draw(title_x, text_y, &title, &options);
+}
+
+/// The note that ends at `right`, drawn as a keycap when it names a key.
+/// Returns where the room left for the title ends.
+fn draw_button_note(
+    sugarloaf: &mut Sugarloaf,
+    frame: &RowFrame,
+    note: &str,
+    right: f32,
+    color: [f32; 4],
+    keycap: [f32; 4],
+) -> f32 {
+    let options = DrawOpts {
+        font_size: SHORTCUT_FONT_SIZE,
+        color: color_u8(color),
+        ..DrawOpts::default()
+    };
+    let display = elide_end(
+        sugarloaf,
+        note,
+        trailing_label_max_width(frame.width),
+        &options,
+    );
+    let width = sugarloaf.text_mut().measure(&display, &options);
+    if is_key_label(note) {
+        let left = right - width - 18.0;
+        sugarloaf.rounded_rect(
+            None,
+            left,
+            frame.y + 10.0,
+            width + 18.0,
+            24.0,
+            keycap,
+            DEPTH_ELEMENT + 0.01,
+            KEYCAP_RADIUS,
+            ORDER,
+        );
+        sugarloaf
+            .text_mut()
+            .draw(left + 9.0, frame.y + 16.0, &display, &options);
+        left - 12.0
+    } else {
+        let left = right - width;
+        let text_y = frame.y + (RESULT_ITEM_HEIGHT - RESULT_FONT_SIZE) / 2.0 - 1.0;
+        sugarloaf
+            .text_mut()
+            .draw(left, text_y + 2.0, &display, &options);
+        left - 12.0
     }
 }
 
@@ -1287,6 +1921,37 @@ fn draw_command_icon(
     };
 
     match icon {
+        CommandIcon::Plus => {
+            canvas.outline(2.0, 2.0, 18.0, 18.0, 9.0);
+            canvas.plus(11.0, 11.0, 4.5);
+        }
+        CommandIcon::Pencil => {
+            canvas.line(5.0, 17.0, 15.0, 7.0);
+            canvas.line(7.5, 19.5, 17.5, 9.5);
+            canvas.line(5.0, 17.0, 3.5, 20.5);
+            canvas.line(3.5, 20.5, 7.5, 19.5);
+            canvas.line(15.0, 7.0, 17.5, 9.5);
+        }
+        CommandIcon::Check => {
+            canvas.line(3.5, 12.0, 8.5, 17.0);
+            canvas.line(8.5, 17.0, 18.5, 6.0);
+        }
+        CommandIcon::Trash => {
+            canvas.line(3.5, 6.0, 18.5, 6.0);
+            canvas.line(8.5, 3.0, 13.5, 3.0);
+            canvas.outline(5.5, 7.5, 11.0, 12.0, 2.0);
+            canvas.line(9.0, 10.5, 9.0, 16.5);
+            canvas.line(13.0, 10.5, 13.0, 16.5);
+        }
+        CommandIcon::Help => {
+            canvas.outline(2.0, 2.0, 18.0, 18.0, 9.0);
+            canvas.line(8.0, 8.5, 9.5, 6.8);
+            canvas.line(9.5, 6.8, 12.5, 6.8);
+            canvas.line(12.5, 6.8, 14.0, 8.5);
+            canvas.line(14.0, 8.5, 11.0, 11.5);
+            canvas.line(11.0, 11.5, 11.0, 13.0);
+            canvas.dot(10.0, 15.0, 2.2);
+        }
         CommandIcon::Back => {
             for [x1, y1, x2, y2] in BACK_ARROW_STROKES {
                 canvas.line(x1, y1, x2, y2);
@@ -1465,6 +2130,11 @@ fn draw_command_icon(
             canvas.line(19.5, 19.5, 14.0, 19.5);
             canvas.line(8.0, 19.5, 2.5, 19.5);
             canvas.line(2.5, 19.5, 2.5, 14.0);
+        }
+        CommandIcon::TabColor => {
+            canvas.outline(2.0, 4.0, 18.0, 14.0, 3.0);
+            canvas.line(2.5, 9.0, 19.5, 9.0);
+            canvas.dot(8.0, 10.75, 6.0);
         }
         CommandIcon::ThemeGallery => {
             for (x, y) in [(2.0, 2.0), (12.0, 2.0), (2.0, 12.0), (12.0, 12.0)] {
@@ -2019,6 +2689,7 @@ impl CommandPalette {
         self.mode = PaletteMode::QuickActions {
             items,
             notice: "Loading Quick Actions…".into(),
+            home: HomeState::default(),
         };
         self.query = query;
         self.selected_index = 0;
@@ -2046,6 +2717,20 @@ impl CommandPalette {
         // a page that follows it scrolled past its first rows.
         self.visible_results = MAX_VISIBLE_RESULTS;
         self.set_query(String::new());
+    }
+
+    /// A page with more to read than fits before its first choice opens at its
+    /// first line, with nothing highlighted, not scrolled past what it says.
+    fn keep_start_in_view(&mut self) {
+        let below_the_fold = self
+            .interactive_rows()
+            .iter()
+            .position(|interactive| *interactive)
+            .is_some_and(|first| first >= self.visible_results.max(1));
+        if below_the_fold {
+            self.selected_index = 0;
+            self.scroll_offset = 0;
+        }
     }
 
     pub fn enter_action_text(&mut self, prompt: String, value: String) {
@@ -2086,13 +2771,18 @@ impl CommandPalette {
                 })
             };
             id.and_then(|wanted| position(Some(wanted)))
-                .or_else(|| position(None))
+                .map(|index| (index, true))
+                .or_else(|| position(None).map(|index| (index, false)))
         };
-        let Some(index) = index else {
+        let Some((index, asked_for)) = index else {
             return;
         };
-        self.selected_index = index;
         let visible = self.visible_results.max(1);
+        if !asked_for && index >= visible {
+            self.keep_start_in_view();
+            return;
+        }
+        self.selected_index = index;
         if index < self.scroll_offset {
             self.scroll_offset = index;
         } else if index >= self.scroll_offset + visible {
@@ -2105,22 +2795,87 @@ impl CommandPalette {
         items: Vec<QuickActionListItem>,
         notice: String,
     ) {
-        if matches!(self.mode, PaletteMode::QuickActions { .. }) {
-            self.mode = PaletteMode::QuickActions { items, notice };
-            self.selected_index = self
-                .selected_index
-                .min(self.filtered_rows().len().saturating_sub(1));
-            self.scroll_offset = self.scroll_offset.min(self.selected_index);
-            self.wheel_accumulated_y = 0.0;
-            // First-run guidance is explanatory text. Start on the first control so
-            // Enter does something useful, but never move a user who has navigated.
-            let on_notice = self.query.is_empty()
-                && self.filtered_rows().get(self.selected_index).is_some_and(
-                    |(_, row)| matches!(row, PaletteRow::QuickActionNotice { .. }),
-                );
-            if on_notice {
-                self.focus_action_control(None);
+        let PaletteMode::QuickActions { home, .. } = self.mode else {
+            return;
+        };
+        self.mode = PaletteMode::QuickActions {
+            items,
+            notice,
+            home,
+        };
+        self.selected_index = self
+            .selected_index
+            .min(self.filtered_rows().len().saturating_sub(1));
+        self.scroll_offset = self.scroll_offset.min(self.selected_index);
+        self.wheel_accumulated_y = 0.0;
+        // A heading or a line of guidance is not a choice: start on the next
+        // row that is, but never move a person who has already picked one.
+        self.settle_selection();
+    }
+
+    fn is_titled_page(&self) -> bool {
+        matches!(
+            self.mode,
+            PaletteMode::QuickActionPage { .. } | PaletteMode::QuickActionReview(_)
+        )
+    }
+
+    fn is_quick_action_mode(&self) -> bool {
+        matches!(
+            self.mode,
+            PaletteMode::QuickActions { .. }
+                | PaletteMode::QuickActionPage { .. }
+                | PaletteMode::QuickActionReview(_)
+        )
+    }
+
+    /// Says what the Quick Actions list can offer besides its actions. Only the
+    /// list takes it; other pages ignore it.
+    pub fn set_home_state(&mut self, state: HomeState) {
+        if let PaletteMode::QuickActions { home, .. } = &mut self.mode {
+            if *home != state {
+                *home = state;
+                self.settle_selection();
             }
+        }
+    }
+
+    /// Which rows can be chosen, in the order they are listed.
+    fn interactive_rows(&self) -> Vec<bool> {
+        self.filtered_rows()
+            .iter()
+            .map(|(_, row)| row.is_interactive())
+            .collect()
+    }
+
+    /// Selects `index` and scrolls just enough to show it. The text above the
+    /// first choice stays in view when there is room for both.
+    fn select_row(&mut self, index: usize, interactive: &[bool]) {
+        let visible = self.visible_results.max(1);
+        self.selected_index = index;
+        let first = interactive.iter().position(|interactive| *interactive);
+        if first == Some(index) && index < visible {
+            self.scroll_offset = 0;
+        } else if index < self.scroll_offset {
+            self.scroll_offset = index;
+        } else if index >= self.scroll_offset + visible {
+            self.scroll_offset = index + 1 - visible;
+        }
+    }
+
+    /// Moves the highlight off a row that does nothing: to the next choice, or
+    /// the previous one when nothing follows.
+    fn settle_selection(&mut self) {
+        let interactive = self.interactive_rows();
+        if interactive.get(self.selected_index) == Some(&true) {
+            return;
+        }
+        let start = self.selected_index.min(interactive.len().saturating_sub(1));
+        let next = (start..interactive.len())
+            .find(|index| interactive[*index])
+            .or_else(|| (0..start).rev().find(|index| interactive[*index]));
+        if let Some(index) = next {
+            self.select_row(index, &interactive);
         }
     }
 
@@ -2135,18 +2890,14 @@ impl CommandPalette {
     }
 
     pub fn enter_action_review(&mut self, view: QuickActionReviewView) {
-        let has_operation = view.copy_allowed;
         // The first rows are the exact, non-actionable command, one row per piece.
         // Focus the primary insert/copy operation right below it, and scroll only
         // as far as that needs so the start of the command stays in view.
-        let command_rows = view.command_lines.len().max(1)
-            + usize::from(!review_context_shares_first_row(&view));
         self.mode = PaletteMode::QuickActionReview(view);
         self.query.clear();
-        self.selected_index = if has_operation { command_rows } else { 0 };
-        self.scroll_offset = (self.selected_index + 1)
-            .saturating_sub(self.visible_results.max(1))
-            .min(self.selected_index);
+        self.selected_index = 0;
+        self.scroll_offset = 0;
+        self.settle_selection();
         self.caret_blink_start = Instant::now();
         self.last_scroll_time = None;
         self.wheel_accumulated_y = 0.0;
@@ -2178,6 +2929,10 @@ impl CommandPalette {
         // fade state so the next scroll starts with a clean timer.
         self.last_scroll_time = None;
         self.wheel_accumulated_y = 0.0;
+        self.settle_selection();
+        if matches!(self.mode, PaletteMode::QuickActionPage { .. }) {
+            self.keep_start_in_view();
+        }
     }
 
     pub fn action_query_prefix(&self) -> String {
@@ -2271,7 +3026,13 @@ impl CommandPalette {
 
         self.scroll_offset = target;
         let last_visible = (target + visible - 1).min(total - 1);
-        self.selected_index = self.selected_index.clamp(target, last_visible);
+        let clamped = self.selected_index.clamp(target, last_visible);
+        // Prefer a row that can be chosen among those now in view.
+        let interactive = self.interactive_rows();
+        let nearest = (target..=last_visible)
+            .filter(|index| interactive[*index])
+            .min_by_key(|index| index.abs_diff(clamped));
+        self.selected_index = nearest.unwrap_or(clamped);
         self.last_scroll_time = Some(Instant::now());
         true
     }
@@ -2315,7 +3076,7 @@ impl CommandPalette {
             } };
             let count = self.filtered_rows().len();
             let selected = if matches!(self.mode, PaletteMode::Commands | PaletteMode::QuickActions { .. } | PaletteMode::QuickActionPage { .. } | PaletteMode::WhatsNew(_)) {
-                self.filtered_rows().get(self.selected_index).map(|(_, row)| format!("{}; {}", row.title(), row.shortcut())).unwrap_or_default()
+                self.filtered_rows().get(self.selected_index).filter(|(_, row)| row.is_interactive()).map(|(_, row)| format!("{}; {}", row.title(), row.shortcut())).unwrap_or_default()
             } else { String::new() };
             format!("{scope}; {count} results; selected {}; {selected}; query focused; Enter opens; Alt+Left or empty-query Backspace back; Escape back or closes root", if count == 0 { 0 } else { self.selected_index.min(count - 1) + 1 })
         })
@@ -2392,57 +3153,81 @@ impl CommandPalette {
             ) else {
                 continue;
             };
-            let mut node = Node::new(Role::ListBoxOption);
-            let identity = match row {
-                PaletteRow::ActionControl { id, .. } => Some(format!("control:{id}")),
-                PaletteRow::Command { title, .. } => Some(format!("command:{title}")),
-                PaletteRow::Navigation(category) => {
-                    Some(format!("navigation:{category:?}"))
-                }
-                PaletteRow::Font { family } => Some(format!("font:{family}")),
-                PaletteRow::Market { id, .. } => Some(format!("extension:{id}")),
-                PaletteRow::QuickAction { item } => {
-                    Some(format!("quick-action:{}", item.id))
-                }
-                PaletteRow::LastCommand(action) => {
-                    Some(format!("last-command:{}", action.label()))
-                }
-                _ => None,
-            };
-            if let Some(identity) = identity {
+            let mut node = Node::new(match row.look() {
+                RowLook::Heading => Role::Heading,
+                RowLook::Text | RowLook::Code => Role::Label,
+                _ => Role::ListBoxOption,
+            });
+            if let Some(identity) = row.identity() {
                 node.set_author_id(identity);
             }
             node.set_label(sanitize_accessible_text(row.title()));
             node.set_description(sanitize_accessible_text(row.shortcut()));
             node.set_bounds(bounds);
-            node.set_selected(index == self.selected_index);
-            surface.push(100 + index as u64, node, index == self.selected_index);
+            let selected = index == self.selected_index && row.is_interactive();
+            if row.is_interactive() {
+                node.set_selected(selected);
+            }
+            surface.push(100 + index as u64, node, selected);
         }
         surface
     }
 
+    /// Moves to the choice above. Text between choices is passed over, but a
+    /// long block of it, such as a command, is scrolled through a row at a time
+    /// so all of it can be read; nothing is highlighted on the way.
     pub fn move_selection_up(&mut self) {
         self.shortcut_click = None;
         self.wheel_accumulated_y = 0.0;
-        if self.selected_index > 0 {
-            self.selected_index -= 1;
-            if self.selected_index < self.scroll_offset {
-                self.scroll_offset = self.selected_index;
-                self.last_scroll_time = Some(Instant::now());
+        let interactive = self.interactive_rows();
+        let visible = self.visible_results.max(1);
+        let before = self.scroll_offset;
+        let above = self.selected_index.min(interactive.len());
+        match (0..above).rev().find(|index| interactive[*index]) {
+            Some(index) if index + 1 >= before => self.select_row(index, &interactive),
+            _ if before > 0 => {
+                self.scroll_offset = before - 1;
+                self.selected_index = self
+                    .selected_index
+                    .clamp(self.scroll_offset, self.scroll_offset + visible - 1);
+                if interactive.get(self.selected_index) != Some(&true) {
+                    self.selected_index = self.scroll_offset;
+                }
             }
+            Some(index) => self.select_row(index, &interactive),
+            None => {}
+        }
+        if self.scroll_offset != before {
+            self.last_scroll_time = Some(Instant::now());
         }
     }
 
+    /// The counterpart of [`Self::move_selection_up`].
     pub fn move_selection_down(&mut self) {
         self.shortcut_click = None;
         self.wheel_accumulated_y = 0.0;
-        let count = self.filtered_rows().len();
-        if self.selected_index < count.saturating_sub(1) {
-            self.selected_index += 1;
-            if self.selected_index >= self.scroll_offset + self.visible_results {
-                self.scroll_offset = self.selected_index - self.visible_results + 1;
-                self.last_scroll_time = Some(Instant::now());
+        let interactive = self.interactive_rows();
+        let visible = self.visible_results.max(1);
+        let before = self.scroll_offset;
+        let below = self.selected_index + 1..interactive.len();
+        match below.clone().find(|index| interactive[*index]) {
+            Some(index) if index <= before + visible => {
+                self.select_row(index, &interactive)
             }
+            _ if before + visible < interactive.len() => {
+                self.scroll_offset = before + 1;
+                self.selected_index = self
+                    .selected_index
+                    .clamp(self.scroll_offset, self.scroll_offset + visible - 1);
+                if interactive.get(self.selected_index) != Some(&true) {
+                    self.selected_index = self.scroll_offset + visible - 1;
+                }
+            }
+            Some(index) => self.select_row(index, &interactive),
+            None => {}
+        }
+        if self.scroll_offset != before {
+            self.last_scroll_time = Some(Instant::now());
         }
     }
 
@@ -2644,6 +3429,7 @@ impl CommandPalette {
                     self.scroll_offset =
                         self.selected_index + 1 - self.visible_results.max(1);
                 }
+                self.settle_selection();
                 self.last_scroll_time = Some(Instant::now());
                 true
             }
@@ -2671,7 +3457,8 @@ impl CommandPalette {
                 | PaletteRow::ReviewCommand { .. }
                 | PaletteRow::ReviewInsert { .. }
                 | PaletteRow::LastCommand(_)
-                | PaletteRow::ReviewCopy { .. } => None,
+                | PaletteRow::ReviewCopy { .. }
+                | PaletteRow::ReviewManage => None,
             })
     }
 
@@ -2691,7 +3478,8 @@ impl CommandPalette {
                 | PaletteRow::ReviewCommand { .. }
                 | PaletteRow::ReviewInsert { .. }
                 | PaletteRow::LastCommand(_)
-                | PaletteRow::ReviewCopy { .. } => None,
+                | PaletteRow::ReviewCopy { .. }
+                | PaletteRow::ReviewManage => None,
             })
     }
 
@@ -2714,6 +3502,19 @@ impl CommandPalette {
             })
     }
 
+    /// The action under review, when the highlighted row asks to manage it.
+    pub fn get_review_manage(&self) -> Option<String> {
+        let rows = self.filtered_rows();
+        let PaletteMode::QuickActionReview(view) = &self.mode else {
+            return None;
+        };
+        matches!(
+            rows.get(self.selected_index),
+            Some((_, PaletteRow::ReviewManage))
+        )
+        .then(|| view.action_id.clone())
+    }
+
     /// Filtered list of rows for the current mode. Both modes share
     /// the same fuzzy-score + sort pipeline so typing behaves
     /// identically in either view.
@@ -2723,6 +3524,11 @@ impl CommandPalette {
         let mut results: Vec<(i32, PaletteRow<'_>)> = match &self.mode {
             PaletteMode::QuickActionPage { controls, .. } => controls
                 .iter()
+                .filter(|control| {
+                    // While searching, only choices are listed; section labels
+                    // and explanations would only get in the way.
+                    query.is_empty() || control.is_interactive()
+                })
                 .filter_map(|control| {
                     Some((
                         score(&control.label)?,
@@ -2730,6 +3536,7 @@ impl CommandPalette {
                             id: &control.id,
                             title: &control.label,
                             detail: &control.detail,
+                            style: control.style,
                         },
                     ))
                 })
@@ -2842,8 +3649,24 @@ impl CommandPalette {
                 }
                 rows
             }
-            PaletteMode::QuickActions { items, notice } => {
-                let mut rows: Vec<_> = if items.is_empty() {
+            PaletteMode::QuickActions {
+                items,
+                notice,
+                home,
+            } => {
+                let searching = !query.is_empty();
+                let heading = |title: &'static str| {
+                    (
+                        0,
+                        PaletteRow::ActionControl {
+                            id: "",
+                            title,
+                            detail: "",
+                            style: RowStyle::Heading,
+                        },
+                    )
+                };
+                let mut rows: Vec<(i32, PaletteRow<'_>)> = if items.is_empty() {
                     // A notice may carry several short lines (first-run guidance);
                     // each becomes its own single-line, non-actionable row, in order.
                     let lines: Vec<&str> = notice
@@ -2866,84 +3689,45 @@ impl CommandPalette {
                             .collect()
                     }
                 } else {
-                    items
-                        .iter()
-                        .enumerate()
-                        .map(|(index, item)| {
+                    let mut rows = Vec::with_capacity(items.len() + 1);
+                    if !searching {
+                        rows.push(heading("Your actions · click one to use it"));
+                    }
+                    rows.extend(items.iter().enumerate().map(|(index, item)| {
+                        (
+                            i32::try_from(items.len().saturating_sub(index))
+                                .unwrap_or(i32::MAX),
+                            PaletteRow::QuickAction { item },
+                        )
+                    }));
+                    rows
+                };
+                let matching: Vec<(i32, PaletteRow<'_>)> =
+                    home_controls(*home, searching)
+                        .filter(|(_, title, _)| score(title).is_some())
+                        .map(|(id, title, detail)| {
                             (
-                                i32::try_from(items.len().saturating_sub(index))
-                                    .unwrap_or(i32::MAX),
-                                PaletteRow::QuickAction { item },
+                                0,
+                                PaletteRow::ActionControl {
+                                    id,
+                                    title,
+                                    detail,
+                                    style: RowStyle::Button,
+                                },
                             )
                         })
-                        .collect()
-                };
-                let controls = [
-                    (
-                        0,
-                        PaletteRow::ActionControl {
-                            id: automexia_ui_model::quick_actions::HELP_CONTROL_ID,
-                            title: automexia_ui_model::quick_actions::HELP_PAGE_TITLE,
-                            detail: "Short guide",
-                        },
-                    ),
-                    (
-                        0,
-                        PaletteRow::ActionControl {
-                            id: automexia_ui_model::quick_actions::STARTERS_CONTROL_ID,
-                            title: "Browse starter actions",
-                            detail: "Ready-made",
-                        },
-                    ),
-                    (
-                        0,
-                        PaletteRow::ActionControl {
-                            id: "new-action",
-                            title: "New Quick Action",
-                            detail: "Ctrl+N",
-                        },
-                    ),
-                    (
-                        0,
-                        PaletteRow::ActionControl {
-                            id: "new-workflow",
-                            title: "New workflow",
-                            detail: "Ctrl+Shift+N",
-                        },
-                    ),
-                    (
-                        0,
-                        PaletteRow::ActionControl {
-                            id: "manage",
-                            title: "Manage saved actions",
-                            detail: "Edit · Turn off · Delete · Undo",
-                        },
-                    ),
-                    (
-                        0,
-                        PaletteRow::ActionControl {
-                            id: automexia_ui_model::quick_actions::SHARE_CONTROL_ID,
-                            title: automexia_ui_model::quick_actions::SHARE_PAGE_TITLE,
-                            detail: "Share or back up",
-                        },
-                    ),
-                    (
-                        0,
-                        PaletteRow::ActionControl {
-                            id: "progress",
-                            title: "Workflow progress",
-                            detail: "Pause · Resume · Cancel",
-                        },
-                    ),
-                ];
-                let matching: Vec<_> = controls
-                    .into_iter()
-                    .filter(|(_, row)| score(row.title()).is_some())
-                    .collect();
-                if !query.is_empty() && !matching.is_empty() {
+                        .collect();
+                if searching && !matching.is_empty() {
                     rows.retain(|(_, row)| {
                         !matches!(row, PaletteRow::QuickActionNotice { .. })
                     });
+                }
+                if !searching {
+                    rows.push(heading(if items.is_empty() {
+                        "Start here"
+                    } else {
+                        "More"
+                    }));
                 }
                 rows.extend(matching);
                 rows
@@ -2955,18 +3739,22 @@ impl CommandPalette {
                 if !view.copy_allowed {
                     // The reason an action cannot be used is an explanation, not a
                     // command: every line is shown, one per row, so none is elided.
-                    return view
+                    let total = view.command_lines.len() + 1;
+                    let mut rows: Vec<(i32, PaletteRow<'_>)> = view
                         .command_lines
                         .iter()
                         .enumerate()
                         .map(|(index, line)| {
                             (
-                                i32::try_from(view.command_lines.len() - index)
-                                    .unwrap_or(1),
+                                i32::try_from(total - index).unwrap_or(1),
                                 PaletteRow::QuickActionNotice { message: line },
                             )
                         })
                         .collect();
+                    if view.manageable {
+                        rows.push((0, PaletteRow::ReviewManage));
+                    }
+                    return rows;
                 }
                 // The whole exact command is shown, one row per piece, so a person
                 // never approves text they could not read to its end.
@@ -2978,7 +3766,7 @@ impl CommandPalette {
                     // The label would cut the first piece of a long command, so it
                     // gets its own row and every piece keeps the full row width.
                     rows.push((
-                        i32::try_from(total + 2).unwrap_or(3),
+                        i32::try_from(total + 3).unwrap_or(4),
                         PaletteRow::ReviewCommand {
                             command: &view.command_context_label,
                             context: "",
@@ -2988,7 +3776,7 @@ impl CommandPalette {
                 rows.extend(view.command_lines.iter().enumerate().map(
                     |(index, line)| {
                         (
-                            i32::try_from(total + 2 - index - lead).unwrap_or(3),
+                            i32::try_from(total + 3 - index - lead).unwrap_or(4),
                             PaletteRow::ReviewCommand {
                                 command: line,
                                 context: if index == 0 && shared {
@@ -3000,19 +3788,38 @@ impl CommandPalette {
                         )
                     },
                 ));
-                if view.copy_allowed {
-                    if view.primary_label == "Copy command" {
-                        rows.push((2, PaletteRow::ReviewCopy { risk: view.risk }));
-                    } else {
-                        rows.push((
-                            2,
-                            PaletteRow::ReviewInsert {
-                                label: view.primary_label,
-                                risk: view.risk,
-                            },
-                        ));
-                        rows.push((1, PaletteRow::ReviewCopy { risk: view.risk }));
-                    }
+                rows.push((
+                    3,
+                    PaletteRow::QuickActionNotice {
+                        message: view.guidance(),
+                    },
+                ));
+                if view.primary_label == "Copy command" {
+                    rows.push((
+                        2,
+                        PaletteRow::ReviewCopy {
+                            risk: view.risk,
+                            primary: true,
+                        },
+                    ));
+                } else {
+                    rows.push((
+                        2,
+                        PaletteRow::ReviewInsert {
+                            label: view.primary_label,
+                            risk: view.risk,
+                        },
+                    ));
+                    rows.push((
+                        1,
+                        PaletteRow::ReviewCopy {
+                            risk: view.risk,
+                            primary: false,
+                        },
+                    ));
+                }
+                if view.manageable {
+                    rows.push((0, PaletteRow::ReviewManage));
                 }
                 rows
             }
@@ -3089,7 +3896,8 @@ impl CommandPalette {
         window_height: f32,
         scale_factor: f32,
     ) -> Result<Option<usize>, ()> {
-        let filtered_count = self.filtered_rows().len();
+        let rows = self.filtered_rows();
+        let filtered_count = rows.len();
         let (px, py, pw, ph, visible_results) = self.palette_rect_for_count(
             window_width,
             window_height,
@@ -3118,11 +3926,65 @@ impl CommandPalette {
             bounded_scroll_offset(filtered_count, visible_results, self.scroll_offset)
                 + row;
 
-        if actual_index < filtered_count {
+        // A heading or a line of text is not a choice.
+        if rows
+            .get(actual_index)
+            .is_some_and(|(_, row)| row.is_interactive())
+        {
             Ok(Some(actual_index))
         } else {
             Ok(None)
         }
+    }
+
+    /// Whether the pointer is over something that can be clicked, so it can be
+    /// shown as a hand.
+    pub fn is_pointer_target(
+        &self,
+        mouse_x: f32,
+        mouse_y: f32,
+        dimensions: (f32, f32, f32),
+    ) -> bool {
+        if self.is_editing_shortcut() {
+            return false;
+        }
+        // Leave early as hovering does: pointer movement over the terminal must
+        // not score the whole command list.
+        let (px, py, width, height, _) = self.palette_rect_for_count(
+            dimensions.0,
+            dimensions.1,
+            dimensions.2,
+            MAX_VISIBLE_RESULTS,
+        );
+        if mouse_x < px || mouse_x > px + width || mouse_y < py || mouse_y > py + height {
+            return false;
+        }
+        // The lines of "What's new" are only for reading.
+        self.back_click_hit(mouse_x, mouse_y, dimensions)
+            || self.esc_click_hit(mouse_x, mouse_y, dimensions)
+            || (!self.is_whats_new()
+                && matches!(
+                    self.hit_test(
+                        mouse_x,
+                        mouse_y,
+                        dimensions.0,
+                        dimensions.1,
+                        dimensions.2
+                    ),
+                    Ok(Some(_))
+                ))
+    }
+
+    /// The `ESC` badge in the header does what the key does.
+    pub fn esc_click_hit(&self, x: f32, y: f32, dimensions: (f32, f32, f32)) -> bool {
+        if !self.enabled || self.is_editing_shortcut() {
+            return false;
+        }
+        let (px, py, width, _, _) =
+            self.palette_rect_for_count(dimensions.0, dimensions.1, dimensions.2, 1);
+        let left = px + width - PALETTE_PADDING - ESC_BADGE_WIDTH - 10.0;
+        let top = py + PALETTE_PADDING + 11.0;
+        x >= left && x < left + ESC_BADGE_WIDTH && y >= top && y < top + 25.0
     }
 
     /// Update selection based on mouse position. Returns true if selection changed.
@@ -3203,7 +4065,7 @@ impl CommandPalette {
             palette_y + 5.0,
             palette_width + 16.0,
             palette_height + 12.0,
-            SHADOW_COLOR,
+            theme.modal_shadow(),
             DEPTH_BG,
             PALETTE_CORNER_RADIUS + 7.0,
             ORDER,
@@ -3234,7 +4096,13 @@ impl CommandPalette {
             INPUT_HEIGHT - 4.0,
             1.0,
             CONTROL_RADIUS,
-            theme.accent,
+            // A page with a title is not a search box, so it does not look
+            // like one. Typing in it turns it into one.
+            if self.is_titled_page() && self.query.is_empty() {
+                theme.border
+            } else {
+                theme.accent
+            },
             theme.surface,
             DEPTH_ELEMENT,
             ORDER,
@@ -3318,7 +4186,7 @@ impl CommandPalette {
             PaletteMode::Market(_) => "Search extensions...",
             PaletteMode::QuickActions { .. } => "Search Quick Actions...",
             PaletteMode::QuickActionPlaceholder { ref prompt } => prompt,
-            PaletteMode::QuickActionReview(_) => "Review; command is never executed",
+            PaletteMode::QuickActionReview(ref view) => &view.title,
         };
         let input_text_width = (input_width
             - INPUT_PADDING_X * 2.0
@@ -3326,9 +4194,10 @@ impl CommandPalette {
             - ESC_BADGE_WIDTH
             - 18.0)
             .max(0.0);
+        let titled = self.is_titled_page() && self.query.is_empty();
         let text_color = if self.action_query_selected() {
             theme.accent
-        } else if self.query.is_empty() {
+        } else if self.query.is_empty() && !titled {
             theme.muted_text
         } else {
             theme.text
@@ -3359,7 +4228,7 @@ impl CommandPalette {
         let elapsed_ms = self.caret_blink_start.elapsed().as_millis();
         let caret_visible = (elapsed_ms / CARET_BLINK_MS).is_multiple_of(2);
 
-        if caret_visible {
+        if caret_visible && !titled {
             let text_width = if self.query.is_empty() {
                 0.0
             } else {
@@ -3406,8 +4275,59 @@ impl CommandPalette {
         {
             let actual_index = effective_scroll_offset + display_i;
             let item_y = results_y + RESULT_ITEM_HEIGHT * display_i as f32;
-            let is_selected = actual_index == self.selected_index;
+            let is_selected = actual_index == self.selected_index && row.is_interactive();
             let presentation = row.presentation();
+
+            let look = row.look();
+            if look != RowLook::Classic {
+                let overflowing = filtered.len() > visible_results;
+                let frame = RowFrame {
+                    x: input_x,
+                    y: item_y,
+                    // Keep the scrollbar clear of the row.
+                    width: input_width - if overflowing { 10.0 } else { 0.0 },
+                    selected: is_selected,
+                };
+                match look {
+                    RowLook::Heading => draw_heading_row(
+                        sugarloaf,
+                        &frame,
+                        row.title(),
+                        row.shortcut(),
+                        theme,
+                    ),
+                    RowLook::Text => draw_text_row(
+                        sugarloaf,
+                        &frame,
+                        row.title(),
+                        row.shortcut(),
+                        theme,
+                    ),
+                    RowLook::Code => {
+                        let is_code = |index: usize| {
+                            filtered
+                                .get(index)
+                                .is_some_and(|(_, row)| row.look() == RowLook::Code)
+                        };
+                        draw_code_row(
+                            sugarloaf,
+                            &frame,
+                            row.title(),
+                            row.shortcut(),
+                            [
+                                display_i == 0 || !is_code(actual_index.wrapping_sub(1)),
+                                display_i + 1 == visible_results
+                                    || !is_code(actual_index + 1),
+                            ],
+                            theme,
+                        );
+                    }
+                    _ => {
+                        draw_button_row(sugarloaf, &frame, row, look, presentation, theme)
+                    }
+                }
+                continue;
+            }
 
             if is_selected {
                 sugarloaf.rounded_rect(
@@ -3630,6 +4550,8 @@ impl CommandPalette {
                 "Tab / Arrows: choose | Enter: open | F2: shortcut | Esc / Backspace / Alt+Left: back"
             } else if self.is_action_text() || self.is_action_placeholder() {
                 "Enter: continue | Esc / Alt+Left: back"
+            } else if self.is_quick_action_mode() {
+                "Click or Enter: choose | Esc: back"
             } else if self.is_whats_new() {
                 "Arrows: scroll | Enter / Esc: close"
             } else {
@@ -4832,15 +5754,18 @@ mod tests {
             .filter(|(_, row)| matches!(row, PaletteRow::QuickActionNotice { .. }))
             .map(|(_, row)| row.title())
             .collect();
-        assert_eq!(notices.len(), 3);
-        assert!(notices[0].contains("saved command"), "{notices:?}");
-        assert!(notices[1].contains("starter actions"), "{notices:?}");
-        assert!(notices[2].contains("New Quick Action"), "{notices:?}");
+        assert_eq!(notices.len(), 2);
+        assert!(notices[0].contains("Save a command"), "{notices:?}");
+        assert!(notices[1].contains("Nothing runs"), "{notices:?}");
         // Guidance precedes every control and is never an activation target...
         assert!(matches!(rows[0].1, PaletteRow::QuickActionNotice { .. }));
+        assert!(!rows[0].1.is_interactive());
         assert!(palette.get_selected_action_item_id().is_none());
-        // ...so the highlight starts on the first control, the guide.
-        assert_eq!(palette.selected_action_control().as_deref(), Some("help"));
+        // ...so the highlight starts on the first choice.
+        assert_eq!(
+            palette.selected_action_control().as_deref(),
+            Some("new-action")
+        );
         // A user who moved to another control keeps their place on refresh.
         palette.move_selection_down();
         assert_eq!(
@@ -4858,29 +5783,209 @@ mod tests {
     }
 
     #[test]
-    fn the_guide_is_the_first_management_control_and_always_searchable() {
+    fn the_list_offers_what_can_be_done_now_and_search_offers_everything() {
         let mut palette = CommandPalette::new();
         palette.enter_action_search(Vec::new(), String::new());
         palette.update_action_items(Vec::new(), "No matching Quick Actions".into());
-        let controls: Vec<(&str, &str)> = palette
-            .filtered_rows()
-            .iter()
-            .filter_map(|(_, row)| match row {
-                PaletteRow::ActionControl { id, title, .. } => Some((*id, *title)),
-                _ => None,
-            })
-            .collect();
+        let controls = |palette: &CommandPalette| -> Vec<String> {
+            palette
+                .filtered_rows()
+                .iter()
+                .filter_map(|(_, row)| match row {
+                    PaletteRow::ActionControl { id, .. } if !id.is_empty() => {
+                        Some((*id).to_owned())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        palette.set_home_state(HomeState {
+            has_saved: false,
+            has_run: false,
+        });
         assert_eq!(
-            controls.first().copied(),
-            Some(("help", "How Quick Actions work"))
+            controls(&palette),
+            ["new-action", "starters", "share", "help"]
         );
-        assert_eq!(controls.len(), 7, "{controls:?}");
-        assert_eq!(controls[1].0, "starters");
-        // Import and export is findable by name even with nothing saved.
-        assert!(controls.contains(&("share", "Import and export")));
+        palette.set_home_state(HomeState {
+            has_saved: true,
+            has_run: true,
+        });
+        assert_eq!(
+            controls(&palette),
+            [
+                "new-action",
+                "starters",
+                "manage",
+                "share",
+                "help",
+                "progress"
+            ]
+        );
 
-        palette.set_query("how quick".into());
-        assert_eq!(palette.selected_action_control().as_deref(), Some("help"));
+        for (query, id) in [
+            ("how quick", "help"),
+            ("new workflow", "new-workflow"),
+            ("edit or delete", "manage"),
+        ] {
+            palette.set_query(query.into());
+            assert_eq!(
+                palette.selected_action_control().as_deref(),
+                Some(id),
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn headings_and_text_are_never_highlighted_clicked_or_announced_as_choices() {
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        palette.enter_action_search(Vec::new(), String::new());
+        palette.update_action_items(
+            vec![QuickActionListItem::new(
+                "git.status".into(),
+                "Git status".into(),
+                String::new(),
+                "Global user".into(),
+                QuickActionRisk::ReadOnly,
+                0,
+            )
+            .with_command("git status")],
+            String::new(),
+        );
+        let rows = palette.filtered_rows();
+        assert_eq!(rows[0].1.look(), RowLook::Heading);
+        assert_eq!(rows[1].1.look(), RowLook::Button);
+        assert_eq!(rows[1].1.shortcut(), "git status");
+        assert_eq!(palette.selected_index, 1);
+
+        let dimensions = (1280.0, 800.0, 1.0);
+        let (px, py, width, _, _) = palette.palette_rect(1280.0, 800.0, 1.0);
+        let row_y = |index: usize| {
+            py + PALETTE_PADDING
+                + INPUT_HEIGHT
+                + SEPARATOR_HEIGHT
+                + RESULTS_MARGIN_TOP
+                + RESULT_ITEM_HEIGHT * (index as f32 + 0.5)
+        };
+        let x = px + width / 2.0;
+        assert_eq!(palette.hit_test(x, row_y(0), 1280.0, 800.0, 1.0), Ok(None));
+        assert_eq!(
+            palette.hit_test(x, row_y(1), 1280.0, 800.0, 1.0),
+            Ok(Some(1))
+        );
+        assert!(!palette.is_pointer_target(x, row_y(0), dimensions));
+        assert!(palette.is_pointer_target(x, row_y(1), dimensions));
+        // Release notes are read, not clicked, so they never show a hand.
+        let mut notes = CommandPalette::new();
+        notes.set_enabled(true);
+        notes.enter_whats_new_mode(vec![NoteLine {
+            text: "Quicker starts.".to_owned(),
+            heading: false,
+        }]);
+        assert!(!notes.is_pointer_target(x, row_y(0), dimensions));
+        // Pointing at a heading leaves the highlight where it was.
+        assert!(!palette.hover(x, row_y(0), 1280.0, 800.0, 1.0));
+        assert_eq!(palette.selected_index, 1);
+        // Up from the first action has nowhere to go.
+        palette.move_selection_up();
+        assert_eq!(palette.selected_index, 1);
+        // Down passes over the next heading to the next choice.
+        palette.move_selection_down();
+        assert_eq!(
+            palette.selected_action_control().as_deref(),
+            Some("new-action")
+        );
+
+        let surface = palette.accessibility_surface(dimensions);
+        let selected: Vec<_> = surface
+            .elements
+            .iter()
+            .filter(|item| item.node.is_selected() == Some(true))
+            .collect();
+        assert_eq!(selected.len(), 1);
+        assert!(surface
+            .elements
+            .iter()
+            .any(|item| item.node.role() == accesskit::Role::Heading
+                && item.node.is_selected().is_none()));
+    }
+
+    #[test]
+    fn the_escape_badge_is_a_click_target() {
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        for scale in [1.0, 1.5, 2.0] {
+            let dimensions = (1280.0 * scale, 800.0 * scale, scale);
+            let (px, py, width, _, _) =
+                palette.palette_rect(dimensions.0, dimensions.1, scale);
+            let x = px + width - PALETTE_PADDING - 10.0 - ESC_BADGE_WIDTH / 2.0;
+            let y = py + PALETTE_PADDING + 22.0;
+            assert!(palette.esc_click_hit(x, y, dimensions), "{scale}");
+            assert!(!palette.esc_click_hit(x - ESC_BADGE_WIDTH, y, dimensions));
+            assert!(!palette.esc_click_hit(x, y + INPUT_HEIGHT, dimensions));
+        }
+        palette.set_enabled(false);
+        assert!(!palette.esc_click_hit(0.0, 0.0, (1280.0, 800.0, 1.0)));
+    }
+
+    #[test]
+    fn a_page_of_text_opens_at_its_first_line_and_can_be_read_to_the_end() {
+        use automexia_ui_model::quick_actions::help_controls;
+        let mut palette = CommandPalette::new();
+        let rows = help_controls();
+        assert!(rows.len() > MAX_VISIBLE_RESULTS, "the page needs scrolling");
+        palette.enter_action_page("How Quick Actions work".into(), rows);
+        palette.focus_action_control(None);
+        assert_eq!(palette.scroll_offset, 0);
+        assert!(palette.selected_action_control().is_none());
+        // Searching the page and clearing the search leaves it at its start.
+        palette.set_query("back".into());
+        palette.set_query(String::new());
+        assert_eq!(palette.scroll_offset, 0);
+        for _ in 0..20 {
+            palette.move_selection_down();
+        }
+        assert_eq!(
+            palette.selected_action_control().as_deref(),
+            Some("back-to-list")
+        );
+        for _ in 0..20 {
+            palette.move_selection_up();
+        }
+        assert_eq!(palette.scroll_offset, 0);
+    }
+
+    #[test]
+    fn a_very_long_command_can_be_read_from_the_keyboard_before_it_is_used() {
+        let command = format!("kubectl 'logs' '{}'", "pod-".repeat(200));
+        let mut palette = CommandPalette::new();
+        palette.enter_action_review(QuickActionReviewView::new(
+            "k.logs".into(),
+            "Show logs".into(),
+            command,
+            QuickActionRisk::ReadOnly,
+            automexia_ui_model::quick_actions::QuickActionMode::Insert,
+        ));
+        // The operation is in view and highlighted, the start of the command is not.
+        assert_eq!(
+            palette.get_review_choice(),
+            Some(QuickActionReviewChoice::Insert)
+        );
+        assert!(palette.scroll_offset > 0);
+        for _ in 0..40 {
+            palette.move_selection_up();
+        }
+        assert_eq!(palette.scroll_offset, 0);
+        assert!(
+            palette.get_review_choice().is_none(),
+            "reading, not choosing"
+        );
+        for _ in 0..40 {
+            palette.move_selection_down();
+        }
+        assert!(palette.get_review_choice().is_some());
     }
 
     #[test]
@@ -4896,8 +6001,8 @@ mod tests {
                 Control::new("save", "Save", "Ctrl+S"),
             ],
         );
-        // A page always opens on the explanation; focus moves past it.
-        assert!(palette.selected_action_control().is_none());
+        // A page opens past its explanation, on the first choice.
+        assert_eq!(palette.selected_action_control().as_deref(), Some("name"));
         palette.focus_action_control(None);
         assert_eq!(palette.selected_action_control().as_deref(), Some("name"));
         palette.focus_action_control(Some("risk"));
@@ -5004,8 +6109,12 @@ mod tests {
             palette.get_review_choice(),
             Some(QuickActionReviewChoice::Insert)
         );
+        // The command above is text: Up leaves the highlight on the operation.
         palette.move_selection_up();
-        assert!(palette.get_review_choice().is_none());
+        assert_eq!(
+            palette.get_review_choice(),
+            Some(QuickActionReviewChoice::Insert)
+        );
         assert_eq!(palette.filtered_rows()[0].1.title(), "git 'status'");
     }
 
@@ -5049,15 +6158,18 @@ mod tests {
             })
             .collect();
         assert_eq!(shown, command, "no part of the command may be cut off");
-        // The command is several rows, yet the first highlighted row is still
-        // the choice to insert it, never one of the lines of text above.
+        // The command is several rows, yet the highlighted row is still the
+        // choice to insert it, never one of the lines of text above.
         assert!(rows.len() > 3);
         assert_eq!(
             palette.get_review_choice(),
             Some(QuickActionReviewChoice::Insert)
         );
         palette.move_selection_up();
-        assert!(palette.get_review_choice().is_none());
+        assert_eq!(
+            palette.get_review_choice(),
+            Some(QuickActionReviewChoice::Insert)
+        );
     }
 
     #[test]

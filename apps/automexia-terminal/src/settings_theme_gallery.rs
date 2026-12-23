@@ -93,6 +93,13 @@ fn names_theme_file(name: &str, filename: &str) -> bool {
     stem(name) == stem(filename)
 }
 
+/// Below this contrast against the card a swatch has no visible outline.
+const SWATCH_RING_CONTRAST: f32 = 1.5;
+
+fn swatch_needs_ring(color: [f32; 4], card: [f32; 4]) -> bool {
+    automexia_ui_model::contrast_ratio(color, card) < SWATCH_RING_CONTRAST
+}
+
 fn current_row_theme(theme: UiTheme) -> UiTheme {
     let background = std::array::from_fn(|i| {
         if i == 3 {
@@ -979,7 +986,7 @@ impl SettingsView {
         };
         let g = self.geometry;
         let f = self.font.max(10.0);
-        rounded_surface(canvas, g.card, theme.surface, g.viewport);
+        card_surface(canvas, g.card, theme, g.viewport);
         shortcut_hint(canvas, g.status,
             "Arrows: preview | Tab: focus | Enter: select | Esc / Backspace / Alt+Left: back",
             f * 0.73, theme, g.card);
@@ -1133,17 +1140,29 @@ impl SettingsView {
                         gallery.list,
                     );
                     for (swatch, color) in entry.palette_preview.iter().enumerate() {
-                        rounded_surface(
-                            canvas,
-                            Rect {
-                                x: bounds.x + 12.0 + swatch as f32 * f * 1.6,
-                                y: bounds.y + f * 3.0,
-                                width: f * 1.2,
-                                height: f * 0.7,
-                            },
-                            *color,
-                            gallery.list,
-                        );
+                        let mut dot = Rect {
+                            x: bounds.x + 12.0 + swatch as f32 * f * 1.6,
+                            y: bounds.y + f * 3.0,
+                            width: f * 1.2,
+                            height: f * 0.7,
+                        };
+                        // A swatch close to the card colour, usually the
+                        // theme's own background, needs a ring to be seen.
+                        if swatch_needs_ring(*color, row_theme.background) {
+                            rounded_surface(
+                                canvas,
+                                dot,
+                                row_theme.muted_text,
+                                gallery.list,
+                            );
+                            dot = Rect {
+                                x: dot.x + 1.0,
+                                y: dot.y + 1.0,
+                                width: (dot.width - 2.0).max(0.0),
+                                height: (dot.height - 2.0).max(0.0),
+                            };
+                        }
+                        rounded_surface(canvas, dot, *color, gallery.list);
                     }
                 }
             } else {
@@ -1384,6 +1403,19 @@ mod tests {
         assert!(g.notice.ends_with("themes/user-mine-1.toml.removed"));
         key(&mut view, NamedKey::Enter);
     }
+    #[test]
+    fn a_swatch_that_would_vanish_into_its_card_gets_a_ring() {
+        for entry in theme_gallery::builtins() {
+            let theme = UiTheme::from_colors(&entry.theme.unwrap().colors);
+            assert!(swatch_needs_ring(theme.background, theme.background));
+            assert!(
+                !swatch_needs_ring(theme.text, theme.background),
+                "{}",
+                entry.name
+            );
+        }
+    }
+
     #[test]
     fn gallery_applied_theme_uses_one_stable_library_row() {
         let library = theme_gallery::builtins();

@@ -368,6 +368,9 @@ pub struct ContextGrid<T: EventListener> {
     pub custom_title: Option<String>,
     // custom_color is the tab's background override (tab color picker).
     pub custom_color: Option<[f32; 4]>,
+    /// Shown instead of `custom_color` while the color editor is open; never
+    /// saved with the session.
+    pub preview_color: Option<[f32; 4]>,
     scale: f32,
     inner: FxHashMap<NodeId, ContextGridItem<T>>,
     pub root: Option<NodeId>,
@@ -384,6 +387,14 @@ pub struct ContextGrid<T: EventListener> {
 struct ZoomState {
     focused: NodeId,
     styles: Vec<(NodeId, Style)>,
+}
+
+/// A visible terminal cell, as the renderer numbers its rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CellPick {
+    pub route_id: usize,
+    pub row: usize,
+    pub column: usize,
 }
 
 pub struct ContextGridItem<T: EventListener> {
@@ -741,6 +752,51 @@ mod pane_tab_tests {
         grid.inner.insert(second, ContextGridItem::new(dead(22)));
         grid.current = second;
         grid
+    }
+
+    #[test]
+    fn a_window_position_names_a_cell_only_over_terminal_content() {
+        let mut grid = ContextGrid::new(
+            dead(11),
+            Margin::default(),
+            [0.0; 4],
+            [0.0; 4],
+            Default::default(),
+        );
+        grid.scale = 1.0;
+        grid.scaled_margin = Margin::new(48.0, 4.0, 8.0, 2.0);
+        let item = grid.inner.get_mut(&grid.current).unwrap();
+        item.layout_rect = [2.0, 2.0, 800.0, 600.0];
+        item.val.dimension.cell.cell_width = 10;
+        item.val.dimension.cell.cell_height = 20;
+        item.val.dimension.columns = 40;
+        item.val.dimension.lines = 10;
+
+        // The first cell starts after the window margin and the pane offset.
+        let first = CellPick {
+            route_id: 11,
+            row: 0,
+            column: 0,
+        };
+        assert_eq!(grid.cell_at(4.0, 50.0), Some(first));
+        assert_eq!(
+            grid.cell_at(4.0 + 399.0, 50.0 + 199.0),
+            Some(CellPick {
+                route_id: 11,
+                row: 9,
+                column: 39,
+            })
+        );
+        for outside in [(1.0, 50.0), (4.0, 10.0), (404.0, 50.0), (4.0, 250.0)] {
+            assert_eq!(grid.cell_at(outside.0, outside.1), None, "{outside:?}");
+        }
+
+        // A tab rail moves the content down and is not part of it.
+        grid.inner
+            .get_mut(&grid.current)
+            .unwrap()
+            .push_tab_core(dead(33));
+        assert_eq!(grid.cell_at(4.0, 50.0), None);
     }
 
     #[test]
@@ -1187,6 +1243,7 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
             scaled_margin,
             custom_title: None,
             custom_color: None,
+            preview_color: None,
             scale,
             width,
             height,
@@ -1315,6 +1372,30 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
         let x = x - self.scaled_margin.left;
         let y = y - self.scaled_margin.top;
         (x >= left && x < left + width && y >= top && y < top + height).then_some(node)
+    }
+
+    /// The terminal cell under a window position (physical pixels). Padding,
+    /// tab rails and footers are not cells.
+    pub(crate) fn cell_at(&self, x: f32, y: f32) -> Option<CellPick> {
+        let item = self.inner.get(&self.find_terminal_at_position(x, y)?)?;
+        let dimension = item.val.dimension;
+        let cell_width = dimension.cell.cell_width as f32;
+        let cell_height = dimension.cell.cell_height as f32;
+        let [left, top, _, height] = item.layout_rect;
+        let x = x - self.scaled_margin.left - left;
+        let y = y
+            - self.scaled_margin.top
+            - top
+            - pane_tab_rail_reserved_height(height, self.scale, item.tab_count());
+        if cell_width <= 0.0 || cell_height <= 0.0 || x < 0.0 || y < 0.0 {
+            return None;
+        }
+        let (column, row) = ((x / cell_width) as usize, (y / cell_height) as usize);
+        (column < dimension.columns && row < dimension.lines).then_some(CellPick {
+            route_id: item.val.route_id,
+            row,
+            column,
+        })
     }
 
     /// Find a draggable border near the given mouse position (physical pixels).
