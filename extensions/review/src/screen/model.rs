@@ -15,7 +15,7 @@ use crate::pull::PullRequest;
 use crate::submit::{Anchor, Decision, Draft, Review};
 use crate::suggest::Suggestion;
 
-use super::actions::{Confirm, Merging};
+use super::actions::{self, Confirm, Merging};
 use super::content::{self, Under};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +40,12 @@ pub enum Mode {
 pub enum Target {
     Line(Anchor),
     Summary,
-    Reply { thread: u64, to: String },
+    Reply {
+        thread: u64,
+        to: String,
+    },
+    /// A decision to record about the pull request.
+    Decision,
 }
 
 /// Words being written.
@@ -107,6 +112,10 @@ pub enum Effect {
         path: String,
         change: Change,
     },
+    /// Commit the record of a decision to the pull request's branch.
+    Record {
+        written: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,6 +142,8 @@ pub struct Model {
     /// Replies written and not sent, by the comment that started the
     /// conversation.
     pub replies: BTreeMap<u64, String>,
+    /// Decisions written and not committed, by the pull request's reference.
+    pub decisions: BTreeMap<String, String>,
     /// The cursor is on a conversation, so its keys are shown.
     pub on_thread: bool,
     /// That conversation suggests a change that can be applied.
@@ -187,6 +198,7 @@ impl Default for Model {
             drafts: BTreeMap::new(),
             writing: None,
             replies: BTreeMap::new(),
+            decisions: BTreeMap::new(),
             on_thread: false,
             on_suggestion: false,
             submit_row: 0,
@@ -431,6 +443,43 @@ impl Model {
         });
     }
 
+    /// Write down a decision, where one can be committed.
+    fn write_decision(&mut self) {
+        let Some(pull) = self.pull.as_ref() else {
+            return;
+        };
+        if let Some(why) = actions::cannot_commit(pull) {
+            self.notice = Some(Notice::Info(why.to_owned()));
+            return;
+        }
+        let written = self.decisions.get(&pull.reference()).cloned();
+        self.writing = Some(Writing {
+            target: Target::Decision,
+            area: TextArea::new(written.unwrap_or_default()),
+        });
+    }
+
+    /// Keep a decision and ask whether to commit it now.
+    fn keep_decision(&mut self, written: &str) {
+        let Some(pull) = self.pull.as_ref() else {
+            return;
+        };
+        let reference = pull.reference();
+        if written.is_empty() {
+            self.decisions.remove(&reference);
+            return;
+        }
+        let branch = pull.home.as_ref().map(|home| home.branch.as_str());
+        let branch = printable(branch.unwrap_or_default().as_bytes());
+        self.decisions.insert(reference, written.to_owned());
+        self.confirm = Some(Confirm {
+            question: format!("Commit this decision to {branch}? y / n"),
+            effect: Effect::Record {
+                written: written.to_owned(),
+            },
+        });
+    }
+
     /// Put away what was written. Nothing typed is thrown away: clearing the
     /// text is how a comment is taken back.
     fn writing_key(&mut self, key: &Key) {
@@ -455,6 +504,7 @@ impl Model {
                 area.text.trim().clone_into(&mut draft.summary);
             }),
             Target::Reply { thread, .. } => self.keep_reply(thread, area.text.trim()),
+            Target::Decision => self.keep_decision(area.text.trim()),
         }
     }
 
@@ -488,7 +538,7 @@ impl Model {
                 written.count() + usize::from(!draft.summary.is_empty())
             })
             .sum();
-        let unsent = drafted + self.replies.len();
+        let unsent = drafted + self.replies.len() + self.decisions.len();
         if unsent == 0 || asked_before {
             return Some(Effect::Quit);
         }
@@ -742,6 +792,9 @@ impl Model {
             Key::Char('q') => return self.quit(asked_to_leave),
             Key::Char('S') if matches!(self.mode, Mode::Brief | Mode::Reading) => {
                 self.open_submit();
+            }
+            Key::Char('D') if matches!(self.mode, Mode::Brief | Mode::Reading) => {
+                self.write_decision();
             }
             Key::Char('C') if self.mode == Mode::Brief => self.open_checks(),
             Key::Char('m') if self.mode == Mode::Brief => return self.ask_to_merge(),

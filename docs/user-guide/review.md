@@ -171,6 +171,32 @@ push to that branch, also when it is in someone's copy of the repository. It is
 not signed and has no `Signed-off-by` line, so a repository that requires either
 may refuse it. Azure DevOps has no suggested changes.
 
+## Decisions
+
+When a review settles something that should be remembered, such as "use
+passkeys, keep e-mail as a fallback", press `D` on the summary or while reading.
+The first line says what was decided and the rest why. `Esc` or `Ctrl+S`, then
+`y`, commits it to the pull request's branch as a small Markdown file, so it is
+merged with the change it is about:
+
+```text
+docs/decisions/2026-12-23-use-passkeys-keep-e-mail-as-a-fallback.md
+
+# Use passkeys, keep e-mail as a fallback
+
+- Date: 2026-12-23
+- Pull request: acme/web#41
+- Files: src/auth/token.rs, docs/login.md
+
+Fewer support requests.
+```
+
+The date is the UTC day, the files are the first 20 the pull request changes,
+and Git records who committed it. Nothing is committed when new commits arrived
+since you read the pull request. The words stay while the screen is open if you
+answer `n` or the commit is refused. As with suggested changes, the commit is
+not signed or signed off, and Azure DevOps is not offered it.
+
 ## Checks
 
 `C` on the summary lists the checks, failures first. `Enter` on a GitHub
