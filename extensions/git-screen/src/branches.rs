@@ -17,8 +17,9 @@ use crate::undo::{Gone, Journal, Place, Record};
 const MAX_LIST_BYTES: usize = 4 * 1024 * 1024;
 /// Commits listed beside a branch.
 const SHOWN_COMMITS: &str = "--max-count=40";
-/// Branches that tidying up never deletes.
-const KEPT: [&str; 5] = ["main", "master", "trunk", "develop", "development"];
+/// Usual names of main branches, which are never deleted in bulk or
+/// force-pushed.
+pub const MAIN_NAMES: [&str; 5] = ["main", "master", "trunk", "develop", "development"];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Branch {
@@ -87,7 +88,7 @@ fn parse(output: &[u8]) -> Vec<Branch> {
             let track = fields.next()?;
             let (ahead, behind) = distance(&track);
             Some(Branch {
-                default: !remote && defaults.contains(name),
+                default: defaults.contains(if remote { short_of(name) } else { name }),
                 name: name.to_owned(),
                 remote,
                 current,
@@ -379,7 +380,7 @@ pub fn finished(branches: &[Branch]) -> Vec<Branch> {
                 && !branch.remote
                 && !branch.current
                 && !branch.default
-                && !KEPT.contains(&branch.name.as_str())
+                && !MAIN_NAMES.contains(&branch.name.as_str())
         })
         .cloned()
         .collect()
@@ -417,7 +418,7 @@ pub fn delete(
 }
 
 /// Moving elsewhere in the middle of a merge or rebase would lose its state.
-fn finish_first(git: &Git) -> Result<(), Failure> {
+pub fn finish_first(git: &Git) -> Result<(), Failure> {
     if crate::checks::unfinished_operation(git.git_dir()).is_some() {
         return Err(Failure(
             "Finish the merge or rebase that is open first.".to_owned(),
@@ -427,17 +428,24 @@ fn finish_first(git: &Git) -> Result<(), Failure> {
 }
 
 /// The merge of `branch` into the current one, to run with the terminal.
-pub fn merge_command(git: &Git, branch: &Branch) -> Result<Command, Failure> {
+pub fn merge_command(git: &Git, name: &str, reference: &str) -> Result<Command, Failure> {
     finish_first(git)?;
-    // By name, Git writes its usual message; a tag of the same name would
-    // be taken instead, so then the full name is used.
-    let full = git.answer(["rev-parse", "--symbolic-full-name", &branch.name])?;
-    let named = if full.as_ref() == Some(&branch.reference) {
-        &branch.name
+    Ok(git.command(["merge", "--no-edit", &named(git, name, reference)?]))
+}
+
+/// How to name a branch to Git. By its short name, Git writes its usual
+/// message; a tag of the same name would be taken instead, so then the full
+/// name is used.
+pub fn named(git: &Git, name: &str, reference: &str) -> Result<String, Failure> {
+    if name.starts_with('-') {
+        return Ok(reference.to_owned());
+    }
+    let full = git.answer(["rev-parse", "--symbolic-full-name", name])?;
+    Ok(if full.as_deref() == Some(reference) {
+        name.to_owned()
     } else {
-        &branch.reference
-    };
-    Ok(git.command(["merge", "--no-edit", named]))
+        reference.to_owned()
+    })
 }
 
 /// Record a merge that moved the branch.
@@ -445,15 +453,15 @@ pub fn record_merge(
     git: &Git,
     journal: &mut Journal,
     previous: Option<String>,
-    branch: &Branch,
+    name: &str,
 ) -> Result<String, Failure> {
-    let shown = printable(branch.name.as_bytes());
+    let shown = printable(name.as_bytes());
     match (previous, actions::head(git)?) {
         (Some(previous), Some(now)) if previous != now => {
             journal.push(Record::Merge {
                 previous,
                 now,
-                name: branch.name.clone(),
+                name: name.to_owned(),
             })?;
             Ok(format!("Merged {shown}."))
         }
