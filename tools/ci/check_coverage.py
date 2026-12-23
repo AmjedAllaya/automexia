@@ -43,6 +43,7 @@ OWNED_PREFIXES = (
     "extensions/devops-ssh/src/",
     "extensions/devops-teleport/src/",
     "extensions/git-screen/src/",
+    "extensions/chats/src/",
     "tools/xtask/src/",
 )
 OWNED_FILES = frozenset(
