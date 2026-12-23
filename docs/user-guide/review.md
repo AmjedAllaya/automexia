@@ -1,16 +1,21 @@
 # Reviews
 
-The review screen lists the GitHub pull requests and GitLab merge requests
-waiting for you, reads them in the terminal, sends your review and merges. It
-changes something on GitHub or GitLab only when you ask: sending a review or a
-reply, resolving a conversation, merging, or running failed checks again.
+The review screen lists the GitHub pull requests, GitLab merge requests and
+Azure DevOps pull requests waiting for you, reads them in the terminal, sends
+your review and merges. It changes something on those services only when you
+ask: sending a review or a reply, resolving a conversation, merging, or running
+failed checks again.
 
 ## Set up
 
-1. For GitHub, install the [GitHub CLI](https://cli.github.com) and run
-   `gh auth login`. For GitLab, install the
-   [GitLab CLI](https://gitlab.com/gitlab-org/cli) and run `glab auth login`.
-   One of the two is enough.
+1. Install the command-line tool of each service you use and sign in. One is
+   enough.
+
+   | Service | Tool | Sign in |
+   |---|---|---|
+   | GitHub | [GitHub CLI](https://cli.github.com) | `gh auth login` |
+   | GitLab | [GitLab CLI](https://gitlab.com/gitlab-org/cli) | `glab auth login` |
+   | Azure DevOps | [Azure CLI](https://aka.ms/installazurecli) | `az login` |
 2. In the command palette, open **Extensions** and turn on **Reviews**.
 3. Run it in any shell:
 
@@ -20,7 +25,7 @@ amx review
 
 The standalone executable uses `automexia review`. On Windows use `amx review`,
 which makes the shell wait for the screen. It runs in your shell, so in WSL or
-over SSH it needs Automexia's command and `gh` or `glab` installed on that
+over SSH it needs Automexia's command and `gh`, `glab` or `az` installed on that
 side.
 
 ## Several accounts
@@ -33,6 +38,11 @@ of your own. A pull request two accounts both know is listed once, and opened
 with the account that listed it. If one account cannot be asked, the list says
 why and shows the others.
 
+On Azure DevOps, every organization of the account `az` is signed in to is
+asked, up to ten. Azure DevOps personal access tokens given to
+`az devops login` are not used; sign in with `az login`. Automexia never reads
+the token: `az` signs each request itself.
+
 Automexia changes nothing in `gh`'s settings for this and stores no token: for
 an account that is not the one in use, it reads the token from
 `gh auth token`, keeps it in memory, and passes it to that one `gh` run. A
@@ -43,9 +53,12 @@ keeps one account for each GitLab and Automexia never reads its token.
 
 Requests are listed in three groups: waiting for your review (the longest
 waiting first), yours, and others you take part in (both newest first). On
-GitLab, the last group is the merge requests assigned to you. A pull request is
-written `owner/name#12` and a merge request `group/project!12`. Each group
-shows up to 50 for an account; the rest are on the web.
+GitLab, the last group is the merge requests assigned to you; on Azure DevOps,
+the ones you are a reviewer of and have already voted on. A pull request is
+written `owner/name#12`, a merge request `group/project!12` and an Azure DevOps
+pull request `project/repository!12`. Each group shows up to 50 for an account;
+the rest are on the web. Azure DevOps does not say when a pull request last
+changed, so its age is from when it was opened.
 
 | Key | What it does |
 |---|---|
@@ -71,8 +84,13 @@ GitLab is asked for the same words in titles and descriptions. It understands
 and without `repo:` or `author:` it searches what you review, wrote or are
 assigned to.
 
-To open one directly, give `/` its name, `acme/web#41` or
-`group/project!41`, or paste its web address.
+Azure DevOps is searched by title. It understands `repo:project/repository`,
+`project:name`, `author:@me` and `is:open`, `is:merged` or `is:closed`, and
+without the first three it searches what you review or wrote. A name with a
+space cannot be given to `repo:` or `project:`.
+
+To open one directly, give `/` its name, `acme/web#41`, `group/project!41` or
+`project/repository!41`, or paste its web address.
 
 ## A pull request
 
@@ -103,8 +121,12 @@ documentation and generated files.
 Viewed marks last while the screen is open. A file that changes is marked as
 not viewed again.
 
-Neither service sends the lines of a binary or very large change, and at most
-100 files are read; `o` opens those on the web.
+No service sends the lines of a binary or very large change, and at most 100
+files are read; `o` opens those on the web.
+
+Azure DevOps gives no diff, so both versions of each changed file are fetched
+and compared on your computer. A large pull request takes longer to open there,
+and a file over 512 KiB shows no lines.
 
 ## Conversations
 
@@ -124,9 +146,11 @@ available, everything still reads and only resolving is missing.
 
 `C` on the summary lists the checks, failures first. `Enter` on a GitHub
 Actions job shows its log where the first error is, and on a GitLab pipeline
-job shows how its log ends. `r` runs the failed jobs again, after you answer
-`y`. Checks from other services, and pipelines started by a pipeline, are read
-on the web (`o`).
+job shows how its log ends. On Azure DevOps the checks are the builds that
+branch policies run and the statuses other systems post; `Enter` on a build
+shows its log where the first error is, and `r` queues the failed builds
+again. `r` asks `y / n` first. Checks from other services, and pipelines
+started by a pipeline, are read on the web (`o`).
 
 ## Merging
 
@@ -143,6 +167,11 @@ until `R` has read them, and the service is told which commit you mean.
 
 On GitLab, the project decides whether squashing is offered and how merge
 commits are made, and it can merge once the pipeline succeeds.
+
+On Azure DevOps, the branch's merge strategy policy decides what is offered,
+and "once checks and rules allow" turns on auto-complete. Completing happens
+after it is asked for, so the screen looks a few times and says if it is not
+done yet.
 
 ## Your review
 
@@ -174,6 +203,14 @@ together. Publishing sends every unsent comment you have on that merge request,
 so if you wrote some on the web, nothing is sent until you send or delete them
 there. GitLab versions that cannot record a request for changes publish your
 words, and the screen says the request was not recorded.
+
+On Azure DevOps there are no unsent comments: each comment is posted as its own
+conversation, in order, and then your vote. If one is refused, the ones already
+posted are deleted. Azure DevOps tells others about each comment, and a deleted
+one stays visible as deleted. **Approve** votes "Approved" and **Request
+changes** votes "Waiting for the author". A summary sent with an approval is
+posted as a closed conversation, so that a rule about open comments does not
+hold the merge.
 
 What you wrote lasts while the screen is open, and leaving with words not sent
 asks first.
