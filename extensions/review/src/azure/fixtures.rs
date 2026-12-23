@@ -201,6 +201,13 @@ impl Api for Fake {
         };
         let answer = if path == "_apis/connectionData" {
             json!({"authenticatedUser": {"id": ME}})
+        } else if path == "Web%20Shop/_apis/git/repositories/api/pullrequests" {
+            json!({"value": [{
+                "pullRequestId": 44,
+                "title": "Log refreshes",
+                "sourceRefName": "refs/heads/log-refresh",
+                "targetRefName": "refs/heads/fix-token",
+            }]})
         } else if path.ends_with("pullrequests") {
             if value("searchCriteria.creatorId") == ME {
                 json!({"value": [listed(9, "My own change", (ME, "Me"), 0)]})

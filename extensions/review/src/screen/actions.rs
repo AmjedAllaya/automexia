@@ -400,6 +400,13 @@ pub fn merging(
     for warning in &merging.gate.warnings {
         say(Style::Warning, "!", warning);
     }
+    if let Some(below) = pull.below() {
+        let stacked = format!(
+            "{} is the branch of {mark}{}, still open: this merges into it.",
+            pull.base, below.number
+        );
+        say(Style::Warning, "!", &stacked);
+    }
     if merging.gate.blockers.is_empty() {
         let clear = format!("Nothing {} reports stands in the way.", pull.kind.name());
         say(Style::Added, "✓", &clear);

@@ -16,6 +16,7 @@ fn hostile(description: &str, patch: &str) -> PullRequest {
         kind: Default::default(),
         ci_project: None,
         earlier: Vec::new(),
+        stack: Vec::new(),
         repository: "acme/web".to_owned(),
         number: 1,
         title: automexia_git_screen::text::printable(description.as_bytes()),

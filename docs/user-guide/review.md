@@ -136,6 +136,20 @@ Azure DevOps gives no diff, so both versions of each changed file are fetched
 and compared on your computer. A large pull request takes longer to open there,
 and a file over 512 KiB shows no lines.
 
+## Stacked pull requests
+
+A pull request that goes into the branch of another open one, or that others
+are built on, shows the whole stack under its title, the bottom first, with a
+pointer at the one you are reading. When a request is still open below it,
+the merge screen says that merging puts the change into that branch, not past
+it.
+
+The stack is worked out from branch names, so it needs no tool that made it and
+is the same on GitHub, GitLab and Azure DevOps. The 100 most recently changed
+open requests of the repository are looked at, up to 20 below and 20 above. A
+branch in someone's copy of the repository is never taken for one of yours,
+and nothing is stacked on the default branch.
+
 ## Commit by commit
 
 Press `H` on the summary to read a change the way it was built, which helps when

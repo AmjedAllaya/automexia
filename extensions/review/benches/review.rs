@@ -33,6 +33,7 @@ fn pull(lines: usize) -> PullRequest {
         kind: Default::default(),
         ci_project: None,
         earlier: Vec::new(),
+        stack: Vec::new(),
         repository: "acme/web".to_owned(),
         number: 1,
         title: "Add values".to_owned(),
@@ -259,6 +260,21 @@ fn review(criterion: &mut Criterion) {
     criterion.bench_function("match_30_decisions", |bencher| {
         bencher.iter(|| {
             automexia_review::decision::matching(black_box(&records), &long.files)
+        });
+    });
+
+    let open: Vec<_> = (1..=100)
+        .map(|number| automexia_review::stack::Open {
+            number,
+            title: format!("Change number {number}"),
+            head: format!("topic-{number}"),
+            base: format!("topic-{}", number - 1),
+            here: true,
+        })
+        .collect();
+    criterion.bench_function("stack_of_100_open_requests", |bencher| {
+        bencher.iter(|| {
+            automexia_review::stack::around(black_box(&open), &open[49], "main")
         });
     });
 
