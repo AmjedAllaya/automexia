@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use super::load::{self, DiffRefs, Reviewer};
 use super::{merge_request_path, read, Api};
+use crate::decision;
 use crate::fix::{self, Change};
 use crate::forge::{Error, Verb};
-use crate::pull::PullRequest;
+use crate::pull::{Home, PullRequest};
 use crate::submit::{Decision, Remark, Review};
 
 #[derive(Serialize)]
@@ -265,9 +266,29 @@ struct Commit<'a> {
     branch: &'a str,
     content: String,
     encoding: &'static str,
-    commit_message: String,
+    commit_message: &'a str,
     /// GitLab refuses the change if the file moved on from this.
-    last_commit_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_commit_id: Option<&'a str>,
+}
+
+/// Where the branch of `pull` lives, when the merge request is still open and
+/// the commit that was read is still its newest.
+fn unchanged<'a>(api: &dyn Api, pull: &'a PullRequest) -> Result<&'a Home, Error> {
+    let gone = || Error::Refused("Its branch is gone.".to_owned());
+    let home = pull.home.as_ref().ok_or_else(gone)?;
+    let numbered = home.repository.bytes().all(|byte| byte.is_ascii_digit());
+    if home.repository.is_empty() || !numbered {
+        return Err(Error::Unreadable("the project"));
+    }
+    let request = load::merge_request(api, &pull.repository, pull.number)?;
+    if matches!(request.state.as_str(), "merged" | "closed") {
+        return Err(Error::Refused("It is no longer open.".to_owned()));
+    }
+    if load::commit(&request)? != pull.commit {
+        return Err(Error::Changed);
+    }
+    Ok(home)
 }
 
 /// Commit `change` to the file at `path` on the branch of `pull`, only if the
@@ -278,19 +299,7 @@ pub(super) fn apply(
     path: &str,
     change: &Change,
 ) -> Result<(), Error> {
-    let gone = || Error::Refused("Its branch is gone.".to_owned());
-    let home = pull.home.as_ref().ok_or_else(gone)?;
-    if home.repository.is_empty() || !home.repository.bytes().all(|b| b.is_ascii_digit())
-    {
-        return Err(Error::Unreadable("the project"));
-    }
-    let request = load::merge_request(api, &pull.repository, pull.number)?;
-    if matches!(request.state.as_str(), "merged" | "closed") {
-        return Err(Error::Refused("It is no longer open.".to_owned()));
-    }
-    if load::commit(&request)? != pull.commit {
-        return Err(Error::Changed);
-    }
+    let home = unchanged(api, pull)?;
     let name = fix::requested(path, false).ok_or(Error::Unreadable("the file name"))?;
     let file = format!("projects/{}/repository/files/{name}", home.repository);
     let kept: Kept = read(api, &file, &[("ref", &pull.commit)], "the file")?;
@@ -307,8 +316,35 @@ pub(super) fn apply(
         branch: &home.branch,
         content: engine.encode(made),
         encoding: "base64",
-        commit_message: format!("Apply a suggested change to {path}"),
-        last_commit_id: &kept.last_commit_id,
+        commit_message: &format!("Apply a suggested change to {path}"),
+        last_commit_id: Some(&kept.last_commit_id),
     })?;
     sent(api.send(Verb::Put, &file, Some(&body))).map(|_| ())
+}
+
+/// Commit a new file to the branch of `pull`, only if the commit that was read
+/// is still its newest. GitLab refuses to replace a file that way.
+pub(super) fn create(
+    api: &dyn Api,
+    pull: &PullRequest,
+    path: &str,
+    content: &str,
+    message: &str,
+) -> Result<(), Error> {
+    let home = unchanged(api, pull)?;
+    let name = fix::requested(path, false).ok_or(Error::Unreadable("the file name"))?;
+    let file = format!("projects/{}/repository/files/{name}", home.repository);
+    let body = encoded(&Commit {
+        branch: &home.branch,
+        content: base64::engine::general_purpose::STANDARD.encode(content),
+        encoding: "base64",
+        commit_message: message,
+        last_commit_id: None,
+    })?;
+    match sent(api.send(Verb::Post, &file, Some(&body))) {
+        Err(Error::Refused(why)) if why.contains("already exists") => {
+            Err(Error::Refused(decision::THERE.to_owned()))
+        }
+        written => written.map(|_| ()),
+    }
 }

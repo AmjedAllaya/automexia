@@ -845,3 +845,56 @@ fn a_conversation_without_a_suggestion_says_so() {
     );
     assert!(sent(&host).is_empty());
 }
+
+#[test]
+fn a_decision_is_written_and_committed_only_after_yes() {
+    let (mut model, host, sources) = opened();
+    press(&mut model, &sources, &[Key::Enter, Key::Char('D')]);
+    let writing = screen(&mut model, 80, 20);
+    assert!(
+        writing.contains("First line: what was decided."),
+        "{writing}"
+    );
+    let mut keys: Vec<Key> = "Use passkeys".chars().map(Key::Char).collect();
+    keys.push(Key::Enter);
+    keys.extend("Fewer support requests.".chars().map(Key::Char));
+    keys.push(Key::Escape);
+    press(&mut model, &sources, &keys);
+    assert!(
+        screen(&mut model, 100, 30).contains("Commit this decision to fix-token? y / n")
+    );
+    press(&mut model, &sources, &[Key::Char('n')]);
+    assert!(sent(&host).is_empty());
+
+    // What was written is kept, and leaving says it is not sent.
+    press(&mut model, &sources, &[Key::Char('q')]);
+    assert!(
+        matches!(&model.notice, Some(Notice::Info(text)) if text.contains("not sent"))
+    );
+    press(
+        &mut model,
+        &sources,
+        &[Key::Char('D'), Key::Escape, Key::Char('y')],
+    );
+    let (what, body) = sent(&host).pop().expect("a commit");
+    let day = crate::decision::date(super::now());
+    let path = format!("docs/decisions/{day}-use-passkeys.md");
+    assert_eq!(what, format!("PUT repos/acme/web/contents/{path}"));
+    assert_eq!(body["branch"], "fix-token");
+    assert_eq!(body["message"], "Record a decision: Use passkeys");
+    assert!(body.get("sha").is_none(), "{body}");
+    let engine = base64::engine::general_purpose::STANDARD;
+    let made = engine
+        .decode(body["content"].as_str().unwrap_or_default())
+        .expect("base64");
+    assert_eq!(
+        String::from_utf8(made).expect("text"),
+        format!(
+            "# Use passkeys\n\n- Date: {day}\n- Pull request: acme/web#41\n\
+             - Files: src/auth/token.rs, docs/login.md\n\nFewer support requests.\n"
+        )
+    );
+    assert!(model.decisions.is_empty());
+    let recorded = format!("Recorded as {path}.");
+    assert!(matches!(&model.notice, Some(Notice::Info(text)) if *text == recorded));
+}
