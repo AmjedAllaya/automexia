@@ -621,6 +621,28 @@ fn a_merge_request_sits_beside_pull_requests_and_is_read_the_same_way() {
 }
 
 #[test]
+fn an_azure_devops_pull_request_is_read_in_the_same_screen() {
+    let github = Fake::default();
+    let azure = crate::azure::fixtures::Fake::default();
+    let sources = vec![github.source(""), azure.source()];
+    let mut model = listed(&sources);
+    let shown = screen(&mut model, 100, 24);
+    for part in [
+        "#41 Fix token refresh",
+        "!42 Tidy the logs",
+        "Web Shop/api · Dana",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    typed(&mut model, &sources, "Web Shop/api!41");
+    assert_eq!((model.mode, model.account), (Mode::Brief, 1));
+    let shown = screen(&mut model, 100, 30);
+    for part in ["Web Shop/api !41", "Fix token refresh", "✗ CI"] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+}
+
+#[test]
 fn with_no_account_the_screen_says_how_to_sign_in() {
     let model = listed(&[]);
     assert!(matches!(

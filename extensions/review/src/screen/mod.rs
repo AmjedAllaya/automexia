@@ -222,7 +222,11 @@ fn open_named(
     let host = named.host.as_deref();
     let mut first = None;
     for (account, source) in sources.iter().enumerate() {
-        if source.forge.kind() != named.kind
+        // `name/name!12` is written the same on GitLab and Azure DevOps.
+        let kind = source.forge.kind();
+        let either =
+            host.is_none() && named.kind == Kind::GitLab && kind == Kind::AzureDevOps;
+        if (kind != named.kind && !either)
             || host.is_some_and(|host| !source.host.eq_ignore_ascii_case(host))
         {
             continue;

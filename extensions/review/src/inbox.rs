@@ -181,8 +181,8 @@ fn ask_all(
 ) -> Result<Inbox, Error> {
     if sources.is_empty() {
         return Err(Error::Refused(
-            "Not signed in. Run `gh auth login` or `glab auth login`, then open \
-             Reviews again."
+            "Not signed in. Run `gh auth login`, `glab auth login` or `az login`, \
+             then open Reviews again."
                 .to_owned(),
         ));
     }
@@ -285,6 +285,22 @@ pub fn is_project(path: &str) -> bool {
     path.contains('/') && path.split('/').all(safe)
 }
 
+/// Whether `path` is an Azure DevOps project and repository. Their names may
+/// hold spaces and letters of any language, and are encoded in a request.
+pub fn is_azure_repository(path: &str) -> bool {
+    let safe = |part: &str| {
+        !part.trim().is_empty()
+            && part.len() <= 256
+            && part != "."
+            && part != ".."
+            && !part.chars().any(|one| {
+                one.is_control() || r#"\/:~&%;@'"<>|#$*}{,+=[]?"#.contains(one)
+            })
+    };
+    path.split_once('/')
+        .is_some_and(|(project, name)| safe(project) && safe(name))
+}
+
 /// A pull request someone named.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {
@@ -295,10 +311,60 @@ pub struct Named {
     pub number: u64,
 }
 
-/// A GitHub or GitLab web address, without its `https://`.
+/// A part of a web address as it was before it was encoded.
+fn decoded(part: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(part.len());
+    let mut rest = part.bytes();
+    while let Some(byte) = rest.next() {
+        if byte != b'%' {
+            bytes.push(byte);
+            continue;
+        }
+        let digits = [rest.next()?, rest.next()?];
+        let digits = std::str::from_utf8(&digits).ok()?;
+        bytes.push(u8::from_str_radix(digits, 16).ok()?);
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// An Azure DevOps web address: `dev.azure.com/org/project/_git/repo/…`, or
+/// the older `org.visualstudio.com/project/_git/repo/…`.
+fn azure_address(host: &str, path: &str) -> Option<Named> {
+    let host = host.to_ascii_lowercase();
+    let (organization, path) = match host.strip_suffix(".visualstudio.com") {
+        Some(organization) => {
+            let path = path.strip_prefix("DefaultCollection/").unwrap_or(path);
+            (organization.to_owned(), path)
+        }
+        None if host == "dev.azure.com" => {
+            let (organization, path) = path.split_once('/')?;
+            (organization.to_owned(), path)
+        }
+        None => return None,
+    };
+    let (before, after) = path.split_once("_git/")?;
+    let (name, rest) = after.split_once("/pullrequest/")?;
+    // A project's first repository has its name, which is then left out.
+    let project = match before.strip_suffix('/') {
+        Some(project) => project,
+        None if before.is_empty() => name,
+        None => return None,
+    };
+    Some(Named {
+        host: Some(format!("dev.azure.com/{organization}")),
+        kind: Kind::AzureDevOps,
+        repository: format!("{}/{}", decoded(project)?, decoded(name)?),
+        number: rest.split('/').next()?.parse().ok()?,
+    })
+}
+
+/// A pull request's web address, without its `https://`.
 fn address(address: &str) -> Option<Named> {
     let address = address.split(['?', '#']).next()?;
     let (host, path) = address.split_once('/')?;
+    if let Some(named) = azure_address(host, path) {
+        return Some(named);
+    }
     let (kind, repository, rest) = match path.split_once("/-/merge_requests/") {
         Some((project, rest)) => (Kind::GitLab, project, rest),
         None => {
@@ -315,8 +381,8 @@ fn address(address: &str) -> Option<Named> {
     })
 }
 
-/// The pull request `typed` names: `owner/name#12`, `group/project!12` or its
-/// web address.
+/// The pull request `typed` names: `owner/name#12`, `group/project!12`,
+/// `project/repository!12` or its web address.
 pub fn reference(typed: &str) -> Option<Named> {
     let typed = typed.trim();
     let named = match typed.strip_prefix("https://") {
@@ -324,7 +390,18 @@ pub fn reference(typed: &str) -> Option<Named> {
         None => {
             let (kind, (repository, number)) = match typed.split_once('#') {
                 Some(parts) => (Kind::GitHub, parts),
-                None => (Kind::GitLab, typed.split_once('!')?),
+                None => {
+                    let parts = typed.split_once('!')?;
+                    // Only Azure DevOps has such names; a plainer one may be
+                    // on either, and whoever opens it asks both.
+                    let plain = parts.0.is_ascii() && !parts.0.contains(' ');
+                    let kind = if plain {
+                        Kind::GitLab
+                    } else {
+                        Kind::AzureDevOps
+                    };
+                    (kind, parts)
+                }
             };
             Named {
                 host: None,
@@ -337,6 +414,7 @@ pub fn reference(typed: &str) -> Option<Named> {
     let safe = match named.kind {
         Kind::GitHub => is_repository(&named.repository),
         Kind::GitLab => is_project(&named.repository),
+        Kind::AzureDevOps => is_azure_repository(&named.repository),
     };
     safe.then_some(named)
 }
@@ -387,7 +465,31 @@ mod tests {
         ] {
             assert_eq!(reference(address), merge, "{address}");
         }
+        assert_eq!(
+            reference("Web Shop/api!41"),
+            named(None, Kind::AzureDevOps, "Web Shop/api")
+        );
+        let pull = named(
+            Some("dev.azure.com/acme"),
+            Kind::AzureDevOps,
+            "Web Shop/api",
+        );
+        for address in [
+            "https://dev.azure.com/acme/Web%20Shop/_git/api/pullrequest/41",
+            "https://acme.visualstudio.com/Web%20Shop/_git/api/pullrequest/41?a=1",
+            "https://acme.visualstudio.com/DefaultCollection/Web%20Shop/_git/api/pullrequest/41",
+        ] {
+            assert_eq!(reference(address), pull, "{address}");
+        }
+        // A project's first repository has its name, which is left out.
+        assert_eq!(
+            reference("https://dev.azure.com/acme/_git/web/pullrequest/41"),
+            named(Some("dev.azure.com/acme"), Kind::AzureDevOps, "web/web")
+        );
         for not in [
+            "Web Shop/..!1",
+            "https://dev.azure.com/acme/Web%2/_git/api/pullrequest/41",
+            "https://dev.azure.com/acme/%2E%2E/_git/api/pullrequest/41",
             "token refresh",
             "#41",
             "fix this!",
