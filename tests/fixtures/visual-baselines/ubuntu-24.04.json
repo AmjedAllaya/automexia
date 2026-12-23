@@ -2254,9 +2254,9 @@
         "theme": "arctic-day",
         "width": 960
       },
-      "image_sha256": "3a2d2d7400f3120750c6fc23a790ebfc256b2965f1377f1c5f6769c67dbc26e5",
+      "image_sha256": "3184addbea195973dcf0e58c1ea80176cfac540cf8b28a89c3ba1d7cab816db7",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-arctic-day-125": {
@@ -2308,9 +2308,9 @@
         "theme": "arctic-day",
         "width": 1200
       },
-      "image_sha256": "aa054073bb464709c84f0c967a7bc82bede0c4a8cf412d69efc9975c9751de8e",
+      "image_sha256": "559ac9400aef583e914c4fb9df84ee4becc2af47a001f578ac8c523931e7d80f",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-arctic-day-150": {
@@ -2362,9 +2362,9 @@
         "theme": "arctic-day",
         "width": 1440
       },
-      "image_sha256": "6ec14555bf63170f36e2456a6474d36b42ad1e03c2a230243cf4882761e23c6c",
+      "image_sha256": "efc8b9bd5919f9c3ec2092e16992861ede2a48f66f4091f357da64521d2d50ff",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-arctic-day-175": {
@@ -2416,9 +2416,9 @@
         "theme": "arctic-day",
         "width": 840
       },
-      "image_sha256": "3b2daf9ef83af7b1fc5ba6884214ab5dd2820f8b08d9c4a55eb3e8d9db597d5f",
+      "image_sha256": "e744b94ba6e23fd22c97973a30f782ab45ad0388e81776ba097877116df9b9af",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-arctic-day-200": {
@@ -2470,9 +2470,9 @@
         "theme": "arctic-day",
         "width": 1920
       },
-      "image_sha256": "feb9877cb12aebfe9f5ba988588eeac150c19232b87033e6bb2b1a40a7fada66",
+      "image_sha256": "551d4b1f8251529bff519a4c96e8092a9613707cd6d3b524277df09aef8efcd7",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-100": {
@@ -2524,9 +2524,9 @@
         "theme": "arctic-glass",
         "width": 960
       },
-      "image_sha256": "ddb50e530bb148b630b147e9604ee3f8c5a20892c6a6e365464d661e4c9fcfc3",
+      "image_sha256": "df5ca4f93d35e6a010c384412838a9a12dc81b423891f7c7d8846e2f270fac02",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-125": {
@@ -2578,9 +2578,9 @@
         "theme": "arctic-glass",
         "width": 1200
       },
-      "image_sha256": "397b0eda8595296706b8e77d4907db66aa4e255c730415198509cbbc62bfa6c9",
+      "image_sha256": "53380295ad8d7ca4d6e00749d52db057e68acf88f3fc2951e76672a822665ff6",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-150": {
@@ -2632,9 +2632,9 @@
         "theme": "arctic-glass",
         "width": 1440
       },
-      "image_sha256": "21752f64eab13c15a956cddab174585fcfb72814138dbe44db08bfcf50d8140e",
+      "image_sha256": "a808d9fa92b0efe72cc7bdcf1c08769d9ddf5956148da7f52a6ef0423870adfd",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-175": {
@@ -2686,9 +2686,9 @@
         "theme": "arctic-glass",
         "width": 840
       },
-      "image_sha256": "26f35ac284ad30648081ec4bf655e0b279e1a48a4f2cf2b07bf2c88c973bb9c9",
+      "image_sha256": "ab2a8a139e8208aa6eb426172e392fb7c71769292d30dcc4afcebd3e3df34840",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-arctic-glass-200": {
@@ -2740,9 +2740,9 @@
         "theme": "arctic-glass",
         "width": 1920
       },
-      "image_sha256": "8c391d57a21695cd998f99c0da24cd17effc140c5d06383af5aefa141f5fb22d",
+      "image_sha256": "5524accc4bd110371c5cb9e3d5b2d1e83bb1e5d0ee5458eb9d089c47c2a4f5c6",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-100": {
@@ -2794,9 +2794,9 @@
         "theme": "aurora-night",
         "width": 960
       },
-      "image_sha256": "3bf2d17815070bdf5f7b3dee0b23dba0ce1c7f38f70b6424b255e7a0db7ca091",
+      "image_sha256": "042dbca5f9be8a7933378e151e16f66a431f3aec2ffe7c83bcc65fce5cc49eaa",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-125": {
@@ -2848,9 +2848,9 @@
         "theme": "aurora-night",
         "width": 1200
       },
-      "image_sha256": "d2e4b729ce3de896abbc51dad2ac5c2a08aade9ce818f05a589757936196b1f4",
+      "image_sha256": "97cf28b79cf9843b0a849573564a5e2f3d36ee2c3600b37c296cef44a2a52eb3",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-150": {
@@ -2902,9 +2902,9 @@
         "theme": "aurora-night",
         "width": 1440
       },
-      "image_sha256": "105dd5720da514c4eb84df568328a7dedba90ad04d36b39b8a32af15f1fb1ea5",
+      "image_sha256": "fdba1c2a25ef750a76c039022a7b61d26b69e08aa2d6cd2a3e7967f744f9b9b0",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-175": {
@@ -2956,9 +2956,9 @@
         "theme": "aurora-night",
         "width": 840
       },
-      "image_sha256": "c1476dd5dd344223bc4abdd619e2258c062d70e526ab8959f1b1971b52c4dced",
+      "image_sha256": "fde722e69b22e0ea578203ea00a13947f23b8412a4f154f2d62b2513a0ee0f07",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-aurora-night-200": {
@@ -3010,9 +3010,9 @@
         "theme": "aurora-night",
         "width": 1920
       },
-      "image_sha256": "047cb0106f2f5a2d0eb72d86a639ac83f9a6c581fb026ee3c07f9858f83ce607",
+      "image_sha256": "487e49f59789757e45c7afb2f837a55b7b8850d596c6195036ed09ac9095be7a",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-100": {
@@ -3064,9 +3064,9 @@
         "theme": "catppuccin-latte",
         "width": 960
       },
-      "image_sha256": "af2060a20d095b5d9355c883629ecb9e39ffaefda626816e2cba5eafe70a62e7",
+      "image_sha256": "ab63041099504907df02e869bf0466b3c8761cf72837efdc492ae83629373b6b",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-125": {
@@ -3118,9 +3118,9 @@
         "theme": "catppuccin-latte",
         "width": 1200
       },
-      "image_sha256": "d69177bc9e353c9d07219f3190a529bdc43f90c429d8f62f320469c4d3935fae",
+      "image_sha256": "262e29ce0acbe922d5e6fc0be9d1c8cacf5ec0a55a770bcb46c692761a397e25",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-150": {
@@ -3172,9 +3172,9 @@
         "theme": "catppuccin-latte",
         "width": 1440
       },
-      "image_sha256": "f2386b001381a72dcd7becd17fd1a8b0f5545dc1830ec5490b996ec03c61b96f",
+      "image_sha256": "328d7f896af6160fcfadfbbb8447f2e741741f3e66b45e90dcef17b300bce518",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-175": {
@@ -3226,9 +3226,9 @@
         "theme": "catppuccin-latte",
         "width": 840
       },
-      "image_sha256": "414e58ac8c009c3c2eeaaa0a20c00b7338c033c1e5607f3ca9536032c2e6f9aa",
+      "image_sha256": "891a89045a5e1fb41179f9cde1be3e6f5414d48302e08869d9b9616d7df54e8a",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-latte-200": {
@@ -3280,9 +3280,9 @@
         "theme": "catppuccin-latte",
         "width": 1920
       },
-      "image_sha256": "3c9b548095f0f29adf76b4298ff8d337343efddcfc1135ecb205085b8473056a",
+      "image_sha256": "297acd4e984d8b87e4915990135dac504a36013527cba2d92a42ecb2547f9b95",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-100": {
@@ -3334,9 +3334,9 @@
         "theme": "catppuccin-mocha",
         "width": 960
       },
-      "image_sha256": "0716b2f6465e1ff59942f20125222670363bc6171c07d42dca580408d46d12be",
+      "image_sha256": "3531f77f298ac0a255b91776ca638f127648f56d912fad13310db9374c97a77d",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-125": {
@@ -3388,9 +3388,9 @@
         "theme": "catppuccin-mocha",
         "width": 1200
       },
-      "image_sha256": "391b816aead9eef9ca346c6872507ce27c9d64df2a62e390bac428a1be9401b4",
+      "image_sha256": "53ed4c66e1e50036472c04dd608c3e1fae57063a1b1792ab22422a555affe895",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-150": {
@@ -3442,9 +3442,9 @@
         "theme": "catppuccin-mocha",
         "width": 1440
       },
-      "image_sha256": "caf1dc05f04141af69e3488947fa817482b928fea8cef8abfbaa0e6d675c2b91",
+      "image_sha256": "d0c650849df6d3fe4c5ac0850ddb35ce40d2683ad25410fcd3abb868add1d987",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-175": {
@@ -3496,9 +3496,9 @@
         "theme": "catppuccin-mocha",
         "width": 840
       },
-      "image_sha256": "825560bba9faed252ce8e4559ea9e32b64a0830a6d7c4ba5b53496aa8fff0e45",
+      "image_sha256": "6ed8abfb9d480cafe23ec8f35193d1614c86f0b58db031d2cb59ea8d1d2db3ac",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-catppuccin-mocha-200": {
@@ -3550,9 +3550,9 @@
         "theme": "catppuccin-mocha",
         "width": 1920
       },
-      "image_sha256": "a3ef87e57a6b6c61c8898d38adb85d60b5a1174f0cf7c2d3b5605cff3027287e",
+      "image_sha256": "645fc93d12b505637a363fdb75996af063210f899ae602a6bff0a484b00014e5",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-100": {
@@ -3604,9 +3604,9 @@
         "theme": "forest-operator",
         "width": 960
       },
-      "image_sha256": "cc45dd6724a6394526cbe64483cf1bf69d494003406b1333839d60437719455d",
+      "image_sha256": "ade52d4cf3a8bc54647223fa37a5de4f73a929dbe745ddbe1b2c238cc85ea229",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-125": {
@@ -3658,9 +3658,9 @@
         "theme": "forest-operator",
         "width": 1200
       },
-      "image_sha256": "5ea3ede8c1bdef6cd64a2a4d3f08b2dafc338988a1627e6012765689ba16a7d5",
+      "image_sha256": "ea3480211ad6cd6cb502556ba9973c923a1141969ba463d21d7d4e3d6f56383c",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-150": {
@@ -3712,9 +3712,9 @@
         "theme": "forest-operator",
         "width": 1440
       },
-      "image_sha256": "71b80d4f6462aafb4c7071dabb2d200db6a4734b6d58cb90e526957f3cf592a9",
+      "image_sha256": "16196b7c7501d82cdc9ed59351eee0214dcfd39081e96c38f64c37d42b7dcb7b",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-175": {
@@ -3766,9 +3766,9 @@
         "theme": "forest-operator",
         "width": 840
       },
-      "image_sha256": "734ae571a1911bcf0a16616ad892a4efe451b989e039753b40f271c3e6cf290d",
+      "image_sha256": "0042ac243c8bd6900947393e564f476c0b77fb66c710fac1ffc2c17ddb9a6d39",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-forest-operator-200": {
@@ -3820,9 +3820,9 @@
         "theme": "forest-operator",
         "width": 1920
       },
-      "image_sha256": "0f4f48c551762535d7f364971ee8eb4cf048bc20552f0aa291c1aa292387dbf7",
+      "image_sha256": "da952b0e0d46fd5d7f01fddfadcfbc44095ba3b83d000bd2d17a57f640387144",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-100": {
@@ -3874,9 +3874,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "1707287180a73ebaab60690c4e8b599ff6acb8ed880f501c987977a8e40fbd05",
+      "image_sha256": "7afdba821e5176cc62263c9190fc916a5a9a286e23962d698ee6e10471f8488c",
       "schema": 1,
-      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-125": {
@@ -3928,9 +3928,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "9d3c7b4fe53cc14183e0598c4c5203f0c39e77fd6f908a5683cf4de758049a44",
+      "image_sha256": "99876ab14bb7adb15bdb1f8a7c3c7228523dc13dae3703c34853896c746b0adc",
       "schema": 1,
-      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-150": {
@@ -3982,9 +3982,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "79cf0c7519e465ad08ac4006ec83d1d841c0e89af1f2d4db96ca9e84e263eb71",
+      "image_sha256": "16362db922b9bf4941f6d991fb094970687b0a2a4e6e760468884f04a74fd501",
       "schema": 1,
-      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-175": {
@@ -4036,9 +4036,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "5bc5318aa3e58de3276dc3cc2ba4a19313da0bb14a9697f5f4bbd8fac4928f90",
+      "image_sha256": "6e43f403f3ef74aa269e461c21ba834398b7f1c209a7670fe00355a3e3a3503a",
       "schema": 1,
-      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-200": {
@@ -4090,9 +4090,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "71ebf21ac6002b3a569f7cc0844818ed369807d0eef001ef5d27c1182953b715",
+      "image_sha256": "9c94490644dd95208160b3db2b8f48b1e37e7a6cba9238d6aa2bb4c78fb7d9fe",
       "schema": 1,
-      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-100": {
@@ -4144,9 +4144,9 @@
         "theme": "solar-dusk",
         "width": 960
       },
-      "image_sha256": "bc83054486ac439f79719651e1300639111ea5bfd72160f880cc6bd8896610c2",
+      "image_sha256": "7230bf21901a00fcce99bbc0ba821b15dbd2dfb312b3ae660b84e8240188ad9e",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-125": {
@@ -4198,9 +4198,9 @@
         "theme": "solar-dusk",
         "width": 1200
       },
-      "image_sha256": "38ef4460df4667e55ef0f738964902f8425ffbea5a12f2f8743c1a7a7af4e908",
+      "image_sha256": "6a1bbe27f6bad7b5d3739a9ee15013879848a802576cdabe0249880190152da7",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-150": {
@@ -4252,9 +4252,9 @@
         "theme": "solar-dusk",
         "width": 1440
       },
-      "image_sha256": "8a818e3390f76d923e48a20f54262f4158b19bf1ab678be57ff5fc609de1e763",
+      "image_sha256": "7a98505caee1946fc365f4786fcf8721158fe24b7c2134b0a13f208c60fcc4dd",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-175": {
@@ -4306,9 +4306,9 @@
         "theme": "solar-dusk",
         "width": 840
       },
-      "image_sha256": "f008f8f61f3183688f3e4de1fe0e056a9ca39fa7b846fd7e71befcda2cd8a30c",
+      "image_sha256": "52b600431c6e04e31fd1ddcc26c8a993dcf3272c2999a6396179fa82b6c0ab58",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-200": {
@@ -4360,9 +4360,9 @@
         "theme": "solar-dusk",
         "width": 1920
       },
-      "image_sha256": "d94cddf7fcf1e6046cb0520cde0ada0488062ec56997ea1accd53f3cd814405f",
+      "image_sha256": "e1f332a20941a3e1b356889aec9e350a16371d739ea9df0ca207b2227883f98c",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-customizations-arctic-day-100": {
@@ -13054,9 +13054,9 @@
         "theme": "arctic-day",
         "width": 960
       },
-      "image_sha256": "de24ee7085d015537bd7978ff4221d015fbb5e0dc4f582af8278afd8d964cfab",
+      "image_sha256": "a4869919690724bd6babd9ef21ef8ba9beb7c24ceaa605116758f299f43d0d0f",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-arctic-day-125": {
@@ -13108,9 +13108,9 @@
         "theme": "arctic-day",
         "width": 1200
       },
-      "image_sha256": "7a21b62d50e1a5c835c555c7d99362bc02894c9ea6b8e01f931870ece56cc053",
+      "image_sha256": "0754a0c0735e62d205076c5ad937d9154d75a4fcd504bd7224e03b06f4dfe4b9",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-arctic-day-150": {
@@ -13162,9 +13162,9 @@
         "theme": "arctic-day",
         "width": 1440
       },
-      "image_sha256": "ebf067e194ff79da791089160fc0ea65641fbe7b9a695db90b0f181f414c53d7",
+      "image_sha256": "87775090dec6795bc3f93ad1399dfd405b2b40ef6f343204f52c29bf6a1f4087",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-arctic-day-175": {
@@ -13270,9 +13270,9 @@
         "theme": "arctic-day",
         "width": 1920
       },
-      "image_sha256": "daa11882127c079641ba0411d365fbdf2314106b0e7fcb14bbcde17ab142fa96",
+      "image_sha256": "45b63296542c035b20a1fa0bdb12d55c2b706a939356390e3ec7c8984e37bcee",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-arctic-glass-100": {
@@ -13324,9 +13324,9 @@
         "theme": "arctic-glass",
         "width": 960
       },
-      "image_sha256": "73add9411d1f42b91e226c99e1c3a987e032128de3fe8ae75cb2883bd592c891",
+      "image_sha256": "df1c99f23746c8b2803c56325a7d8bd2cb6d015d1aa9cabd83b3cd71214938d4",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-arctic-glass-125": {
@@ -13378,9 +13378,9 @@
         "theme": "arctic-glass",
         "width": 1200
       },
-      "image_sha256": "5a6b2c453730268505873f5acf86aff24d090f52751d09e69bd341badf408f11",
+      "image_sha256": "a617c52132e5aa21da68df97e05576e0112fe7f6f8fcadb9e42680a228d3e2f7",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-arctic-glass-150": {
@@ -13432,9 +13432,9 @@
         "theme": "arctic-glass",
         "width": 1440
       },
-      "image_sha256": "d5347e0e9e2f27addb1cfdd3ba922f59c6d3a077772e4b0e5c90169787e1c1ef",
+      "image_sha256": "8f15ee19b034e13e746e8637d4288afc16b5509da7054b1b702daf8af5a51c02",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-arctic-glass-175": {
@@ -13540,9 +13540,9 @@
         "theme": "arctic-glass",
         "width": 1920
       },
-      "image_sha256": "525fbf6721487519221d2d16afef30708e720e36ec98a8a30ca3e91c095596fa",
+      "image_sha256": "778f4e2cf385cddd6192f751de5e4fa0f44b23cc75b83b651c226b11bc661053",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-aurora-night-100": {
@@ -13594,9 +13594,9 @@
         "theme": "aurora-night",
         "width": 960
       },
-      "image_sha256": "32ee5e9ad1b12742c7e0e539244926af7c43851bb2c159af2fd56f5e501c6a9e",
+      "image_sha256": "2a6cf819b2eebdc6835ca1a641672f74f71dcde3059e35dbd7fd20b3fb8be694",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-aurora-night-125": {
@@ -13648,9 +13648,9 @@
         "theme": "aurora-night",
         "width": 1200
       },
-      "image_sha256": "924973bdba110b540fc91faeb4e28225cc1d9f5b6e04fe93361e52380c1b50fd",
+      "image_sha256": "7bef8efd19aae6c425eb0bbca58431b56b65f8b23e89770a57711f139e7e6334",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-aurora-night-150": {
@@ -13702,9 +13702,9 @@
         "theme": "aurora-night",
         "width": 1440
       },
-      "image_sha256": "3bc9cd52baf474ce2715479b53ad1cc04bb678e2ea9f89d8263538b7f263316b",
+      "image_sha256": "33a06a3c91ff40dcef248812cbc8b88461ddd437c3aff241b518ec5d06cba331",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-aurora-night-175": {
@@ -13810,9 +13810,9 @@
         "theme": "aurora-night",
         "width": 1920
       },
-      "image_sha256": "981914dd07883e6bd2e9fe639026dbf56ab67e221667b7e920abe63b4c8c76d8",
+      "image_sha256": "2fad2d8ffc34b51f258ea9a9c09728ce01d91611e7b91f82f0ac675eaf85b073",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-latte-100": {
@@ -13864,9 +13864,9 @@
         "theme": "catppuccin-latte",
         "width": 960
       },
-      "image_sha256": "7fd86b17f8d47848b22dcfdd99b6eabc24ba41ed8e3cab9e0267997b2aceb980",
+      "image_sha256": "562de10daab3eae4218e61395241a3a735630c53b9a5907fd124f53453a1b99b",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-latte-125": {
@@ -13918,9 +13918,9 @@
         "theme": "catppuccin-latte",
         "width": 1200
       },
-      "image_sha256": "8eb9221b8899eb192a213ece14ee72b3058de1f9d9827d88d6e0ffe8aec91246",
+      "image_sha256": "07ffa8d794a697768d4739092f702e73e7eaa872c3bcf221b82a372b12b3209b",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-latte-150": {
@@ -13972,9 +13972,9 @@
         "theme": "catppuccin-latte",
         "width": 1440
       },
-      "image_sha256": "9530b8184969448ac5a289a1b601b655b24b49b43ab7c34efb2b6a12d23153a2",
+      "image_sha256": "1f71b43808150c21550cbdfc2b4bce537451cc24b567e39723349cadd98d50f2",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-latte-175": {
@@ -14080,9 +14080,9 @@
         "theme": "catppuccin-latte",
         "width": 1920
       },
-      "image_sha256": "907d04751a095bfcace1e0d785b94492db863fd59b020c29b31b295c405fed44",
+      "image_sha256": "84cca6ec9e6687c816476271e1d1c59a8906bae828bdde0d8db0010b39595029",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-mocha-100": {
@@ -14134,9 +14134,9 @@
         "theme": "catppuccin-mocha",
         "width": 960
       },
-      "image_sha256": "0aad66aa2d05035281c065022e313580e9edb8a360443af7f5ad733f05d33055",
+      "image_sha256": "79fad17f15cd9af1a7237e6f7eb469d9f7e76b9fa30fbc752e15f5bb55a246e6",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-mocha-125": {
@@ -14188,9 +14188,9 @@
         "theme": "catppuccin-mocha",
         "width": 1200
       },
-      "image_sha256": "11903d5130c7c460233cae9960822e75ecc8f37686e402c355d092eebc0f0e68",
+      "image_sha256": "e06c716a3eeca0471057acbf16e4252edfcd29724a41913f39d538e7e4562914",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-mocha-150": {
@@ -14242,9 +14242,9 @@
         "theme": "catppuccin-mocha",
         "width": 1440
       },
-      "image_sha256": "2c48b42163a595d6e8069e742b1439de502d5f9a3f6d4cb131a0445f14f2c23e",
+      "image_sha256": "c8cb9abd58cdea60aec757bc68e2b58974ae87ba6f778add31cc7601f99c5b7a",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-catppuccin-mocha-175": {
@@ -14350,9 +14350,9 @@
         "theme": "catppuccin-mocha",
         "width": 1920
       },
-      "image_sha256": "1499c30863e6b627e54ad6b7b62cfd47a6ce2575f4d0bc2d5aa6e460730c8d00",
+      "image_sha256": "c609480af64dc6e8fef5c752c303f054df976a6a53bb46f531c2fdee3e06ae6b",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-forest-operator-100": {
@@ -14404,9 +14404,9 @@
         "theme": "forest-operator",
         "width": 960
       },
-      "image_sha256": "1041c198d082c3c67243e787eb6c3ba7b347e1830a9ad6e1f727dc356f63157a",
+      "image_sha256": "278759259b7947281a9961c73828e65e8e69480324954d313ef50b77ac8e4bf0",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-forest-operator-125": {
@@ -14458,9 +14458,9 @@
         "theme": "forest-operator",
         "width": 1200
       },
-      "image_sha256": "d512bd11c463ec7b35407f5233c79b3f06e02b7fdd4af16fc16fabfeb8a14a7d",
+      "image_sha256": "95738dc82174b3931e8cae5ffd46e16f8dc55f9f4d79a66ec3637e3d29e7ae95",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-forest-operator-150": {
@@ -14512,9 +14512,9 @@
         "theme": "forest-operator",
         "width": 1440
       },
-      "image_sha256": "84878c945d2696f7c29df1a32cef8814fcae889afeb7fef3c77b63f07b63f7b4",
+      "image_sha256": "4133dfededf16f589d74e081c4c8c171faefac05736afad1e4326a4fa334636d",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-forest-operator-175": {
@@ -14620,9 +14620,9 @@
         "theme": "forest-operator",
         "width": 1920
       },
-      "image_sha256": "0c823c5fea5371a76a40667f7eca18ce3b0ad9d0dfe7f3a7da6432cc5f74872c",
+      "image_sha256": "3ed3e9b62e29aeb53f0b76fae233f3437b7d91b661f2bd434ae0b301ede88a5c",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-100": {
@@ -14674,9 +14674,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "ac36dc97d0a43d2e99b66d561ad84b4ad540e66520f46e06272dc329a3fb3f90",
+      "image_sha256": "fe7fb70187fd7409c50af5103a50e11b50133b0aa1182997d00b88c3d4eefe76",
       "schema": 1,
-      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-125": {
@@ -14728,9 +14728,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "2bf5f25aa32c25d7ce4267930baf1638dca00b5f53019d9b3d6bb8698557b4c3",
+      "image_sha256": "7ff7b2ec8baa050683ea7273b68fbf39be46ec5f83af03a23a30108be549e675",
       "schema": 1,
-      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-150": {
@@ -14782,9 +14782,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "c1d0bdbc5360e8bd464185d8fed31f82dd4a0b919b415ba5d2ce5e471a3d7004",
+      "image_sha256": "a86f2144bbe42572ea0041aa374653cb205a1aea6548de770f22a21b6097d006",
       "schema": 1,
-      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-obsidian-mist-175": {
@@ -14890,9 +14890,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "7985aac59654fba43a173aed2cb44e891b8d18ef098d321c8f78380d04e6d37c",
+      "image_sha256": "ae3a5444a77c3ca9c81917eabae4b62377ddae233d570f08fecebcc6d08aeaca",
       "schema": 1,
-      "source_commit": "a2e6be517523e3ef34537d7d4c82f2f6832e1642",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-100": {
@@ -14944,9 +14944,9 @@
         "theme": "solar-dusk",
         "width": 960
       },
-      "image_sha256": "a0d5aaddeb0b5d566f0542b4a4d0fcf6944968af05f35f2c451243a0db943825",
+      "image_sha256": "07ffbae2872df99da6562696c35ba05fca82b32234d4f4d1688bd97fcec027b9",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-125": {
@@ -14998,9 +14998,9 @@
         "theme": "solar-dusk",
         "width": 1200
       },
-      "image_sha256": "da40e935804bf3b2c3f0c42c93fd5d5ca9a81d72b6c7d5bad00e7542397bb2f5",
+      "image_sha256": "04d1dfda1b2f8c723cb13ae058c4e631a94c7405b57e63118460cacab229aa9a",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-150": {
@@ -15052,9 +15052,9 @@
         "theme": "solar-dusk",
         "width": 1440
       },
-      "image_sha256": "9e4f73eea668a89537aebee3e3cfde778f481fb5b68a9a75b952a669f374f0c4",
+      "image_sha256": "d4d6dad5ac2b9fcfaa8036f1d8f269ef9220eb6dde74b7c3373be059f5f199a9",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-full-settings-solar-dusk-175": {
@@ -15160,9 +15160,9 @@
         "theme": "solar-dusk",
         "width": 1920
       },
-      "image_sha256": "42c3154acada23fb430cea3b0f9ae15a1c048629079bdd9d297d583d78c1ed5d",
+      "image_sha256": "14de60ea82a25c499b2a56c75d4af2d6175bdb8ecdbb63f5248e5ffc64a3c5a0",
       "schema": 1,
-      "source_commit": "f777a026a03b0914fe42bfb7ba7eaa09d77599de",
+      "source_commit": "693f603813ca77c847afe2a70f12ce8954cf2ff2",
       "source_dirty": false
     },
     "settings-header-arctic-day-100": {
