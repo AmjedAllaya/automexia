@@ -28,9 +28,9 @@ pub struct HostFacts {
 }
 
 /// List the pull requests waiting for your review, yours and those you take
-/// part in, and read their checks, discussion and changes. It reads through
-/// the GitHub CLI (`gh`) and changes nothing. Press ? on the screen for its
-/// keys. When the output is not a terminal, the list is printed instead.
+/// part in, read their checks, discussion and changes, and send your review.
+/// It works through the GitHub CLI (`gh`) and changes nothing until you send
+/// one. Press ? on the screen for its keys. When the output is not a terminal, the list is printed instead.
 #[derive(Debug, Parser)]
 #[command(name = NAME, bin_name = "automexia review", about = ABOUT)]
 pub struct Arguments {

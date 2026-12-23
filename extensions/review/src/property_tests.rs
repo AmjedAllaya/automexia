@@ -59,10 +59,10 @@ proptest! {
         rows in 1_usize..40,
     ) {
         let pull = hostile(&description, &patch);
-        let change = content::change(&pull, &pull.files[0], columns);
+        let change = content::change(&pull, &pull.files[0], None, columns);
         let mut model = Model::default();
         model.show_pull(pull);
-        let mut lines: Vec<String> = change.iter().map(text).collect();
+        let mut lines: Vec<String> = change.iter().map(|(line, _)| text(line)).collect();
         for mode in [Mode::Brief, Mode::Reading] {
             model.mode = mode;
             let frame = render(&mut model, columns, rows, 0);

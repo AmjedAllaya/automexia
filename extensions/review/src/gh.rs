@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::OnceLock;
@@ -42,6 +42,10 @@ pub enum Error {
     TooSlow,
     /// An answer that is not what was asked for.
     Unreadable(&'static str),
+    /// Commits arrived after what was read, so nothing was sent.
+    Moved,
+    /// Something was sent and no answer came.
+    Unconfirmed,
     Io(io::Error),
 }
 
@@ -65,6 +69,13 @@ impl fmt::Display for Error {
             Self::Unreadable(what) => {
                 write!(formatter, "GitHub's answer about {what} could not be read.")
             }
+            // Both fit one line of a narrow screen.
+            Self::Unconfirmed => formatter.write_str(
+                "No answer, so it may be sent. Check the web (o) before resending.",
+            ),
+            Self::Moved => formatter.write_str(
+                "Not sent: new commits arrived. R reads them; your words are kept.",
+            ),
             Self::Io(error) => write!(formatter, "{error}"),
         }
     }
@@ -82,6 +93,8 @@ impl From<io::Error> for Error {
 pub trait Host: Sync {
     /// The JSON at `path`, with `fields` as query parameters.
     fn get(&self, path: &str, fields: &[(&str, &str)]) -> Result<Vec<u8>, Error>;
+    /// Send `body`, which is JSON, to `path`. It changes something on GitHub.
+    fn send(&self, path: &str, body: &[u8]) -> Result<Vec<u8>, Error>;
     /// Show a pull request in the web browser.
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error>;
 }
@@ -276,6 +289,19 @@ impl Cli {
     }
 }
 
+/// `gh api` for sending to `path`, with the body on standard input, where its
+/// size is not limited and other programs do not see it.
+fn write_arguments(host: Option<&str>, path: &str) -> Vec<OsString> {
+    let mut arguments: Vec<OsString> = ["api", "--method", "POST", path, "--input", "-"]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    if let Some(host) = host {
+        arguments.push(format!("--hostname={host}").into());
+    }
+    arguments
+}
+
 /// `gh api` for reading `path`: always `GET`, with `fields` in the query.
 fn read_arguments(
     host: Option<&str>,
@@ -301,6 +327,13 @@ impl Host for Cli {
     fn get(&self, path: &str, fields: &[(&str, &str)]) -> Result<Vec<u8>, Error> {
         let arguments = read_arguments(self.host.as_deref(), path, fields);
         capture(self.command(&arguments)?, MAX_ANSWER_BYTES, DEADLINE)
+    }
+
+    fn send(&self, path: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
+        let arguments = write_arguments(self.host.as_deref(), path);
+        let mut command = self.command(&arguments)?;
+        command.stdin(Stdio::piped());
+        exchange(command, body.to_vec(), MAX_ANSWER_BYTES, DEADLINE)
     }
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
@@ -329,12 +362,25 @@ fn keep(pipe: Option<impl Read + Send + 'static>, limit: usize) -> JoinHandle<Ve
 }
 
 /// Run `command` and return what it printed, ending it after `deadline`.
-fn capture(
+fn capture(command: Command, limit: usize, deadline: Duration) -> Result<Vec<u8>, Error> {
+    exchange(command, Vec::new(), limit, deadline)
+}
+
+/// As [`capture`], with `input` written to the program when its input is piped.
+fn exchange(
     mut command: Command,
+    input: Vec<u8>,
     limit: usize,
     deadline: Duration,
 ) -> Result<Vec<u8>, Error> {
     let mut child = command.spawn()?;
+    if let Some(mut pipe) = child.stdin.take() {
+        // Written apart, so that a program that never reads cannot stall the
+        // deadline. A closed pipe is reported by how it exits.
+        thread::spawn(move || {
+            let _ = pipe.write_all(&input);
+        });
+    }
     let answer = keep(child.stdout.take(), limit + 1);
     let errors = keep(child.stderr.take(), MAX_ERROR_BYTES);
     let started = Instant::now();
@@ -362,12 +408,31 @@ fn finish(
     limit: usize,
 ) -> Result<Vec<u8>, Error> {
     if !status.success() {
-        return Err(refusal(status.code(), errors));
+        let reasons = reasons(&answer);
+        return Err(reasons.unwrap_or_else(|| refusal(status.code(), errors)));
     }
     if answer.len() > limit {
         return Err(Error::TooLarge);
     }
     Ok(answer)
+}
+
+/// Why GitHub refused, from the body it answered with, which says more than
+/// the CLI's one line.
+fn reasons(answer: &[u8]) -> Option<Error> {
+    #[derive(Deserialize)]
+    struct Refusal {
+        #[serde(default)]
+        errors: Vec<serde_json::Value>,
+    }
+    let refusal: Refusal = serde_json::from_slice(answer).ok()?;
+    let reasons: Vec<String> = refusal
+        .errors
+        .iter()
+        .filter_map(|error| error.as_str().or_else(|| error.get("message")?.as_str()))
+        .map(|reason| printable(reason.as_bytes()))
+        .collect();
+    (!reasons.is_empty()).then(|| Error::Refused(reasons.join("; ")))
 }
 
 /// What a failed run of the CLI means.
@@ -448,6 +513,29 @@ mod tests {
         assert!(set);
         let arguments = read_arguments(Some("git.corp.test"), "x", &[]);
         assert_eq!(arguments.last(), Some(&"--hostname=git.corp.test".into()));
+    }
+
+    #[test]
+    fn a_review_is_posted_with_its_body_on_standard_input() {
+        let arguments = write_arguments(None, "repos/a/b/pulls/1/reviews");
+        assert_eq!(
+            arguments,
+            [
+                "api",
+                "--method",
+                "POST",
+                "repos/a/b/pulls/1/reviews",
+                "--input",
+                "-"
+            ]
+        );
+        let refused = br#"{"message":"Unprocessable Entity",
+            "errors":["Can not approve your own pull request",{"message":"x\u001by"}]}"#;
+        assert_eq!(
+            reasons(refused).map(|error| error.to_string()),
+            Some("GitHub: Can not approve your own pull request; x\u{b7}y".to_owned())
+        );
+        assert!(reasons(b"not json").is_none());
     }
 
     #[test]

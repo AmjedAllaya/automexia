@@ -1,5 +1,6 @@
 //! The keyboard screen: keys in, questions to GitHub out.
 
+mod compose;
 pub mod content;
 pub mod model;
 pub mod view;
@@ -15,7 +16,7 @@ use automexia_git_screen::screen::terminal::Terminal;
 use automexia_git_screen::text::printable;
 
 use crate::gh::{Error, Source};
-use crate::{inbox, pull};
+use crate::{inbox, pull, submit};
 
 use model::{Effect, Model, Notice};
 
@@ -31,6 +32,35 @@ pub fn now() -> u64 {
 
 fn source(sources: &[Source], account: usize) -> Result<&Source, Error> {
     sources.get(account).ok_or(Error::Unreadable("the account"))
+}
+
+/// Send a review, then go on to the next one that waits.
+fn send(
+    model: &mut Model,
+    sources: &[Source],
+    account: usize,
+    repository: &str,
+    number: u64,
+    review: &submit::Review,
+) -> Result<(), Error> {
+    let github = source(sources, account)?.github.as_ref();
+    submit::send(github, repository, number, review)?;
+    model.sent(repository, number);
+    let mut done = format!(
+        "Sent: you {} {repository}#{number}.",
+        review.decision.done()
+    );
+    // It is sent whatever happens next, so that is said either way.
+    if let Some((account, repository, number)) = model.next_review() {
+        match open(model, sources, account, &repository, number) {
+            Ok(()) => done.push_str(" This is the next one."),
+            Err(error) => {
+                done.push_str(&format!(" The next one could not be read: {error}"));
+            }
+        }
+    }
+    model.notice = Some(Notice::Info(done));
+    Ok(())
 }
 
 fn open(
@@ -91,6 +121,12 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
             repository,
             number,
         } => open(model, sources, *account, repository, *number),
+        Effect::Send {
+            account,
+            repository,
+            number,
+            review,
+        } => send(model, sources, *account, repository, *number, review),
         Effect::Browse {
             account,
             repository,
