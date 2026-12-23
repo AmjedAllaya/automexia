@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from source_map import copy_tree
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('ssh_boundaries', HERE/'check_ssh_boundaries.py')
@@ -19,9 +20,8 @@ class Boundaries(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
-        package = HERE.parents[1]/'automexia-ssh-integration'
-        shutil.copytree(package, self.root/'automexia-ssh-integration', ignore=shutil.ignore_patterns('__pycache__','target'))
-        shutil.copytree(HERE.parents[1]/'automexia-terminal-protocol', self.root/'automexia-terminal-protocol', ignore=shutil.ignore_patterns('__pycache__','target'))
+        for package in ('automexia-ssh-integration', 'automexia-terminal-protocol'):
+            copy_tree(HERE.parents[1], package, self.root, ignore=shutil.ignore_patterns('__pycache__','target'))
         self.write('apps/automexia-terminal/src/context/launch_broker.rs',
             'pub const MANAGED_SESSION_LAUNCH_ENABLED: bool = false;\nconst _: () = assert!(!MANAGED_SESSION_LAUNCH_ENABLED);')
         self.write('apps/automexia-terminal/src/automexia/ssh_integration.rs', '"enhanced_execution_enabled": false')

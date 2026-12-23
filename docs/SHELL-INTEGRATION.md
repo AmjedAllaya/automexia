@@ -119,6 +119,14 @@ persist shell history.
 The terminal owns stable context/path rows; the native shell editor owns its
 editable command and cursor. Context decoration does not insert command text.
 
+Bash and Zsh measure a prompt in the shell's own character set, while the
+terminal always reads UTF-8. In the `C` locale, in a locale that is not installed,
+or in a non-UTF-8 character set, the integration tells the editor that the lambda
+is one column wide, so a long command line wraps where the terminal wraps it. It
+checks this before every prompt, so changing `LC_ALL` inside a session needs no
+restart, and it changes no locale setting. A dumb Zsh terminal cannot take the
+hint. `tools/ci/test_prompt_width.py` covers both shells.
+
 CMD publishes a short identity reference on every prompt to stay below its
 511-character prompt-format limit. Long user and executable names are registered
 once per identity in the terminal's bounded metadata map. Nested shells restore
@@ -138,6 +146,12 @@ setting to restore publication. CMD retains application-inherited discovery
 because its native PROMPT cannot encode changing environment values. See
 [prompt context assurance](PROMPT-CONTEXT-ASSURANCE.md) for supported behavior,
 privacy, native tests, benchmarks and external verification requirements.
+
+A prompt starts on its own line. When an `OSC 133;A` mark arrives at the first
+column, the terminal also ends a soft wrap coming from the row above, so a later
+resize cannot join the new prompt onto output that did not end in a newline (for
+example after zsh's `PROMPT_SP` padding). `OSC 133;P` leaves wraps unchanged,
+because shells use it to repaint rows of a prompt that is already on screen.
 
 ### Native command completion
 
@@ -296,6 +310,8 @@ xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp" \
 
 The driver requires Xvfb, xauth, xdotool, ImageMagick, and all three shells.
 CI uses Mesa lavapipe for Vulkan; it rejects an unexpected CPU fallback.
+`--hide-gpu` instead leaves Vulkan configured, hides every driver and requires
+the CPU fallback to start and pass the same scenarios.
 Add `--backend webgpu` to a build with the `wgpu` feature to check WGPU separately.
 These scenarios do not certify every Wayland compositor, hardware GPU or physical
 display scale.

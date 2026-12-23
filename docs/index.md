@@ -60,7 +60,9 @@ These guides cover current behavior, configuration, development, and release sta
 | Manual workflows | [Manual feature testing](MANUAL-FEATURE-TESTING.md) |
 | Release trust | [Release trust](RELEASE-TRUST.md) |
 | Weekly release train | [Release train runbook](RELEASE-TRAIN.md) |
+| In-app updates | [Updates guide](UPDATES.md) and [threat model](UPDATES-THREAT-MODEL.md) |
 | Linux distribution | [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) |
+| Installers, package managers and code signing | [Package channels](PACKAGE-CHANNELS.md) |
 
 ## Contributor documentation
 

@@ -1,12 +1,11 @@
 name: Main policy
-# CI shares one concurrency group per branch, so when merges land close
-# together GitHub cancels the older pending run of main. A merge that two pull
-# requests each passed on their own base can then be red with no run of its own
-# to say so; the failure surfaced several merges later, on someone else's pull
-# request. This workflow runs the cheap Python policy suite once for every
+# A merge that two pull requests each passed on their own base can still be red
+# on main, and the full CI run of that commit can wait a long time for hosted
+# runners. This workflow runs the cheap Python policy suite once for every
 # commit that reaches main, each in its own concurrency group, so a bad merge is
-# reported on the commit that caused it. It compiles nothing. Set the repository
-# variable AUTOMEXIA_MAIN_POLICY to `off` to stop it. See docs/CI-ASSURANCE.md.
+# reported early on the commit that caused it. It compiles nothing. Set the
+# repository variable AUTOMEXIA_MAIN_POLICY to `off` to stop it. See
+# docs/CI-ASSURANCE.md.
 on:
   push:
     branches: [main]

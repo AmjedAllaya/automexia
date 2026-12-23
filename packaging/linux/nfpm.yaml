@@ -34,6 +34,11 @@ contents:
     expand: true
     file_info:
       mode: 0755
+  - src: ${AUTOMEXIA_UPDATE_HELPER_BINARY}
+    dst: /usr/bin/automexia-update-helper
+    expand: true
+    file_info:
+      mode: 0755
   - src: packaging/linux/automexia-terminal.desktop
     dst: /usr/share/applications/automexia-terminal.desktop
     file_info:
@@ -73,6 +78,22 @@ contents:
   - src: shell-integration/
     dst: /usr/share/automexia/shell-integration
     type: tree
+  - src: ${AUTOMEXIA_DEB_RECEIPT}
+    dst: /usr/share/automexia/install-receipt.json
+    expand: true
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: ${AUTOMEXIA_RPM_RECEIPT}
+    dst: /usr/share/automexia/install-receipt.json
+    expand: true
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: packaging/linux/io.github.AmjedAllaya.AutomexiaTerminal.policy
+    dst: /usr/share/polkit-1/actions/io.github.AmjedAllaya.AutomexiaTerminal.policy
+    file_info:
+      mode: 0644
   - src: ${AUTOMEXIA_TERMINFO_ROOT}/
     dst: /usr/share/terminfo
     type: tree
@@ -117,6 +138,14 @@ overrides:
       - libfreetype6
       - libgcc-s1
       - libstdc++6
+      # Loaded when the window opens, so package tools cannot discover them.
+      - libvulkan1
+      - libwayland-client0
+      - libx11-6
+      - libx11-xcb1
+      - libxi6
+      - libxkbcommon0
+      - libxkbcommon-x11-0
   rpm:
     depends:
       - fontconfig
@@ -124,6 +153,13 @@ overrides:
       - glibc
       - "libgcc_s.so.1()(64bit)"
       - "libstdc++.so.6()(64bit)"
+      - "libvulkan.so.1()(64bit)"
+      - "libwayland-client.so.0()(64bit)"
+      - "libX11.so.6()(64bit)"
+      - "libX11-xcb.so.1()(64bit)"
+      - "libXi.so.6()(64bit)"
+      - "libxkbcommon.so.0()(64bit)"
+      - "libxkbcommon-x11.so.0()(64bit)"
 rpm:
   compression: xz
 deb:

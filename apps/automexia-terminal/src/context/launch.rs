@@ -134,6 +134,11 @@ impl SessionLaunchDescriptor {
         self.starting_directory.as_deref()
     }
 
+    /// The session starts where one with no requested folder would.
+    pub(crate) fn clear_starting_directory(&mut self) {
+        self.starting_directory = None;
+    }
+
     pub fn is_wsl(&self) -> bool {
         matches!(self.kind, SessionKind::Wsl(_))
     }

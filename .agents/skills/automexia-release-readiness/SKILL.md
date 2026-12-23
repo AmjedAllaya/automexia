@@ -51,6 +51,16 @@ Use `$automexia-isolated-validation` to separate builder images from clean custo
 
 Exercise both first installation and supported upgrade/restart/uninstall paths with fictional data. Verify useful behavior and persistence, not just a process exit code or version string. Missing native evidence remains missing even when an archive extracts or a cross-build succeeds.
 
+## Weekly train mode
+
+A weekly alpha follows `../../../docs/RELEASE-TRAIN.md`; read its status lines and
+only the checklist for the day. The week's issue holds the go/no-go report: treat
+`not run` and `unknown` as not passed, and never turn a row green by editing a
+check. Read-only commands (`release_train.py`, `release_metrics.py`, a `--dry-run`
+report) are inspection. Dispatching the train or the release build, merging the
+release pull request and publishing are separate external actions that each need
+authorization.
+
 ## Readiness sequence
 
 Apply only stages required by the requested release action:

@@ -15,10 +15,10 @@ use automexia_ui_model::information_bar::{
 };
 use rio_backend::config::{
     presentation::{
-        HighlightStyle, Rgb, Rgba, TableAppearance, TableBanding, TableBorderStyle,
-        TagStyle, TimestampAppearance, TimestampDateFormat, TimestampPosition,
-        WindowControlProfile, WindowControlStyle, WindowControlWeight,
-        WindowControlsAppearance,
+        CommandSpacing, HighlightStyle, Rgb, Rgba, SpacingLines, TableAppearance,
+        TableBanding, TableBorderStyle, TagStyle, TimestampAppearance,
+        TimestampDateFormat, TimestampPosition, WindowControlProfile, WindowControlStyle,
+        WindowControlWeight, WindowControlsAppearance,
     },
     theme::AppearanceTheme,
     Config,
@@ -158,6 +158,11 @@ fn preference_child_write() {
                     ..Default::default()
                 },
                 information_bar: custom_information_bar(),
+                spacing: CommandSpacing {
+                    between_commands: SpacingLines::new(2),
+                    below_information_bar: SpacingLines::new(1),
+                    above_timestamp: SpacingLines::new(3),
+                },
             },
             extension_features: vec![ExtensionFeaturePreference {
                 id: DEVOPS_CONTEXT_STATUS_ID.into(),
@@ -340,6 +345,9 @@ fn saved_preferences_survive_real_process_restart_and_reset_without_config_mutat
         [51, 68, 85, 102]
     );
     assert!(!effective.presentation.command_output.pulse);
+    assert_eq!(effective.presentation.spacing.between_commands(), 2);
+    assert_eq!(effective.presentation.spacing.below_information_bar(), 1);
+    assert_eq!(effective.presentation.spacing.above_timestamp(), 3);
     assert_eq!(
         restarted.preferences.visual.information_bar,
         custom_information_bar()
@@ -397,7 +405,7 @@ fn legacy_v4_import_survives_restart_and_keeps_kubernetes_independent() {
     // Create fixture permissions through the real private writer, then retain
     // only fields supported by the predecessor. This is test data, not migration.
     write_to_root(root.path(), &legacy).unwrap();
-    let current = root.path().join("state/user-preferences-v17.toml");
+    let current = root.path().join("state/user-preferences-v18.toml");
     let previous = root.path().join("state/user-preferences-v4.toml");
     let mut fixture: toml::Value =
         toml::from_str(&std::fs::read_to_string(&current).unwrap()).unwrap();

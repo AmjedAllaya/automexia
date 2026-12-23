@@ -7,8 +7,9 @@ import unittest
 from pathlib import Path
 
 import release_identity as identity
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 
 
 class ReleaseIdentityTests(unittest.TestCase):
@@ -362,7 +363,7 @@ class ReleaseIdentityTests(unittest.TestCase):
                 for runtime in build.RUNTIMES:
                     for folder in (left, right):
                         (folder / (runtime + suffix)).write_bytes(b"identical payload")
-                self.assertEqual(len(build.compare_binaries(left, right, target)), 4)
+                self.assertEqual(len(build.compare_binaries(left, right, target)), 5)
                 for runtime in build.RUNTIMES:
                     changed = right / (runtime + suffix)
                     changed.write_bytes(b"different payload")

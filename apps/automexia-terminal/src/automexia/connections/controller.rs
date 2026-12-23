@@ -260,6 +260,12 @@ fn stepped_index(current: usize, delta: isize, count: usize) -> Option<usize> {
 }
 
 impl ConnectionHubController {
+    /// The runtime that holds the saved connections. Other surfaces read saved
+    /// hosts from it; only this controller changes them.
+    pub fn runtime(&self) -> &ConnectionHubRuntime {
+        &self.runtime
+    }
+
     pub fn new(runtime: ConnectionHubRuntime) -> Self {
         let runtime_snapshot = runtime.snapshot();
         let query = ConnectionCatalogQuery::default();
@@ -505,6 +511,32 @@ impl ConnectionHubController {
 
     pub fn report_direct_openssh_diagnostic(&mut self, diagnostic: &'static str) {
         self.direct_openssh_diagnostic = Some(diagnostic);
+    }
+
+    /// The connection list is showing with a row highlighted and nothing else
+    /// owns the screen, so Insert and Copy can act on that row.
+    pub fn row_actions_available(&self) -> bool {
+        self.active
+            && self.catalog_controls_visible()
+            && !self.scan_notes_open
+            && self.selected_entry().is_some()
+    }
+
+    /// The command for the highlighted connection, for Insert and Copy straight
+    /// from the list. It is prepared by the same checks as a review, and a
+    /// connection that cannot be prepared says so instead.
+    pub fn selected_openssh_command(&mut self) -> Option<String> {
+        if !self.row_actions_available() {
+            return None;
+        }
+        let id = self.selected_entry()?.summary.id.clone();
+        match self.runtime.prepare_direct_openssh(&id) {
+            Ok(prepared) => Some(prepared.user_owned_command()),
+            Err(_) => {
+                self.direct_openssh_diagnostic = Some("connection-row-unprepared");
+                None
+            }
+        }
     }
 
     pub fn focus_search(&mut self) {
@@ -1023,7 +1055,7 @@ impl ConnectionHubController {
         if let Some(editor) = &self.profile_editor {
             if !editor.text_focused()
                 || value.len() > 1024
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1034,7 +1066,7 @@ impl ConnectionHubController {
             if editor.pending.is_some()
                 || !editor.text_focused()
                 || value.len() > 1024
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1078,7 +1110,7 @@ impl ConnectionHubController {
         }
         if let Some(editor) = self.tag_editor.as_ref() {
             if editor.len().saturating_add(value.len()) > MAX_CATALOG_QUERY_BYTES
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1109,7 +1141,7 @@ impl ConnectionHubController {
         if let Some(editor) = &mut self.profile_editor {
             if !editor.text_focused()
                 || value.len() > 1024
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1121,7 +1153,7 @@ impl ConnectionHubController {
             if editor.pending.is_some()
                 || !editor.text_focused()
                 || value.len() > 1024
-                || value.chars().any(unsafe_metadata_character)
+                || value.chars().any(automexia_text::is_forbidden)
             {
                 return false;
             }
@@ -1990,7 +2022,7 @@ impl ConnectionHubController {
             return false;
         };
         if current.len().saturating_add(value.len()) > MAX_CATALOG_QUERY_BYTES
-            || value.chars().any(unsafe_metadata_character)
+            || value.chars().any(automexia_text::is_forbidden)
         {
             return false;
         }
@@ -2280,16 +2312,6 @@ fn pop_grapheme(text: &mut String) {
     if let Some((start, _)) = text.grapheme_indices(true).next_back() {
         text.truncate(start);
     }
-}
-
-pub(super) fn unsafe_metadata_character(character: char) -> bool {
-    let codepoint = character as u32;
-    character.is_control()
-        || codepoint == 0x061c
-        || (0x200b..=0x200f).contains(&codepoint)
-        || (0x202a..=0x202e).contains(&codepoint)
-        || (0x2060..=0x206f).contains(&codepoint)
-        || codepoint == 0xfeff
 }
 
 fn current_platform() -> PlatformFamily {
@@ -2593,6 +2615,53 @@ mod tests {
         );
         assert_eq!(presentation.view.route, HubRoute::Results);
         assert!(presentation.direct_openssh_review.is_none());
+    }
+
+    #[test]
+    fn insert_and_copy_prepare_the_highlighted_row_without_opening_its_review() {
+        let temporary = tempfile::tempdir().unwrap();
+        let config = temporary.path().join("config");
+        std::fs::write(
+            &config,
+            b"Host private-alias-canary\n  HostName public.example.invalid\n",
+        )
+        .unwrap();
+        let runtime = ConnectionHubRuntime::open_at_root(temporary.path());
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let grant = automexia_devops_ssh::InventoryGrant::new(
+            "test-user-config",
+            temporary.path(),
+            [&config],
+            GrantKind::User,
+        )
+        .unwrap();
+        assert!(runtime.request_explicit_scan(vec![grant]) > 0);
+        assert!(runtime.wait_for_settled(Duration::from_secs(5)));
+        let mut controller = ConnectionHubController::new(runtime);
+        assert!(controller.selected_openssh_command().is_none());
+
+        controller.open("terminal-grid");
+        let command = controller.selected_openssh_command().unwrap();
+        assert!(command.starts_with("ssh "));
+        assert!(command.ends_with(" private-alias-canary"));
+        assert!(!command.contains(['\n', '\r']), "nothing may press Enter");
+        assert_eq!(controller.route(), HubRoute::Results);
+        assert!(controller.direct_openssh_preparation().is_none());
+
+        // Not behind a dialog, and not from a review, which has its own.
+        let _ = controller.begin_selected_tag_editor();
+        assert!(controller.tag_editor_is_active());
+        assert!(controller.selected_openssh_command().is_none());
+        controller.cancel_tag_editor();
+        assert!(controller.begin_literal_destination_entry());
+        assert!(controller.selected_openssh_command().is_none());
+        controller.cancel_literal_destination_entry();
+        controller.handle_key(HubKey::Enter, Box::new(|| {}));
+        assert!(!controller.row_actions_available());
+        controller.close();
+
+        controller.open_ssh_picker("terminal-grid");
+        assert_eq!(controller.selected_openssh_command(), Some(command));
     }
 
     #[test]

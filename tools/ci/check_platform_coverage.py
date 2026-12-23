@@ -11,9 +11,10 @@ import sys
 from typing import Any
 
 import yaml
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 WORKFLOW_ROOT = ROOT / ".github" / "workflows"
 MACOS_BUILD_SCRIPT = ROOT / "apps" / "automexia-terminal" / "build.rs"
 WINDOWS_RELEASE_TRUST_SCRIPT = ROOT / "tools" / "ci" / "test_release_trust_windows.ps1"
@@ -189,10 +190,12 @@ def validate_ci(workflow: dict[str, Any]) -> None:
         ),
         "CI pr-policy must collect exact-head approvals and run the pull request policy",
     )
+    # Only the step that runs the policy counts: another step's environment
+    # must not stand in for a value the policy step lost.
+    policy_step = step_for_command(pr_policy, "python3 tools/ci/check_pr_policy.py")
     pr_policy_env = {
         key: str(value)
-        for step in steps(pr_policy)
-        for key, value in (step.get("env") or {}).items()
+        for key, value in ((policy_step or {}).get("env") or {}).items()
     }
     require(
         pr_policy_env.get("PROTECTED_REVIEW_MODE")
@@ -1207,19 +1210,20 @@ def validate_windows_release_trust_contract(source: str) -> None:
     # All packaged runtimes must survive both the exact ZIP allowlist and the
     # extraction/version-check loop. A name elsewhere (including a comment)
     # does not establish either boundary. Execution fixtures cover the reader.
-    runtime_names = {"automexia.exe", "amx.exe", "automexia-suggestion-helper.exe", "automexia-ssh-helper.exe"}
+    runtime_names = {"automexia.exe", "amx.exe", "automexia-suggestion-helper.exe", "automexia-ssh-helper.exe",
+                     "automexia-update-helper.exe"}
     allowlist = re.search(r"\$expectedFiles\s*=\s*@\((.*?)\)", source, re.DOTALL)
     require(
         allowlist is not None
         and runtime_names.issubset(set(re.findall(r"'([^']*)'", allowlist.group(1)))),
-        "Windows release trust ZIP allowlist must require all four runtime executables",
+        "Windows release trust ZIP allowlist must require all five runtime executables",
     )
     runtime_loops = re.findall(
         r"foreach\s*\(\s*\$runtime\s+in\s+@\((.*?)\)\s*\)", source, re.DOTALL
     )
     require(
         any(set(re.findall(r"'([^']*)'", names)) == runtime_names for names in runtime_loops),
-        "Windows release trust must verify and return all four runtime executables",
+        "Windows release trust must verify and return all five runtime executables",
     )
     lowered = source.casefold()
     require(

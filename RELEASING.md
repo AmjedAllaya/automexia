@@ -87,6 +87,19 @@ names. Published immutable assets, including `0.0.1_alpha`, keep their original
 names, URLs and signed metadata. Owner-authorized display labels and release-note
 clarifications can make those downloads clearer without replacing them.
 
+### Update information
+
+Each alpha also carries `update-info.json`, which lists what the release changes
+in a form software can read. `tools/ci/update_info.py` generates it from that
+version's [release notes](docs/public-release/notes) before the checksums, so
+`SHA256SUMS` and its signature cover it, and the owner publisher refuses a bundle
+whose file is missing or describes another version or commit.
+
+It takes the introduction as the summary and the highlights as the changes. A
+release build fails when the title names another version or a highlight is still
+marked `DRAFT`; a rehearsal only warns. Links and code marks are removed, and
+control or invisible characters fail the build.
+
 ## Release preparation
 
 For local release preparation, run the helper with the workspace version, which
@@ -287,6 +300,12 @@ review requirements; preparing an Automexia alpha must not relabel them as new
 registry releases or create replacement audit exemptions.
 
 ## Dispatching the first alpha
+
+Alphas follow the [weekly release train](docs/RELEASE-TRAIN.md): it prepares the
+release pull request and rehearses it, and on Sunday a person merges it, then
+builds and publishes as described here. The [checklists](docs/RELEASE-TRAIN.md#checklists)
+give the order. The same steps release by hand at any other time, for example for
+a fix that cannot wait.
 
 After the workflow implementation has passed CI and merged to main, run
 `first-alpha.yml` from main with `acknowledgement=unsigned-first-alpha`.

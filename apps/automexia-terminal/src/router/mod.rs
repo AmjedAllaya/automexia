@@ -305,7 +305,7 @@ impl Route<'_> {
             .screen
             .renderer
             .confirm_quit
-            .recovery_key(key_event)
+            .question_key(key_event)
         {
             self.request_overlay_redraw();
             return RouteKeyIntent::Consumed;

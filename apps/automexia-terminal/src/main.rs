@@ -35,6 +35,7 @@ mod settings_catalog;
 mod settings_configuration;
 mod settings_general_catalog;
 mod settings_view;
+mod settings_wsl;
 mod table_view;
 #[cfg(test)]
 mod visual_quality;
@@ -230,6 +231,13 @@ fn execute_cli_command(
         CliCommand::Workspaces(command) => {
             automexia::connections::execute_workspaces_command(command)
         }
+        CliCommand::Update(command) => {
+            let code = automexia::update_check::execute(command)?;
+            if code != 0 {
+                std::process::exit(i32::from(code));
+            }
+            Ok(())
+        }
         CliCommand::Config(command) => {
             let code = automexia::config_check::execute(command)?;
             if code != 0 {
@@ -400,7 +408,7 @@ fn list_compatibility_keybinds(
     };
 
     let mut config = if args.effective {
-        rio_backend::config::Config::try_load().unwrap_or_default()
+        rio_backend::config::Config::try_load_settings().unwrap_or_default()
     } else {
         rio_backend::config::Config::default()
     };
@@ -720,6 +728,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         if let Some(working_dir_cli) = args.window_options.terminal_options.working_dir {
+            let working_dir_cli = rio_backend::config::working_dir::expand_home(
+                &working_dir_cli,
+                dirs::home_dir().as_deref(),
+            );
+
             // Use dunce::canonicalize on Windows to avoid UNC paths (\\?\)
             // which break many tools like Neovim and Bun
             #[cfg(target_os = "windows")]
@@ -727,8 +740,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             #[cfg(not(target_os = "windows"))]
             let canonicalize_fn = std::fs::canonicalize;
 
-            config.working_dir = match canonicalize_fn(&working_dir_cli).and_then(
-                |path| {
+            config.working_dir =
+                match canonicalize_fn(&working_dir_cli).and_then(|path| {
                     if path.is_dir() {
                         path.into_os_string().into_string().map_err(|_| {
                             std::io::Error::new(
@@ -742,14 +755,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "Path is not a directory",
                         ))
                     }
-                },
-            ) {
-                Ok(canonical_path) => Some(canonical_path),
-                Err(e) => {
-                    tracing::warn!("Failed to set working directory '{}': {}. Using default instead.", working_dir_cli, e);
-                    None
-                }
-            };
+                }) {
+                    Ok(canonical_path) => Some(canonical_path),
+                    // Kept so that the first session says why it did not start
+                    // there; it then starts in the default folder. Made absolute
+                    // while the folder it is relative to is still the current one.
+                    Err(e) => {
+                        tracing::warn!(
+                            "Failed to set working directory '{}': {}.",
+                            working_dir_cli,
+                            e
+                        );
+                        Some(
+                            std::path::absolute(&working_dir_cli)
+                                .ok()
+                                .and_then(|path| path.into_os_string().into_string().ok())
+                                .unwrap_or(working_dir_cli),
+                        )
+                    }
+                };
         }
 
         config.title.placeholder = args.window_options.terminal_options.title_placeholder;

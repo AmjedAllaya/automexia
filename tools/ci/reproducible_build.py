@@ -13,7 +13,8 @@ import tarfile
 import tempfile
 import time
 
-RUNTIMES = ("automexia", "amx", "automexia-suggestion-helper", "automexia-ssh-helper")
+RUNTIMES = ("automexia", "amx", "automexia-suggestion-helper", "automexia-ssh-helper",
+            "automexia-update-helper")
 TARGETS = frozenset(("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
                      "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc",
                      "x86_64-apple-darwin", "aarch64-apple-darwin"))
@@ -153,7 +154,7 @@ def run(root: Path, target: str, output: Path, reference: Path | None = None) ->
     finally:
         if temporary_output is not None:
             temporary_output.unlink(missing_ok=True)
-    print(f"PASS: four unsigned runtimes are byte-identical on {target}")
+    print(f"PASS: five unsigned runtimes are byte-identical on {target}")
 
 
 def main() -> None:

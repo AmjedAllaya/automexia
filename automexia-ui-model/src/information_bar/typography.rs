@@ -52,10 +52,9 @@ impl TagTypography {
             && self.padding_y.is_none_or(|v| v <= 8)
             && self.icon_gap.is_none_or(|v| v <= 16)
             && self.family.as_ref().is_none_or(|v| {
-                !v.trim().is_empty() && v.len() <= 128 && !v.chars().any(|c| {
-                    c.is_control()
-                        || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-                })
+                !v.trim().is_empty()
+                    && v.len() <= 128
+                    && !v.chars().any(automexia_text::is_forbidden)
             })
     }
     pub fn over(&self, shared: &Self) -> Self {
