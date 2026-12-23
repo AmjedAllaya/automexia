@@ -671,6 +671,10 @@ open **Customizations → Terminal Appearance → Theme**.
   Enter to edit. **Save copy** adds your palette to the local library and applies it.
 - **Import** adds a validated TOML palette to the library; **Export** saves the
   current palette as a TOML file. **Refresh** discovers local changes.
+- **Delete** (or the Delete key) appears for your local themes and asks for a
+  second press. The file is renamed to `<name>.toml.removed` in `themes/`, so
+  renaming it back restores the theme. A theme that `config.toml` names is kept
+  until you choose another there. Colors you have applied stay applied.
 - **Use configuration** removes the UI theme override and follows `config.toml`.
 
 The applied theme stays in its normal library position with a full-card highlight

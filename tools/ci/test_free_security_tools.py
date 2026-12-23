@@ -14,9 +14,10 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 SPEC = importlib.util.spec_from_file_location("github_free_assurance", ROOT / "tools/ci/github_free_assurance.py")
 assert SPEC and SPEC.loader
 ASSURANCE = importlib.util.module_from_spec(SPEC)

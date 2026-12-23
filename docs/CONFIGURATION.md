@@ -48,6 +48,13 @@ The main file must be a regular UTF-8 file no larger than 4 MiB. Each theme
 must be a regular UTF-8 file no larger than 1 MiB. Parse/read/theme failure is
 reported and runtime reload keeps the last known-good configuration.
 
+At startup there is no earlier configuration to keep, so a theme that cannot be
+used costs only its colors: the shell, keys, fonts and every other setting still
+apply, with the colors the configuration has without that theme. The same holds
+for an unreadable `[colors]` table. The report names the theme, the line and the
+color to fix. An error anywhere else in `config.toml` still starts Automexia with
+default settings.
+
 ## Settings coverage and ownership
 
 Open Settings from the command palette. Search stays at the top; the catalog groups
@@ -365,7 +372,9 @@ weight = 400
 
 `regular`, `bold`, `italic`, and `bold-italic` each accept `family`, `style`,
 and optional CSS-style `weight` (100…900). `style` is `"default"`, `false` to
-reuse regular, or a named face style. `symbol-map` entries use `start`, `end`,
+reuse regular, or a named face style. On macOS a named style draws that exact
+face, including a named instance of a variable font or a face inside a font
+collection. `symbol-map` entries use `start`, `end`,
 and `font-family` Unicode ranges. The default family is Cascadia Code and the
 default size is 18 pt. Runtime `Ctrl`/`Cmd` zoom applies to every open pane and
 window and is restored on the next launch. Reset clears the saved font override
@@ -861,11 +870,28 @@ digest; this does not renew publisher signature trust after local profile tamper
 | `renderer.strategy` | `Events` or `Game` / `Events` | Event-driven rendering avoids continuous idle work. |
 | `renderer.disable-unfocused-render` | bool / `false` | Stop repainting unfocused windows; may delay purely visual idle updates. |
 | `renderer.disable-occluded-render` | bool / `false` | Stop repainting fully occluded windows. |
-| `renderer.use-cpu` | bool / `false` | Experimental solid-quad/glyph fallback; image overlays, filters, advanced underlines, and rounded corners are not fully equivalent. |
+| `renderer.use-cpu` | bool / `false` | Experimental solid-quad/glyph fallback; image overlays, filters, advanced underlines, and rounded corners are not fully equivalent. Linux also switches to it on its own when Vulkan cannot start; see below. |
 | `renderer.filters` | filter array / `[]` | WGPU-only shader filters. Treat third-party shader code as untrusted review input. |
 | `keyboard.disable-ctlseqs-alt` | bool / macOS true, others false | Use conventional Alt/Option word sequences instead of modified control sequences. |
 | `keyboard.ime-cursor-positioning` | bool / `true` | Place the Input Method Editor popup at the live cursor. |
 | `keyboard.forward-to-ime-modifier-mask` | modifier array / all four | Modifier set eligible for macOS IME forwarding. |
+
+### Linux without Vulkan 1.3
+
+The native Linux renderer needs the Vulkan loader (`libvulkan.so.1`) and a driver
+that offers Vulkan 1.3 for the window. Many virtual machines, containers, remote
+desktop sessions and older GPUs have neither. Automexia then starts with the CPU
+renderer, keeps the window opaque, and prints one line to standard error that
+names the reason. Nothing in your configuration or system is changed.
+
+To get GPU rendering back, install or update the Vulkan driver your distribution
+ships for your GPU. To stay on the CPU renderer and skip the GPU check at
+startup, set:
+
+```toml
+[renderer]
+use-cpu = true
+```
 
 ## Titles and developer logging
 
@@ -883,7 +909,15 @@ A named theme lives at `themes/<name>.toml`. The built-in themes need no file:
 `aurora-night`, `solar-dusk`, `forest-operator`, `arctic-glass`, `arctic-day`,
 `obsidian-mist`, `catppuccin-mocha` and `catppuccin-latte` load by name. A file
 with one of those names in `themes/` takes their place, and a broken one is
-reported instead of falling back to the bundled palette.
+reported instead of falling back to the bundled palette. `theme`,
+`adaptive-theme`, platform overrides and named profiles all look a name up this
+way. Dots are part of a name (`theme = "solar.v2"` reads `themes/solar.v2.toml`),
+a trailing `.toml` is accepted, and `"team/dark"` reads a subfolder.
+
+A theme may set only some colors. The others take the default dark palette, or,
+when its `background` is light, the colors of `arctic-day`, so a small light
+theme does not get white tab titles or near-white text. The `dim-*` colors and
+`light-foreground` follow your own colors when left out.
 
 ```toml
 [colors]

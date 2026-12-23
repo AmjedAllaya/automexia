@@ -1346,6 +1346,15 @@ the test does not leak a blocked writer. The final-tail regression waits for
 native EOF before reading, compares exact retained bytes through 1/7/14/64-byte
 reads, and checks empty reads between chunks.
 
+Pane close must not depend on the program in the pane. One regression fills the
+input pipe until the writer worker is blocked in its native write and requires
+the drop to finish within five seconds; it closes the read end before it
+asserts, so a failing baseline leaves no thread behind. Another drops many new
+readers whose pipes stay silent. The ring tests require a message that crosses
+the 64 KiB wrap to be accepted and delivered by one call each. A real ConPTY case
+closes a silent and an output-flooding program that never read their input. The
+pull-request Windows job runs these with the rest of the library tests.
+
 The real ConPTY regression runs a bounded profile-free PowerShell output
 fixture, observes ring saturation, then exercises explicit shutdown and fallback
 drop twice each. It captures the exact process handle before close and verifies
@@ -1470,6 +1479,15 @@ runs 200 seeds by default and names the seed and the last bursts when it fails,
 so a failure reproduces. Changing the cursor's visibility, shape or blinking is
 damage of the cursor row (`cursor_style_tests`), and repeating the current style
 is not.
+
+Synchronized output (`CSI ? 2026 h`, and the older `DCS = 1 s` form) has parser
+tests in `rio-vt`. Output that arrives before the begin marker in the same read
+is applied at once, and everything after the marker is held until the end marker,
+the 150 ms timeout or the 2 MiB limit. The tests split a stream at every byte to
+show that the result does not depend on where PTY reads end, and a PTY worker
+test shows that a program which exits inside an update keeps its last output.
+The `sync_frames` case of the `vt_input` benchmark measures framed redraws in
+reads of the worker's size.
 
 Kitty Unicode placeholders have their own tests in `rio-vt`
 (`kitty_upload_tests`, `ansi::kitty_virtual`, `ansi::graphics::kitty_texture_tests`),
