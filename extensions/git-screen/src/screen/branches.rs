@@ -14,6 +14,8 @@ pub struct Branches {
     /// What is said beside the selected branch.
     pub about: About,
     pub scroll: usize,
+    /// The branch marked to be compared with another.
+    pub marked: Option<String>,
 }
 
 impl Branches {
@@ -25,6 +27,12 @@ impl Branches {
     pub fn update(&mut self, list: Vec<Branch>) {
         let previous = self.branch().map(|branch| branch.reference.clone());
         self.list = list;
+        let gone = self.marked.as_ref().is_some_and(|marked| {
+            !self.list.iter().any(|branch| &branch.reference == marked)
+        });
+        if gone {
+            self.marked = None;
+        }
         self.selected = previous
             .and_then(|reference| {
                 self.list
@@ -75,6 +83,10 @@ impl Model {
             Key::PageUp | Key::Control('u') if reading => {
                 branches.scroll_to(branches.scroll.saturating_sub(page));
             }
+            Key::Escape if branches.marked.is_some() => {
+                branches.marked = None;
+                self.say("Unmarked.");
+            }
             Key::Char('j') | Key::Down => branches.move_to(branches.selected + 1),
             Key::Char('k') | Key::Up => {
                 branches.move_to(branches.selected.saturating_sub(1));
@@ -100,6 +112,7 @@ impl Model {
             Key::Char('u') => self.ask_update(),
             Key::Char('d') => self.ask_delete(),
             Key::Char('D') => self.ask_tidy(),
+            Key::Char('=') => return self.ask_compare(),
             _ => {}
         }
         None

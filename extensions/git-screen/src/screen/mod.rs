@@ -4,6 +4,7 @@
 pub mod blame;
 pub mod branches;
 mod branches_view;
+pub mod compare;
 pub mod editor;
 pub mod history;
 mod history_view;
@@ -20,6 +21,8 @@ pub mod view;
 mod blame_tests;
 #[cfg(test)]
 mod branch_tests;
+#[cfg(test)]
+mod compare_tests;
 #[cfg(test)]
 mod conflict_tests;
 #[cfg(test)]
@@ -51,10 +54,12 @@ use crate::actions::{self, Failure};
 use crate::blame as annotate;
 use crate::branches as branch;
 use crate::command::HostFacts;
+use crate::compare as versus;
 use crate::conflict::{self, Conflicted, Side};
 use crate::diff::{self, Diff};
 use crate::git::Git;
 use crate::history as log;
+use crate::screen::compare::Shown as Compared;
 use crate::stash;
 use crate::status::{RepoPath, Status};
 use crate::undo::{self, Journal, Step, Way};
@@ -270,6 +275,36 @@ impl<'host> Session<'host> {
         self.load_history(entered);
         self.load_branches(entered);
         self.load_stashes(entered);
+        self.load_compared();
+    }
+
+    /// Load the change a comparison shows, when the file or the look moved.
+    fn load_compared(&mut self) {
+        let Mode::Compare(shown) = &mut self.model.mode else {
+            return;
+        };
+        let asked = (shown.selected, shown.look);
+        if shown.loaded != Some(asked) {
+            shown.diff = versus::change(&self.git, &shown.comparison, asked.0, asked.1);
+            shown.loaded = Some(asked);
+            shown.scroll = 0;
+        }
+    }
+
+    fn compare(&mut self, first: &str, second: &str) -> Result<(), Failure> {
+        let list = &self.model.branches.list;
+        let find = |reference: &str| {
+            list.iter()
+                .find(|branch| branch.reference == reference)
+                .ok_or_else(|| Failure("That branch is gone.".to_owned()))
+        };
+        let comparison = versus::read(&self.git, find(first)?, find(second)?)?;
+        self.model.mode = Mode::Compare(Box::new(Compared {
+            comparison,
+            ..Compared::default()
+        }));
+        self.load_compared();
+        Ok(())
     }
 
     /// Load what the history view shows. `check` also looks whether branches
@@ -448,6 +483,9 @@ impl<'host> Session<'host> {
                 "Taken off the list. z puts it back.".to_owned()
             }
             Effect::Blame(asked) => return self.blame(asked).map(|()| None),
+            Effect::Compare { first, second } => {
+                return self.compare(&first, &second).map(|()| None)
+            }
             Effect::BeginTidy(oldest) => return self.begin_tidy(&oldest).map(|()| None),
             Effect::Open(folder) => self.open(&folder)?,
             Effect::PreviewUndo(step) => {

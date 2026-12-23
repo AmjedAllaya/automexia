@@ -32,9 +32,19 @@ fn state(branch: &Branch) -> String {
     parts.join(" ")
 }
 
-fn row(branch: &Branch, selected: Option<Focus>, columns: usize, current: u64) -> Line {
+fn row(
+    branch: &Branch,
+    selected: Option<Focus>,
+    marked: bool,
+    columns: usize,
+    current: u64,
+) -> Line {
     let pointer = if selected.is_some() { "▸ " } else { "  " };
-    let mark = if branch.current { "* " } else { "  " };
+    let mark = match (marked, branch.current) {
+        (true, _) => "= ",
+        (false, true) => "* ",
+        (false, false) => "  ",
+    };
     let right = format!(
         " {} {:>3}",
         state(branch),
@@ -64,7 +74,8 @@ fn list(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
     listed
         .map(|(at, branch)| {
             let selected = (at == branches.selected).then_some(model.focus);
-            row(branch, selected, columns, current)
+            let marked = branches.marked.as_ref() == Some(&branch.reference);
+            row(branch, selected, marked, columns, current)
         })
         .collect()
 }
