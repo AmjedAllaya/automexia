@@ -4,6 +4,8 @@ use super::api::ExtensionManifest;
 pub mod agent_workspace;
 pub mod aws;
 pub mod azure;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chats;
 pub mod devops;
 pub mod gcp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -28,6 +30,7 @@ pub const MANIFESTS: &[ExtensionManifest] = &[
     devops::MANIFEST,
     agent_workspace::MANIFEST,
     git_screen::MANIFEST,
+    chats::MANIFEST,
 ];
 #[cfg(target_arch = "wasm32")]
 pub const MANIFESTS: &[ExtensionManifest] = &[];
@@ -63,7 +66,11 @@ pub fn activation_changed(_id: &str) {}
 /// [`super::extension_host`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn registrations() -> Vec<super::extension_host::Registration> {
-    vec![agent_workspace::registration(), git_screen::registration()]
+    vec![
+        agent_workspace::registration(),
+        git_screen::registration(),
+        chats::registration(),
+    ]
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

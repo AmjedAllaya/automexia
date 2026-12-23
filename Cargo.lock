@@ -529,6 +529,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "automexia-chats"
+version = "0.0.6-alpha"
+dependencies = [
+ "automexia-extension-api",
+ "automexia-git-screen",
+ "clap",
+ "criterion",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "zip",
+]
+
+[[package]]
 name = "automexia-command-productivity"
 version = "0.0.6-alpha"
 dependencies = [
@@ -813,6 +829,7 @@ dependencies = [
  "accesskit_windows",
  "ahash",
  "automexia-agent-workspace",
+ "automexia-chats",
  "automexia-command-productivity",
  "automexia-connectivity",
  "automexia-devops",

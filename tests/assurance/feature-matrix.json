@@ -1894,6 +1894,119 @@
           "rationale": "CI compiles the Unix terminal code; it has not been exercised natively on macOS."
         }
       }
+    },
+    {
+      "id": "chats",
+      "title": "Saved AI chats: import exports, search, mark and write to Markdown",
+      "components": [
+        "extensions/chats",
+        "apps/automexia-terminal"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/user-guide/chats.md"
+        ],
+        "reference": [
+          "docs/CLI-REFERENCE.md#chats"
+        ],
+        "explanation": [
+          "docs/adr/0122-chats-extension.md"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "pr",
+          "evidence": [
+            "extensions/chats/src/screen/view.rs",
+            "docs/user-guide/chats.md"
+          ],
+          "rationale": "Keyboard only; a mark has a symbol and a word besides colour, NO_COLOR is honored and every action also has a command. No screen reader has been run against the screen."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "extensions/chats/src/import_tests.rs",
+            "extensions/chats/src/store_tests.rs",
+            "extensions/chats/src/screen/tests.rs",
+            "apps/automexia-terminal/tests/chat_command.rs"
+          ],
+          "rationale": "Each service's format is read from invented exports, packed and unpacked, and keys are driven against a real store."
+        },
+        "security": {
+          "level": "pr",
+          "evidence": [
+            "extensions/chats/src/import.rs",
+            "extensions/chats/src/store.rs",
+            "extensions/chats/src/export.rs",
+            "extensions/chats/src/property_tests.rs",
+            "apps/automexia-terminal/src/automexia/builtins/chats.rs",
+            "docs/adr/0122-chats-extension.md"
+          ],
+          "rationale": "Export files are hostile: bounded, never unpacked to disk, no name from them in a path, control and direction characters removed, and saved files private to the user."
+        },
+        "performance": {
+          "level": "controlled",
+          "evidence": [
+            "extensions/chats/benches/chats.rs"
+          ],
+          "rationale": "Reading, listing, searching and drawing are benchmarked on demand. The command runs in its own process, never on the terminal's input, PTY, resize or renderer paths."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "extensions/chats/src/import.rs",
+            "extensions/chats/src/model.rs",
+            "extensions/chats/src/screen/mod.rs"
+          ],
+          "rationale": "File, entry, message and chat sizes are bounded, lists are read one record at a time and the terminal is restored on every exit path."
+        },
+        "storage_hygiene": {
+          "level": "pr",
+          "evidence": [
+            "extensions/chats/src/store.rs",
+            "extensions/chats/src/store_tests.rs",
+            "apps/automexia-terminal/src/automexia/builtins/chats.rs"
+          ],
+          "rationale": "One private file for each chat, replaced in one step, with an index that is rebuilt from the files; removing a chat deletes its file."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "extensions/chats/src/store_tests.rs",
+            "extensions/chats/src/import_tests.rs"
+          ],
+          "rationale": "A damaged index is rebuilt, a damaged chat is reported, an older export never replaces a newer copy and a format that holds no chat says why."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "rationale": "The screen is text in terminal cells drawn by any terminal; it changes no pixels of the application."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#windows-compile"
+          ],
+          "rationale": "CI compiles the code; it has not been exercised in a native Windows console."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            "extensions/chats/src/screen/tests.rs",
+            "apps/automexia-terminal/tests/chat_command.rs",
+            ".github/workflows/ci.yml#quality"
+          ],
+          "rationale": "Unit, property and command tests run in the pull request quality job."
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#macos-compile"
+          ],
+          "rationale": "CI compiles the code; it has not been exercised natively on macOS."
+        }
+      }
     }
   ]
 }

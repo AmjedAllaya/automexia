@@ -167,6 +167,22 @@ Served by the Git screen extension, which parses its own arguments. See the
 It exits with 1 when there is no Git, no working folder or the extension is
 switched off, and with 2 for a usage mistake.
 
+## Chats
+
+Served by the Chats extension, which parses its own arguments. See the
+[Chats guide](user-guide/chats.md) for how to get an export and for the keys.
+
+| Command | Behavior |
+|---|---|
+| `automexia chat` | Open a keyboard screen of saved chats to read, search, mark and export them. Without a terminal it lists them. |
+| `automexia chat import <PATH>` | Save the chats of a ChatGPT, Claude or Gemini export: the archive, its unpacked folder or one JSON file. |
+| `automexia chat list [--search <WORDS>]` | List saved chats, the most recently changed first; with `--search`, those holding every word. |
+| `automexia chat show <CHAT> [--marked]` | Print a chat, or its marked messages, as Markdown. |
+| `automexia chat remove <CHAT> [--yes]` | Remove a saved chat. Without `--yes` it only says which one. |
+
+It exits with 1 when a file cannot be read, holds no chat export or the
+extension is switched off, and with 2 for a usage mistake.
+
 ## Agent workspace
 
 These commands are served by the optional agent workspace extension, which

@@ -76,6 +76,7 @@ members = [
     "automexia-devops-ssh",
     "automexia-devops-teleport",
     "automexia-git-screen",
+    "automexia-chats",
 ]
 
 [areas.embedding]

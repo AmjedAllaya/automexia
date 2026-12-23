@@ -1063,6 +1063,66 @@
         "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
         "Native Windows console and macOS terminal behavior, and use over SSH and in WSL, remain external until exercised and reported separately."
       ]
+    },
+    {
+      "id": "chats",
+      "risk": "high",
+      "current_assurance": "partially-enforced",
+      "plan_anchor": "chats",
+      "flags": {
+        "visual": false,
+        "native": false,
+        "security": true,
+        "persistence": true,
+        "performance": false
+      },
+      "test_layers": [
+        "unit-contract",
+        "boundary-table",
+        "property-fuzz",
+        "integration",
+        "recovery-migration"
+      ],
+      "oracles": [
+        "exact-state",
+        "byte-exact",
+        "model-invariant",
+        "side-effect-absence",
+        "storage-roundtrip"
+      ],
+      "interaction_partners": [
+        "git-screen",
+        "windows-tabs-sessions-input"
+      ],
+      "needed_tests": [
+        "Negative and boundary cases for hostile exports: control and direction characters, very long titles and messages, cycles in a message tree, broken and unknown records, and archives with strange entry names.",
+        "Each service's export, packed and unpacked, gives the expected messages without tool calls or hidden text.",
+        "Importing again keeps marks, updates newer chats and never replaces a newer copy with an older one.",
+        "A damaged or missing index is rebuilt, and no name outside the store can be read or removed."
+      ],
+      "verification_reinforcements": [
+        "Compare the imported messages and the written Markdown with exact expected text.",
+        "Run the built executable against a temporary configuration folder and check what it wrote there."
+      ],
+      "checker_reinforcements": [
+        "Hold the extension sources to the changed-line coverage ratchet and keep the benchmark listed as performance evidence."
+      ],
+      "evidence_owners": [
+        "extensions/chats/src/import.rs",
+        "extensions/chats/src/formats.rs",
+        "extensions/chats/src/store.rs",
+        "extensions/chats/src/export.rs",
+        "extensions/chats/src/screen/model.rs",
+        "extensions/chats/src/import_tests.rs",
+        "extensions/chats/src/store_tests.rs",
+        "extensions/chats/src/screen/tests.rs",
+        "extensions/chats/src/property_tests.rs",
+        "extensions/chats/benches/chats.rs"
+      ],
+      "exit_criteria": [
+        "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
+        "Real exports from each service, and native Windows console and macOS terminal behavior, remain external until exercised and reported separately."
+      ]
     }
   ]
 }

@@ -1676,3 +1676,12 @@ commits, the first commit, conflicts, hooks that fail, a damaged journal and a
 folder that became a link out of the repository. Pasted text and split input
 sequences must never press a key that changes anything. Windows consoles, macOS
 terminals, SSH and WSL remain external evidence.
+
+### chats
+
+Saved chats are private and their export files are written by others, so treat
+every title and message as hostile: prove none can control the terminal or name
+a path. Prove each service's format gives exactly what was said, without tool
+calls or hidden text, packed and unpacked. Importing again must keep marks and
+never replace a newer copy with an older one. Real exports from each service,
+Windows consoles and macOS terminals remain external evidence.
