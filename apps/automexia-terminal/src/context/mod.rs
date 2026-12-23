@@ -1,6 +1,7 @@
 mod closing_routes;
 pub(crate) mod command_actions;
 pub mod external_tool_runner;
+mod focus;
 pub mod launch;
 pub mod launch_broker;
 pub(crate) mod paste;
@@ -437,6 +438,9 @@ pub struct ContextManager<T: EventListener> {
     contexts: SmallVec<[ContextGrid<T>; DEFAULT_CONTEXT_CAPACITY]>,
     current_index: usize,
     current_route: usize,
+    /// The pane last reported as focused (DECSET 1004); `None` while the
+    /// window is unfocused. A new window counts as focused until told not.
+    focused_route: Option<usize>,
     #[allow(unused)]
     capacity: usize,
     event_proxy: T,
@@ -1180,6 +1184,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         Ok(ContextManager {
             current_index: 0,
             current_route: initial_route,
+            focused_route: Some(initial_route),
             contexts: smallvec![ContextGrid::new(
                 initial_context,
                 scaled_margin,
@@ -1225,6 +1230,7 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         Ok(ContextManager {
             current_index: 0,
             current_route: initial_route,
+            focused_route: Some(initial_route),
             contexts: smallvec![ContextGrid::new(
                 initial_context,
                 Margin::default(),

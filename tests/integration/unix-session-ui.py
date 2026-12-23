@@ -797,6 +797,25 @@ def run_case(binary: Path, captures: Path, backend: str, shell: str, scale: floa
                 check("RC_LOADED" in text and "PROFILE_LOADED" in text, "startup/profile environment lost")
                 result = command("false")
                 check(any(row.get("result_exit_code") == 1 for row in result.get("semantic_rows", [])), "failed command status lost")
+                if backend == "cpu" and shell == "default" and scale == 1.0 and launch_mode == "default":
+                    # DECSET 1004: a program hears that its pane lost focus to
+                    # another tab and got it back. Reports arrive as input, so
+                    # the shell itself reads and stores the two reports.
+                    before = wait(integrated_ready, "focus fixture prompt not presented")
+                    received = home / "focus-reports.bin"
+                    send("write-line:stty -icanon -echo min 1; printf '\\033[?1004hAMX_%s\\n' FOCUS_READY; "
+                         "head -c 6 > focus-reports.bin; printf '\\033[?1004l'; stty icanon echo")
+                    wait(lambda s: "AMX_FOCUS_READY" in active(s).get("visible_text", ""),
+                         "focus report fixture did not start")
+                    send("local-tab")
+                    wait(lambda s: active(s).get("local_tab_count") == 2, "focus report tab did not open")
+                    send("select-local:0")
+                    wait(lambda s: received.is_file() and received.read_bytes() == b"\x1b[O\x1b[I",
+                         "pane did not hear focus leave and return")
+                    send("close-local:1")
+                    wait(lambda s: active(s).get("local_tab_count") == 1 and integrated_ready(s) and
+                         s.get("latest_prompt_id") != before.get("latest_prompt_id"),
+                         "focus report fixture did not finish")
                 result = command("printf 'NAME  STATUS   AGE\\napi   Running  2d\\nweb   Pending  1d\\n'")
                 check(result.get("inline_table_count", 0) >= 1, "inline table not rendered")
                 # Captured GNU formats, with synthetic values and paths. The

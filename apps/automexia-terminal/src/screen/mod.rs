@@ -1705,6 +1705,8 @@ impl Screen<'_> {
             .select_current_based_on_pointer(&self.mouse)
         {
             self.context_manager.select_route_from_current_grid();
+            // Before the click or wheel itself reaches the newly focused pane.
+            self.sync_terminal_focus();
             self.dismiss_suggestions(
                 crate::automexia::suggestions::SuggestionInvalidation::PaneChanged,
             );
@@ -6190,15 +6192,13 @@ impl Screen<'_> {
             self.mouse.left_button_state = ElementState::Released;
         }
 
-        if self.get_mode().contains(Mode::FOCUS_IN_OUT) {
-            let chr = if is_focused { "I" } else { "O" };
+        self.sync_terminal_focus();
+    }
 
-            let msg = format!("\x1b[{chr}");
-            self.ctx_mut()
-                .current_mut()
-                .messenger
-                .send_write(msg.into_bytes());
-        }
+    /// Report the focused pane to programs that asked for focus reports.
+    pub fn sync_terminal_focus(&mut self) {
+        self.context_manager
+            .sync_terminal_focus(self.renderer.is_window_focused);
     }
 
     #[inline]
