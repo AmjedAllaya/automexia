@@ -11,105 +11,23 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fmt;
-use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::OnceLock;
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use automexia_git_screen::git::find_program;
 use automexia_git_screen::text::printable;
 use serde::Deserialize;
 
+pub use crate::forge::{Error, Kind, Source, Verb};
+use crate::github::GitHub;
+use crate::run::{self, DEADLINE, MAX_ANSWER_BYTES, MAX_ERROR_BYTES};
+
 /// The GitHub most accounts are on.
 const PUBLIC_HOST: &str = "github.com";
-const DEADLINE: Duration = Duration::from_secs(30);
-const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
-const MAX_ERROR_BYTES: usize = 8 * 1024;
 /// How the GitHub CLI exits when nobody is signed in.
 const SIGNED_OUT_EXIT: i32 = 4;
-
-/// Why GitHub could not be asked.
-#[derive(Debug)]
-pub enum Error {
-    /// No `gh` program is on `PATH`.
-    Missing,
-    SignedOut,
-    /// GitHub or the CLI refused; the text is its own first line.
-    Refused(String),
-    TooLarge,
-    TooSlow,
-    /// An answer that is not what was asked for.
-    Unreadable(&'static str),
-    /// Commits arrived after what was read, so nothing was sent.
-    Moved,
-    /// Commits arrived after what was read, so it is not offered for merging.
-    Changed,
-    /// Something was sent and no answer came.
-    Unconfirmed,
-    Io(io::Error),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Missing => formatter.write_str(
-                "The GitHub CLI was not found on PATH. Install it from \
-                 https://cli.github.com, run `gh auth login`, then try again.",
-            ),
-            Self::SignedOut => formatter.write_str(
-                "The GitHub CLI is not signed in. Run `gh auth login`, then try again.",
-            ),
-            Self::Refused(message) => write!(formatter, "GitHub: {message}"),
-            Self::TooLarge => {
-                formatter.write_str("GitHub's answer is too large to show.")
-            }
-            Self::TooSlow => {
-                formatter.write_str("GitHub did not answer within 30 seconds.")
-            }
-            Self::Unreadable(what) => {
-                write!(formatter, "GitHub's answer about {what} could not be read.")
-            }
-            // Both fit one line of a narrow screen.
-            Self::Unconfirmed => formatter.write_str(
-                "No answer, so it may be sent. Check the web (o) before resending.",
-            ),
-            Self::Changed => formatter
-                .write_str("New commits arrived since you read it. R reads them first."),
-            Self::Moved => formatter.write_str(
-                "Not sent: new commits arrived. R reads them; your words are kept.",
-            ),
-            Self::Io(error) => write!(formatter, "{error}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
-
-impl From<io::Error> for Error {
-    fn from(error: io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-
-/// How something is changed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verb {
-    Post,
-    Put,
-    Delete,
-}
-
-impl Verb {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Post => "POST",
-            Self::Put => "PUT",
-            Self::Delete => "DELETE",
-        }
-    }
-}
 
 /// Where the screen's questions go, so that tests can answer them.
 pub trait Host: Sync {
@@ -138,15 +56,6 @@ pub trait Host: Sync {
     ) -> Result<(), Error>;
     /// Show a pull request in the web browser.
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error>;
-}
-
-/// GitHub as one signed-in account sees it.
-pub struct Source {
-    /// What tells this account from the others, empty when there is only one.
-    pub label: String,
-    /// The GitHub it is on, such as `github.com`.
-    pub host: String,
-    pub github: Box<dyn Host>,
 }
 
 /// An access token, which is never shown.
@@ -238,7 +147,7 @@ impl Cli {
         std::env::var_os("PATH")
             .and_then(|path| find_program("gh", &path))
             .map(Self::new)
-            .ok_or(Error::Missing)
+            .ok_or(Error::Missing(Kind::GitHub))
     }
 
     fn new(program: PathBuf) -> Self {
@@ -262,7 +171,7 @@ impl Cli {
             return vec![Source {
                 label: String::new(),
                 host: std::env::var("GH_HOST").unwrap_or_else(|_| PUBLIC_HOST.to_owned()),
-                github: Box::new(self.clone()),
+                forge: Box::new(GitHub(Box::new(self.clone()))),
             }];
         }
         let several = accounts.len() > 1;
@@ -280,7 +189,7 @@ impl Cli {
                 Source {
                     label,
                     host: account.host,
-                    github: Box::new(github),
+                    forge: Box::new(GitHub(Box::new(github))),
                 }
             })
             .collect()
@@ -316,7 +225,7 @@ impl Cli {
             let token = self.token.get_or_init(|| self.ask_token(host, login));
             let Token(token) = token.as_ref().ok_or_else(|| {
                 Error::Refused(format!(
-                    "no token for {login}. Run `gh auth login` again."
+                    "GitHub: no token for {login}. Run `gh auth login` again."
                 ))
             })?;
             command.env(token_variable(host), token);
@@ -469,19 +378,6 @@ impl Host for Cli {
     }
 }
 
-/// Keep the first `limit` bytes of a pipe and drain the rest, so that the
-/// program writing it never waits.
-fn keep(pipe: Option<impl Read + Send + 'static>, limit: usize) -> JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut kept = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = (&mut pipe).take(limit as u64).read_to_end(&mut kept);
-            let _ = io::copy(&mut pipe, &mut io::sink());
-        }
-        kept
-    })
-}
-
 /// Run `command` and return what it printed, ending it after `deadline`.
 fn capture(command: Command, limit: usize, deadline: Duration) -> Result<Vec<u8>, Error> {
     exchange(command, Vec::new(), limit, deadline)
@@ -489,37 +385,13 @@ fn capture(command: Command, limit: usize, deadline: Duration) -> Result<Vec<u8>
 
 /// As [`capture`], with `input` written to the program when its input is piped.
 fn exchange(
-    mut command: Command,
+    command: Command,
     input: Vec<u8>,
     limit: usize,
     deadline: Duration,
 ) -> Result<Vec<u8>, Error> {
-    let mut child = command.spawn()?;
-    if let Some(mut pipe) = child.stdin.take() {
-        // Written apart, so that a program that never reads cannot stall the
-        // deadline. A closed pipe is reported by how it exits.
-        thread::spawn(move || {
-            let _ = pipe.write_all(&input);
-        });
-    }
-    let answer = keep(child.stdout.take(), limit + 1);
-    let errors = keep(child.stderr.take(), MAX_ERROR_BYTES);
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if started.elapsed() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            // A program it started may hold the pipes open, so they are left.
-            return Err(Error::TooSlow);
-        }
-        thread::sleep(Duration::from_millis(5));
-    };
-    let answer = answer.join().unwrap_or_default();
-    let errors = errors.join().unwrap_or_default();
-    finish(status, answer, &errors, limit)
+    let ran = run::run(command, input, limit, deadline)?;
+    finish(ran.status, ran.answer, &ran.errors, limit)
 }
 
 fn finish(
@@ -553,21 +425,18 @@ fn reasons(answer: &[u8]) -> Option<Error> {
         .filter_map(|error| error.as_str().or_else(|| error.get("message")?.as_str()))
         .map(|reason| printable(reason.as_bytes()))
         .collect();
-    (!reasons.is_empty()).then(|| Error::Refused(reasons.join("; ")))
+    (!reasons.is_empty())
+        .then(|| Error::Refused(format!("GitHub: {}", reasons.join("; "))))
 }
 
 /// What a failed run of the CLI means.
 fn refusal(code: Option<i32>, errors: &[u8]) -> Error {
     if code == Some(SIGNED_OUT_EXIT) {
-        return Error::SignedOut;
+        return Error::SignedOut(Kind::GitHub);
     }
-    let line = errors
-        .split(|byte| *byte == b'\n')
-        .find(|line| !line.iter().all(u8::is_ascii_whitespace))
-        .unwrap_or_default();
-    let line = printable(line);
+    let line = printable(run::first_line(errors));
     let line = line.strip_prefix("gh: ").unwrap_or(&line);
-    Error::Refused(line.trim_end().to_owned())
+    Error::Refused(format!("GitHub: {}", line.trim_end()))
 }
 
 #[cfg(test)]
@@ -689,40 +558,12 @@ mod tests {
 
     #[test]
     fn failures_say_what_to_do() {
-        assert!(matches!(refusal(Some(4), b""), Error::SignedOut));
+        assert!(matches!(refusal(Some(4), b""), Error::SignedOut(_)));
         let refused = refusal(Some(1), b"\ngh: Not Found (HTTP 404)\nmore");
         assert_eq!(refused.to_string(), "GitHub: Not Found (HTTP 404)");
         assert_eq!(
             refusal(Some(1), b"bad \x1b[31m").to_string(),
             "GitHub: bad \u{b7}[31m"
         );
-    }
-
-    /// Run as the slow program of the deadline test.
-    #[test]
-    #[ignore = "a helper, not a check"]
-    fn sleeps() {
-        thread::sleep(Duration::from_secs(20));
-    }
-
-    #[test]
-    fn a_program_that_does_not_answer_is_ended_and_an_answer_is_bounded() {
-        let myself = std::env::current_exe().expect("the test program");
-        let run = |arguments: &[&str]| {
-            let mut command = Command::new(&myself);
-            command
-                .args(arguments)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            command
-        };
-        let slow = run(&["--ignored", "--exact", "gh::tests::sleeps"]);
-        let started = Instant::now();
-        let ended = capture(slow, 1024, Duration::from_millis(300));
-        assert!(matches!(ended, Err(Error::TooSlow)), "{ended:?}");
-        assert!(started.elapsed() < Duration::from_secs(10));
-
-        let listed = capture(run(&["--list"]), 10, Duration::from_secs(20));
-        assert!(matches!(listed, Err(Error::TooLarge)), "{listed:?}");
     }
 }

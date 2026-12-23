@@ -2,7 +2,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::gh::{Error, Host, Source, Verb};
+use crate::forge::{Error, Source, Verb};
+use crate::gh::Host;
+use crate::github::GitHub;
 
 /// Who the made-up GitHub is answering.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -51,7 +53,7 @@ impl Fake {
         Source {
             label: label.to_owned(),
             host: "github.com".to_owned(),
-            github: Box::new(self.clone()),
+            forge: Box::new(GitHub(Box::new(self.clone()))),
         }
     }
 
@@ -200,6 +202,11 @@ fn answer(path: &str) -> Option<String> {
     Some(text)
 }
 
+/// A refusal as the GitHub CLI would word it.
+fn refused(why: &str) -> Error {
+    Error::Refused(format!("GitHub: {why}"))
+}
+
 impl Host for Fake {
     fn get(&self, path: &str, fields: &[(&str, &str)]) -> Result<Vec<u8>, Error> {
         let query = fields
@@ -213,7 +220,7 @@ impl Host for Fake {
             });
         }
         if self.who == As::Expired {
-            return Err(Error::Refused("Bad credentials (HTTP 401)".to_owned()));
+            return Err(refused("Bad credentials (HTTP 401)"));
         }
         if path == "search/issues" {
             return Ok(search(self.who, query).into_bytes());
@@ -242,7 +249,7 @@ impl Host for Fake {
                 }
             })
             .map(String::into_bytes)
-            .ok_or_else(|| Error::Refused("Not Found (HTTP 404)".to_owned()))
+            .ok_or_else(|| refused("Not Found (HTTP 404)"))
     }
 
     fn send(

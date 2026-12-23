@@ -5,7 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::gh::{Error, Host, Verb};
+use crate::forge::{Error, Verb};
+use crate::gh::Host;
 use crate::inbox::is_repository;
 
 /// What a review decides.
@@ -56,9 +57,13 @@ impl Decision {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Anchor {
     pub path: String,
+    /// The file's name before the change, when it was renamed.
+    pub renamed_from: Option<String>,
     pub line: u64,
     /// The line is numbered in the old file.
     pub old_side: bool,
+    /// The number an unchanged line has in the old file too.
+    pub old_line: Option<u64>,
     /// The line as it reads, with its sign.
     pub text: String,
 }

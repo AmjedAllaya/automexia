@@ -29,7 +29,7 @@ const HELP: [(&str, &str); 16] = [
     ("] [", "Reading: the next or the previous file"),
     ("space", "Reading: mark the file viewed and go on"),
     ("o", "Open the pull request in the web browser"),
-    ("R", "Ask GitHub again"),
+    ("R", "Ask again"),
     ("?", "These keys"),
     ("q", "Leave"),
 ];
@@ -66,7 +66,7 @@ fn item_end(item: &Item, with_author: bool, now: u64) -> String {
 /// One pull request in the list, with what fits of its repository and author.
 fn item_line(item: &Item, selected: bool, columns: usize, now: u64) -> Line {
     let pointer = if selected { "▸ " } else { "  " };
-    let start = format!("{pointer}#{} ", item.number);
+    let start = format!("{pointer}{}{} ", item.kind.mark(), item.number);
     let room = columns.saturating_sub(width(&start));
     // The title keeps at least half the line. When the rest does not fit,
     // the author goes first, so that the age and account stay.
@@ -316,7 +316,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame
     let header = match (model.mode, &pull) {
         (mode, Some(pull)) if mode != Mode::Inbox && mode != Mode::Help => line(
             Style::Title,
-            format!("{} #{}", pull.repository, pull.number),
+            format!("{} {}{}", pull.repository, pull.kind.mark(), pull.number),
         ),
         _ => line(Style::Title, "Reviews"),
     };
@@ -400,9 +400,8 @@ pub fn plain(model: &Model, now: u64) -> String {
             label => format!(", as {label}"),
         };
         out.push_str(&format!(
-            "  {}#{}  {}{draft}  by {}, {}{label}\n",
-            item.repository,
-            item.number,
+            "  {}  {}{draft}  by {}, {}{label}\n",
+            item.reference(),
             item.title,
             item.author,
             age(now, item.updated)

@@ -27,12 +27,15 @@
 
 pub mod checks;
 pub mod command;
+pub mod forge;
 pub mod gh;
+pub mod github;
 pub mod inbox;
 mod markup;
 pub mod merge;
 pub mod pull;
 pub mod reading;
+mod run;
 pub mod screen;
 pub mod submit;
 pub mod threads;

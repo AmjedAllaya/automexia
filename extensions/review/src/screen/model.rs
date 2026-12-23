@@ -1,4 +1,4 @@
-//! What the screen shows and what each key does. GitHub is changed only by
+//! What the screen shows and what each key does. A service is changed only by
 //! `Enter` on a decision of the screen that sends a review, and by `y` to a
 //! question about merging or running checks again.
 
@@ -51,7 +51,7 @@ pub struct Writing {
 /// The longest search that can be typed.
 const LONGEST_QUERY: usize = 256;
 
-/// Something that has to be asked of GitHub, or leaving.
+/// Something that has to be asked of a service, or leaving.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     Quit,
@@ -120,8 +120,8 @@ pub struct Model {
     pub query: Option<String>,
     /// The inbox and the place in it, while results are listed over it.
     behind: Option<(Inbox, usize)>,
-    /// Reviews written and not sent, by repository and number.
-    pub drafts: BTreeMap<(String, u64), Draft>,
+    /// Reviews written and not sent, by the pull request's reference.
+    pub drafts: BTreeMap<String, Draft>,
     pub writing: Option<Writing>,
     /// Replies written and not sent, by the comment that started the
     /// conversation.
@@ -161,7 +161,7 @@ pub struct Model {
     pub page: usize,
     /// The files marked as viewed, with the change each had then, so that one
     /// that changes is no longer marked.
-    viewed: BTreeMap<(String, u64, String), Option<String>>,
+    viewed: BTreeMap<(String, String), Option<String>>,
     pub notice: Option<Notice>,
 }
 
@@ -209,15 +209,9 @@ impl Model {
 
     /// Put a new list in, keeping the cursor on the same pull request.
     pub fn show_inbox(&mut self, inbox: Inbox) {
-        let kept = self
-            .selected_item()
-            .map(|item| (item.repository.clone(), item.number));
+        let kept = self.selected_item().map(Item::reference);
         self.selected = kept
-            .and_then(|(repository, number)| {
-                inbox.items.iter().position(|item| {
-                    item.repository == repository && item.number == number
-                })
-            })
+            .and_then(|kept| inbox.items.iter().position(|item| item.reference() == kept))
             .unwrap_or_else(|| self.selected.min(inbox.items.len().saturating_sub(1)));
         self.inbox = inbox;
     }
@@ -244,9 +238,10 @@ impl Model {
 
     /// Show a pull request just read. Reading it again keeps the place.
     pub fn show_pull(&mut self, pull: PullRequest) {
-        let again = self.pull.as_ref().is_some_and(|old| {
-            old.repository == pull.repository && old.number == pull.number
-        });
+        let again = self
+            .pull
+            .as_ref()
+            .is_some_and(|old| old.reference() == pull.reference());
         // Opened from the list, it starts with what it is for.
         if !again || self.mode == Mode::Inbox {
             self.mode = Mode::Brief;
@@ -260,16 +255,14 @@ impl Model {
             self.scroll = 0;
         }
         // Lines move as commits arrive, and comments go with their lines.
-        let key = (pull.repository.clone(), pull.number);
-        if let Some(draft) = self.drafts.get_mut(&key) {
+        if let Some(draft) = self.drafts.get_mut(&pull.reference()) {
             content::follow(draft, &pull);
         }
         self.pull = Some(pull);
     }
 
-    fn draft_key(&self) -> Option<(String, u64)> {
-        let pull = self.pull.as_ref()?;
-        Some((pull.repository.clone(), pull.number))
+    fn draft_key(&self) -> Option<String> {
+        self.pull.as_ref().map(PullRequest::reference)
     }
 
     /// The review being written of the pull request on screen.
@@ -280,7 +273,7 @@ impl Model {
     /// The review being written of `pull`, which is drawn while it is out of
     /// the model.
     pub fn draft_of(&self, pull: &PullRequest) -> Option<&Draft> {
-        self.drafts.get(&(pull.repository.clone(), pull.number))
+        self.drafts.get(&pull.reference())
     }
 
     /// Change the draft of the pull request on screen.
@@ -549,19 +542,17 @@ impl Model {
     }
 
     /// Take a review just sent off the queue and leave the pull request.
-    pub fn sent(&mut self, repository: &str, number: u64) {
-        self.drafts.remove(&(repository.to_owned(), number));
+    pub fn sent(&mut self, reference: &str) {
+        self.drafts.remove(reference);
         self.drop_items(|item| {
-            item.group == Group::ReviewRequested
-                && item.repository == repository
-                && item.number == number
+            item.group == Group::ReviewRequested && item.reference() == reference
         });
     }
 
     /// Take a merged pull request off the lists and leave it.
-    pub fn merged(&mut self, repository: &str, number: u64) {
-        self.drafts.remove(&(repository.to_owned(), number));
-        self.drop_items(|item| item.repository == repository && item.number == number);
+    pub fn merged(&mut self, reference: &str) {
+        self.drafts.remove(reference);
+        self.drop_items(|item| item.reference() == reference);
     }
 
     fn drop_items(&mut self, gone: impl Fn(&Item) -> bool) {
@@ -585,10 +576,10 @@ impl Model {
         Some((item.account, item.repository.clone(), item.number))
     }
 
-    fn mark_of(&self, index: usize) -> Option<((String, u64, String), Option<String>)> {
+    fn mark_of(&self, index: usize) -> Option<((String, String), Option<String>)> {
         let pull = self.pull.as_ref()?;
         let file = pull.files.get(index)?;
-        let key = (pull.repository.clone(), pull.number, file.path.clone());
+        let key = (pull.reference(), file.path.clone());
         Some((key, file.patch.clone()))
     }
 
