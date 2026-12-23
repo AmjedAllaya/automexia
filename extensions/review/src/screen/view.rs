@@ -16,12 +16,13 @@ use super::model::{Mode, Model, Notice, Target};
 /// Lines that are not the body: header, context, rule, rule, notice, keys.
 const CHROME_ROWS: usize = 6;
 
-const HELP: [(&str, &str); 17] = [
+const HELP: [(&str, &str); 18] = [
     ("j k ↑ ↓", "Move"),
     ("c", "Reading: comment on the line"),
     ("r", "Reading: reply to the conversation"),
     ("v", "Reading: resolve it, or open it again"),
     ("a", "Reading: commit the change a comment suggests"),
+    ("D", "Record a decision on the pull request's branch"),
     ("S", "Write the summary and send your review"),
     ("C", "Summary: the checks, a failed one's log, re-run"),
     ("m", "Summary: merge"),
@@ -252,6 +253,7 @@ fn hints(model: &Model) -> &'static str {
             Target::Line(_) => "esc or ctrl+s keep   clear the words to remove it",
             Target::Summary => "esc or ctrl+s keep",
             Target::Reply { .. } => "esc or ctrl+s, then y sends it",
+            Target::Decision => "esc or ctrl+s, then y commits it",
         };
     }
     if model.confirm.is_some() {
@@ -266,7 +268,9 @@ fn hints(model: &Model) -> &'static str {
             "enter open   / search   esc back   o web   ? keys   q quit"
         }
         Mode::Inbox => "enter open   / search   o web   R refresh   ? keys   q quit",
-        Mode::Brief => "enter read   S review   C checks   m merge   esc back   ? keys",
+        Mode::Brief => {
+            "enter read   S review   C checks   m merge   D decide   esc back   ? keys"
+        }
         Mode::Reading if model.on_suggestion => {
             "a apply   r reply   v resolve   esc back   ? keys"
         }

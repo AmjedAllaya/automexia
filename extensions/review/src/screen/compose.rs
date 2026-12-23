@@ -48,6 +48,10 @@ pub fn writing(
             line(Style::Dim, on.text.clone()),
         ],
         Target::Summary => vec![line(Style::Title, "Summary of your review")],
+        Target::Decision => vec![
+            line(Style::Title, "A decision to keep with the code"),
+            line(Style::Dim, "First line: what was decided. Then why."),
+        ],
         Target::Reply { to, .. } => {
             vec![line(Style::Title, format!("Reply to {to}"))]
         }

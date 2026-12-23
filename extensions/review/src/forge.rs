@@ -194,6 +194,20 @@ pub trait Forge: Send + Sync {
         Err(Error::Refused(why))
     }
 
+    /// Commit a new file at `path` to the pull request's branch, unless
+    /// commits have arrived since the one that was read.
+    fn create(
+        &self,
+        pull: &PullRequest,
+        path: &str,
+        content: &str,
+        message: &str,
+    ) -> Result<(), Error> {
+        let _ = (pull, path, content, message);
+        let why = format!("{} cannot commit from here.", self.kind().name());
+        Err(Error::Refused(why))
+    }
+
     /// How `pull` can be merged and what stands in the way.
     fn gate(&self, pull: &PullRequest) -> Result<Gate, Error>;
 

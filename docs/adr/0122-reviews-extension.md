@@ -29,9 +29,11 @@ behavior with its own authority.
    (`DELETE`), running failed jobs again (`POST`), auto-merge, which goes
    through `gh pr merge --auto`, and committing a suggested change to the pull
    request's branch (the file is read at the commit the person saw and written
-   with `PUT`). GraphQL variables that are text are given with `--raw-field`,
-   so none is ever read as a file. A review is sent from a screen that shows
-   the comments, the summary and the unread files; the cursor starts on the
+   with `PUT`). A decision the person writes is committed to that branch the
+   same way, as a new file under `docs/decisions/` that never replaces one.
+   GraphQL variables that are text are given with `--raw-field`, so none is
+   ever read as a file. A review is sent from a screen that shows the
+   comments, the summary and the unread files; the cursor starts on the
    decision that changes the least. The others ask `y / n`. A review and a
    merge name the commit the person read, so nothing that was not read is
    approved or merged. A change that gets no answer is reported as unknown and
