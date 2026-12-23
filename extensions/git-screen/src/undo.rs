@@ -120,6 +120,12 @@ pub enum Record {
         now: String,
         name: String,
     },
+    /// The commits of `branch` were replayed elsewhere.
+    Rebase {
+        branch: String,
+        previous: String,
+        now: String,
+    },
 }
 
 impl Record {
@@ -141,6 +147,7 @@ impl Record {
                 many => format!("deleted {} branches", many.len()),
             },
             Self::Merge { name, .. } => format!("merged {name}"),
+            Self::Rebase { branch, .. } => format!("rebased {branch}"),
         };
         crate::text::printable(text.as_bytes())
     }
@@ -345,6 +352,36 @@ fn return_to(git: &Git, from: &Place, stash: Option<&str>) -> Result<(), Failure
     Ok(())
 }
 
+/// How a merge or a rebase is taken back: the branch moves to where it was.
+fn going_back(
+    git: &Git,
+    what: &str,
+    previous: &str,
+    now: &str,
+) -> Result<(Way, Vec<String>), Failure> {
+    if actions::head(git)?.as_deref() != Some(now) {
+        return Err(Failure(format!(
+            "The branch moved since that {what}, so it is left alone."
+        )));
+    }
+    // Only this branch having been pushed makes going back a rewrite.
+    if git
+        .read(["merge-base", "--is-ancestor", now, "@{upstream}"], 1)
+        .is_ok()
+    {
+        return Err(Failure(format!(
+            "That {what} is already pushed, so it is left as it is."
+        )));
+    }
+    let short = previous.get(..7).unwrap_or(previous);
+    Ok((
+        Way::Unpull,
+        vec![format!(
+            "The branch goes back to {short}. Unsaved changes are kept."
+        )],
+    ))
+}
+
 /// [`preview`] for the steps that changed branches.
 fn preview_branches(git: &Git, record: &Record) -> Result<(Way, Vec<String>), Failure> {
     Ok(match record {
@@ -376,28 +413,14 @@ fn preview_branches(git: &Git, record: &Record) -> Result<(Way, Vec<String>), Fa
                 .collect();
             (Way::Restore, detail)
         }
-        Record::Merge { previous, now, .. } => {
-            if actions::head(git)?.as_ref() != Some(now) {
-                return Err(Failure(
-                    "The branch moved since that merge, so it is left alone.".to_owned(),
-                ));
-            }
-            // Only this branch having been pushed makes going back a rewrite.
-            if git
-                .read(["merge-base", "--is-ancestor", now, "@{upstream}"], 1)
-                .is_ok()
-            {
-                return Err(Failure(
-                    "That merge is already pushed, so it is left as it is.".to_owned(),
-                ));
-            }
-            let short = previous.get(..7).unwrap_or(previous);
-            (
-                Way::Unpull,
-                vec![format!(
-                    "The branch goes back to {short}. Unsaved changes are kept."
-                )],
-            )
+        Record::Merge { previous, now, .. } => going_back(git, "merge", previous, now)?,
+        Record::Rebase {
+            branch,
+            previous,
+            now,
+        } => {
+            still_on(git, branch)?;
+            going_back(git, "rebase", previous, now)?
         }
         _ => return Err(Failure("That step is not about a branch.".to_owned())),
     })
@@ -477,7 +500,8 @@ pub fn preview(git: &Git, step: &Step) -> Result<Preview, Failure> {
         Record::Switch { .. }
         | Record::Branch { .. }
         | Record::Delete { .. }
-        | Record::Merge { .. } => preview_branches(git, &step.record)?,
+        | Record::Merge { .. }
+        | Record::Rebase { .. } => preview_branches(git, &step.record)?,
     };
     Ok(Preview {
         way,
@@ -551,7 +575,9 @@ pub fn apply(git: &Git, journal: &mut Journal, step: &Step) -> Result<String, Fa
                 }
             },
         },
-        Record::Pull { previous, .. } | Record::Merge { previous, .. } => {
+        Record::Pull { previous, .. }
+        | Record::Merge { previous, .. }
+        | Record::Rebase { previous, .. } => {
             // `--keep` refuses rather than losing a change on disk.
             git.change(["reset", "--quiet", "--keep", previous], &[])?;
         }

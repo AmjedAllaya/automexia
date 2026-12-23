@@ -163,7 +163,11 @@ fn warnings(model: &Model) -> Line {
         found.push("commits without a branch are easy to lose".to_owned());
     }
     if model.status.behind > 0 {
-        found.push("remote has new commits: p pulls".to_owned());
+        found.push(if model.status.ahead > 0 {
+            "both sides have new commits: p brings them in".to_owned()
+        } else {
+            "remote has new commits: p pulls".to_owned()
+        });
     }
     if model.status.truncated {
         found.push("too many changes to list them all".to_owned());
@@ -472,7 +476,7 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 27] = [
+pub const HELP: [(&str, &str, &str); 30] = [
     ("j k ↑ ↓", "Move", ""),
     ("1 2 3", "Show changes, history or branches", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
@@ -516,6 +520,9 @@ pub const HELP: [(&str, &str, &str); 27] = [
     ("n", "New branch, here or at a commit", "git checkout -b"),
     ("space", "Branches: switch to it", "git checkout"),
     ("M", "Branches: merge it into yours", "git merge"),
+    ("r", "Branches: rebase yours onto it", "git rebase"),
+    ("u", "Branches: update yours from main", "git fetch, rebase"),
+    ("f", "Fetch what the remotes have", "git fetch --all"),
     (
         "d D",
         "Branches: delete one, or all merged",
@@ -581,7 +588,7 @@ fn fixed_hints(model: &Model) -> &'static str {
             if model.focus == Focus::Diff {
                 "j k scroll   esc back   ? keys"
             } else {
-                "space switch   n new   M merge   d delete   D tidy   ? keys"
+                "space switch  n new  r rebase  u update  M merge  d delete  ? keys"
             }
         }
         Mode::Browse if model.view == View::History => {
