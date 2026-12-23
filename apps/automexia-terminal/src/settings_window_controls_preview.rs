@@ -380,14 +380,14 @@ impl SettingsView {
     }
 }
 
-struct PreviewState {
-    hover: Option<ChromeAction>,
-    pressed: Option<ChromeAction>,
-    focused: bool,
-    maximized: bool,
+pub(super) struct PreviewState {
+    pub(super) hover: Option<ChromeAction>,
+    pub(super) pressed: Option<ChromeAction>,
+    pub(super) focused: bool,
+    pub(super) maximized: bool,
 }
 
-fn draw_sample(
+pub(super) fn draw_sample(
     canvas: &mut impl Canvas,
     bounds: Rect,
     appearance: rio_backend::config::presentation::WindowControlsAppearance,

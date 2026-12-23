@@ -4,13 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 use crate::automexia::marketplace::MarketItem;
+use crate::automexia::whats_new::NoteLine;
 pub use crate::bindings::shortcut::PaletteAction;
 use crate::bindings::shortcut::{legacy_binding_target, palette_binding_target};
 use crate::renderer::responsive::{elide_end, elide_start, Viewport};
 use crate::renderer::scrollbar;
 use crate::renderer::ui_theme::{
     color_u8, UiAccent, UiTheme, CARD_RADIUS, CONTROL_RADIUS, KEYCAP_RADIUS,
-    MODAL_SHADOW as SHADOW_COLOR,
 };
 use automexia_ui_model::quick_actions::{
     risk_label, QuickActionListItem, QuickActionReviewView, QuickActionRisk, RowStyle,
@@ -94,6 +94,10 @@ const SHORTCUT_NEW_TAB: &str = "Ctrl+T";
 const SHORTCUT_NEW_LOCAL_TAB: &str = "Cmd+Shift+T";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_NEW_LOCAL_TAB: &str = "Ctrl+Shift+T";
+const SHORTCUT_TAB_COLOR: &str = match crate::bindings::registry::platform_family() {
+    automexia_keybindings::PlatformFamily::Macos => "Cmd+Shift+F11",
+    _ => "Ctrl+Shift+F11",
+};
 #[cfg(target_os = "macos")]
 const SHORTCUT_CLOSE_TAB: &str = "Cmd+Shift+W";
 #[cfg(not(target_os = "macos"))]
@@ -302,6 +306,7 @@ enum CommandIcon {
     Image,
     History,
     WorkspaceRestore,
+    Update,
     HistoryNext,
     CommandActions,
     ClearScreen,
@@ -312,6 +317,7 @@ enum CommandIcon {
     SshConnect,
     Extension,
     Font,
+    TabColor,
     Power,
     Plus,
     Pencil,
@@ -584,8 +590,16 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::Fullscreen,
             accent: UiAccent::Blue,
         },
+        CheckForUpdates => RowPresentation {
+            icon: CommandIcon::Update,
+            accent: UiAccent::Success,
+        },
         OpenThemeGallery => RowPresentation {
             icon: CommandIcon::ThemeGallery,
+            accent: UiAccent::Purple,
+        },
+        SetTabColor => RowPresentation {
+            icon: CommandIcon::TabColor,
             accent: UiAccent::Purple,
         },
         ToggleAppearanceTheme => RowPresentation {
@@ -718,6 +732,11 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::TabCloseUnfocused,
     },
     Command {
+        title: "Set Tab Color",
+        shortcut: SHORTCUT_TAB_COLOR,
+        action: PaletteAction::SetTabColor,
+    },
+    Command {
         title: "Next Tab",
         shortcut: "Ctrl+Tab",
         action: PaletteAction::SelectNextTab,
@@ -823,6 +842,11 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::OpenSettings,
     },
     Command {
+        title: "Update Automexia",
+        shortcut: "Enter",
+        action: PaletteAction::CheckForUpdates,
+    },
+    Command {
         title: "Edit Configuration File",
         shortcut: SHORTCUT_SETTINGS,
         action: PaletteAction::ConfigEditor,
@@ -908,7 +932,7 @@ const COMMANDS: &[Command] = &[
         action: PaletteAction::PreviewSelectedImage,
     },
     Command {
-        title: "View Table Output",
+        title: "Table Mode",
         shortcut: "Ctrl+Shift+F7",
         action: PaletteAction::ViewTableOutput,
     },
@@ -1043,6 +1067,8 @@ enum PaletteMode {
         notice: &'static str,
     },
     Fonts(Vec<String>),
+    /// What changed, one row per line. There is nothing to choose.
+    WhatsNew(Vec<NoteLine>),
     Market(Vec<MarketItem>),
     QuickActions {
         items: Vec<QuickActionListItem>,
@@ -1080,6 +1106,10 @@ enum PaletteRow<'a> {
     },
     Font {
         family: &'a str,
+    },
+    Note {
+        text: &'a str,
+        heading: bool,
     },
     Market {
         id: &'a str,
@@ -1137,6 +1167,23 @@ impl<'a> PaletteRow<'a> {
         }
     }
 
+    /// What the row stands for, so assistive technology can follow it as the
+    /// list changes.
+    fn identity(&self) -> Option<String> {
+        match self {
+            PaletteRow::ActionControl { id, .. } => Some(format!("control:{id}")),
+            PaletteRow::Command { title, .. } => Some(format!("command:{title}")),
+            PaletteRow::Navigation(category) => Some(format!("navigation:{category:?}")),
+            PaletteRow::Font { family } => Some(format!("font:{family}")),
+            PaletteRow::Market { id, .. } => Some(format!("extension:{id}")),
+            PaletteRow::QuickAction { item } => Some(format!("quick-action:{}", item.id)),
+            PaletteRow::LastCommand(action) => {
+                Some(format!("last-command:{}", action.label()))
+            }
+            _ => None,
+        }
+    }
+
     fn look(&self) -> RowLook {
         match *self {
             PaletteRow::ActionControl { style, .. } => match style {
@@ -1165,6 +1212,7 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::Navigation(None) => "Back to categories",
             PaletteRow::Command { title, .. } => title,
             PaletteRow::Font { family } => family,
+            PaletteRow::Note { text, .. } => text,
             PaletteRow::Market { name, .. } => name,
             PaletteRow::QuickAction { item } => &item.name,
             PaletteRow::QuickActionNotice { message } => message,
@@ -1183,7 +1231,7 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::Navigation(Some(_)) => "Enter ›",
             PaletteRow::Navigation(None) => "Alt+Left",
             PaletteRow::Command { shortcut, .. } => shortcut,
-            PaletteRow::Font { .. } => "",
+            PaletteRow::Font { .. } | PaletteRow::Note { .. } => "",
             PaletteRow::Market {
                 installed: true, ..
             } => "Remove",
@@ -1208,6 +1256,7 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::Navigation(_) => None,
             PaletteRow::Command { action, .. } => Some(action),
             PaletteRow::Font { .. }
+            | PaletteRow::Note { .. }
             | PaletteRow::Market { .. }
             | PaletteRow::QuickAction { .. }
             | PaletteRow::QuickActionNotice { .. }
@@ -1238,6 +1287,11 @@ impl<'a> PaletteRow<'a> {
             PaletteRow::Font { .. } => RowPresentation {
                 icon: CommandIcon::Font,
                 accent: UiAccent::Purple,
+            },
+            // Only a heading draws it.
+            PaletteRow::Note { .. } => RowPresentation {
+                icon: CommandIcon::Update,
+                accent: UiAccent::Success,
             },
             PaletteRow::Market {
                 installed: true, ..
@@ -1480,6 +1534,53 @@ fn draw_code_row(
         .draw(frame.x + 16.0, text_y, &command, &options);
 }
 
+/// The colours of a button row: its card and the text on it.
+struct ButtonColors {
+    fill: [f32; 4],
+    border: [f32; 4],
+    text: [f32; 4],
+    note: [f32; 4],
+}
+
+impl ButtonColors {
+    fn new(look: RowLook, selected: bool, theme: &UiTheme) -> Self {
+        let (fill, border) = match look {
+            RowLook::Primary => (
+                theme.accent,
+                if selected { theme.text } else { theme.accent },
+            ),
+            _ => (
+                if selected {
+                    theme.raised
+                } else {
+                    theme.surface
+                },
+                match look {
+                    RowLook::Danger => theme.danger,
+                    _ if selected => theme.accent,
+                    _ => theme.border,
+                },
+            ),
+        };
+        let text = match look {
+            RowLook::Primary => theme.background,
+            RowLook::Danger => theme.danger,
+            _ => theme.text,
+        };
+        let text = ensure_contrast(text, fill, MIN_TEXT_CONTRAST + 0.1);
+        Self {
+            fill,
+            border,
+            text,
+            note: if look == RowLook::Primary {
+                text
+            } else {
+                theme.muted_text
+            },
+        }
+    }
+}
+
 /// A row that does something: a card with an icon, a label, an optional note,
 /// and `›` when it opens another page.
 fn draw_button_row(
@@ -1490,28 +1591,7 @@ fn draw_button_row(
     presentation: RowPresentation,
     theme: &UiTheme,
 ) {
-    let (fill, border) = match look {
-        RowLook::Primary => (
-            theme.accent,
-            if frame.selected {
-                theme.text
-            } else {
-                theme.accent
-            },
-        ),
-        _ => (
-            if frame.selected {
-                theme.raised
-            } else {
-                theme.surface
-            },
-            match look {
-                RowLook::Danger => theme.danger,
-                _ if frame.selected => theme.accent,
-                _ => theme.border,
-            },
-        ),
-    };
+    let colors = ButtonColors::new(look, frame.selected, theme);
     stroke_rounded_rect(
         sugarloaf,
         frame.x,
@@ -1520,22 +1600,11 @@ fn draw_button_row(
         RESULT_ITEM_HEIGHT - 4.0,
         if frame.selected { 2.0 } else { 1.0 },
         CONTROL_RADIUS,
-        border,
-        fill,
+        colors.border,
+        colors.fill,
         DEPTH_ELEMENT,
         ORDER,
     );
-    let color = match look {
-        RowLook::Primary => theme.background,
-        RowLook::Danger => theme.danger,
-        _ => theme.text,
-    };
-    let color = ensure_contrast(color, fill, MIN_TEXT_CONTRAST + 0.1);
-    let note_color = if look == RowLook::Primary {
-        color
-    } else {
-        theme.muted_text
-    };
 
     let icon_x = frame.x + 12.0;
     draw_command_icon(
@@ -1546,9 +1615,9 @@ fn draw_button_row(
         if look == RowLook::Button {
             presentation.accent.color(theme)
         } else {
-            color
+            colors.text
         },
-        fill,
+        colors.fill,
     );
 
     let mut right = frame.x + frame.width - 12.0;
@@ -1561,7 +1630,7 @@ fn draw_button_row(
     if opens {
         let options = DrawOpts {
             font_size: RESULT_FONT_SIZE + 3.0,
-            color: color_u8(note_color),
+            color: color_u8(colors.note),
             ..DrawOpts::default()
         };
         let width = sugarloaf.text_mut().measure("›", &options);
@@ -1574,59 +1643,73 @@ fn draw_button_row(
 
     let note = row.shortcut();
     if !note.is_empty() {
-        let options = DrawOpts {
-            font_size: SHORTCUT_FONT_SIZE,
-            color: color_u8(note_color),
-            ..DrawOpts::default()
-        };
-        let note_display = elide_end(
-            sugarloaf,
-            note,
-            trailing_label_max_width(frame.width),
-            &options,
-        );
-        let width = sugarloaf.text_mut().measure(&note_display, &options);
-        if is_key_label(note) {
-            right -= width + 18.0;
-            sugarloaf.rounded_rect(
-                None,
-                right,
-                frame.y + 10.0,
-                width + 18.0,
-                24.0,
-                if look == RowLook::Primary {
-                    fill
-                } else {
-                    theme.background
-                },
-                DEPTH_ELEMENT + 0.01,
-                KEYCAP_RADIUS,
-                ORDER,
-            );
-            sugarloaf.text_mut().draw(
-                right + 9.0,
-                frame.y + 16.0,
-                &note_display,
-                &options,
-            );
+        // A keycap sits on the canvas colour, except on the filled button.
+        let keycap = if look == RowLook::Primary {
+            colors.fill
         } else {
-            right -= width;
-            sugarloaf
-                .text_mut()
-                .draw(right, text_y + 2.0, &note_display, &options);
-        }
-        right -= 12.0;
+            theme.background
+        };
+        right = draw_button_note(sugarloaf, frame, note, right, colors.note, keycap);
     }
 
     let title_x = icon_x + RESULT_ICON_SIZE + 12.0;
     let options = DrawOpts {
         font_size: RESULT_FONT_SIZE,
-        color: color_u8(color),
+        color: color_u8(colors.text),
         bold: look == RowLook::Primary,
         ..DrawOpts::default()
     };
     let title = elide_end(sugarloaf, row.title(), (right - title_x).max(0.0), &options);
     sugarloaf.text_mut().draw(title_x, text_y, &title, &options);
+}
+
+/// The note that ends at `right`, drawn as a keycap when it names a key.
+/// Returns where the room left for the title ends.
+fn draw_button_note(
+    sugarloaf: &mut Sugarloaf,
+    frame: &RowFrame,
+    note: &str,
+    right: f32,
+    color: [f32; 4],
+    keycap: [f32; 4],
+) -> f32 {
+    let options = DrawOpts {
+        font_size: SHORTCUT_FONT_SIZE,
+        color: color_u8(color),
+        ..DrawOpts::default()
+    };
+    let display = elide_end(
+        sugarloaf,
+        note,
+        trailing_label_max_width(frame.width),
+        &options,
+    );
+    let width = sugarloaf.text_mut().measure(&display, &options);
+    if is_key_label(note) {
+        let left = right - width - 18.0;
+        sugarloaf.rounded_rect(
+            None,
+            left,
+            frame.y + 10.0,
+            width + 18.0,
+            24.0,
+            keycap,
+            DEPTH_ELEMENT + 0.01,
+            KEYCAP_RADIUS,
+            ORDER,
+        );
+        sugarloaf
+            .text_mut()
+            .draw(left + 9.0, frame.y + 16.0, &display, &options);
+        left - 12.0
+    } else {
+        let left = right - width;
+        let text_y = frame.y + (RESULT_ITEM_HEIGHT - RESULT_FONT_SIZE) / 2.0 - 1.0;
+        sugarloaf
+            .text_mut()
+            .draw(left, text_y + 2.0, &display, &options);
+        left - 12.0
+    }
 }
 
 /// Paint a rounded-rect outline by layering two filled rounded rects:
@@ -2048,6 +2131,11 @@ fn draw_command_icon(
             canvas.line(8.0, 19.5, 2.5, 19.5);
             canvas.line(2.5, 19.5, 2.5, 14.0);
         }
+        CommandIcon::TabColor => {
+            canvas.outline(2.0, 4.0, 18.0, 14.0, 3.0);
+            canvas.line(2.5, 9.0, 19.5, 9.0);
+            canvas.dot(8.0, 10.75, 6.0);
+        }
         CommandIcon::ThemeGallery => {
             for (x, y) in [(2.0, 2.0), (12.0, 2.0), (2.0, 12.0), (12.0, 12.0)] {
                 canvas.outline(x, y, 8.0, 8.0, 2.0);
@@ -2135,6 +2223,14 @@ fn draw_command_icon(
             canvas.line(11.0, 8.0, 11.0, 18.5);
             canvas.line(1.0, 12.0, 7.0, 12.0);
             canvas.chevron_left(1.0, 12.0, 2.0);
+        }
+        CommandIcon::Update => {
+            canvas.line(11.0, 2.5, 11.0, 13.0);
+            canvas.line(7.0, 9.5, 11.0, 13.5);
+            canvas.line(15.0, 9.5, 11.0, 13.5);
+            canvas.line(3.0, 13.0, 3.0, 19.0);
+            canvas.line(3.0, 19.0, 19.0, 19.0);
+            canvas.line(19.0, 13.0, 19.0, 19.0);
         }
         CommandIcon::ClearScreen => {
             canvas.outline(2.0, 3.0, 18.0, 14.0, 2.5);
@@ -2278,6 +2374,8 @@ pub struct CommandPalette {
     pub selected_index: usize,
     scroll_offset: usize,
     pub has_adaptive_theme: bool,
+    /// Whether this run can update at all.
+    pub offers_updates: bool,
     /// Effective labels built at construction/reload, never on the input path.
     /// The immutable typed registry and legacy adapter remain the only owners.
     registry_shortcuts: Vec<(PaletteAction, String)>,
@@ -2313,6 +2411,7 @@ impl Default for CommandPalette {
             selected_index: 0,
             scroll_offset: 0,
             has_adaptive_theme: false,
+            offers_updates: crate::automexia::update_background::switched_on(),
             registry_shortcuts: Vec::new(),
             shortcut_editor: None,
             shortcut_change: None,
@@ -2560,6 +2659,16 @@ impl CommandPalette {
         self.caret_blink_start = Instant::now();
         self.last_scroll_time = None;
         self.wheel_accumulated_y = 0.0;
+    }
+
+    /// Show what changed in place of the commands. Escape and Enter close it.
+    pub fn enter_whats_new_mode(&mut self, lines: Vec<NoteLine>) {
+        self.enter_fonts_mode(Vec::new());
+        self.mode = PaletteMode::WhatsNew(lines);
+    }
+
+    pub fn is_whats_new(&self) -> bool {
+        matches!(self.mode, PaletteMode::WhatsNew(_))
     }
 
     pub fn enter_market_mode(&mut self, items: Vec<MarketItem>) {
@@ -2962,10 +3071,11 @@ impl CommandPalette {
                 PaletteMode::QuickActions { .. } => "Quick Actions",
                 PaletteMode::QuickActionReview(_) => "Review Quick Action",
                 PaletteMode::QuickActionPlaceholder { prompt } => prompt.as_str(),
+                PaletteMode::WhatsNew(_) => "What's new",
                 _ => "Items",
             } };
             let count = self.filtered_rows().len();
-            let selected = if matches!(self.mode, PaletteMode::Commands | PaletteMode::QuickActions { .. } | PaletteMode::QuickActionPage { .. }) {
+            let selected = if matches!(self.mode, PaletteMode::Commands | PaletteMode::QuickActions { .. } | PaletteMode::QuickActionPage { .. } | PaletteMode::WhatsNew(_)) {
                 self.filtered_rows().get(self.selected_index).filter(|(_, row)| row.is_interactive()).map(|(_, row)| format!("{}; {}", row.title(), row.shortcut())).unwrap_or_default()
             } else { String::new() };
             format!("{scope}; {count} results; selected {}; {selected}; query focused; Enter opens; Alt+Left or empty-query Backspace back; Escape back or closes root", if count == 0 { 0 } else { self.selected_index.min(count - 1) + 1 })
@@ -2999,11 +3109,20 @@ impl CommandPalette {
             return surface;
         }
         let mut input = Node::new(Role::SearchInput);
-        input.set_label("Search commands");
+        let (label, description) = if self.is_whats_new() {
+            (
+                "Search what's new",
+                "Type to search. Arrows scroll; Enter or Escape closes.",
+            )
+        } else {
+            (
+                "Search commands",
+                "Type to search. Arrows choose; Enter opens; Escape goes back.",
+            )
+        };
+        input.set_label(label);
         input.set_value(sanitize_accessible_text(&self.query));
-        input.set_description(
-            "Type to search. Arrows choose; Enter opens; Escape goes back.",
-        );
+        input.set_description(description);
         if let Some(bounds) = physical_bounds(
             [
                 x + PALETTE_PADDING,
@@ -3039,23 +3158,7 @@ impl CommandPalette {
                 RowLook::Text | RowLook::Code => Role::Label,
                 _ => Role::ListBoxOption,
             });
-            let identity = match row {
-                PaletteRow::ActionControl { id, .. } => Some(format!("control:{id}")),
-                PaletteRow::Command { title, .. } => Some(format!("command:{title}")),
-                PaletteRow::Navigation(category) => {
-                    Some(format!("navigation:{category:?}"))
-                }
-                PaletteRow::Font { family } => Some(format!("font:{family}")),
-                PaletteRow::Market { id, .. } => Some(format!("extension:{id}")),
-                PaletteRow::QuickAction { item } => {
-                    Some(format!("quick-action:{}", item.id))
-                }
-                PaletteRow::LastCommand(action) => {
-                    Some(format!("last-command:{}", action.label()))
-                }
-                _ => None,
-            };
-            if let Some(identity) = identity {
+            if let Some(identity) = row.identity() {
                 node.set_author_id(identity);
             }
             node.set_label(sanitize_accessible_text(row.title()));
@@ -3212,6 +3315,7 @@ impl CommandPalette {
         self.enabled
             && match self.mode {
                 PaletteMode::Commands => self.category.is_some(),
+                PaletteMode::WhatsNew(_) => false,
                 _ => true,
             }
     }
@@ -3345,6 +3449,7 @@ impl CommandPalette {
                 PaletteRow::ActionControl { .. } => None,
                 PaletteRow::Navigation(_) => None,
                 PaletteRow::Command { .. }
+                | PaletteRow::Note { .. }
                 | PaletteRow::Market { .. }
                 | PaletteRow::QuickAction { .. }
                 | PaletteRow::QuickActionNotice { .. }
@@ -3366,6 +3471,7 @@ impl CommandPalette {
                 PaletteRow::Navigation(_) => None,
                 PaletteRow::Command { .. }
                 | PaletteRow::Font { .. }
+                | PaletteRow::Note { .. }
                 | PaletteRow::QuickAction { .. }
                 | PaletteRow::QuickActionNotice { .. }
                 | PaletteRow::PlaceholderContinue(_)
@@ -3446,6 +3552,7 @@ impl CommandPalette {
                         .collect();
                 }
                 let has_adaptive = self.has_adaptive_theme;
+                let updates = self.offers_updates;
                 COMMANDS
                     .iter()
                     .filter(|cmd| {
@@ -3458,6 +3565,9 @@ impl CommandPalette {
                         }
                         if cmd.action == PaletteAction::ToggleAppearanceTheme {
                             return has_adaptive;
+                        }
+                        if cmd.action == PaletteAction::CheckForUpdates {
+                            return updates;
                         }
                         true
                     })
@@ -3482,6 +3592,20 @@ impl CommandPalette {
                 .filter_map(|family| {
                     let score = score(family)?;
                     Some((score, PaletteRow::Font { family }))
+                })
+                .collect(),
+            PaletteMode::WhatsNew(lines) => lines
+                .iter()
+                .filter_map(|line| {
+                    // A search keeps the lines in the order they are read.
+                    score(&line.text)?;
+                    Some((
+                        0,
+                        PaletteRow::Note {
+                            text: &line.text,
+                            heading: line.heading,
+                        },
+                    ))
                 })
                 .collect(),
             PaletteMode::Market(items) => items
@@ -3835,12 +3959,20 @@ impl CommandPalette {
         if mouse_x < px || mouse_x > px + width || mouse_y < py || mouse_y > py + height {
             return false;
         }
+        // The lines of "What's new" are only for reading.
         self.back_click_hit(mouse_x, mouse_y, dimensions)
             || self.esc_click_hit(mouse_x, mouse_y, dimensions)
-            || matches!(
-                self.hit_test(mouse_x, mouse_y, dimensions.0, dimensions.1, dimensions.2),
-                Ok(Some(_))
-            )
+            || (!self.is_whats_new()
+                && matches!(
+                    self.hit_test(
+                        mouse_x,
+                        mouse_y,
+                        dimensions.0,
+                        dimensions.1,
+                        dimensions.2
+                    ),
+                    Ok(Some(_))
+                ))
     }
 
     /// The `ESC` badge in the header does what the key does.
@@ -3933,7 +4065,7 @@ impl CommandPalette {
             palette_y + 5.0,
             palette_width + 16.0,
             palette_height + 12.0,
-            SHADOW_COLOR,
+            theme.modal_shadow(),
             DEPTH_BG,
             PALETTE_CORNER_RADIUS + 7.0,
             ORDER,
@@ -4050,6 +4182,7 @@ impl CommandPalette {
                 .map_or("Search all commands…", Category::title),
             PaletteMode::LastCommandActions { .. } => "Last-command actions",
             PaletteMode::Fonts(_) => "Type a font name...",
+            PaletteMode::WhatsNew(_) => "Search what's new...",
             PaletteMode::Market(_) => "Search extensions...",
             PaletteMode::QuickActions { .. } => "Search Quick Actions...",
             PaletteMode::QuickActionPlaceholder { ref prompt } => prompt,
@@ -4228,18 +4361,21 @@ impl CommandPalette {
             } else {
                 theme.background
             };
-            draw_command_icon(
-                sugarloaf,
-                presentation.icon,
-                icon_x,
-                icon_y,
-                presentation.accent.color(theme),
-                row_fill_color,
-            );
+            let heading = matches!(row, PaletteRow::Note { heading: true, .. });
+            if heading || !matches!(row, PaletteRow::Note { .. }) {
+                draw_command_icon(
+                    sugarloaf,
+                    presentation.icon,
+                    icon_x,
+                    icon_y,
+                    presentation.accent.color(theme),
+                    row_fill_color,
+                );
+            }
 
             let result_opts = DrawOpts {
                 font_size: RESULT_FONT_SIZE,
-                color: color_u8(if is_selected {
+                color: color_u8(if is_selected || heading {
                     theme.text
                 } else {
                     theme.muted_text
@@ -4416,6 +4552,8 @@ impl CommandPalette {
                 "Enter: continue | Esc / Alt+Left: back"
             } else if self.is_quick_action_mode() {
                 "Click or Enter: choose | Esc: back"
+            } else if self.is_whats_new() {
+                "Arrows: scroll | Enter / Esc: close"
             } else {
                 "Tab / Arrows: choose | Enter: select | Esc / Backspace / Alt+Left: back"
             },
@@ -4950,6 +5088,66 @@ mod tests {
     }
 
     #[test]
+    fn what_is_new_is_a_list_to_read_that_escape_closes() {
+        use rio_window::keyboard::{Key, ModifiersState, NamedKey};
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        let line = |text: &str, heading| NoteLine {
+            text: text.to_owned(),
+            heading,
+        };
+        palette.enter_whats_new_mode(vec![
+            line("Automexia 1.2.3", true),
+            line("Quicker starts.", false),
+            line("• Adds two themes.", false),
+        ]);
+        let titles = |palette: &CommandPalette| -> Vec<String> {
+            palette
+                .filtered_rows()
+                .iter()
+                .map(|(_, row)| row.title().to_owned())
+                .collect()
+        };
+        assert_eq!(
+            titles(&palette),
+            ["Automexia 1.2.3", "Quicker starts.", "• Adds two themes."]
+        );
+        assert!(palette
+            .filtered_rows()
+            .iter()
+            .all(|(_, row)| { row.action().is_none() && row.shortcut().is_empty() }));
+        // A search keeps what matches in the order it is read.
+        palette.set_query("s".into());
+        assert_eq!(titles(&palette), ["Quicker starts.", "• Adds two themes."]);
+        palette.set_query(String::new());
+        // Nothing is above it: going back closes it, as Escape does.
+        assert!(!palette.can_go_back());
+        assert!(palette.handle_navigation_key(
+            &Key::Named(NamedKey::Backspace),
+            ModifiersState::empty(),
+            false
+        ));
+        assert!(!palette.is_enabled());
+        palette.set_enabled(true);
+        assert!(!palette.is_whats_new());
+    }
+
+    #[test]
+    fn the_update_command_is_listed_only_when_this_run_can_update() {
+        let mut palette = CommandPalette::new();
+        palette.set_enabled(true);
+        for offered in [false, true] {
+            palette.offers_updates = offered;
+            palette.set_query("Update Automexia".into());
+            let listed = palette
+                .filtered_rows()
+                .iter()
+                .any(|(_, row)| row.action() == Some(PaletteAction::CheckForUpdates));
+            assert_eq!(listed, offered);
+        }
+    }
+
+    #[test]
     fn palette_shortcuts_are_complete_and_unique() {
         let mut shortcuts = std::collections::HashMap::new();
         for command in COMMANDS {
@@ -4968,6 +5166,7 @@ mod tests {
                         | PaletteAction::OpenThemeGallery
                         | PaletteAction::RestorePreviousSession
                         | PaletteAction::OpenProfiles
+                        | PaletteAction::CheckForUpdates
                 ));
                 continue;
             }
@@ -5678,6 +5877,14 @@ mod tests {
         );
         assert!(!palette.is_pointer_target(x, row_y(0), dimensions));
         assert!(palette.is_pointer_target(x, row_y(1), dimensions));
+        // Release notes are read, not clicked, so they never show a hand.
+        let mut notes = CommandPalette::new();
+        notes.set_enabled(true);
+        notes.enter_whats_new_mode(vec![NoteLine {
+            text: "Quicker starts.".to_owned(),
+            heading: false,
+        }]);
+        assert!(!notes.is_pointer_target(x, row_y(0), dimensions));
         // Pointing at a heading leaves the highlight where it was.
         assert!(!palette.hover(x, row_y(0), 1280.0, 800.0, 1.0));
         assert_eq!(palette.selected_index, 1);

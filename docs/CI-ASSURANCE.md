@@ -56,6 +56,7 @@ repository has since become public, which removes that plan limit; see
 | `.github/workflows/s1-assurance.yml` | Manual controlled native/visual/resource/accessibility evidence validation |
 | `.github/workflows/s2-assurance.yml` | Manual independently reviewed performance-baseline activation |
 | `.github/workflows/release.yml` | Merged internal release PR authorization through signed immutable publication |
+| `.github/workflows/install-channels.yml` | Installs a published release with the one-line installers and each package-manager manifest, on changes to them, on publication and on request; publishes and submits nothing, see [package channels](PACKAGE-CHANNELS.md) |
 
 The manual deep workflow defaults to all checks. Its `scope` input selects one
 of three promises, and `test_free_plan_contract.py` freezes exactly which jobs
@@ -444,7 +445,12 @@ It re-runs the failed jobs of that run only when all of these hold:
 - every job that did not succeed or skip is `cancelled` or `failed`, ran no step,
   never held a runner, and has a failure-level annotation containing the
   signature above. The GitHub notice "jobs targeting macOS arm64 runners may
-  experience longer queue times" is not that signature.
+  experience longer queue times" is not that signature;
+- a `CI` run is still for the commit its branch points at. Runs of one pull
+  request share a concurrency group, so re-running an older commit's run cancels
+  the run for the newer commit. A moved or deleted branch is left alone. The
+  release build and release train keep their retries when the default branch
+  moves on during their long runs.
 
 One job that did run and did not pass therefore prevents the re-run, and so does
 a job cancelled by a newer push or by a person, because neither carries the
@@ -492,7 +498,7 @@ JSON line and added to the job summary, including why a run was not re-run.
 - `test_retry_unacquired_jobs.py` pins the decision with the real API shapes of a
   capacity failure: re-run, mixed failure, newer-push cancellation, notice-only
   annotation, attempt budget per workflow, fork, other workflow, truncated list,
-  malformed input and API failure, and for the first-alpha build the aggregate
+  malformed input and API failure, a newer or deleted branch head, and for the first-alpha build the aggregate
   gate that follows a lost runner, the same gate on its own, beside a real
   failure, or in `CI`, and for the release train which jobs may be re-run.
   `check_free_plan_contract.py` freezes the three-workflow trigger, the three
@@ -668,6 +674,40 @@ test that only passes on retry still fails the job. Raising parallelism cannot
 therefore hide an order- or load-dependent test: it surfaces as a failure that
 names the test, and the override above is the quick way to separate a
 parallelism effect from an ordinary regression.
+
+## Moved source files
+
+Many checks and contracts name a source file by path, so moving code used to mean
+editing every one of those lists. Instead, record a move once in
+[`tools/ci/source-map.toml`](../tools/ci/source-map.toml):
+
+```toml
+[moved]
+"old-crate/src/path.rs" = "shared-crate/src/path.rs"
+```
+
+The left side stays the file's name in the checks and contracts, and the right
+side is where it is now. Cargo and `rustc` do not read this file, so update `mod`
+declarations and manifests as usual. The map only follows `.rs` files.
+
+`validate_repository.py` rejects an entry whose new file is missing, whose old
+path still holds a file, that chains two moves, or that points two names at one
+file. A recorded move needs Python 3.12 or newer, which the hosted runners use.
+
+A new or changed script follows moves when it takes the checkout root from
+`tools/ci/source_map.py`:
+
+- take `REPOSITORY`, or `SourceTree.at(...)`, as the root, then join names onto
+  it as usual;
+- pass a file found by listing a directory through `logical_name` or
+  `logical_path` before comparing it with a checked name;
+- use `find` instead of `glob` for a naming convention, and `copy_tree` to copy
+  sources into a test fixture.
+
+`test_source_map.py` moves five referenced files in a temporary copy, changes
+only the map and runs the repository checks on it. It also rejects a script that
+names a source file and builds its own root. Checks that look for particular text
+inside a file still need that text, wherever the file is.
 
 ## Checker and mutation ownership
 
@@ -935,6 +975,44 @@ This is a repository-owned check, not an unbypassable server rule: a writer can
 still change the checker in the same pull request, which is why the checker and
 the workflow are themselves protected paths. See
 [Repository governance](../.github/BRANCH-PROTECTION.md).
+
+## Code-health ratchets
+
+`tools/ci/quality_metrics.py` measures code-health debt from the Rust source
+itself and runs inside `tools/ci/validate_repository.py`, so the repository and
+workflow policy job fails a pull request that makes any ratcheted measure
+worse. Comments, doc comments and string literals are removed and
+`#[cfg(test)]` modules are dropped before anything is counted, so prose never
+changes a result. Test files, examples, benchmarks, the fuzz harness and the
+vendored `third-party/` crates are not production code and are not measured.
+
+Each measure is recorded per workspace crate in `quality/baseline.json`:
+
+| Measure | What it counts |
+| --- | --- |
+| `long_functions` | Functions whose body spans more than 100 lines |
+| `long_files` | Files with more than 1,500 production code lines |
+| `unwrap`, `expect`, `panic` | `.unwrap()`, `.expect(` and `panic!` in production code |
+| `unsafe_keywords` | Uses of the `unsafe` keyword |
+| `allow_dead_code` | `allow(..dead_code..)` attributes |
+| `os_cfg` | `cfg` attributes and `cfg!` macros whose predicate names an operating system, family or architecture |
+| `print_calls` | `print!`, `println!`, `eprint!` and `eprintln!` |
+
+A pull request may keep a measure or lower it. Raising one fails the check and
+names the crate and the measure; the remedy is to remove the cause, or, when
+the new code legitimately needs it (for example a platform adapter), to raise
+the number in `quality/baseline.json` in the same pull request so a reviewer
+sees the decision. A crate that is not yet in the baseline starts from zero.
+When a pull request lowers a measure the check prints a notice; lower the
+baseline in the same change so the gain cannot be lost.
+
+Tracked files larger than 1 MiB are listed in the same baseline. A new large
+file fails the check until it is listed deliberately, which keeps archives and
+generated bundles out of the tree by accident.
+
+Run `python3 tools/ci/quality_metrics.py --report` to print the current
+measures, and `python3 tools/ci/quality_metrics.py --write` to record them
+after an intended change. The tool reads files only and needs no build.
 
 ## Coverage contract
 
@@ -1222,10 +1300,12 @@ check. Those checks exist because Linux never compiles code behind `cfg(windows)
 `getrandom` dependency declared for Unix only merged with all Linux checks green
 and then failed to build on Windows. Each runs
 `cargo check --workspace --all-targets --locked`, which compiles every workspace
-target with the default features, without linking or running tests. The Windows
-job then runs `cargo test -p teletypewriter --lib --locked`, because the ConPTY
-pipes and their worker threads exist only on Windows and a hang or a lost byte
-there does not show in a compile. The macOS
+target with the default features, without linking or running tests. Each job then
+runs the few tests that only its own system can run. The Windows job runs
+`cargo test -p teletypewriter --lib --locked`, because the ConPTY pipes and
+their worker threads exist only on Windows and a hang or a lost byte there does
+not show in a compile. The macOS job runs the updater tests and the `sugarloaf`
+font-face and Metal-layer tests. The macOS
 check runs on the arm64 `macos-26` runner only; the Intel architecture, linking
 and packaging stay in the release gates. Internal release coverage also uses
 standard Windows hosted time because platform-matched coverage is more

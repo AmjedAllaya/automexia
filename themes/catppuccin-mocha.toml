@@ -3,6 +3,8 @@
 # Colors come from the official Catppuccin Mocha palette and its terminal ports
 # (https://github.com/catppuccin/catppuccin, MIT; see THIRD_PARTY_NOTICES.md).
 # Selection is Overlay 2 at 20% over Base, as in the official ports.
+# Search matches are Yellow at 25% over Base (#554f4e), so they read apart from the
+# selection instead of sharing its color; the focused match stays Yellow itself.
 # One value differs from the ports: bright black is Overlay 2 (#9399b2) instead
 # of Surface 2 (#585b70), which would sit at 2.5:1 on Base, below the 4.5:1
 # floor that dim prompt text needs here.
@@ -18,7 +20,7 @@ selection-background = "#353749"
 selection-foreground = "#cdd6f4"
 split = "#313244"
 split-active = "#b4befe"
-search-match-background = "#353749"
+search-match-background = "#554f4e"
 search-match-foreground = "#cdd6f4"
 search-focused-match-background = "#f9e2af"
 search-focused-match-foreground = "#1e1e2e"

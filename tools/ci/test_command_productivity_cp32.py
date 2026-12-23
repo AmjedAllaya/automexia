@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import check_command_productivity_cp32 as policy
+from source_map import logical
 
 
 class Cp32ContractTests(unittest.TestCase):
@@ -49,7 +50,7 @@ class Cp32ContractTests(unittest.TestCase):
             # Change only the source-owned digest; the fixture remains canonical
             # so this proves cross-owner drift is detected in either direction.
             source = original(path, maximum)
-            if path.name == "packs.rs":
+            if logical(path).name == "packs.rs":
                 source = source.replace(policy.EXPECTED_REGISTRY_DIGEST, "0" * 64)
             return source
 
@@ -81,9 +82,9 @@ class Cp32ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "validation.rs":
+            if logical(path).name == "validation.rs":
                 source = source.replace("validate_builtin_alias", "removed_alias_guard")
-            if path.name == "packs.rs":
+            if logical(path).name == "packs.rs":
                 source = source.replace("BuiltinDisabled", "RemovedDisabledDefault")
             return source
 
@@ -96,9 +97,9 @@ class Cp32ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "packs.rs":
+            if logical(path).name == "packs.rs":
                 source = source.replace("plan_pack_update", "removed_update_planner")
-            if path.name == "packs_cli.rs":
+            if logical(path).name == "packs_cli.rs":
                 source = source.replace("expected_revision", "removed_cas")
             return source
 
@@ -111,12 +112,12 @@ class Cp32ContractTests(unittest.TestCase):
 
         def mutated(path, maximum=policy.MAX_POLICY_BYTES):
             source = original(path, maximum)
-            if path.name == "quick_action_packs.rs":
+            if logical(path).name == "quick_action_packs.rs":
                 source = source.replace(
                     "updates_preserve_overlays_and_explain_deprecations",
                     "removed_update_test",
                 )
-            if path.name == "quick_actions.rs":
+            if logical(path).name == "quick_actions.rs":
                 source = source.replace(
                     "quick_action_pack_registry_validate_11_33", "removed_pack_benchmark"
                 )

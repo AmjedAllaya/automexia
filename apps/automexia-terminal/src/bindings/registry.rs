@@ -90,7 +90,7 @@ impl fmt::Display for RegistryBuildError {
 
 impl std::error::Error for RegistryBuildError {}
 
-pub fn platform_family() -> PlatformFamily {
+pub const fn platform_family() -> PlatformFamily {
     #[cfg(target_os = "macos")]
     {
         PlatformFamily::Macos

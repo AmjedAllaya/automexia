@@ -288,6 +288,15 @@ jobs:
           AUTOMEXIA_TEST_SYSTEM_INSTALL: '1'
         run: cargo test -p automexia-update-helper --test system_package --locked -- --ignored
 
+      # Updates the previous published release to the newest with this system's
+      # own package and unpacking, when the updater changed.
+      - name: Update a published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python tools/ci/published_update.py --since "$BASE_SHA"
+
       - name: QA runner contract mutations
         run: python3 tools/ci/test_qa.py
 
@@ -406,6 +415,10 @@ jobs:
           # Includes persisted color-picker keyboard/pointer scenarios in all 16 cases.
           # This is a bounded functional driver, not a performance threshold.
           timeout --signal=TERM --kill-after=20s 600s python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --display-server wayland --captures artifacts/native-wayland-sessions --timeout 580
+      - name: Native Linux start without a Vulkan driver
+        run: |
+          timeout --signal=TERM --kill-after=20s 240s xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --hide-gpu --shell bash --scale 1 --captures artifacts/native-x11-no-gpu --timeout 220
+          timeout --signal=TERM --kill-after=20s 240s python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --hide-gpu --shell bash --scale 1 --display-server wayland --captures artifacts/native-wayland-no-gpu --timeout 220
       - name: Native Linux defaults, saved opacity, reset and restart
         run: |
           timeout --signal=TERM --kill-after=20s 360s xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 tests/integration/unix-session-ui.py --binary target/debug/automexia --appearance-only --shell bash --scale 1 --captures artifacts/native-x11-appearance --timeout 340
@@ -423,6 +436,8 @@ jobs:
           path: |
             artifacts/native-linux-sessions
             artifacts/native-wayland-sessions
+            artifacts/native-x11-no-gpu
+            artifacts/native-wayland-no-gpu
             artifacts/native-x11-appearance
             artifacts/native-wayland-appearance
           if-no-files-found: warn
@@ -695,6 +710,15 @@ jobs:
           cargo test -p teletypewriter --lib --locked -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw 'native Windows PTY tests failed' }
 
+      # Updates the previous published release to the newest with this system's
+      # own package and unpacking, when the updater changed.
+      - name: Update a published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python tools/ci/published_update.py --since "$BASE_SHA"
+
   macos-compile:
     name: macOS compile check
     runs-on: macos-26
@@ -750,6 +774,25 @@ jobs:
           set -euo pipefail
           cargo test -p automexia-update -p automexia-update-helper --locked
           cargo test -p automexia-update-helper --lib --locked -- --ignored
+
+      # CoreText face selection and the Metal layer only exist on macOS, so
+      # their regression tests can run nowhere else on a pull request.
+      - name: Test font faces and the Metal layer natively on macOS
+        shell: bash
+        run: >-
+          cargo test -p sugarloaf --lib --locked --
+          named_variable_font_styles_survive_loading
+          collection_face_coverage_and_advance_use_matched_handle
+          a_resized_layer_keeps_its_last_frame_at_the_top_left
+
+      # Updates the previous published release to the newest with this system's
+      # own package and unpacking, when the updater changed.
+      - name: Update a published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python tools/ci/published_update.py --since "$BASE_SHA"
 
   release-candidate:
     name: Release candidate gate

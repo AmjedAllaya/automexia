@@ -481,6 +481,12 @@ tabs. Focus is a stable route rather than an inferred screen coordinate.
 Geometric navigation, pointer focus, divider resize, search, and selection
 operate on the selected route only.
 
+A program that enables focus reporting (DECSET 1004) receives `CSI I` when its
+pane gains the keyboard and `CSI O` when it loses it, whether the window, tab,
+pane or pane tab changed. Each window's context manager compares the focused
+route with the last one it reported, before each window event and after each
+event batch, so a new way to switch needs no report of its own.
+
 Fresh splits use normal launch defaults. A clone copies only the documented
 launch context and creates an independent session and PTY.
 
@@ -953,3 +959,23 @@ holds no state. In the application, `settings_color_picker/` owns the picker's
 state, layout, drawing and input. `settings_text_editor.rs` owns the plain text
 dialog, which shares the modal card and the single modal editor, so every modal
 guard covers both.
+
+`settings_color_picker/` splits along those lines. `layout.rs` sizes one card
+into two columns, one column or a compact fallback, and returns the controls in
+their Tab order; pointer hit testing, keyboard focus, accessibility nodes and
+drawing all read that one list. `value.rs` keeps the draft color, its picker
+position and the field text consistent. `input.rs` handles keys, pointer drags
+and paste. `draw.rs` only paints. The host supplies saved colors, recent colors
+and the terminal palette before each frame, and collects intents afterwards:
+save or forget a color, remember an applied one, and copy text. Preferences own
+both color lists.
+
+The live preview keeps the same direction. The editor only describes its draft
+(`ColorPreview`); `application/color_preview.rs` turns it into the preferences
+Apply would save, resolves them into a configuration for the one window that
+shows the editor, and hands the resolved colors back for the editor's sample
+(`settings_color_picker/sample.rs`). It runs before a redraw, so a drag costs at
+most one resolve per frame. It applies appearance only: shell, keyboard and
+extension settings are not republished, and no file is read or written. A tab
+color preview sits beside the tab's saved color and is never serialized into a
+recovery snapshot.

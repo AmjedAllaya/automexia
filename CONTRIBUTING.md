@@ -9,6 +9,36 @@ AI coding agents must also follow the repository-level
 planning, test-driven implementation, evidence, documentation, and safe
 commit/push sequence without replacing this human contributor policy.
 
+## Your first contribution
+
+New here? You do not need to know the whole codebase, and small changes count.
+
+Ways to help that need no Rust:
+
+- Fix a typo, an unclear sentence or an outdated shortcut in `docs/`.
+- Try Automexia on your system, distribution or shell and
+  [report what you find](https://github.com/AmjedAllaya/automexia/issues/new/choose).
+- Send a made-up sample of command output that is hard to read.
+
+Ready to change code? Look for issues labeled
+[`good first issue`](https://github.com/AmjedAllaya/automexia/labels/good%20first%20issue)
+or [`help wanted`](https://github.com/AmjedAllaya/automexia/labels/help%20wanted),
+and say on the issue that you are working on it.
+
+Your first pull request, step by step:
+
+1. Fork the repository, clone your fork and create a branch.
+2. Make one focused change. A documentation change needs no build.
+3. Commit with `git commit -s`. The `-s` adds the `Signed-off-by` line that
+   every commit needs; see [the sign-off terms](https://developercertificate.org/).
+4. Open a pull request with a title such as
+   `docs: fix the split shortcut in Getting started`.
+5. CI runs the checks for you. If it asks for a changelog fragment on a
+   documentation-only change, a maintainer can add the `documentation` label.
+
+Questions are welcome on the issue or the pull request. Please follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Start here
 
 1. Install the pinned Rust toolchain and platform dependencies.
@@ -64,6 +94,22 @@ commits, branch names, pull request text, code comments and documents must not
 name it as an author or link to its session. The `Pull request policy` check
 refuses this; see
 [attribution](docs/CI-ASSURANCE.md#ai-assistant-attribution).
+
+## The weekly release
+
+Releases go out on Sundays through the [release train](docs/RELEASE-TRAIN.md).
+
+- The release notes and the changelog are built from the fragments in `changes/`,
+  so a user-visible change without one is missing from both.
+- With the train on, changes to `.github/`, `tools/ci/`, `tools/xtask/`,
+  `packaging/` and `shell-integration/` should wait from Wednesday 23:59 UTC until
+  the Friday cut, and every change waits from the cut until the week's release is
+  closed. See [the freeze](docs/RELEASE-TRAIN.md#the-freeze).
+- The `Release freeze` check says which window a pull request is in. The owner lets
+  a fix through with the `release-fix` label. The check only reports unless
+  `AUTOMEXIA_FREEZE_MODE` is `enforce`.
+- Report something that stops a release with the `Release blocker` form, and
+  something that worked in an earlier release with the `Regression` form.
 
 ## One-command workflows
 

@@ -420,8 +420,9 @@ pub enum RioEvent {
     /// Reset to the default window title.
     ResetTitle,
 
-    /// Request to store a text string in the clipboard.
-    ClipboardStore(ClipboardType, String),
+    /// A program in the panel identified by `route_id` asked to replace the
+    /// clipboard with OSC 52. Sent only while the user allows such writes.
+    ClipboardStore(usize, ClipboardType, String),
 
     /// Request to write the contents of the clipboard to the PTY.
     ///
@@ -484,6 +485,9 @@ pub enum RioEvent {
     /// The update check's timer ticked.
     UpdateCheckTick,
 
+    /// The person asked to look for an update now.
+    CheckForUpdates,
+
     /// Shutdown request.
     Exit,
 
@@ -519,8 +523,13 @@ pub enum RioEvent {
 impl Debug for RioEvent {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            RioEvent::ClipboardStore(ty, text) => {
-                write!(f, "ClipboardStore({ty:?}, {text})")
+            // The text is clipboard content, so only its size is printed.
+            RioEvent::ClipboardStore(route_id, ty, text) => {
+                write!(
+                    f,
+                    "ClipboardStore(route={route_id}, {ty:?}, {} bytes)",
+                    text.len()
+                )
             }
             RioEvent::ClipboardLoad(route_id, ty, _) => {
                 write!(f, "ClipboardLoad(route={route_id}, {ty:?})")
@@ -576,6 +585,7 @@ impl Debug for RioEvent {
                 write!(f, "DesktopNotification({title}, {body})")
             }
             RioEvent::UpdateCheckTick => write!(f, "UpdateCheckTick"),
+            RioEvent::CheckForUpdates => write!(f, "CheckForUpdates"),
             RioEvent::Exit => write!(f, "Exit"),
             RioEvent::Quit => write!(f, "Quit"),
             RioEvent::CloseTerminal(route) => write!(f, "CloseTerminal {route}"),
