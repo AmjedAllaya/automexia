@@ -33,6 +33,8 @@ mod stash_tests;
 mod sync_tests;
 #[cfg(test)]
 mod tidy_tests;
+#[cfg(test)]
+mod worktree_tests;
 
 use std::fs;
 use std::io::{self, Write};
@@ -51,6 +53,7 @@ use crate::history as log;
 use crate::stash;
 use crate::status::{RepoPath, Status};
 use crate::undo::{self, Journal, Step, Way};
+use crate::worktree;
 use crate::{checks, pick, text};
 
 use blame::{Asked, Shown};
@@ -236,7 +239,10 @@ impl<'host> Session<'host> {
         let mut references = self
             .git
             .read(
-                ["for-each-ref", "--format=%(objectname) %(refname)"],
+                [
+                    "for-each-ref",
+                    "--format=%(objectname) %(refname) %(worktreepath)",
+                ],
                 MAX_REFERENCE_BYTES,
             )
             .map(|captured| captured.stdout)
@@ -436,28 +442,9 @@ impl<'host> Session<'host> {
                 stash::forget(&self.git, &mut self.journal, &stash)?;
                 "Taken off the list. z puts it back.".to_owned()
             }
-            Effect::CherryPick(commit) => self.copy(&commit, terminal)?,
             Effect::Blame(asked) => return self.blame(asked).map(|()| None),
             Effect::BeginTidy(oldest) => return self.begin_tidy(&oldest).map(|()| None),
-            Effect::Tidy(plan) => self.tidy(&plan, terminal)?,
-            Effect::Rebase(onto) => self.rebase(&onto, terminal)?,
-            Effect::Update { base, merge } => self.update(&base, merge, terminal)?,
-            Effect::Integrate { merge } => self.integrate(merge, terminal)?,
-            Effect::Replace(to) => self.replace(&to, terminal)?,
-            Effect::Revert(commit) => self.revert(&commit, terminal)?,
-            Effect::Switch {
-                branch: to,
-                set_aside,
-            } => branch::switch(&self.git, &mut self.journal, &to, set_aside)?,
-            Effect::NewBranch { name, start } => {
-                branch::create(&self.git, &mut self.journal, &name, start.as_deref())?
-            }
-            Effect::DeleteBranches(gone) => {
-                branch::delete(&self.git, &mut self.journal, &gone)?
-            }
-            Effect::Merge(other) => {
-                self.merge(&other.name, &other.reference, terminal)?
-            }
+            Effect::Open(folder) => self.open(&folder)?,
             Effect::PreviewUndo(step) => {
                 let preview = undo::preview(&self.git, &step)?;
                 self.model
@@ -483,6 +470,7 @@ impl<'host> Session<'host> {
                 }
                 "Message kept. Press c to continue it.".to_owned()
             }
+            other => return self.act_on_commits(other, terminal),
         };
         Ok(Some(message))
     }
@@ -538,6 +526,19 @@ impl<'host> Session<'host> {
             blame: found,
         }));
         Ok(())
+    }
+
+    /// Show another folder of this repository.
+    fn open(&mut self, folder: &RepoPath) -> Result<String, Failure> {
+        if !folder.to_path().is_dir() {
+            return Err(Failure(format!(
+                "{} is gone. d on its branch forgets it.",
+                worktree::folder_name(folder)
+            )));
+        }
+        let git = self.git.at(&folder.to_path())?;
+        *self = Session::new(git, self.host);
+        Ok(format!("Now in {}.", worktree::folder_name(folder)))
     }
 
     fn forget_stored(&mut self) -> Result<String, Failure> {

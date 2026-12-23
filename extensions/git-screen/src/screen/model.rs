@@ -232,6 +232,14 @@ pub enum Effect {
     CherryPick(Box<Commit>),
     /// Show who last changed each line of a file.
     Blame(Asked),
+    /// Make a folder of its own for a branch.
+    AddWorktree(Box<Branch>),
+    RemoveWorktree {
+        path: RepoPath,
+        branch: String,
+    },
+    /// Show the repository of another folder.
+    Open(RepoPath),
     /// List the commits from this one to tidy.
     BeginTidy(String),
     Tidy(Box<Plan>),

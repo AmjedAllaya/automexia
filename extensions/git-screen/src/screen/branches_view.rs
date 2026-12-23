@@ -5,6 +5,7 @@ use crate::screen::model::{Focus, Model};
 use crate::screen::view::{diff_line, line, two_panels, Line, Style, WIDE_COLUMNS};
 use crate::text::{fit_end, printable, width};
 use crate::undo::now;
+use crate::worktree;
 
 /// How far the branch is from the one it follows, and what else is known.
 fn state(branch: &Branch) -> String {
@@ -24,6 +25,9 @@ fn state(branch: &Branch) -> String {
     }
     if branch.merged && !branch.current && !branch.remote {
         parts.push("merged".to_owned());
+    }
+    if let Some(folder) = &branch.worktree {
+        parts.push(format!("in {}", worktree::folder_name(folder)));
     }
     parts.join(" ")
 }
