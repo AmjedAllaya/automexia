@@ -30,6 +30,7 @@
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod accounts;
+pub mod alerts;
 pub mod azure;
 pub mod checks;
 pub mod command;

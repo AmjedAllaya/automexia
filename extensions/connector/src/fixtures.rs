@@ -76,6 +76,7 @@ pub(crate) fn pull_request() -> PullRequest {
             job: None,
         }],
         ci_project: None,
+        alerts: Default::default(),
         earlier: Vec::new(),
         stack: Vec::new(),
         verdicts: BTreeMap::new(),
