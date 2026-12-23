@@ -10,7 +10,7 @@ including scrolled history. This uses the existing configured hint rule.
 |---|---|
 | Tab / Shift+Tab or Down / Up | Select the next / previous link, wrapping at the ends |
 | Displayed letter or number label | Select that link without opening it |
-| Enter | Perform the selected rule's action; the default opens the link |
+| Enter | Perform the selected rule's action; the default opens the link, in the editor for code and scripts |
 | Left / Right | Inspect successive portions of a long destination |
 | Ctrl+Shift+C; Command+C on macOS | Copy the exact destination without closing the review |
 | Backspace | Remove a partial label |
@@ -48,13 +48,63 @@ relative paths such as `src/main.rs`). Text around a match is not part of it:
   follows `:` `;` `!` or `?` ends it.
 
 The pattern follows the one in Ghostty's `src/config/url.zig` and is kept in step
-with it. Rules you list under `[[hints.rules]]` replace the default rule.
+with it, apart from the file positions below. Rules you list under
+`[[hints.rules]]` replace the default rule.
+
+## Open a file at a line
+
+Compilers, test runners, linters and `grep -n` print positions. Activating one
+opens that file at that line in your editor:
+
+- `path:line` and `path:line:column`, such as `src/main.rs:42:7`,
+  `./main.c:3` or `main_test.go:12`. Text after a further `:` is ignored.
+- `path(line)` and `path(line,column)`, such as `src/app.ts(3,9)`.
+
+A file name without a folder is recognised when it has an extension. The
+`name(line)` form of such a name needs `: message` after it, so that code such as
+`console.log(1)` is left alone.
+
+The editor is the one [`amx edit`](edit-file.md) uses, VS Code by default, or
+your own `open-file` command. See
+[configuration](../CONFIGURATION.md#editor-for-file-positions).
+
+A position opens only an existing regular file on this computer:
+
+- A relative path is looked up in the folder the shell reports. Without shell
+  integration, Linux and macOS use the running program's folder, and otherwise
+  the folder the pane started in. A compiler that prints paths relative to
+  another folder, such as a workspace root, is not guessed at.
+- Positions never go to the platform's default handler, which would run a script.
+- Nothing is opened for a remote or nested remote shell, or for a path on
+  another computer such as a Windows network share.
+- In a WSL pane the Linux path is translated for Windows. `~` and `$VAR` are not
+  expanded there.
+
+If nothing can be opened, Automexia says so in a warning. Linux and macOS report
+a missing editor only when the desktop returns an error. Formats that do not put
+the line beside the path, such as Python's `File "name.py", line 3`, are not
+recognised.
+
+## What opening a path does
+
+Activating a link never runs a program or a script that the output names.
+
+| The link names | What opens |
+|---|---|
+| A folder | Your file manager (Finder reveals it) |
+| A document: text, log, Markdown, JSON, YAML, TOML, XML, a web page, picture, PDF, audio, video, or a `.docx`, `.xlsx`, `.pptx` or OpenDocument file | The system's default application |
+| Any other file, such as source code, `.bat`, `.exe`, `.ps1`, `.py`, `.sh`, a file without an extension | Your [editor](../CONFIGURATION.md#editor-for-file-positions); with file opening disabled, its folder |
+| A name that does not exist here | Nothing; a warning says so |
+
+This applies to plain paths and to `file://` links, including OSC 8 links. A
+symbolic link counts as a document only when its target is one too. To run a
+program, type its command.
 
 ## Safety and limits
 
 Explicit OSC 8 destinations retain their punctuation exactly, including any `;`
 in the URI, which the terminal keeps whole instead of cutting at the first one. The default opener
-accepts recognized URL schemes and local-looking paths, rejects controls, bidi
+accepts recognized URL schemes, local-looking paths and file positions, rejects controls, bidi
 formatting, credential-bearing URLs, unrecognized schemes, option-like targets
 and nonlocal `file://` authorities. Rejected destinations are marked copy-only.
 Remote file links are not interpreted as local paths; use the remote tool itself.
@@ -63,7 +113,8 @@ using untrusted output. No key in review adds Enter to the shell.
 
 Opening uses the existing host OS handler: Windows ShellExecuteW, macOS `open`,
 or Linux/BSD `xdg-open`. WSL runs inside the Windows host and uses its handler;
-there is no automatic guest-file download or path translation. Launch failures
+there is no automatic guest-file download. Paths printed in a WSL pane are
+translated to their Windows spelling. Launch failures
 remain content-free diagnostics, not a guaranteed success notification. Copy
 does not invent a success badge when the platform clipboard returns no status.
 

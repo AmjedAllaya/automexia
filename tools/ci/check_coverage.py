@@ -10,6 +10,7 @@ import re
 import stat
 import subprocess
 import sys
+from source_map import logical_name
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -54,7 +55,7 @@ class CoveragePolicyError(ValueError):
 
 
 def is_owned(path: str) -> bool:
-    normalized = path.replace("\\", "/")
+    normalized = logical_name(REPO_ROOT, path.replace("\\", "/"))
     return normalized in OWNED_FILES or normalized.startswith(OWNED_PREFIXES)
 
 

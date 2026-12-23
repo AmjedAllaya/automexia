@@ -1,0 +1,22 @@
+{
+  "notes": {
+    "sections": [
+      {
+        "text": "One earlier fix.",
+        "title": null
+      }
+    ],
+    "summary": "The release before."
+  },
+  "product": "automexia-terminal",
+  "requires": {
+    "linux_glibc": "2.35",
+    "macos": "11.0",
+    "previous_version": null
+  },
+  "schema": 1,
+  "source_commit": "1123456789abcdef0123456789abcdef01234567",
+  "tag": "v1.2.2-alpha",
+  "urgency": "normal",
+  "version": "1.2.2-alpha"
+}

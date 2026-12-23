@@ -408,7 +408,7 @@ fn list_compatibility_keybinds(
     };
 
     let mut config = if args.effective {
-        rio_backend::config::Config::try_load().unwrap_or_default()
+        rio_backend::config::Config::try_load_settings().unwrap_or_default()
     } else {
         rio_backend::config::Config::default()
     };

@@ -943,7 +943,9 @@ dependencies = [
  "serde_json",
  "tar",
  "tempfile",
+ "toml 1.1.6+spec-1.1.0",
  "ureq",
+ "winreg",
  "zip",
 ]
 

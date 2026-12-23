@@ -1897,6 +1897,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             RioEventType::Rio(RioEvent::ApplyShortcutEdit) => {
                 self.apply_shortcut_edit(window_id)
             }
+            RioEventType::Rio(RioEvent::CheckForUpdates) => {
+                self.look_for_update_now(window_id);
+            }
             RioEventType::Rio(RioEvent::UpdateCheckTick) => {
                 if let Some(checks) = &self.update_checks {
                     checks.tick(self.config.updates.check_automatically);
@@ -2028,6 +2031,10 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
             Some(window) => window,
             None => return,
         };
+
+        // A switch made by the previous event is reported before this one can
+        // send input to the newly focused program.
+        route.window.screen.sync_terminal_focus();
 
         // A palette/welcome Enter can open a child before its physical release.
         // Retire that gesture before any child can consume the release or act
@@ -2242,6 +2249,12 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                                 == crate::renderer::connection_hub::ConnectionHubHit::CopyCommand
                             {
                                 route.window.screen.copy_reviewed_openssh_command(
+                                    &mut self.router.clipboard,
+                                );
+                            } else if hit
+                                == crate::renderer::connection_hub::ConnectionHubHit::CopySelected
+                            {
+                                route.window.screen.copy_selected_openssh_command(
                                     &mut self.router.clipboard,
                                 );
                             } else {
@@ -3852,6 +3865,9 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
         self.finish_update_checks(event_loop);
         #[cfg(windows)]
         self.finish_wsl_setup();
+        // Also covers switches that no window event follows, such as a pane
+        // whose program exited or a restored session.
+        self.router.sync_terminal_focus();
         #[cfg(windows)]
         self.finish_wsl_resources();
         #[cfg(windows)]
