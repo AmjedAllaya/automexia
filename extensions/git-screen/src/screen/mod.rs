@@ -8,6 +8,7 @@ pub mod history;
 mod history_view;
 pub mod keys;
 pub mod model;
+pub mod stashes;
 mod sync_steps;
 pub mod terminal;
 pub mod view;
@@ -22,6 +23,8 @@ mod history_tests;
 mod journey_tests;
 #[cfg(test)]
 mod line_tests;
+#[cfg(test)]
+mod stash_tests;
 #[cfg(test)]
 mod sync_tests;
 
@@ -38,8 +41,8 @@ use crate::conflict::{self, Conflicted, Side};
 use crate::diff::{self, Diff};
 use crate::git::Git;
 use crate::history as log;
+use crate::stash;
 use crate::status::{RepoPath, Status};
-use crate::sync;
 use crate::undo::{self, Journal, Step, Way};
 use crate::{checks, pick, text};
 
@@ -80,6 +83,8 @@ pub struct Session<'host> {
     listed: Option<Vec<u8>>,
     /// The branch and commit whose description is loaded.
     shown_branch: Option<(String, String)>,
+    /// The set aside entry whose changes are loaded.
+    shown_stash: Option<String>,
 }
 
 impl<'host> Session<'host> {
@@ -102,6 +107,7 @@ impl<'host> Session<'host> {
             seen: View::Changes,
             listed: None,
             shown_branch: None,
+            shown_stash: None,
         };
         session.model.draft = session.read_draft();
         session.refresh();
@@ -163,8 +169,11 @@ impl<'host> Session<'host> {
         self.load_history(true);
         let branches = self.model.branches.clone();
         self.load_branches(true);
+        let stashes = self.model.stashes.clone();
+        self.load_stashes(true);
         history != self.model.history
             || branches != self.model.branches
+            || stashes != self.model.stashes
             || before
                 != (
                     self.model.status.clone(),
@@ -241,6 +250,7 @@ impl<'host> Session<'host> {
             std::mem::replace(&mut self.seen, self.model.view) != self.model.view;
         self.load_history(entered);
         self.load_branches(entered);
+        self.load_stashes(entered);
     }
 
     /// Load what the history view shows. `check` also looks whether branches
@@ -323,6 +333,31 @@ impl<'host> Session<'host> {
         self.shown_branch = shown;
     }
 
+    /// Load what the list of set aside changes shows. `check` reads the list
+    /// again.
+    pub fn load_stashes(&mut self, check: bool) {
+        if self.model.view != View::Stashes {
+            return;
+        }
+        if check {
+            match stash::list(&self.git) {
+                Ok(list) => self.model.stashes.update(list),
+                Err(failure) => self.model.fail(failure.0),
+            }
+        }
+        let shown = self.model.stashes.stash().map(|stash| stash.commit.clone());
+        if shown == self.shown_stash {
+            return;
+        }
+        self.model.stashes.about = match self.model.stashes.stash() {
+            Some(found) => stash::about(&self.git, found)
+                .unwrap_or_else(|failure| Diff::note(failure.0)),
+            None => Diff::default(),
+        };
+        self.model.stashes.scroll = 0;
+        self.shown_stash = shown;
+    }
+
     /// Carry out `effect`. `false` means the screen should close.
     pub fn perform(&mut self, effect: Effect, terminal: &mut dyn Handover) -> bool {
         let picking = matches!(effect, Effect::Pick { .. });
@@ -383,6 +418,17 @@ impl<'host> Session<'host> {
             Effect::Push => return self.push(terminal),
             Effect::Pull => self.pull(terminal)?,
             Effect::Fetch => self.fetch(terminal)?,
+            Effect::SetAside { file } => {
+                stash::set_aside(&self.git, &mut self.journal, file.as_ref())?
+            }
+            Effect::Restore { stash, drop } => {
+                stash::restore(&self.git, &mut self.journal, &stash, drop)?
+            }
+            Effect::DropStash(stash) => {
+                stash::forget(&self.git, &mut self.journal, &stash)?;
+                "Taken off the list. z puts it back.".to_owned()
+            }
+            Effect::CherryPick(commit) => self.copy(&commit, terminal)?,
             Effect::Rebase(onto) => self.rebase(&onto, terminal)?,
             Effect::Update { base, merge } => self.update(&base, merge, terminal)?,
             Effect::Integrate { merge } => self.integrate(merge, terminal)?,
@@ -449,28 +495,6 @@ impl<'host> Session<'host> {
             }
         }
         Ok(said)
-    }
-
-    fn go_on(
-        &mut self,
-        operation: &str,
-        terminal: &mut dyn Handover,
-    ) -> Result<String, Failure> {
-        // Git forgets where a rebase started once it is done.
-        let rebased = sync::interrupted_rebase(&self.git);
-        let succeeded = terminal.run(self.git.command([operation, "--continue"]))?;
-        match checks::unfinished_operation(self.git.git_dir()) {
-            None if succeeded => match rebased {
-                Some((branch, previous)) => self
-                    .record_rebase(branch, previous, "its new base")
-                    .map(|_| "The rebase is finished. z takes it back.".to_owned()),
-                None => Ok(format!("The {operation} is finished.")),
-            },
-            None => Err(Failure(format!("The {operation} did not go on."))),
-            Some(_) => Err(Failure(format!(
-                "The {operation} stopped again. Solve what is left, then press C."
-            ))),
-        }
     }
 
     fn forget_stored(&mut self) -> Result<String, Failure> {
