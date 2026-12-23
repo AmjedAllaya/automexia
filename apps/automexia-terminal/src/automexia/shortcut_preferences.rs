@@ -62,6 +62,8 @@ pub enum PaletteAction {
     OpenSshPicker,
     /// Open the Git screen for the focused pane's folder in a new tab.
     OpenGitScreen,
+    /// Open Reviews in a new tab.
+    OpenReviews,
     /// Search typed Quick Actions. Selection enters a separate review step;
     /// this action never writes to the PTY itself.
     OpenActions,

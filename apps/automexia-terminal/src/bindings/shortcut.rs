@@ -57,6 +57,7 @@ pub(crate) fn palette_binding_target(
         | OpenConnections
         | OpenSshPicker
         | OpenGitScreen
+        | OpenReviews
         | OpenActions
         | ListFonts
         | SetTabColor => None,
@@ -121,6 +122,7 @@ pub(crate) fn legacy_binding_target(action: PaletteAction) -> crate::bindings::A
         OpenConnections => Action::OpenConnectionHub,
         OpenSshPicker => Action::OpenSshPicker,
         OpenGitScreen => Action::OpenGitScreen,
+        OpenReviews => Action::OpenReviews,
         OpenActions => Action::OpenActionCenter,
         ListFonts => Action::OpenFontBrowser,
         Quit => Action::Quit,
