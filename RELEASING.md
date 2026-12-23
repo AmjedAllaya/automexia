@@ -10,9 +10,9 @@ the runner and artifact matrix.
 
 Publish to `AmjedAllaya/automexia` only. Users download all platforms from
 [this repository's Releases](https://github.com/AmjedAllaya/automexia/releases).
-The previous `.github/workflows/linux-early-access.yml` publisher is disabled;
-its retained source and [distribution record](docs/PUBLIC-RELEASE-DISTRIBUTION.md)
-describe historical releases, not an alternative active publication path.
+The earlier external Linux publisher, which wrote to
+`AmjedAllaya/automexia-releases`, has been removed. Git history keeps its
+workflow and distribution record.
 No distribution App credential is used by the new publication job.
 
 The first public multi-platform tag is **`0.0.1_alpha`**, a GitHub prerelease
@@ -129,8 +129,9 @@ DCO sign-off. `stable-release` must provide the private
 administration, Actions, collaborator, and security state. Preflight runs the
 authenticated repository audit and accepts only an all-pass result; plan,
 billing, reviewer, workflow, security-entitlement, or current-head drift blocks
-publication. The exact evidence ledger is the
-[stable-release blocker audit](docs/research/STABLE-RELEASE-AND-REPOSITORY-BLOCKERS-AUDIT.md).
+publication. As of December 2026 the history after the fork tag contains merge
+commits and commits without a sign-off, so stable preflight fails until a
+separately approved history decision. Do not rewrite history to pass it.
 
 Windows signing is explicit and fail-closed. Set
 `AUTOMEXIA_WINDOWS_SIGNING_BACKEND` to `azure-artifact-signing` (preferred) or
@@ -192,8 +193,40 @@ waiver with bounded reason, HTTPS review, independent approver, and unexpired
 at-most-30-day lifetime can pass. Baseline changes must pass the registered
 `S2 controlled activation` workflow through the protected `stable-release`
 environment; its 90-day bounded summary proves the exact source and baseline
-digest. The [S2 completion audit](docs/research/S2-RELEASE-RATCHET-COMPLETION-AUDIT.md)
-owns collection, recovery, activation, and rollback.
+digest.
+
+To collect and activate the S2 baseline:
+
+1. Configure the controlled Windows runner and the public metadata variables
+   named by `.github/workflows/nightly.yml`; never put secrets or paths in them.
+2. Set `AUTOMEXIA_WINDOWS_PERFORMANCE_RUNNER=1`. Keep the same hardware, power
+   mode, toolchain, profile, and named runner for the whole campaign.
+3. Let the nightly workflow collect the evidence. Investigate every missing or
+   failed date; do not duplicate or synthesize a day.
+4. After 30 to 90 consecutive UTC dates, build the baseline from a clean checkout
+   of the exact proposed source commit:
+
+   ```text
+   python tools/ci/performance_assurance.py build-baseline \
+     --evidence <normalized-day-files> \
+     --accepted-by <independent-reviewer> \
+     --accepted-at-utc <UTC-timestamp> \
+     --review-url <HTTPS-review-record> \
+     --expected-source-commit <40-hex-protected-commit> \
+     --output tests/fixtures/performance/s2-baseline-v1.json
+   ```
+
+5. Review the baseline diff and daily digests through a pull request. The person
+   who collected a day must not approve it.
+6. Record an independent review of the exact commit, then dispatch `S2 controlled
+   activation` by hand. Its summary must pass before the normal protected-branch
+   merge.
+
+If any day, identity, review, or validation is missing, leave the fixture in
+`collecting`, repair the campaign, and restart the consecutive window where
+required. Do not lower the policy or write an `active` document by hand. Rolling
+back an active baseline is an explicit reviewed policy or release change, never
+an environment fallback or a permissive waiver.
 
 The fourth gate is S1. `AUTOMEXIA_S1_ASSURANCE_RUNNER=1` selects the controlled
 `automexia-assurance` runner and `AUTOMEXIA_S1_ASSURANCE_EVIDENCE` names its
@@ -203,8 +236,21 @@ preflight. Missing runner configuration, missing/stale/synthetic evidence,
 review gaps, or commit drift fail closed. Only the bounded summary is uploaded.
 Five visual suites each require 8,352 exact dark/light/high-contrast,
 100–400%-scale, viewport, surface, and enabled/reduced-motion captures.
-The full contract is in
-`docs/research/S1-NATIVE-VISUAL-RESOURCE-ACCESSIBILITY-AUDIT.md`.
+The required suites and environments are in
+`tests/assurance/s1-assurance-policy-v1.json`. Set the runner variable only after
+a runner labelled `automexia-assurance` is online. To validate a manifest:
+
+```text
+python tools/ci/s1_assurance.py validate \
+  --manifest <private-redacted-manifest.json> \
+  --expected-commit <40-hex-commit> \
+  --require-complete \
+  --output target/s1-assurance/summary.json
+```
+
+Rolling S1 back removes the opt-in feature, policy, validator, controlled
+workflow, and release dependency together. Silently disabling the release
+dependency is not an acceptable rollback.
 Managed OpenSSH remains a separate feature-activation gate. Before any release
 advertises or enables D5.2/F5, configure `f5-openssh-release` as a protected
 environment with required independent reviewers and no self-review. Set the

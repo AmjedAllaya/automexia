@@ -2,6 +2,9 @@
 
 Status: Accepted (2026-08-31)
 
+The publisher described here was removed in December 2026. This record is kept
+as history.
+
 ## Context
 
 Automexia's source repository is private, while public Early Access packages

@@ -5,16 +5,16 @@ maintainers respond to antivirus false positives. It does not
 promise that every security product will accept every new build immediately:
 antivirus reputation and classification are controlled by independent vendors
 and can change after publication. Stable multi-platform signing, notarization,
-reproducibility and malware-scan requirements are distinct from the signed Linux
-Early Access channel. A passing Linux publication does not prove Windows or
+reproducibility and malware-scan requirements are distinct from the signed
+v0.4.0 Linux Early Access packages. That publication does not prove Windows or
 macOS operating-system trust, native accessibility, or stable-release readiness.
 
 ## Trust boundary
 
-Official artifacts come from one of two guarded workflows: the protected-tag
-stable workflow or the owner-authorized, merged-PR Linux Early Access workflow.
-Their package inventories and required evidence are separate; neither can
-substitute for the other. See [Releasing](../RELEASING.md).
+New official artifacts come from the guarded release workflows described in
+[Releasing](../RELEASING.md). The v0.4.0 Linux Early Access packages came from a
+separate external publisher that has since been removed; their verification
+steps remain valid.
 Local `cargo build`, `cargo dev`, and `cargo automexia` outputs are developer
 builds: they are intentionally unsigned, frequently change hash, and should not
 be redistributed. Cargo and Rust toolchain binaries come from the user's Rust
@@ -172,28 +172,9 @@ must be verified separately for the exact published artifacts. Distribution-
 repository signing is not provided by this GitHub release signature contract;
 it does not configure a signed APT or RPM repository or an automatic updater.
 
-Linux Early Access additionally uses the separate public binary archive
-`AmjedAllaya/automexia-releases`. The current source workflow publishes exactly
-six Linux packages plus eight verification and user-document assets, including
-checksums, a detached minisign signature, public key and a source-commit-bound
-distribution manifest. Full scanner SBOMs remain private workflow evidence;
-see the [current SBOM boundary](PUBLIC-RELEASE-DISTRIBUTION.md#sbom-privacy-boundary-in-current-source)
-for the distinction from the immutable first release. A repository-scoped
-one-hour GitHub App token receives contents write
-and administration read only after the signed bundle passes local verification.
-The draft is byte/digest checked before publication and the immutable release is
-checked again afterward. GitHub's signed release attestation and every local
-asset are then verified before website activation evidence is emitted. The
-public archive has Actions, issues, Projects, and the wiki disabled, active
-default-branch and `v*` tag rulesets, and no product source or debug symbols in
-Git history.
-
-The website remains fail-closed after publication. It activates only with the
-exact source commit and manifest SHA-256, then independently re-downloads all
-assets, verifies GitHub asset digests, `SHA256SUMS`, the trusted minisign key and
-signature, the distribution manifest, and approved redirect hosts. See
-[Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) and
-[ADR 0037](adr/0037-public-binary-release-distribution.md).
+The v0.4.0 Linux Early Access packages remain in the separate public binary
+archive `AmjedAllaya/automexia-releases`. No current workflow publishes there.
+See [ADR 0037](adr/0037-public-binary-release-distribution.md).
 
 The tag workflow additionally builds Linux x64 twice from fresh `git archive`
 trees at one canonical temporary path with `SOURCE_DATE_EPOCH`, UTC locale,

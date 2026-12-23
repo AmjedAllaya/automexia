@@ -28,12 +28,9 @@ The workflow verifies current-main identity, same-repository origin, stable SemV
 
 Pull requests also run the repository-owned `Pull request policy` check, which counts exact-head independent approvals for protected paths. It reports by default and blocks only when the repository variable `AUTOMEXIA_PROTECTED_PATH_REVIEW` is `enforce`; see [CI assurance](../docs/CI-ASSURANCE.md#pull-request-policy). Until a ruleset requires it, the check can be changed by someone with write access, so it records the rule but does not replace the access limits above.
 
-The separate `release/linux/X.Y.Z` lane uses the owner-only policy accepted in
-[ADR 0040](../docs/adr/0040-owner-authorized-linux-releases.md). The pinned human
-owner must author, merge, trigger and rerun publication, with a same-repository
-merged PR and exact current-main identity. It does not require a second person.
-The public binary archive retains its existing branch and immutable-tag rules;
-release publication does not modify its protected metadata branch.
+The separate `release/linux/X.Y.Z` lane and its external publisher have been
+removed. The public binary archive keeps its existing branch and immutable-tag
+rules, and no current workflow writes to it.
 
 ## Release train settings
 

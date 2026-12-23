@@ -16,7 +16,6 @@ Do not read the entire release documentation set up front. First identify the re
 - `../../../RELEASING.md`
 - `../../../SECURITY.md`
 - `../../../docs/RELEASE-TRUST.md`
-- `../../../docs/PUBLIC-RELEASE-DISTRIBUTION.md`
 - `../../../docs/CI-ASSURANCE.md`
 - `../../../docs/READINESS-AUDIT.md`
 - `../../../docs/ACCESSIBILITY.md`

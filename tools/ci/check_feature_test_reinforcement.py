@@ -112,9 +112,7 @@ REQUIRED_FEATURE_SCENARIO_DETAILS = {
         "verification_reinforcements": ("invocation-local completion", "joined watchdogs"),
     },
     "packaging-release-provenance": {
-        "needed_tests": ("recomputed-checksum SBOM privacy", "Minimal publication rejects full inventories",
-                         "rehashed private paths and identifiers", "non-private retention",
-                         "real ephemeral-key Minisign tamper coverage"),
+        "needed_tests": ("SBOM privacy tests", "graph identities, hashes, source preservation"),
         "verification_reinforcements": ("complete graph, license and file-hash preservation",),
     },
     "stabilization-release-assurance-s1-s2": {

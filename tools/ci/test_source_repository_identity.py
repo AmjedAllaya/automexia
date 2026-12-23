@@ -19,7 +19,6 @@ import tomllib
 import unittest
 
 import first_alpha_publish
-import public_distribution
 import release_trust
 import repository_protection
 from source_map import SourceTree
@@ -75,7 +74,6 @@ def read_text(path: Path) -> str | None:
 
 class PinnedIdentityTests(unittest.TestCase):
     def test_release_tools_pin_the_canonical_repository(self) -> None:
-        self.assertEqual(public_distribution.SOURCE_REPOSITORY, CANONICAL)
         self.assertEqual(first_alpha_publish.REPOSITORY, CANONICAL)
         self.assertEqual(release_trust.load_policy()["repository"], CANONICAL)
 

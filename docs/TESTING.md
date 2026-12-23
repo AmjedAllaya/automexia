@@ -1015,13 +1015,12 @@ not a substitute for an isolated runner and cannot prove absence of transient
 edits that are completely reverted during a run. Do not edit the tested tree
 while QA runs; repeat the affected validation after any late source change.
 
-Release-metadata regressions run with `python tools/ci/test_public_distribution.py`
-and `python tools/ci/test_release_trust.py`. The public tests invoke the real
-preparation CLI and bundle verifier, recompute matching checksums around privacy
-canaries, compare complete graph/hash/license preservation, exercise structural
-limits and interrupted writes, and mutate scanner upload flags and signing
-order. Synthetic metadata cannot establish fresh native package, Syft execution,
-signing or hosted publication evidence. Keep those gates separate.
+Release-metadata regressions run with `python tools/ci/test_public_sbom.py`
+and `python tools/ci/test_release_trust.py`. The SBOM tests place privacy
+canaries in the scanner output, compare complete graph, hash and license
+preservation, and exercise structural limits and interrupted writes. Synthetic
+metadata cannot establish fresh native package, Syft execution, signing or
+hosted publication evidence. Keep those gates separate.
 
 Run `cargo test -p automexia-terminal --bin automexia --locked paste` for
 paste routing and preview behavior. It checks actual channel messages, focus
@@ -2143,10 +2142,9 @@ Run `python tools/ci/test_free_plan_contract.py` for compiler-selection and
 free-plan workflow mutations. Its literal mutations reject every stable
 workflow's drift, missing/nested/duplicate selector, global-default changes,
 legacy override files, invalid UTF-8/TOML and the canonical pin's 16 KiB limit.
-Both quality caches must derive their generation from the selected compiler;
-`python tools/ci/test_public_distribution.py` additionally protects the Linux
-release cache and cold-package boundary. Local checker passes are not evidence
-that GitHub ran the changed workflows or that a Linux package works natively.
+Every Linux CI cache must derive its generation from the selected compiler.
+Local checker passes are not evidence that GitHub ran the changed workflows or
+that a Linux package works natively.
 
 The explicitly invoked `cargo xtask assurance pre-push` profile includes the
 `workflow-static-analysis` step for Actionlint and ShellCheck validation;

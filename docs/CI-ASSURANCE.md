@@ -7,12 +7,9 @@ a pass.
 
 ## Current status
 
-Linux Early Access and stable releases have separate selectors. A merged
-`release/linux/X.Y.Z` PR skips stable authorization before its review/signing
-jobs, while `release/X.Y.Z` retains the complete stable-release contract. The
-free-plan checker and its mutation suite reject removal or inversion of that
-exclusion. This prevents an unrelated stable-lane failure on a Linux release;
-it does not waive any test or signing requirement for either channel.
+Stable release selection skips `release/linux/X.Y.Z` branches, which the removed
+external Linux publisher used. The free-plan checker and its mutation suite reject
+removal or inversion of that exclusion.
 
 | Area | Source/local status | Remaining external evidence |
 |---|---|---|
@@ -595,12 +592,7 @@ included in documentation or reports.
 
 Release package jobs use the shared, lockfile-bound Cargo source cache but never
 the compiler cache or `target`. They remain native cold builds of the exact
-source. Package and quality jobs run concurrently after authorization; both
-rehearsal and public assembly require quality plus every native architecture.
-The architecture-matched nFPM v2.43.4 archive is SHA-256 checked before use.
-The canonical design, baseline, threat model, test inventory, rollback, and
-hosted evidence are in
-[CI and build performance plan](CI-BUILD-PERFORMANCE-PLAN.md).
+source.
 
 On exact implementation commit
 `b38f0e884aa7dd1d7bd05adba6853218ffb98fb2`, credential-free rehearsal run
@@ -1278,8 +1270,7 @@ Stale claims left for the step that changes their owner:
 
 The source repository's former name, which this table first assigned to
 release-train step 4, was corrected on 2026-12-21 because step 4 shipped
-without it. The Linux Early Access authorizer now pins `AmjedAllaya/automexia`
-and rejects the former name, and the release trust policy, the `Cargo.toml`
+without it. The release trust policy, the `Cargo.toml`
 package links, the documentation link in the application and in new
 configuration files, the security-report link in the issue chooser and
 `SECURITY.md`, the WSL clone command and the secret upload commands name the

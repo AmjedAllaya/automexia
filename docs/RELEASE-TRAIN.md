@@ -220,9 +220,8 @@ A release is started and published by the repository owner:
 - A pull request is told whether it lands in a [freeze](#the-freeze), without being
   blocked.
 - Nothing publishes from CI yet; that is a later step of the delivery plan.
-- [Release trust](RELEASE-TRUST.md) and
-  [Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) describe the
-  trust and distribution contracts that every release keeps.
+- [Release trust](RELEASE-TRUST.md) describes the trust contracts that every
+  release keeps.
 
 ### The release bot
 

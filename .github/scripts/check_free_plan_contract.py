@@ -50,7 +50,7 @@ except (OSError, ValueError, KeyError, TypeError):
     minimum = None
     errors.append('MSRV authority must be a regular bounded Cargo.toml with an exact version')
 
-compiler_workflows = ('ci.yml', 'linux-early-access.yml', 'release.yml', 'nightly.yml', 'accessibility-native.yml', 'first-alpha.yml', 'windows-package-review.yml', 'windows-editor-native.yml', 'performance-trend.yml', 'real-agent-sessions.yml')
+compiler_workflows = ('ci.yml', 'release.yml', 'nightly.yml', 'accessibility-native.yml', 'first-alpha.yml', 'windows-package-review.yml', 'windows-editor-native.yml', 'performance-trend.yml', 'real-agent-sessions.yml')
 for workflow_name in compiler_workflows:
     workflow_text = (wf / workflow_name).read_text(encoding='utf-8')
     selectors = re.findall(r'(?m)^[ \t]*RUSTUP_TOOLCHAIN:[^\n]*$', workflow_text)
@@ -71,7 +71,6 @@ compiler_cache_initializer = r'''printf 'SCCACHE_GHA_VERSION=automexia-rust-%s-v
 # generation itself, because a job cannot read another job's environment file.
 compiler_cache_jobs = {
     'ci.yml': ('quality', 'native-ui', 'visual-baseline'),
-    'linux-early-access.yml': ('quality',),
 }
 for workflow_name, cache_jobs in compiler_cache_jobs.items():
     cache_text = (wf / workflow_name).read_text(encoding='utf-8')
@@ -95,7 +94,6 @@ EXPECTED_WORKFLOWS = {
     'ci.yml',
     'dependency-watch.yml',
     'f5-openssh-assurance.yml',
-    'linux-early-access.yml',
     'main-policy.yml',
     'nightly.yml',
     'release-train.yml',
@@ -119,7 +117,7 @@ if actual_workflows != EXPECTED_WORKFLOWS:
         ', found ' + repr(sorted(actual_workflows))
     )
 
-for forbidden in ('codeql.yml', 'codeql.yaml', 'release-drafter.yml', 'release-drafter.yaml', 'workflow-security.yml', 'workflow-security.yaml'):
+for forbidden in ('linux-early-access.yml', 'codeql.yml', 'codeql.yaml', 'release-drafter.yml', 'release-drafter.yaml', 'workflow-security.yml', 'workflow-security.yaml'):
     if (wf / forbidden).exists():
         errors.append(f'forbidden/stale workflow exists: .github/workflows/{forbidden}')
 
@@ -178,33 +176,6 @@ if release.count('contents: write') != 1:
 
 if not re.search(r'^  publish:\n(?:.*\n){0,15}?    - reproducibility-linux$', release, re.MULTILINE):
     errors.append('release publication preparation must directly depend on reproducibility-linux')
-
-linux_early_access = (wf/'linux-early-access.yml').read_text(encoding='utf-8')
-if "      false && (github.event_name == 'workflow_dispatch' ||" not in linux_early_access:
-    errors.append('retired external Linux publisher must remain disabled')
-for fragment in (
-    'workflow_dispatch:',
-    "needs.authorize.outputs.publish == 'false'",
-    "needs.authorize.outputs.publish == 'true'",
-    'REHEARSAL-NOT-A-PUBLIC-RELEASE.txt',
-    "startsWith(github.event.pull_request.head.ref, 'release/linux/')",
-    'github.event.pull_request.head.repo.full_name == github.repository',
-    'tools/ci/public_distribution.py check-policy',
-    'tools/ci/public_distribution.py authorize-release',
-    'permission-contents: write',
-    'permission-administration: read',
-    'repositories: automexia-releases',
-    '--stage draft',
-    '--stage published',
-    'X-GitHub-Api-Version: 2026-03-10',
-    'tools/ci/public_distribution.py verify-repository',
-    'Protect main',
-    'Protect release tags',
-    'gh release verify "$tag"',
-    'gh release verify-asset "$tag" "$asset"',
-):
-    if fragment not in linux_early_access:
-        errors.append(f'Linux Early Access workflow is missing free-plan fragment: {fragment}')
 
 ci = (wf/'ci.yml').read_text(encoding='utf-8')
 expected_ci_triggers = """on:

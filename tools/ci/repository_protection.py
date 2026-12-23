@@ -34,7 +34,6 @@ EXPECTED_WORKFLOWS = {
     "ci.yml": "CI",
     "dependency-watch.yml": "Dependency watch",
     "f5-openssh-assurance.yml": "F5 controlled native OpenSSH assurance",
-    "linux-early-access.yml": "Linux Early Access release",
     "main-policy.yml": "Main policy",
     "nightly.yml": "Deep assurance (manual)",
     "release-train.yml": "Release train",

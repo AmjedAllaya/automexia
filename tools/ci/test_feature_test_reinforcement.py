@@ -1058,11 +1058,8 @@ class FeatureTestReinforcementTests(unittest.TestCase):
 
     def test_public_sbom_privacy_requirements_cannot_be_dropped(self) -> None:
         for field, detail in (
-            ("needed_tests", "recomputed-checksum SBOM privacy"),
-            ("needed_tests", "Minimal publication rejects full inventories"),
-            ("needed_tests", "rehashed private paths and identifiers"),
-            ("needed_tests", "non-private retention"),
-            ("needed_tests", "real ephemeral-key Minisign tamper coverage"),
+            ("needed_tests", "SBOM privacy tests"),
+            ("needed_tests", "graph identities, hashes, source preservation"),
             ("verification_reinforcements", "complete graph, license and file-hash preservation"),
         ):
             document = copy.deepcopy(self.document)
