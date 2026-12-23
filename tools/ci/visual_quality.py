@@ -28,8 +28,9 @@ except ImportError:  # Windows has no rusage; CPU seconds are then simply not re
     resource = None
 
 import qa_process
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 POLICY = ROOT / 'tests/assurance/visual-diff-policy-v1.json'
 # One capture campaign is 130 scenes per built-in theme plus 23 shared ones, so a
 # new theme needs headroom here. Each scene adds about 1.7 KB to a runner's

@@ -15,12 +15,14 @@ use automexia_command_productivity::actions::{
     RiskClass, SearchContext, ShellKind, MAX_QUERY_BYTES, MAX_STRING_BYTES,
 };
 use automexia_ui_model::quick_actions::{
-    empty_list_notice, review_problem, value_prompt, EmptyListReason,
-    QuickActionListItem, QuickActionMode, QuickActionReviewView, QuickActionRisk,
+    empty_list_notice, review_problem, template_command_preview, value_prompt,
+    EmptyListReason, QuickActionListItem, QuickActionMode, QuickActionReviewView,
+    QuickActionRisk,
 };
 use rio_backend::clipboard::{Clipboard, ClipboardType};
 
 use super::Screen;
+use crate::renderer::command_palette::HomeState;
 mod editor;
 mod table_rows;
 mod workflow;
@@ -145,6 +147,7 @@ impl Screen<'_> {
         self.renderer
             .command_palette
             .enter_action_search(Vec::new(), String::new());
+        self.sync_action_home();
         self.submit_action_search(String::new());
         self.mark_dirty();
     }
@@ -184,6 +187,7 @@ impl Screen<'_> {
             ),
             self.action_surface.state.search_query.clone(),
         );
+        self.sync_action_home();
         true
     }
 
@@ -200,6 +204,35 @@ impl Screen<'_> {
         if !self.renderer.command_palette.go_back() {
             self.renderer.command_palette.set_enabled(false);
         }
+    }
+
+    /// Shows the review page. An action the person saved can be changed from it.
+    fn show_action_review(&mut self, mut view: QuickActionReviewView) {
+        use automexia_command_productivity::actions::ActionScope;
+        let state = &self.action_surface.state;
+        view.manageable = state.selected_provider.is_none()
+            && state.selected.as_ref().is_some_and(|action| {
+                matches!(
+                    action.scope,
+                    ActionScope::GlobalUser | ActionScope::ShellUser
+                )
+            });
+        self.renderer.command_palette.enter_action_review(view);
+    }
+
+    /// Tells the list which of its other choices have something to do.
+    fn sync_action_home(&mut self) {
+        let has_saved = self
+            .action_surface
+            .runtime
+            .service()
+            .is_some_and(|service| {
+                !service.snapshot().actions().document().actions.is_empty()
+            });
+        let has_run = self.action_surface.workflow.is_some();
+        self.renderer
+            .command_palette
+            .set_home_state(HomeState { has_saved, has_run });
     }
 
     pub fn begin_action_review(&mut self, action_id: &str) {
@@ -246,7 +279,7 @@ impl Screen<'_> {
                         risk(action.risk),
                         QuickActionMode::Unavailable,
                     );
-                    self.renderer.command_palette.enter_action_review(view);
+                    self.show_action_review(view);
                 }
                 return;
             }
@@ -332,11 +365,12 @@ impl Screen<'_> {
                 view = view.with_ssh_host(&reviewed.host_name, reviewed.production);
             }
             view.title = format!("Confirm {}", view.title);
+            view.confirming = true;
             view.accessibility_label = final_confirmation_accessibility_label(
                 &expanded.display_name,
                 &view.command_context_label,
             );
-            self.renderer.command_palette.enter_action_review(view);
+            self.show_action_review(view);
             return;
         }
         let result = match choice {
@@ -365,15 +399,13 @@ impl Screen<'_> {
         if let Err(message) = result {
             let action = self.action_surface.state.selected.as_ref();
             if let Some(action) = action {
-                self.renderer.command_palette.enter_action_review(
-                    QuickActionReviewView::new(
-                        action.id.clone(),
-                        action.display_name.clone(),
-                        message.into(),
-                        risk(action.risk),
-                        QuickActionMode::Unavailable,
-                    ),
-                );
+                self.show_action_review(QuickActionReviewView::new(
+                    action.id.clone(),
+                    action.display_name.clone(),
+                    message.into(),
+                    risk(action.risk),
+                    QuickActionMode::Unavailable,
+                ));
             }
             return;
         }
@@ -451,6 +483,7 @@ impl Screen<'_> {
                 )
             });
         let hosts = self.ssh_hosts();
+        self.sync_action_home();
         self.renderer.command_palette.update_action_items(
             list_items(
                 &self.action_surface.state.hits,
@@ -572,7 +605,7 @@ impl Screen<'_> {
                 QuickActionMode::Unavailable,
             );
             self.action_surface.state.expanded = None;
-            self.renderer.command_palette.enter_action_review(view);
+            self.show_action_review(view);
             return;
         }
         self.action_surface.state.placeholder_index = table_rows::first_unfilled(
@@ -612,7 +645,7 @@ impl Screen<'_> {
                     self.action_surface.state.provider_review.as_ref(),
                 );
                 self.action_surface.state.expanded = Some(expanded);
-                self.renderer.command_palette.enter_action_review(view);
+                self.show_action_review(view);
             }
             Err(error) => {
                 let view = QuickActionReviewView::new(
@@ -623,7 +656,7 @@ impl Screen<'_> {
                     QuickActionMode::Unavailable,
                 );
                 self.action_surface.state.expanded = None;
-                self.renderer.command_palette.enter_action_review(view);
+                self.show_action_review(view);
             }
         }
     }
@@ -669,7 +702,7 @@ impl Screen<'_> {
                     production: ready.production,
                 });
                 self.action_surface.state.expanded = Some(expanded);
-                self.renderer.command_palette.enter_action_review(view);
+                self.show_action_review(view);
             }
             Err(reason) => {
                 // A host chosen just now that cannot be used is chosen again, so a
@@ -684,7 +717,7 @@ impl Screen<'_> {
                     risk(action.risk),
                     QuickActionMode::Unavailable,
                 );
-                self.renderer.command_palette.enter_action_review(view);
+                self.show_action_review(view);
             }
         }
     }
@@ -774,15 +807,13 @@ impl Screen<'_> {
             self.action_surface.state.provider_review = None;
             self.action_surface.state.expanded = None;
             self.action_surface.state.confirmation_armed = false;
-            self.renderer
-                .command_palette
-                .enter_action_review(provider_unavailable_view(
-                    &action,
-                    &binding,
-                    ProviderActionDecision::Replaced,
-                    &reason,
-                    false,
-                ));
+            self.show_action_review(provider_unavailable_view(
+                &action,
+                &binding,
+                ProviderActionDecision::Replaced,
+                &reason,
+                false,
+            ));
             return false;
         }
         let route_id = self.context_manager.current().route_id;
@@ -798,15 +829,13 @@ impl Screen<'_> {
             self.action_surface.state.provider_review = None;
             self.action_surface.state.expanded = None;
             self.action_surface.state.confirmation_armed = false;
-            self.renderer
-                .command_palette
-                .enter_action_review(provider_unavailable_view(
-                    &action,
-                    &binding,
-                    ProviderActionDecision::Replaced,
-                    "Provider context was revoked; refresh and review again",
-                    false,
-                ));
+            self.show_action_review(provider_unavailable_view(
+                &action,
+                &binding,
+                ProviderActionDecision::Replaced,
+                "Provider context was revoked; refresh and review again",
+                false,
+            ));
             return false;
         };
         self.action_surface.state.provider_review = Some(review.clone());
@@ -815,15 +844,13 @@ impl Screen<'_> {
         }
         self.action_surface.state.expanded = None;
         self.action_surface.state.confirmation_armed = false;
-        self.renderer
-            .command_palette
-            .enter_action_review(provider_unavailable_view(
-                &action,
-                &binding,
-                review.decision(),
-                provider_unavailable_reason(review.decision()),
-                review.requires_production_confirmation(),
-            ));
+        self.show_action_review(provider_unavailable_view(
+            &action,
+            &binding,
+            review.decision(),
+            provider_unavailable_reason(review.decision()),
+            review.requires_production_confirmation(),
+        ));
         false
     }
     fn ensure_saved_action_unchanged(&mut self) -> bool {
@@ -840,15 +867,13 @@ impl Screen<'_> {
         if !unchanged {
             self.action_surface.state.expanded = None;
             self.action_surface.state.confirmation_armed = false;
-            self.renderer.command_palette.enter_action_review(
-                QuickActionReviewView::new(
-                    action.id.clone(),
-                    action.display_name.clone(),
-                    "Saved action changed. Reopen and review it again.".into(),
-                    risk(action.risk),
-                    QuickActionMode::Unavailable,
-                ),
-            );
+            self.show_action_review(QuickActionReviewView::new(
+                action.id.clone(),
+                action.display_name.clone(),
+                "Saved action changed. Reopen and review it again.".into(),
+                risk(action.risk),
+                QuickActionMode::Unavailable,
+            ));
         }
         unchanged
     }
@@ -874,15 +899,13 @@ impl Screen<'_> {
         }
         self.action_surface.state.expanded = None;
         self.action_surface.state.confirmation_armed = false;
-        self.renderer
-            .command_palette
-            .enter_action_review(QuickActionReviewView::new(
-                action.id.clone(),
-                action.display_name.clone(),
-                "Workspace trust changed or expired; refresh and review again".into(),
-                risk(action.risk),
-                QuickActionMode::Unavailable,
-            ));
+        self.show_action_review(QuickActionReviewView::new(
+            action.id.clone(),
+            action.display_name.clone(),
+            "Workspace trust changed or expired; refresh and review again".into(),
+            risk(action.risk),
+            QuickActionMode::Unavailable,
+        ));
         false
     }
 
@@ -983,7 +1006,7 @@ impl Screen<'_> {
             risk(action.risk), QuickActionMode::Unavailable);
         self.action_surface.state.expanded = None;
         self.action_surface.state.confirmation_armed = false;
-        self.renderer.command_palette.enter_action_review(view);
+        self.show_action_review(view);
         false
     }
 }
@@ -1065,7 +1088,13 @@ fn list_items(
                 ActionTemplate::SshHost { host, .. } => {
                     item.with_ssh_host(&ssh_row_summary(host.as_deref(), hosts))
                 }
-                _ => item,
+                ActionTemplate::Workflow { steps, .. } => {
+                    item.with_command(&match steps.len() {
+                        1 => "1 step".to_owned(),
+                        count => format!("{count} steps"),
+                    })
+                }
+                template => item.with_command(&template_command_preview(template)),
             };
             let item = match &hit.provider {
                 Some(binding) => item.with_provider_context(binding.presentation_label()),
@@ -1491,15 +1520,18 @@ mod tests {
             None,
             &hosts,
         );
-        assert_eq!(items[0].metadata_label, "Mutating · SSH · asks which host");
+        assert_eq!(
+            items[0].metadata_label,
+            "Changes things · SSH · asks which host"
+        );
         assert_eq!(
             items[1].metadata_label,
-            "Mutating · SSH · host no longer saved"
+            "Changes things · SSH · host no longer saved"
         );
         assert!(items[0].ssh_host && items[1].ssh_host);
-        // An ordinary action reads as it always did.
+        // An ordinary action shows what it types, which tells it apart.
         assert!(!items[2].ssh_host);
-        assert_eq!(items[2].metadata_label, "Read-only · User");
+        assert_eq!(items[2].metadata_label, "printf");
         // No row shows the identifier the shortcut keeps.
         assert!(items
             .iter()
@@ -1615,7 +1647,7 @@ mod tests {
         );
         assert_eq!(action_notice(ready, None, false), "");
         let first_run = action_notice(ready, Some(EmptyListReason::NothingSaved), false);
-        assert!(first_run.contains("New Quick Action"), "{first_run}");
+        assert!(first_run.contains("Save a command once"), "{first_run}");
         // A table with no action says how to get one, whatever the reason the
         // generic list would give (first run and other shells would mislead
         // there); a populated list, a runtime that needs attention and a typed

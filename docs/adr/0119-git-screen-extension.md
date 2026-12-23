@@ -1,0 +1,90 @@
+# ADR 0119: The Git screen is a first-party extension run by `git`
+
+Status: Accepted. Builds on [ADR 0035](0035-core-domain-and-optional-extension-ownership.md)
+and [ADR 0108](0108-agent-workspace-extension.md).
+
+## Context
+
+Reviewing changes is daily work, more so when agents write them. Doing it needs
+status, diffs, staging, commits and a way back from a mistake, without leaving
+the terminal and without knowing every Git command. The existing changed-files
+marker (ADR 0105) only asks whether a folder has changes and is deliberately not
+a general Git runner.
+
+The feature reads and writes a user's repository and starts `git` and an editor.
+That is optional behavior with its own authority, which ADR 0035 places in an
+extension.
+
+## Decision
+
+1. **A terminal program, not an application panel.** The screen is the `git`
+   command of the executable (`amx git`), drawn with text in the alternate
+   screen. It runs wherever the shell runs, including WSL and SSH hosts with the
+   command installed, and touches no input, PTY, resize or renderer path of the
+   application.
+2. **One extension crate.** `extensions/git-screen`
+   (`automexia.git-screen`) offers only the command hosting point. Its manifest
+   asks for `FilesystemRead` and `ProcessSpawn` and has no network authority.
+3. **The installed Git does the work.** Every operation is a `git` process with
+   typed arguments and no shell, found only in absolute `PATH` folders. Hooks,
+   signing, credential helpers and configuration behave as on the command line.
+   Commit, push, pull and revert get the terminal, so their prompts and output
+   reach the person.
+4. **Looking runs as little as Git allows.** Reads set
+   `GIT_OPTIONAL_LOCKS=0`, `core.fsmonitor=false`, `--no-ext-diff` and
+   `--no-textconv`, keep bounded output and never prompt. Clean filters that a
+   repository's local configuration names can still run, as with `git status`
+   itself. Names, diffs and messages are stripped of control and direction
+   characters before they are shown. Paths are passed as literal pathspecs.
+5. **Undo is recorded before anything changes.** Discarded content is written to
+   the object store as a blob; staging records index entries; commits and pulls
+   record the commit moved from. The journal is a bounded file in
+   `.git/automexia`, written atomically, and a damaged one is set aside rather
+   than replaced. Undo checks that the repository still looks as the step left
+   it and says so when it does not. Restoring refuses paths that leave the
+   working files or enter `.git`.
+6. **No history rewriting that needs force.** A pushed commit is reverted with a
+   new commit, amend is refused once a commit is on a remote-tracking branch,
+   pull only fast-forwards, and there is no force push.
+7. **On by default.** Unlike extensions that act on their own, this one does
+   nothing until its command is typed, so starting it switched off would only
+   add a step. The switch in the extension list turns the command off.
+8. **Terminal control with existing dependencies.** Raw mode, size and input use
+   `libc` on Unix and `windows-sys` on Windows, which the application already
+   depends on. Windows is asked for the same byte sequences as Unix, so one
+   parser serves both.
+9. **Single lines are a smaller patch.** Marked lines are cut out of Git's own
+   diff and given back to `git apply`, so line endings, filters and odd names
+   stay Git's concern. The diff is read again first, and nothing happens when it
+   differs from the one shown. A new file's patch comes from a throwaway index.
+
+## Alternatives considered
+
+- *Drive an installed tool such as lazygit.* It would need another install, and
+  its undo does not cover discarded work or carry Automexia's warnings.
+- *A Git library instead of the `git` program.* It would not run the user's
+  hooks, signing and credential helpers the way their command line does, and is
+  a large new dependency.
+- *A terminal UI framework.* It would add several third-party crates to review
+  for a screen with two panels and a text box.
+- *A panel drawn by the application window.* It would work only in that window,
+  not over SSH, and would add code to the renderer's path.
+- *A core command.* The feature is optional and writes to repositories, so it
+  belongs outside the terminal core.
+
+## Consequences
+
+- The application gains one binding file,
+  `automexia/builtins/git_screen.rs`, and one dependency on the extension crate.
+- `git` becomes a command name that no core command may take.
+- History, branches, merge and rebase are later work.
+- Copies kept for undo are unreferenced Git objects, which `git gc` prunes after
+  its grace period. The guide says so.
+
+## Evidence
+
+Unit and property tests cover the readers, the key parser, the screen model and
+the drawing. End-to-end tests drive the screen's keys against real repositories
+with a local remote, and `apps/automexia-terminal/tests/git_command.rs` runs the
+executable. Terminal modes on Windows and macOS are compiled by CI but have not
+been exercised natively.

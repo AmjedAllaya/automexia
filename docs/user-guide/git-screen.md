@@ -1,0 +1,139 @@
+# Git screen
+
+The Git screen shows what changed in a repository and lets you stage, commit,
+push, pull and undo from the keyboard. In a shell inside a repository, run:
+
+```sh
+amx git
+```
+
+The standalone executable uses `automexia git`. On Windows use `amx git`, which
+makes the shell wait for the screen. A folder argument opens another
+repository: `amx git ../other-project`.
+
+The screen is a program in your terminal, so it runs where your shell runs. In
+WSL or over SSH it needs Automexia's command installed on that side. It uses the
+`git` installed there, with your configuration, hooks, signing and credentials.
+
+```text
+my-app  fix-login  ↑1 to push
+! possible secret: .env.local
+──────────────────────────────────────────────────────────────
+Staged (1)                      │ @@ -1,3 +1,3 @@
+  + login.rs                 new│ -fn cached(id: u32) {
+Changes (2)                     │ +fn refresh(id: u32) {
+▸ ~ session.rs           changed│  }
+  + .env.local         ! secret?│
+──────────────────────────────────────────────────────────────
+
+space stage   c commit   d discard   z undo   ? keys   q quit
+```
+
+A symbol and a word tell each file's state, so nothing depends on colour, and
+`NO_COLOR` turns colour off. A pane narrower than 90 columns shows the list and
+the change one at a time.
+
+## Keys
+
+| Key | What it does | Git command |
+|---|---|---|
+| `j` `k`, arrows | Move through the files, or the lines of a change | |
+| `Enter`, `Tab` | Read the change; `Esc` goes back | `git diff` |
+| `PageUp` `PageDown`, `Ctrl+U` `Ctrl+D` | Scroll the change | |
+| `Space` | Stage or unstage the file or the marked lines, or mark a conflict solved | `git add`, `git reset` |
+| `v`, `a` | In a change: mark a range of lines, or a whole block | `git add --patch` |
+| `a` | Stage every change, or unstage all | `git add`, `git reset` |
+| `c` | Write a commit message | `git commit` |
+| `A` | Change the last commit, before it is pushed | `git commit --amend` |
+| `P` | Push; a new branch gets its remote branch | `git push` |
+| `p` | Pull, when no merge is needed | `git pull --ff-only` |
+| `d` | Discard unstaged changes to the file or the marked lines, after asking | `git checkout -- <file>` |
+| `z` | List what can be undone | |
+| `e` | Open the file in your editor | |
+| `R` | Read the repository again | `git status` |
+| `?` | Show these keys | |
+| `q` | Leave | |
+
+In the message box, `Enter` adds a line and `Ctrl+S` commits (so does
+`Ctrl+Enter` in terminals that report it). The first line is the title; a blank
+line is added before the rest. `Esc` keeps the message for later, and so does a
+commit that a hook refuses.
+
+Pushing, pulling and committing hand the terminal to Git, so hook output and
+password or passphrase prompts appear as usual. When Git fails, press `Enter` to
+return.
+
+## Single lines
+
+Press `Enter` on a file to read its change. A cursor marked `▸` starts on the
+first changed line.
+
+- `Space` stages that line, or unstages it when the file is under **Staged**.
+- `v` starts a range; move to stretch it, then press `Space` or `d`. `Esc` or
+  `v` drops the range.
+- `a` marks the whole block around the cursor.
+- `d` discards the marked lines of an unstaged change, after asking.
+
+A changed line shows as a removed line and an added one, so mark both to take
+the change as a whole. The lines you did not mark stay where they were.
+
+Some changes only move as a whole file: binary files, links, submodules, a
+renamed file, and changes too long to show. The screen also refuses when the
+file changed after it was shown, or when Git stores a new file differently from
+how it is on disk (as Git LFS does).
+
+## Warnings
+
+The second line lists what deserves a look before you commit or push:
+
+- files in conflict, or a merge or rebase that has not finished;
+- a possible secret: a key or `.env` file, or a staged line shaped like a
+  private key or access token;
+- a changed file over 5 MB;
+- no branch checked out;
+- commits on the remote that you do not have yet.
+
+The warnings are a safety net for common accidents, not a secret scanner. A
+commit that contains a possible secret asks first.
+
+## Undo
+
+Press `z`, choose a step and press `Enter` to see what would change, then `y`.
+
+| Step | Undone by |
+|---|---|
+| Stage or unstage | Restoring what was staged before |
+| Discard, of a file or of lines | Restoring the saved copy of the file |
+| Commit not yet pushed | Removing it and keeping its changes staged |
+| Pushed commit | A new commit that reverses it (`git revert`) |
+| Pull | Moving the branch back, keeping unsaved changes |
+
+The journal holds the last 100 steps and survives closing the screen. It lives
+in the repository's `.git/automexia` folder, together with a kept commit
+message, and is never committed or pushed; delete that folder to clear it.
+Before a discard, the file is saved in the repository's local object store. Git
+removes such unreferenced copies after its usual two weeks, so undo is for
+recent mistakes, not a backup.
+
+Undo covers only what was done on this screen. A push cannot be taken back, and
+neither can a commit that finished a merge or rebase. When a file changed after
+the step, the screen says so before replacing it, and keeps what was there.
+
+## Editor
+
+`e` uses the editor named for Git (`GIT_EDITOR`, `core.editor`, `VISUAL` or
+`EDITOR`) in this terminal, at the first changed line where the editor allows
+it. Without one, it uses the same editor as [`amx edit`](edit-file.md).
+
+## Plain text and turning it off
+
+`amx git --plain` prints the branch, warnings and changed files and exits, which
+also happens when the output is not a terminal.
+
+The Git screen is an extension that does nothing until you run it. Turn it off
+under Extensions in the command palette.
+
+## Not on this screen yet
+
+History, branch switching, merge and rebase, stashes and pull requests are not
+part of this screen. Use `git` for them.

@@ -25,7 +25,10 @@ the broader Connection Hub's filters.
 
 When hosts are available, search has keyboard focus. Search an alias, hostname
 label, display name or tag; use arrows to select and Enter to preview. Escape
-returns to the results, then closes the picker. Outside search, Space reviews a
+returns to the results, then closes the picker. `Ctrl+Enter` (`Cmd+Enter` on
+macOS) inserts the highlighted host's command at your prompt and `Ctrl+C`
+(`Cmd+C`) copies it, without opening the preview and even while you type. With
+the results focused, `I` and `C` do the same. Outside search, Space reviews a
 favorite change and Enter confirms it. Previewing, copying or favoriting a host
 does not mark it as a successful connection. Favorites and existing recent-use
 metadata use the same private transactional store as the Hub.
@@ -106,6 +109,13 @@ select a connection behind it. Long details wrap between words inside their
 cards, port forwards that do not fit are counted rather than cut off, and a very
 narrow window shows the header tabs as their key letters.
 
+The highlighted connection has its own **Insert** and **Copy** buttons, so a
+connection you already know needs no review first. `I` and `C` do the same, and
+`Ctrl+Enter` and `Ctrl+C` (`Cmd` on macOS) also work while the search field has
+focus. The command is the one the review would give: it is prepared by the same
+checks, placed at the prompt without Enter, and a connection that cannot be
+prepared says so.
+
 Use the arrows to select a connection and Enter to review it. The mouse wheel
 and a precision trackpad move the same selection one row at a time in the
 connection, workspace and provider lists and scroll the file list while you
@@ -120,8 +130,13 @@ Confirm the resulting metadata review to save it. Escape cancels the current
 edit or review before closing the Hub. An edit stays attached to its original
 connection even if the catalog changes; conflicting changes require a new review.
 
-The line at the bottom of the Hub lists the keys that work in the view you are
-in. It changes between the connection list, search, host entry, tag editing,
+The section tabs at the top switch between Saved, Connections, Workspaces,
+Providers and Vaults, by click or with `N`, `C`, `W`, `P` and `K`. A very narrow
+window shows each tab as its key letter. A dialog or a connection review has no
+tabs, so it holds one task.
+
+The line at the bottom of the Hub lists the main keys that work in the view you
+are in. It changes between the connection list, search, host entry, tag editing,
 file review and the connection review, and it never lists a key that would do
 nothing there, such as an approval that is currently unavailable. On narrow
 windows it shortens itself instead of clipping. The command palette lists the
@@ -162,6 +177,10 @@ actions. Paste works with `Ctrl+V`,
 characters and overlong text are rejected as a whole. Paste never submits a form
 or sends terminal input.
 
+A connection review shows the connection's name and address, how it signs in,
+its port forwards and jump hosts when it has any, and how OpenSSH treats the host
+key.
+
 From a connection review, choose **Insert command** or press `I` to put the
 prepared SSH command at the prompt of the terminal under the Hub. The Hub closes
 and the command waits on your command line: read it, edit it, and press Enter
@@ -172,9 +191,8 @@ Copy instead.
 
 Choose **Copy command** or press `C` to copy the same command and paste it
 wherever you like; a failed clipboard write is reported as a failure. Both work
-with the pointer and the key. While managed launch is unavailable, the Allow
-buttons are shown disabled and Insert command and Copy command are the actions
-that work. OpenSSH still owns host-key verification, authentication and any
+with the pointer and the key. While managed launch is unavailable there are no
+Allow buttons; Insert command, Copy command and Cancel are the whole choice. OpenSSH still owns host-key verification, authentication and any
 configured helper commands; reviewing inventory does not approve them.
 
 ## What is available

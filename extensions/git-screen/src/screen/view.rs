@@ -1,0 +1,710 @@
+//! Drawing the model as lines of styled text.
+//!
+//! Every state is told by a symbol or a word as well as a colour, so the screen
+//! reads the same without colour. Narrow panes show one panel at a time.
+
+use crate::diff::LineKind;
+use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea};
+use crate::status::{Change, Entry};
+use crate::text::{fit, fit_end, printable, width};
+use crate::undo::now;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    Plain,
+    Title,
+    Dim,
+    Added,
+    Removed,
+    Hunk,
+    Warning,
+    Error,
+    Selected,
+}
+
+pub type Line = Vec<(Style, String)>;
+
+#[derive(Debug, Default)]
+pub struct Frame {
+    pub lines: Vec<Line>,
+    /// Column and row where the text cursor shows, while a message is written.
+    pub cursor: Option<(u16, u16)>,
+}
+
+/// Panes at least this wide show the list and the diff side by side.
+pub const WIDE_COLUMNS: usize = 90;
+/// Lines that are not the body: header, warnings, rule, rule, notice, keys.
+const CHROME_ROWS: usize = 6;
+const TITLE_GUIDE: usize = 72;
+
+fn line(style: Style, text: impl Into<String>) -> Line {
+    vec![(style, text.into())]
+}
+
+/// Cut `parts` to `columns` and pad to exactly that width.
+fn padded(parts: Line, columns: usize) -> Line {
+    let mut used = 0;
+    let mut kept = Line::new();
+    for (style, text) in parts {
+        let text = fit(&text, columns - used);
+        used += width(&text);
+        kept.push((style, text));
+        if used >= columns {
+            break;
+        }
+    }
+    if used < columns {
+        kept.push((Style::Plain, " ".repeat(columns - used)));
+    }
+    kept
+}
+
+fn header(model: &Model) -> Line {
+    let status = &model.status;
+    let place = match (&status.branch, &status.commit) {
+        (Some(branch), _) => branch.clone(),
+        (None, Some(commit)) => {
+            format!("no branch, at {}", commit.get(..7).unwrap_or(commit))
+        }
+        (None, None) => "no commit yet".to_owned(),
+    };
+    let mut parts = vec![
+        (
+            Style::Title,
+            format!("{}  ", printable(model.name.as_bytes())),
+        ),
+        (Style::Plain, place),
+    ];
+    if status.ahead > 0 {
+        parts.push((Style::Plain, format!("  ↑{} to push", status.ahead)));
+    }
+    if status.behind > 0 {
+        parts.push((Style::Plain, format!("  ↓{} to pull", status.behind)));
+    }
+    if status.upstream.is_none() && status.branch.is_some() && status.commit.is_some() {
+        parts.push((Style::Dim, "  not pushed yet".to_owned()));
+    }
+    parts
+}
+
+fn size(bytes: u64) -> String {
+    format!("{} MB", bytes.div_ceil(1024 * 1024))
+}
+
+fn warnings(model: &Model) -> Line {
+    let mut found = Vec::new();
+    let conflicts = model
+        .status
+        .entries
+        .iter()
+        .filter(|entry| entry.conflicted)
+        .count();
+    if conflicts > 0 {
+        found.push(format!("{conflicts} in conflict"));
+    }
+    if let Some(operation) = model.findings.unfinished {
+        found.push(format!("{operation} not finished"));
+    }
+    if let Some(first) = model.findings.secrets.first() {
+        let more = model.findings.secrets.len() - 1;
+        let more = if more > 0 {
+            format!(" +{more}")
+        } else {
+            String::new()
+        };
+        found.push(format!("possible secret: {}{more}", first.shown()));
+    }
+    if let Some((path, bytes)) = model.findings.large.first() {
+        found.push(format!("large file: {} ({})", path.shown(), size(*bytes)));
+    }
+    if model.status.branch.is_none() && model.status.commit.is_some() {
+        found.push("commits without a branch are easy to lose".to_owned());
+    }
+    if model.status.behind > 0 {
+        found.push("remote has new commits: p pulls".to_owned());
+    }
+    if model.status.truncated {
+        found.push("too many changes to list them all".to_owned());
+    }
+    let text = found
+        .iter()
+        .map(|warning| format!("! {warning}"))
+        .collect::<Vec<_>>()
+        .join("   ");
+    line(Style::Warning, text)
+}
+
+fn mark(row: Row, entry: &Entry) -> (&'static str, &'static str) {
+    if row.section == Section::Conflicts {
+        return ("!", "conflict");
+    }
+    if entry.untracked {
+        return ("+", "new");
+    }
+    let change = if row.section == Section::Staged {
+        entry.index
+    } else {
+        entry.worktree
+    };
+    match change {
+        Some(Change::Added) => ("+", "new"),
+        Some(Change::Deleted) => ("x", "deleted"),
+        Some(Change::Renamed) => (">", "renamed"),
+        Some(Change::Copied) => (">", "copied"),
+        Some(Change::TypeChanged) => ("~", "retyped"),
+        Some(Change::Modified) | None => ("~", "changed"),
+    }
+}
+
+fn file_row(model: &Model, row: Row, selected: bool, columns: usize) -> Line {
+    let Some(entry) = model.status.entries.get(row.entry) else {
+        return Line::new();
+    };
+    let (symbol, mut word) = mark(row, entry);
+    if model
+        .findings
+        .large
+        .iter()
+        .any(|(path, _)| *path == entry.path)
+    {
+        word = "! large";
+    }
+    if model.findings.secrets.contains(&entry.path) {
+        word = "! secret?";
+    }
+    let mut name = entry.path.shown();
+    if let (Some(original), Section::Staged) = (&entry.original, row.section) {
+        name = format!("{} → {name}", original.shown());
+    }
+    let pointer = if selected { "▸ " } else { "  " };
+    let start = format!("{pointer}{symbol} ");
+    let word_columns = if columns >= 30 { width(word) + 1 } else { 0 };
+    let name = fit_end(&name, columns.saturating_sub(width(&start) + word_columns));
+    let gap = columns.saturating_sub(width(&start) + width(&name) + word_columns);
+    // While the change is read the cursor is there, so the row is only bold.
+    let style = if selected && model.focus == Focus::List {
+        Style::Selected
+    } else if selected {
+        Style::Title
+    } else if row.section == Section::Conflicts || word.starts_with('!') {
+        Style::Warning
+    } else {
+        Style::Plain
+    };
+    let mut text = format!("{start}{name}{}", " ".repeat(gap));
+    if word_columns > 0 {
+        text.push(' ');
+        text.push_str(word);
+    }
+    line(style, text)
+}
+
+fn list(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut selected_line = 0;
+    let mut section = None;
+    for (index, row) in model.rows.iter().enumerate() {
+        if section != Some(row.section) {
+            section = Some(row.section);
+            let count = model
+                .rows
+                .iter()
+                .filter(|other| other.section == row.section)
+                .count();
+            let title = match row.section {
+                Section::Conflicts => "Conflicts",
+                Section::Staged => "Staged",
+                Section::Changes => "Changes",
+            };
+            lines.push(line(Style::Title, format!("{title} ({count})")));
+        }
+        if index == model.selected {
+            selected_line = lines.len();
+        }
+        lines.push(file_row(model, *row, index == model.selected, columns));
+    }
+    if lines.is_empty() {
+        lines.push(line(Style::Plain, "Nothing to commit."));
+        lines.push(line(Style::Dim, "The working files are clean."));
+        if model.status.ahead > 0 {
+            lines.push(line(Style::Dim, "P pushes your commits."));
+        }
+    }
+    let first = (selected_line + 1).saturating_sub(rows);
+    lines.into_iter().skip(first).take(rows).collect()
+}
+
+fn diff(model: &Model, rows: usize) -> Vec<Line> {
+    let reading = model.focus == Focus::Diff;
+    let (first, last) = model.marked();
+    model
+        .diff
+        .lines
+        .iter()
+        .enumerate()
+        .skip(model.diff_scroll)
+        .take(rows)
+        .map(|(at, entry)| {
+            let style = match entry.kind {
+                LineKind::Added => Style::Added,
+                LineKind::Removed => Style::Removed,
+                LineKind::Hunk => Style::Hunk,
+                LineKind::Note => Style::Dim,
+                LineKind::Context => Style::Plain,
+            };
+            if !reading {
+                return line(style, entry.text.clone());
+            }
+            // A symbol as well as a colour tells where the cursor is.
+            let (mark, style) = if at == model.line {
+                ("▸", Style::Selected)
+            } else if (first..=last).contains(&at) {
+                ("┃", Style::Selected)
+            } else {
+                (" ", style)
+            };
+            line(style, format!("{mark}{}", entry.text))
+        })
+        .collect()
+}
+
+/// Scroll the diff so that the cursor line, and one before it, are in view.
+fn follow(model: &mut Model, rows: usize) {
+    if model.focus != Focus::Diff {
+        return;
+    }
+    let highest = model.line.saturating_sub(1);
+    let lowest = (model.line + 1).saturating_sub(rows);
+    model.diff_scroll = model.diff_scroll.min(highest).max(lowest);
+}
+
+fn browse(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
+    if columns < WIDE_COLUMNS {
+        let lines = match model.focus {
+            Focus::List => list(model, columns, rows),
+            Focus::Diff => diff(model, rows),
+        };
+        return lines;
+    }
+    let left = (columns * 35 / 100).clamp(30, 48);
+    let right = columns - left - 2;
+    let mut names = list(model, left, rows).into_iter();
+    let mut changes = diff(model, rows).into_iter();
+    (0..rows)
+        .map(|_| {
+            let mut joined = padded(names.next().unwrap_or_default(), left);
+            let style = if model.focus == Focus::Diff {
+                Style::Plain
+            } else {
+                Style::Dim
+            };
+            joined.push((style, "│ ".to_owned()));
+            joined.extend(padded(changes.next().unwrap_or_default(), right));
+            joined
+        })
+        .collect()
+}
+
+/// The editor, and where its cursor is within the returned lines.
+fn message(
+    model: &Model,
+    area: &TextArea,
+    amend: bool,
+    columns: usize,
+    rows: usize,
+) -> (Vec<Line>, (usize, usize)) {
+    let staged = model
+        .rows
+        .iter()
+        .filter(|row| row.section == Section::Staged)
+        .count();
+    let branch = model.status.branch.as_deref().unwrap_or("no branch");
+    let heading = if amend {
+        "Change the last commit".to_owned()
+    } else {
+        format!("Commit {staged} file(s) to {branch}")
+    };
+    let title_length = area.text.lines().next().unwrap_or_default().chars().count();
+    let counter_style = if title_length > TITLE_GUIDE {
+        Style::Warning
+    } else {
+        Style::Dim
+    };
+    let mut lines = vec![line(Style::Title, heading), line(Style::Dim, "")];
+    let top = lines.len();
+    let height = rows.saturating_sub(top + 2).max(1);
+    let (row, column) = area.position();
+    let first = (row + 1).saturating_sub(height);
+    let text: Vec<&str> = area.text.split('\n').collect();
+    let mut cursor_column = 0;
+    for (index, content) in text.iter().enumerate().skip(first).take(height) {
+        // The line with the cursor scrolls sideways to keep it in view.
+        if index == row {
+            let before: String = content.chars().take(column).collect();
+            let room = columns.saturating_sub(1);
+            let shown = if width(&before) > room {
+                let start = fit_end(&before, room);
+                cursor_column = width(&start);
+                start
+            } else {
+                cursor_column = width(&before);
+                (*content).to_owned()
+            };
+            lines.push(line(Style::Plain, shown));
+        } else {
+            lines.push(line(Style::Plain, *content));
+        }
+    }
+    lines.push(line(Style::Dim, ""));
+    lines.push(line(
+        counter_style,
+        format!("title {title_length}/{TITLE_GUIDE}"),
+    ));
+    (lines, (cursor_column, top + row - first))
+}
+
+fn age(at: u64, now: u64) -> String {
+    match now.saturating_sub(at) {
+        0..60 => "just now".to_owned(),
+        seconds @ 60..3600 => format!("{} min ago", seconds / 60),
+        seconds @ 3600..86400 => format!("{} h ago", seconds / 3600),
+        seconds => format!("{} d ago", seconds / 86400),
+    }
+}
+
+fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
+    let current = now();
+    let mut lines = vec![line(Style::Title, "What can be undone")];
+    let height = rows.saturating_sub(1).max(1);
+    let first = (selected + 1).saturating_sub(height);
+    for (index, step) in model
+        .steps
+        .iter()
+        .rev()
+        .enumerate()
+        .skip(first)
+        .take(height)
+    {
+        let pointer = if index == selected { "▸" } else { " " };
+        let style = if index == selected {
+            Style::Selected
+        } else {
+            Style::Plain
+        };
+        lines.push(line(
+            style,
+            format!(
+                "{pointer} {:<11} {}",
+                age(step.at, current),
+                step.record.title()
+            ),
+        ));
+    }
+    lines
+}
+
+/// Each key, what it does and the Git command behind it.
+pub const HELP: [(&str, &str, &str); 15] = [
+    ("j k ↑ ↓", "Move", ""),
+    ("enter tab", "Read the change; esc goes back", "git diff"),
+    (
+        "space",
+        "Stage or unstage the file or lines",
+        "git add / git reset",
+    ),
+    ("v a", "In a change: mark lines, or a block", "git add -p"),
+    (
+        "a",
+        "Stage everything, or unstage all",
+        "git add / git reset",
+    ),
+    ("c", "Commit what is staged", "git commit"),
+    (
+        "A",
+        "Change the last commit, before pushing",
+        "git commit --amend",
+    ),
+    ("P", "Send your commits to the remote", "git push"),
+    (
+        "p",
+        "Get new commits, if no merge is needed",
+        "git pull --ff-only",
+    ),
+    (
+        "d",
+        "Throw away unstaged changes; kept for undo",
+        "git checkout -- <file>",
+    ),
+    ("z", "Undo a stage, discard, commit or pull", ""),
+    ("e", "Open the file in your editor", ""),
+    ("R", "Read the repository again", "git status"),
+    ("?", "These keys", ""),
+    ("q", "Leave", ""),
+];
+
+const HELP_MEANING_COLUMNS: usize = 44;
+
+fn help(scroll: usize, columns: usize, rows: usize) -> Vec<Line> {
+    let mut lines = vec![line(Style::Title, "Keys")];
+    for (keys, meaning, command) in HELP {
+        let mut parts = vec![
+            (Style::Title, format!("{keys:<11}")),
+            (Style::Plain, meaning.to_owned()),
+        ];
+        // One column for the commands where the pane is wide enough.
+        if !command.is_empty() && 11 + HELP_MEANING_COLUMNS + width(command) <= columns {
+            let gap = HELP_MEANING_COLUMNS.saturating_sub(width(meaning));
+            parts.push((Style::Dim, format!("{}{command}", " ".repeat(gap))));
+        }
+        lines.push(parts);
+    }
+    let last = lines.len().saturating_sub(rows);
+    lines
+        .into_iter()
+        .skip(scroll.min(last))
+        .take(rows)
+        .collect()
+}
+
+fn key_hints(model: &Model) -> &'static str {
+    match &model.mode {
+        Mode::Message { .. } => "ctrl+s commit   enter new line   esc back",
+        Mode::Confirm { .. } => "y yes   n no",
+        Mode::Timeline { .. } => "enter preview   esc back",
+        Mode::Help { .. } => "j k scroll   esc close",
+        Mode::Browse if model.focus == Focus::Diff => {
+            let section = model.row().map(|row| row.section);
+            match section {
+                Some(Section::Staged) => {
+                    "space unstage   v mark   a block   esc back   ? keys"
+                }
+                Some(Section::Changes) => {
+                    "space stage   v mark   a block   d discard   esc back   ? keys"
+                }
+                _ => "e edit   space solved   esc back   ? keys",
+            }
+        }
+        Mode::Browse => match model.row().map(|row| row.section) {
+            Some(Section::Conflicts) => "e edit   space solved   ? keys   q quit",
+            Some(Section::Staged) => {
+                "space unstage   c commit   P push   z undo   ? keys   q quit"
+            }
+            Some(Section::Changes) => {
+                "space stage   c commit   d discard   z undo   ? keys   q quit"
+            }
+            None => "P push   p pull   z undo   ? keys   q quit",
+        },
+    }
+}
+
+/// Draw `model` in a pane of `columns` by `rows`.
+pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
+    let columns = columns.max(1);
+    let body_rows = rows.saturating_sub(CHROME_ROWS).max(1);
+    model.page = body_rows.saturating_sub(1).max(1);
+    follow(model, body_rows);
+    let mut cursor = None;
+    let body = match &model.mode {
+        Mode::Browse => browse(model, columns, body_rows),
+        Mode::Message { area, amend } => {
+            let (lines, (column, row)) = message(model, area, *amend, columns, body_rows);
+            // Three lines come before the body.
+            cursor = Some((
+                u16::try_from(column).unwrap_or(u16::MAX),
+                u16::try_from(row + 3).unwrap_or(u16::MAX),
+            ));
+            lines
+        }
+        Mode::Confirm {
+            question, detail, ..
+        } => {
+            let mut lines = vec![line(Style::Title, question.clone())];
+            lines.extend(detail.iter().map(|text| line(Style::Plain, text.clone())));
+            lines
+        }
+        Mode::Timeline { selected } => timeline(model, *selected, body_rows),
+        Mode::Help { scroll } => help(*scroll, columns, body_rows),
+    };
+    let rule = line(Style::Dim, "─".repeat(columns));
+    let notice = match &model.notice {
+        Some(notice) => {
+            let style = match notice.severity {
+                Severity::Info => Style::Plain,
+                Severity::Error => Style::Error,
+            };
+            line(style, printable(notice.text.as_bytes()))
+        }
+        None => Line::new(),
+    };
+    let mut lines = vec![header(model), warnings(model), rule.clone()];
+    let mut body = body.into_iter();
+    lines.extend((0..body_rows).map(|_| body.next().unwrap_or_default()));
+    lines.extend([rule, notice, line(Style::Dim, key_hints(model))]);
+    lines.truncate(rows);
+    Frame {
+        lines: lines
+            .into_iter()
+            .map(|parts| padded(parts, columns))
+            .collect(),
+        cursor,
+    }
+}
+
+/// The branch, warnings and changed files as plain text, for pipes, scripts
+/// and screen readers.
+pub fn plain(model: &Model) -> String {
+    let mut out = format!("{}\n", text(&header(model)).trim_end());
+    let warnings = text(&warnings(model));
+    if !warnings.is_empty() {
+        out.push_str(&warnings);
+        out.push('\n');
+    }
+    let mut section = None;
+    for row in &model.rows {
+        let Some(entry) = model.status.entries.get(row.entry) else {
+            continue;
+        };
+        if section != Some(row.section) {
+            section = Some(row.section);
+            out.push_str(match row.section {
+                Section::Conflicts => "Conflicts:\n",
+                Section::Staged => "Staged:\n",
+                Section::Changes => "Changes:\n",
+            });
+        }
+        let (_, word) = mark(*row, entry);
+        out.push_str(&format!("  {word:<8} {}\n", entry.path.shown()));
+    }
+    if model.rows.is_empty() {
+        out.push_str("Nothing to commit. The working files are clean.\n");
+    }
+    out
+}
+
+/// The text of a line without its styles.
+pub fn text(line: &Line) -> String {
+    line.iter().map(|(_, text)| text.as_str()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checks::Findings;
+    use crate::diff::Diff;
+    use crate::screen::keys::Key;
+    use crate::status::{parse, RepoPath};
+
+    fn model() -> Model {
+        let records =
+            "# branch.oid abc\0# branch.head fix-login\0# branch.upstream o/f\0\
+             # branch.ab +3 -2\0\
+             1 A. N... 0 0 0 0 0 login.rs\0\
+             1 .M N... 0 0 0 0 0 a/very/long/folder/name/that/does/not/fit/session.rs\0\
+             ? .env.local\0";
+        let mut model = Model::new("my-app".to_owned());
+        model.update(
+            parse(records.as_bytes()),
+            Findings {
+                secrets: vec![RepoPath::new(".env.local")],
+                ..Findings::default()
+            },
+        );
+        model.diff = Diff::note("the change");
+        model
+    }
+
+    fn drawn(model: &mut Model, columns: usize, rows: usize) -> Vec<String> {
+        let frame = render(model, columns, rows);
+        assert_eq!(frame.lines.len(), rows);
+        let lines: Vec<String> = frame.lines.iter().map(text).collect();
+        for line in &lines {
+            assert_eq!(width(line), columns, "{line:?}");
+        }
+        lines
+    }
+
+    #[test]
+    fn every_line_fills_the_pane_exactly_at_any_size_and_mode() {
+        let mut model = model();
+        for key in [
+            None,
+            Some(Key::Char('?')),
+            Some(Key::Escape),
+            Some(Key::Char('c')),
+        ] {
+            if let Some(key) = key {
+                model.key(key);
+            }
+            for (columns, rows) in
+                [(1, 7), (20, 8), (60, 10), (89, 24), (90, 24), (200, 50)]
+            {
+                drawn(&mut model, columns, rows);
+            }
+        }
+    }
+
+    #[test]
+    fn states_are_told_by_symbols_and_words_as_well_as_colour() {
+        let screen = drawn(&mut model(), 120, 16).join("\n");
+        for expected in [
+            "my-app  fix-login  ↑3 to push  ↓2 to pull",
+            "! possible secret: .env.local",
+            "Staged (1)",
+            "▸ + login.rs",
+            "Changes (2)",
+            "~ …",
+            "session.rs",
+            "! secret?",
+            "│ the change",
+            "space unstage",
+        ] {
+            assert!(screen.contains(expected), "{expected}\n{screen}");
+        }
+    }
+
+    #[test]
+    fn a_narrow_pane_shows_one_panel_at_a_time() {
+        let mut model = model();
+        let list = drawn(&mut model, 60, 16).join("\n");
+        assert!(list.contains("login.rs") && !list.contains("the change"));
+        model.key(Key::Enter);
+        let diff = drawn(&mut model, 60, 16).join("\n");
+        assert!(diff.contains("the change") && !diff.contains("Staged"));
+    }
+
+    #[test]
+    fn the_editor_places_its_cursor_after_the_text() {
+        let mut model = model();
+        model.key(Key::Char('c'));
+        for key in [Key::Char('a'), Key::Char('b'), Key::Enter, Key::Char('c')] {
+            model.key(key);
+        }
+        let frame = render(&mut model, 40, 16);
+        assert_eq!(frame.cursor, Some((1, 6)));
+        assert_eq!(text(&frame.lines[6]).trim_end(), "c");
+        assert_eq!(text(&frame.lines[5]).trim_end(), "ab");
+    }
+
+    #[test]
+    fn plain_text_names_every_file_and_warning() {
+        let screen = plain(&model());
+        for expected in [
+            "my-app  fix-login",
+            "! possible secret: .env.local",
+            "Staged:\n  new      login.rs\n",
+            "  changed  a/very/long/folder/name/that/does/not/fit/session.rs\n",
+            "  new      .env.local\n",
+        ] {
+            assert!(screen.contains(expected), "{expected}\n{screen}");
+        }
+        assert!(!screen.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn ages_read_naturally() {
+        assert_eq!(age(100, 130), "just now");
+        assert_eq!(age(0, 300), "5 min ago");
+        assert_eq!(age(0, 7_200), "2 h ago");
+        assert_eq!(age(0, 200_000), "2 d ago");
+    }
+}

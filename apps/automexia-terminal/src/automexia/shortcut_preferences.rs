@@ -13,6 +13,7 @@ pub enum PaletteAction {
     SelectPrevTab,
     SelectNextLocalTab,
     SelectPrevLocalTab,
+    SetTabColor,
     SplitRight,
     SplitDown,
     CloneSplitRight,
@@ -30,6 +31,8 @@ pub enum PaletteAction {
     OpenThemeGallery,
     RestorePreviousSession,
     OpenProfiles,
+    /// Look for a newer release now, and offer it.
+    CheckForUpdates,
     WindowCreateNew,
     IncreaseFontSize,
     DecreaseFontSize,

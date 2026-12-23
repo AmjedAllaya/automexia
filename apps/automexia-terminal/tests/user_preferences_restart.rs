@@ -64,6 +64,7 @@ fn preference_child_write() {
     let preferences = match std::env::var(CHILD_MODE).as_deref() {
         Ok("set") => UserPreferences {
             color_favorites: vec![[12,34,56,78], [90,123,234,255]],
+            recent_colors: vec![[1,2,3,255]],
             font_size: Some(23.5),
             fonts: automexia_terminal::automexia::font_preferences::FontPreferences {
                 family: Some("Example Mono".into()), line_height: Some(1.5), ligatures: Some(false),
@@ -405,7 +406,7 @@ fn legacy_v4_import_survives_restart_and_keeps_kubernetes_independent() {
     // Create fixture permissions through the real private writer, then retain
     // only fields supported by the predecessor. This is test data, not migration.
     write_to_root(root.path(), &legacy).unwrap();
-    let current = root.path().join("state/user-preferences-v18.toml");
+    let current = root.path().join("state/user-preferences-v19.toml");
     let previous = root.path().join("state/user-preferences-v4.toml");
     let mut fixture: toml::Value =
         toml::from_str(&std::fs::read_to_string(&current).unwrap()).unwrap();
