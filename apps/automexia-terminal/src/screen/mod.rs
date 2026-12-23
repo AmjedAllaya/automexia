@@ -992,6 +992,11 @@ pub struct Screen<'screen> {
     image_preview: crate::image_preview::ImagePreview,
     pub(crate) table_view: crate::table_view::TableView,
     pub(crate) settings_view: crate::settings_view::SettingsView,
+    /// The color preview this window shows, and whether a saved choice sets
+    /// that color.
+    pub(crate) color_preview: Option<(crate::settings_view::ColorPreview, bool)>,
+    /// The cell a color pick waits to read from the next drawn frame.
+    pub(crate) pending_cell_pick: Option<crate::layout::CellPick>,
     paste_preview: Option<paste_preview::PastePreview>,
     #[cfg(windows)]
     wsl_setup: Option<wsl_setup::WslSetupPopup>,
@@ -1280,6 +1285,8 @@ impl Screen<'_> {
             image_preview: crate::image_preview::ImagePreview::default(),
             table_view: crate::table_view::TableView::default(),
             settings_view: crate::settings_view::SettingsView::default(),
+            color_preview: None,
+            pending_cell_pick: None,
             paste_preview: None,
             #[cfg(windows)]
             wsl_setup: None,
@@ -2870,6 +2877,7 @@ impl Screen<'_> {
                         self.context_manager.restore_previous_session()
                     }
                     Act::OpenThemeGallery => self.context_manager.open_theme_gallery(),
+                    Act::SetTabColor => self.open_current_tab_menu(),
                     Act::OpenProfiles => self.context_manager.open_profiles(),
                     Act::CheckForUpdates => {
                         if crate::automexia::update_background::switched_on() {
@@ -5007,6 +5015,27 @@ impl Screen<'_> {
         consumed
     }
 
+    /// "Set Tab Color": the current tab's menu, or the full color editor where
+    /// there is no tab strip or no room for the menu.
+    pub(crate) fn open_current_tab_menu(&mut self) {
+        let index = self.context_manager.current_index();
+        let scale = self.sugarloaf.scale_factor();
+        let size = self.sugarloaf.window_size();
+        let shown = self.renderer.navigation.is_enabled()
+            && self.renderer.island_visible(self.context_manager.len())
+            && self.renderer.island.as_ref().is_some_and(|island| {
+                island.tab_menu_fits((size.width, size.height, scale))
+            });
+        if shown {
+            if let Some(island) = self.renderer.island.as_mut() {
+                island.open_color_picker(index, &mut self.context_manager);
+            }
+        } else {
+            self.open_tab_color_editor(index);
+        }
+        self.mark_dirty();
+    }
+
     pub fn handle_island_click(
         &mut self,
         window: &rio_window::window::Window,
@@ -5189,30 +5218,8 @@ impl Screen<'_> {
 
         // Right-click or Control + left-click → toggle color picker for that tab
         if is_right_click || self.modifiers.state().control_key() {
-            // Get current displayed title for the rename input
-            let current_title = self
-                .context_manager
-                .title(clicked_tab)
-                .and_then(|t| {
-                    if !t.content.is_empty() {
-                        Some(t.content.clone())
-                    } else {
-                        t.extra.as_ref().and_then(|e| {
-                            if !e.program.is_empty() {
-                                Some(e.program.clone())
-                            } else {
-                                None
-                            }
-                        })
-                    }
-                })
-                .unwrap_or_else(|| String::from("~"));
             if let Some(ref mut island) = self.renderer.island {
-                island.toggle_color_picker(
-                    clicked_tab,
-                    &current_title,
-                    &mut self.context_manager,
-                );
+                island.toggle_color_picker(clicked_tab, &mut self.context_manager);
                 self.mark_dirty();
             }
             return true;
@@ -6525,6 +6532,7 @@ impl Screen<'_> {
                 self.preview_selected_image();
             }
             PaletteAction::ViewTableOutput => self.open_table_view(true),
+            PaletteAction::SetTabColor => self.open_current_tab_menu(),
             PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),
             PaletteAction::ClearScreen => {
@@ -7718,6 +7726,8 @@ impl Screen<'_> {
             let row_scratch = &mut self.row_render_scratch;
             let renderer_ref = &self.renderer;
             let command_theme = std::cell::OnceCell::new();
+            let pick = self.pending_cell_pick.take();
+            let mut picked = None;
             // Resolved once per frame, only if a visible row carries
             // structure spans.
             let structure_ink = std::cell::OnceCell::new();
@@ -7738,7 +7748,9 @@ impl Screen<'_> {
                 // alone carry the frame's state change.
                 //
                 // `Partial(lines)` → rebuild only those row indices.
+                // A color pick reads its cell while that row is built.
                 let force_full = grid.needs_full_rebuild()
+                    || pick.is_some_and(|pick| pick.route_id == p.route_id)
                     || matches!(p.damage, rio_backend::event::TerminalDamage::Full);
 
                 enum RowsToRebuild {
@@ -7858,12 +7870,26 @@ impl Screen<'_> {
                         } else {
                             None
                         };
+                        let mut probe = pick
+                            .filter(|pick| pick.route_id == p.route_id && pick.row == y)
+                            .filter(|pick| pick.column < cols.min(row.inner.len()))
+                            .map(|pick| {
+                                let (column, has_text) =
+                                    crate::grid_emit::clicked_cell(row, pick.column);
+                                (
+                                    crate::grid_emit::CellProbe {
+                                        column,
+                                        foreground: None,
+                                    },
+                                    has_text,
+                                )
+                            });
                         let input_accents = p.input_accents.get(source_y)
                             .filter(|row| !row.is_empty())
                             .map(|row| (row.as_slice(), command_theme.get_or_init(|| {
                                 crate::renderer::ui_theme::UiTheme::from_colors(&renderer_ref.named_colors)
                             })));
-                        crate::grid_emit::build_row_fg_classified(
+                        crate::grid_emit::build_row_fg_probed(
                             row,
                             cols,
                             y as u16,
@@ -7896,7 +7922,26 @@ impl Screen<'_> {
                                         )
                                     }),
                                 }),
+                            probe.as_mut().map(|(probe, _)| probe),
                         );
+                        if let Some((probe, has_text)) = probe {
+                            if let Some(background) =
+                                row_scratch.backgrounds.get(probe.column)
+                            {
+                                let terminal = renderer_ref.color(
+                                    rio_backend::config::colors::NamedColor::Background
+                                        as usize,
+                                    &p.term_colors,
+                                );
+                                picked = Some(crate::grid_emit::seen_color(
+                                    probe.foreground.filter(|_| has_text),
+                                    background.rgba,
+                                    crate::automexia::presentation::normalized_to_u8(
+                                        terminal,
+                                    ),
+                                ));
+                            }
+                        }
                         grid.write_row(
                             y as u32,
                             &row_scratch.backgrounds,
@@ -8072,6 +8117,12 @@ impl Screen<'_> {
                 frame_grids.push((grid, uniforms));
             }
 
+            // A pick whose pane was not drawn found nothing.
+            let answered_pick = pick.is_some();
+            if answered_pick {
+                self.settings_view.finish_color_pick(picked);
+            }
+
             if should_present {
                 if frame_grids.is_empty() {
                     self.sugarloaf.render();
@@ -8168,6 +8219,11 @@ impl Screen<'_> {
                 }
             }
             panels.clear();
+            // The frame that was just drawn still shows the picking hint.
+            if answered_pick {
+                self.mark_dirty();
+                self.context_manager.request_render();
+            }
         }
 
         // Mark as dirty if we need continuous rendering (e.g.,

@@ -1786,8 +1786,34 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
     }
 
     #[inline]
+    /// The color the tab shows: a preview, else the saved one.
     pub fn custom_color(&self, index: usize) -> Option<[f32; 4]> {
-        self.contexts.get(index).and_then(|grid| grid.custom_color)
+        self.contexts
+            .get(index)
+            .and_then(|grid| grid.preview_color.or(grid.custom_color))
+    }
+
+    /// Show a color on one tab without setting it; `None` ends every preview.
+    pub(crate) fn preview_tab_color(
+        &mut self,
+        preview: Option<(&TabColorTarget, [u8; 4])>,
+    ) {
+        for grid in &mut self.contexts {
+            grid.preview_color = None;
+        }
+        if let Some((target, color)) = preview {
+            if let Some(grid) = self.tab_color_grid(target) {
+                grid.preview_color = Some(color.map(|value| value as f32 / 255.0));
+            }
+        }
+    }
+
+    fn tab_color_grid(&mut self, target: &TabColorTarget) -> Option<&mut ContextGrid<T>> {
+        self.contexts.iter_mut().find(|grid| {
+            let mut routes = grid.route_ids();
+            routes.sort_unstable();
+            routes == target.0
+        })
     }
 
     pub(crate) fn tab_color_target(&self, index: usize) -> Option<TabColorTarget> {
@@ -1804,16 +1830,11 @@ impl<T: EventListener + Clone + std::marker::Send + 'static> ContextManager<T> {
         target: &TabColorTarget,
         color: Option<[u8; 4]>,
     ) -> bool {
-        for grid in &mut self.contexts {
-            let mut routes = grid.route_ids();
-            routes.sort_unstable();
-            if routes == target.0 {
-                grid.custom_color =
-                    color.map(|color| color.map(|value| value as f32 / 255.0));
-                return true;
-            }
-        }
-        false
+        let Some(grid) = self.tab_color_grid(target) else {
+            return false;
+        };
+        grid.custom_color = color.map(|color| color.map(|value| value as f32 / 255.0));
+        true
     }
 
     #[inline]

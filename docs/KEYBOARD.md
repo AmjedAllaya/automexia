@@ -320,10 +320,12 @@ for platform rationale, retained controls and native verification limits.
 | Theme Gallery | `Ctrl+Shift+F3` | `Cmd+Shift+F3` |
 | Profiles | `Ctrl+Shift+F5` | `Cmd+Shift+F5` |
 | Check for updates | `Ctrl+Shift+F6` | `Cmd+Shift+F6` |
+| Set Tab Color | `Ctrl+Shift+F11` | `Cmd+Shift+F11` |
 | Restore Previous Session | `Ctrl+Shift+F12` | `Cmd+Shift+F12` |
 
 These use the existing menu actions and apply outside Search, Vi and
-alternate-screen applications. Recovery retains its availability and capacity
+alternate-screen applications. **Set Tab Color** opens the current tab's menu;
+its binding action is `SetTabColor`. Recovery retains its availability and capacity
 checks. Some keyboards require Fn to send function keys. To change a shortcut,
 select its command in the palette and press F2; Reset inherits the configured
 binding. Explicit user mappings and strict compatibility profiles keep priority.

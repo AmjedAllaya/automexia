@@ -337,6 +337,7 @@ impl From<String> for Action {
             "openfontbrowser" => Some(Action::OpenFontBrowser),
             "previewselectedimage" => Some(Action::PreviewSelectedImage),
             "viewtableoutput" => Some(Action::ViewTableOutput),
+            "settabcolor" => Some(Action::SetTabColor),
             "copytableoutput" => Some(Action::CopyTableOutput),
             "lastcommandactions" => Some(Action::LastCommandActions),
             "none" => Some(Action::None),
@@ -665,6 +666,9 @@ pub enum Action {
     /// Preview the selected or pointer-targeted local raster image.
     PreviewSelectedImage,
     ViewTableOutput,
+
+    /// Open the current tab's color and title menu.
+    SetTabColor,
     /// Copy the selected or most recent table as its original plain text,
     /// without opening the viewer.
     CopyTableOutput,
@@ -1330,6 +1334,7 @@ fn discovery_key_bindings(primary: ModifiersState) -> Vec<KeyBinding> {
         Key::Named(F3), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenThemeGallery;
         Key::Named(F5), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenProfiles;
         Key::Named(F6), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::CheckForUpdates;
+        Key::Named(F11), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::SetTabColor;
         Key::Named(F12), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::RestorePreviousSession;
     )
 }
@@ -2987,6 +2992,8 @@ mod tests {
                 (F2, Action::OpenTerminalAppearance),
                 (F3, Action::OpenThemeGallery),
                 (F5, Action::OpenProfiles),
+                (F6, Action::CheckForUpdates),
+                (F11, Action::SetTabColor),
                 (F12, Action::RestorePreviousSession),
             ] {
                 let trigger = BindingKey::Keycode {

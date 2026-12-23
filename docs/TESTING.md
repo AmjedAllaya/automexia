@@ -377,15 +377,15 @@ and paint while switching Circles between Compact/Tight and Large/Airy. Both
 workloads exclude GPU and presentation time.
 
 Shared color selection has `shared_color_picker_` application tests for real
-keyboard/pointer edits, palette-first Tab order, F1/F2/F3 shortcuts, wrapping
-swatch navigation, two-stage Escape, empty palettes, favorite refresh/removal,
-resize focus recovery, cancellation, contextual alpha, stale clicks, tab identity,
-accessible selection and built-in-theme/scaling layouts. Preference tests cover
-v11 migration, exact RGBA favorites, bounds, deduplication, transactional recovery
-and asynchronous coalescing. The Windows mode
-`resize-stress-windows.ps1 -SharedColorPickerOnly` exercises Fonts and tab accents,
-palette shortcuts and focus loops, draft cancellation, saving/removing favorites
-and the current preference file.
+keyboard and pointer edits, area and slider drags and steps, notation switching,
+Tab order, swatch-grid navigation including wrapped rows, saved and recent
+colors, copy, cancellation, contextual alpha, stale clicks, tab identity,
+accessible controls, and target size and overlap across built-in themes, sizes and
+scales. Preference tests (`--lib preferences::`) cover v11 and v17 migration,
+exact RGBA values, bounds, deduplication, transactional recovery and asynchronous
+coalescing. The Windows mode `resize-stress-windows.ps1 -SharedColorPickerOnly`
+exercises Fonts and tab accents, Tab order, swatch keys, draft cancellation,
+saving and removing a color, recent colors and the current preference file.
 Run a `visual-test-hooks,wgpu` build with both WGPU and `-UseCpuRenderer`;
 `-ModalCaptureDirectory` keeps screenshots for private inspection.
 
@@ -3021,7 +3021,10 @@ visibility, layout and draw emission, not GPU presentation or native compositor
 blur/transparency. Native platform verification remains separate evidence.
 
 `color_editor_paint_benchmark` reports the color editor's draw emission the same
-way, with sixteen saved colors on screen.
+way, with sixteen saved colors on screen, without a sample and with the table and
+timestamp samples. `color_preview_resolve_benchmark` reports what one frame of a
+live color drag computes before drawing. Both are ignored by default; pass
+`--ignored --show-output` to run them.
 
 The interface tests also exercise the settings publication decision, edit-to-renderer
 updates, header height at 100-300% scale, paint/hit/reservation agreement, grouped

@@ -37,6 +37,9 @@ pub(crate) use font_picker::FontPickerIntent;
 use font_picker::{FontPicker, FontPickerTarget};
 #[path = "settings_color_picker/mod.rs"]
 mod color_picker;
+#[cfg(test)]
+pub(crate) use color_picker::sample_kind;
+pub(crate) use color_picker::{ColorPreview, ColorSample};
 #[path = "settings_editor_card.rs"]
 mod editor_card;
 #[path = "settings_text_editor.rs"]
@@ -100,17 +103,43 @@ const MAX_COLOR_BYTES: usize = 9;
 const SELECTED_CONTROLS_UNAVAILABLE: &str =
     "Selected controls unavailable. Retry or go back.";
 const MAX_NUMERIC_BYTES: usize = 24;
+/// How the value field writes the draft color.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum ColorFocus {
+enum ValueFormat {
     #[default]
     Hex,
-    Apply,
-    Cancel,
+    Rgb,
+    Hsl,
+}
+/// The rows of ready-made colors, in the order they are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SwatchRow {
+    Shades,
+    Theme,
+    Saved,
+    Recent,
+}
+/// The focusable controls of the editor. The text editor uses only `Value`,
+/// `Apply`, `Cancel` and `Reset`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ColorFocus {
+    /// The saturation and brightness square.
+    Area,
+    Hue,
+    Opacity,
+    /// The color the editor opened with; activating it goes back.
+    Original,
+    Format(ValueFormat),
+    #[default]
+    Value,
+    Copy,
+    Swatch(SwatchRow, usize),
+    Save,
+    /// Take a color from a terminal character.
+    Pick,
     Reset,
-    Suggested,
-    Favorites,
-    FavoriteToggle,
-    Swatch(usize),
+    Cancel,
+    Apply,
 }
 #[derive(Clone, Debug)]
 struct ColorEditor {
@@ -126,17 +155,20 @@ struct ColorEditor {
     /// The value shown on opening; `None` while the target has no color.
     original: Option<SettingValue>,
     last_valid_color: Option<[u8; 4]>,
-    show_favorites: bool,
-    palette_browsing: bool,
-    custom_input: bool,
+    /// Set while the editor has stepped aside for a pick from the terminal.
+    pick: Option<color_picker::TerminalPick>,
+    /// What Apply writes for a color; `None` while the field cannot be read.
+    color: Option<[u8; 4]>,
+    /// Position in the picker. It keeps the hue of grays and black, which the
+    /// bytes of a color cannot.
+    hsv: automexia_ui_model::color::Hsv,
+    format: ValueFormat,
     feedback: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ColorFavoriteIntent {
     Remember([u8; 4]),
-    /// Kept only while a favorite slot is free.
-    RememberTyped([u8; 4]),
     Forget([u8; 4]),
 }
 
@@ -162,7 +194,7 @@ fn editor_value(editor: &ColorEditor) -> Option<SettingValue> {
         return safe_editor_text(&editor.draft, max_bytes, allow_empty)
             .then(|| SettingValue::Text(editor.draft.clone()));
     }
-    parse_color(&editor.draft, editor.alpha).map(SettingValue::Color)
+    editor.color.map(SettingValue::Color)
 }
 
 fn editor_matches(entry: &SettingDescriptor, editor: &ColorEditor) -> bool {
@@ -180,9 +212,9 @@ fn editor_matches(entry: &SettingDescriptor, editor: &ColorEditor) -> bool {
 }
 #[derive(Clone, Copy, Debug, Default)]
 struct ColorGeometry {
-    palette: Rect,
     card: Rect,
     title: Rect,
+    /// The setting description, or its name in the compact layout.
     name: Rect,
     input: Rect,
     preview: Rect,
@@ -190,6 +222,21 @@ struct ColorGeometry {
     apply: Rect,
     cancel: Rect,
     reset: Rect,
+    /// The picker controls below are empty in the compact layout.
+    area: Rect,
+    hue: Rect,
+    opacity: Rect,
+    contrast: Rect,
+    /// The picture of what the color belongs to, when there is room for one.
+    sample: Rect,
+    chips: [Rect; 3],
+    copy: Rect,
+    /// The pick control, in the footer or beside Copy.
+    pick: Rect,
+    rows: [Option<(SwatchRow, Rect)>; 4],
+    swatch_size: f32,
+    swatch_gap: f32,
+    swatch_per_line: usize,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Target {
@@ -268,6 +315,8 @@ pub(crate) struct SettingsView {
     confirmation_geometry: ConfirmationGeometry,
     can_restore_customizations: bool,
     color_editor: Option<ColorEditor>,
+    /// Resolved colors for the editor's sample, supplied by the host.
+    color_sample: Option<ColorSample>,
     #[cfg(feature = "native-gui-test-hooks")]
     last_color_dismissal: Option<u32>,
     #[cfg(feature = "native-gui-test-hooks")]
@@ -275,8 +324,16 @@ pub(crate) struct SettingsView {
     #[cfg(feature = "native-gui-test-hooks")]
     color_open_generation: u64,
     color_favorites: Vec<[u8; 4]>,
-    color_suggestions: Vec<[u8; 4]>,
+    color_recent: Vec<[u8; 4]>,
+    /// The terminal's 16 named colors, background and foreground.
+    color_terminal: Option<color_picker::TerminalPalette>,
     pending_color_favorite: Option<ColorFavoriteIntent>,
+    pending_recent_color: Option<[u8; 4]>,
+    pending_color_copy: Option<String>,
+    /// The picker control the pointer or finger is dragging.
+    color_drag: Option<ColorFocus>,
+    /// Caret positions of the value field as last painted, for clicks.
+    color_caret_stops: Vec<(usize, f32)>,
     standalone_color_route: Option<crate::context::TabColorTarget>,
     numeric_editor: Option<NumericEditor>,
     color_geometry: ColorGeometry,
@@ -584,6 +641,8 @@ impl SettingsView {
         self.confirmation_geometry = ConfirmationGeometry::default();
         self.can_restore_customizations = false;
         self.color_editor = None;
+        self.color_drag = None;
+        self.color_caret_stops.clear();
         self.numeric_editor = None;
         self.color_geometry = ColorGeometry::default();
         self.preedit.clear();
@@ -630,6 +689,7 @@ impl SettingsView {
     pub(crate) fn suspend_input(&mut self) {
         self.pressed = None;
         self.touch = None;
+        self.color_drag = None;
         self.preedit.clear();
         if let Some(editor) = &mut self.color_editor {
             editor.composing = false;
@@ -1584,6 +1644,7 @@ impl SettingsView {
             self.layout_dirty = true;
             self.reveal_focus = true;
             self.pressed = None;
+            self.color_drag = None;
             self.preedit.clear();
             if let Some(editor) = &mut self.color_editor {
                 editor.composing = false;
@@ -1621,6 +1682,10 @@ impl SettingsView {
             redraw: true,
             closed: false,
         };
+        if self.picking_from_terminal() && !matches!(event, WindowEvent::Focused(false)) {
+            self.terminal_pick_event(event, modifiers, scale, &mut result);
+            return result;
+        }
         match event {
             WindowEvent::Ime(_) | WindowEvent::MouseWheel { .. }
                 if self.confirmation.is_some() => {}
@@ -1645,7 +1710,7 @@ impl SettingsView {
                     || self
                         .color_editor
                         .as_ref()
-                        .is_some_and(|editor| editor.focus == ColorFocus::Hex)
+                        .is_some_and(|editor| editor.focus == ColorFocus::Value)
                     || (self.color_editor.is_none() && self.focus == Focus::Search);
                 self.preedit.clear();
                 if let Some(editor) = &mut self.color_editor {
@@ -1662,16 +1727,12 @@ impl SettingsView {
                 self.preedit.clear();
                 if let Some(editor) = &mut self.color_editor {
                     editor.composing =
-                        editor.focus == ColorFocus::Hex && !text.is_empty();
+                        editor.focus == ColorFocus::Value && !text.is_empty();
                     let start = editor.anchor.unwrap_or(editor.caret).min(editor.caret);
                     let end = editor.anchor.unwrap_or(editor.caret).max(editor.caret);
-                    let max = editor.text_limits.map_or(MAX_COLOR_BYTES, |(max, _)| max);
-                    let valid = if editor.text_limits.is_some() {
-                        safe_editor_text(text, max, true)
-                    } else {
-                        text.bytes().all(|byte| byte.is_ascii_graphic())
-                    };
-                    if editor.focus == ColorFocus::Hex
+                    let max = color_picker::draft_limit(editor);
+                    let valid = color_picker::draft_accepts(editor, text);
+                    if editor.focus == ColorFocus::Value
                         && valid
                         && editor.draft.len() - (end - start) + text.len() <= max
                     {
@@ -1714,8 +1775,13 @@ impl SettingsView {
                 let point = ((position.x / scale) as f32, (position.y / scale) as f32);
                 self.pointer =
                     (point.0.is_finite() && point.1.is_finite()).then_some(point);
+                if let Some(point) = self.pointer {
+                    self.drag_color(point);
+                }
             }
             WindowEvent::CursorLeft { .. } => {
+                // A drag keeps going: the platform still delivers motion while
+                // the button is held, and the release ends it.
                 self.pointer = None;
                 self.pressed = None;
             }
@@ -1726,7 +1792,15 @@ impl SettingsView {
             } => {
                 let target = self.pointer.and_then(|(x, y)| self.target_at(x, y));
                 if *state == ElementState::Pressed {
-                    self.pressed = target;
+                    if !self.pointer.zip(target.as_ref()).is_some_and(
+                        |(point, target)| self.start_color_drag(target, point),
+                    ) {
+                        self.pressed = target;
+                    } else {
+                        self.pressed = None;
+                    }
+                } else if self.color_drag.take().is_some() {
+                    self.pressed = None;
                 } else if let Some(pressed) = self.pressed.take() {
                     if target.as_ref() == Some(&pressed) {
                         self.activate_target(pressed);
@@ -1755,16 +1829,26 @@ impl SettingsView {
                 if !x.is_finite() || !y.is_finite() {
                     self.touch = None;
                     self.pressed = None;
+                    self.color_drag = None;
                     return result;
                 }
                 match touch.phase {
                     TouchPhase::Started if self.touch.is_none() => {
                         self.touch = Some((touch.id, (x, y), y));
                         self.pressed = self.target_at(x, y);
+                        if self
+                            .pressed
+                            .clone()
+                            .is_some_and(|target| self.start_color_drag(&target, (x, y)))
+                        {
+                            self.pressed = None;
+                        }
                     }
                     TouchPhase::Moved => {
                         if let Some((id, origin, previous)) = self.touch {
-                            if id == touch.id {
+                            if id == touch.id && self.color_drag.is_some() {
+                                self.drag_color((x, y));
+                            } else if id == touch.id {
                                 let delta = previous - y;
                                 if (origin.1 - y).abs() > 2.0
                                     || (origin.0 - x).abs() > 2.0
@@ -1786,6 +1870,7 @@ impl SettingsView {
                         if self.touch.is_some_and(|(id, _, _)| id == touch.id) =>
                     {
                         self.touch = None;
+                        self.color_drag = None;
                         if let Some(target) = self.pressed.take() {
                             if touch.phase == TouchPhase::Ended
                                 && self.target_at(x, y).as_ref() == Some(&target)
@@ -1811,6 +1896,7 @@ impl SettingsView {
                 self.preedit.clear();
                 self.pressed = None;
                 self.touch = None;
+                self.color_drag = None;
                 result.consumed = false;
             }
             _ => {
@@ -1895,7 +1981,7 @@ impl SettingsView {
                 .color_editor
                 .as_ref()
                 .map_or(self.focus != Focus::Search, |editor| {
-                    editor.focus != ColorFocus::Hex
+                    editor.focus != ColorFocus::Value
                 })
                 && self.numeric_editor.is_none())
             || self.layout_dirty
@@ -1988,7 +2074,7 @@ impl SettingsView {
             .or_else(|| (!self.status.is_empty()).then_some(self.status.as_str()))
     }
     pub(crate) fn paste(&mut self, text: &str) -> bool {
-        if self.confirmation.is_some() {
+        if self.confirmation.is_some() || self.picking_from_terminal() {
             return false;
         }
         if self.color_editor.is_some() {
@@ -2066,7 +2152,7 @@ impl SettingsView {
             return None;
         }
         let (value, caret, anchor) = if let Some(editor) = &self.color_editor {
-            if editor.focus != ColorFocus::Hex
+            if editor.focus != ColorFocus::Value
                 || editor.composing
                 || self.color_requires_larger_window()
             {
@@ -2163,22 +2249,10 @@ impl SettingsView {
                 .as_ref()
                 .and_then(|catalog| catalog.get(&editor.id))
                 .map_or("Value", |entry| entry.label.as_str());
-            let valid = editor_value(editor).is_some();
             if editor.text_limits.is_some() {
                 return self.text_editor_summary(editor, name);
             }
-            let state = if valid {
-                "Ready to apply"
-            } else if editor.original.is_none() && editor.draft.is_empty() {
-                "No color set; Apply unavailable"
-            } else {
-                "Invalid color; Apply unavailable"
-            };
-            let notice = editor
-                .feedback
-                .as_deref()
-                .map_or_else(String::new, |feedback| format!(" {feedback}"));
-            return format!("Edit color. {name}. Hex value: {}. {state}.{notice} F1: Suggested. F2: Favorites. F3: Save or remove draft favorite. Tab visits Suggested, Favorites, Save favorite, Apply, Cancel, Reset and Hex. Inside colors, Tab and arrows wrap; Enter chooses a draft and Escape returns to the palette button. Outside colors, Escape cancels the draft. Reset restores configuration.", editor.draft);
+            return self.color_summary(editor, name);
         }
         let mut text = format!(
             "{}. Search: {}. {}",
@@ -2249,7 +2323,7 @@ impl SettingsView {
         } else if self.numeric_editor.is_some() {
             false
         } else if let Some(editor) = &self.color_editor {
-            editor.focus != ColorFocus::Hex
+            editor.focus != ColorFocus::Value
         } else {
             self.gallery.is_some()
                 || self.focus != Focus::Search
@@ -2293,6 +2367,12 @@ impl SettingsView {
             return;
         }
         if repeat && matches!(key, Key::Named(NamedKey::Escape)) {
+            return;
+        }
+        if self.picking_from_terminal() {
+            if matches!(key, Key::Named(NamedKey::Escape)) {
+                self.cancel_terminal_pick();
+            }
             return;
         }
         if self.confirmation.is_some() {
@@ -3287,13 +3367,11 @@ impl SettingsView {
                 return None;
             }
             if editor.text_limits.is_none() {
-                if let Some(target) = self.color_palette_target(x, y) {
-                    return Some(Target::Color(target));
-                }
+                return self.color_target(x, y).map(Target::Color);
             }
             let g = self.color_geometry;
             return [
-                (g.input, ColorFocus::Hex),
+                (g.input, ColorFocus::Value),
                 (g.apply, ColorFocus::Apply),
                 (g.cancel, ColorFocus::Cancel),
                 (g.reset, ColorFocus::Reset),
@@ -3463,27 +3541,7 @@ impl SettingsView {
             Target::FontPicker(target) => self.font_picker_activate(target),
             Target::Theme(target) => self.gallery_activate(target),
             Target::Confirmation(_) | Target::Back => {}
-            Target::Color(focus) => {
-                if let Some(editor) = &mut self.color_editor {
-                    editor.composing = false;
-                    if matches!(
-                        focus,
-                        ColorFocus::Hex
-                            | ColorFocus::Apply
-                            | ColorFocus::Cancel
-                            | ColorFocus::Reset
-                    ) {
-                        editor.focus = focus;
-                        editor.palette_browsing = false;
-                    }
-                    if focus == ColorFocus::Hex {
-                        editor.caret = editor.draft.len();
-                        editor.anchor = Some(0);
-                    }
-                    self.preedit.clear();
-                    self.activate_color(focus);
-                }
-            }
+            Target::Color(focus) => self.color_click(focus),
             Target::Close => self.close(),
             Target::Search => {
                 self.focus = Focus::Search;
