@@ -161,6 +161,7 @@ weight = 900
 
 [hints]
 alphabet = "abcdefghij"
+open-file = { program = "nvim", args = ["+{line}"], terminal = true }
 
 [[hints.rules]]
 regex = "https://[^ ]+"

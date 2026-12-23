@@ -297,6 +297,7 @@ impl From<String> for Action {
             "openthemegallery" => Some(Action::OpenThemeGallery),
             "restoreprevioussession" => Some(Action::RestorePreviousSession),
             "openprofiles" => Some(Action::OpenProfiles),
+            "checkforupdates" => Some(Action::CheckForUpdates),
             "selectprevtab" => Some(Action::SelectPrevTab),
             "selectnexttab" => Some(Action::SelectNextTab),
             "selectprevlocaltab" => Some(Action::SelectPrevLocalTab),
@@ -510,6 +511,7 @@ pub enum Action {
     OpenThemeGallery,
     RestorePreviousSession,
     OpenProfiles,
+    CheckForUpdates,
 
     /// Create a new Automexia tab.
     TabCreateNew,
@@ -821,7 +823,6 @@ fn key_bindings_with_platform(
     let mut bindings = bindings!(
         KeyBinding;
         Key::Named(Copy);  Action::Copy;
-        Key::Named(F7), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         Key::Named(F8), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::LastCommandActions;
         Key::Named(F9), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::CopyTableOutput;
         Key::Named(Copy),  +BindingMode::VI; Action::ClearSelection;
@@ -950,6 +951,13 @@ fn key_bindings_with_platform(
         config.navigation.has_navigation_key_bindings(),
         config.navigation.use_split,
         config.keyboard.clone(),
+    ));
+
+    // The older table mode chord, listed after the platform's own so that
+    // menus advertise the newer one.
+    bindings.extend(bindings!(
+        KeyBinding;
+        Key::Named(F7), ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
     ));
 
     // Add hint bindings
@@ -1321,6 +1329,7 @@ fn discovery_key_bindings(primary: ModifiersState) -> Vec<KeyBinding> {
         Key::Named(F2), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenTerminalAppearance;
         Key::Named(F3), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenThemeGallery;
         Key::Named(F5), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenProfiles;
+        Key::Named(F6), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::CheckForUpdates;
         Key::Named(F12), primary | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::RestorePreviousSession;
     )
 }
@@ -1333,6 +1342,7 @@ fn automexia_macos_key_bindings(
 ) -> Vec<KeyBinding> {
     let mut key_bindings = bindings!(
         KeyBinding;
+        "x", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         "k", ModifiersState::SUPER | ModifiersState::ALT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ClearScreen;
         "0", ModifiersState::SUPER; Action::ResetFontSize;
         "=", ModifiersState::SUPER; Action::IncreaseFontSize;
@@ -1449,6 +1459,7 @@ fn automexia_windows_key_bindings(
 ) -> Vec<KeyBinding> {
     let mut key_bindings = bindings!(
         KeyBinding;
+        "x", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         "q", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::Quit;
         "k", ModifiersState::CONTROL | ModifiersState::ALT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ClearScreen;
         "b", ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::VI; Action::SearchBackward;
@@ -1555,6 +1566,7 @@ fn automexia_unix_key_bindings(
 ) -> Vec<KeyBinding> {
     let mut key_bindings = bindings!(
         KeyBinding;
+        "x", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::VI, ~BindingMode::SEARCH; Action::ViewTableOutput;
         "q", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::Quit;
         "k", ModifiersState::CONTROL | ModifiersState::ALT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::ClearScreen;
         "b", ModifiersState::ALT | ModifiersState::SHIFT, ~BindingMode::VI; Action::SearchBackward;
@@ -2371,6 +2383,37 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn table_mode_has_one_shortcut_per_platform_that_programs_keep_in_full_screen() {
+        use automexia_keybindings::PlatformFamily;
+        for (platform, mods) in [
+            (PlatformFamily::Macos, ModifiersState::SUPER),
+            (PlatformFamily::Windows, ModifiersState::CONTROL),
+            (PlatformFamily::LinuxBsd, ModifiersState::CONTROL),
+        ] {
+            let bindings = default_key_bindings_for_platform(
+                &rio_backend::config::Config::default(),
+                platform,
+            );
+            let pressed = BindingKey::Keycode {
+                key: Key::Character("x".into()),
+                location: KeyLocation::Standard,
+            };
+            let matching: Vec<_> = bindings
+                .iter()
+                .filter(|binding| {
+                    binding.trigger == pressed
+                        && binding.mods == mods | ModifiersState::SHIFT
+                })
+                .collect();
+            assert_eq!(matching.len(), 1, "{platform:?}");
+            assert_eq!(matching[0].action, Action::ViewTableOutput);
+            assert!(matching[0].notmode.contains(
+                BindingMode::ALT_SCREEN | BindingMode::VI | BindingMode::SEARCH
+            ));
         }
     }
 

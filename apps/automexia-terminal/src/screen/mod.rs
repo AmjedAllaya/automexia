@@ -11,6 +11,7 @@ pub(crate) mod action_surface;
 mod command_actions;
 mod compatibility;
 mod connection_hub;
+mod file_link;
 mod grid_lifecycle;
 pub mod hint;
 mod ime;
@@ -934,6 +935,40 @@ fn remote_hint_can_open(text: &str) -> bool {
         .is_ok_and(|url| matches!(url.scheme(), "https" | "http" | "mailto"))
 }
 
+/// The logical and physical spellings of a key press, as bindings store them.
+/// Kept separate so explicit scancodes retain ownership.
+fn binding_keys(
+    key: &rio_window::event::KeyEvent,
+    mods: ModifiersState,
+) -> (BindingKey, BindingKey) {
+    let logical_key = if cfg!(windows) && mods.control_key() && mods.alt_key() {
+        // Windows may expose Ctrl+Alt as AltGr and mangle the logical
+        // key into an unidentified/composed value. Normalize before
+        // character classification so explicit Ctrl+Alt remains reachable.
+        match key.key_without_modifiers() {
+            Key::Character(character) => Key::Character(character.to_lowercase().into()),
+            key => key,
+        }
+    } else if let Key::Character(ch) = key.logical_key.as_ref() {
+        // Modified character bindings use the uncomposed spelling; ordinary
+        // characters retain the layout's logical value, case-insensitively.
+        if mods.shift_key() || mods.alt_key() {
+            key.key_without_modifiers()
+        } else {
+            Key::Character(ch.to_lowercase().into())
+        }
+    } else {
+        key.logical_key.clone()
+    };
+    (
+        BindingKey::Keycode {
+            key: logical_key,
+            location: key.location,
+        },
+        BindingKey::Scancode(key.physical_key),
+    )
+}
+
 pub struct Screen<'screen> {
     #[cfg(feature = "application-benchmarks")]
     benchmark_window: rio_window::window::WindowId,
@@ -962,6 +997,8 @@ pub struct Screen<'screen> {
     wsl_setup: Option<wsl_setup::WslSetupPopup>,
     profile_base_config: rio_backend::config::Config,
     profile_theme_route: Option<usize>,
+    /// Where background work sends a warning for this window.
+    report_target: (EventProxy, rio_window::window::WindowId),
     /// The scheme last reported to programs, so a palette change that keeps it
     /// (dark to another dark) sends nothing.
     reported_color_scheme: rio_backend::ansi::color_scheme::ColorScheme,
@@ -1204,6 +1241,7 @@ impl Screen<'_> {
 
         let cursor = Cursor::from_cursor_config(&config.cursor);
 
+        let report_target = (event_proxy.clone(), window_id);
         let context_manager = context::ContextManager::start(
             // config.cursor.blinking
             (&cursor, config.cursor.blinking),
@@ -1247,6 +1285,7 @@ impl Screen<'_> {
             wsl_setup: None,
             profile_base_config: config.clone(),
             profile_theme_route: None,
+            report_target,
             reported_color_scheme,
             overlay_key_releases: Vec::new(),
             overlay_back_key: None,
@@ -1706,6 +1745,8 @@ impl Screen<'_> {
             .select_current_based_on_pointer(&self.mouse)
         {
             self.context_manager.select_route_from_current_grid();
+            // Before the click or wheel itself reaches the newly focused pane.
+            self.sync_terminal_focus();
             self.dismiss_suggestions(
                 crate::automexia::suggestions::SuggestionInvalidation::PaneChanged,
             );
@@ -2154,13 +2195,13 @@ impl Screen<'_> {
             return;
         }
         if self.table_view.is_open() {
-            let effect = self.table_view.key(
-                &key.logical_key,
-                self.modifiers.state(),
-                key.state == ElementState::Pressed,
-            );
-            self.finish_table_key(key, effect, clipboard);
-            return;
+            let effect = self.table_key(key);
+            if effect == crate::table_view::Effect::Dismiss {
+                self.close_table_view();
+            } else {
+                self.finish_table_key(key, effect, clipboard);
+                return;
+            }
         }
         if self.process_compatibility_inspector_key(key) {
             return;
@@ -2498,34 +2539,8 @@ impl Screen<'_> {
         let binding_mode = BindingMode::new(mode, search_active);
         let mut ignore_chars = None;
 
-        // Normalize once per event, not once per configured candidate. Keep
-        // physical and logical keys separate so explicit scancodes retain ownership.
-        let logical_key = if cfg!(windows) && mods.control_key() && mods.alt_key() {
-            // Windows may expose Ctrl+Alt as AltGr and mangle the logical
-            // key into an unidentified/composed value. Normalize before
-            // character classification so explicit Ctrl+Alt remains reachable.
-            match key.key_without_modifiers() {
-                Key::Character(character) => {
-                    Key::Character(character.to_lowercase().into())
-                }
-                key => key,
-            }
-        } else if let Key::Character(ch) = key.logical_key.as_ref() {
-            // Modified character bindings use the uncomposed spelling; ordinary
-            // characters retain the layout's logical value, case-insensitively.
-            if mods.shift_key() || mods.alt_key() {
-                key.key_without_modifiers()
-            } else {
-                Key::Character(ch.to_lowercase().into())
-            }
-        } else {
-            key.logical_key.clone()
-        };
-        let logical_match = BindingKey::Keycode {
-            key: logical_key,
-            location: key.location,
-        };
-        let physical_match = BindingKey::Scancode(key.physical_key);
+        // Normalize once per event, not once per configured candidate.
+        let (logical_match, physical_match) = binding_keys(key, mods);
 
         for i in 0..self.bindings.len() {
             let binding = &self.bindings[i];
@@ -2856,6 +2871,14 @@ impl Screen<'_> {
                     }
                     Act::OpenThemeGallery => self.context_manager.open_theme_gallery(),
                     Act::OpenProfiles => self.context_manager.open_profiles(),
+                    Act::CheckForUpdates => {
+                        if crate::automexia::update_background::switched_on() {
+                            self.context_manager.check_for_updates();
+                        } else {
+                            // The terminal program keeps the key.
+                            ignore_chars = Some(false);
+                        }
+                    }
                     Act::ConfigEditor => {
                         self.context_manager.switch_to_settings();
                         self.resize_top_or_bottom_line();
@@ -3059,7 +3082,12 @@ impl Screen<'_> {
                     }
                     Act::OpenConnectionHub => self.open_connection_hub(),
                     Act::OpenSshPicker => self.open_ssh_picker(),
-                    Act::ViewTableOutput => self.open_table_view(),
+                    Act::ViewTableOutput => {
+                        if !key.repeat {
+                            self.open_table_view(true);
+                            self.remember_hint_key(key);
+                        }
+                    }
                     Act::CopyTableOutput => self.copy_table_output(clipboard),
                     Act::LastCommandActions => self.open_last_command_actions(),
                     Act::OpenActionCenter => self.open_action_center(),
@@ -4021,17 +4049,10 @@ impl Screen<'_> {
             }
 
             // Check regex patterns if specified
-            if let Some(regex_pattern) = &hint_config.regex {
-                if let Ok(regex) = onig::Regex::new(regex_pattern) {
-                    if let Some(regex_match) = self.find_regex_match_at_point(
-                        terminal,
-                        point,
-                        &regex,
-                        hint_config.clone(),
-                    ) {
-                        return Some(regex_match);
-                    }
-                }
+            if let Some(regex_match) =
+                crate::hints::match_at(terminal, hint_config.clone(), point)
+            {
+                return Some(regex_match);
             }
         }
 
@@ -4105,79 +4126,6 @@ impl Screen<'_> {
             end: rio_backend::crosswords::pos::Pos::new(point.row, end_col),
             hint: hint_config,
         })
-    }
-
-    /// Find regex match at the specified point
-    fn find_regex_match_at_point(
-        &self,
-        terminal: &rio_backend::crosswords::Crosswords<EventProxy>,
-        point: rio_backend::crosswords::pos::Pos,
-        regex: &onig::Regex,
-        hint_config: std::rc::Rc<rio_backend::config::hints::Hint>,
-    ) -> Option<crate::hints::HintMatch> {
-        let grid = &terminal.grid;
-
-        // Check if the point is within grid bounds
-        if point.row >= grid.total_lines() as i32 || point.col.0 >= grid.columns() {
-            return None;
-        }
-
-        // Extract text from the line
-        let mut line_text = String::new();
-        for col in 0..grid.columns() {
-            let cell = &grid[point.row][rio_backend::crosswords::pos::Column(col)];
-            line_text.push(cell.c());
-        }
-        let line_text = line_text.trim_end();
-
-        // Find all matches in this line and check if point is within any of them.
-        // Onig yields (byte_start, byte_end); we slice the source ourselves.
-        for (start, end) in regex.find_iter(line_text) {
-            let start_col = rio_backend::crosswords::pos::Column(start);
-            let end_col = rio_backend::crosswords::pos::Column(end.saturating_sub(1));
-
-            // Check if the point is within this match
-            if point.col >= start_col && point.col <= end_col {
-                let original_match_text = line_text[start..end].to_string();
-                let mut match_text = original_match_text.clone();
-
-                // Apply grid-based post-processing
-                let (processed_start, processed_end) = if hint_config.post_processing {
-                    self.hint_post_processing(
-                        terminal,
-                        start_col,
-                        end_col,
-                        rio_backend::crosswords::pos::Line(point.row.0),
-                    )
-                    .unwrap_or((start_col, end_col))
-                } else {
-                    (start_col, end_col)
-                };
-
-                // Extract the processed text
-                if hint_config.post_processing {
-                    let mut processed_text = String::new();
-                    for col in processed_start.0..=processed_end.0 {
-                        let cell =
-                            &grid[point.row][rio_backend::crosswords::pos::Column(col)];
-                        processed_text.push(cell.c());
-                    }
-                    match_text = processed_text.trim_end().to_string();
-                }
-
-                return Some(crate::hints::HintMatch {
-                    text: match_text,
-                    start: rio_backend::crosswords::pos::Pos::new(
-                        point.row,
-                        processed_start,
-                    ),
-                    end: rio_backend::crosswords::pos::Pos::new(point.row, processed_end),
-                    hint: hint_config,
-                });
-            }
-        }
-
-        None
     }
 
     /// Hand `target` to the platform's default handler.
@@ -4361,6 +4309,8 @@ impl Screen<'_> {
             self.begin_action_review(&id);
         } else if let Some(choice) = self.renderer.command_palette.get_review_choice() {
             self.apply_reviewed_action(choice, clipboard);
+        } else if self.renderer.command_palette.is_whats_new() {
+            self.renderer.command_palette.set_enabled(false);
         } else if let Some(font) = self.renderer.command_palette.get_selected_font() {
             clipboard.set(rio_backend::clipboard::ClipboardType::Clipboard, font);
             self.renderer.command_palette.set_enabled(false);
@@ -4448,7 +4398,10 @@ impl Screen<'_> {
         ) {
             Ok(Some(index)) => {
                 self.renderer.command_palette.selected_index = index;
-                self.activate_palette_selection(clipboard);
+                // A click in something to read must not take it away.
+                if !self.renderer.command_palette.is_whats_new() {
+                    self.activate_palette_selection(clipboard);
+                }
                 self.mark_dirty();
                 true
             }
@@ -6178,15 +6131,13 @@ impl Screen<'_> {
             self.mouse.left_button_state = ElementState::Released;
         }
 
-        if self.get_mode().contains(Mode::FOCUS_IN_OUT) {
-            let chr = if is_focused { "I" } else { "O" };
+        self.sync_terminal_focus();
+    }
 
-            let msg = format!("\x1b[{chr}");
-            self.ctx_mut()
-                .current_mut()
-                .messenger
-                .send_write(msg.into_bytes());
-        }
+    /// Report the focused pane to programs that asked for focus reports.
+    pub fn sync_terminal_focus(&mut self) {
+        self.context_manager
+            .sync_terminal_focus(self.renderer.is_window_focused);
     }
 
     #[inline]
@@ -6407,7 +6358,7 @@ impl Screen<'_> {
             &self.renderer.named_colors,
             creating,
         );
-        self.renderer.render_close_confirmation(&mut self.sugarloaf);
+        self.renderer.render_topmost_dialogs(&mut self.sugarloaf);
         self.sugarloaf.render();
     }
 
@@ -6507,6 +6458,7 @@ impl Screen<'_> {
             }
             PaletteAction::OpenThemeGallery => self.context_manager.open_theme_gallery(),
             PaletteAction::OpenProfiles => self.context_manager.open_profiles(),
+            PaletteAction::CheckForUpdates => self.context_manager.check_for_updates(),
             PaletteAction::OpenTerminalAppearance => {
                 self.context_manager.open_terminal_appearance()
             }
@@ -6572,7 +6524,7 @@ impl Screen<'_> {
             PaletteAction::PreviewSelectedImage => {
                 self.preview_selected_image();
             }
-            PaletteAction::ViewTableOutput => self.open_table_view(),
+            PaletteAction::ViewTableOutput => self.open_table_view(true),
             PaletteAction::CopyTableOutput => self.copy_table_output(clipboard),
             PaletteAction::LastCommandActions => self.open_last_command_actions(),
             PaletteAction::ClearScreen => {
@@ -6592,7 +6544,10 @@ impl Screen<'_> {
         }
     }
 
-    fn open_table_view(&mut self) {
+    /// Enter table mode on the selected table, else the one under the pointer,
+    /// else the newest one. `or_links` lets the labelled links and paths take
+    /// over when the pane has no table and nothing is selected.
+    fn open_table_view(&mut self, or_links: bool) {
         self.close_settings_view();
         self.stop_hint_mode_if_active();
         self.dismiss_suggestions(
@@ -6600,16 +6555,100 @@ impl Screen<'_> {
         );
         self.dismiss_image_preview();
         self.renderer.command_palette.set_enabled(false);
+        let geometry = self.table_geometry();
+        let scale = self.sugarloaf.scale_factor().max(0.1);
+        let pointer_inside = geometry.is_some_and(|geometry| {
+            geometry
+                .sanitized()
+                .cell_at(self.mouse.x as f32 / scale, self.mouse.y as f32 / scale)
+                .is_some()
+        });
         let current = self.context_manager.current();
-        let table = crate::automexia::table_output::capture(&*current.terminal.lock());
-        self.table_view.open(current.route_id, table);
+        let route = current.route_id;
+        let display_offset = current.terminal.lock().display_offset();
+        let pointer_row =
+            pointer_inside.then(|| self.mouse_position(display_offset).row.0);
+        let (located, screen, nothing_selected) = {
+            let terminal = current.terminal.lock();
+            (
+                crate::automexia::table_output::locate(&*terminal, pointer_row),
+                crate::table_view::ScreenRows {
+                    display_offset: terminal.display_offset() as i32,
+                    lines: terminal.screen_lines(),
+                    projection: current.renderable_content.command_rows.clone(),
+                },
+                terminal.selection.is_none(),
+            )
+        };
+        match located {
+            Ok((scan, located)) => {
+                self.table_view.open_located(route, scan, located, screen)
+            }
+            Err(automexia_ui_model::tables::TableError::NotTable)
+                if or_links && nothing_selected && self.start_table_hints() =>
+            {
+                return;
+            }
+            Err(error) => self.table_view.open(route, Err(error)),
+        }
         self.fit_table_view();
         self.mark_dirty();
     }
 
+    /// Label the links and paths on screen with the configured hint rule.
+    /// Says whether there was anything to label.
+    fn start_table_hints(&mut self) -> bool {
+        let hint = self
+            .bindings
+            .iter()
+            .find_map(|binding| match &binding.action {
+                Act::Hint(hint) => Some(hint.clone()),
+                _ => None,
+            });
+        let Some(hint) = hint else {
+            return false;
+        };
+        self.start_hint_mode(hint);
+        if self.hint_state.matches().is_empty() {
+            self.stop_hint_mode_if_active();
+            return false;
+        }
+        true
+    }
+
+    /// The active pane's cell grid, in logical pixels.
+    fn table_geometry(&self) -> Option<crate::table_view::Geometry> {
+        let grid = self.context_manager.current_grid();
+        let margin = grid.scaled_margin;
+        let item = grid.current_item()?;
+        let context = item.context();
+        let scale = self.sugarloaf.scale_factor().max(0.1);
+        let panel = crate::layout::pane_terminal_rect_with_footer(
+            item.layout_rect,
+            scale,
+            item.tab_count(),
+            self.renderer.presentation.interface.footer,
+        );
+        let cell = context.dimension.cell;
+        Some(crate::table_view::Geometry {
+            origin: [
+                (panel[0] + margin.left).round() / scale,
+                (panel[1] + margin.top).round() / scale,
+            ],
+            cell: [
+                cell.cell_width as f32 / scale,
+                cell.cell_height as f32 / scale,
+            ],
+            baseline: Some(cell.cell_baseline as f32 / scale),
+            font: context.dimension.scaled_font_size / scale,
+            columns: context.renderable_content.columns,
+            rows: context.renderable_content.screen_lines,
+        })
+    }
+
     /// Copy the selected or most recent table as the terminal's original
-    /// text, without opening the viewer. When nothing can be copied the viewer
-    /// opens instead, because it states why (no table, or over the limits).
+    /// text, without opening table mode. When nothing can be copied it opens
+    /// instead, because it states why (no table, or over the limits).
     fn copy_table_output(&mut self, clipboard: &mut Clipboard) {
         let copied = {
             let current = self.context_manager.current();
@@ -6618,7 +6657,7 @@ impl Screen<'_> {
         };
         match copied {
             Ok(text) => clipboard.set(ClipboardType::Clipboard, text),
-            Err(_) => self.open_table_view(),
+            Err(_) => self.open_table_view(false),
         }
     }
 
@@ -6628,21 +6667,55 @@ impl Screen<'_> {
         }
         self.table_view
             .retain_route(self.context_manager.current().route_id);
-        let size = self.sugarloaf.window_size();
-        let scale = self.sugarloaf.scale_factor().max(0.1);
-        let font = self
-            .context_manager
-            .current()
-            .dimension
-            .font_size
-            .clamp(10.0, 24.0);
-        let opts = rio_backend::sugarloaf::text::DrawOpts {
-            font_size: font,
-            ..Default::default()
+        let Some(geometry) = self.table_geometry() else {
+            self.table_view.close();
+            return;
         };
-        let cell = self.sugarloaf.text_mut().measure("M", &opts);
-        self.table_view
-            .fit(size.width / scale, size.height / scale, font, cell);
+        self.table_view.fit(
+            geometry,
+            crate::automexia::inline_tables::layout_options(
+                &self.renderer.presentation.tables,
+            ),
+        );
+    }
+
+    /// The shortcut that opens table mode closes it again.
+    fn toggles_table_view(&self, key: &rio_window::event::KeyEvent) -> bool {
+        if key.state != ElementState::Pressed || key.repeat {
+            return false;
+        }
+        let mods = self.modifiers.state();
+        let binding_mode = BindingMode::new(&self.get_mode(), self.search_active());
+        let (logical, physical) = binding_keys(key, mods);
+        self.bindings.iter().any(|binding| {
+            let pressed = match &binding.trigger {
+                BindingKey::Scancode(_) => &physical,
+                BindingKey::Keycode { .. } => &logical,
+            };
+            binding.action == Act::ViewTableOutput
+                && binding.is_triggered_by(binding_mode.clone(), mods, pressed)
+        })
+    }
+
+    /// One key while table mode is open.
+    fn table_key(
+        &mut self,
+        key: &rio_window::event::KeyEvent,
+    ) -> crate::table_view::Effect {
+        if self.toggles_table_view(key) {
+            return crate::table_view::Effect::Close;
+        }
+        self.table_view.key(
+            &key.logical_key,
+            self.modifiers.state(),
+            key.state == ElementState::Pressed,
+        )
+    }
+
+    fn close_table_view(&mut self) {
+        self.table_view.close();
+        self.renderer.command_palette.resume_menu_parent();
+        self.mark_dirty();
     }
 
     fn finish_table_effect(
@@ -6651,9 +6724,15 @@ impl Screen<'_> {
         clipboard: &mut Clipboard,
     ) {
         match effect {
-            crate::table_view::Effect::Close => {
-                self.table_view.close();
-                self.renderer.command_palette.resume_menu_parent();
+            crate::table_view::Effect::Close | crate::table_view::Effect::Dismiss => {
+                self.close_table_view();
+            }
+            crate::table_view::Effect::OpenLink => {
+                if let Some(link) = self.table_view.link() {
+                    self.open_with_default_handler(&link);
+                    self.table_view
+                        .set_notice("Opening the link in your browser");
+                }
             }
             crate::table_view::Effect::Copy => {
                 if let Some(text) = self.table_view.copy_text() {
@@ -6690,10 +6769,7 @@ impl Screen<'_> {
         };
         let target = self.context_manager.current().paste_target();
         match self.context_manager.deliver_action_insert(target, &text) {
-            Ok(true) => {
-                self.table_view.close();
-                self.renderer.command_palette.resume_menu_parent();
-            }
+            Ok(true) => self.close_table_view(),
             Ok(false) => self.table_view.set_notice("Nothing to insert."),
             Err(context::paste::PasteError::TooLarge) => self.table_view.set_notice(
                 "That text cannot be inserted: it is too long or holds control or direction characters.",
@@ -6714,12 +6790,7 @@ impl Screen<'_> {
             self.remember_menu_back_key(key);
         }
         // Retain ownership across view closure for Kitty as well as Win32.
-        if key.state == ElementState::Pressed
-            && !self.overlay_key_releases.contains(&key.physical_key)
-            && self.overlay_key_releases.len() < 512
-        {
-            self.overlay_key_releases.push(key.physical_key);
-        }
+        self.retain_overlay_key(key);
         // Retain ownership of key-up even when Escape just closed the view.
         #[cfg(windows)]
         if key.state == ElementState::Pressed {
@@ -6760,16 +6831,23 @@ impl Screen<'_> {
         // Recompute before hit-testing, including a click arriving before the
         // first frame after resize. No stale layout reaches underlying panes.
         self.fit_table_view();
+        if let rio_window::event::WindowEvent::KeyboardInput { event, .. } = event {
+            let effect = self.table_key(event);
+            // A message has nothing to keep the key from: close it and let the
+            // key reach the terminal.
+            if effect == crate::table_view::Effect::Dismiss {
+                self.close_table_view();
+                return false;
+            }
+            self.finish_table_key(event, effect, clipboard);
+            return effect != crate::table_view::Effect::Pass;
+        }
         let effect = self.table_view.event(
             event,
             self.modifiers.state(),
             self.sugarloaf.scale_factor(),
         );
-        if let rio_window::event::WindowEvent::KeyboardInput { event, .. } = event {
-            self.finish_table_key(event, effect, clipboard);
-        } else {
-            self.finish_table_effect(effect, clipboard);
-        }
+        self.finish_table_effect(effect, clipboard);
         effect != crate::table_view::Effect::Pass
     }
 
@@ -6816,6 +6894,17 @@ impl Screen<'_> {
         let items = crate::automexia::runtime::market_items();
         self.renderer.command_palette.set_enabled(true);
         self.renderer.command_palette.enter_market_mode(items);
+        self.mark_dirty();
+    }
+
+    /// Show what an update brought.
+    pub fn show_whats_new(&mut self, lines: Vec<crate::automexia::whats_new::NoteLine>) {
+        self.dismiss_suggestions(
+            crate::automexia::suggestions::SuggestionInvalidation::ModalOpened,
+        );
+        self.renderer.confirm_quit.clear_notice();
+        self.renderer.command_palette.set_enabled(true);
+        self.renderer.command_palette.enter_whats_new_mode(lines);
         self.mark_dirty();
     }
 
@@ -7231,7 +7320,22 @@ impl Screen<'_> {
         self.fit_table_view();
         let table_theme =
             crate::renderer::ui_theme::UiTheme::from_colors(&self.renderer.named_colors);
-        self.table_view.draw(&mut self.sugarloaf, table_theme);
+        if self.table_view.is_open() {
+            let presentation = &self.renderer.presentation;
+            self.table_view.draw(
+                &mut self.sugarloaf,
+                &crate::table_view::PaintOptions {
+                    colors: self.renderer.named_colors,
+                    tables: presentation.tables,
+                    highlight: presentation
+                        .output_highlighting
+                        .then_some(presentation.highlight),
+                    kubernetes_highlight: presentation
+                        .kubernetes_highlighting
+                        .then_some(presentation.kubernetes),
+                },
+            );
+        }
         crate::hints::preview::draw(&mut self.sugarloaf, &self.hint_state, table_theme);
         self.fit_settings_view();
         self.settings_view.draw(&mut self.sugarloaf, table_theme);
@@ -7308,7 +7412,7 @@ impl Screen<'_> {
         self.render_paste_preview();
         #[cfg(windows)]
         self.render_wsl_setup_dialog();
-        self.renderer.render_close_confirmation(&mut self.sugarloaf);
+        self.renderer.render_topmost_dialogs(&mut self.sugarloaf);
 
         // Phase 2.2/2.3: per-panel CellBg + CellText emission with
         // per-row dirty gating. Iterates every panel in the active
@@ -8503,6 +8607,12 @@ impl Screen<'_> {
     }
 
     fn remember_hint_key(&mut self, key: &rio_window::event::KeyEvent) {
+        self.retain_overlay_key(key);
+    }
+
+    /// An overlay that took this key keeps it until release, so that a repeat
+    /// cannot reach the terminal after the overlay closes.
+    fn retain_overlay_key(&mut self, key: &rio_window::event::KeyEvent) {
         if key.state == ElementState::Pressed
             && !self.overlay_key_releases.contains(&key.physical_key)
             && self.overlay_key_releases.len() < 512
@@ -8758,10 +8868,7 @@ impl Screen<'_> {
                     if !crate::hints::safe_open_target(&hint_match.text) {
                         return;
                     }
-                    let Some(target) = self.hint_open_target(hint_match) else {
-                        return;
-                    };
-                    self.open_with_default_handler(&target);
+                    self.open_link(&hint_match.text);
                 }
             },
             HintAction::Command { command } => {
@@ -8903,100 +9010,6 @@ impl Screen<'_> {
             .current_mut()
             .renderable_content
             .hint_labels = hint_labels;
-    }
-
-    /// Apply grid-based hint post-processing.
-    ///
-    /// This iterates through the terminal grid character by character and adjusts
-    /// the match bounds based on bracket balance and trailing delimiters.
-    fn hint_post_processing(
-        &self,
-        terminal: &rio_backend::crosswords::Crosswords<EventProxy>,
-        start_col: rio_backend::crosswords::pos::Column,
-        end_col: rio_backend::crosswords::pos::Column,
-        row: rio_backend::crosswords::pos::Line,
-    ) -> Option<(
-        rio_backend::crosswords::pos::Column,
-        rio_backend::crosswords::pos::Column,
-    )> {
-        use rio_backend::crosswords::grid::BidirectionalIterator;
-
-        let grid = &terminal.grid;
-        let start_pos = rio_backend::crosswords::pos::Pos::new(row, start_col);
-        let end_pos = rio_backend::crosswords::pos::Pos::new(row, end_col);
-
-        let mut iter = grid.iter_from(start_pos);
-        let mut current_pos = start_pos;
-        let mut open_parents = 0;
-        let mut open_brackets = 0;
-
-        // First pass: handle uneven brackets/parentheses
-        while current_pos <= end_pos {
-            if let Some(indexed) = iter.next() {
-                let c = indexed.square.c();
-                current_pos = indexed.pos;
-
-                match c {
-                    '(' => open_parents += 1,
-                    '[' => open_brackets += 1,
-                    ')' => {
-                        if open_parents == 0 {
-                            // Unmatched closing parenthesis, truncate here
-                            if iter.prev().is_some() {
-                                return Some((start_col, iter.pos().col));
-                            }
-                            break;
-                        } else {
-                            open_parents -= 1;
-                        }
-                    }
-                    ']' => {
-                        if open_brackets == 0 {
-                            // Unmatched closing bracket, truncate here
-                            if iter.prev().is_some() {
-                                return Some((start_col, iter.pos().col));
-                            }
-                            break;
-                        } else {
-                            open_brackets -= 1;
-                        }
-                    }
-                    _ => (),
-                }
-
-                if current_pos == end_pos {
-                    break;
-                }
-            } else {
-                break;
-            }
-        }
-
-        // Second pass: remove trailing delimiters
-        let mut final_end = end_pos;
-        let mut iter = grid.iter_from(end_pos);
-
-        while final_end > start_pos {
-            if let Some(indexed) = iter.next() {
-                let c = indexed.square.c();
-                if !matches!(c, '.' | ',' | ':' | ';' | '?' | '!' | '(' | '[' | '\'') {
-                    break;
-                }
-
-                if let Some(prev_indexed) = iter.prev() {
-                    final_end = prev_indexed.pos;
-                    if iter.prev().is_some() {
-                        // Move iterator back one more position for next iteration
-                    }
-                } else {
-                    break;
-                }
-            } else {
-                break;
-            }
-        }
-
-        Some((start_col, final_end.col))
     }
 }
 

@@ -19,6 +19,11 @@ pub(crate) fn lines(state: &HintState) -> [String; 4] {
         } if !super::safe_open_target(&selected.text) => {
             "Copy only · blocked destination".into()
         }
+        rio_backend::config::hints::HintAction::Action {
+            action: rio_backend::config::hints::HintInternalAction::Open,
+        } if crate::automexia::file_link::parse(&selected.text).is_some() => {
+            "Open in editor".into()
+        }
         rio_backend::config::hints::HintAction::Action { action } => {
             format!("{action:?}")
         }

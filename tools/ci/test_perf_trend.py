@@ -14,9 +14,10 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 import zipfile
+from source_map import SourceTree
 
 TOOLS = Path(__file__).resolve().parent
-ROOT = TOOLS.parents[1]
+ROOT = SourceTree.at(TOOLS.parents[1])
 sys.path.insert(0, str(TOOLS))
 trend = importlib.import_module("perf_trend")
 

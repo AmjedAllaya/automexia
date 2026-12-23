@@ -23,22 +23,21 @@ the action is mode-sensitive.
 Search, Vi and alternate-screen modes, and can be customized in the palette.
 The existing configuration-editor shortcut remains unchanged.
 
-**Ctrl+Shift+F7** opens the [focused table view](user-guide/table-output.md)
-with the Automexia profile on all platforms, including macOS. The configurable
-action is `ViewTableOutput`; Escape returns to the terminal. The command is
-also available under the command palette's Tools category. Inside the view the
-arrow keys move a row and cell cursor (**Shift+arrows** pan), **/** filters,
-**S** sorts, **Space** marks, **Y**, **Shift+Y** and **C** copy a cell, rows or
-a column, **I** inserts at the prompt without Enter, **Enter** lists the Quick
-Actions you wrote for the row under the cursor, and **F** (**Shift+F**
-backwards) chooses whether Copy writes plain text, TSV, CSV, Markdown or JSON.
-These keys belong to the open view only.
+**Ctrl+Shift+X** (**Cmd+Shift+X** on macOS) enters [table
+mode](user-guide/table-output.md#table-mode) on the table where it is in the
+pane, and leaves it; **Ctrl+Shift+F7** does the same. The configurable action is
+`ViewTableOutput`, also **Table Mode** under the command palette's Tools
+category. It does not apply in full-screen programs, vi mode or search. Inside
+it the arrows or **H J K L** move a cell cursor, **Enter** lists actions, **/**
+filters, **S** sorts, **Space** marks, **Y**, **Shift+Y** and **C** copy a cell,
+rows or a column, **I** inserts at the prompt without Enter, **Tab** steps to
+another table, **?** lists every key and **Esc** leaves. These keys belong to
+table mode only.
 
 **Ctrl+Shift+F9** copies the selected table, or the most recent one, straight to
 the clipboard as the terminal's original plain text, without opening the view.
 The configurable action is `CopyTableOutput`; it is also under **Tools** as
-**Copy Table Output**. If nothing can be copied, the table view opens and
-says why.
+**Copy Table Output**. If nothing can be copied, table mode opens and says why.
 
 ### Windows, tabs, and panes
 
@@ -320,6 +319,7 @@ for platform rationale, retained controls and native verification limits.
 | Terminal Appearance | `Ctrl+Shift+F2` | `Cmd+Shift+F2` |
 | Theme Gallery | `Ctrl+Shift+F3` | `Cmd+Shift+F3` |
 | Profiles | `Ctrl+Shift+F5` | `Cmd+Shift+F5` |
+| Check for updates | `Ctrl+Shift+F6` | `Cmd+Shift+F6` |
 | Restore Previous Session | `Ctrl+Shift+F12` | `Cmd+Shift+F12` |
 
 These use the existing menu actions and apply outside Search, Vi and
@@ -437,7 +437,7 @@ ResetFontSize, IncreaseFontSize, DecreaseFontSize,
 CreateWindow, CloseWindow, ReloadConfig, ToggleQuake,
 ScrollToPrevPrompt, ScrollToNextPrompt,
 CreateTab, CreateLocalTab, MoveCurrentTabToPrev, MoveCurrentTabToNext,
-CloseTab, CloseSplitOrTab, CloseUnfocusedTabs, OpenConfigEditor, OpenSettings, OpenCustomizations, OpenTerminalAppearance, OpenThemeGallery, RestorePreviousSession, OpenProfiles,
+CloseTab, CloseSplitOrTab, CloseUnfocusedTabs, OpenConfigEditor, OpenSettings, OpenCustomizations, OpenTerminalAppearance, OpenThemeGallery, RestorePreviousSession, OpenProfiles, CheckForUpdates,
 SelectPrevTab, SelectNextTab, SelectPrevLocalTab, SelectNextLocalTab,
 SelectLastTab, ScrollPageUp, ScrollPageDown, ScrollHalfPageUp,
 ScrollHalfPageDown, ScrollToTop, ScrollToBottom,

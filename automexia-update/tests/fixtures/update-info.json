@@ -1,0 +1,26 @@
+{
+  "notes": {
+    "sections": [
+      {
+        "text": "Adds obsidian and more.",
+        "title": "Themes"
+      },
+      {
+        "text": "One fix, with a link.",
+        "title": "Fixes"
+      }
+    ],
+    "summary": "A small release for testing the notes."
+  },
+  "product": "automexia-terminal",
+  "requires": {
+    "linux_glibc": "2.35",
+    "macos": "11.0",
+    "previous_version": null
+  },
+  "schema": 1,
+  "source_commit": "0123456789abcdef0123456789abcdef01234567",
+  "tag": "v1.2.3-alpha",
+  "urgency": "security",
+  "version": "1.2.3-alpha"
+}

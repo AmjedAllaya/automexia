@@ -485,6 +485,9 @@ pub enum RioEvent {
     /// The update check's timer ticked.
     UpdateCheckTick,
 
+    /// The person asked to look for an update now.
+    CheckForUpdates,
+
     /// Shutdown request.
     Exit,
 
@@ -582,6 +585,7 @@ impl Debug for RioEvent {
                 write!(f, "DesktopNotification({title}, {body})")
             }
             RioEvent::UpdateCheckTick => write!(f, "UpdateCheckTick"),
+            RioEvent::CheckForUpdates => write!(f, "CheckForUpdates"),
             RioEvent::Exit => write!(f, "Exit"),
             RioEvent::Quit => write!(f, "Quit"),
             RioEvent::CloseTerminal(route) => write!(f, "CloseTerminal {route}"),

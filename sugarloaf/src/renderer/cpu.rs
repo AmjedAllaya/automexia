@@ -518,6 +518,10 @@ pub fn render_cpu(
     );
     text.render_cpu_modal(&mut buffer, ctx.width_px, ctx.height_px);
 
+    if ctx.opaque_alpha {
+        set_opaque_alpha(&mut buffer);
+    }
+
     match buffer.present() {
         Ok(()) => cache.record_presented_frame(frame_hash),
         Err(e) => {
@@ -527,6 +531,14 @@ pub fn render_cpu(
         }
     }
 }
+/// Marks every finished pixel opaque for a window that has an alpha channel.
+/// Runs last because the rasterizer writes plain `0x00RRGGBB`.
+fn set_opaque_alpha(buffer: &mut [u32]) {
+    for pixel in buffer {
+        *pixel |= 0xff00_0000;
+    }
+}
+
 /// Compose real terminal cell backgrounds, optional rectangle fills, and atlas
 /// glyphs in that order. Kept shared with the literal pixel regression so an
 /// opaque customization cannot silently move back above text.
@@ -1154,6 +1166,13 @@ mod frame_identity_tests {
         assert_ne!(extent_identity(1600, 888), extent_identity(1600, 950));
         assert_ne!(extent_identity(1599, 950), extent_identity(1600, 950));
         assert_eq!(extent_identity(1600, 950), extent_identity(1600, 950));
+    }
+
+    #[test]
+    fn opaque_alpha_keeps_every_colour() {
+        let mut buffer = [0, 0x0012_3456, 0x00ff_ffff];
+        set_opaque_alpha(&mut buffer);
+        assert_eq!(buffer, [0xff00_0000, 0xff12_3456, 0xffff_ffff]);
     }
 
     #[test]

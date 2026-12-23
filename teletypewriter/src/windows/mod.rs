@@ -721,6 +721,92 @@ mod exact_spawn_tests {
         }
     }
 
+    /// Closing a pane must not depend on its program: one that never reads its
+    /// input, while silent or while flooding output that nothing consumes.
+    #[test]
+    fn native_conpty_close_completes_while_the_program_never_reads_input() {
+        use std::io::Write;
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use std::sync::mpsc;
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+
+        for (label, command) in [
+            ("silent", "Start-Sleep -Seconds 120"),
+            (
+                "flooding",
+                "while ($true) { [Console]::Out.Write(('x' * 4096)) }",
+            ),
+        ] {
+            let mut pty = create_pty(
+                Some("powershell.exe"),
+                vec![
+                    "-NoLogo".into(),
+                    "-NoProfile".into(),
+                    "-NonInteractive".into(),
+                    "-Command".into(),
+                    command.into(),
+                ],
+                &None,
+                None,
+                80,
+                24,
+            )
+            .expect("non-reading fixture starts");
+            // SAFETY: the live watcher supplies the just-created child identity;
+            // request synchronization only, with no borrowed handle ownership.
+            let process = unsafe {
+                OpenProcess(0x0010_0000, 0, pty.child_watcher.pid().unwrap().get())
+            };
+            assert!(!process.is_null(), "fixture synchronization handle");
+            // SAFETY: OpenProcess transferred one owned non-null handle.
+            let process = unsafe { OwnedHandle::from_raw_handle(process) };
+            if label == "flooding" {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while !pty.conout.is_saturated() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                assert!(pty.conout.is_saturated(), "output filled its consumer ring");
+            }
+
+            // Queue far more input than the ring and the native pipe hold, or
+            // stop early once the console host takes nothing more.
+            let chunk = [b'x'; 4096];
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let (mut sent, mut stalled) = (0, 0);
+            while sent < 1 << 20 && stalled < 200 && Instant::now() < deadline {
+                let accepted = pty.writer().write(&chunk).unwrap();
+                sent += accepted;
+                if accepted == 0 {
+                    stalled += 1;
+                    std::thread::sleep(Duration::from_millis(1));
+                } else {
+                    stalled = 0;
+                }
+            }
+
+            let (dropped, observed) = mpsc::channel();
+            let started = Instant::now();
+            let closer = std::thread::spawn(move || {
+                drop(pty);
+                let _ = dropped.send(());
+            });
+            observed
+                .recv_timeout(Duration::from_secs(20))
+                .unwrap_or_else(|_| panic!("closing the {label} pane did not complete"));
+            closer.join().unwrap();
+            // SAFETY: the owned synchronization handle outlives this wait.
+            let exited = unsafe { WaitForSingleObject(process.as_raw_handle(), 10_000) };
+            assert_eq!(exited, WAIT_OBJECT_0, "the {label} program exited");
+            eprintln!(
+                "native ConPTY close ({label}): {sent} bytes of unread input accepted, \
+                 input stalled: {}, closed in {} microseconds",
+                stalled >= 200,
+                started.elapsed().as_micros()
+            );
+        }
+    }
+
     #[test]
     fn exact_spawn_uses_explicit_program_and_does_not_inherit_path() {
         let system_root = std::env::var("SystemRoot").unwrap();

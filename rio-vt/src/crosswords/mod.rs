@@ -2533,16 +2533,7 @@ impl<U: EventListener> Crosswords<U> {
                 self.damage.damage_line(line as usize);
             }
         }
-        if !self.graphics.kitty_placements.is_empty() {
-            // Placements whose rows all scrolled off the ring expire,
-            // like kitty: the image data survives for future
-            // placements, the placement itself dies with its content.
-            let base = self.grid.lines_evicted() as i64;
-            self.graphics
-                .kitty_placements
-                .retain(|_, p| p.dest_row + p.rows as i64 > base);
-            self.graphics.kitty_graphics_dirty = true;
-        }
+        self.expire_kitty_placements();
         // Grid-plane images follow their content through region
         // scrolls; kitty placements float and are not adjusted.
         if region.start.0 == 0 {
@@ -2556,6 +2547,26 @@ impl<U: EventListener> Crosswords<U> {
             self.shift_atlas_placements_in_region(&region, -(lines as i64));
         }
         self.expire_atlas_placements();
+    }
+
+    /// Placements whose rows all left the history expire, as in kitty. A named
+    /// image stays stored for later placements; an anonymous one is freed with
+    /// its last placement.
+    fn expire_kitty_placements(&mut self) {
+        if self.graphics.kitty_placements.is_empty() {
+            return;
+        }
+        let base = self.grid.lines_evicted() as i64;
+        let before = self.graphics.kitty_placements.len();
+        self.graphics
+            .kitty_placements
+            .retain(|_, p| p.dest_row + p.rows as i64 > base);
+        self.graphics.kitty_graphics_dirty = true;
+        if self.graphics.kitty_placements.len() != before
+            && self.graphics.drop_unplaced_anonymous_images()
+        {
+            self.send_graphics_updates();
+        }
     }
 
     /// Drop sixel/iTerm2 placements whose rows all scrolled off the
@@ -6764,6 +6775,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
             ClearMode::Saved if self.history_size() > 0 => {
                 self.grid.clear_history();
                 self.expire_atlas_placements();
+                self.expire_kitty_placements();
 
                 self.vi_mode_cursor.pos.row = self
                     .vi_mode_cursor
@@ -7627,6 +7639,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.send_graphics_updates();
     }
 
+    fn mark_kitty_image_anonymous(&mut self, image_id: u32) {
+        self.graphics.mark_kitty_image_anonymous(image_id);
+    }
+
     #[inline]
     fn store_graphic(&mut self, graphic: GraphicData) {
         // a=t: Store graphic without displaying.
@@ -7978,6 +7994,8 @@ impl<U: EventListener> Handler for Crosswords<U> {
             // deleted image stays visible until unrelated output.
             self.mark_fully_damaged();
         }
+        // `d=a` and friends keep the data of named images only.
+        self.graphics.drop_unplaced_anonymous_images();
         self.send_graphics_updates();
     }
 
@@ -14986,6 +15004,8 @@ mod metadata_boolean_history_tests {
 mod checksum_tests;
 #[cfg(test)]
 mod emoji_data_tests;
+#[cfg(test)]
+mod kitty_anonymous_tests;
 #[cfg(test)]
 mod origin_mode_tests;
 #[cfg(test)]

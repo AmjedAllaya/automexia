@@ -516,7 +516,7 @@ infer table schemas or insert blank rows. A fictional controlled preview and
 geometry raster do not replace native CPU/GPU frames, theme/scale review or
 assistive-technology delivery. Missing native evidence stays external.
 
-Focused core table output is separate from these inline row bands. Reinforce
+Table mode is separate from these inline row bands. Reinforce
 its parser-created real tab stops, retained selection/cursor/copy, conservative
 recognition, byte/row/cell/column ceilings, Unicode clipping, modal input and
 key-release ownership, fractional scrolling, extreme viewport geometry and
@@ -1664,3 +1664,15 @@ release tooling order versions, name tags and name packages the same way, and
 that only a strictly newer release is an update. The library performs no I/O, so
 native Windows and macOS execution arrives with the steps that download and apply
 updates and remains external evidence until then.
+
+### git-screen
+
+The Git screen changes a person's repository, so losing work is the failure that
+matters. Treat every file name, diff, branch name and Git message as hostile:
+prove they cannot control the terminal, be read as options or widen a pathspec.
+Drive whole journeys against real repositories and compare the index, history
+and file bytes exactly after each step and after undoing it, including pushed
+commits, the first commit, conflicts, hooks that fail, a damaged journal and a
+folder that became a link out of the repository. Pasted text and split input
+sequences must never press a key that changes anything. Windows consoles, macOS
+terminals, SSH and WSL remain external evidence.

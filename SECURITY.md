@@ -2,9 +2,10 @@
 
 ## Supported versions
 
-Security support follows the currently published release channels. Use only
-packages whose checksums, provenance, and platform signatures match the official
-release metadata.
+The latest published release and the one before it are supported. A fix ships in
+a new release; an older release is never patched in place. Use only packages whose
+checksums, provenance, and platform signatures match the official release
+metadata.
 
 ## Report a vulnerability
 
@@ -14,6 +15,13 @@ public artifact. Use the project's private security-reporting channel,
 [GitHub's private vulnerability reporting form](https://github.com/AmjedAllaya/automexia/security/advisories/new),
 and include a minimal redacted reproduction, affected version, platform, impact,
 and safe contact information.
+
+Targets for a confirmed report:
+
+- an exploitable vulnerability, data loss, a failed start or a broken upgrade
+  (severity 1): a fixed release within 24 hours of confirmation, on any day;
+- a major feature broken on one platform with a workaround (severity 2): within
+  72 hours, or in the next Sunday release.
 
 ## Security model
 

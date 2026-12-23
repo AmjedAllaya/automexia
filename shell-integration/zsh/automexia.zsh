@@ -557,6 +557,13 @@ __automexia_precmd() {
   printf '\n'
   printf '\e]133;P;k=c;aid=%s\a' "$__automexia_prompt_generation"
   PROMPT=$'%F{cyan}\xCE\xBB%f %{\e]133;B\a%}'
+  # ZLE measures the prompt in the shell's character set, but the terminal always
+  # reads UTF-8. Outside a UTF-8 locale, where a three-byte character has another
+  # length than one, state that the lambda takes one column. A dumb terminal
+  # cannot use that hint.
+  local probe=$'\xE2\x82\xAC'
+  [[ ${#probe} == 1 || ${TERM-} == dumb ]] ||
+    PROMPT=$'%F{cyan}%1{\xCE\xBB%}%f %{\e]133;B\a%}'
 }
 __automexia_preexec() {
   __automexia_prompt_is_active=0

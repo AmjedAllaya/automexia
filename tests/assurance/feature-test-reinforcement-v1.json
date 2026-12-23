@@ -1004,6 +1004,65 @@
         "Every tamper, key and limit case is refused with a typed result and nothing is offered",
         "Native Windows and macOS execution remains external until the download and apply steps run there"
       ]
+    },
+    {
+      "id": "git-screen",
+      "risk": "high",
+      "current_assurance": "partially-enforced",
+      "plan_anchor": "git-screen",
+      "flags": {
+        "visual": false,
+        "native": false,
+        "security": true,
+        "persistence": true,
+        "performance": false
+      },
+      "test_layers": [
+        "unit-contract",
+        "boundary-table",
+        "property-fuzz",
+        "integration",
+        "recovery-migration"
+      ],
+      "oracles": [
+        "exact-state",
+        "byte-exact",
+        "model-invariant",
+        "side-effect-absence",
+        "storage-roundtrip"
+      ],
+      "interaction_partners": [
+        "agent-workspace-operator-tools",
+        "windows-tabs-sessions-input"
+      ],
+      "needed_tests": [
+        "Negative and boundary cases for hostile repository content: control and direction characters, file names that look like options or pathspec magic, damaged status records, oversized diffs and names outside UTF-8.",
+        "Whole journeys against real Git: stage, commit, push, pull, discard and each undo, including a pushed commit, a first commit, a conflict and a failing hook.",
+        "Key parsing gives the same keys however the bytes are split, and pasted text never presses a key.",
+        "Undo never writes outside the working files and says so before replacing newer work."
+      ],
+      "verification_reinforcements": [
+        "Compare the index, the commit history and file bytes with exact expected values after every step and its undo.",
+        "Drive the built executable in a real pseudoterminal and check that terminal modes are restored after leaving."
+      ],
+      "checker_reinforcements": [
+        "Hold the extension sources to the changed-line coverage ratchet and keep the benchmark listed as performance evidence."
+      ],
+      "evidence_owners": [
+        "extensions/git-screen/src/git.rs",
+        "extensions/git-screen/src/status.rs",
+        "extensions/git-screen/src/actions.rs",
+        "extensions/git-screen/src/undo.rs",
+        "extensions/git-screen/src/screen/keys.rs",
+        "extensions/git-screen/src/screen/model.rs",
+        "extensions/git-screen/src/screen/journey_tests.rs",
+        "extensions/git-screen/src/property_tests.rs",
+        "extensions/git-screen/benches/screen.rs"
+      ],
+      "exit_criteria": [
+        "Library and application tests, clippy and the repository checks pass on the supported CI platform.",
+        "Native Windows console and macOS terminal behavior, and use over SSH and in WSL, remain external until exercised and reported separately."
+      ]
     }
   ]
 }
