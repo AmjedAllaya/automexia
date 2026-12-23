@@ -31,7 +31,7 @@
       "expect": 41,
       "long_files": 17,
       "long_functions": 205,
-      "os_cfg": 872,
+      "os_cfg": 886,
       "panic": 5,
       "print_calls": 135,
       "unsafe_keywords": 205,

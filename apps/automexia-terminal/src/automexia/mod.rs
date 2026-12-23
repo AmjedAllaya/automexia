@@ -24,6 +24,8 @@ pub mod export;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod extension_host;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod file_link;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod font_preferences;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod general_preferences;
