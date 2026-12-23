@@ -3,6 +3,7 @@
 pub mod actions;
 mod compose;
 pub mod content;
+pub mod deploys;
 pub mod drafted;
 pub mod model;
 pub mod steps;
@@ -10,6 +11,8 @@ pub mod trying;
 pub mod view;
 pub mod work;
 
+#[cfg(test)]
+mod deploy_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -23,6 +26,7 @@ use automexia_git_screen::screen::keys::Parser;
 use automexia_git_screen::screen::terminal::Terminal;
 
 use crate::decision;
+use crate::deployments::{self, Deployment};
 use crate::fix::Change;
 use crate::forge::{Error, Forge, Source};
 use crate::issues::Issue;
@@ -306,6 +310,36 @@ fn start_branch(model: &mut Model, issue: &Issue) -> Result<(), Error> {
     Ok(())
 }
 
+/// The deployments that wait, in the repositories of the list and this
+/// folder's.
+fn waiting(model: &mut Model, sources: &[Source]) -> Result<(), Error> {
+    let items = model.inbox.items.iter();
+    let listed: Vec<(usize, String)> = items
+        .map(|item| (item.account, item.repository.clone()))
+        .collect();
+    let found = deployments::load(sources, &listed, model.work.here.as_deref())?;
+    model.show_deployments(found);
+    Ok(())
+}
+
+/// Approve or reject one, then read the list again.
+fn decide(
+    model: &mut Model,
+    sources: &[Source],
+    deployment: &Deployment,
+    approve: bool,
+) -> Result<(), Error> {
+    let forge = &source(sources, deployment.account)?.forge;
+    forge.decide_deployment(deployment, approve)?;
+    let done = if approve { "Approved" } else { "Rejected" };
+    let mut said = format!("{done}: {}.", deployment.name());
+    if let Err(error) = waiting(model, sources) {
+        said.push_str(&format!(" The list could not be read again: {error}"));
+    }
+    model.notice = Some(Notice::Info(said));
+    Ok(())
+}
+
 /// Do what a key asked for. A failure is shown and changes nothing else.
 pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
     let done: Result<(), Error> = match effect {
@@ -341,6 +375,11 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
         Effect::Apply { path, change } => apply(model, sources, path, change),
         Effect::Record { written } => record(model, sources, written),
         Effect::Issues => issues::load(sources).map(|found| model.show_issues(found)),
+        Effect::Deployments => waiting(model, sources),
+        Effect::Decide {
+            deployment,
+            approve,
+        } => decide(model, sources, deployment, *approve),
         Effect::ReadIssue { issue } => read_issue(model, sources, issue),
         Effect::PrepareBranch { issue } => prepare_branch(model, issue),
         Effect::StartBranch { issue } => start_branch(model, issue),

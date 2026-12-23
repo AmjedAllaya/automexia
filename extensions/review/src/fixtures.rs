@@ -168,6 +168,18 @@ const DECIDED: &[u8] = br##"{"data":{"repository":{"object":{"entries":[
 {"name":"notes.txt","object":{"text":"# Not a record\n\n- Files: src/auth/token.rs\n"}}
 ]}}}}"##;
 
+const WAITING: &str = r#"{"workflow_runs":[{"id":900,"name":"Release",
+"display_title":"Ship 1.2","head_branch":"main","actor":{"login":"dana"},
+"created_at":"2026-12-23T07:00:00Z"}]}"#;
+
+const PENDING: &str = r#"[
+{"environment":{"id":7,"name":"production"},"current_user_can_approve":true},
+{"environment":{"id":8,"name":"staging"},"current_user_can_approve":false}]"#;
+
+const NOTIFIED: &str = r#"[
+{"reason":"approval_requested","repository":{"full_name":"acme/release"}},
+{"reason":"mention","repository":{"full_name":"acme/noise"}}]"#;
+
 const REVIEWED: &str = r#"[
 {"change_type":"added","name":"left-pad","version":"0.0.1","manifest":"package-lock.json",
 "vulnerabilities":[{"severity":"low","advisory_ghsa_id":"GHSA-aaaa","advisory_summary":"Slow"}]},
@@ -307,6 +319,20 @@ impl Host for Fake {
         }
         if self.who == As::Expired {
             return Err(refused("Bad credentials (HTTP 401)"));
+        }
+        if path.ends_with("/actions/runs") {
+            let runs = if path == "repos/acme/web/actions/runs" {
+                WAITING
+            } else {
+                r#"{"workflow_runs":[]}"#
+            };
+            return Ok(runs.as_bytes().to_vec());
+        }
+        if path == "repos/acme/web/actions/runs/900/pending_deployments" {
+            return Ok(PENDING.as_bytes().to_vec());
+        }
+        if path == "notifications" {
+            return Ok(NOTIFIED.as_bytes().to_vec());
         }
         if path.contains("/dependency-graph/compare/") {
             let changes = if self.flawed { REVIEWED } else { "[]" };

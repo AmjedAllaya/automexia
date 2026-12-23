@@ -8,6 +8,7 @@ use automexia_git_screen::screen::keys::Key;
 use automexia_git_screen::screen::model::TextArea;
 use automexia_git_screen::text::printable;
 
+use crate::deployments::Deployment;
 use crate::fix::Change;
 use crate::inbox::{Group, Inbox, Item};
 use crate::issues::Issue;
@@ -18,6 +19,7 @@ use crate::suggest::Suggestion;
 
 use super::actions::{self, Confirm, Merging};
 use super::content::{self, Under};
+use super::deploys::Deploys;
 use super::steps::Steps;
 use super::trying::{Tried, Trying};
 use super::work::Work;
@@ -46,6 +48,8 @@ pub enum Mode {
     Issues,
     /// One issue and what was written on it.
     Issue,
+    /// Deployments that wait for your approval.
+    Deployments,
     Help,
 }
 
@@ -158,6 +162,12 @@ pub enum Effect {
     StartBranch {
         issue: Issue,
     },
+    /// Read the deployments that wait for you.
+    Deployments,
+    Decide {
+        deployment: Deployment,
+        approve: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,6 +202,8 @@ pub struct Model {
     pub trial: Option<Trying>,
     /// The work assigned to you.
     pub work: Work,
+    /// The deployments that wait for you.
+    pub deploys: Deploys,
     /// How trials ended, by the pull request's reference.
     pub tried: BTreeMap<String, Tried>,
     /// The command last run for each repository.
@@ -256,6 +268,7 @@ impl Default for Model {
             steps: None,
             trial: None,
             work: Work::default(),
+            deploys: Deploys::default(),
             tried: BTreeMap::new(),
             trial_commands: BTreeMap::new(),
             can_try: false,
@@ -877,6 +890,7 @@ impl Model {
             _ if matches!(self.mode, Mode::Issues | Mode::Issue) => {
                 return self.work_key(key);
             }
+            _ if self.mode == Mode::Deployments => return self.deploy_key(key),
             Key::Char('o') => {
                 return self.shown().map(|(account, repository, number)| {
                     Effect::Browse {
@@ -918,7 +932,7 @@ impl Model {
                 Mode::Commit => return self.commit_key(key),
                 Mode::Trial => return self.trial_key(key),
                 // They have their keys above.
-                Mode::Issues | Mode::Issue | Mode::Help => {}
+                Mode::Issues | Mode::Issue | Mode::Deployments | Mode::Help => {}
             },
         }
         None
@@ -934,6 +948,7 @@ impl Model {
             Key::Enter | Key::Right | Key::Char('l') => return self.open(),
             Key::Char('/') => self.typing = Some(String::new()),
             Key::Char('i') => return Some(Effect::Issues),
+            Key::Char('d') => return Some(Effect::Deployments),
             Key::Escape => self.leave_results(),
             _ => {}
         }
