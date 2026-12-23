@@ -17,6 +17,7 @@
 //! * [`status`], [`diff`] and [`checks`] read a repository.
 //! * [`undo`] and [`actions`] change it, and record how to change it back.
 //! * [`pick`] takes only the marked lines of a change, with [`patch`].
+//! * [`history`] reads the commits.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod actions;
@@ -24,6 +25,7 @@ pub mod checks;
 pub mod command;
 pub mod diff;
 pub mod git;
+pub mod history;
 pub mod patch;
 pub mod pick;
 pub mod screen;

@@ -1676,6 +1676,8 @@ commits, the first commit, conflicts, hooks that fail, a damaged journal and a
 folder that became a link out of the repository. For single lines, compare any
 choice of them with the content worked out without building a patch, and cover
 missing final line feeds, converted line endings, new and deleted files, and a
-file that changed after it was shown. Pasted text and split input
+file that changed after it was shown. History searches take typed text as a
+literal value, never as an option or a pattern, and a revert is refused for a
+commit that is not on the current branch. Pasted text and split input
 sequences must never press a key that changes anything. Windows consoles, macOS
 terminals, SSH and WSL remain external evidence.
