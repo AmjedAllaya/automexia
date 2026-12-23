@@ -68,6 +68,7 @@ the change one at a time.
 | `b` | Show who last changed each line of the file | `git blame` |
 | `i` | In the history: tidy your commits from the selected one | `git rebase -i` |
 | `w` | In the branches: give the branch a folder of its own, or open it | `git worktree add` |
+| `=` | In the branches: compare two of them | `git merge-base`, `git diff` |
 | `u` | In the changes: download or reset submodules, after asking | `git submodule update --init --recursive` |
 | `i` | Leave a new file out of Git | `git rm --cached`, `.gitignore` |
 | `L` | Keep a file in Git LFS, after asking | `git lfs track` |
@@ -157,6 +158,28 @@ is `merged`, `not pushed` or `gone` (deleted on the remote).
   deletes every merged branch after listing them; `main`, `master`, `trunk`,
   `develop`, `development` and the remote's default branch are kept. Remote
   branches are never deleted.
+- `=` marks a branch; `=` on another sets the two
+  [beside each other](#comparing-two-branches).
+
+## Comparing two branches
+
+Two people, or two AI agents, can each try the same task on a branch of their
+own. To choose between the attempts, press `=` on one branch and then `=` on the
+other. The first is **1** and the second is **2**.
+
+- The top says how many commits, files and lines each one changed since the two
+  went apart.
+- Files both changed come first, marked `1 2`: that is where the attempts differ
+  most and where merging both would collide. The files only one of them changed
+  follow.
+- `1` shows what the first did to the selected file, `2` what the second did, and
+  `=` how the second's file differs from the first's.
+- `Enter` reads the change; `Esc` goes back to the files, then to the branches.
+  Before the second `=`, `Esc` takes the mark back.
+
+Comparing only reads: nothing is checked out, merged or changed. A renamed file
+is listed as one removed and one added. To keep an attempt, go back and merge its
+branch with `M`.
 
 ## Conflicts
 

@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use crate::diff::{DiffLine, LineKind};
 use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
-use crate::screen::{blame, branches_view, history_view, stashes, tidy};
+use crate::screen::{blame, branches_view, compare, history_view, stashes, tidy};
 use crate::status::{Change, Entry, RepoPath};
 use crate::storage;
 use crate::submodule::State;
@@ -556,7 +556,7 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 39] = [
+pub const HELP: [(&str, &str, &str); 40] = [
     ("j k ↑ ↓", "Move", ""),
     ("1 2 3 4", "Changes, history, branches, stashes", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
@@ -613,6 +613,11 @@ pub const HELP: [(&str, &str, &str); 39] = [
     ("b", "Who last changed each line of a file", "git blame"),
     ("i", "History: tidy the commits from here", "git rebase -i"),
     ("w", "Branches: a folder of its own", "git worktree add"),
+    (
+        "=",
+        "Branches: compare two of them",
+        "git merge-base, git diff",
+    ),
     (
         "u",
         "Changes: get or reset submodules",
@@ -683,6 +688,7 @@ fn fixed_hints(model: &Model) -> &'static str {
         Mode::Timeline { .. } => "enter preview   x forget all   esc back",
         Mode::Help { .. } => "j k scroll   esc close",
         Mode::Blame(_) => "j k move   enter go to its commit   esc back",
+        Mode::Compare(shown) => compare::hints(shown),
         Mode::Tidy(_) => {
             "p pick s squash f fixup r reword d drop  J K move  enter preview  esc"
         }
@@ -693,7 +699,7 @@ fn fixed_hints(model: &Model) -> &'static str {
             if model.focus == Focus::Diff {
                 "j k scroll   esc back   ? keys"
             } else {
-                "space switch  n new  w folder  r rebase  u update  M merge  d delete  ?"
+                "space switch  n new  w folder  r rebase  M merge  d delete  = compare  ? keys"
             }
         }
         Mode::Browse if model.view == View::Stashes => {
@@ -785,6 +791,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
         Mode::Timeline { selected } => timeline(model, *selected, body_rows),
         Mode::Help { scroll } => help(*scroll, columns, body_rows),
         Mode::Blame(shown) => blame::browse(shown, columns, body_rows),
+        Mode::Compare(shown) => compare::browse(shown, columns, body_rows),
         Mode::Tidy(shown) => tidy::browse(shown, columns, body_rows),
     };
     let rule = line(Style::Dim, "─".repeat(columns));

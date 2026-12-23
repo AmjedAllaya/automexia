@@ -31,6 +31,7 @@ pub mod blame;
 pub mod branches;
 pub mod checks;
 pub mod command;
+pub mod compare;
 pub mod conflict;
 pub mod diff;
 pub mod git;
