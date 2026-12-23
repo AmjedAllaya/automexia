@@ -21,11 +21,14 @@ behavior with its own authority.
    as they do in `gh`, and Automexia stores no token. A program named `gh` is
    taken only from absolute `PATH` folders. Each request has a 30-second
    deadline and an 8 MiB limit.
-3. **Writes are few and asked for.** Everything is a `GET` except what the
-   person chooses: a review (`POST`, with its JSON on standard input, where no
-   other program sees it), a merge (`PUT`) with deleting its branch
-   (`DELETE`), running failed jobs again (`POST`), and auto-merge, which is
-   GraphQL only and goes through `gh pr merge --auto`. A review is sent from a
+3. **Writes are few and asked for.** Everything is read with `GET` except
+   which conversations are resolved, which only GraphQL says. What changes
+   GitHub is what the person chooses: a review or a reply (`POST`, with its
+   JSON on standard input, where no other program sees it), resolving a
+   conversation (a GraphQL mutation), a merge (`PUT`) with deleting its branch
+   (`DELETE`), running failed jobs again (`POST`), and auto-merge, which goes
+   through `gh pr merge --auto`. GraphQL variables that are text are given
+   with `--raw-field`, so none is ever read as a file. A review is sent from a
    screen that shows the comments, the summary and the unread files; the
    cursor starts on the decision that changes the least. The others ask `y /
    n`. A review and a merge name the commit the person read, so nothing that
@@ -60,7 +63,8 @@ behavior with its own authority.
 ## Consequences
 
 - People need `gh` installed and signed in; the screen says so when it is not.
-- Replying, resolving and other code hosts are later work.
+- Suggested changes, opening a pull request and other code hosts are later
+  work.
 - Why a merge is blocked is worked out from the branch's rules for the person
   to read; GitHub alone decides. Classic branch protection is only readable by
   administrators, so there only "the rules block it" can be said.

@@ -1,6 +1,8 @@
 //! The text of a pull request as lines: its brief, and one file's change with
 //! the remarks made on it.
 
+use std::collections::BTreeMap;
+
 use automexia_git_screen::screen::view::{line, Line, Style};
 use automexia_git_screen::text::{printable, width};
 
@@ -112,12 +114,15 @@ fn people_lines(pull: &PullRequest) -> Vec<Line> {
             Verdict::Commented => line(Style::Plain, format!("· {who} commented")),
         })
         .collect();
-    let remarks = pull.line_comments.len() as u64;
-    if remarks > 0 {
-        lines.push(line(
-            Style::Plain,
-            format!("{} on the lines", plural(remarks, "comment")),
-        ));
+    let open = pull.open_conversations();
+    let resolved = pull.conversation_starts().count() - open;
+    if open + resolved > 0 {
+        let mut text =
+            format!("{} on the lines", plural(open as u64, "open conversation"));
+        if resolved > 0 {
+            text.push_str(&format!(" · {resolved} resolved"));
+        }
+        lines.push(line(Style::Plain, text));
     }
     lines
 }
@@ -336,34 +341,99 @@ pub fn follow(draft: &mut Draft, pull: &PullRequest) {
     }
 }
 
-/// One file's change with line numbers and the remarks made on those lines,
-/// each with the line a comment written there would be on.
+/// What the cursor is on, on a line of a change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Under {
+    Nothing,
+    /// A line a comment can be written on.
+    Line(Anchor),
+    /// A conversation, by the comment that started it.
+    Thread(u64),
+}
+
+type Lines = Vec<(Line, Under)>;
+
+fn under(lines: &mut Lines, shown: Vec<Line>, what: &Under) {
+    lines.extend(shown.into_iter().map(|one| (one, what.clone())));
+}
+
+/// Your words that are not sent, drawn apart from what others wrote.
+fn unsent(body: &str, lead: &str, columns: usize) -> Vec<Line> {
+    let body: Vec<String> = body.lines().map(str::to_owned).collect();
+    let mut shown = remark("you, not sent", &body, lead, columns);
+    if let Some(first) = shown.first_mut() {
+        first
+            .iter_mut()
+            .for_each(|(style, _)| *style = Style::Warning);
+    }
+    shown
+}
+
+/// A conversation: what started it, the replies, and a reply not sent. A
+/// resolved one takes one line.
+fn conversation(
+    pull: &PullRequest,
+    started: &LineComment,
+    replies: &BTreeMap<u64, String>,
+    columns: usize,
+) -> Lines {
+    let what = Under::Thread(started.id);
+    let answers: Vec<&LineComment> = pull
+        .line_comments
+        .iter()
+        .filter(|comment| comment.reply_to == Some(started.id))
+        .collect();
+    let mut lines = Vec::new();
+    if pull.is_resolved(started.id) {
+        let words = started.body.first().map_or("", String::as_str);
+        let more = match answers.len() {
+            0 => String::new(),
+            count => format!(" (+{count})"),
+        };
+        let text = format!("      ✓ resolved · {}: {words}{more}", started.author);
+        lines.push((line(Style::Dim, text), what.clone()));
+    } else {
+        let shown = remark(&started.author, &started.body, "      ", columns);
+        under(&mut lines, shown, &what);
+        for answer in answers {
+            let shown = remark(&answer.author, &answer.body, "        ", columns);
+            under(&mut lines, shown, &what);
+        }
+    }
+    if let Some(reply) = replies.get(&started.id) {
+        under(&mut lines, unsent(reply, "        ", columns), &what);
+    }
+    lines
+}
+
+/// One file's change with line numbers and the conversations on those lines,
+/// each with what the cursor would be on.
 pub fn change(
     pull: &PullRequest,
     file: &ChangedFile,
     draft: Option<&Draft>,
+    replies: &BTreeMap<u64, String>,
     columns: usize,
-) -> Vec<(Line, Option<Anchor>)> {
+) -> Lines {
     let mut remarks: Vec<&LineComment> = pull
-        .line_comments
-        .iter()
+        .conversation_starts()
         .filter(|comment| comment.path == file.path)
         .collect();
-    let mut lines: Vec<(Line, Option<Anchor>)> = Vec::new();
+    let mut lines: Lines = Vec::new();
     if let Some(previous) = &file.previous {
         let renamed = line(Style::Dim, format!("renamed from {previous}"));
-        lines.push((renamed, None));
+        lines.push((renamed, Under::Nothing));
     }
     let Some(patch) = &file.patch else {
         let note = "This change is binary or too large to show here: o opens it on \
                     the web.";
-        lines.push((line(Style::Dim, note), None));
+        lines.push((line(Style::Dim, note), Under::Nothing));
         return lines;
     };
     for (index, patched) in patch_lines(patch).enumerate() {
         if index >= MAX_CHANGE_LINES {
             let note = line(Style::Dim, "The rest is too long to show here.");
-            lines.push((note, None));
+            lines.push((note, Under::Nothing));
             break;
         }
         let on = anchor(&file.path, &patched);
@@ -372,7 +442,8 @@ pub fn change(
             .map_or_else(|| " ".repeat(6), |number| format!("{number:>5} "));
         let mut parts = line(Style::Dim, gutter);
         parts.push((patched.style, patched.text));
-        lines.push((parts, on.clone()));
+        let what = on.clone().map_or(Under::Nothing, Under::Line);
+        lines.push((parts, what.clone()));
         remarks.retain(|comment| {
             let at = if comment.old_side {
                 patched.old
@@ -381,8 +452,7 @@ pub fn change(
             };
             let here = comment.line.is_some() && comment.line == at;
             if here {
-                let shown = remark(&comment.author, &comment.body, "      ", columns);
-                lines.extend(shown.into_iter().map(|one| (one, None)));
+                lines.extend(conversation(pull, comment, replies, columns));
             }
             !here
         });
@@ -391,23 +461,15 @@ pub fn change(
             draft.remarks.get(draft.remark_at(on)?)
         });
         if let Some(written) = written {
-            let body: Vec<String> = written.body.lines().map(str::to_owned).collect();
-            let mut shown = remark("you, not sent", &body, "      ", columns);
-            if let Some(first) = shown.first_mut() {
-                first
-                    .iter_mut()
-                    .for_each(|(style, _)| *style = Style::Warning);
-            }
             // The cursor on your own words edits them.
-            lines.extend(shown.into_iter().map(|one| (one, on.clone())));
+            under(&mut lines, unsent(&written.body, "      ", columns), &what);
         }
     }
-    // Remarks on lines that have since changed are still worth reading.
+    // Conversations on lines that have since changed are still worth reading.
     for comment in remarks {
         let note = line(Style::Dim, "On an earlier version of this file:");
-        lines.push((note, None));
-        let shown = remark(&comment.author, &comment.body, "      ", columns);
-        lines.extend(shown.into_iter().map(|one| (one, None)));
+        lines.push((note, Under::Nothing));
+        lines.extend(conversation(pull, comment, replies, columns));
     }
     lines
 }

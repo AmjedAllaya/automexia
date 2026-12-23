@@ -28,6 +28,8 @@ pub(crate) struct Fake {
     pub(crate) pushed: Arc<Mutex<bool>>,
     /// The rules stand in the way of merging it.
     pub(crate) blocked: Arc<Mutex<bool>>,
+    /// The one conversation is resolved.
+    pub(crate) resolved: Arc<Mutex<bool>>,
 }
 
 /// One account, the only one.
@@ -183,8 +185,11 @@ fn answer(path: &str) -> Option<String> {
             {"user":{"login":"sam"},"state":"APPROVED"},
             {"user":{"login":"sam"},"state":"COMMENTED"}]"#
             .to_owned(),
-        "repos/acme/web/pulls/41/comments" => r#"[{"user":{"login":"sam"},
+        "repos/acme/web/pulls/41/comments" => r#"[{"id":900,"user":{"login":"sam"},
             "body":"What if fetch fails?","path":"src/auth/token.rs","line":31,
+            "original_line":31,"side":"RIGHT"},
+            {"id":901,"in_reply_to_id":900,"user":{"login":"dana"},
+            "body":"It returns the error.","path":"src/auth/token.rs","line":31,
             "original_line":31,"side":"RIGHT"}]"#
             .to_owned(),
         "repos/acme/web/issues/41/comments" => {
@@ -249,6 +254,32 @@ impl Host for Fake {
         if let Ok(mut sent) = self.sent.lock() {
             let body = String::from_utf8_lossy(body.unwrap_or_default());
             sent.push((format!("{} {path}", verb.name()), body.into_owned()));
+        }
+        Ok(b"{}".to_vec())
+    }
+
+    fn graphql(
+        &self,
+        query: &str,
+        text: &[(&str, &str)],
+        _typed: &[(&str, &str)],
+    ) -> Result<Vec<u8>, Error> {
+        let resolved = self.resolved.lock().is_ok_and(|resolved| *resolved);
+        if query.starts_with("query") {
+            return Ok(format!(
+                r#"{{"data":{{"repository":{{"pullRequest":{{"reviewThreads":{{
+                "nodes":[{{"id":"T1","isResolved":{resolved},
+                "comments":{{"nodes":[{{"databaseId":900}}]}}}}]}}}}}}}}}}"#
+            )
+            .into_bytes());
+        }
+        let resolving = query.contains("{resolveReviewThread");
+        if let Ok(mut resolved) = self.resolved.lock() {
+            *resolved = resolving;
+        }
+        if let Ok(mut sent) = self.sent.lock() {
+            let node = text.first().map_or("", |(_, value)| value);
+            sent.push((format!("RESOLVE {node} {resolving}"), String::new()));
         }
         Ok(b"{}".to_vec())
     }
