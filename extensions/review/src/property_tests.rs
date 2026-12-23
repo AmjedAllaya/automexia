@@ -41,7 +41,10 @@ fn hostile(description: &str, patch: &str) -> PullRequest {
         }],
         checks: Vec::new(),
         verdicts: Default::default(),
+        threads: Default::default(),
         line_comments: vec![LineComment {
+            id: 1,
+            reply_to: None,
             author: "sam".to_owned(),
             body: Vec::new(),
             path: "f".to_owned(),
@@ -61,7 +64,7 @@ proptest! {
         rows in 1_usize..40,
     ) {
         let pull = hostile(&description, &patch);
-        let change = content::change(&pull, &pull.files[0], None, columns);
+        let change = content::change(&pull, &pull.files[0], None, &Default::default(), columns);
         let mut model = Model::default();
         model.show_pull(pull);
         let mut lines: Vec<String> = change.iter().map(|(line, _)| text(line)).collect();

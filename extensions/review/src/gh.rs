@@ -119,6 +119,14 @@ pub trait Host: Sync {
     /// is one.
     fn send(&self, verb: Verb, path: &str, body: Option<&[u8]>)
         -> Result<Vec<u8>, Error>;
+    /// Ask GitHub's GraphQL API, with `text` variables taken as written and
+    /// `typed` ones as numbers.
+    fn graphql(
+        &self,
+        query: &str,
+        text: &[(&str, &str)],
+        typed: &[(&str, &str)],
+    ) -> Result<Vec<u8>, Error>;
     /// Have GitHub merge a pull request once its checks and rules allow, by
     /// `method`, the CLI's flag for it, if its newest commit is `commit`.
     fn merge_when_ready(
@@ -330,6 +338,32 @@ impl Cli {
     }
 }
 
+/// `gh api graphql`. Only variables that are numbers are given with `--field`,
+/// which would read a value that starts with `@` as a file.
+fn graphql_arguments(
+    host: Option<&str>,
+    query: &str,
+    text: &[(&str, &str)],
+    typed: &[(&str, &str)],
+) -> Vec<OsString> {
+    let mut arguments: Vec<OsString> = vec!["api".into(), "graphql".into()];
+    let text = [("query", query)].into_iter().chain(text.iter().copied());
+    for (name, value) in text {
+        arguments.push("--raw-field".into());
+        arguments.push(format!("{name}={value}").into());
+    }
+    for (name, value) in typed {
+        if value.bytes().all(|byte| byte.is_ascii_digit()) {
+            arguments.push("--field".into());
+            arguments.push(format!("{name}={value}").into());
+        }
+    }
+    if let Some(host) = host {
+        arguments.push(format!("--hostname={host}").into());
+    }
+    arguments
+}
+
 /// `gh api` for changing what is at `path`, with a body on standard input,
 /// where its size is not limited and other programs do not see it.
 fn write_arguments(
@@ -390,6 +424,16 @@ impl Host for Cli {
         }
         let body = body.map(<[u8]>::to_vec).unwrap_or_default();
         exchange(command, body, MAX_ANSWER_BYTES, DEADLINE)
+    }
+
+    fn graphql(
+        &self,
+        query: &str,
+        text: &[(&str, &str)],
+        typed: &[(&str, &str)],
+    ) -> Result<Vec<u8>, Error> {
+        let arguments = graphql_arguments(self.host.as_deref(), query, text, typed);
+        capture(self.command(&arguments)?, MAX_ANSWER_BYTES, DEADLINE)
     }
 
     fn merge_when_ready(
@@ -618,6 +662,29 @@ mod tests {
             Some("GitHub: Can not approve your own pull request; x\u{b7}y".to_owned())
         );
         assert!(reasons(b"not json").is_none());
+    }
+
+    #[test]
+    fn graphql_variables_are_never_read_as_files() {
+        let arguments = graphql_arguments(
+            None,
+            "q",
+            &[("name", "@secrets")],
+            &[("number", "4"), ("bad", "@x")],
+        );
+        assert_eq!(
+            arguments,
+            [
+                "api",
+                "graphql",
+                "--raw-field",
+                "query=q",
+                "--raw-field",
+                "name=@secrets",
+                "--field",
+                "number=4"
+            ]
+        );
     }
 
     #[test]
