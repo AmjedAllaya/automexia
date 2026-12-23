@@ -1807,6 +1807,27 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
         true
     }
 
+    /// Show and focus the pane that holds `route_id`, also when it is behind a
+    /// zoomed pane or in one of a pane's background tabs.
+    pub fn reveal_route(&mut self, route_id: usize, sugarloaf: &mut Sugarloaf) -> bool {
+        let Some((key, tab)) = self.inner.iter().find_map(|(key, item)| {
+            let mut routes = item.contexts().map(|context| context.route_id);
+            routes
+                .position(|route| route == route_id)
+                .map(|tab| (*key, tab))
+        }) else {
+            return false;
+        };
+        if key != self.current && self.restore_zoom_styles() {
+            self.apply_taffy_layout(sugarloaf);
+        }
+        self.current = key;
+        if let Some(item) = self.inner.get_mut(&key) {
+            item.select_tab(tab, sugarloaf);
+        }
+        true
+    }
+
     pub fn toggle_split_zoom(&mut self, sugarloaf: &mut Sugarloaf) -> bool {
         if self.panel_count() <= 1 {
             return false;

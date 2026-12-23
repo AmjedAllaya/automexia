@@ -8,14 +8,16 @@ pub(crate) enum LastCommandAction {
     SelectOutput,
     Reinsert,
     Jump,
+    SendToAgent,
 }
 impl LastCommandAction {
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::CopyCommand,
         Self::CopyOutput,
         Self::SelectOutput,
         Self::Reinsert,
         Self::Jump,
+        Self::SendToAgent,
     ];
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -24,6 +26,7 @@ impl LastCommandAction {
             Self::SelectOutput => "Select output",
             Self::Reinsert => "Reinsert command",
             Self::Jump => "Jump to start",
+            Self::SendToAgent => "Send to agent",
         }
     }
     pub(super) fn presentation(self) -> RowPresentation {
@@ -33,6 +36,7 @@ impl LastCommandAction {
                 Self::SelectOutput => CommandIcon::Search,
                 Self::Reinsert => CommandIcon::Paste,
                 Self::Jump => CommandIcon::History,
+                Self::SendToAgent => CommandIcon::Paste,
             },
             accent: UiAccent::Cyan,
         }
@@ -125,7 +129,8 @@ mod tests {
                 "Copy output",
                 "Select output",
                 "Reinsert command",
-                "Jump to start"
+                "Jump to start",
+                "Send to agent"
             ]
         );
         palette.move_selection_down();

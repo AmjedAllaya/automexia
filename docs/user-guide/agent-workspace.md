@@ -298,6 +298,19 @@ with the workspace turned off gets notes, not failures. The command exits with
 an error only when something is broken, so scripts can use it, and `--json`
 prints the same report for tools.
 
+## Send a failed command to an agent
+
+A command failed in one pane and your agent works in another. Open
+**Last-command actions** (`Ctrl+Shift+F8`, or from the command palette) and
+choose **Send to agent**. Automexia pastes the command, its exit status, its
+folder and the end of its output into the agent's prompt and switches to that
+pane. Nothing is sent until you press Enter, so you can add what you want done.
+
+It goes straight to the agent when exactly one other pane of the window has an
+agent that reported itself through its hooks and is still running. Otherwise the
+text is copied, for you to paste where you want it. The command needs shell
+integration; see [Last-command actions](commands-and-shell.md#last-command-actions).
+
 ## Checkpoints
 
 Before an agent works on a prompt, Automexia saves a copy of the project's files.
