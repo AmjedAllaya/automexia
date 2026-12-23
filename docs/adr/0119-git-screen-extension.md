@@ -67,6 +67,14 @@ extension.
     by role, honouring the repository's `conflict-marker-size`. Markers that
     cannot be told apart from content are left to the editor, and a file that
     changed after it was shown is left alone.
+11. **Submodules are only reported until asked.** Looking compares
+    `.gitmodules`, the index and each submodule's checked out commit. Updating
+    lists the addresses it downloads from, then runs `git submodule update`,
+    which keeps Git's own limits on protocols. Undo restores each checkout.
+12. **Git LFS is used only where installed.** Keeping a file in it stages the
+    pointer and checks that it is one. `git lfs install --local` adds its
+    filters and hooks to that repository when they are not set up; undo leaves
+    them there.
 
 ## Alternatives considered
 

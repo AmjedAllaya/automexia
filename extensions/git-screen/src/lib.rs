@@ -40,6 +40,8 @@ pub mod pick;
 pub mod screen;
 pub mod stash;
 pub mod status;
+pub mod storage;
+pub mod submodule;
 pub mod sync;
 pub mod text;
 pub mod tidy;
