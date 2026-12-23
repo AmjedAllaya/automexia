@@ -10,9 +10,17 @@ one at a time after you approve it.
 
 Press `Ctrl+Shift+O` (`Cmd+Shift+O` on macOS). You can also open the command
 palette with `Ctrl+Shift+P` (`Cmd+Shift+P`) and choose **Quick Actions** under
-**Tools**. Use the arrows or Tab to choose a row, Enter to open it, and Escape
-to go back. Typing searches actions and management commands. All rows also
-support pointer activation.
+**Tools**.
+
+The list has your actions at the top, each with the command it types, and the
+other choices below them: make a new one, add ready-made ones, edit or delete,
+import and export, and help. Click a row, or choose it with the arrows or Tab and
+press Enter. Escape, or the **ESC** badge, goes back. Typing searches your actions
+and every choice.
+
+Anything drawn as a button can be clicked, and the pointer turns into a hand over
+it. Headings, explanations and command text are plain text: they are never
+highlighted and do nothing when clicked. A `›` means the row opens another page.
 
 A fresh installation shows no actions yet. The list explains what to do next,
 and **How Quick Actions work** opens a short in-app guide with the same ideas as
@@ -27,12 +35,12 @@ this page.
 3. Choose **Preview** to see what will be inserted, then **Save** (`Ctrl/Cmd+S`).
    Neither runs the command.
 4. Back in the list, choose your action. Read the exact command, then choose
-   **Insert without Enter**. The command appears on your prompt. Edit it if you
+   **Insert into terminal**. The command appears on your prompt. Edit it if you
    like, then press Enter yourself.
 
 ## Start from a ready-made action
 
-Choose **Browse starter actions** to see reviewed, ready-made commands grouped by
+Choose **Add ready-made actions** to see reviewed starter commands grouped by
 tool, such as Git, Docker, Kubernetes, Helm, Terraform and the major cloud
 command-line tools. Open a tool, then an action, to read the exact command, any
 value it will ask you for (for example a branch name) and its risk level. Choose
@@ -43,7 +51,7 @@ If the tool is missing, your shell says so when you run the inserted command.
 The pack's page then says **Added**, and also says if the action will not show in
 the terminal you are in, because it is for another shell.
 Starters you add behave like any other saved action: they appear in the list and
-are marked **Starter** in **Manage saved actions**. Opening one shows its
+are marked **Ready-made** in **Edit or delete actions**. Opening one shows its
 command, and lets you turn it on or off, **Delete…** it, or
 **Duplicate to change it**, because the commands of a starter are reviewed and
 fixed. An action you already added is marked **Added**.
@@ -58,12 +66,13 @@ Risk is a label you set so Automexia knows how carefully to ask.
 | Level | Meaning | Extra confirmation |
 | --- | --- | --- |
 | Read-only | Only shows information | No |
-| Mutating | Changes something; review before Enter | No |
-| Destructive | Can delete or overwrite data | Yes, a second confirmation |
-| Privileged | Needs elevated rights | Yes, a second confirmation |
+| Changes things | Changes something; review before Enter | No |
+| Can delete data | Can delete or overwrite data | Yes, a second confirmation |
+| Needs admin | Needs elevated rights | Yes, a second confirmation |
 
-New actions start as **Mutating**. The editor describes each level when you
-change it.
+New actions start as **Changes things**. The editor describes each level when you
+change it. The actions file and `automexia packs` call these levels `read-only`,
+`mutating`, `destructive` and `privileged`.
 
 ## Where an action appears
 
@@ -71,8 +80,8 @@ An action is saved for one shell and appears only in terminals that use that
 shell, because the same text can mean different things in PowerShell, CMD, Bash,
 Zsh and Fish. If you saved an action and cannot see it, check that the current
 terminal uses the same shell. When actions exist only for other shells, the list
-says how many and where they appear. **Manage saved actions** always lists every
-action, including disabled ones.
+says how many and where they appear. **Edit or delete actions** always lists
+every action, including disabled ones.
 
 ## Choose what to make
 
@@ -84,6 +93,7 @@ to make. Each choice is explained on the page.
 | One command | A line you type often. It is inserted exactly as you wrote it. |
 | Command with blanks | A program with values that change, such as `git switch {branch}`. |
 | Several steps | A workflow: commands that run one after another after you approve. |
+| Connect to a saved host | A shortcut to a host saved in the Connection Hub, optionally with one command to run there. See [SSH shortcuts](#ssh-shortcuts). |
 | Start from a ready-made one | The starter actions above. |
 
 `Ctrl/Cmd+Shift+N` skips the question and starts a workflow.
@@ -164,10 +174,11 @@ when something changed.
 When a save is refused, the row to change is highlighted and the sentence says
 what to fix.
 
-Choose the saved action to review it. **Insert without Enter** puts its text in
-the current terminal's input buffer; edit it or press Enter yourself. **Copy**
-copies the reviewed command. Destructive and privileged actions require another
-confirmation. Existing typed actions retain their exact arguments and shell
+Choose the saved action to review it. **Insert into terminal** puts its text in
+the current terminal's input buffer; edit it or press Enter yourself. **Copy
+command** copies the reviewed command. **Edit or delete this action** opens the
+action's own page. Actions that can delete data or need admin rights require
+another confirmation. Existing typed actions retain their exact arguments and shell
 quoting; their public parameters are requested before review. Secret parameters
 remain unavailable in this interface.
 
@@ -180,31 +191,38 @@ saved version.
 
 After you save an action that will not show in the list of the terminal you are in
 (it is turned off, or it is for another shell), a page says so and why, with a way
-back to the list and to **Manage saved actions**.
+back to the list and to **Edit or delete actions**.
 
-## Manage saved actions
+The editor shows what the action is first (name and command, or its host or
+steps), then **Save**, then **More options**: description, shell, table columns,
+risk level, on or off, preview, duplicate and delete. A row that says **click to
+change** moves to its next value each time you choose it.
 
-**Manage saved actions** is where you look after everything you have saved. It is
+## Edit or delete actions
+
+**Edit or delete actions** is where you look after everything you have saved. It is
 a list you can search, filter, and change one action or many at a time, and the
 last change can be taken back.
 
-**The list.** The first rows say how much is saved, for example
-`12 saved · 3 starters · 2 off`. Your own actions come first, then imported ones
-and starters, each by name, in the same order every time. Each row says whether
-the action is **Off** or a **Starter**, its risk, and the shell it is for, so you
-can see why one is missing from a terminal. Type to search by name.
+**The list.** The first line says how much is saved, for example
+`12 saved · 3 ready-made · 2 off`. Your own actions come first, then imported ones
+and ready-made ones, each by name, in the same order every time. Each row says
+whether the action is **Off** or **Ready-made**, its risk, and the shell it is
+for, so you can see why one is missing from a terminal. Type to search by name.
 
-**Show** cycles the list through **All actions**, **Your actions**, **Starters**,
-**Turned off** and **Other shells** (actions that are on but are saved for a
-different shell than this terminal's). A filter that holds nothing is skipped, and
-the filter is remembered until you close Quick Actions. It only changes what the
-list shows; nothing is changed or deleted by it.
+**Filter the list** cycles through **All actions**, **Your actions**,
+**Ready-made**, **Turned off** and **Other shells** (actions that are on but are
+saved for a different shell than this terminal's). It appears when a filter would
+hide something. A filter that holds nothing is skipped, and the filter is
+remembered until you close Quick Actions. It only changes what the list shows;
+nothing is changed or deleted by it.
 
 **One action.** Choose an action to open its page. It shows the description, the
-whole command (or every step of a workflow), its risk, the shells it works in, its
-source (yours, imported, or which starter pack), the table columns it fills, and
-why it is not offered in this terminal if it is off or for another shell. A name
-used by more than one action is pointed out. The page offers:
+whole command (or every step of a workflow), why it is not offered in this
+terminal if it is off or for another shell, and whether another action has the
+same name. Under **Details** are its risk, the shells it works in, its source
+(yours, imported, or which starter pack) and the table columns it fills. The page
+offers:
 
 - **Edit** for your own and imported actions. Saving or leaving the editor
   returns to this page.
@@ -214,10 +232,11 @@ used by more than one action is pointed out. The page offers:
   commands are fixed), which opens an editable copy as a draft.
 - **Delete…**, which asks first on a page that starts on **Keep it**.
 
-**Many at once.** **Change many at once…** acts on every action in the current
-filter: turn them all off or on (only those that would change are counted) or
-**Delete all…**, which lists the first names and the number of the rest before it
-asks. For example, choose the **Starters** filter to turn every starter off.
+**Many at once.** **Change many at once…** appears when the filter shows more
+than one action and acts on all of them: turn them all off or on (only those that
+would change are counted) or **Delete all…**, which lists the first names and the
+number of the rest before it asks. For example, choose the **Ready-made** filter
+to turn every starter off.
 
 **Undo.** After turning actions on or off or deleting them, an **Undo** row at the
 top of the list and of the action's page takes the change back exactly, including
@@ -232,9 +251,9 @@ workspace cannot be turned on or off here.
 
 ### If a saved action is missing
 
-- The action is saved for another shell. Open **Manage saved actions** and choose
-  the **Other shells** filter, or open the action: its page names the shell. Switch
-  to a terminal that uses it.
+- The action is saved for another shell. Open **Edit or delete actions** and
+  choose the **Other shells** filter, or open the action: its page names the shell.
+  Switch to a terminal that uses it.
 - The action is turned off. Choose the **Turned off** filter, open the action and
   choose **Turn on**.
 - The search text does not match. Clear the search box.
@@ -281,6 +300,59 @@ For example, a local PowerShell workflow can run `git status --short`, then
 workflow may change directory in one step and run a tool in the next; the
 existing shell owns that directory change. Actions with a separate fixed-CWD
 policy are shown as unavailable rather than silently ignoring that policy.
+
+## SSH shortcuts
+
+A shortcut turns a host you saved in the [Connection Hub](connection-hub-and-ssh.md)
+into a Quick Action, so reaching it is a search and an Enter instead of typing
+`ssh -l … -p …` again. Choose **New Quick Action**, then **Connect to a saved
+host**.
+
+1. **Pick a host.** The page lists the hosts saved in the Connection Hub:
+   favorites first, then the rest by name. Production hosts and favorites are
+   marked. **Ask me each time** keeps the choice for when you use the shortcut, so
+   one shortcut can open any saved host.
+2. **Optionally add a command on the host**, such as `sudo systemctl status nginx`.
+   Leave it empty to just log in.
+3. **Name it and Save.** A new shortcut is named after its host, such as
+   *Connect to web-01*; change it if you like.
+
+Using the shortcut works like any other action: search for it, review the exact
+command, then **Insert into terminal** or **Copy command**. Nothing connects until
+you press Enter in the terminal yourself. A shortcut that asks for its host lists
+your saved hosts first. The review names the host (*SSH · web-01*) and, for a host
+the Connection Hub marks as production, asks for a second confirmation, exactly as
+for a destructive action.
+
+**Hosts live in one place.** A shortcut keeps only which host it opens, never the
+host's name, address, user, port, jump hosts or key. The command is prepared by the
+Connection Hub each time you use the shortcut, with the same options as its own
+**Insert command**. Rename a host, change its address or port, or move it behind a
+jump host in the Connection Hub and every shortcut to it follows, and so do the
+port forwards saved with the host: they come before the destination, the command
+on the host after it. Quick Actions never adds, edits or removes a host; to change
+one, use the Connection Hub.
+
+- A command on the host is passed to `ssh` as **one quoted word** for the shell you
+  are in, so nothing in it is expanded on your computer; the remote shell reads it
+  as you wrote it. Keep it to one line, start it with the command's name (a
+  command that begins with `-` is refused, because `ssh` would read it as one of its
+  own options), and keep passwords and tokens out of it.
+- If the host was removed from the Connection Hub, the list says *host no longer
+  saved*, the page says so, and using the shortcut explains how to fix it: open the
+  shortcut in **Edit or delete actions** and choose **Host** to pick another.
+- Only hosts you **saved** in the Connection Hub are offered. Hosts read from an SSH
+  configuration file exist only while the file is scanned, so a shortcut to one
+  would stop working at the next start.
+- A host that signs in through an external credential source has no command that
+  can be shown, so its shortcut says so and points you to the Connection Hub.
+- Shortcuts appear only in your own terminals. They are hidden while the terminal
+  is inside a remote (SSH) session, because your saved hosts and keys are on this
+  computer, not on the machine you are connected to.
+- A shortcut inserts or copies; it cannot run, hold blanks, or name a folder.
+- Export leaves out shortcuts that name a saved host, because the identifier means
+  nothing on another computer; a shortcut that asks for its host travels. The
+  export page says how many were left out.
 
 ## SSH and interactive transitions
 
@@ -354,11 +426,12 @@ bindings = [
   empty answer uses the placeholder's default; the marker is never inserted as
   if it were an argument.
 
-To use one, open the [focused table viewer](table-output.md) (**Ctrl+Shift+P →
-Tools → View Table Output**), move to a row and press **Enter**, or choose **Row
-actions**. The list shows only the actions that apply to that table. Choosing
+To use one, enter [table mode](table-output.md#table-mode) (**Ctrl+Shift+X**,
+**Cmd+Shift+X** on macOS), move to a row and press **X**, or press **Enter** and
+choose **Quick Actions for this row**. The list shows only the actions that apply
+to that table. Choosing
 one fills in the row's cells, asks for anything the row did not supply, and
-opens the usual review: **Insert without Enter** or **Copy**. A table needs a
+opens the usual review: **Insert into terminal** or **Copy command**. A table needs a
 header for this, and an action list opened this way belongs to the pane the
 table came from.
 
@@ -381,9 +454,9 @@ computers or keeps a backup. Both work on files on the computer Automexia runs o
 - **Export my actions** asks where to save a new file. It suggests
   `automexia-quick-actions.toml` in the terminal's folder when that is a folder on
   this computer; you can type any path, and `~/` means your home folder. It never
-  overwrites an existing file. Built-in and session actions, and actions with a fixed
-  working folder (which only mean something on their own machine), are left out, and
-  the result says how many.
+  overwrites an existing file. Built-in and session actions, actions with a fixed
+  working folder, and shortcuts to a saved SSH host (which only mean something on
+  their own machine), are left out, and the result says how many.
 - **Import actions from a file** asks for the file, then shows what is in it before
   anything changes: how many actions, which ones (by name, with their risk, up to
   six and then a count), and which of those would replace one you already have. **Import**
@@ -411,3 +484,11 @@ Table row actions add an optional `table_row` section to the same schema 1
 document. Documents without it are written exactly as before. Older builds
 reject a document that has one and keep their last good copy, so before a
 downgrade export the actions and remove the `table_row` sections.
+
+SSH shortcuts add an `ssh-host` template to the same schema 1 document. It has an
+optional `host` (the Connection Hub's opaque identifier; absent means ask each time)
+and an optional `remote_command`. Documents without one are written exactly as
+before. Older builds reject a document that has one and keep their last good copy,
+so before a downgrade export the actions, remove the shortcuts (delete them in
+**Edit or delete actions**, or remove the `[actions.template]` sections whose
+`kind = "ssh-host"`), and import the rest.

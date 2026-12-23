@@ -61,6 +61,7 @@ impl Category {
             | SelectPrevTab
             | SelectNextLocalTab
             | SelectPrevLocalTab
+            | SetTabColor
             | WindowCreateNew
             | RestorePreviousSession
             | OpenProfiles
@@ -96,7 +97,8 @@ impl Category {
                 Self::Customizations
             }
             ConfigEditor | PreviewSelectedImage | ViewTableOutput | CopyTableOutput
-            | OpenMarket | OpenConnections | OpenSshPicker | OpenActions => Self::Tools,
+            | OpenMarket | OpenConnections | OpenSshPicker | OpenActions
+            | CheckForUpdates => Self::Tools,
         }
     }
 }

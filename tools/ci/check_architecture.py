@@ -24,8 +24,9 @@ import sys
 import tomllib
 from pathlib import Path
 from typing import Iterable
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 RULES_RELATIVE = "architecture/rules.toml"
 DEPENDENCY_SECTIONS = {
     "dependencies": "normal",

@@ -1,0 +1,11 @@
+body:
+  - type: textarea
+    attributes:
+      label: Your question
+      description: Say what you are trying to do. Please leave out private details.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Your system and shell
+      placeholder: Windows with WSL, Bash

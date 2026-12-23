@@ -2,6 +2,9 @@
 
 Status: Accepted (2026-09-06, explicit repository-owner instruction)
 
+The publisher described here was removed in December 2026. This record is kept
+as history.
+
 ## Scope and decision
 
 Linux Early Access publication uses a solo-maintainer authorization model.

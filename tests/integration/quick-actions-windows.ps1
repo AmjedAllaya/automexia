@@ -47,7 +47,7 @@ function Action-Field {
     Action-Key 0x41 $true
     Action-Text $Value
     Action-Key 0x0D
-    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -match '^(Edit |Workflow step)' } "accept $Label"
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -match '^(Edit |New |Workflow step)' } "accept $Label"
 }
 function Open-ActionCenter {
     Send-AutomexiaTestControl ('open-quick-actions:actions-' + [guid]::NewGuid().ToString('N'))
@@ -57,7 +57,7 @@ $script:actionFrame = $initial
 $originalPrompt = $initial.latest_prompt_id
 Open-ActionCenter
 Action-Key 0x4E $true
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit Quick Action;*' } 'create action'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New Quick Action;*' } 'create action'
 Action-Field 'Name' 'Fixture Insert'
 Action-Field 'Command' 'Write-Output ACTION_INSERT_ONLY'
 Action-Key 0x53 $true
@@ -74,18 +74,18 @@ Action-Key 0x43 $true
 $null = Wait-ActionFrame { param($f) $f.latest_prompt_id -ne $originalPrompt } 'clear inserted line'
 Open-ActionCenter
 Action-Key 0x4E $true $true
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'create workflow'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New workflow;*' } 'create workflow'
 Action-Field 'Name' 'Fixture Workflow'
 Action-Choose 'Step 1'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Workflow step 1;*' } 'first step'
 Action-Field 'Command' 'Set-Content -LiteralPath ($env:AUTOMEXIA_CONFIG_HOME + "/action-order.txt") -Value one'
 Action-Key 0x1B
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'back to workflow'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New workflow;*' } 'back to workflow'
 Action-Choose 'Add step'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Workflow step 2;*' } 'second step'
 Action-Field 'Command' 'Add-Content -LiteralPath ($env:AUTOMEXIA_CONFIG_HOME + "/action-order.txt") -Value two'
 Action-Key 0x1B
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'back to workflow'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New workflow;*' } 'back to workflow'
 Action-Key 0x53 $true
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'save workflow'
 Action-Choose 'Fixture Workflow'
@@ -117,18 +117,18 @@ if ($ModalCaptureDirectory) {
 }
 Action-Key 0x1B
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'back to actions'
-Action-Choose 'Manage saved actions'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Manage Quick Actions;*' } 'manage actions'
+Action-Choose 'Edit or delete actions'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit or delete actions;*' } 'manage actions'
 Action-Choose 'Fixture Workflow'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'edit saved workflow'
 Action-Choose 'Duplicate'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'duplicate workflow'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New workflow;*' } 'duplicate workflow'
 Action-Field 'Name' 'Fixture Failure'
 Action-Choose 'Step 1'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Workflow step 1;*' } 'failure step'
 Action-Field 'Command' 'Write-Error "Fixture expected failure" -ErrorAction Stop'
 Action-Key 0x1B
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'back after failure edit'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New workflow;*' } 'back after failure edit'
 Action-Key 0x53 $true
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'save failure workflow'
 Action-Choose 'Fixture Failure'
@@ -144,8 +144,8 @@ Action-Choose 'Cancel remaining steps'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like '*Cancelled.*' } 'cancel failed run'
 Action-Key 0x1B
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'return to list'
-Action-Choose 'Manage saved actions'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Manage Quick Actions;*' } 'manage failure action'
+Action-Choose 'Edit or delete actions'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit or delete actions;*' } 'manage failure action'
 Action-Choose 'Fixture Failure'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'edit for pause'
 Action-Field 'Name' 'Fixture Pause'
@@ -175,8 +175,8 @@ Start-Sleep -Milliseconds 500
 if ([IO.File]::ReadAllText($output).Trim() -ne "one`r`ntwo") { throw 'Cancelled workflow resumed' }
 Action-Key 0x1B
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'return to actions for delete'
-Action-Choose 'Manage saved actions'
-$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Manage Quick Actions;*' } 'manage deletion'
+Action-Choose 'Edit or delete actions'
+$null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit or delete actions;*' } 'manage deletion'
 Action-Choose 'Fixture Pause'
 $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit workflow;*' } 'edit before deletion'
 Action-Choose 'Delete'
@@ -196,7 +196,7 @@ foreach ($saveDraft in @($false, $true)) {
     $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Quick Actions;*' } 'open actions from menu'
     $promptBeforeBack = $script:actionFrame.latest_prompt_id
     Action-Key 0x4E $true
-    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit Quick Action;*' } 'create navigation draft'
+    $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New Quick Action;*' } 'create navigation draft'
     Action-Field 'Name' 'Back fixture'
     Action-Field 'Command' 'Write-Output back-fixture'
     if ($saveDraft) {
@@ -205,7 +205,7 @@ foreach ($saveDraft in @($false, $true)) {
         if (-not [AutomexiaResizeDriver]::SendMenuBack($window, $true, $true)) { throw 'Draft Back delivery failed' }
         $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Discard this draft?*' } 'draft Back confirmation'
         if (-not [AutomexiaResizeDriver]::SendMenuBack($window, $false, $true)) { throw 'Confirmation Back delivery failed' }
-        $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Edit Quick Action;*' } 'cancel discard without skipping editor'
+        $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'New Quick Action;*' } 'cancel discard without skipping editor'
         Action-Key 0x1B
         $null = Wait-ActionFrame { param($f) [string]$f.palette_accessibility_summary -like 'Discard this draft?*' } 'request discard again'
         Action-Choose 'Discard changes'
@@ -217,4 +217,4 @@ foreach ($saveDraft in @($false, $true)) {
     $null = Wait-ActionFrame { param($f) -not $f.palette_enabled } 'leave invoking menu without reopening actions'
     if ($script:actionFrame.latest_prompt_id -ne $promptBeforeBack) { throw 'Menu navigation executed a command' }
 }
-Write-Host 'Quick Actions native fixture passed: keyboard create/edit/duplicate/save/delete confirmation; insert without Enter; ordered Run; failure stop; explicit pause and cancellation; held Back and menu origin after Save/Discard.'
+Write-Host 'Quick Actions native fixture passed: keyboard create/edit/duplicate/save/delete confirmation; insert into terminal without Enter; ordered Run; failure stop; explicit pause and cancellation; held Back and menu origin after Save/Discard.'

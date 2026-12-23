@@ -154,6 +154,19 @@ A failing `automexia workspaces` command prints one line that starts with
 stable `(code Name)` suffix that scripts can match. It never repeats the input,
 path or library content that was refused, and nothing is changed when it fails.
 
+## Git screen
+
+Served by the Git screen extension, which parses its own arguments. See the
+[Git screen guide](user-guide/git-screen.md) for its keys.
+
+| Command | Behavior |
+|---|---|
+| `automexia git [<FOLDER>]` | Open a keyboard screen for the repository that contains `FOLDER` (the current folder by default): changed files, diffs, warnings, staging by file or by line, commit, push, pull and undo. Without a terminal it prints the plain summary instead. |
+| `automexia git --plain [<FOLDER>]` | Print the branch, warnings and changed files, then exit. |
+
+It exits with 1 when there is no Git, no working folder or the extension is
+switched off, and with 2 for a usage mistake.
+
 ## Agent workspace
 
 These commands are served by the optional agent workspace extension, which

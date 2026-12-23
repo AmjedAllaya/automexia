@@ -5,16 +5,16 @@ maintainers respond to antivirus false positives. It does not
 promise that every security product will accept every new build immediately:
 antivirus reputation and classification are controlled by independent vendors
 and can change after publication. Stable multi-platform signing, notarization,
-reproducibility and malware-scan requirements are distinct from the signed Linux
-Early Access channel. A passing Linux publication does not prove Windows or
+reproducibility and malware-scan requirements are distinct from the signed
+v0.4.0 Linux Early Access packages. That publication does not prove Windows or
 macOS operating-system trust, native accessibility, or stable-release readiness.
 
 ## Trust boundary
 
-Official artifacts come from one of two guarded workflows: the protected-tag
-stable workflow or the owner-authorized, merged-PR Linux Early Access workflow.
-Their package inventories and required evidence are separate; neither can
-substitute for the other. See [Releasing](../RELEASING.md).
+New official artifacts come from the guarded release workflows described in
+[Releasing](../RELEASING.md). The v0.4.0 Linux Early Access packages came from a
+separate external publisher that has since been removed; their verification
+steps remain valid.
 Local `cargo build`, `cargo dev`, and `cargo automexia` outputs are developer
 builds: they are intentionally unsigned, frequently change hash, and should not
 be redistributed. Cargo and Rust toolchain binaries come from the user's Rust
@@ -172,28 +172,9 @@ must be verified separately for the exact published artifacts. Distribution-
 repository signing is not provided by this GitHub release signature contract;
 it does not configure a signed APT or RPM repository or an automatic updater.
 
-Linux Early Access additionally uses the separate public binary archive
-`AmjedAllaya/automexia-releases`. The current source workflow publishes exactly
-six Linux packages plus eight verification and user-document assets, including
-checksums, a detached minisign signature, public key and a source-commit-bound
-distribution manifest. Full scanner SBOMs remain private workflow evidence;
-see the [current SBOM boundary](PUBLIC-RELEASE-DISTRIBUTION.md#sbom-privacy-boundary-in-current-source)
-for the distinction from the immutable first release. A repository-scoped
-one-hour GitHub App token receives contents write
-and administration read only after the signed bundle passes local verification.
-The draft is byte/digest checked before publication and the immutable release is
-checked again afterward. GitHub's signed release attestation and every local
-asset are then verified before website activation evidence is emitted. The
-public archive has Actions, issues, Projects, and the wiki disabled, active
-default-branch and `v*` tag rulesets, and no product source or debug symbols in
-Git history.
-
-The website remains fail-closed after publication. It activates only with the
-exact source commit and manifest SHA-256, then independently re-downloads all
-assets, verifies GitHub asset digests, `SHA256SUMS`, the trusted minisign key and
-signature, the distribution manifest, and approved redirect hosts. See
-[Public release distribution](PUBLIC-RELEASE-DISTRIBUTION.md) and
-[ADR 0037](adr/0037-public-binary-release-distribution.md).
+The v0.4.0 Linux Early Access packages remain in the separate public binary
+archive `AmjedAllaya/automexia-releases`. No current workflow publishes there.
+See [ADR 0037](adr/0037-public-binary-release-distribution.md).
 
 The tag workflow additionally builds Linux x64 twice from fresh `git archive`
 trees at one canonical temporary path with `SOURCE_DATE_EPOCH`, UTC locale,
@@ -235,6 +216,79 @@ before publication; a GitHub artifact attestation is not claimed.
 Do not treat a checksum alone as publisher authentication; compare it with the
 checksum published by the protected workflow and verify the platform signature
 and repository-owned release-manifest evidence.
+
+## Release signing key drill
+
+Installed copies trust only the keys pinned in
+[`automexia-update/src/keys.rs`](../automexia-update/src/keys.rs). Each key has a
+first version, an optional last version and a revocation flag. These are the
+procedures for changing that list.
+[`tests/rotation.rs`](../automexia-update-helper/tests/rotation.rs) runs the
+client side of each one with keys made for the test, and CI runs it with the
+other tests.
+
+### What an installed copy does
+
+It offers the newest release that is newer than itself and signed by a key it
+accepts for that version. It passes over a release signed by any other key and
+looks at the next, up to the ten releases the check lists. It never offers an
+older version than the installed one, and any other failed check ends the search
+with an error.
+
+### Before the first updater release
+
+Pin a second, standby key. Generate it with `minisign -G` on a machine that is
+not connected to a network, keep the private half there, and add only the public
+half to `keys.rs`. Without it, a lost signing key leaves every installed copy to
+be replaced by hand.
+
+Protect it with a password. The signing job reads an unencrypted key, so when
+the standby is first needed, remove the password on that machine with
+`minisign -C -W -s <key file>` before storing the key as the signing secret.
+
+### Planned change
+
+1. Generate the successor. Add it to `keys.rs` with `first_version` set to the
+   next release, and sign that release with the current key.
+2. Keep signing with the current key for at least eight weekly releases, so that
+   installed copies learn the successor in the normal course of updating.
+3. Change the `AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY` secret and the
+   `AUTOMEXIA_RELEASE_MINISIGN_PUBLIC_KEY` variable to the successor. In the
+   same release, set the old key's `last_version` to the last version it signed,
+   and update the public key in [installation](INSTALLATION.md),
+   `tools/ci/check_public_release_metadata.py`, the conformance vectors and the
+   release notes.
+
+A copy that missed the whole overlap still reaches the last release the old key
+signed while the check lists it, which is for nine releases after the change.
+After that it has to be downloaded once by hand.
+
+The publisher verifies every bundle with the key in
+`check_public_release_metadata.py`, and
+`tools/ci/test_update_conformance.py` holds `keys.rs` to that key, so change the
+test's expectation in the same pull request that adds a key.
+
+### Leaked key
+
+1. Delete the signing secret, review who can publish releases, and remove any
+   release the workflows did not produce.
+2. Sign the next release with the standby key. In it, set the leaked key's
+   `last_version` to the last version the release workflows signed with it, and
+   update the secret, the variable and the published public key.
+3. Without a standby key, the leaked key is the only way to reach installed
+   copies. Sign one release with it that pins a successor, then change keys as
+   above without the overlap.
+
+Copies that have not updated still trust the leaked key. If the attacker could
+also publish releases, tell people to download the current version from the
+release page and verify it.
+
+### Lost key
+
+With a standby key, sign the next release with it and set the lost key's
+`last_version`. Installed copies update as usual. Without one, installed copies
+refuse every new release, and the announcement has to ask people to install the
+next version by hand.
 
 ## False-positive response
 

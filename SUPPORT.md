@@ -12,9 +12,8 @@ Use issue forms for bugs, feature proposals, performance or platform regressions
 and upstream-port proposals. General questions can use the issue tracker;
 GitHub Discussions is not currently enabled.
 
-Report vulnerabilities privately under [Security](SECURITY.md). GitHub's
-**Report a vulnerability** form is not currently enabled. Use an established
-private maintainer contact or request a private route without disclosing details.
+Report vulnerabilities privately under [Security](SECURITY.md), using GitHub's
+[**Report a vulnerability** form](https://github.com/AmjedAllaya/automexia/security/advisories/new).
 Never post vulnerability details in public issues.
 
 The v0.4.0 Linux Early Access package and current cross-platform source have

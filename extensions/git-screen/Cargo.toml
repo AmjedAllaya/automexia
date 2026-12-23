@@ -1,0 +1,39 @@
+[package]
+name = "automexia-git-screen"
+description = "Keyboard Git screen extension for Automexia: changes, diff, staging, commit, push, pull and undo in the terminal."
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+automexia-extension-api = { workspace = true }
+clap = { version = "4.6.1", features = ["derive"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+unicode-width = "0.2.2"
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+criterion = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+
+[[bench]]
+name = "screen"
+harness = false

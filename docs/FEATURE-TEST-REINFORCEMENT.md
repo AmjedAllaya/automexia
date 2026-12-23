@@ -74,7 +74,7 @@ fixtures or reports.
 
 ### terminal-protocols-grid-history
 
-Actual OSC 52 queries, writes and clears across routes, selectors, BEL and ST cannot emit privileged clipboard events; explicit user copy/paste keeps its existing owner and terminal reset releases unfinished images.
+With program clipboard writes off, the default, actual OSC 52 queries, writes and clears across routes, selectors, BEL and ST cannot emit privileged clipboard events. With them on, only a non-empty text write from the active pane of the focused window reaches the clipboard, queries stay unanswered and the device report lists clipboard access. Explicit user copy/paste keeps its existing owner and terminal reset releases unfinished images.
 
 Live table regressions must consume incremental parser damage before any resize.
 Cover offscreen and wrapped headers, source/style offsets, newly arriving sparse
@@ -516,7 +516,7 @@ infer table schemas or insert blank rows. A fictional controlled preview and
 geometry raster do not replace native CPU/GPU frames, theme/scale review or
 assistive-technology delivery. Missing native evidence stays external.
 
-Focused core table output is separate from these inline row bands. Reinforce
+Table mode is separate from these inline row bands. Reinforce
 its parser-created real tab stops, retained selection/cursor/copy, conservative
 recognition, byte/row/cell/column ceilings, Unicode clipping, modal input and
 key-release ownership, fractional scrolling, extreme viewport geometry and
@@ -1147,67 +1147,25 @@ The native nFPM revision is one repository-owned input for both DEB and RPM
 names; the post-download assembler must consume the exact native filenames, and
 mutation coverage must reject a missing, duplicate, zero, or split revision.
 
-Linux Early Access authorization additionally validates the pinned owner's
-author/merger/sender/original/rerun identities, a same-repository merged release
-PR, and exact current-main identity under ADR 0040. The existing
-`tools/ci/public_distribution.py` / `tools/ci/test_public_distribution.py` pair
-owns realistic event and CLI tests, 1 MiB/32-depth/32,768-node bounds, duplicate
-and malformed JSON rejection, no writes, and redacted diagnostics. Mutations
-must reject removed, duplicated, reordered or ignored authorization and forged
-contexts while preserving manual rehearsal isolation and all artifact gates.
-Only the real post-merge run supplies signed-release evidence.
-The explicitly approved public-archive solo policy requires zero approvals,
-no mandatory second reviewer, and retains PRs, resolved threads, signatures,
-linear squash history, no bypass and protected tags. Mutate every field's
-absence, value and JSON type. Public documentation uses the separate read-only
+Public documentation of the v0.4.0 archive uses the separate read-only
 `check_public_release_metadata.py` / `test_public_release_metadata.py` owner:
 check exact file inventory, logo bytes, accessible image text, local anchors,
 six pinned download URLs, trusted verification key and private-path rejection.
 Check live anonymous links and the actual GitHub-rendered page separately;
 offline tests neither activate downloads nor certify rendered pixels.
-The real classic-protection self-approval blocker is also a regression seed:
-require bounded classic review evidence as well as rulesets, reject type/value
-drift, and mutate its API fetch and CLI wiring without expanding App authority.
 
+`tools/ci/public_sbom.py` / `tools/ci/test_public_sbom.py` own the public
+inventory projection. Its SBOM privacy tests retain full dependency, license and
+file-hash preservation, cross-format input identities, virtual versus host scan
+paths, nested and encoded unsafe metadata, duplicate and dangling references,
+malformed and bounded input, atomic-write failure and untouched private inputs.
+The shared release-trust suite must accept Syft's versionless file and root
+entries without counting them as dependencies. Hosted publication remains
+separate evidence.
 
-Minimal public metadata tests must reject full inventories, unknown manifest
-fields, private identifiers and paths in documents even after rehashing,
-incorrect review-policy digests, removed notices, altered verification comments,
-and retention outside the private source repository. Preserve schema-1 first
-release compatibility without allowing a downgrade for another version. Run
-real ephemeral-key Minisign verification and tamper rejection where available;
-mocked signatures do not prove cryptographic interoperability.
-
-Private SBOM privacy tests must retain the recomputed-checksum leak regression,
-real preparation CLI, full dependency/license/file-hash preservation, cross-format
-input identities, virtual versus host scan paths, nested/encoded unsafe metadata,
-duplicate/dangling references, malformed and bounded input, atomic-write failure
-and untouched private inputs. The shared release-trust suite must accept Syft's
-versionless file/root entries without counting them as dependencies. Workflow
-mutations reject raw-output uploads, generator drift, skipped/duplicated/moved
-preparation, suppressed failure and missing scratch cleanup before claiming
-current-source verification. Hosted publication remains separate evidence.
-Read-only App governance must combine REST rules with repository/identity-bound
-GraphQL bypass evidence. Preserve the real omitted REST field and redacted
-nonempty GraphQL actor as regression seeds. Test zero/nonzero/inconsistent
-counts, missing/duplicate/substituted identities, incomplete pages, query errors,
-1 MiB/depth/node limits, strict redacted CLI failure and no writes. Mutation-test
-query removal, comments, error suppression, deadline changes, stale evidence,
-reordering and permission expansion. A native App positive control must detect
-an actual actor on an isolated disabled rule; remove that exact rule and revoke
-the diagnostic token afterward. Never modify live main/tag rules for this test.
-Draft lifecycle tests must use GitHub's observed temporary release and asset
-locators before tag creation, not a published-only fixture relabeled as draft.
-Bind the create response URL and numeric ID through lookup, complete signed
-bundle verification, the exact publication write and immutable response. Reject
-missing/changed IDs, cross-draft locators, malformed temporary URLs, stale
-published URLs, digest drift, stable/latest-channel drift, skipped or reordered
-checks, and extra writes. Verify the actual least-privilege App draft path before
-discarding a failed draft; keep final version-pinned URLs mandatory and do not
-claim publication until release and every asset attestation pass.
 `tools/ci/test_free_plan_contract.py` also removes and inverts the stable-lane
-Linux-namespace exclusion; the selector must reject that overlap before stable
-authorization rather than failing an unrelated branch grammar later.
+Linux-namespace exclusion, and rejects any return of the retired external Linux
+publisher workflow.
 
 ### contributor-automation-quality-policy
 
@@ -1664,3 +1622,18 @@ release tooling order versions, name tags and name packages the same way, and
 that only a strictly newer release is an update. The library performs no I/O, so
 native Windows and macOS execution arrives with the steps that download and apply
 updates and remains external evidence until then.
+
+### git-screen
+
+The Git screen changes a person's repository, so losing work is the failure that
+matters. Treat every file name, diff, branch name and Git message as hostile:
+prove they cannot control the terminal, be read as options or widen a pathspec.
+Drive whole journeys against real repositories and compare the index, history
+and file bytes exactly after each step and after undoing it, including pushed
+commits, the first commit, conflicts, hooks that fail, a damaged journal and a
+folder that became a link out of the repository. For single lines, compare any
+choice of them with the content worked out without building a patch, and cover
+missing final line feeds, converted line endings, new and deleted files, and a
+file that changed after it was shown. Pasted text and split input
+sequences must never press a key that changes anything. Windows consoles, macOS
+terminals, SSH and WSL remain external evidence.
