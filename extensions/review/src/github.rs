@@ -4,6 +4,7 @@ use std::thread;
 
 use serde::Deserialize;
 
+use crate::commits::{self, Commit};
 use crate::fix::Change;
 use crate::forge::{Error, Forge, Found, Kind};
 use crate::gh::Host;
@@ -11,7 +12,7 @@ use crate::inbox::{
     self, is_repository, login, seconds, Group, Item, Person, State, PER_GROUP,
 };
 use crate::merge::{self, Gate, Merged, Method};
-use crate::pull::{self, PullRequest};
+use crate::pull::{self, ChangedFile, PullRequest};
 use crate::submit::{self, Review};
 use crate::{checks, threads};
 
@@ -185,6 +186,18 @@ impl Forge for GitHub {
         message: &str,
     ) -> Result<(), Error> {
         threads::create(self.0.as_ref(), pull, path, content, message)
+    }
+
+    fn commits(&self, pull: &PullRequest) -> Result<Vec<Commit>, Error> {
+        commits::list(self.0.as_ref(), pull)
+    }
+
+    fn commit_files(
+        &self,
+        pull: &PullRequest,
+        sha: &str,
+    ) -> Result<Vec<ChangedFile>, Error> {
+        commits::files(self.0.as_ref(), pull, sha)
     }
 
     fn gate(&self, pull: &PullRequest) -> Result<Gate, Error> {
