@@ -1651,3 +1651,14 @@ starts a typed program only for a folder of this computer or of a reported Linux
 distribution, never for a remote pane, and a tab that cannot open the screen
 keeps its reason. Windows consoles, macOS
 terminals, SSH and WSL remain external evidence.
+
+### reviews
+
+The review screen shows text written by strangers and uses a person's sign-in.
+Treat every title, body, comment, path and patch line as hostile: prove none can
+control the terminal, and that a repository or commit name cannot change which
+address is asked. Assert the exact arguments of every request, that each is a
+read, and that a missing, signed-out, slow, refusing or garbled answer is said
+in words and changes nothing. Drive the keys from the list to a viewed change
+against a made-up GitHub, at narrow and short sizes. A real account, Windows
+consoles and macOS terminals remain external evidence.

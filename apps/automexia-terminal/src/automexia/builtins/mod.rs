@@ -10,6 +10,8 @@ pub mod gcp;
 pub mod git_screen;
 pub mod kubernetes;
 pub mod openshift;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod review;
 pub mod teleport;
 
 /// Trusted first-party catalog compiled into the application.
@@ -28,6 +30,7 @@ pub const MANIFESTS: &[ExtensionManifest] = &[
     devops::MANIFEST,
     agent_workspace::MANIFEST,
     git_screen::MANIFEST,
+    review::MANIFEST,
 ];
 #[cfg(target_arch = "wasm32")]
 pub const MANIFESTS: &[ExtensionManifest] = &[];
@@ -63,7 +66,11 @@ pub fn activation_changed(_id: &str) {}
 /// [`super::extension_host`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn registrations() -> Vec<super::extension_host::Registration> {
-    vec![agent_workspace::registration(), git_screen::registration()]
+    vec![
+        agent_workspace::registration(),
+        git_screen::registration(),
+        review::registration(),
+    ]
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -1908,6 +1908,111 @@
           "rationale": "CI compiles the Unix terminal code; it has not been exercised natively on macOS."
         }
       }
+    },
+    {
+      "id": "reviews",
+      "title": "Pull request inbox and reading through the GitHub CLI",
+      "components": [
+        "extensions/review",
+        "apps/automexia-terminal"
+      ],
+      "documentation": {
+        "guide": [
+          "docs/user-guide/review.md"
+        ],
+        "reference": [
+          "docs/CLI-REFERENCE.md#reviews"
+        ],
+        "explanation": [
+          "docs/adr/0122-reviews-extension.md"
+        ]
+      },
+      "quality": {
+        "accessibility": {
+          "level": "pr",
+          "evidence": [
+            "extensions/review/src/screen/view.rs",
+            "docs/user-guide/review.md"
+          ],
+          "rationale": "Keyboard only; every state has a symbol or word besides colour, NO_COLOR is honored and a plain text list exists. No screen reader has been run against the screen."
+        },
+        "correctness": {
+          "level": "pr",
+          "evidence": [
+            "extensions/review/src/screen/tests.rs",
+            "extensions/review/src/pull.rs",
+            "extensions/review/src/inbox.rs",
+            "extensions/review/src/reading.rs"
+          ],
+          "rationale": "Keys are driven against a made-up GitHub; the readers and the reading order have unit tests."
+        },
+        "security": {
+          "level": "pr",
+          "evidence": [
+            "extensions/review/src/gh.rs",
+            "extensions/review/src/inbox.rs",
+            "extensions/review/src/pull.rs",
+            "extensions/review/src/property_tests.rs",
+            "docs/adr/0122-reviews-extension.md"
+          ],
+          "rationale": "GitHub's text is hostile: typed argv without a shell, GET only, checked repository and commit names, defused control characters, and no token kept."
+        },
+        "performance": {
+          "level": "controlled",
+          "evidence": [
+            "extensions/review/benches/review.rs"
+          ],
+          "rationale": "Laying out and drawing are benchmarked on demand. The screen runs in its own process, never on the terminal's input, PTY, resize or renderer paths."
+        },
+        "resource_lifetime": {
+          "level": "pr",
+          "evidence": [
+            "extensions/review/src/gh.rs",
+            "extensions/review/src/screen/content.rs"
+          ],
+          "rationale": "Each request has a deadline and a byte limit, the child is ended when late, lists are one page and a shown change is capped."
+        },
+        "storage_hygiene": {
+          "level": "not_applicable",
+          "rationale": "Nothing is written to disk."
+        },
+        "resilience": {
+          "level": "pr",
+          "evidence": [
+            "extensions/review/src/gh.rs",
+            "extensions/review/src/screen/tests.rs"
+          ],
+          "rationale": "A missing or signed-out CLI, a refusal, a slow answer and an unreadable answer are each said in words and leave the screen as it was."
+        },
+        "visual_quality": {
+          "level": "not_applicable",
+          "rationale": "The screen is text in terminal cells drawn by any terminal; it changes no pixels of the application."
+        }
+      },
+      "platforms": {
+        "windows": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#windows-compile"
+          ],
+          "rationale": "CI compiles it; it has not been exercised in a native Windows console."
+        },
+        "linux": {
+          "level": "pr",
+          "evidence": [
+            "extensions/review/src/screen/tests.rs",
+            ".github/workflows/ci.yml#quality"
+          ],
+          "rationale": "Unit and journey tests run in the pull request quality job."
+        },
+        "macos": {
+          "level": "external",
+          "evidence": [
+            ".github/workflows/ci.yml#macos-compile"
+          ],
+          "rationale": "CI compiles it; it has not been exercised natively on macOS."
+        }
+      }
     }
   ]
 }
