@@ -7,7 +7,7 @@ use crate::pull::PullRequest;
 use crate::submit::Decision;
 
 use super::content::{self, plural, wrap};
-use super::model::{Model, Writing};
+use super::model::{Model, Target, Writing};
 
 /// `text` cut into rows of at most `room` columns that keep every character,
 /// after a space where there is one.
@@ -42,12 +42,15 @@ pub fn writing(
     columns: usize,
     rows: usize,
 ) -> (Vec<Line>, (usize, usize)) {
-    let mut lines = match &writing.on {
-        Some(on) => vec![
+    let mut lines = match &writing.target {
+        Target::Line(on) => vec![
             line(Style::Title, format!("Comment on {}:{}", on.path, on.line)),
             line(Style::Dim, on.text.clone()),
         ],
-        None => vec![line(Style::Title, "Summary of your review")],
+        Target::Summary => vec![line(Style::Title, "Summary of your review")],
+        Target::Reply { to, .. } => {
+            vec![line(Style::Title, format!("Reply to {to}"))]
+        }
     };
     lines.push(Line::new());
     // The cursor needs a column after the last character.

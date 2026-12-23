@@ -1956,6 +1956,7 @@
             "extensions/review/src/submit.rs",
             "extensions/review/src/merge.rs",
             "extensions/review/src/checks.rs",
+            "extensions/review/src/threads.rs",
             "extensions/review/src/property_tests.rs",
             "docs/adr/0121-reviews-extension.md"
           ],

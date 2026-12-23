@@ -14,7 +14,7 @@ use crate::pull::PullRequest;
 use crate::submit::{Anchor, Decision, Draft, Review};
 
 use super::actions::{Confirm, Merging};
-use super::content;
+use super::content::{self, Under};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -33,11 +33,18 @@ pub enum Mode {
     Help,
 }
 
-/// Words being written: a comment on a line, or the summary of the review.
+/// What words being written are for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    Line(Anchor),
+    Summary,
+    Reply { thread: u64, to: String },
+}
+
+/// Words being written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Writing {
-    /// The line commented on; `None` for the summary.
-    pub on: Option<Anchor>,
+    pub target: Target,
     pub area: TextArea,
 }
 
@@ -85,6 +92,14 @@ pub enum Effect {
     Rerun {
         runs: Vec<u64>,
     },
+    Reply {
+        thread: u64,
+        body: String,
+    },
+    Resolve {
+        node: String,
+        resolved: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +123,11 @@ pub struct Model {
     /// Reviews written and not sent, by repository and number.
     pub drafts: BTreeMap<(String, u64), Draft>,
     pub writing: Option<Writing>,
+    /// Replies written and not sent, by the comment that started the
+    /// conversation.
+    pub replies: BTreeMap<u64, String>,
+    /// The cursor is on a conversation, so its keys are shown.
+    pub on_thread: bool,
     /// The cursor of the screen that sends a review: the decisions, then the
     /// comments.
     pub submit_row: usize,
@@ -157,6 +177,8 @@ impl Default for Model {
             behind: None,
             drafts: BTreeMap::new(),
             writing: None,
+            replies: BTreeMap::new(),
+            on_thread: false,
             submit_row: 0,
             before_submit: Mode::Brief,
             leaving: false,
@@ -273,13 +295,17 @@ impl Model {
         }
     }
 
-    /// The line of the change the cursor is on, if it can be commented on.
-    fn anchor(&self) -> Option<Anchor> {
-        let pull = self.pull.as_ref()?;
-        let file = pull.files.get(self.file)?;
-        let draft = self.draft();
-        let lines = content::change(pull, file, draft, self.columns.saturating_sub(1));
-        lines.into_iter().nth(self.line)?.1
+    /// What the cursor is on in the change being read.
+    fn under(&self) -> Under {
+        let found = || {
+            let pull = self.pull.as_ref()?;
+            let file = pull.files.get(self.file)?;
+            let (draft, replies) = (self.draft(), &self.replies);
+            let columns = self.columns.saturating_sub(1);
+            let lines = content::change(pull, file, draft, replies, columns);
+            lines.into_iter().nth(self.line).map(|(_, under)| under)
+        };
+        found().unwrap_or(Under::Nothing)
     }
 
     fn comment(&mut self, on: Anchor) {
@@ -289,15 +315,77 @@ impl Model {
             .map(|remark| remark.body.clone())
             .unwrap_or_default();
         self.writing = Some(Writing {
-            on: Some(on),
+            target: Target::Line(on),
             area: TextArea::new(written),
         });
+    }
+
+    fn write_reply(&mut self, thread: u64) {
+        let to = self
+            .pull
+            .as_ref()
+            .and_then(|pull| {
+                pull.line_comments
+                    .iter()
+                    .find(|comment| comment.id == thread)
+            })
+            .map(|comment| comment.author.clone())
+            .unwrap_or_default();
+        let written = self.replies.get(&thread).cloned().unwrap_or_default();
+        self.writing = Some(Writing {
+            target: Target::Reply { thread, to },
+            area: TextArea::new(written),
+        });
+    }
+
+    /// Ask for the `y` that resolves a conversation, or opens it again.
+    fn ask_to_resolve(&mut self, started: u64) {
+        let thread = self
+            .pull
+            .as_ref()
+            .and_then(|pull| pull.threads.get(&started));
+        let Some(thread) = thread else {
+            let unknown = "GitHub did not say which conversations are resolved.";
+            self.notice = Some(Notice::Info(unknown.to_owned()));
+            return;
+        };
+        let question = if thread.resolved {
+            "Open this conversation again? y / n"
+        } else {
+            "Resolve this conversation? y / n"
+        };
+        let effect = Effect::Resolve {
+            node: thread.node.clone(),
+            resolved: !thread.resolved,
+        };
+        self.confirm = Some(Confirm {
+            question: question.to_owned(),
+            effect,
+        });
+    }
+
+    /// The keys of the change being read that act on what is under the
+    /// cursor.
+    fn act_on_line(&mut self, key: char) {
+        match (key, self.under()) {
+            ('c', Under::Line(on)) => self.comment(on),
+            ('c', _) => {
+                self.notice =
+                    Some(Notice::Info("Move to a line of the change.".to_owned()));
+            }
+            ('r', Under::Thread(thread)) => self.write_reply(thread),
+            ('v', Under::Thread(thread)) => self.ask_to_resolve(thread),
+            _ => {
+                self.notice =
+                    Some(Notice::Info("Move to a conversation first.".to_owned()));
+            }
+        }
     }
 
     fn write_summary(&mut self) {
         let written = self.draft().map(|draft| draft.summary.clone());
         self.writing = Some(Writing {
-            on: None,
+            target: Target::Summary,
             area: TextArea::new(written.unwrap_or_default()),
         });
     }
@@ -315,22 +403,44 @@ impl Model {
                 return;
             }
         }
-        let Some(Writing { on, area }) = self.writing.take() else {
+        let Some(Writing { target, area }) = self.writing.take() else {
             return;
         };
-        self.edit_draft(|draft| match on {
-            Some(on) => draft.set_remark(on, &area.text),
-            None => area.text.trim().clone_into(&mut draft.summary),
+        match target {
+            Target::Line(on) => {
+                self.edit_draft(|draft| draft.set_remark(on, &area.text));
+            }
+            Target::Summary => self.edit_draft(|draft| {
+                area.text.trim().clone_into(&mut draft.summary);
+            }),
+            Target::Reply { thread, .. } => self.keep_reply(thread, area.text.trim()),
+        }
+    }
+
+    /// Keep a reply and ask whether to send it now.
+    fn keep_reply(&mut self, thread: u64, body: &str) {
+        if body.is_empty() {
+            self.replies.remove(&thread);
+            return;
+        }
+        self.replies.insert(thread, body.to_owned());
+        self.confirm = Some(Confirm {
+            question: "Send this reply? y / n".to_owned(),
+            effect: Effect::Reply {
+                thread,
+                body: body.to_owned(),
+            },
         });
     }
 
     /// Leave, unless words would be lost and this is the first time asked.
     fn quit(&mut self, asked_before: bool) -> Option<Effect> {
-        let unsent: usize = self
+        let drafted: usize = self
             .drafts
             .values()
             .map(|draft| draft.remarks.len() + usize::from(!draft.summary.is_empty()))
             .sum();
+        let unsent = drafted + self.replies.len();
         if unsent == 0 || asked_before {
             return Some(Effect::Quit);
         }
@@ -691,13 +801,7 @@ impl Model {
             }
             Key::Char('[') if self.file > 0 => self.read_file(self.file - 1),
             Key::Char(' ') => self.view_file(),
-            Key::Char('c') => match self.anchor() {
-                Some(on) => self.comment(on),
-                None => {
-                    self.notice =
-                        Some(Notice::Info("Move to a line of the change.".to_owned()));
-                }
-            },
+            Key::Char(acting @ ('c' | 'r' | 'v')) => self.act_on_line(*acting),
             Key::Escape | Key::Left | Key::Char('h') => self.mode = Mode::Brief,
             _ => {}
         }

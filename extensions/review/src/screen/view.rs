@@ -9,15 +9,17 @@ use crate::reading;
 
 use super::actions;
 use super::compose;
-use super::content;
-use super::model::{Mode, Model, Notice};
+use super::content::{self, Under};
+use super::model::{Mode, Model, Notice, Target};
 
 /// Lines that are not the body: header, context, rule, rule, notice, keys.
 const CHROME_ROWS: usize = 6;
 
-const HELP: [(&str, &str); 14] = [
+const HELP: [(&str, &str); 16] = [
     ("j k ↑ ↓", "Move"),
     ("c", "Reading: comment on the line"),
+    ("r", "Reading: reply to the conversation"),
+    ("v", "Reading: resolve it, or open it again"),
     ("S", "Write the summary and send your review"),
     ("C", "Summary: the checks, a failed one's log, re-run"),
     ("m", "Summary: merge"),
@@ -166,7 +168,10 @@ fn reading_lines(
         return Vec::new();
     };
     let draft = model.draft_of(pull);
-    let lines = content::change(pull, file, draft, columns.saturating_sub(1));
+    let replies = &model.replies;
+    let lines = content::change(pull, file, draft, replies, columns.saturating_sub(1));
+    let under = lines.get(model.line.min(lines.len().saturating_sub(1)));
+    model.on_thread = under.is_some_and(|(_, under)| matches!(under, Under::Thread(_)));
     model.lines = lines.len();
     model.line = model.line.min(lines.len().saturating_sub(1));
     let lowest = (model.line + 1).saturating_sub(rows);
@@ -233,9 +238,10 @@ fn hints(model: &Model) -> &'static str {
         return "enter search   esc cancel";
     }
     if let Some(writing) = &model.writing {
-        return match writing.on {
-            Some(_) => "esc or ctrl+s keep   clear the words to remove it",
-            None => "esc or ctrl+s keep",
+        return match writing.target {
+            Target::Line(_) => "esc or ctrl+s keep   clear the words to remove it",
+            Target::Summary => "esc or ctrl+s keep",
+            Target::Reply { .. } => "esc or ctrl+s, then y sends it",
         };
     }
     if model.confirm.is_some() {
@@ -251,6 +257,7 @@ fn hints(model: &Model) -> &'static str {
         }
         Mode::Inbox => "enter open   / search   o web   R refresh   ? keys   q quit",
         Mode::Brief => "enter read   S review   C checks   m merge   esc back   ? keys",
+        Mode::Reading if model.on_thread => "r reply   v resolve   esc back   ? keys",
         Mode::Reading => "space viewed   c comment   S send   ] next   esc back   ? keys",
         Mode::Help => "esc back",
     }
