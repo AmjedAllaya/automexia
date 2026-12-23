@@ -50,8 +50,9 @@ package that fits the computer:
 Alpine and other musl systems, and NixOS, cannot run the prebuilt packages.
 
 On Linux, Automexia draws with Vulkan, and Mesa's drivers cover most graphics
-hardware. Where there is no Vulkan 1.3 driver, set `use-cpu = true` under
-`[renderer]` in `~/.config/automexia/config.toml`
+hardware. Without a working Vulkan 1.3 driver it starts with the CPU renderer.
+An earlier alpha without that fallback stops at startup instead; there, set
+`use-cpu = true` under `[renderer]` in `~/.config/automexia/config.toml`
 ([details](CONFIGURATION.md)).
 
 The alpha builds are not code signed. Windows names an unknown publisher when
