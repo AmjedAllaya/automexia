@@ -5,21 +5,29 @@ use automexia_git_screen::screen::view::text;
 
 use super::model::{Effect, Mode, Model, Notice};
 use super::{perform, view};
-use crate::fixtures::Fake;
+use crate::fixtures::{As, Fake};
+use crate::gh::Source;
 use crate::inbox::seconds;
 
 fn now() -> u64 {
     seconds("2026-12-23T09:00:00Z")
 }
 
-fn press(model: &mut Model, host: &Fake, keys: &[Key]) {
+fn press(model: &mut Model, sources: &[Source], keys: &[Key]) {
     for key in keys {
         // What the screen draws decides how far the cursor can go.
         view::render(model, 100, 30, now());
         if let Some(effect) = model.key(key) {
-            perform(model, host, &effect);
+            perform(model, sources, &effect);
         }
     }
+}
+
+fn typed(model: &mut Model, sources: &[Source], words: &str) {
+    press(model, sources, &[Key::Char('/')]);
+    let keys: Vec<Key> = words.chars().map(Key::Char).collect();
+    press(model, sources, &keys);
+    press(model, sources, &[Key::Enter]);
 }
 
 fn screen(model: &mut Model, columns: usize, rows: usize) -> String {
@@ -28,16 +36,21 @@ fn screen(model: &mut Model, columns: usize, rows: usize) -> String {
     frame.lines.iter().map(text).collect::<Vec<_>>().join("\n")
 }
 
-fn opened() -> (Model, Fake) {
-    let host = Fake::default();
+fn listed(sources: &[Source]) -> Model {
     let mut model = Model::default();
-    perform(&mut model, &host, &Effect::Reload);
-    (model, host)
+    perform(&mut model, sources, &Effect::Reload);
+    model
+}
+
+fn opened() -> (Model, Fake, Vec<Source>) {
+    let host = Fake::default();
+    let sources = vec![host.source("")];
+    (listed(&sources), host, sources)
 }
 
 #[test]
 fn the_inbox_puts_who_waits_longest_first() {
-    let (mut model, _) = opened();
+    let (mut model, _, _) = opened();
     let shown = screen(&mut model, 100, 16);
     let order: Vec<_> = [
         "Waiting for your review",
@@ -64,7 +77,7 @@ fn the_inbox_puts_who_waits_longest_first() {
 
 #[test]
 fn a_pull_request_is_briefed_then_read_in_order() {
-    let (mut model, host) = opened();
+    let (mut model, _, host) = opened();
     press(&mut model, &host, &[Key::Enter]);
     assert_eq!(model.mode, Mode::Brief, "{:?}", model.notice);
     let brief = screen(&mut model, 100, 30);
@@ -109,18 +122,22 @@ fn a_pull_request_is_briefed_then_read_in_order() {
     // Reading it again keeps what was viewed, as nothing changed.
     press(&mut model, &host, &[Key::Char('R')]);
     assert!(model.is_viewed(0) && model.is_viewed(1));
+    // Opened again from the list, it shows what it is for again.
+    press(&mut model, &host, &[Key::Escape, Key::Enter]);
+    assert_eq!(model.mode, Mode::Brief);
+    assert!(screen(&mut model, 100, 30).contains("acme/web #41"));
 }
 
 #[test]
 fn the_web_and_failures_are_handled() {
-    let (mut model, host) = opened();
-    press(&mut model, &host, &[Key::Char('o')]);
+    let (mut model, host, sources) = opened();
+    press(&mut model, &sources, &[Key::Char('o')]);
     assert_eq!(
         host.browsed.lock().expect("a list").as_slice(),
         ["acme/web#41"]
     );
     // The second request is not one the made-up GitHub has.
-    press(&mut model, &host, &[Key::Down, Key::Enter]);
+    press(&mut model, &sources, &[Key::Down, Key::Enter]);
     assert_eq!(model.mode, Mode::Inbox);
     assert_eq!(
         model.notice,
@@ -130,11 +147,123 @@ fn the_web_and_failures_are_handled() {
 
 #[test]
 fn every_size_draws_exactly_its_own_lines() {
-    let (mut model, host) = opened();
-    for keys in [&[][..], &[Key::Enter], &[Key::Enter], &[Key::Char('?')]] {
+    let (mut model, _, host) = opened();
+    for keys in [
+        &[Key::Char('/'), Key::Char('x')][..],
+        &[Key::Escape],
+        &[Key::Enter],
+        &[Key::Enter],
+        &[Key::Char('?')],
+    ] {
         press(&mut model, &host, keys);
         for (columns, rows) in [(10, 3), (40, 8), (100, 30)] {
             screen(&mut model, columns, rows);
         }
     }
+}
+
+#[test]
+fn a_search_is_typed_listed_and_left() {
+    let (mut model, host, sources) = opened();
+    press(&mut model, &sources, &[Key::Down, Key::Char('/')]);
+    // Letters that are keys elsewhere are only letters here.
+    let keys: Vec<Key> = "token q?".chars().map(Key::Char).collect();
+    press(&mut model, &sources, &keys);
+    press(&mut model, &sources, &[Key::Backspace, Key::Backspace]);
+    let typing = view::render(&mut model, 40, 10, now());
+    assert_eq!(typing.cursor, Some((7, 8)));
+    assert!(screen(&mut model, 100, 16).contains("/token "));
+
+    press(&mut model, &sources, &[Key::Enter]);
+    assert_eq!(
+        host.asked().last().map(String::as_str),
+        Some("search/issues is:pr involves:@me token")
+    );
+    let shown = screen(&mut model, 100, 16);
+    for part in [
+        "Search: token",
+        "▸ #30 Fix token expiry",
+        "merged · acme/web · dana",
+        "Only pull requests that involve you were searched.",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    // Esc goes back to the inbox, to the line it was on.
+    press(&mut model, &sources, &[Key::Escape]);
+    assert_eq!((model.query.as_deref(), model.selected), (None, 1));
+    assert!(screen(&mut model, 100, 16).contains("Waiting for your review"));
+
+    typed(&mut model, &sources, "repo:acme/web token");
+    assert!(!screen(&mut model, 100, 16).contains("that involve you"));
+}
+
+#[test]
+fn a_pull_request_that_is_named_opens_at_once() {
+    let (mut model, _, sources) = opened();
+    typed(&mut model, &sources, "acme/web#41");
+    assert_eq!(model.mode, Mode::Brief, "{:?}", model.notice);
+    press(&mut model, &sources, &[Key::Escape]);
+
+    model.mode = Mode::Inbox;
+    typed(
+        &mut model,
+        &sources,
+        "https://git.corp.test/acme/web/pull/41",
+    );
+    assert_eq!(
+        model.notice,
+        Some(Notice::Error(
+            "GitHub: no account is signed in to git.corp.test.".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn several_accounts_share_one_list() {
+    let dana = Fake::default();
+    let work = Fake::new(As::Work);
+    let old = Fake::new(As::Expired);
+    let sources = vec![old.source("old"), dana.source("dana"), work.source("work")];
+    let mut model = listed(&sources);
+    let shown = screen(&mut model, 100, 20);
+    for part in [
+        "old: GitHub: Bad credentials (HTTP 401)",
+        "3 waiting for your review",
+        "#41 Fix token refresh",
+        "acme/web · dana · 1d · dana",
+        "corp/app · dana · 3h · work",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    // Both know #41; it is listed once, where it presses most.
+    assert_eq!(shown.matches("#41").count(), 1, "{shown}");
+
+    // Each is opened and browsed with the account that listed it.
+    let report = model
+        .inbox
+        .items
+        .iter()
+        .position(|item| item.number == 5)
+        .expect("listed");
+    model.selected = report;
+    press(&mut model, &sources, &[Key::Char('o')]);
+    assert_eq!(
+        work.browsed.lock().expect("a list").as_slice(),
+        ["corp/app#5"]
+    );
+    // A named one is read with the first account that can.
+    typed(&mut model, &sources, "acme/web#41");
+    assert_eq!((model.mode, model.account), (Mode::Brief, 1));
+}
+
+#[test]
+fn when_no_account_answers_the_reason_is_shown() {
+    let sources = vec![Fake::new(As::Expired).source("")];
+    let model = listed(&sources);
+    assert_eq!(
+        model.notice,
+        Some(Notice::Error(
+            "GitHub: Bad credentials (HTTP 401)".to_owned()
+        ))
+    );
 }

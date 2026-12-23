@@ -1,18 +1,19 @@
 //! Pull requests waiting for you, in the terminal.
 //!
 //! `automexia review` (or `amx review`) lists the pull requests that need your
-//! review, your own and those you take part in, and reads one: what it is for,
-//! its checks and discussion, and its changes in an order that makes sense.
-//! It only reads.
+//! review, your own and those you take part in, across every account signed
+//! in, searches for others, and reads one: what it is for, its checks and
+//! discussion, and its changes in an order that makes sense. It only reads.
 //!
 //! GitHub is reached through the GitHub CLI (`gh`), so the sign-in you already
-//! have is used and no token is kept here. Everything GitHub answers is treated
+//! have is used and no token is stored. Everything GitHub answers is treated
 //! as text from a stranger.
 //!
 //! Layout of the crate:
 //!
-//! * [`gh`] runs the GitHub CLI with typed arguments, a deadline and a limit.
-//! * [`inbox`] asks which pull requests concern you.
+//! * [`gh`] runs the GitHub CLI with typed arguments, a deadline and a limit,
+//!   once for each account.
+//! * [`inbox`] asks which pull requests concern you, and searches.
 //! * [`pull`] reads one of them.
 //! * [`reading`] orders its files and marks the ones to look at closely.
 //! * `markup` takes out what a description holds for a web page only.
