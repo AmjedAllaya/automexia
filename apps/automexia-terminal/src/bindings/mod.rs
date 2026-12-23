@@ -332,6 +332,7 @@ impl From<String> for Action {
             "opencommandpalette" => Some(Action::OpenCommandPalette),
             "openconnectionhub" => Some(Action::OpenConnectionHub),
             "opensshpicker" => Some(Action::OpenSshPicker),
+            "opengitscreen" => Some(Action::OpenGitScreen),
             "openactioncenter" => Some(Action::OpenActionCenter),
             "openextensionmarketplace" => Some(Action::OpenExtensionMarketplace),
             "openfontbrowser" => Some(Action::OpenFontBrowser),
@@ -588,6 +589,8 @@ pub enum Action {
     /// Open the application-owned, read-only Connection Hub.
     OpenConnectionHub,
     OpenSshPicker,
+    /// Open the Git screen for the focused pane's folder in a new tab.
+    OpenGitScreen,
 
     /// Open the application-owned action search and review surface.
     OpenActionCenter,
@@ -1370,6 +1373,7 @@ fn automexia_macos_key_bindings(
         "s", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSettings;
         "j", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSshPicker;
         "h", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
+        "g", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
         "o", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::SUPER | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1483,6 +1487,7 @@ fn automexia_windows_key_bindings(
         "s", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSettings;
         "j", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSshPicker;
         "h", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
+        "g", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -1590,6 +1595,7 @@ fn automexia_unix_key_bindings(
         "s", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSettings;
         "j", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenSshPicker;
         "h", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenConnectionHub;
+        "g", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenGitScreen;
         "o", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenActionCenter;
         "m", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenExtensionMarketplace;
         "l", ModifiersState::CONTROL | ModifiersState::SHIFT, ~BindingMode::ALT_SCREEN, ~BindingMode::SEARCH, ~BindingMode::VI; Action::OpenFontBrowser;
@@ -2332,6 +2338,7 @@ mod tests {
             ("OpenCustomizations", Action::OpenCustomizations),
             ("OpenConnectionHub", Action::OpenConnectionHub),
             ("OpenSshPicker", Action::OpenSshPicker),
+            ("OpenGitScreen", Action::OpenGitScreen),
             ("OpenActionCenter", Action::OpenActionCenter),
             ("OpenExtensionMarketplace", Action::OpenExtensionMarketplace),
             ("OpenFontBrowser", Action::OpenFontBrowser),
@@ -3147,6 +3154,7 @@ mod tests {
         for (key, action) in [
             ("h", Action::OpenConnectionHub),
             ("j", Action::OpenSshPicker),
+            ("g", Action::OpenGitScreen),
             ("o", Action::OpenActionCenter),
             ("m", Action::OpenExtensionMarketplace),
             ("l", Action::OpenFontBrowser),

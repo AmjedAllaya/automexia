@@ -542,7 +542,7 @@ fn key_hints(model: &Model) -> &'static str {
     match &model.mode {
         Mode::Message { .. } => "ctrl+s commit   enter new line   esc back",
         Mode::Confirm { .. } => "y yes   n no",
-        Mode::Timeline { .. } => "enter preview   esc back",
+        Mode::Timeline { .. } => "enter preview   x forget all   esc back",
         Mode::Help { .. } => "j k scroll   esc close",
         Mode::Search { .. } => "enter find   esc back",
         Mode::Name { .. } => "enter create   esc back",
