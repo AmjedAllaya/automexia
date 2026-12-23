@@ -128,7 +128,9 @@ pub(super) fn checks(evaluations: Vec<Evaluation>, statuses: Vec<Status>) -> Vec
     let builds = evaluations
         .iter()
         .filter(|one| one.configuration.is_enabled)
-        .filter(|one| one.configuration.kind.display_name == "Build")
+        .filter(|one| {
+            one.build().is_some() || one.configuration.kind.display_name == "Build"
+        })
         .map(|one| Check {
             name: one.name(),
             outcome: one.outcome(),

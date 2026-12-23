@@ -41,7 +41,9 @@ why and shows the others.
 On Azure DevOps, every organization of the account `az` is signed in to is
 asked, up to ten. Azure DevOps personal access tokens given to
 `az devops login` are not used; sign in with `az login`. Automexia never reads
-the token: `az` signs each request itself.
+the token: `az` signs each request itself. A service that is not signed in is
+left out of the list, so run its sign-in command again if its requests are
+missing.
 
 Automexia changes nothing in `gh`'s settings for this and stores no token: for
 an account that is not the one in use, it reads the token from
