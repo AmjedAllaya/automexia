@@ -2,7 +2,7 @@
 
 use crate::history::Commit;
 use crate::screen::model::{Focus, Model};
-use crate::screen::view::{diff_line, line, padded, Line, Style, WIDE_COLUMNS};
+use crate::screen::view::{diff_line, line, two_panels, Line, Style, WIDE_COLUMNS};
 use crate::text::{fit, printable, width};
 use crate::undo::now;
 
@@ -16,7 +16,7 @@ fn initials(name: &str) -> String {
 }
 
 /// How long ago, in as few columns as will do.
-fn age(at: u64, now: u64) -> String {
+pub(super) fn age(at: u64, now: u64) -> String {
     match now.saturating_sub(at) {
         0..60 => "now".to_owned(),
         seconds @ 60..3600 => format!("{}m", seconds / 60),
@@ -134,22 +134,13 @@ pub(super) fn browse(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
         };
     }
     let left = (columns * 55 / 100).min(90);
-    let right = columns - left - 2;
-    let mut commits = list(model, left, rows).into_iter();
-    let mut changes = detail(model, rows).into_iter();
-    let rule = if model.focus == Focus::Diff {
-        Style::Plain
-    } else {
-        Style::Dim
-    };
-    (0..rows)
-        .map(|_| {
-            let mut joined = padded(commits.next().unwrap_or_default(), left);
-            joined.push((rule, "│ ".to_owned()));
-            joined.extend(padded(changes.next().unwrap_or_default(), right));
-            joined
-        })
-        .collect()
+    two_panels(
+        list(model, left, rows),
+        detail(model, rows),
+        (left, columns - left - 2),
+        rows,
+        model.focus,
+    )
 }
 
 #[cfg(test)]

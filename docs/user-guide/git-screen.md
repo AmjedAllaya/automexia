@@ -1,7 +1,8 @@
 # Git screen
 
 The Git screen shows what changed in a repository and lets you stage, commit,
-push, pull, look through the history and undo from the keyboard. In a shell inside a repository, run:
+push, pull, look through the history, work with branches and undo from the
+keyboard. In a shell inside a repository, run:
 
 ```sh
 amx git
@@ -37,7 +38,7 @@ the change one at a time.
 
 | Key | What it does | Git command |
 |---|---|---|
-| `1` `2` | Show the changes, or the history | |
+| `1` `2` `3` | Show the changes, the history or the branches | |
 | `j` `k`, arrows | Move through the files, or the lines of a change | |
 | `Enter`, `Tab` | Read the change; `Esc` goes back | `git diff` |
 | `PageUp` `PageDown`, `Ctrl+U` `Ctrl+D` | Scroll the change | |
@@ -54,6 +55,10 @@ the change one at a time.
 | `/` | In the history: search | `git log` |
 | `a` | In the history: show every branch | `git log --all` |
 | `t` | In the history: revert the commit, after asking | `git revert` |
+| `n` | New branch here, or at the commit under the cursor | `git checkout -b` |
+| `Space` | In the branches: switch to it | `git checkout` |
+| `M` | In the branches: merge it into yours, after asking | `git merge` |
+| `d`, `D` | In the branches: delete one, or all merged ones, after asking | `git branch -D` |
 | `R` | Read the repository again | `git status` |
 | `?` | Show these keys | |
 | `q` | Leave | |
@@ -103,6 +108,26 @@ brought in. `Enter` reads them, `Esc` goes back, and `1` returns to the changes.
 The list reads 300 commits at a time and reads more as you near its end. A
 search for changed lines looks at the newest 5,000 commits.
 
+## Branches
+
+Press `3` for your branches, the one you are on first and the others by their
+last commit, followed by remote branches you have no local copy of. Each shows
+how far it is ahead (`↑`) and behind (`↓`) the branch it follows, and whether it
+is `merged`, `not pushed` or `gone` (deleted on the remote).
+
+- `Space` switches to the branch. A remote one gets a local branch that follows
+  it. With unsaved changes you choose: `c` takes them along, `s` sets them aside
+  in a stash, `Esc` stays. Git refuses when taking them along would overwrite
+  one, and nothing changes.
+- `n` makes a branch where you are and switches to it; spaces become dashes. In
+  the history, `n` makes it at the selected commit.
+- `M` merges the branch into yours. If it stops on a conflict, solve it under
+  Changes and commit, or run `git merge --abort`.
+- `d` deletes a local branch and says how many commits exist only there. `D`
+  deletes every merged branch after listing them; `main`, `master`, `trunk`,
+  `develop`, `development` and the remote's default branch are kept. Remote
+  branches are never deleted.
+
 ## Warnings
 
 The second line lists what deserves a look before you commit or push:
@@ -128,6 +153,9 @@ Press `z`, choose a step and press `Enter` to see what would change, then `y`.
 | Commit not yet pushed | Removing it and keeping its changes staged |
 | Pushed commit | A new commit that reverses it (`git revert`) |
 | Pull | Moving the branch back, keeping unsaved changes |
+| Switch or new branch | Going back, deleting the new branch and restoring changes set aside |
+| Delete a branch | Making it again where it pointed |
+| Merge not yet pushed | Moving the branch back, keeping unsaved changes |
 
 The journal holds the last 100 steps and survives closing the screen. It lives
 in the repository's `.git/automexia` folder, together with a kept commit
@@ -156,5 +184,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Branch switching, merge and rebase, cherry-pick, blame, stashes and pull
-requests are not part of this screen. Use `git` for them.
+Rebase, cherry-pick, blame, a list of stashes, worktrees and pull requests are
+not part of this screen. Use `git` for them.

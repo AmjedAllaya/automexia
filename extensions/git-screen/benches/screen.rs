@@ -2,6 +2,7 @@
 
 use std::hint::black_box;
 
+use automexia_git_screen::branches::Branch;
 use automexia_git_screen::checks::{secrets_in_diff, Findings};
 use automexia_git_screen::diff;
 use automexia_git_screen::history::parse_log;
@@ -87,6 +88,27 @@ fn screen(criterion: &mut Criterion) {
             down = !down;
             history.key(if down { Key::Char('j') } else { Key::Char('k') });
             render(&mut history, 200, 60)
+        });
+    });
+
+    let mut branches = Model::new("repo".to_owned());
+    branches.key(Key::Char('3'));
+    branches.branches.update(
+        (0..1_000)
+            .map(|number| Branch {
+                name: format!("feature/change-{number}"),
+                reference: format!("refs/heads/feature/change-{number}"),
+                ahead: 2,
+                ..Branch::default()
+            })
+            .collect(),
+    );
+    criterion.bench_function("branches_key_and_frame_1000_200x60", |bencher| {
+        let mut down = true;
+        bencher.iter(|| {
+            down = !down;
+            branches.key(if down { Key::Char('j') } else { Key::Char('k') });
+            render(&mut branches, 200, 60)
         });
     });
 

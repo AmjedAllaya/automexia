@@ -10,7 +10,7 @@ use super::Session;
 fn press(repo: &mut Repo, session: &mut Session<'_>, keys: &[Key]) {
     for key in keys {
         repo.press(session, std::slice::from_ref(key));
-        session.load_history(false);
+        session.load_view();
     }
 }
 
@@ -123,7 +123,7 @@ fn a_commit_is_reverted_and_the_revert_undone() {
     assert_eq!(titles(&session)[0], "Revert \"Add login\"");
 
     repo.undo(&mut session);
-    session.load_history(false);
+    session.load_view();
     assert_eq!(repo.git(&["log", "-1", "--format=%s"]), "Longer file");
 }
 
@@ -182,10 +182,29 @@ fn commits_made_elsewhere_appear_and_older_ones_load_on_demand() {
     assert!(!session.refresh());
 
     session.model.history.limit = 1;
-    session.load_history(false);
+    session.load_view();
     assert!(session.model.history.log.more);
     press(&mut repo, &mut session, &[Key::Char('g'), Key::Char('j')]);
     assert!(session.model.history.limit > 1);
+}
+
+#[test]
+fn entering_a_view_shows_what_was_done_in_another() {
+    let mut repo = three_commits();
+    let mut session = repo.open();
+    press(&mut repo, &mut session, &[Key::Char('2'), Key::Char('3')]);
+    repo.write("c.txt", "c\n");
+    press(
+        &mut repo,
+        &mut session,
+        &[Key::Char('1'), Key::Char('R'), Key::Char('a')],
+    );
+    repo.commit(&mut session, "Made here");
+    press(&mut repo, &mut session, &[Key::Char('2')]);
+    assert_eq!(titles(&session)[0], "Made here");
+    press(&mut repo, &mut session, &[Key::Char('3')]);
+    let about = &session.model.branches.about.lines.lines;
+    assert!(about.iter().any(|line| line.text.ends_with("Made here")));
 }
 
 #[test]
