@@ -186,7 +186,9 @@ def homebrew_cask(release: Release) -> dict[str, str]:
         # The app keeps its install receipt, so it can update itself in place.
         # `brew upgrade` still updates a copy that is older than the cask.
         "  auto_updates true",
-        "  depends_on macos: :big_sur",
+        # Every macOS that Homebrew runs on is new enough, so it refuses a
+        # minimum version here.
+        "  depends_on :macos",
         "",
         f'  app "{PRODUCT}.app"',
         f'  command_wrapper "automexia", executable: "{program}/automexia"',
