@@ -1,8 +1,9 @@
 # Reviews
 
 The review screen lists the pull requests waiting for you, reads them in the
-terminal and sends your review. A review is the one thing it changes on
-GitHub. Replying to comments and merging are not part of it yet.
+terminal, sends your review and merges. It changes something on GitHub only
+when you ask: sending a review, merging, or running failed checks again.
+Replying to comments is not part of it yet.
 
 ## Set up
 
@@ -90,6 +91,26 @@ not viewed again.
 
 GitHub does not send the lines of a binary or very large change, and lists at
 most 100 files at a time; `o` opens those on the web.
+
+## Checks
+
+`C` on the summary lists the checks, failures first. `Enter` on a GitHub
+Actions job shows its log where the first error is. `r` runs the failed jobs
+of the failed runs again, after you answer `y`. Checks from other services
+are read on the web (`o`).
+
+## Merging
+
+`m` on the summary reads the pull request again and shows what stands in the
+way: conflicts, a base branch with newer commits, approvals or checks the
+rules require. Only the ways of merging the repository and branch allow are
+offered. `Enter` on one asks `y / n`. You can also delete the branch, when it
+is in the repository and GitHub does not delete it by itself, and, where the
+repository allows auto-merge, have GitHub merge once its checks and rules
+allow.
+
+What is merged is what you read: if new commits arrived, nothing is offered
+until `R` has read them, and GitHub is told which commit you mean.
 
 ## Your review
 
