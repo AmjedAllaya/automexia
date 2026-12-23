@@ -101,7 +101,7 @@ fn standing(
         ),
         _ => {}
     }
-    for reviewer in &info.reviewers {
+    for reviewer in info.reviewers.iter().filter(|one| !one.is_group()) {
         match reviewer.vote {
             ..=-10 => blockers.push(format!("{} rejected it.", reviewer.who())),
             -9..=-1 => blockers.push(format!("{} asked for changes.", reviewer.who())),

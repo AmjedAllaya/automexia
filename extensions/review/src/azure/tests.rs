@@ -84,7 +84,16 @@ fn a_search_looks_at_titles_where_it_was_told_to() {
     let asked = fake.state().asked.clone();
     assert_eq!(asked.len(), 2, "{asked:?}");
     assert!(asked[1].starts_with("Web/_apis/git/repositories/api/pullrequests?"));
-    assert!(fake.forge().search("repo:../x").is_err());
+    let fake = Fake::default();
+    for hostile in ["repo:../x", "project:..", "project:a/b"] {
+        assert!(fake.forge().search(hostile).is_err(), "{hostile}");
+    }
+    // Only who is signed in was asked, never what was typed.
+    assert!(fake
+        .state()
+        .asked
+        .iter()
+        .all(|asked| asked.starts_with("_apis/connectionData")));
 }
 
 #[test]

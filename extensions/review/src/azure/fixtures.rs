@@ -1,6 +1,6 @@
 //! An Azure DevOps that answers from memory, for the tests.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{json, Value};
 
@@ -33,8 +33,9 @@ pub(crate) struct State {
 pub(crate) struct Fake(pub(crate) Arc<Mutex<State>>);
 
 impl Fake {
-    pub(crate) fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.0.lock().expect("the fake")
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
+        // A test that failed while holding it has already failed.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn sent(&self) -> Vec<Sent> {
@@ -111,8 +112,8 @@ fn changes() -> Value {
     ]})
 }
 
-/// A file as of a commit.
-fn item(path: &str, commit: &str) -> Value {
+/// A file as of a commit, or nothing when there is no such file then.
+fn item(path: &str, commit: &str) -> Option<Value> {
     let content = match (path, commit == BASE) {
         ("/src/auth.rs", true) => "fn refresh() {\n    logout();\n}\n",
         ("/src/auth.rs", false) => "fn refresh() {\n    retry();\n}\n",
@@ -120,11 +121,11 @@ fn item(path: &str, commit: &str) -> Value {
         ("/src/sessions.rs", true) | ("/src/session.rs", false) => "struct S;\n",
         ("/src/old.rs", true) => "gone\n",
         ("/logo.png", _) => {
-            return json!({"content": "x", "contentMetadata": {"isBinary": true}})
+            return Some(json!({"content": "x", "contentMetadata": {"isBinary": true}}))
         }
-        other => panic!("no such file: {other:?}"),
+        _ => return None,
     };
-    json!({"content": content})
+    Some(json!({"content": content}))
 }
 
 fn threads() -> Value {
@@ -221,6 +222,7 @@ impl Api for Fake {
             changes()
         } else if path.ends_with("/items") {
             item(value("path"), value("versionDescriptor.version"))
+                .ok_or_else(|| Error::Refused("Azure DevOps: no file".to_owned()))?
         } else if path == format!("{PULL}/threads") {
             threads()
         } else if path == format!("{PULL}/statuses") {
@@ -261,8 +263,9 @@ impl Api for Fake {
         body: Option<&[u8]>,
     ) -> Result<Vec<u8>, Error> {
         let mut state = self.state();
+        // One that is not JSON is recorded as nothing, which no test expects.
         let body: Value = body
-            .map(|body| serde_json::from_slice(body).expect("JSON"))
+            .and_then(|body| serde_json::from_slice(body).ok())
             .unwrap_or_default();
         if let Some((ending, after)) = state.refuse {
             let taken = state
