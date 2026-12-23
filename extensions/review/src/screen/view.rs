@@ -7,6 +7,7 @@ use crate::inbox::{self, Group, Item, State};
 use crate::pull::PullRequest;
 use crate::reading;
 
+use super::actions;
 use super::compose;
 use super::content;
 use super::model::{Mode, Model, Notice};
@@ -14,10 +15,12 @@ use super::model::{Mode, Model, Notice};
 /// Lines that are not the body: header, context, rule, rule, notice, keys.
 const CHROME_ROWS: usize = 6;
 
-const HELP: [(&str, &str); 12] = [
+const HELP: [(&str, &str); 14] = [
     ("j k ↑ ↓", "Move"),
     ("c", "Reading: comment on the line"),
     ("S", "Write the summary and send your review"),
+    ("C", "Summary: the checks, a failed one's log, re-run"),
+    ("m", "Summary: merge"),
     ("/", "List: search, or open owner/name#12 or a link"),
     ("enter", "Open a pull request, then read its changes"),
     ("esc", "Go back"),
@@ -211,7 +214,10 @@ fn context(model: &Model, pull: Option<&PullRequest>) -> Line {
             }
             parts
         }
-        (Mode::Brief | Mode::Submit, Some(pull)) => line(
+        (
+            Mode::Brief | Mode::Submit | Mode::Checks | Mode::Log | Mode::Merge,
+            Some(pull),
+        ) => line(
             Style::Dim,
             format!("read at {}", pull.commit.get(..7).unwrap_or(&pull.commit)),
         ),
@@ -232,48 +238,41 @@ fn hints(model: &Model) -> &'static str {
             None => "esc or ctrl+s keep",
         };
     }
+    if model.confirm.is_some() {
+        return "y yes   any other key no";
+    }
     match model.mode {
         Mode::Submit => "enter send   e summary   x delete comment   esc back",
+        Mode::Checks => "enter log   r run failed again   o web   esc back",
+        Mode::Log => "j k scroll   o web   esc back",
+        Mode::Merge => "enter choose   R ask again   o web   esc back",
         Mode::Inbox if model.query.is_some() => {
             "enter open   / search   esc back   o web   ? keys   q quit"
         }
         Mode::Inbox => "enter open   / search   o web   R refresh   ? keys   q quit",
-        Mode::Brief => "enter read   S review   o web   esc back   ? keys   q quit",
+        Mode::Brief => "enter read   S review   C checks   m merge   esc back   ? keys",
         Mode::Reading => "space viewed   c comment   S send   ] next   esc back   ? keys",
         Mode::Help => "esc back",
     }
 }
 
-/// The screen at `columns` by `rows`, with ages counted from `now`.
-pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame {
-    let body_rows = rows.saturating_sub(CHROME_ROWS).max(1);
-    model.page = body_rows.saturating_sub(1).max(1);
-    model.columns = columns;
-    let pull = model.pull.take();
-    let header = match (model.mode, &pull) {
-        (Mode::Brief | Mode::Reading | Mode::Submit, Some(pull)) => line(
-            Style::Title,
-            format!("{} #{}", pull.repository, pull.number),
-        ),
-        _ => line(Style::Title, "Reviews"),
-    };
-    // The pull request is put back for the parts that ask the model about it.
-    model.pull = pull;
-    let context = context(model, model.pull.as_ref());
-    // Where the editor's cursor is within the body.
-    let mut editor = None;
-    let body = match model.mode {
-        _ if model.writing.is_some() => {
-            model.writing.as_ref().map_or_else(Vec::new, |writing| {
-                let (lines, at) = compose::writing(writing, columns, body_rows);
-                editor = Some(at);
-                lines
-            })
-        }
-        Mode::Submit => model.pull.as_ref().map_or_else(Vec::new, |pull| {
-            compose::submit(model, pull, columns, body_rows)
-        }),
-        Mode::Inbox => inbox(model, columns, body_rows, now),
+/// What the mode on screen shows between the rules.
+fn mode_body(model: &mut Model, columns: usize, rows: usize, now: u64) -> Vec<Line> {
+    match model.mode {
+        Mode::Submit => model
+            .pull
+            .as_ref()
+            .map_or_else(Vec::new, |pull| compose::submit(model, pull, columns, rows)),
+        Mode::Checks => model
+            .pull
+            .as_ref()
+            .map_or_else(Vec::new, |pull| actions::checks(model, pull, rows)),
+        Mode::Log => actions::log(model, columns, rows),
+        Mode::Merge => match (&model.merging, &model.pull) {
+            (Some(merging), Some(pull)) => actions::merging(merging, pull, columns, rows),
+            _ => Vec::new(),
+        },
+        Mode::Inbox => inbox(model, columns, rows, now),
         Mode::Help => HELP
             .iter()
             .map(|(keys, meaning)| {
@@ -284,7 +283,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame
             .collect(),
         Mode::Brief => model.pull.as_ref().map_or_else(Vec::new, |pull| {
             let lines = content::brief(model, pull, columns);
-            let last = lines.len().saturating_sub(body_rows);
+            let last = lines.len().saturating_sub(rows);
             lines
                 .into_iter()
                 .skip(model.brief_scroll.min(last))
@@ -292,14 +291,44 @@ pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame
         }),
         Mode::Reading => match model.pull.take() {
             Some(pull) => {
-                let lines = reading_lines(model, &pull, columns, body_rows);
+                let lines = reading_lines(model, &pull, columns, rows);
                 model.pull = Some(pull);
                 lines
             }
             None => Vec::new(),
         },
+    }
+}
+
+/// The screen at `columns` by `rows`, with ages counted from `now`.
+pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame {
+    let body_rows = rows.saturating_sub(CHROME_ROWS).max(1);
+    model.page = body_rows.saturating_sub(1).max(1);
+    model.columns = columns;
+    let pull = model.pull.take();
+    let header = match (model.mode, &pull) {
+        (mode, Some(pull)) if mode != Mode::Inbox && mode != Mode::Help => line(
+            Style::Title,
+            format!("{} #{}", pull.repository, pull.number),
+        ),
+        _ => line(Style::Title, "Reviews"),
+    };
+    // The pull request is put back for the parts that ask the model about it.
+    model.pull = pull;
+    let context = context(model, model.pull.as_ref());
+    // Where the editor's cursor is within the body.
+    let (body, editor) = match &model.writing {
+        Some(writing) => {
+            let (lines, at) = compose::writing(writing, columns, body_rows);
+            (lines, Some(at))
+        }
+        None => (mode_body(model, columns, body_rows, now), None),
     };
     let mut cursor_column = None;
+    let asked = model
+        .confirm
+        .as_ref()
+        .map(|confirm| line(Style::Warning, confirm.question.clone()));
     let notice = match (&model.typing, &model.notice) {
         (Some(typed), _) => {
             let (shown, column) = search_line(typed, columns);
@@ -310,6 +339,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame
         (None, Some(Notice::Error(text))) => line(Style::Error, text.clone()),
         (None, None) => Line::new(),
     };
+    let notice = asked.unwrap_or(notice);
     let rule = line(Style::Dim, "─".repeat(columns));
     let mut lines = vec![header, context, rule.clone()];
     let mut body = body.into_iter();

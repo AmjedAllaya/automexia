@@ -4,7 +4,8 @@
 //! review, your own and those you take part in, across every account signed
 //! in, searches for others, and reads one: what it is for, its checks and
 //! discussion, and its changes in an order that makes sense. Comments are
-//! written on lines and sent as a review. That is the one thing it changes.
+//! written on lines and sent as a review, failed checks are read and run
+//! again, and it can be merged. Each change is made only when asked for.
 //!
 //! GitHub is reached through the GitHub CLI (`gh`), so the sign-in you already
 //! have is used and no token is stored. Everything GitHub answers is treated
@@ -18,13 +19,17 @@
 //! * [`pull`] reads one of them.
 //! * [`reading`] orders its files and marks the ones to look at closely.
 //! * [`submit`] holds a review being written and sends it.
+//! * [`merge`] says whether and how one can be merged, and merges it.
+//! * [`checks`] reads why a check failed and runs failed jobs again.
 //! * `markup` takes out what a description holds for a web page only.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
+pub mod checks;
 pub mod command;
 pub mod gh;
 pub mod inbox;
 mod markup;
+pub mod merge;
 pub mod pull;
 pub mod reading;
 pub mod screen;

@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::gh::{Error, Host, Source};
+use crate::gh::{Error, Host, Source, Verb};
 
 /// Who the made-up GitHub is answering.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -26,6 +26,8 @@ pub(crate) struct Fake {
     pub(crate) sent: Arc<Mutex<Vec<(String, String)>>>,
     /// Commits pushed after the pull request was first read.
     pub(crate) pushed: Arc<Mutex<bool>>,
+    /// The rules stand in the way of merging it.
+    pub(crate) blocked: Arc<Mutex<bool>>,
 }
 
 /// One account, the only one.
@@ -140,20 +142,39 @@ fn answer(path: &str) -> Option<String> {
         "repos/acme/web/pulls/41" => {
             r#"{"title":"Fix token refresh","body":"Stops the random logouts.\nAPP-12",
             "user":{"login":"dana"},"draft":false,
-            "head":{"ref":"fix-token","sha":"a1f9c3e0"},"base":{"ref":"main","sha":"0b"},
+            "head":{"ref":"fix-token","sha":"a1f9c3e0",
+            "repo":{"full_name":"acme/web"}},"base":{"ref":"main","sha":"0b"},
             "additions":3,"deletions":1,"changed_files":2,"mergeable_state":"clean"}"#
                 .to_owned()
         }
+        "repos/acme/web" => r#"{"allow_squash_merge":true,"allow_merge_commit":true,
+            "allow_auto_merge":true,"default_branch":"main"}"#
+            .to_owned(),
+        "repos/acme/web/rules/branches/main" => r#"[{"type":"pull_request",
+            "parameters":{"required_approving_review_count":1}},
+            {"type":"required_status_checks","parameters":{
+            "required_status_checks":[{"context":"build"}]}}]"#
+            .to_owned(),
         "repos/acme/web/pulls/41/files" => format!(
             r#"[{{"filename":"docs/login.md","status":"added","additions":2,
             "deletions":0,"patch":"@@ -0,0 +1,2 @@\n+one\n+two"}},
             {{"filename":"src/auth/token.rs","status":"modified","additions":1,
             "deletions":1,"patch":"{PATCH}"}}]"#
         ),
-        "repos/acme/web/commits/a1f9c3e0/check-runs" => r#"{"total_count":2,
+        "repos/acme/web/commits/a1f9c3e0/check-runs" => r#"{"total_count":3,
             "check_runs":[{"name":"build","status":"completed","conclusion":"success"},
-            {"name":"tests","status":"in_progress","conclusion":null}]}"#
+            {"name":"tests","status":"in_progress","conclusion":null},
+            {"name":"e2e","status":"completed","conclusion":"failure","id":777,
+            "app":{"slug":"github-actions"},
+            "details_url":"https://github.com/acme/web/actions/runs/55/job/777",
+            "started_at":"2026-12-23T08:00:00Z",
+            "completed_at":"2026-12-23T08:02:05Z"}]}"#
             .to_owned(),
+        "repos/acme/web/actions/jobs/777/logs" => {
+            "2026-12-23T08:01:00.0Z login page opens\n\
+             2026-12-23T08:01:59.0Z ##[error]assertion failed: logged in\n"
+                .to_owned()
+        }
         "repos/acme/web/commits/a1f9c3e0/status" => {
             r#"{"state":"failure","statuses":[{"context":"lint","state":"failure"}]}"#
                 .to_owned()
@@ -203,16 +224,47 @@ impl Host for Fake {
         } else {
             answer(path)
         };
+        let blocked = self.blocked.lock().is_ok_and(|blocked| *blocked);
         answered
+            .map(|answer| {
+                if blocked {
+                    answer.replace(
+                        r#""mergeable_state":"clean""#,
+                        r#""mergeable_state":"blocked""#,
+                    )
+                } else {
+                    answer
+                }
+            })
             .map(String::into_bytes)
             .ok_or_else(|| Error::Refused("Not Found (HTTP 404)".to_owned()))
     }
 
-    fn send(&self, path: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
+    fn send(
+        &self,
+        verb: Verb,
+        path: &str,
+        body: Option<&[u8]>,
+    ) -> Result<Vec<u8>, Error> {
         if let Ok(mut sent) = self.sent.lock() {
-            sent.push((path.to_owned(), String::from_utf8_lossy(body).into_owned()));
+            let body = String::from_utf8_lossy(body.unwrap_or_default());
+            sent.push((format!("{} {path}", verb.name()), body.into_owned()));
         }
         Ok(b"{}".to_vec())
+    }
+
+    fn merge_when_ready(
+        &self,
+        repository: &str,
+        number: u64,
+        method: &str,
+        commit: &str,
+    ) -> Result<(), Error> {
+        if let Ok(mut sent) = self.sent.lock() {
+            let what = format!("AUTO {repository}#{number} {method} {commit}");
+            sent.push((what, String::new()));
+        }
+        Ok(())
     }
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {

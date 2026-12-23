@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::gh::{Error, Host};
+use crate::gh::{Error, Host, Verb};
 use crate::inbox::is_repository;
 
 /// What a review decides.
@@ -177,7 +177,8 @@ pub fn send(
         comments,
     })
     .map_err(|_| Error::Unreadable("the review"))?;
-    match host.send(&format!("{path}/reviews"), &body) {
+    let path = format!("{path}/reviews");
+    match host.send(Verb::Post, &path, Some(&body)) {
         Ok(_) => Ok(()),
         // It may have arrived, so sending it again is for the person to decide.
         Err(Error::TooSlow) => Err(Error::Unconfirmed),

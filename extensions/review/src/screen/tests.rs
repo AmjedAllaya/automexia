@@ -86,7 +86,7 @@ fn a_pull_request_is_briefed_then_read_in_order() {
         "read at a1f9c3e",
         "by dana · fix-token → main",
         "+3 −1 in 2 files · about 1 min",
-        "Checks: 1 of 3 passed",
+        "Checks: 1 of 4 passed",
         "✗ lint failed",
         "… tests running",
         "✓ sam approved",
@@ -280,7 +280,10 @@ fn sent(host: &Fake) -> Vec<(String, serde_json::Value)> {
         .lock()
         .expect("a list")
         .iter()
-        .map(|(path, body)| (path.clone(), serde_json::from_str(body).expect("JSON")))
+        .map(|(what, body)| {
+            let body = serde_json::from_str(body).unwrap_or_default();
+            (what.clone(), body)
+        })
         .collect()
 }
 
@@ -336,7 +339,7 @@ fn a_comment_is_written_on_a_line_and_sent_with_the_review() {
     write(&mut model, &sources, "One question.");
     press(&mut model, &sources, &[Key::Down, Key::Down, Key::Enter]);
     let (path, body) = sent(&host).pop().expect("a review");
-    assert_eq!(path, "repos/acme/web/pulls/41/reviews");
+    assert_eq!(path, "POST repos/acme/web/pulls/41/reviews");
     assert_eq!(
         body,
         serde_json::json!({
@@ -423,4 +426,131 @@ fn comments_are_changed_removed_and_not_lost_by_leaving() {
     assert!(model.drafts.is_empty(), "{:?}", model.drafts);
     assert_eq!(model.key(&Key::Char('q')), Some(Effect::Quit));
     assert!(sent(&host).is_empty());
+}
+
+/// The merge screen of #41.
+fn merging(host: &Fake, sources: &[Source]) -> Model {
+    let mut model = listed(sources);
+    press(&mut model, sources, &[Key::Enter, Key::Char('m')]);
+    assert_eq!(model.mode, Mode::Merge, "{:?}", model.notice);
+    assert!(sent(host).is_empty());
+    model
+}
+
+#[test]
+fn a_merge_is_chosen_confirmed_and_done() {
+    let host = Fake::default();
+    let sources = vec![host.source("")];
+    let mut model = merging(&host, &sources);
+    let shown = screen(&mut model, 100, 20);
+    for part in [
+        "Merge #41 into main",
+        "✓ Nothing GitHub reports stands in the way.",
+        "▸ Squash and merge",
+        "  Merge commit",
+        "  [ ] delete fix-token",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    // Delete the branch too, then choose, and first say no.
+    press(
+        &mut model,
+        &sources,
+        &[Key::Char('G'), Key::Char(' '), Key::Char('g'), Key::Enter],
+    );
+    let asked = screen(&mut model, 100, 20);
+    assert!(
+        asked.contains("Squash and merge #41 into main? y / n"),
+        "{asked}"
+    );
+    press(&mut model, &sources, &[Key::Char('n')]);
+    assert!(sent(&host).is_empty());
+
+    press(&mut model, &sources, &[Key::Enter, Key::Char('y')]);
+    let done = sent(&host);
+    assert_eq!(done[0].0, "PUT repos/acme/web/pulls/41/merge");
+    assert_eq!(
+        done[0].1,
+        serde_json::json!({"sha": "a1f9c3e0", "merge_method": "squash"})
+    );
+    assert_eq!(done[1].0, "DELETE repos/acme/web/git/refs/heads/fix-token");
+    assert_eq!(model.mode, Mode::Inbox);
+    assert_eq!(
+        model.notice,
+        Some(Notice::Info("Merged acme/web#41.".to_owned()))
+    );
+    assert!(!screen(&mut model, 100, 16).contains("#41 Fix"));
+}
+
+#[test]
+fn a_blocked_merge_says_why_and_can_wait() {
+    let host = Fake::default();
+    *host.blocked.lock().expect("a flag") = true;
+    let sources = vec![host.source("")];
+    let mut model = merging(&host, &sources);
+    press(&mut model, &sources, &[Key::Enter]);
+    assert!(model.confirm.is_none());
+    assert_eq!(
+        model.notice,
+        Some(Notice::Error(
+            "Not yet: The repository's rules block it (o shows which).".to_owned()
+        ))
+    );
+    // The row under the two methods turns waiting on.
+    press(
+        &mut model,
+        &sources,
+        &[
+            Key::Down,
+            Key::Down,
+            Key::Char(' '),
+            Key::Char('g'),
+            Key::Enter,
+        ],
+    );
+    press(&mut model, &sources, &[Key::Char('y')]);
+    assert_eq!(sent(&host)[0].0, "AUTO acme/web#41 --squash a1f9c3e0");
+}
+
+#[test]
+fn commits_that_were_not_read_are_not_merged() {
+    let (mut model, host, sources) = opened();
+    press(&mut model, &sources, &[Key::Enter]);
+    *host.pushed.lock().expect("a flag") = true;
+    press(&mut model, &sources, &[Key::Char('m')]);
+    assert_eq!(model.mode, Mode::Brief);
+    assert_eq!(
+        model.notice,
+        Some(Notice::Error(
+            "New commits arrived since you read it. R reads them first.".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn a_failed_check_shows_its_log_and_runs_again() {
+    let (mut model, host, sources) = opened();
+    press(&mut model, &sources, &[Key::Enter, Key::Char('C')]);
+    let list = screen(&mut model, 100, 16);
+    for part in ["▸ ✗ e2e  2m 5s", "  ✗ lint", "  … tests", "  ✓ build"] {
+        assert!(list.contains(part), "{part}\n{list}");
+    }
+    press(&mut model, &sources, &[Key::Enter]);
+    let log = screen(&mut model, 100, 16);
+    for part in ["login page opens", "error: assertion failed: logged in"] {
+        assert!(log.contains(part), "{part}\n{log}");
+    }
+    press(&mut model, &sources, &[Key::Escape, Key::Down, Key::Enter]);
+    assert_eq!(model.mode, Mode::Checks);
+    assert!(
+        matches!(&model.notice, Some(Notice::Info(text)) if text.contains("Actions"))
+    );
+
+    press(&mut model, &sources, &[Key::Char('r')]);
+    assert!(sent(&host).is_empty());
+    press(&mut model, &sources, &[Key::Char('y')]);
+    assert_eq!(
+        sent(&host)[0].0,
+        "POST repos/acme/web/actions/runs/55/rerun-failed-jobs"
+    );
 }
