@@ -50,6 +50,7 @@ pub mod screen;
 pub mod submit;
 pub mod suggest;
 pub mod threads;
+pub mod trial;
 
 #[cfg(test)]
 mod fixtures;

@@ -146,6 +146,33 @@ back. Commits are only read here: comments, viewed marks and your review belong
 to the whole change. The first 100 commits are listed, and Azure DevOps commits
 are read on the web (`o`).
 
+## Trying a change
+
+Reading a change does not show that it works. Start `automexia review` inside a
+clone of the repository, press `t` on the summary and type the command that
+tries it, such as `cargo test`. The screen shows the command, who wrote the
+code and which commit it is, and warns when it comes from a copy of the
+repository. Only `y` starts it.
+
+Automexia then makes a fresh copy of exactly the commit you are reading, as a
+Git worktree, runs the command there and removes the copy afterwards. Your own
+files and branches are not touched. The output appears as it arrives; `x` stops
+the program and everything it started, `Esc` leaves it running while you read,
+and leaving the screen ends it. The result shows on the summary, and `t` on the
+screen that sends your review adds it to your words. The command is remembered
+for each repository.
+
+> **This runs someone else's code on your computer, as you.** It can read your
+> files and use your network. Variables whose names look like secrets, such as
+> `GH_TOKEN`, `AWS_SECRET_ACCESS_KEY` or `SSH_AUTH_SOCK`, are not passed on,
+> but the copy is not a sandbox. Read the change first, above all when you do
+> not know who wrote it.
+
+The command is one program with its arguments. Quotes keep words together, and
+there is no shell, so put several steps in a script and run that. The program
+gets no input. The copy holds only what Git holds: nothing is installed, and
+submodules are not fetched. Your clone's Git hooks do not run for the copy.
+
 ## Conversations
 
 Comments on lines show under their line, with the replies under each; a

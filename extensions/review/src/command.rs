@@ -14,6 +14,7 @@ use crate::accounts::{Installed, NONE_FOUND};
 use crate::forge::Source;
 use crate::screen::{self, model::Model, view};
 use crate::suggest::{Files, Suggestions};
+use crate::trial::Trials;
 
 /// The command word the application routes to this extension.
 pub const NAME: &str = "review";
@@ -32,6 +33,8 @@ pub struct HostFacts {
     pub open_address: fn(&str) -> io::Result<()>,
     /// Where comments drafted by AI apps wait.
     pub drafts: fn() -> Option<PathBuf>,
+    /// Where copies are made to try a change, and its commands remembered.
+    pub trials: fn() -> Option<PathBuf>,
     /// How private files are handled.
     pub files: Files,
 }
@@ -126,7 +129,8 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
         return Ok(());
     }
     let drafts = (host.drafts)().map(|folder| Suggestions::new(folder, host.files));
-    screen::run(|| installed.accounts(open), drafts)
+    let trials = (host.trials)().map(|folder| Trials::new(folder, host.files));
+    screen::run(|| installed.accounts(open), drafts, trials)
         .map_err(|error| format!("The screen stopped: {error}"))
 }
 
@@ -140,6 +144,7 @@ mod tests {
             present_help: str::to_owned,
             open_address: |_| Ok(()),
             drafts: || None,
+            trials: || None,
             files: crate::fixtures::files(),
         }
     }

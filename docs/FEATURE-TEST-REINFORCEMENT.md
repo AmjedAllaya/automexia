@@ -1708,6 +1708,14 @@ with the account that listed it. Drive the keys from the list, through a search,
 to a viewed change against a made-up GitHub, at narrow and short sizes. A real
 account, Windows consoles and macOS terminals remain external evidence.
 
+Trying a change runs a stranger's code. Prove with real repositories that
+nothing starts without `y`, that the copy holds the commit being read and is
+removed after success, failure and leaving, that the clone and its hooks stay
+untouched, that stopping ends what the program started, that variables which
+sign in are not passed on and that output cannot control the terminal. A commit
+name from a service must never be read as a Git option. Ending a process tree
+on Windows and macOS remains external evidence.
+
 ### chats
 
 Saved chats are private and their export files are written by others, so treat

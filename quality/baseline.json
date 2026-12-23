@@ -235,6 +235,28 @@
       "unsafe_keywords": 0,
       "unwrap": 0
     },
+    "extensions/chats": {
+      "allow_dead_code": 0,
+      "expect": 0,
+      "long_files": 0,
+      "long_functions": 0,
+      "os_cfg": 0,
+      "panic": 0,
+      "print_calls": 0,
+      "unsafe_keywords": 0,
+      "unwrap": 0
+    },
+    "extensions/connector": {
+      "allow_dead_code": 0,
+      "expect": 0,
+      "long_files": 0,
+      "long_functions": 0,
+      "os_cfg": 0,
+      "panic": 0,
+      "print_calls": 0,
+      "unsafe_keywords": 0,
+      "unwrap": 0
+    },
     "extensions/devops-aws": {
       "allow_dead_code": 0,
       "expect": 0,
@@ -321,6 +343,17 @@
       "panic": 0,
       "print_calls": 0,
       "unsafe_keywords": 28,
+      "unwrap": 0
+    },
+    "extensions/review": {
+      "allow_dead_code": 0,
+      "expect": 0,
+      "long_files": 0,
+      "long_functions": 0,
+      "os_cfg": 3,
+      "panic": 0,
+      "print_calls": 0,
+      "unsafe_keywords": 0,
       "unwrap": 0
     },
     "librio": {
