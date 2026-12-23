@@ -87,10 +87,15 @@ fn each_conflict_takes_a_side_by_name_and_the_merge_is_committed() {
     repo.press(&mut session, &[Key::Escape, Key::Char(' ')]);
     assert!(!session.model.status.has_conflicts());
     repo.press(&mut session, &[Key::Char('C')]);
-    assert!(matches!(session.model.mode, Mode::Message { .. }));
-    session.model.key(Key::Char('M'));
+    assert!(matches!(
+        &session.model.mode,
+        Mode::Message { area, .. } if area.text == "Merge branch 'side'"
+    ));
     repo.press(&mut session, &[Key::Control('s')]);
-    assert_eq!(repo.git(&["log", "-1", "--format=%s"]), "M");
+    assert_eq!(
+        repo.git(&["log", "-1", "--format=%s"]),
+        "Merge branch 'side'"
+    );
     assert_eq!(repo.git(&["rev-list", "--count", "--merges", "HEAD"]), "1");
     assert_eq!(session.model.findings.unfinished, None);
 }
