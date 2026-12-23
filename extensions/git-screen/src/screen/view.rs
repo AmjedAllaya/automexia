@@ -477,7 +477,7 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 35] = [
+pub const HELP: [(&str, &str, &str); 36] = [
     ("j k ↑ ↓", "Move", ""),
     ("1 2 3 4", "Changes, history, branches, stashes", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
@@ -533,6 +533,7 @@ pub const HELP: [(&str, &str, &str); 35] = [
     ("y", "History: copy the commit here", "git cherry-pick"),
     ("b", "Who last changed each line of a file", "git blame"),
     ("i", "History: tidy the commits from here", "git rebase -i"),
+    ("w", "Branches: a folder of its own", "git worktree add"),
     (
         "d D",
         "Branches: delete one, or all merged",
@@ -602,7 +603,7 @@ fn fixed_hints(model: &Model) -> &'static str {
             if model.focus == Focus::Diff {
                 "j k scroll   esc back   ? keys"
             } else {
-                "space switch  n new  r rebase  u update  M merge  d delete  ? keys"
+                "space switch  n new  w folder  r rebase  u update  M merge  d delete  ?"
             }
         }
         Mode::Browse if model.view == View::Stashes => {

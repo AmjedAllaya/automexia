@@ -67,6 +67,7 @@ the change one at a time.
 | `y` | In the history: copy the commit onto your branch, after asking | `git cherry-pick` |
 | `b` | Show who last changed each line of the file | `git blame` |
 | `i` | In the history: tidy your commits from the selected one | `git rebase -i` |
+| `w` | In the branches: give the branch a folder of its own, or open it | `git worktree add` |
 | `/` | In the history: search | `git log` |
 | `a` | In the history: show every branch | `git log --all` |
 | `t` | In the history: revert the commit, after asking | `git revert` |
@@ -246,6 +247,20 @@ newest first, with its files and changes beside it.
 When an entry clashes with your files it stays in the list, and the files show
 as conflicts.
 
+## A folder per branch
+
+A worktree is another folder of the same repository with another branch checked
+out, so two pieces of work, yours and an agent's for example, do not disturb
+each other.
+
+- `w` on a branch makes a folder for it beside the main one, named after both,
+  such as `shop-fix-login`. Your own files stay as they are.
+- The branch list says `in shop-fix-login`. `Space` or `w` there shows that
+  folder on this screen; the top line names the folder you are in.
+- `d` on such a branch removes its folder and keeps the branch. Git refuses
+  while the folder has changes that would be lost.
+- `z` removes a folder you made, or makes a removed one again.
+
 ## Warnings
 
 The second line lists what deserves a look before you commit or push:
@@ -307,5 +322,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Worktrees, submodules and pull requests are not part of this screen. Use
-`git` for them.
+Submodules and pull requests are not part of this screen. Use `git` for
+them.
