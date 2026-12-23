@@ -29,6 +29,7 @@ mod configuration;
 mod console;
 mod environment;
 mod facts;
+mod past;
 mod settings;
 mod setup;
 mod tools;
