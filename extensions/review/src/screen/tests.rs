@@ -593,3 +593,38 @@ fn a_conversation_is_answered_and_resolved() {
     assert!(screen(&mut model, 100, 30)
         .contains("0 open conversations on the lines · 1 resolved"));
 }
+
+#[test]
+fn a_merge_request_sits_beside_pull_requests_and_is_read_the_same_way() {
+    let github = Fake::default();
+    let gitlab = crate::gitlab::fixtures::Fake::default();
+    let sources = vec![github.source(""), gitlab.source()];
+    let mut model = listed(&sources);
+    let shown = screen(&mut model, 100, 24);
+    for part in [
+        "#41 Fix token refresh",
+        "!7 Change 7",
+        "acme/tools/web · sam",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    typed(&mut model, &sources, "acme/tools/web!7");
+    assert_eq!((model.mode, model.account), (Mode::Brief, 1));
+    let shown = screen(&mut model, 100, 30);
+    for part in ["acme/tools/web !7", "Fix token refresh", "✗ e2e"] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    // The web opens on the service it is on.
+    press(&mut model, &sources, &[Key::Char('o')]);
+    assert_eq!(gitlab.told(), ["BROWSE acme/tools/web!7".to_owned()]);
+    assert_eq!(github.browsed.lock().expect("a list").len(), 0);
+}
+
+#[test]
+fn with_no_account_the_screen_says_how_to_sign_in() {
+    let model = listed(&[]);
+    assert!(matches!(
+        &model.notice,
+        Some(Notice::Error(text)) if text.contains("glab auth login")
+    ));
+}

@@ -2,6 +2,8 @@
 
 use std::hint::black_box;
 
+use automexia_review::forge::{Error, Forge, Verb};
+use automexia_review::gitlab::{Api, GitLab};
 use automexia_review::inbox::State;
 use automexia_review::pull::{ChangedFile, PullRequest};
 use automexia_review::screen::content;
@@ -50,6 +52,79 @@ fn pull(lines: usize) -> PullRequest {
     }
 }
 
+/// A GitLab with a merge request of 100 files and 100 conversations.
+struct Large {
+    request: Vec<u8>,
+    diffs: Vec<u8>,
+    discussions: Vec<u8>,
+}
+
+impl Large {
+    fn new() -> Self {
+        let request = br#"{"title":"Add values","source_branch":"values",
+            "target_branch":"main","sha":"a1f9c3e0","state":"opened"}"#;
+        let diffs: Vec<String> = (0..100)
+            .map(|index| {
+                let lines = "+let value = 1;\\n".repeat(50);
+                format!(
+                    r#"{{"old_path":"src/{index}.rs","new_path":"src/{index}.rs",
+                    "new_file":true,"diff":"@@ -0,0 +1,50 @@\\n{lines}"}}"#
+                )
+            })
+            .collect();
+        let discussions: Vec<String> = (0..100)
+            .map(|index| {
+                format!(
+                    r#"{{"id":"d{index}","notes":[{{"id":{index},
+                    "body":"A remark worth reading.","resolvable":true,
+                    "author":{{"username":"sam"}},
+                    "position":{{"new_path":"src/{index}.rs","new_line":3}}}}]}}"#
+                )
+            })
+            .collect();
+        Self {
+            request: request.to_vec(),
+            diffs: format!("[{}]", diffs.join(",")).into_bytes(),
+            discussions: format!("[{}]", discussions.join(",")).into_bytes(),
+        }
+    }
+}
+
+impl Api for &'static Large {
+    fn get(&self, path: &str, _: &[(&str, &str)]) -> Result<Vec<u8>, Error> {
+        match path.rsplit('/').next() {
+            Some("diffs") => Ok(self.diffs.clone()),
+            Some("discussions") => Ok(self.discussions.clone()),
+            Some("reviewers") => Ok(b"[]".to_vec()),
+            Some("approvals") => Ok(b"{}".to_vec()),
+            _ => Ok(self.request.clone()),
+        }
+    }
+
+    fn send(&self, _: Verb, _: &str, _: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+        Ok(b"{}".to_vec())
+    }
+
+    fn browse(&self, _: &str, _: u64) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+fn read_merge_request(criterion: &mut Criterion) {
+    let large: &'static Large = Box::leak(Box::new(Large::new()));
+    let gitlab = GitLab {
+        api: Box::new(large),
+        user: "dana".to_owned(),
+    };
+    criterion.bench_function("read_merge_request_100_files", |bencher| {
+        bencher.iter(|| {
+            gitlab
+                .load(black_box("acme/web"), 7)
+                .map(|pull| pull.files.len())
+        });
+    });
+}
+
 fn review(criterion: &mut Criterion) {
     let long = pull(5_000);
     criterion.bench_function("lay_out_change_of_5000_lines", |bencher| {
@@ -74,5 +149,5 @@ fn review(criterion: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, review);
+criterion_group!(benches, review, read_merge_request);
 criterion_main!(benches);

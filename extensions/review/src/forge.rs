@@ -136,7 +136,7 @@ pub struct Found {
 }
 
 /// One signed-in account on one service.
-pub trait Forge: Sync {
+pub trait Forge: Send + Sync {
     fn kind(&self) -> Kind;
 
     /// Pull requests waiting for this account, its own and those it takes
