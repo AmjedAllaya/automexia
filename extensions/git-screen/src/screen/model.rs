@@ -198,6 +198,8 @@ pub enum Effect {
     /// Ask what undoing this step of the journal would change.
     PreviewUndo(Box<Step>),
     Undo(Box<Step>),
+    /// Delete what the screen keeps about this repository.
+    ForgetStored,
     Edit(RepoPath),
     /// Keep a message that was not committed.
     KeepDraft(String),
@@ -837,6 +839,23 @@ impl Model {
 
     fn timeline(&mut self, key: Key, selected: usize) -> Option<Effect> {
         let last = self.steps.len().saturating_sub(1);
+        if key == Key::Char('x') {
+            // Saying no returns to the list.
+            self.confirm(
+                "Forget the undo history and the kept commit message?".to_owned(),
+                vec![
+                    "What this screen did in this repository can no longer be undone \
+                     here."
+                        .to_owned(),
+                    "Your files, commits and branches are not changed.".to_owned(),
+                    "Git removes the saved copies of discarded files later, on its \
+                     own."
+                        .to_owned(),
+                ],
+                Effect::ForgetStored,
+            );
+            return None;
+        }
         self.mode = match key {
             Key::Char('j') | Key::Down => Mode::Timeline {
                 selected: (selected + 1).min(last),

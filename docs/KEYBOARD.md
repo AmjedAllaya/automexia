@@ -522,3 +522,11 @@ custom overrides retain precedence. It is inactive in alternate-screen, search,
 and Vi modes. Pinned Ghostty profile triggers are unchanged. `Ctrl+K` retains
 its existing shell behavior. Selection opens a review, not a network connection;
 see [SSH picker availability](user-guide/connection-hub-and-ssh.md#ssh-connection-picker).
+
+## Git screen command
+
+The classic profile adds `Ctrl+Shift+G` (Windows/Linux/BSD) or `Cmd+Shift+G`
+(macOS) for **Git screen**, also in the command palette. `OpenGitScreen` is a
+configurable action. It is inactive in alternate-screen, search and Vi modes. It
+starts the screen in a new tab and writes nothing to the current pane; see the
+[Git screen guide](user-guide/git-screen.md).

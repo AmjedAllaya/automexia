@@ -8,9 +8,9 @@ use rio_backend::event::{EventListener, RioEvent};
 use std::path::{Path, PathBuf};
 
 /// Where the pane that printed a link is.
-struct Pane {
-    cwd: Option<PathBuf>,
-    distribution: Option<String>,
+pub(super) struct Pane {
+    pub(super) cwd: Option<PathBuf>,
+    pub(super) distribution: Option<String>,
 }
 
 fn warning(reason: &'static str) -> RioError {
@@ -80,7 +80,7 @@ impl Screen<'_> {
             .integration_scope_active()
     }
 
-    fn local_pane(&self) -> Result<Pane, &'static str> {
+    pub(super) fn local_pane(&self) -> Result<Pane, &'static str> {
         // A remote shell's files are not on this computer.
         if self.pane_is_remote() {
             return Err(file_link::REMOTE);

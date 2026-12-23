@@ -231,6 +231,11 @@ const SHORTCUT_APPEARANCE: &str = "Alt+Shift+T";
 const SHORTCUT_CONNECTION_HUB: &str = "Cmd+Shift+H";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_CONNECTION_HUB: &str = "Ctrl+Shift+H";
+const SHORTCUT_GIT_SCREEN: &str = if cfg!(target_os = "macos") {
+    "Cmd+Shift+G"
+} else {
+    "Ctrl+Shift+G"
+};
 #[cfg(target_os = "macos")]
 const SHORTCUT_SSH_PICKER: &str = "Cmd+Shift+J";
 #[cfg(not(target_os = "macos"))]
@@ -315,6 +320,7 @@ enum CommandIcon {
     QuickActions,
     Connections,
     SshConnect,
+    GitBranch,
     Extension,
     Font,
     TabColor,
@@ -666,6 +672,10 @@ fn command_presentation(action: PaletteAction) -> RowPresentation {
             icon: CommandIcon::SshConnect,
             accent: UiAccent::Cyan,
         },
+        OpenGitScreen => RowPresentation {
+            icon: CommandIcon::GitBranch,
+            accent: UiAccent::Cyan,
+        },
         OpenConnections => RowPresentation {
             icon: CommandIcon::Connections,
             accent: UiAccent::Blue,
@@ -955,6 +965,11 @@ const COMMANDS: &[Command] = &[
         title: "Connect… (SSH)",
         shortcut: SHORTCUT_SSH_PICKER,
         action: PaletteAction::OpenSshPicker,
+    },
+    Command {
+        title: "Git screen",
+        shortcut: SHORTCUT_GIT_SCREEN,
+        action: PaletteAction::OpenGitScreen,
     },
     Command {
         title: "Connection Hub",
@@ -2268,6 +2283,14 @@ fn draw_command_icon(
             canvas.line(6.0, 7.0, 10.0, 11.0);
             canvas.line(10.0, 11.0, 6.0, 15.0);
             canvas.line(12.0, 15.0, 17.0, 15.0);
+        }
+        CommandIcon::GitBranch => {
+            canvas.outline(4.0, 2.0, 6.0, 6.0, 3.0);
+            canvas.outline(4.0, 14.0, 6.0, 6.0, 3.0);
+            canvas.outline(13.0, 4.0, 6.0, 6.0, 3.0);
+            canvas.line(7.0, 8.0, 7.0, 14.0);
+            canvas.line(16.0, 10.0, 16.0, 11.0);
+            canvas.line(16.0, 11.0, 7.0, 14.0);
         }
         CommandIcon::Connections => {
             canvas.outline(2.0, 3.0, 18.0, 6.0, 2.5);

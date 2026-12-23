@@ -415,6 +415,7 @@ impl<'host> Session<'host> {
                 return Ok(None);
             }
             Effect::Undo(step) => self.undo(&step, terminal)?,
+            Effect::ForgetStored => self.forget_stored()?,
             Effect::Edit(path) => return self.edit(&path, terminal).map(|()| None),
             Effect::KeepDraft(draft) => {
                 self.keep_draft(&draft)?;
@@ -425,6 +426,14 @@ impl<'host> Session<'host> {
             }
         };
         Ok(Some(message))
+    }
+
+    fn forget_stored(&mut self) -> Result<String, Failure> {
+        self.journal.clear()?;
+        self.keep_draft("")?;
+        self.model.draft.clear();
+        actions::forget_message(&self.git)?;
+        Ok("The undo history and kept messages were removed.".to_owned())
     }
 
     fn begin_amend(&mut self) -> Result<(), Failure> {

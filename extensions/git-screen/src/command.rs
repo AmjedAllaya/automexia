@@ -2,7 +2,7 @@
 //! host.
 
 use std::ffi::OsString;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use automexia_extension_api::integration::{CommandProvider, CommandSurface};
@@ -40,6 +40,10 @@ pub struct Arguments {
     /// Print the changed files as plain text instead of opening the screen.
     #[arg(long)]
     pub plain: bool,
+    /// If the screen cannot open, show why and wait for Enter. A tab made for
+    /// the screen would otherwise close before the reason could be read.
+    #[arg(long)]
+    pub wait: bool,
 }
 
 struct Provider {
@@ -79,10 +83,22 @@ impl CommandProvider for Provider {
             Ok(()) => 0,
             Err(message) => {
                 let _ = writeln!(io::stderr(), "Error: {message}");
+                if arguments.wait {
+                    hold(&mut io::stdin().lock(), &mut io::stderr().lock());
+                }
                 1
             }
         }
     }
+}
+
+/// Keep the reason in view until the person presses Enter. Input that has
+/// ended is not waited for.
+fn hold(input: &mut impl BufRead, output: &mut impl Write) {
+    let _ = write!(output, "Press Enter to close. ");
+    let _ = output.flush();
+    let mut line = Vec::new();
+    let _ = input.read_until(b'\n', &mut line);
 }
 
 fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
@@ -139,13 +155,26 @@ mod tests {
         let arguments = Arguments {
             folder: None,
             plain: true,
+            wait: false,
         };
         assert!(open(&off, &arguments).unwrap_err().contains("turned off"));
         let folder = tempfile::tempdir().expect("a folder");
         let missing = Arguments {
             folder: Some(folder.path().join("nothing")),
             plain: true,
+            wait: false,
         };
         assert!(open(&host(|| true), &missing).is_err());
+    }
+
+    #[test]
+    fn a_tab_made_for_the_screen_keeps_its_reason_until_enter() {
+        let mut shown = Vec::new();
+        let mut input: &[u8] = b"\nleft for later";
+        hold(&mut input, &mut shown);
+        assert_eq!(shown, b"Press Enter to close. ");
+        assert_eq!(input, b"left for later");
+        let mut ended: &[u8] = b"";
+        hold(&mut ended, &mut Vec::new());
     }
 }
