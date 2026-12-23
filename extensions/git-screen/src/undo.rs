@@ -78,6 +78,13 @@ pub enum Record {
         before: FileState,
         after: FileState,
     },
+    /// A side of a conflict was taken in a file.
+    Take {
+        path: RepoPath,
+        before: FileState,
+        after: FileState,
+        side: String,
+    },
     Index {
         paths: Vec<PathIndex>,
         what: String,
@@ -120,6 +127,7 @@ impl Record {
     pub fn title(&self) -> String {
         let text = match self {
             Self::Discard { path, .. } => format!("discarded {}", path.shown()),
+            Self::Take { path, side, .. } => format!("took {side} in {}", path.shown()),
             Self::Index { what, .. } => what.clone(),
             Self::Commit { amend, summary, .. } => {
                 let verb = if *amend { "changed commit" } else { "commit" };
@@ -405,6 +413,12 @@ pub fn preview(git: &Git, step: &Step) -> Result<Preview, Failure> {
             path,
             after,
             before,
+        }
+        | Record::Take {
+            path,
+            after,
+            before,
+            ..
         } => {
             let mut detail = vec![match before {
                 FileState::Absent => format!("{} will be removed.", path.shown()),
@@ -483,6 +497,12 @@ pub fn apply(git: &Git, journal: &mut Journal, step: &Step) -> Result<String, Fa
             path,
             before,
             after,
+        }
+        | Record::Take {
+            path,
+            before,
+            after,
+            ..
         } => {
             let current = actions::file_state(git, path)?;
             actions::restore_state(git, path, before)?;

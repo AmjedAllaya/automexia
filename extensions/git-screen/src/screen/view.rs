@@ -3,6 +3,8 @@
 //! Every state is told by a symbol or a word as well as a colour, so the screen
 //! reads the same without colour. Narrow panes show one panel at a time.
 
+use std::borrow::Cow;
+
 use crate::diff::{DiffLine, LineKind};
 use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
 use crate::screen::{branches_view, history_view};
@@ -138,8 +140,12 @@ fn warnings(model: &Model) -> Line {
     if conflicts > 0 {
         found.push(format!("{conflicts} in conflict"));
     }
-    if let Some(operation) = model.findings.unfinished {
-        found.push(format!("{operation} not finished"));
+    match model.findings.unfinished {
+        Some("bisect") => found.push("bisect not finished: X ends it".to_owned()),
+        Some(operation) => {
+            found.push(format!("{operation} not finished: C goes on, X aborts"));
+        }
+        None => {}
     }
     if let Some(first) = model.findings.secrets.first() {
         let more = model.findings.secrets.len() - 1;
@@ -279,6 +285,8 @@ pub(super) fn diff_line(entry: &DiffLine) -> Line {
         LineKind::Note => Style::Dim,
         LineKind::File => Style::Title,
         LineKind::Context => Style::Plain,
+        LineKind::Ours => Style::Added,
+        LineKind::Theirs => Style::Hunk,
     };
     line(style, entry.text.clone())
 }
@@ -464,7 +472,7 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 23] = [
+pub const HELP: [(&str, &str, &str); 27] = [
     ("j k ↑ ↓", "Move", ""),
     ("1 2 3", "Show changes, history or branches", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
@@ -480,6 +488,10 @@ pub const HELP: [(&str, &str, &str); 23] = [
         "git add / git reset",
     ),
     ("c", "Commit what is staged", "git commit"),
+    ("o t b", "In a conflict: take one side or both", ""),
+    ("n N", "In a conflict: next or previous one", ""),
+    ("C", "Go on with a merge or rebase", "git rebase --continue"),
+    ("X", "Abort a merge or rebase", "git merge --abort"),
     (
         "A",
         "Change the last commit, before pushing",
@@ -538,7 +550,25 @@ fn help(scroll: usize, columns: usize, rows: usize) -> Vec<Line> {
         .collect()
 }
 
-fn key_hints(model: &Model) -> &'static str {
+fn key_hints(model: &Model) -> Cow<'static, str> {
+    if model.mode == Mode::Browse
+        && model.view == View::Changes
+        && model.focus == Focus::Diff
+    {
+        if let Some(conflict) = &model.diff.conflict {
+            let block = conflict.at(model.line);
+            if let Some(names) = conflict.names.get(block) {
+                return Cow::Owned(format!(
+                    "o {}   t {}   b both   n next   e edit   esc back",
+                    names.first, names.second
+                ));
+            }
+        }
+    }
+    Cow::Borrowed(fixed_hints(model))
+}
+
+fn fixed_hints(model: &Model) -> &'static str {
     match &model.mode {
         Mode::Message { .. } => "ctrl+s commit   enter new line   esc back",
         Mode::Confirm { .. } => "y yes   n no",
@@ -661,7 +691,11 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
     let mut lines = vec![top, warnings(model), rule.clone()];
     let mut body = body.into_iter();
     lines.extend((0..body_rows).map(|_| body.next().unwrap_or_default()));
-    lines.extend([rule, notice, line(Style::Dim, key_hints(model))]);
+    lines.extend([
+        rule,
+        notice,
+        line(Style::Dim, key_hints(model).into_owned()),
+    ]);
     lines.truncate(rows);
     Frame {
         lines: lines
