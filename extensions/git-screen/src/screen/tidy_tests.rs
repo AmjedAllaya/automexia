@@ -142,3 +142,27 @@ fn shared_commits_of_main_and_merges_are_left_alone() {
     tidy_from(&mut repo, &mut session, "Merge work");
     assert!(said(&session).1.contains("merge"), "{:?}", said(&session));
 }
+
+#[test]
+#[ignore = "benchmark: run with --release -- --ignored --nocapture"]
+fn benchmark_listing_the_most_commits_tidied() {
+    let repo = Repo::with_remote();
+    repo.git(&["checkout", "--quiet", "-b", "work"]);
+    for number in 0..crate::tidy::MAX_TIDIED {
+        commit(
+            &repo,
+            "n.txt",
+            &format!("{number}\n"),
+            &format!("Step {number}"),
+        );
+    }
+    let oldest = repo.git(&["rev-parse", "HEAD~99"]);
+    let session = repo.open();
+    let rounds: u32 = 50;
+    let start = std::time::Instant::now();
+    for _ in 0..rounds {
+        let plan = crate::tidy::read(&session.git, &oldest).expect("a plan");
+        assert_eq!(plan.items.len(), crate::tidy::MAX_TIDIED);
+    }
+    println!("{:?} to list 100 commits", start.elapsed() / rounds);
+}
