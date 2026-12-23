@@ -17,7 +17,7 @@ it does not waive any test or signing requirement for either channel.
 | Area | Source/local status | Remaining external evidence |
 |---|---|---|
 | Ordinary PR policy, Rust quality, dependency security | Implemented, mutation-tested, and passed in exact-commit run `33593759776` | Repeat on every changed commit; native and controlled evidence remains separate |
-| Native Windows compile check | Implemented and mutation-tested: every PR and push to `main` runs `cargo check --workspace --all-targets --locked` on the standard Windows runner | The first hosted run, its cache behavior, and the Actions minutes it uses are observed on GitHub, not claimed here |
+| Native Windows compile check | Implemented and mutation-tested: every PR and push to `main` runs `cargo check --workspace --all-targets --locked` on the standard Windows runner, then the `teletypewriter` library tests (ConPTY pipes, launch and teardown) | The first hosted run, its cache behavior, and the Actions minutes it uses are observed on GitHub, not claimed here |
 | Native macOS compile check | Implemented and mutation-tested: every PR and push to `main` runs the same locked workspace compile on the standard `macos-26` (arm64) runner | Its hosted run, cache behavior, and runner minutes are observed on GitHub, not claimed here; the Intel architecture is compiled only in release gates |
 | Pull request policy (title, sign-off, changelog, documentation, tests, protected-path review) | Implemented, mutation-tested and exercised end to end against real Git history; the protected-path review reports by default and blocks only when the repository opts in | A second independent reviewer must exist before blocking mode can be satisfied; the first hosted run is observed on GitHub, not claimed here |
 | Internal release validation | Implemented and mutation-tested | A real internal `release/X.Y.Z` PR must run it |
@@ -385,22 +385,21 @@ pull request paging and both modes against an in-memory GitHub.
 
 ## Main policy
 
-`ci.yml` keeps one concurrency group per branch and never cancels a running run
-of `main`. GitHub still replaces an older *pending* run in a group with a newer
-one, so when merges land close together the older commit's run is cancelled
-before it starts. On 2026-12-11 five of the seven commits around the command-count
-failure had no completed run. Two pull requests had each passed on their own
-base, their merge was red, and no run on that merge commit said so; the failure
-surfaced several merges later on someone else's pull request.
+`ci.yml` gives every commit on `main` its own concurrency group, so a newer
+merge never cancels the run that retests an older one. Pull requests keep one
+group each, and a newer push replaces the running check. Before this, `main`
+shared one group: GitHub kept only the newest pending run, so when merges landed
+close together the older commits were never retested. On 2026-12-11 five of the
+seven commits around the command-count failure had no completed run.
 
-`main-policy.yml` closes that gap for the part of CI that catches this kind of
-failure. It runs on every push to `main` in a concurrency group named for the
-commit, so no run is ever replaced, and it executes the same Python policy
+`main-policy.yml` reports the most common failure of this kind early, because it
+needs only a hosted Linux runner. It runs on every push to `main` in a
+concurrency group named for the commit, and it executes the same Python policy
 commands as the `Repository and workflow policy` job in `ci.yml`: the Action pin
 check, the free-plan contract, the assurance policies, `validate_repository.py`
 and the complete `tools/ci` unittest suite. It leaves out the steps that download
 tools (actionlint, zizmor, Semgrep) and everything that compiles; the full CI run
-still covers those when it is not cancelled.
+covers those.
 
 - A red run is attached to the commit that caused it, so the culprit is the commit
   shown, not the next pull request to fail.
@@ -670,6 +669,40 @@ therefore hide an order- or load-dependent test: it surfaces as a failure that
 names the test, and the override above is the quick way to separate a
 parallelism effect from an ordinary regression.
 
+## Moved source files
+
+Many checks and contracts name a source file by path, so moving code used to mean
+editing every one of those lists. Instead, record a move once in
+[`tools/ci/source-map.toml`](../tools/ci/source-map.toml):
+
+```toml
+[moved]
+"old-crate/src/path.rs" = "shared-crate/src/path.rs"
+```
+
+The left side stays the file's name in the checks and contracts, and the right
+side is where it is now. Cargo and `rustc` do not read this file, so update `mod`
+declarations and manifests as usual. The map only follows `.rs` files.
+
+`validate_repository.py` rejects an entry whose new file is missing, whose old
+path still holds a file, that chains two moves, or that points two names at one
+file. A recorded move needs Python 3.12 or newer, which the hosted runners use.
+
+A new or changed script follows moves when it takes the checkout root from
+`tools/ci/source_map.py`:
+
+- take `REPOSITORY`, or `SourceTree.at(...)`, as the root, then join names onto
+  it as usual;
+- pass a file found by listing a directory through `logical_name` or
+  `logical_path` before comparing it with a checked name;
+- use `find` instead of `glob` for a naming convention, and `copy_tree` to copy
+  sources into a test fixture.
+
+`test_source_map.py` moves five referenced files in a temporary copy, changes
+only the map and runs the repository checks on it. It also rejects a script that
+names a source file and builds its own root. Checks that look for particular text
+inside a file still need that text, wherever the file is.
+
 ## Checker and mutation ownership
 
 - `.github/scripts/check_action_pins.py` bounds workflow count/bytes, rejects
@@ -823,6 +856,28 @@ opened by an automation account whose login ends in `[bot]`, such as Dependabot,
 cannot certify the sign-off or write a fragment, so those rules do not apply to
 it; its title and protected-path review are still checked, and
 `.github/dependabot.yml` gives its titles a Conventional Commits prefix.
+
+### AI-assistant attribution
+
+The same job then runs `tools/ci/check_attribution.py`, which refuses credit
+given to Anthropic's Claude: a `claude/` branch prefix, an assistant author or
+committer identity, `Co-Authored-By`, sign-off and session trailers, a
+"Generated with" footer, and session or project links in the title, the
+description, commit messages or added lines. Naming Claude Code as a supported
+product passes. A person called Claude with their own email address passes.
+
+The job runs the checker as it is in the base commit, so a pull request cannot
+weaken the rule and pass it in one step. No label exempts a pull request.
+Commits and branches that existed before 2026-12-22 12:27 UTC, when the rule was
+set, are reported and not failed, because removing them would rewrite published
+history.
+
+Two things are outside what a repository can control. A hosted GitHub connection
+may append its own footer to a description; the check reports exactly that
+trailing footer without failing, and the squash commit message must leave it
+out. `.claude/settings.json` turns off Claude Code's commit, pull request and
+session-link attribution for sessions that read repository settings, which not
+every hosted session does; the check is what enforces the rule.
 
 ### Dependabot and exact pins
 
@@ -1239,7 +1294,12 @@ check. Those checks exist because Linux never compiles code behind `cfg(windows)
 `getrandom` dependency declared for Unix only merged with all Linux checks green
 and then failed to build on Windows. Each runs
 `cargo check --workspace --all-targets --locked`, which compiles every workspace
-target with the default features, without linking or running tests. The macOS
+target with the default features, without linking or running tests. Each job then
+runs the few tests that only its own system can run. The Windows job runs
+`cargo test -p teletypewriter --lib --locked`, because the ConPTY pipes and
+their worker threads exist only on Windows and a hang or a lost byte there does
+not show in a compile. The macOS job runs the updater tests and the `sugarloaf`
+font-face and Metal-layer tests. The macOS
 check runs on the arm64 `macos-26` runner only; the Intel architecture, linking
 and packaging stay in the release gates. Internal release coverage also uses
 standard Windows hosted time because platform-matched coverage is more
