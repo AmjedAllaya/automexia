@@ -7,14 +7,17 @@ use crate::inbox::{self, Group, Item, State};
 use crate::pull::PullRequest;
 use crate::reading;
 
+use super::compose;
 use super::content;
 use super::model::{Mode, Model, Notice};
 
 /// Lines that are not the body: header, context, rule, rule, notice, keys.
 const CHROME_ROWS: usize = 6;
 
-const HELP: [(&str, &str); 10] = [
+const HELP: [(&str, &str); 12] = [
     ("j k ↑ ↓", "Move"),
+    ("c", "Reading: comment on the line"),
+    ("S", "Write the summary and send your review"),
     ("/", "List: search, or open owner/name#12 or a link"),
     ("enter", "Open a pull request, then read its changes"),
     ("esc", "Go back"),
@@ -159,7 +162,8 @@ fn reading_lines(
     let Some(file) = pull.files.get(model.file) else {
         return Vec::new();
     };
-    let lines = content::change(pull, file, columns.saturating_sub(1));
+    let draft = model.draft_of(pull);
+    let lines = content::change(pull, file, draft, columns.saturating_sub(1));
     model.lines = lines.len();
     model.line = model.line.min(lines.len().saturating_sub(1));
     let lowest = (model.line + 1).saturating_sub(rows);
@@ -169,7 +173,7 @@ fn reading_lines(
         .enumerate()
         .skip(model.scroll)
         .take(rows)
-        .map(|(at, mut parts)| {
+        .map(|(at, (mut parts, _))| {
             // A symbol as well as a style tells where the cursor is.
             let mark = if at == model.line {
                 (Style::Selected, "▸".to_owned())
@@ -207,7 +211,7 @@ fn context(model: &Model, pull: Option<&PullRequest>) -> Line {
             }
             parts
         }
-        (Mode::Brief, Some(pull)) => line(
+        (Mode::Brief | Mode::Submit, Some(pull)) => line(
             Style::Dim,
             format!("read at {}", pull.commit.get(..7).unwrap_or(&pull.commit)),
         ),
@@ -222,13 +226,20 @@ fn hints(model: &Model) -> &'static str {
     if model.typing.is_some() {
         return "enter search   esc cancel";
     }
+    if let Some(writing) = &model.writing {
+        return match writing.on {
+            Some(_) => "esc or ctrl+s keep   clear the words to remove it",
+            None => "esc or ctrl+s keep",
+        };
+    }
     match model.mode {
+        Mode::Submit => "enter send   e summary   x delete comment   esc back",
         Mode::Inbox if model.query.is_some() => {
             "enter open   / search   esc back   o web   ? keys   q quit"
         }
         Mode::Inbox => "enter open   / search   o web   R refresh   ? keys   q quit",
-        Mode::Brief => "enter read   o web   esc back   ? keys   q quit",
-        Mode::Reading => "space viewed   ] next file   esc back   o web   ? keys",
+        Mode::Brief => "enter read   S review   o web   esc back   ? keys   q quit",
+        Mode::Reading => "space viewed   c comment   S send   ] next   esc back   ? keys",
         Mode::Help => "esc back",
     }
 }
@@ -237,9 +248,10 @@ fn hints(model: &Model) -> &'static str {
 pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame {
     let body_rows = rows.saturating_sub(CHROME_ROWS).max(1);
     model.page = body_rows.saturating_sub(1).max(1);
+    model.columns = columns;
     let pull = model.pull.take();
     let header = match (model.mode, &pull) {
-        (Mode::Brief | Mode::Reading, Some(pull)) => line(
+        (Mode::Brief | Mode::Reading | Mode::Submit, Some(pull)) => line(
             Style::Title,
             format!("{} #{}", pull.repository, pull.number),
         ),
@@ -248,7 +260,19 @@ pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame
     // The pull request is put back for the parts that ask the model about it.
     model.pull = pull;
     let context = context(model, model.pull.as_ref());
+    // Where the editor's cursor is within the body.
+    let mut editor = None;
     let body = match model.mode {
+        _ if model.writing.is_some() => {
+            model.writing.as_ref().map_or_else(Vec::new, |writing| {
+                let (lines, at) = compose::writing(writing, columns, body_rows);
+                editor = Some(at);
+                lines
+            })
+        }
+        Mode::Submit => model.pull.as_ref().map_or_else(Vec::new, |pull| {
+            compose::submit(model, pull, columns, body_rows)
+        }),
         Mode::Inbox => inbox(model, columns, body_rows, now),
         Mode::Help => HELP
             .iter()
@@ -293,9 +317,12 @@ pub fn render(model: &mut Model, columns: usize, rows: usize, now: u64) -> Frame
     let notice_row = lines.len() + 1;
     lines.extend([rule, notice, line(Style::Dim, hints(model))]);
     lines.truncate(rows);
-    let cursor = cursor_column
-        .filter(|_| notice_row < rows)
-        .and_then(|column| Some((column.try_into().ok()?, notice_row.try_into().ok()?)));
+    // The body starts under the header, the context and a rule.
+    let cursor = editor
+        .map(|(column, row)| (column, row + 3))
+        .or_else(|| cursor_column.map(|column| (column, notice_row)))
+        .filter(|(_, row)| *row < rows)
+        .and_then(|(column, row)| Some((column.try_into().ok()?, row.try_into().ok()?)));
     Frame {
         lines: lines
             .into_iter()

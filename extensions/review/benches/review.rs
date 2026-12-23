@@ -47,7 +47,7 @@ fn pull(lines: usize) -> PullRequest {
 fn review(criterion: &mut Criterion) {
     let long = pull(5_000);
     criterion.bench_function("lay_out_change_of_5000_lines", |bencher| {
-        bencher.iter(|| content::change(black_box(&long), &long.files[0], 119));
+        bencher.iter(|| content::change(black_box(&long), &long.files[0], None, 119));
     });
 
     let mut model = Model::default();
