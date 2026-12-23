@@ -6,8 +6,10 @@ use automexia_git_screen::branches::Branch;
 use automexia_git_screen::checks::{secrets_in_diff, Findings};
 use automexia_git_screen::compare::{Comparison, Counts, Touched};
 use automexia_git_screen::diff;
+use automexia_git_screen::git::find_program;
 use automexia_git_screen::history::parse_log;
 use automexia_git_screen::patch::Patch;
+use automexia_git_screen::practice::Practice;
 use automexia_git_screen::screen::compare::Shown;
 use automexia_git_screen::screen::keys::{Key, Parser};
 use automexia_git_screen::screen::model::{Mode, Model};
@@ -154,5 +156,19 @@ fn screen(criterion: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, screen);
+/// Preparing the practice repository, which is mostly Git starting.
+fn practice(criterion: &mut Criterion) {
+    let path = std::env::var_os("PATH");
+    let Some(git) = path.and_then(|path| find_program("git", &path)) else {
+        return;
+    };
+    let mut group = criterion.benchmark_group("practice");
+    group.sample_size(10);
+    group.bench_function("create_and_remove", |bencher| {
+        bencher.iter(|| Practice::create(git.clone(), None).expect("practice"));
+    });
+    group.finish();
+}
+
+criterion_group!(benches, screen, practice);
 criterion_main!(benches);

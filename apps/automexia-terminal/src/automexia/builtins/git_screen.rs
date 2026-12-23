@@ -9,9 +9,10 @@
 
 pub use automexia_git_screen::{ID, MANIFEST};
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use automexia_git_screen::command::{provider, HostFacts};
+use rio_backend::config::product;
 
 use crate::automexia::extension_host::Registration;
 use crate::automexia::{editor, state};
@@ -37,6 +38,12 @@ fn open_file(path: &Path, line: u32) -> Result<(), String> {
     editor::execute(&command, &Default::default()).map_err(|error| error.to_string())
 }
 
+/// Where practice repositories are made: a folder of the application's own.
+/// Without a configuration directory the system's temporary folder is used.
+fn practice_home() -> Option<PathBuf> {
+    product::try_config_dir_path().map(|folder| folder.join("git-practice"))
+}
+
 /// The extension's offer to the extension host.
 pub fn registration() -> Registration {
     Registration {
@@ -46,6 +53,7 @@ pub fn registration() -> Registration {
             enabled,
             present_help: crate::cli::present_help,
             open_file,
+            practice_home,
         })),
     }
 }

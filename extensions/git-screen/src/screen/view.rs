@@ -641,8 +641,26 @@ pub const HELP: [(&str, &str, &str); 40] = [
 
 const HELP_MEANING_COLUMNS: usize = 44;
 
-fn help(scroll: usize, columns: usize, rows: usize) -> Vec<Line> {
-    let mut lines = vec![line(Style::Title, "Keys")];
+/// Exercises for the practice repository, each of which works there.
+const PRACTICE: [&str; 8] = [
+    "1  choose cart.py, enter, v marks lines, space stages them",
+    "2  c commits what is staged",
+    "3  d throws a file's change away, z brings it back",
+    "4  p gets your teammate's commit (r to rebase), P sends yours",
+    "5  4 shows what is set aside; space brings it back",
+    "6  3, M on feature/discount; 1, o or t, space, C, ctrl+s",
+    "7  2 shows the history; / searches it",
+    "8  q leaves, and the practice folder is deleted",
+];
+
+fn help(scroll: usize, columns: usize, rows: usize, practice: bool) -> Vec<Line> {
+    let mut lines = Vec::new();
+    if practice {
+        lines.push(line(Style::Title, "Things to try"));
+        lines.extend(PRACTICE.iter().map(|text| line(Style::Plain, *text)));
+        lines.push(line(Style::Plain, ""));
+    }
+    lines.push(line(Style::Title, "Keys"));
     for (keys, meaning, command) in HELP {
         let mut parts = vec![
             (Style::Title, format!("{keys:<11}")),
@@ -789,7 +807,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
             lines
         }
         Mode::Timeline { selected } => timeline(model, *selected, body_rows),
-        Mode::Help { scroll } => help(*scroll, columns, body_rows),
+        Mode::Help { scroll } => help(*scroll, columns, body_rows, model.practice),
         Mode::Blame(shown) => blame::browse(shown, columns, body_rows),
         Mode::Compare(shown) => compare::browse(shown, columns, body_rows),
         Mode::Tidy(shown) => tidy::browse(shown, columns, body_rows),
