@@ -145,6 +145,14 @@ fn listed(items: &[String]) -> String {
     )
 }
 
+/// Two decisions on the base branch, one of them about a file of #41, and a
+/// file that is not a record.
+const DECIDED: &[u8] = br##"{"data":{"repository":{"object":{"entries":[
+{"name":"2026-11-02-keep-tokens-short.md","object":{"text":"# Keep tokens short\n\n- Date: 2026-11-02\n- Pull request: acme/web#12\n- Files: src/auth/token.rs\n\nA long token cannot be taken back.\n"}},
+{"name":"2026-12-01-one-theme.md","object":{"text":"# One theme\n\n- Date: 2026-12-01\n- Files: src/theme.rs\n\nLess to keep up.\n"}},
+{"name":"notes.txt","object":{"text":"# Not a record\n\n- Files: src/auth/token.rs\n"}}
+]}}}}"##;
+
 fn answer(path: &str) -> Option<String> {
     let text = match path {
         "repos/acme/web/pulls/41" => {
@@ -313,6 +321,9 @@ impl Host for Fake {
         _typed: &[(&str, &str)],
     ) -> Result<Vec<u8>, Error> {
         let resolved = self.resolved.lock().is_ok_and(|resolved| *resolved);
+        if query.contains("entries") {
+            return Ok(DECIDED.to_vec());
+        }
         if query.starts_with("query") {
             return Ok(format!(
                 r#"{{"data":{{"repository":{{"pullRequest":{{"reviewThreads":{{
