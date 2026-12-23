@@ -4315,6 +4315,8 @@ impl Screen<'_> {
             self.renderer.command_palette.get_selected_action_item_id()
         {
             self.begin_action_review(&id);
+        } else if let Some(id) = self.renderer.command_palette.get_review_manage() {
+            self.manage_reviewed_action(&id);
         } else if let Some(choice) = self.renderer.command_palette.get_review_choice() {
             self.apply_reviewed_action(choice, clipboard);
         } else if self.renderer.command_palette.is_whats_new() {
@@ -4393,6 +4395,18 @@ impl Screen<'_> {
             (window_width, window_size.height, scale_factor),
         ) {
             self.back_from_palette();
+            self.mark_dirty();
+            return true;
+        }
+        // The ESC badge does what the key does.
+        if self
+            .renderer
+            .command_palette
+            .esc_click_hit(mouse_x, mouse_y, dimensions)
+        {
+            if !self.leave_action_detail() {
+                self.renderer.command_palette.set_enabled(false);
+            }
             self.mark_dirty();
             return true;
         }

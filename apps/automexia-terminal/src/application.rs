@@ -3004,7 +3004,17 @@ impl ApplicationHandler<EventPayload> for Application<'_> {
                     ) {
                         route.request_overlay_redraw();
                     }
-                    route.window.winit_window.set_cursor(CursorIcon::Default);
+                    let clickable = route
+                        .window
+                        .screen
+                        .renderer
+                        .command_palette
+                        .is_pointer_target(mx, my, (win_w, win_size.height, scale));
+                    route.window.winit_window.set_cursor(if clickable {
+                        CursorIcon::Pointer
+                    } else {
+                        CursorIcon::Default
+                    });
                     return;
                 }
 
