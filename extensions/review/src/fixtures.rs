@@ -1,18 +1,52 @@
 //! A made-up GitHub for the tests.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use crate::gh::{Error, Host};
+use crate::gh::{Error, Host, Source};
+
+/// Who the made-up GitHub is answering.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum As {
+    #[default]
+    Dana,
+    /// A second account, with its own repository.
+    Work,
+    /// An account whose sign-in no longer works.
+    Expired,
+}
 
 /// Answers for the pull request `acme/web#41` and an inbox that holds it, and
 /// keeps what was asked.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Fake {
-    asked: Mutex<Vec<String>>,
-    pub(crate) browsed: Mutex<Vec<String>>,
+    who: As,
+    asked: Arc<Mutex<Vec<String>>>,
+    pub(crate) browsed: Arc<Mutex<Vec<String>>>,
+}
+
+/// One account, the only one.
+pub(crate) fn source() -> Source {
+    Fake::default().source("")
 }
 
 impl Fake {
+    pub(crate) fn new(who: As) -> Self {
+        Self {
+            who,
+            ..Self::default()
+        }
+    }
+
+    /// This account as the screen sees it. The clone kept shares what was
+    /// asked and browsed.
+    pub(crate) fn source(&self, label: &str) -> Source {
+        Source {
+            label: label.to_owned(),
+            host: "github.com".to_owned(),
+            github: Box::new(self.clone()),
+        }
+    }
+
     pub(crate) fn asked(&self) -> Vec<String> {
         self.asked
             .lock()
@@ -32,8 +66,44 @@ fn found(number: u64, title: &str, repository: &str, updated: &str) -> String {
     )
 }
 
-fn search(query: &str) -> String {
-    let items = if query.contains("review-requested:@me")
+/// What the second account is asked to review, and takes part in.
+fn work_search(query: &str) -> Vec<String> {
+    if query.contains("review-requested:@me") && !query.contains("-review-requested") {
+        vec![found(
+            5,
+            "Ship the report",
+            "corp/app",
+            "2026-12-23T06:00:00Z",
+        )]
+    } else if query.contains("involves:@me") && query.contains("is:open") {
+        // The first account is asked to review this one.
+        vec![found(
+            41,
+            "Fix token refresh",
+            "acme/web",
+            "2026-12-22T08:00:00Z",
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
+/// What a search finds, which is not only open pull requests.
+fn matches() -> Vec<String> {
+    let merged = found(30, "Fix token expiry", "acme/web", "2026-11-23T08:00:00Z")
+        .replace(
+            r#""draft":false"#,
+            r#""draft":false,"state":"closed","pull_request":{"merged_at":"x"}"#,
+        );
+    vec![merged]
+}
+
+fn search(who: As, query: &str) -> String {
+    let items = if who == As::Work {
+        work_search(query)
+    } else if !query.contains("is:open") {
+        matches()
+    } else if query.contains("review-requested:@me")
         && !query.contains("-review-requested")
     {
         vec![
@@ -50,6 +120,10 @@ fn search(query: &str) -> String {
             "2026-12-23T07:00:00Z",
         )]
     };
+    listed(&items)
+}
+
+fn listed(items: &[String]) -> String {
     format!(
         r#"{{"total_count":{},"items":[{}]}}"#,
         items.len(),
@@ -98,15 +172,21 @@ fn answer(path: &str) -> Option<String> {
 
 impl Host for Fake {
     fn get(&self, path: &str, fields: &[(&str, &str)]) -> Result<Vec<u8>, Error> {
+        let query = fields
+            .iter()
+            .find(|(name, _)| *name == "q")
+            .map_or("", |(_, value)| value);
         if let Ok(mut asked) = self.asked.lock() {
-            asked.push(path.to_owned());
+            asked.push(match query {
+                "" => path.to_owned(),
+                query => format!("{path} {query}"),
+            });
+        }
+        if self.who == As::Expired {
+            return Err(Error::Refused("Bad credentials (HTTP 401)".to_owned()));
         }
         if path == "search/issues" {
-            let query = fields
-                .iter()
-                .find(|(name, _)| *name == "q")
-                .map_or("", |(_, value)| value);
-            return Ok(search(query).into_bytes());
+            return Ok(search(self.who, query).into_bytes());
         }
         answer(path)
             .map(String::into_bytes)

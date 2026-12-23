@@ -1,4 +1,5 @@
-//! The pull requests that concern you, in the order to deal with them.
+//! The pull requests that concern you, in the order to deal with them, and
+//! the search for others.
 
 use std::collections::BTreeSet;
 use std::thread;
@@ -6,17 +7,35 @@ use std::thread;
 use automexia_git_screen::text::printable;
 use serde::Deserialize;
 
-use crate::gh::{Error, Host};
+use crate::gh::{Error, Host, Source};
 
 /// Most pull requests listed in one group.
 const PER_GROUP: &str = "50";
 
+/// The words of a search that say where to look. Without one of them a search
+/// would cover all of GitHub.
+const SCOPES: [&str; 11] = [
+    "assignee:",
+    "author:",
+    "commenter:",
+    "involves:",
+    "mentions:",
+    "org:",
+    "repo:",
+    "review-requested:",
+    "reviewed-by:",
+    "team-review-requested:",
+    "user:",
+];
+
 /// Why a pull request is listed, most pressing first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
     ReviewRequested,
     Yours,
     Involved,
+    /// The results of a search.
+    Found,
 }
 
 impl Group {
@@ -25,19 +44,29 @@ impl Group {
             Self::ReviewRequested => "Waiting for your review",
             Self::Yours => "Yours",
             Self::Involved => "You take part in",
+            Self::Found => "Found",
         }
     }
+}
 
-    fn query(self) -> &'static str {
-        match self {
-            Self::ReviewRequested => "is:pr is:open archived:false review-requested:@me",
-            Self::Yours => "is:pr is:open archived:false author:@me",
-            Self::Involved => {
-                "is:pr is:open archived:false involves:@me -author:@me \
-                 -review-requested:@me"
-            }
-        }
-    }
+/// What the inbox asks of each account.
+const GROUPS: [(Group, &str); 3] = [
+    (
+        Group::ReviewRequested,
+        "is:pr is:open archived:false review-requested:@me",
+    ),
+    (Group::Yours, "is:pr is:open archived:false author:@me"),
+    (
+        Group::Involved,
+        "is:pr is:open archived:false involves:@me -author:@me -review-requested:@me",
+    ),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Open,
+    Merged,
+    Closed,
 }
 
 /// One pull request in the list.
@@ -50,8 +79,13 @@ pub struct Item {
     pub title: String,
     pub author: String,
     pub draft: bool,
+    pub state: State,
     /// Seconds since 1970 of its last change.
     pub updated: u64,
+    /// Which of the accounts it was found with.
+    pub account: usize,
+    /// That account's name, empty when there is only one.
+    pub label: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -59,6 +93,8 @@ pub struct Inbox {
     pub items: Vec<Item>,
     /// A group had more than are listed.
     pub more: bool,
+    /// Accounts that could not be asked, and why.
+    pub problems: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -76,6 +112,14 @@ struct FoundItem {
     updated_at: String,
     #[serde(default)]
     draft: bool,
+    #[serde(default)]
+    state: String,
+    pull_request: Option<Merge>,
+}
+
+#[derive(Deserialize)]
+struct Merge {
+    merged_at: Option<String>,
 }
 
 /// An account in one of GitHub's answers.
@@ -129,66 +173,157 @@ pub(crate) fn seconds(time: &str) -> u64 {
         .unwrap_or(0)
 }
 
-fn search(host: &dyn Host, group: Group) -> Result<(Vec<Item>, bool), Error> {
-    let answer = host.get(
-        "search/issues",
-        &[("q", group.query()), ("per_page", PER_GROUP)],
-    )?;
+/// One question to one account: the pull requests, and whether there are
+/// more than were answered.
+fn ask(host: &dyn Host, query: &str) -> Result<(Vec<FoundItem>, bool), Error> {
+    let answer = host.get("search/issues", &[("q", query), ("per_page", PER_GROUP)])?;
     let found: Found = serde_json::from_slice(&answer)
         .map_err(|_| Error::Unreadable("your pull requests"))?;
     let more = found.total_count > found.items.len() as u64;
-    let mut items: Vec<Item> = found
-        .items
-        .into_iter()
-        .filter_map(|item| {
-            let repository = item.repository_url.split_once("/repos/")?.1.to_owned();
-            is_repository(&repository).then(|| Item {
-                group,
-                repository,
-                number: item.number,
-                title: printable(item.title.as_bytes()),
-                author: login(item.user),
-                draft: item.draft,
-                updated: seconds(&item.updated_at),
-            })
-        })
-        .collect();
-    // Who has waited longest for you comes first; elsewhere the newest.
-    match group {
-        Group::ReviewRequested => items.sort_by_key(|item| item.updated),
-        _ => items.sort_by_key(|item| std::cmp::Reverse(item.updated)),
-    }
-    Ok((items, more))
+    Ok((found.items, more))
 }
 
-/// Ask GitHub for the three groups at once.
-pub fn load(host: &dyn Host) -> Result<Inbox, Error> {
-    let groups = [Group::ReviewRequested, Group::Yours, Group::Involved];
+fn item(found: FoundItem, group: Group, account: usize, label: &str) -> Option<Item> {
+    let repository = found.repository_url.split_once("/repos/")?.1.to_owned();
+    let merged = found
+        .pull_request
+        .is_some_and(|merge| merge.merged_at.is_some());
+    is_repository(&repository).then(|| Item {
+        group,
+        repository,
+        number: found.number,
+        title: printable(found.title.as_bytes()),
+        author: login(found.user),
+        draft: found.draft,
+        state: match (merged, found.state.as_str()) {
+            (true, _) => State::Merged,
+            (false, "closed") => State::Closed,
+            _ => State::Open,
+        },
+        updated: seconds(&found.updated_at),
+        account,
+        label: label.to_owned(),
+    })
+}
+
+/// Ask every account every query, all at once. One that fails is named in the
+/// result, unless none answered.
+fn ask_all(sources: &[Source], queries: &[(Group, &str)]) -> Result<Inbox, Error> {
     let answers = thread::scope(|scope| {
-        let asked: Vec<_> = groups
-            .iter()
-            .map(|group| scope.spawn(|| search(host, *group)))
-            .collect();
+        let mut asked = Vec::new();
+        for (account, source) in sources.iter().enumerate() {
+            for &(group, query) in queries {
+                let question = scope.spawn(move || ask(source.github.as_ref(), query));
+                asked.push((group, account, question));
+            }
+        }
         asked
             .into_iter()
-            .map(|one| {
-                one.join()
-                    .unwrap_or(Err(Error::Unreadable("your pull requests")))
+            .map(|(group, account, question)| {
+                let answer = question
+                    .join()
+                    .unwrap_or(Err(Error::Unreadable("your pull requests")));
+                (group, account, answer)
             })
             .collect::<Vec<_>>()
     });
     let mut inbox = Inbox::default();
-    let mut seen = BTreeSet::new();
-    for answer in answers {
-        let (items, more) = answer?;
-        inbox.more |= more;
-        inbox.items.extend(
-            items
-                .into_iter()
-                .filter(|item| seen.insert((item.repository.clone(), item.number))),
-        );
+    let mut items = Vec::new();
+    let mut failed = BTreeSet::new();
+    let mut first = None;
+    let mut answered = false;
+    for (group, account, answer) in answers {
+        let label = sources.get(account).map_or("", |source| &source.label);
+        match answer {
+            Ok((found, more)) => {
+                answered = true;
+                inbox.more |= more;
+                items.extend(
+                    found
+                        .into_iter()
+                        .filter_map(|found| item(found, group, account, label)),
+                );
+            }
+            Err(error) => {
+                if failed.insert(account) {
+                    let who = if label.is_empty() { "GitHub" } else { label };
+                    inbox.problems.push(format!("{who}: {error}"));
+                }
+                first.get_or_insert(error);
+            }
+        }
     }
+    if let (false, Some(error)) = (answered, first) {
+        return Err(error);
+    }
+    // Who has waited longest for you comes first; elsewhere the newest.
+    items.sort_by_key(|item| {
+        let waiting = item.group == Group::ReviewRequested;
+        let age = if waiting {
+            item.updated
+        } else {
+            u64::MAX - item.updated
+        };
+        (item.group, age)
+    });
+    // Two accounts on one GitHub may both know a pull request. It is listed
+    // once, where it presses most.
+    let mut seen = BTreeSet::new();
+    items.retain(|item| {
+        let host = sources.get(item.account).map(|source| source.host.as_str());
+        seen.insert((host, item.repository.clone(), item.number))
+    });
+    inbox.items = items;
     Ok(inbox)
+}
+
+/// The three groups of every account.
+pub fn load(sources: &[Source]) -> Result<Inbox, Error> {
+    ask_all(sources, &GROUPS)
+}
+
+/// Whether `typed` says where to look.
+pub fn is_scoped(typed: &str) -> bool {
+    typed.split_whitespace().any(|word| {
+        let word = word.trim_start_matches('-');
+        SCOPES.iter().any(|scope| word.starts_with(scope))
+    })
+}
+
+/// Pull requests matching `typed`, in GitHub's search words. Unless it says
+/// where to look, only those that involve the person.
+pub fn search(sources: &[Source], typed: &str) -> Result<Inbox, Error> {
+    let scope = if is_scoped(typed) {
+        ""
+    } else {
+        "involves:@me "
+    };
+    let query = format!("is:pr {scope}{typed}");
+    ask_all(sources, &[(Group::Found, &query)])
+}
+
+/// The pull request `typed` names, as `owner/name#12` or its web address, and
+/// for an address the GitHub it is on.
+pub fn reference(typed: &str) -> Option<(Option<String>, String, u64)> {
+    let typed = typed.trim();
+    let (host, repository, number) = match typed.strip_prefix("https://") {
+        Some(address) => {
+            let mut parts = address.split(['/', '?', '#']);
+            let host = parts.next()?;
+            let (owner, name) = (parts.next()?, parts.next()?);
+            if parts.next()? != "pull" {
+                return None;
+            }
+            let repository = format!("{owner}/{name}");
+            (Some(host.to_owned()), repository, parts.next()?)
+        }
+        None => {
+            let (repository, number) = typed.split_once('#')?;
+            (None, repository.to_owned(), number)
+        }
+    };
+    let number = number.parse().ok()?;
+    is_repository(&repository).then_some((host, repository, number))
 }
 
 #[cfg(test)]
@@ -201,6 +336,39 @@ mod tests {
         assert_eq!(seconds("2000-03-01T00:00:01Z"), 951_868_801);
         assert_eq!(seconds("2026-12-23T08:53:00Z"), 1_798_015_980);
         assert_eq!(seconds("yesterday"), 0);
+    }
+
+    #[test]
+    fn a_pull_request_can_be_named_or_linked() {
+        let named = Some((None, "acme/web".to_owned(), 41));
+        assert_eq!(reference(" acme/web#41 "), named);
+        let linked = Some((Some("github.com".to_owned()), "acme/web".to_owned(), 41));
+        for address in [
+            "https://github.com/acme/web/pull/41",
+            "https://github.com/acme/web/pull/41/files?w=1",
+            "https://github.com/acme/web/pull/41#discussion_r1",
+        ] {
+            assert_eq!(reference(address), linked, "{address}");
+        }
+        for not in [
+            "token refresh",
+            "#41",
+            "acme/web#",
+            "acme/web#x",
+            "acme/..#1",
+            "https://github.com/acme/web/issues/41",
+            "https://github.com/acme/web",
+        ] {
+            assert_eq!(reference(not), None, "{not}");
+        }
+    }
+
+    #[test]
+    fn a_search_stays_close_unless_it_says_where() {
+        assert!(!is_scoped("token refresh is:merged"));
+        for wide in ["repo:acme/web token", "org:acme", "-author:dana x"] {
+            assert!(is_scoped(wide), "{wide}");
+        }
     }
 
     #[test]

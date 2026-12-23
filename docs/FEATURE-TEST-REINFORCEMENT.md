@@ -1659,6 +1659,8 @@ Treat every title, body, comment, path and patch line as hostile: prove none can
 control the terminal, and that a repository or commit name cannot change which
 address is asked. Assert the exact arguments of every request, that each is a
 read, and that a missing, signed-out, slow, refusing or garbled answer is said
-in words and changes nothing. Drive the keys from the list to a viewed change
-against a made-up GitHub, at narrow and short sizes. A real account, Windows
+in words and changes nothing. Prove another account's token reaches only that
+run's environment and is never shown, and that each pull request is read with
+the account that listed it. Drive the keys from the list, through a search, to
+a viewed change against a made-up GitHub, at narrow and short sizes. A real account, Windows
 consoles and macOS terminals remain external evidence.

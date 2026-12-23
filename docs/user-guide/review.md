@@ -18,9 +18,18 @@ The standalone executable uses `automexia review`. On Windows use `amx review`,
 which makes the shell wait for the screen. It runs in your shell, so in WSL or
 over SSH it needs Automexia's command and `gh` installed on that side.
 
-It uses the account `gh` is signed in with; `gh auth switch` changes it. For
-GitHub Enterprise Server, sign in with `gh auth login --hostname <host>` and set
-`GH_HOST`. No token is kept by Automexia.
+## Several accounts
+
+Every account `gh` is signed in to is asked, so work and personal share one
+list, and each line says which account found it. Add one with `gh auth login`,
+with `--hostname <host>` for GitHub Enterprise. A pull request two accounts
+both know is listed once, and opened with the account that listed it. If one
+account cannot be asked, the list says why and shows the others.
+
+Automexia changes nothing in `gh`'s settings for this and stores no token: for
+an account that is not the one in use, it reads the token from
+`gh auth token`, keeps it in memory, and passes it to that one `gh` run. A
+version of `gh` that cannot list its accounts shows the account in use.
 
 ## The inbox
 
@@ -32,10 +41,23 @@ group shows up to 50; the rest are on the web.
 |---|---|
 | `j` `k`, arrows | Move |
 | `Enter` | Open the pull request |
+| `/` | Search, or open a pull request by name |
 | `o` | Open it in the web browser |
 | `R` | Ask GitHub again |
 | `?` | Show the keys |
 | `q` | Leave |
+
+## Search
+
+Press `/`, type, and press `Enter`. The words are
+[GitHub's own search words](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests),
+so `is:merged token` or `author:sam repo:acme/web` work, and closed and merged
+pull requests are found too. Unless the search names where to look (`repo:`,
+`org:`, `user:`, `author:`, `involves:` and the like), only pull requests that
+involve you are searched. `Esc` goes back to the inbox.
+
+To open one pull request directly, give `/` its name, `acme/web#41`, or paste
+its web address.
 
 ## A pull request
 
