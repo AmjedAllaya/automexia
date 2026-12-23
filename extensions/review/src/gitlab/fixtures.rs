@@ -2,6 +2,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use base64::Engine;
+
 use super::{Api, GitLab};
 use crate::forge::{Error, Source, Verb};
 
@@ -21,6 +23,8 @@ pub(crate) struct Fake {
     /// Refuses the request that ends so, the second time when it comes twice.
     pub(crate) refuse: Option<(&'static str, &'static str)>,
     pub(crate) drafts: Arc<Mutex<u64>>,
+    /// The reply suggests a change, written for the newest commit or not.
+    pub(crate) suggests: Option<&'static str>,
 }
 
 impl Fake {
@@ -158,6 +162,25 @@ fn answer(path: &str, asked_for_changes: bool) -> Option<String> {
     Some(text.to_owned())
 }
 
+/// The discussions with a suggestion in them, written when `head` was newest.
+fn suggesting(head: &str) -> String {
+    DISCUSSIONS
+        .replace(
+            r#""new_line":31,"old_line":null"#,
+            &format!(r#""new_line":31,"old_line":null,"head_sha":"{head}""#),
+        )
+        .replace("It was stale.", r"```suggestion:-1+0\nx\n```")
+}
+
+/// `src/token.rs`, whose lines 30 to 32 the change touches.
+fn kept() -> String {
+    let filler = "//\n".repeat(29);
+    let text = format!("{filler}fn refresh(id: u32) {{\n    fetch(id)?\n}}\n");
+    let engine = base64::engine::general_purpose::STANDARD;
+    let content = engine.encode(text);
+    format!(r#"{{"encoding":"base64","content":"{content}","last_commit_id":"1a57"}}"#)
+}
+
 fn refused(why: &str) -> Error {
     Error::Refused(format!("GitLab: {why}"))
 }
@@ -170,6 +193,12 @@ impl Api for Fake {
                 .map(|(name, value)| format!("{name}={value}"))
                 .collect();
             asked.push(format!("{path} {}", fields.join(" ")).trim_end().to_owned());
+        }
+        if path.ends_with("/repository/files/src%2Ftoken.rs") {
+            return Ok(kept().into_bytes());
+        }
+        if let (true, Some(head)) = (path.ends_with("/discussions"), self.suggests) {
+            return Ok(suggesting(head).into_bytes());
         }
         if path == "merge_requests" {
             return Ok(list(fields).into_bytes());

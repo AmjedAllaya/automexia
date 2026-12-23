@@ -7,9 +7,11 @@ use automexia_git_screen::text::printable;
 use serde::Deserialize;
 
 use super::{ci, merge_request_path, name, project, read, Api, User, PAGE};
+use crate::fix::{self, Suggested};
 use crate::forge::{Error, Kind};
 use crate::inbox::State;
-use crate::pull::{self, ChangedFile, LineComment, PullRequest, Verdict};
+use crate::markup::readable;
+use crate::pull::{self, ChangedFile, Home, LineComment, PullRequest, Verdict};
 use crate::reading;
 use crate::threads::Thread;
 
@@ -25,7 +27,7 @@ pub(super) struct MergeRequest {
     /// The newest commit, empty while GitLab is still preparing.
     pub(super) sha: Option<String>,
     #[serde(default)]
-    state: String,
+    pub(super) state: String,
     pub(super) detailed_merge_status: Option<String>,
     pub(super) source_project_id: Option<u64>,
     pub(super) target_project_id: Option<u64>,
@@ -91,6 +93,8 @@ struct Note {
 
 #[derive(Deserialize)]
 struct Position {
+    /// The newest commit when the comment was written.
+    head_sha: Option<String>,
     new_path: Option<String>,
     old_path: Option<String>,
     new_line: Option<u64>,
@@ -164,6 +168,24 @@ fn changed_file(diff: Diff) -> ChangedFile {
 }
 
 /// What a discussion holds: conversations on lines, or words about the whole.
+/// The change a note suggests for line `on` of the file. A conversation started
+/// before the newest commit may count lines that have moved since, so it is
+/// not `current`.
+fn suggestion(
+    body: Option<&str>,
+    path: &str,
+    on: Option<u64>,
+    current: bool,
+) -> Option<Suggested> {
+    let body = readable(body.unwrap_or_default());
+    let on = on.filter(|_| current).map(|line| (line, line));
+    let found = fix::suggested(&body, path, on, true)?;
+    Some(match found {
+        Suggested::Unfit(fix::OUTDATED) if !current => Suggested::Unfit(fix::OLDER),
+        found => found,
+    })
+}
+
 #[derive(Default)]
 struct Said {
     line_comments: Vec<LineComment>,
@@ -172,7 +194,7 @@ struct Said {
 }
 
 impl Said {
-    fn add(&mut self, discussion: Discussion) {
+    fn add(&mut self, discussion: Discussion, commit: &str) {
         let notes: Vec<Note> = discussion
             .notes
             .into_iter()
@@ -197,7 +219,10 @@ impl Said {
         } else {
             position.new_path.as_ref()
         };
-        let path = printable(path.map_or("", String::as_str).as_bytes());
+        let raw = path.cloned().unwrap_or_default();
+        let path = printable(raw.as_bytes());
+        let current = position.head_sha.as_deref() == Some(commit);
+        let on = position.new_line;
         if notes.iter().any(|note| note.resolvable) {
             let resolved = notes
                 .iter()
@@ -208,6 +233,7 @@ impl Said {
         }
         self.line_comments
             .extend(notes.into_iter().map(|note| LineComment {
+                suggested: suggestion(note.body.as_deref(), &raw, on, current),
                 id: note.id,
                 reply_to: (note.id != started).then_some(started),
                 author: name(note.author),
@@ -316,7 +342,7 @@ pub(super) fn load(
     let mut said = Said::default();
     rest.discussions?
         .into_iter()
-        .for_each(|discussion| said.add(discussion));
+        .for_each(|discussion| said.add(discussion, &commit));
     // A pipeline whose jobs cannot be read still says how it went.
     let checks = ci::checks(
         rest.jobs.unwrap_or_default(),
@@ -342,6 +368,10 @@ pub(super) fn load(
             request.detailed_merge_status.unwrap_or_default().as_bytes(),
         ),
         branch_here: request.source_project_id == request.target_project_id,
+        home: request.source_project_id.map(|project| Home {
+            repository: project.to_string(),
+            branch: request.source_branch.clone(),
+        }),
         description: pull::lines(request.description.as_deref()),
         additions: files.iter().map(|file| file.additions).sum(),
         deletions: files.iter().map(|file| file.deletions).sum(),

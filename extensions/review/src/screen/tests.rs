@@ -2,6 +2,7 @@
 
 use automexia_git_screen::screen::keys::Key;
 use automexia_git_screen::screen::view::text;
+use base64::Engine;
 
 use super::drafted::Drafted;
 use super::model::{Effect, Mode, Model, Notice};
@@ -764,4 +765,83 @@ fn the_review_page_points_out_what_an_app_drafted_until_you_change_it() {
     let page = screen(&mut model, 100, 30);
     assert!(page.contains("Handle the error. Please."), "{page}");
     assert!(!page.contains("drafted by"), "{page}");
+}
+
+/// The cursor on a conversation whose reply suggests a change.
+fn on_a_suggestion() -> (Model, Fake, Vec<Source>) {
+    let mut host = Fake::default();
+    host.suggests = true;
+    let sources = vec![host.source("")];
+    let mut model = listed(&sources);
+    press(&mut model, &sources, &[Key::Enter, Key::Enter]);
+    press(
+        &mut model,
+        &sources,
+        &[Key::Down, Key::Down, Key::Down, Key::Down],
+    );
+    (model, host, sources)
+}
+
+#[test]
+fn a_suggested_change_is_committed_only_after_yes() {
+    let (mut model, host, sources) = on_a_suggestion();
+    let code = screen(&mut model, 100, 30);
+    assert!(code.contains("a apply   r reply"), "{code}");
+    press(&mut model, &sources, &[Key::Char('a')]);
+    let asked = screen(&mut model, 100, 30);
+    // The file is one the summary marks, so the question says why.
+    let question = "Commit dana's change to line 31 of fix-token?";
+    assert!(asked.contains("touches sign-in or secrets"), "{asked}");
+    assert!(asked.contains(question), "{asked}");
+    press(&mut model, &sources, &[Key::Char('n')]);
+    assert!(sent(&host).is_empty());
+
+    press(&mut model, &sources, &[Key::Char('a'), Key::Char('y')]);
+    let (what, body) = sent(&host).pop().expect("a commit");
+    assert_eq!(what, "PUT repos/acme/web/contents/src/auth/token.rs");
+    assert_eq!(body["branch"], "fix-token");
+    assert_eq!(body["sha"], "b10b");
+    assert_eq!(
+        body["message"],
+        "Apply a suggested change to src/auth/token.rs"
+    );
+    let engine = base64::engine::general_purpose::STANDARD;
+    let made = engine
+        .decode(body["content"].as_str().unwrap_or_default())
+        .expect("base64");
+    let made = String::from_utf8(made).expect("text");
+    assert!(
+        made.ends_with("fn refresh(id: u32) {\n    fetch(id)?;\n}\n"),
+        "{made}"
+    );
+    assert_eq!(made.lines().count(), 32);
+    assert!(
+        matches!(&model.notice, Some(Notice::Info(text)) if text.starts_with("Committed")),
+        "{:?}",
+        model.notice
+    );
+}
+
+#[test]
+fn a_suggestion_is_not_committed_over_newer_commits() {
+    let (mut model, host, sources) = on_a_suggestion();
+    *host.pushed.lock().expect("a flag") = true;
+    press(&mut model, &sources, &[Key::Char('a'), Key::Char('y')]);
+    assert!(sent(&host).is_empty());
+    assert!(
+        matches!(&model.notice, Some(Notice::Error(text)) if text.contains("New commits")),
+        "{:?}",
+        model.notice
+    );
+}
+
+#[test]
+fn a_conversation_without_a_suggestion_says_so() {
+    let (mut model, host, sources) = on_the_added_line();
+    press(&mut model, &sources, &[Key::Down, Key::Char('a')]);
+    assert!(model.confirm.is_none());
+    assert!(
+        matches!(&model.notice, Some(Notice::Info(text)) if text.contains("No change"))
+    );
+    assert!(sent(&host).is_empty());
 }
