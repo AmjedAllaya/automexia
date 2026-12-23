@@ -152,6 +152,34 @@ fn file_lines(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
     lines
 }
 
+/// Decisions already taken about files this change touches.
+fn earlier_lines(pull: &PullRequest, columns: usize) -> Vec<Line> {
+    let mut lines = vec![line(Style::Title, "Decided before about these files")];
+    let most = SHOWN_EARLIER;
+    for decision in pull.earlier.iter().take(most) {
+        let about = format!("{} ({})", decision.title, decision.shared.join(", "));
+        lines.extend(
+            wrap(&about, columns.saturating_sub(2))
+                .into_iter()
+                .map(|one| line(Style::Plain, format!("  {one}"))),
+        );
+        lines.extend(
+            wrap(&decision.why, columns.saturating_sub(4))
+                .into_iter()
+                .take(2)
+                .map(|one| line(Style::Dim, format!("    {one}"))),
+        );
+    }
+    if pull.earlier.len() > most {
+        let more = format!("  and {} more in docs/decisions", pull.earlier.len() - most);
+        lines.push(line(Style::Dim, more));
+    }
+    lines
+}
+
+/// Earlier decisions listed on the summary.
+const SHOWN_EARLIER: usize = 3;
+
 /// Everything known about the pull request before reading its code.
 pub fn brief(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
     let draft = if pull.draft { "draft, " } else { "" };
@@ -197,6 +225,10 @@ pub fn brief(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
     if !people.is_empty() {
         lines.push(Line::new());
         lines.extend(people);
+    }
+    if !pull.earlier.is_empty() {
+        lines.push(Line::new());
+        lines.extend(earlier_lines(pull, columns));
     }
     lines.push(Line::new());
     lines.extend(file_lines(model, pull, columns));

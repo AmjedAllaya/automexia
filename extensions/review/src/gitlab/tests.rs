@@ -444,3 +444,17 @@ fn a_merge_requests_commits_are_listed_oldest_first_and_read_one_by_one() {
     assert_eq!(files.len(), 2);
     assert!(source.forge.commit_files(&pull, "../x").is_err());
 }
+
+#[test]
+fn a_decision_about_a_changed_file_comes_with_the_merge_request() {
+    let host = Fake::default();
+    let pull = read(&host);
+    // The other record cannot be read, which hides only itself.
+    let decisions: Vec<(&str, &str)> = pull
+        .earlier
+        .iter()
+        .map(|one| (one.title.as_str(), one.why.as_str()))
+        .collect();
+    assert_eq!(decisions, [("Keep tokens short", "So.")]);
+    assert_eq!(pull.earlier[0].shared, ["src/token.rs"]);
+}

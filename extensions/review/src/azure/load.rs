@@ -563,6 +563,7 @@ pub(super) fn load(
             statuses.unwrap_or_default(),
         ),
         ci_project: None,
+        earlier: Vec::new(),
         verdicts: verdicts(&info.reviewers),
         line_comments: said.line_comments,
         threads: said.threads,

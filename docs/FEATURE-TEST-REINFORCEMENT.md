@@ -1702,7 +1702,8 @@ in words and changes nothing. Prove nothing is sent or merged without the
 person's decision or after the commit moved, and that a change with no answer is
 not repeated. A suggested change is committed only when it can be shown exactly
 as written, on the commit that was read, to the file it names. A decision record
-is a new file and never replaces one. Prove another account's token reaches only
+is a new file and never replaces one, and one that cannot be read never stops a
+pull request from opening. Prove another account's token reaches only
 that run's environment and is never shown, and that each pull request is read
 with the account that listed it. Drive the keys from the list, through a search,
 to a viewed change against a made-up GitHub, at narrow and short sizes. A real

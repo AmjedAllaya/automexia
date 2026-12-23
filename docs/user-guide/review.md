@@ -234,6 +234,11 @@ since you read the pull request. The words stay while the screen is open if you
 answer `n` or the commit is refused. As with suggested changes, the commit is
 not signed or signed off, and Azure DevOps is not offered it.
 
+A later pull request that changes a file a decision names shows that decision
+on its summary, so it is not undone by accident. The newest 30 records on the
+base branch are read, and only file names are compared: a decision about an
+idea that now lives in another file is not found.
+
 ## Checks
 
 `C` on the summary lists the checks, failures first. `Enter` on a GitHub
