@@ -3,6 +3,7 @@
 
 use crate::actions::{self, Failure};
 use crate::branches::{self as branch, Branch};
+use crate::history::Commit;
 use crate::status::Status;
 use crate::sync::{self, Replacement};
 use crate::text::printable;
@@ -171,6 +172,107 @@ impl Session<'_> {
             ));
         }
         Ok(format!("Rebased {name} onto {onto}. z takes it back."))
+    }
+
+    /// Go on with what stopped, and write down what that finished.
+    pub(super) fn go_on(
+        &mut self,
+        operation: &str,
+        terminal: &mut dyn Handover,
+    ) -> Result<String, Failure> {
+        // Git forgets where an operation started once it is done.
+        let rebased = sync::interrupted_rebase(&self.git);
+        let copied = self.interrupted_copy(operation)?;
+        let succeeded = terminal.run(self.git.command([operation, "--continue"]))?;
+        match crate::checks::unfinished_operation(self.git.git_dir()) {
+            None if succeeded => {
+                if let Some((branch, previous)) = rebased {
+                    self.record_rebase(branch, previous, "its new base")?;
+                } else if let Some((branch, previous, title)) = copied {
+                    self.record_copy(branch, previous, title)?;
+                } else {
+                    return Ok(format!("The {operation} is finished."));
+                }
+                Ok(format!("The {operation} is finished. z takes it back."))
+            }
+            None => Err(Failure(format!("The {operation} did not go on."))),
+            Some(_) => Err(Failure(format!(
+                "The {operation} stopped again. Solve what is left, then press C."
+            ))),
+        }
+    }
+
+    /// The branch, its commit and the copied title of a stopped cherry-pick.
+    fn interrupted_copy(
+        &self,
+        operation: &str,
+    ) -> Result<Option<(String, String, String)>, Failure> {
+        if operation != "cherry-pick" {
+            return Ok(None);
+        }
+        let title =
+            self.git
+                .answer(["log", "-1", "--format=%s", "CHERRY_PICK_HEAD", "--"])?;
+        let previous = actions::head(&self.git)?;
+        let branch = sync::current(&self.git).ok();
+        Ok(match (branch, previous, title) {
+            (Some(branch), Some(previous), Some(title)) => {
+                Some((branch, previous, title))
+            }
+            _ => None,
+        })
+    }
+
+    /// Copy a commit onto the current branch with a new one.
+    pub(super) fn copy(
+        &mut self,
+        commit: &Commit,
+        terminal: &mut dyn Handover,
+    ) -> Result<String, Failure> {
+        branch::finish_first(&self.git)?;
+        let current = sync::current(&self.git)?;
+        let previous = actions::head(&self.git)?
+            .ok_or_else(|| Failure("Commit something first.".to_owned()))?;
+        let name = printable(current.as_bytes());
+        let contained = ["merge-base", "--is-ancestor", &commit.hash, "HEAD"];
+        if self.git.read(contained, 1).is_ok() {
+            return Err(Failure(format!("That commit is already on {name}.")));
+        }
+        let command = self
+            .git
+            .command(["cherry-pick", "--end-of-options", &commit.hash]);
+        if !terminal.run(command)? {
+            return Err(Failure(
+                if crate::checks::unfinished_operation(self.git.git_dir()).is_some() {
+                    "The copy stopped. Solve it in Changes, then C goes on; X aborts."
+                } else {
+                    "The commit was not copied."
+                }
+                .to_owned(),
+            ));
+        }
+        self.record_copy(current, previous, commit.title.clone())
+    }
+
+    /// Write down a commit copied onto `current`.
+    pub(super) fn record_copy(
+        &mut self,
+        current: String,
+        previous: String,
+        title: String,
+    ) -> Result<String, Failure> {
+        let now = actions::head(&self.git)?.unwrap_or_default();
+        let name = printable(current.as_bytes());
+        if now == previous {
+            return Ok(format!("Nothing to copy: {name} has that change."));
+        }
+        self.journal.push(Record::Picked {
+            branch: current,
+            previous,
+            now,
+            title,
+        })?;
+        Ok(format!("Copied onto {name}. z takes it back."))
     }
 
     /// Fetch the followed branch and bring its new commits in.

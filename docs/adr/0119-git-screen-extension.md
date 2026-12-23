@@ -100,7 +100,7 @@ program cannot use a pane's console.
 - The application gains one binding file,
   `automexia/builtins/git_screen.rs`, and one dependency on the extension crate.
 - `git` becomes a command name that no core command may take.
-- Reordering commits, cherry-pick and pull requests are later work.
+- Reordering commits and pull requests are later work.
 - Copies kept for undo are unreferenced Git objects, which `git gc` prunes after
   its grace period. The guide says so.
 
