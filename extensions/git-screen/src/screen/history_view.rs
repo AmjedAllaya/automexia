@@ -2,6 +2,7 @@
 
 use crate::history::Commit;
 use crate::screen::model::{Focus, Model};
+use crate::screen::split;
 use crate::screen::view::{diff_line, line, two_panels, Line, Style, WIDE_COLUMNS};
 use crate::text::{fit, printable, width};
 use crate::undo::now;
@@ -127,6 +128,10 @@ fn detail(model: &Model, rows: usize) -> Vec<Line> {
 }
 
 pub(super) fn browse(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
+    if model.split && model.focus == Focus::Diff && columns >= split::COLUMNS {
+        let lines = &model.history.detail.lines;
+        return split::draw(lines, model.history.scroll, None, columns, rows);
+    }
     if columns < WIDE_COLUMNS {
         return match model.focus {
             Focus::List => list(model, columns, rows),
