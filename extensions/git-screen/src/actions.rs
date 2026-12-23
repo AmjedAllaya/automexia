@@ -159,7 +159,7 @@ fn paths_of(entries: &[&Entry]) -> Vec<RepoPath> {
 }
 
 /// Run `change` on the index and journal what it did to `paths`.
-fn journalled(
+pub(crate) fn journalled(
     git: &Git,
     journal: &mut Journal,
     what: String,
@@ -239,7 +239,7 @@ pub fn unstage(
     Ok(capitalised(&what))
 }
 
-fn capitalised(text: &str) -> String {
+pub(crate) fn capitalised(text: &str) -> String {
     let mut characters = text.chars();
     match characters.next() {
         Some(first) => format!("{}{}.", first.to_uppercase(), characters.as_str()),
@@ -298,7 +298,7 @@ pub fn inside(git: &Git, path: &RepoPath) -> Result<PathBuf, Failure> {
     Ok(full)
 }
 
-fn store(git: &Git, content: &[u8]) -> Result<String, Failure> {
+pub(crate) fn store(git: &Git, content: &[u8]) -> Result<String, Failure> {
     let stored = git.change(["hash-object", "-w", "--stdin", "--no-filters"], content)?;
     let name = String::from_utf8_lossy(&stored).trim().to_owned();
     if name.is_empty() {

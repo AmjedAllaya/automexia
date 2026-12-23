@@ -16,6 +16,7 @@
 //! * [`git`] finds Git and runs it with typed arguments and bounded output.
 //! * [`status`], [`diff`] and [`checks`] read a repository.
 //! * [`undo`] and [`actions`] change it, and record how to change it back.
+//! * [`pick`] takes only the marked lines of a change, with [`patch`].
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
 pub mod actions;
@@ -23,6 +24,8 @@ pub mod checks;
 pub mod command;
 pub mod diff;
 pub mod git;
+pub mod patch;
+pub mod pick;
 pub mod screen;
 pub mod status;
 pub mod text;

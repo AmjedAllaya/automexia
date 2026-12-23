@@ -1673,6 +1673,9 @@ prove they cannot control the terminal, be read as options or widen a pathspec.
 Drive whole journeys against real repositories and compare the index, history
 and file bytes exactly after each step and after undoing it, including pushed
 commits, the first commit, conflicts, hooks that fail, a damaged journal and a
-folder that became a link out of the repository. Pasted text and split input
+folder that became a link out of the repository. For single lines, compare any
+choice of them with the content worked out without building a patch, and cover
+missing final line feeds, converted line endings, new and deleted files, and a
+file that changed after it was shown. Pasted text and split input
 sequences must never press a key that changes anything. Windows consoles, macOS
 terminals, SSH and WSL remain external evidence.

@@ -1056,6 +1056,9 @@
         "extensions/git-screen/src/screen/keys.rs",
         "extensions/git-screen/src/screen/model.rs",
         "extensions/git-screen/src/screen/journey_tests.rs",
+        "extensions/git-screen/src/patch.rs",
+        "extensions/git-screen/src/pick.rs",
+        "extensions/git-screen/src/screen/line_tests.rs",
         "extensions/git-screen/src/property_tests.rs",
         "extensions/git-screen/benches/screen.rs"
       ],

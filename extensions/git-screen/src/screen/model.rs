@@ -7,6 +7,8 @@
 use crate::actions;
 use crate::checks::Findings;
 use crate::diff::Diff;
+use crate::patch::Patch;
+use crate::pick::{Chosen, Way};
 use crate::screen::keys::Key;
 use crate::status::{Entry, RepoPath, Status};
 use crate::undo::Step;
@@ -150,6 +152,13 @@ pub enum Effect {
         forced: bool,
     },
     Discard(Entry),
+    /// Take only some changed lines of a file.
+    Pick {
+        entry: Entry,
+        patch: Patch,
+        chosen: Chosen,
+        way: Way,
+    },
     Commit {
         message: String,
         amend: bool,
@@ -211,6 +220,10 @@ pub struct Model {
     pub selected: usize,
     pub diff: Diff,
     pub diff_scroll: usize,
+    /// The line of the diff the cursor is on, while reading it.
+    pub line: usize,
+    /// The other end of a marked range of lines.
+    pub anchor: Option<usize>,
     pub focus: Focus,
     pub mode: Mode,
     pub notice: Option<Notice>,
@@ -254,6 +267,8 @@ impl Model {
             selected: 0,
             diff: Diff::default(),
             diff_scroll: 0,
+            line: 0,
+            anchor: None,
             focus: Focus::List,
             mode: Mode::Browse,
             notice: None,
@@ -372,6 +387,16 @@ impl Model {
         self.confirm(question, detail, effect);
     }
 
+    /// After lines were taken, put the cursor on the next change, or else on
+    /// the one before.
+    pub fn settle_cursor(&mut self) {
+        let changes = |line: &usize| self.diff.is_change(*line);
+        let next = (self.line..self.diff.lines.len()).find(changes);
+        if let Some(line) = next.or_else(|| (0..self.line).rev().find(changes)) {
+            self.line = line;
+        }
+    }
+
     pub fn key(&mut self, key: Key) -> Option<Effect> {
         match &self.mode {
             Mode::Browse => self.browse(key),
@@ -401,9 +426,129 @@ impl Model {
         self.diff_scroll = line.min(self.diff.lines.len().saturating_sub(1));
     }
 
+    fn cursor_to(&mut self, line: usize) {
+        self.line = line.min(self.diff.lines.len().saturating_sub(1));
+    }
+
+    /// The first and last line that space and d would take.
+    pub fn marked(&self) -> (usize, usize) {
+        let other = self.anchor.unwrap_or(self.line);
+        (self.line.min(other), self.line.max(other))
+    }
+
+    fn chosen(&self) -> Chosen {
+        let (first, last) = self.marked();
+        self.diff
+            .changes()
+            .filter(|(line, _)| (first..=last).contains(line))
+            .map(|(_, place)| place)
+            .collect()
+    }
+
+    /// Keys that only mean something while a change is being read. `None` for
+    /// every other key.
+    fn read_key(&mut self, key: &Key) -> Option<Option<Effect>> {
+        let page = self.page.max(1);
+        match key {
+            Key::Char('j') | Key::Down => self.cursor_to(self.line + 1),
+            Key::Char('k') | Key::Up => self.cursor_to(self.line.saturating_sub(1)),
+            Key::Char('g') | Key::Home => self.cursor_to(0),
+            Key::Char('G') | Key::End => self.cursor_to(usize::MAX),
+            Key::PageDown | Key::Control('d') => self.cursor_to(self.line + page),
+            Key::PageUp | Key::Control('u') => {
+                self.cursor_to(self.line.saturating_sub(page));
+            }
+            Key::Escape if self.anchor.is_some() => self.anchor = None,
+            Key::Char('v') => {
+                self.anchor = match self.anchor {
+                    Some(_) => None,
+                    None => Some(self.line),
+                };
+            }
+            Key::Char('a') => {
+                if let Some((first, last)) = self.diff.hunk_around(self.line) {
+                    self.anchor = Some(first);
+                    self.line = last;
+                }
+            }
+            Key::Char(' ') => {
+                let way = match self.row()?.section {
+                    // A conflict is solved as a whole.
+                    Section::Conflicts => return None,
+                    Section::Staged => Way::Unstage,
+                    Section::Changes => Way::Stage,
+                };
+                return Some(self.pick(way));
+            }
+            Key::Char('d') => self.discard_lines(),
+            _ => return None,
+        }
+        Some(None)
+    }
+
+    fn pick(&mut self, way: Way) -> Option<Effect> {
+        let entry = self.entry()?.clone();
+        let Some(patch) = self.diff.patch.clone() else {
+            self.say("No lines to pick here. Press esc, then space for the file.");
+            return None;
+        };
+        let chosen = self.chosen();
+        if chosen.is_empty() {
+            self.say("That line did not change. Move to a + or - line.");
+            return None;
+        }
+        // The taken lines leave the diff, so the cursor stays where they began.
+        self.line = self.marked().0;
+        Some(Effect::Pick {
+            entry,
+            patch,
+            chosen,
+            way,
+        })
+    }
+
+    fn discard_lines(&mut self) {
+        let Some(entry) = self.entry() else {
+            return;
+        };
+        if self.row().is_some_and(|row| row.section == Section::Staged) {
+            self.say("Unstage it first with space, then discard.");
+            return;
+        }
+        if let Some(reason) = actions::discard_refusal(entry) {
+            self.say(reason);
+            return;
+        }
+        let name = entry.path.shown();
+        let untracked = entry.untracked;
+        let Some(effect) = self.pick(Way::Discard) else {
+            return;
+        };
+        let Effect::Pick { chosen, .. } = &effect else {
+            return;
+        };
+        let count = chosen.len();
+        let every = self.diff.changes().count();
+        let question = match count {
+            _ if count == every && untracked => format!("Delete the new file {name}?"),
+            1 => format!("Discard 1 line of {name}?"),
+            _ => format!("Discard {count} lines of {name}?"),
+        };
+        self.confirm(
+            question,
+            vec!["A copy is kept; z brings it back.".to_owned()],
+            effect,
+        );
+    }
+
     fn browse(&mut self, key: Key) -> Option<Effect> {
         self.notice = None;
         let reading = self.focus == Focus::Diff;
+        if reading {
+            if let Some(effect) = self.read_key(&key) {
+                return effect;
+            }
+        }
         match key {
             Key::Char('q') | Key::Control('c') => return Some(Effect::Quit),
             Key::Escape | Key::Left | Key::BackTab | Key::Char('h') => {
@@ -411,20 +556,14 @@ impl Model {
             }
             Key::Tab if reading => self.focus = Focus::List,
             Key::Enter | Key::Tab | Key::Right | Key::Char('l')
-                if !self.rows.is_empty() =>
+                if !reading && !self.rows.is_empty() =>
             {
                 self.focus = Focus::Diff;
-            }
-            Key::Char('j') | Key::Down if reading => {
-                self.scroll_to(self.diff_scroll + 1);
-            }
-            Key::Char('k') | Key::Up if reading => {
-                self.scroll_to(self.diff_scroll.saturating_sub(1));
+                self.anchor = None;
+                self.line = self.diff.first_change();
             }
             Key::Char('j') | Key::Down => self.move_to(self.selected + 1),
             Key::Char('k') | Key::Up => self.move_to(self.selected.saturating_sub(1)),
-            Key::Char('g') | Key::Home if reading => self.scroll_to(0),
-            Key::Char('G') | Key::End if reading => self.scroll_to(usize::MAX),
             Key::Char('g') | Key::Home => self.move_to(0),
             Key::Char('G') | Key::End => self.move_to(usize::MAX),
             Key::PageDown | Key::Control('d') => {
@@ -708,6 +847,33 @@ mod tests {
             model.key(Key::Char('y')),
             Some(Effect::Discard(_))
         ));
+    }
+
+    #[test]
+    fn a_mark_is_dropped_before_the_change_is_left() {
+        let mut model = model(&[&line(".M", "w")]);
+        model.diff = crate::diff::parse(b"@@ -1 +1 @@\n same\n-old\n+new\n", false);
+        model.key(Key::Enter);
+        assert_eq!(model.line, 2, "the first change");
+        model.key(Key::Char('v'));
+        model.key(Key::Char('j'));
+        assert_eq!(model.marked(), (2, 3));
+        model.key(Key::Escape);
+        assert_eq!((model.focus, model.anchor), (Focus::Diff, None));
+        model.key(Key::Escape);
+        assert_eq!(model.focus, Focus::List);
+    }
+
+    #[test]
+    fn lines_are_taken_only_where_there_are_lines_to_take() {
+        let mut model = model(&[&line("M.", "s")]);
+        model.diff = crate::diff::parse(b"@@ -1 +1 @@\n same\n+new\n", false);
+        model.key(Key::Enter);
+        // Read without its exact bytes, as a change too long to show is.
+        assert_eq!(model.key(Key::Char(' ')), None);
+        assert!(model.notice.is_some());
+        assert_eq!(model.key(Key::Char('d')), None);
+        assert_eq!(model.mode, Mode::Browse);
     }
 
     #[test]

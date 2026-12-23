@@ -13,7 +13,7 @@ use crate::command::HostFacts;
 use crate::git::{find_program, Git};
 use crate::status::RepoPath;
 
-const HOST: HostFacts = HostFacts {
+pub(super) const HOST: HostFacts = HostFacts {
     enabled: || true,
     present_help: str::to_owned,
     open_file: |_, _| Ok(()),
@@ -33,14 +33,14 @@ impl Handover for Captured {
 }
 
 /// A repository of its own, away from this machine's Git configuration.
-struct Repo {
-    home: tempfile::TempDir,
+pub(super) struct Repo {
+    pub(super) home: tempfile::TempDir,
     program: PathBuf,
     terminal: Captured,
 }
 
 impl Repo {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let program = std::env::var_os("PATH")
             .and_then(|path| find_program("git", &path))
             .expect("these tests need Git");
@@ -64,7 +64,7 @@ impl Repo {
     }
 
     /// With one commit pushed to a bare repository beside it.
-    fn with_remote() -> Self {
+    pub(super) fn with_remote() -> Self {
         let repo = Self::new();
         let remote = repo.home.path().join("remote.git");
         repo.git_in(
@@ -79,7 +79,7 @@ impl Repo {
         repo
     }
 
-    fn work(&self) -> PathBuf {
+    pub(super) fn work(&self) -> PathBuf {
         self.home.path().join("work")
     }
 
@@ -109,25 +109,25 @@ impl Repo {
             .to_owned()
     }
 
-    fn git(&self, arguments: &[&str]) -> String {
+    pub(super) fn git(&self, arguments: &[&str]) -> String {
         self.git_in(&self.work(), arguments)
     }
 
-    fn write(&self, name: &str, content: &str) {
+    pub(super) fn write(&self, name: &str, content: &str) {
         fs::write(self.work().join(name), content).expect("a file");
     }
 
-    fn read(&self, name: &str) -> String {
+    pub(super) fn read(&self, name: &str) -> String {
         fs::read_to_string(self.work().join(name)).unwrap_or_default()
     }
 
-    fn open(&self) -> Session<'static> {
+    pub(super) fn open(&self) -> Session<'static> {
         let git = Git::open_with(self.program.clone(), &self.work(), self.environment())
             .expect("a repository");
         Session::new(git, &HOST)
     }
 
-    fn press(&mut self, session: &mut Session<'_>, keys: &[Key]) {
+    pub(super) fn press(&mut self, session: &mut Session<'_>, keys: &[Key]) {
         for key in keys {
             if let Some(effect) = session.model.key(key.clone()) {
                 session.perform(effect, &mut self.terminal);
@@ -139,7 +139,12 @@ impl Repo {
     }
 
     /// Move the cursor to a file in a section.
-    fn select(&mut self, session: &mut Session<'_>, section: Section, name: &str) {
+    pub(super) fn select(
+        &mut self,
+        session: &mut Session<'_>,
+        section: Section,
+        name: &str,
+    ) {
         let wanted = Some((section, RepoPath::new(name)));
         session.model.selected = 0;
         for _ in 0..session.model.rows.len() {
@@ -160,7 +165,7 @@ impl Repo {
     }
 
     /// z, choose the newest step, agree.
-    fn undo(&mut self, session: &mut Session<'_>) {
+    pub(super) fn undo(&mut self, session: &mut Session<'_>) {
         self.press(session, &[Key::Char('z'), Key::Enter]);
         assert!(
             matches!(session.model.mode, Mode::Confirm { .. }),
@@ -171,7 +176,7 @@ impl Repo {
     }
 }
 
-fn said(session: &Session<'_>) -> (Severity, String) {
+pub(super) fn said(session: &Session<'_>) -> (Severity, String) {
     let notice = session.model.notice.clone().expect("a notice");
     (notice.severity, notice.text)
 }

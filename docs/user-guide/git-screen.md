@@ -37,16 +37,17 @@ the change one at a time.
 
 | Key | What it does | Git command |
 |---|---|---|
-| `j` `k`, arrows | Move through the files | |
+| `j` `k`, arrows | Move through the files, or the lines of a change | |
 | `Enter`, `Tab` | Read the change; `Esc` goes back | `git diff` |
 | `PageUp` `PageDown`, `Ctrl+U` `Ctrl+D` | Scroll the change | |
-| `Space` | Stage or unstage the file, or mark a conflict solved | `git add`, `git reset` |
+| `Space` | Stage or unstage the file or the marked lines, or mark a conflict solved | `git add`, `git reset` |
+| `v`, `a` | In a change: mark a range of lines, or a whole block | `git add --patch` |
 | `a` | Stage every change, or unstage all | `git add`, `git reset` |
 | `c` | Write a commit message | `git commit` |
 | `A` | Change the last commit, before it is pushed | `git commit --amend` |
 | `P` | Push; a new branch gets its remote branch | `git push` |
 | `p` | Pull, when no merge is needed | `git pull --ff-only` |
-| `d` | Discard a file's unstaged changes, after asking | `git checkout -- <file>` |
+| `d` | Discard unstaged changes to the file or the marked lines, after asking | `git checkout -- <file>` |
 | `z` | List what can be undone | |
 | `e` | Open the file in your editor | |
 | `R` | Read the repository again | `git status` |
@@ -61,6 +62,25 @@ commit that a hook refuses.
 Pushing, pulling and committing hand the terminal to Git, so hook output and
 password or passphrase prompts appear as usual. When Git fails, press `Enter` to
 return.
+
+## Single lines
+
+Press `Enter` on a file to read its change. A cursor marked `▸` starts on the
+first changed line.
+
+- `Space` stages that line, or unstages it when the file is under **Staged**.
+- `v` starts a range; move to stretch it, then press `Space` or `d`. `Esc` or
+  `v` drops the range.
+- `a` marks the whole block around the cursor.
+- `d` discards the marked lines of an unstaged change, after asking.
+
+A changed line shows as a removed line and an added one, so mark both to take
+the change as a whole. The lines you did not mark stay where they were.
+
+Some changes only move as a whole file: binary files, links, submodules, a
+renamed file, and changes too long to show. The screen also refuses when the
+file changed after it was shown, or when Git stores a new file differently from
+how it is on disk (as Git LFS does).
 
 ## Warnings
 
@@ -83,7 +103,7 @@ Press `z`, choose a step and press `Enter` to see what would change, then `y`.
 | Step | Undone by |
 |---|---|
 | Stage or unstage | Restoring what was staged before |
-| Discard | Restoring the saved copy of the file |
+| Discard, of a file or of lines | Restoring the saved copy of the file |
 | Commit not yet pushed | Removing it and keeping its changes staged |
 | Pushed commit | A new commit that reverses it (`git revert`) |
 | Pull | Moving the branch back, keeping unsaved changes |
@@ -115,5 +135,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Staging single lines, history, branch switching, merge and rebase, stashes and
-pull requests are not part of this screen. Use `git` for them.
+History, branch switching, merge and rebase, stashes and pull requests are not
+part of this screen. Use `git` for them.
