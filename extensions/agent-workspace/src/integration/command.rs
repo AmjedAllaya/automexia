@@ -35,6 +35,7 @@ use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
 use serde::Serialize;
 
+use super::checkpoints::{run_checkpoint, CheckpointCommand};
 use super::facts::HostFacts;
 use super::setup::{run_setup, SetupArgs};
 use super::tools::{
@@ -81,6 +82,8 @@ pub enum Action {
     Doctor(DoctorArgs),
     /// Give each agent task its own Git worktree and branch.
     Worktree(WorktreeCommand),
+    /// See and restore the copies of a project saved before each prompt.
+    Checkpoint(CheckpointCommand),
     /// Sign and check a managed policy that people cannot edit.
     Policy(PolicyCommand),
 }
@@ -290,6 +293,7 @@ fn run(host: &HostFacts, command: &Command) -> Result<(), Box<dyn Error>> {
         Action::Audit(command) => run_audit(host, command),
         Action::Doctor(args) => run_doctor(host, args),
         Action::Worktree(command) => run_worktree(host, command),
+        Action::Checkpoint(command) => run_checkpoint(command),
         Action::Policy(command) => run_policy(host, command),
     }
 }
@@ -1015,6 +1019,10 @@ mod tests {
         assert!(matches!(
             action(&["worktree", "list", "--all", "--status"]),
             Action::Worktree(_)
+        ));
+        assert!(matches!(
+            action(&["checkpoint", "restore", "2", "--yes", "--repo", "app"]),
+            Action::Checkpoint(_)
         ));
         assert!(matches!(
             action(&["worktree", "remove", "x", "--force", "--delete-branch"]),

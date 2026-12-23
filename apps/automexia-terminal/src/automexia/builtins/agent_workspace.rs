@@ -195,7 +195,11 @@ mod tests {
     }
 
     fn settings(enabled: bool, on_error: ErrorMode) -> SettingsHandle {
-        SettingsHandle::new(Settings { enabled, on_error })
+        SettingsHandle::new(Settings {
+            enabled,
+            on_error,
+            ..Settings::default()
+        })
     }
 
     fn variable<'a>(environment: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -222,6 +226,7 @@ mod tests {
                 "AUTOMEXIA_AGENT_SPOOL",
                 "AUTOMEXIA_AGENT_PANE",
                 "AUTOMEXIA_AGENT_ON_ERROR",
+                "AUTOMEXIA_AGENT_CHECKPOINTS",
                 "AUTOMEXIA_AGENT_CLI"
             ]
         );
@@ -234,7 +239,8 @@ mod tests {
             (
                 Settings {
                     enabled: true,
-                    on_error: ErrorMode::Deny
+                    on_error: ErrorMode::Deny,
+                    checkpoints: true
                 },
                 None
             )
@@ -312,6 +318,7 @@ mod tests {
         let on = Settings {
             enabled: true,
             on_error: ErrorMode::Defer,
+            ..Settings::default()
         };
         assert_eq!(effective(on, true, None), on);
         assert!(!effective(on, true, Some(false)).enabled);
@@ -372,6 +379,7 @@ mod tests {
             "AUTOMEXIA_AGENT_CLI/p",
             "AUTOMEXIA_AGENT_PANE",
             "AUTOMEXIA_AGENT_ON_ERROR",
+            "AUTOMEXIA_AGENT_CHECKPOINTS",
             "AUTOMEXIA_AGENT_DEBUG",
         ] {
             assert!(

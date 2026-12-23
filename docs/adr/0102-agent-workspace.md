@@ -242,6 +242,27 @@ tools set out to write, from the tool call event, and reports a file that two
 panes share. Nothing reads the file system, and shell commands are not parsed for
 writes. The list is in memory and the published state only, not the audit log.
 
+## 2026-12-23 amendment: checkpoints
+
+The hook saves the project before each prompt (`UserPromptSubmit` for both
+agents), without the board, because that is the one moment both agents report
+before they change files.
+
+- A checkpoint is a commit of the working tree written through a copy of the
+  index, so HEAD, the index and the files are not touched. Git is already needed
+  for worktrees, deduplicates the content and works the same on every platform;
+  a copy of the folder would cost space in proportion to the project and would
+  need its own restore logic.
+- References live under `refs/automexia/checkpoints/`, not `refs/worktree/`:
+  `git gc` run in one worktree was found to delete objects that only another
+  worktree's `refs/worktree/` pointed to.
+- Secrets and very large new files are not copied, so restore only overwrites a
+  file whose current content is in the object database, and only creates a file
+  where nothing is in the way.
+- It is on with the workspace and off with `checkpoints = false`. It is bounded
+  by a ten-second budget, 50 checkpoints per worktree and limits on new files. A
+  failure never blocks the agent.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is

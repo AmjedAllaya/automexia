@@ -1,10 +1,11 @@
 //! The cost of the operator tools: layering a managed policy, signing and
 //! verifying it, reading its folder, exporting an audit log, reading a list of
-//! worktrees and running the doctor.
+//! worktrees, running the doctor and saving a checkpoint.
 //!
 //! None of this runs per tool call except `evaluate_*`, which shows what a
-//! layered rule set adds to the decision a hook waits for. The rest runs when a
-//! person asks, or when a board notices that a file changed.
+//! layered rule set adds to the decision a hook waits for. A checkpoint is
+//! saved once per prompt. The rest runs when a person asks, or when a board
+//! notices that a file changed.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -13,19 +14,21 @@ use automexia_agent_workspace::agent::AgentKind;
 use automexia_agent_workspace::audit::{
     verify_log, AuditEntry, AuditLimits, AuditSink, FileAuditLog, LogReport,
 };
+use automexia_agent_workspace::checkpoint::{Place, Repository};
 use automexia_agent_workspace::doctor::{
     diagnose, AgentFacts, AuditFact, BoardFact, Facts, GitFact, RulesFact, SettingsFact,
     SpoolFact,
 };
 use automexia_agent_workspace::event::ToolCall;
 use automexia_agent_workspace::export::{export, parse_time, Filter, Format};
+use automexia_agent_workspace::hook::MAX_HOOK_WAIT;
 use automexia_agent_workspace::installer::{plan_install, CommandStyle};
 use automexia_agent_workspace::managed::{
     load, publish, sign, signing_key_from_seed, trusted_key_entry, verify, Manifest,
     TrustedKeys, POLICY_FILE, TRUSTED_KEYS_FILE,
 };
 use automexia_agent_workspace::policy::{RuleSet, UserAllow};
-use automexia_agent_workspace::worktree::parse_porcelain;
+use automexia_agent_workspace::worktree::{parse_porcelain, Git, SystemGit};
 use criterion::{criterion_group, criterion_main, Criterion};
 use std::hint::black_box;
 
@@ -248,6 +251,43 @@ fn worktrees(criterion: &mut Criterion) {
     });
 }
 
+/// What the agent waits for before it works on a prompt, when nothing changed
+/// since the last one and when one file did. Skipped where Git is missing.
+fn checkpoints(criterion: &mut Criterion) {
+    let folder = tempfile::tempdir().unwrap();
+    let top = folder.path().to_owned();
+    let git = SystemGit::new()
+        .with_env("GIT_CONFIG_NOSYSTEM", "1")
+        .with_env("GIT_CONFIG_GLOBAL", top.join("no-such-file"));
+    if !git.run(&top, &["init", "-q"]).is_ok_and(|run| run.success) {
+        return;
+    }
+    for index in 0..2_000 {
+        let directory = top.join(format!("src/{}", index / 100));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join(format!("{index}.rs")), "fn f() {}\n").unwrap();
+    }
+    git.run(&top, &["add", "-A"]).unwrap();
+    let save = || {
+        Repository::open(git.clone(), Place::Here(top.clone()), MAX_HOOK_WAIT)
+            .and_then(|repository| repository.save("bench: prompt"))
+            .unwrap()
+    };
+    save();
+    let mut group = criterion.benchmark_group("checkpoint_2000_files");
+    group.sample_size(10);
+    group.bench_function("unchanged", |bencher| bencher.iter(save));
+    let mut round = 0_u64;
+    group.bench_function("one_file_changed", |bencher| {
+        bencher.iter(|| {
+            round += 1;
+            std::fs::write(top.join("src/0/0.rs"), format!("// {round}\n")).unwrap();
+            save()
+        })
+    });
+    group.finish();
+}
+
 fn doctor(criterion: &mut Criterion) {
     let facts = || Facts {
         config_enabled: Some(true),
@@ -286,5 +326,14 @@ fn doctor(criterion: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, layering, signing, exporting, auditing, worktrees, doctor);
+criterion_group!(
+    benches,
+    layering,
+    signing,
+    exporting,
+    auditing,
+    worktrees,
+    doctor,
+    checkpoints
+);
 criterion_main!(benches);

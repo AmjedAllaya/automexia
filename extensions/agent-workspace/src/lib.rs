@@ -30,10 +30,12 @@
 //! * [`export`] verifies the audit log and streams it as JSON lines or CSV.
 //! * [`worktree`] gives each task a Git worktree, reaching Git through the
 //!   [`worktree::Git`] port.
+//! * [`checkpoint`] saves a copy of the project's files before each prompt and
+//!   puts them back on request.
 //!
 //! The modules above open no socket and read no environment variable. The one
 //! place they start a process is [`worktree::SystemGit`], the adapter that runs
-//! the `git` program for `automexia agent worktree`.
+//! the `git` program for `automexia agent worktree` and for checkpoints.
 //!
 //! The one layer that does look at the machine is [`integration`]. It connects
 //! the extension to the application through the hosting points of the
@@ -52,6 +54,7 @@ pub mod approval;
 pub mod audit;
 pub mod board;
 pub mod cadence;
+pub mod checkpoint;
 pub mod command;
 pub mod doctor;
 pub mod event;
