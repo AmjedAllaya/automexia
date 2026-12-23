@@ -7,16 +7,17 @@
 //! written on lines and sent as a review, failed checks are read and run
 //! again, and it can be merged. Each change is made only when asked for.
 //!
-//! GitHub is reached through the GitHub CLI (`gh`) and GitLab through the
-//! GitLab CLI (`glab`), so the sign-in you already have is used and no token
-//! is stored. Everything they answer is treated as text from a stranger.
+//! GitHub is reached through the GitHub CLI (`gh`), GitLab through the GitLab
+//! CLI (`glab`) and Azure DevOps through the Azure CLI (`az`), so the sign-in
+//! you already have is used and no token is stored. Everything they answer is
+//! treated as text from a stranger.
 //!
 //! Layout of the crate:
 //!
-//! * [`forge`] is what the screen asks of either service.
+//! * [`forge`] is what the screen asks of any of the services.
 //! * [`gh`] runs the GitHub CLI with typed arguments, a deadline and a limit,
 //!   once for each account, and [`github`] asks it.
-//! * [`gitlab`] does the same for GitLab.
+//! * [`gitlab`] does the same for GitLab, and [`azure`] for Azure DevOps.
 //! * [`inbox`] asks which pull requests concern you, and searches.
 //! * [`pull`] reads one of them.
 //! * [`reading`] orders its files and marks the ones to look at closely.
@@ -27,6 +28,7 @@
 //! * `markup` takes out what a description holds for a web page only.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
+pub mod azure;
 pub mod checks;
 pub mod command;
 pub mod forge;
@@ -58,8 +60,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What the extension is and the authority it asks the host for.
 ///
-/// * `ProcessSpawn` covers running `gh` and `glab`.
-/// * `Network` covers what they ask GitHub and GitLab on the person's behalf.
+/// * `ProcessSpawn` covers running `gh`, `glab` and `az`.
+/// * `Network` covers what they ask the services on the person's behalf.
 ///
 /// It is off until the person turns it on, because it talks to services with
 /// their sign-in.

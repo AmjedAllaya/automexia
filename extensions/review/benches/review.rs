@@ -2,6 +2,7 @@
 
 use std::hint::black_box;
 
+use automexia_review::azure::{self, AzureDevOps};
 use automexia_review::forge::{Error, Forge, Verb};
 use automexia_review::gitlab::{Api, GitLab};
 use automexia_review::inbox::State;
@@ -125,6 +126,93 @@ fn read_merge_request(criterion: &mut Criterion) {
     });
 }
 
+/// An Azure DevOps with a pull request of 100 files, each of 500 lines with a
+/// few of them changed, whose versions have to be compared.
+struct Azure {
+    pull: Vec<u8>,
+    changes: Vec<u8>,
+    before: Vec<u8>,
+    after: Vec<u8>,
+}
+
+impl Azure {
+    fn new() -> Self {
+        let file = |changed: bool| {
+            let lines: String = (0..500)
+                .map(|line| match changed && line % 100 == 50 {
+                    true => format!("    let changed_{line} = {line};\n"),
+                    false => format!("    let value_{line} = {line};\n"),
+                })
+                .collect();
+            json(&serde_json::json!({ "content": lines }))
+        };
+        let changes: Vec<_> = (0..100)
+            .map(|number| {
+                serde_json::json!({
+                    "changeTrackingId": number,
+                    "changeType": "edit",
+                    "item": {"path": format!("/src/file_{number}.rs")},
+                })
+            })
+            .collect();
+        Self {
+            pull: json(&serde_json::json!({
+                "title": "Change values",
+                "status": "active",
+                "sourceRefName": "refs/heads/values",
+                "targetRefName": "refs/heads/main",
+                "lastMergeSourceCommit": {"commitId": "a1f9c3e0"},
+                "repository": {"project": {"id": "0a"}},
+            })),
+            changes: json(&serde_json::json!({ "changeEntries": changes })),
+            before: file(false),
+            after: file(true),
+        }
+    }
+}
+
+fn json(value: &serde_json::Value) -> Vec<u8> {
+    value.to_string().into_bytes()
+}
+
+impl azure::Api for Azure {
+    fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Vec<u8>, Error> {
+        Ok(if path.ends_with("/items") {
+            match query.iter().any(|(_, value)| *value == "0b0b") {
+                true => self.before.clone(),
+                false => self.after.clone(),
+            }
+        } else if path.ends_with("/changes") {
+            self.changes.clone()
+        } else if path.ends_with("/iterations") {
+            br#"{"value":[{"id":1,"commonRefCommit":{"commitId":"0b0b"}}]}"#.to_vec()
+        } else if path.ends_with("/pullRequests/1") {
+            self.pull.clone()
+        } else {
+            br#"{"value":[]}"#.to_vec()
+        })
+    }
+
+    fn send(
+        &self,
+        _: Verb,
+        _: &str,
+        _: &[(&str, &str)],
+        _: Option<&[u8]>,
+    ) -> Result<Vec<u8>, Error> {
+        Ok(Vec::new())
+    }
+}
+
+fn read_azure_pull_request(criterion: &mut Criterion) {
+    let forge = AzureDevOps::new(Box::new(Azure::new()), "acme".to_owned(), |_| Ok(()));
+    let read = forge.load("web/api", 1).expect("read");
+    assert_eq!((read.files.len(), read.additions), (100, 500));
+    criterion.bench_function("read_azure_pull_request_100_files", |bencher| {
+        bencher.iter(|| forge.load(black_box("web/api"), 1));
+    });
+}
+
 fn review(criterion: &mut Criterion) {
     let long = pull(5_000);
     criterion.bench_function("lay_out_change_of_5000_lines", |bencher| {
@@ -149,5 +237,5 @@ fn review(criterion: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, review, read_merge_request);
+criterion_group!(benches, review, read_merge_request, read_azure_pull_request);
 criterion_main!(benches);
