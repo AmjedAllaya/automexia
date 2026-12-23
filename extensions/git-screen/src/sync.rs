@@ -162,11 +162,7 @@ pub fn replacement(git: &Git) -> Result<Replacement, Failure> {
     if followed.as_deref() != Some(&format!("refs/heads/{branch}")) {
         return Err(by_hand("the branch it follows has another name"));
     }
-    let head = format!("refs/remotes/{remote}/HEAD");
-    let main = git.answer(["symbolic-ref", "--quiet", &head])?;
-    let is_main = main.as_deref() == Some(&format!("refs/remotes/{remote}/{branch}"))
-        || MAIN_NAMES.contains(&branch.as_str());
-    if is_main {
+    if is_main(git, &remote, &branch)? {
         return Err(Failure(format!(
             "Both sides have new commits. Automexia does not force-push {}: \
              update it first, or move your commits to a new branch with n.",
@@ -174,6 +170,16 @@ pub fn replacement(git: &Git) -> Result<Replacement, Failure> {
         )));
     }
     Ok(Replacement { remote, branch })
+}
+
+/// Whether `branch` is the remote's default branch or has a usual main name.
+pub fn is_main(git: &Git, remote: &str, branch: &str) -> Result<bool, Failure> {
+    let head = format!("refs/remotes/{remote}/HEAD");
+    let main = git.answer(["symbolic-ref", "--quiet", &head])?;
+    Ok(
+        main.as_deref() == Some(&format!("refs/remotes/{remote}/{branch}"))
+            || MAIN_NAMES.contains(&branch),
+    )
 }
 
 /// The newest commits the remote branch has and this one does not.

@@ -663,7 +663,7 @@ pub fn record_commit(
 }
 
 /// The remote a branch without an upstream is pushed to.
-fn push_remote(git: &Git, branch: &str) -> Result<String, Failure> {
+pub(crate) fn push_remote(git: &Git, branch: &str) -> Result<String, Failure> {
     let listed = git.read(["remote"], MAX_ANSWER_BYTES)?;
     let listed = String::from_utf8_lossy(&listed.stdout);
     let remotes: Vec<&str> = listed.lines().filter(|line| !line.is_empty()).collect();

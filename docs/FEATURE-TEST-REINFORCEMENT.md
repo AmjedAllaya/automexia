@@ -1649,7 +1649,9 @@ folders, repositories and bytes read stay bounded. Pasted text and split input
 sequences must never press a key that changes anything. Opening from a shortcut
 starts a typed program only for a folder of this computer or of a reported Linux
 distribution, never for a remote pane, and a tab that cannot open the screen
-keeps its reason. Windows consoles, macOS
+keeps its reason. A pull request is asked for only on a branch the remote has,
+with the exact arguments checked, its template read from the commit, and typed
+text kept when it is left or refused. Windows consoles, macOS
 terminals, SSH and WSL remain external evidence.
 
 ### reviews

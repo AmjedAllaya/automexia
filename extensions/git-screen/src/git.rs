@@ -306,6 +306,18 @@ impl Git {
         command
     }
 
+    /// Point another program at this repository, as Git would see it.
+    pub(crate) fn place(&self, command: &mut Command) {
+        command
+            .current_dir(&self.root)
+            .envs(self.environment.iter().map(|(name, value)| (name, value)));
+        if self.pinned {
+            command
+                .env("GIT_DIR", &self.git_dir)
+                .env("GIT_WORK_TREE", &self.root);
+        }
+    }
+
     /// Ask a question: keep at most `limit` bytes of the answer.
     pub fn read<I, S>(&self, arguments: I, limit: usize) -> Result<Captured, GitError>
     where
