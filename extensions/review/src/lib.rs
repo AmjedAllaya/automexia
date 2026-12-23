@@ -21,6 +21,7 @@
 //! * [`submit`] holds a review being written and sends it.
 //! * [`merge`] says whether and how one can be merged, and merges it.
 //! * [`checks`] reads why a check failed and runs failed jobs again.
+//! * [`threads`] replies to conversations on lines and resolves them.
 //! * `markup` takes out what a description holds for a web page only.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
@@ -34,6 +35,7 @@ pub mod pull;
 pub mod reading;
 pub mod screen;
 pub mod submit;
+pub mod threads;
 
 #[cfg(test)]
 mod fixtures;

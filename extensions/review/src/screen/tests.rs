@@ -90,7 +90,7 @@ fn a_pull_request_is_briefed_then_read_in_order() {
         "✗ lint failed",
         "… tests running",
         "✓ sam approved",
-        "1 comment on the lines",
+        "1 open conversation on the lines",
         "src/auth/token.rs  +1 −1  ! touches sign-in or secrets",
         "Stops the random logouts.",
     ] {
@@ -401,12 +401,9 @@ fn comments_are_changed_removed_and_not_lost_by_leaving() {
     let (mut model, host, sources) = on_the_added_line();
     press(&mut model, &sources, &[Key::Char('c')]);
     write(&mut model, &sources, "one");
-    // On your own words, under the other remark, the same key edits them.
-    press(
-        &mut model,
-        &sources,
-        &[Key::Down, Key::Down, Key::Down, Key::Char('c')],
-    );
+    // On your own words, under the conversation, the same key edits them.
+    press(&mut model, &sources, &vec![Key::Down; 5]);
+    press(&mut model, &sources, &[Key::Char('c')]);
     write(&mut model, &sources, " and two");
     let code = screen(&mut model, 100, 30);
     assert!(code.contains("one and two"), "{code}");
@@ -553,4 +550,46 @@ fn a_failed_check_shows_its_log_and_runs_again() {
         sent(&host)[0].0,
         "POST repos/acme/web/actions/runs/55/rerun-failed-jobs"
     );
+}
+
+#[test]
+fn a_conversation_is_answered_and_resolved() {
+    let (mut model, host, sources) = on_the_added_line();
+    press(&mut model, &sources, &[Key::Down]);
+    let code = screen(&mut model, 100, 30);
+    for part in [
+        "      sam:",
+        "        dana:",
+        "          It returns the error.",
+        "r reply   v resolve",
+    ] {
+        assert!(code.contains(part), "{part}\n{code}");
+    }
+    press(&mut model, &sources, &[Key::Char('r')]);
+    write(&mut model, &sources, "Good.");
+    // Nothing is sent without yes, and the words are kept.
+    press(&mut model, &sources, &[Key::Char('n')]);
+    assert!(sent(&host).is_empty());
+    assert!(screen(&mut model, 100, 30).contains("you, not sent:"));
+    press(
+        &mut model,
+        &sources,
+        &[Key::Char('r'), Key::Escape, Key::Char('y')],
+    );
+    let (what, body) = sent(&host).pop().expect("a reply");
+    assert_eq!(what, "POST repos/acme/web/pulls/41/comments/900/replies");
+    assert_eq!(body, serde_json::json!({"body": "Good."}));
+    assert!(model.replies.is_empty());
+    assert_eq!(model.mode, Mode::Reading);
+
+    press(&mut model, &sources, &[Key::Char('v'), Key::Char('y')]);
+    assert_eq!(sent(&host).pop().expect("resolved").0, "RESOLVE T1 true");
+    let code = screen(&mut model, 100, 30);
+    assert!(
+        code.contains("✓ resolved · sam: What if fetch fails? (+1)"),
+        "{code}"
+    );
+    press(&mut model, &sources, &[Key::Escape]);
+    assert!(screen(&mut model, 100, 30)
+        .contains("0 open conversations on the lines · 1 resolved"));
 }

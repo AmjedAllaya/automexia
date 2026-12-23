@@ -2,8 +2,9 @@
 
 The review screen lists the pull requests waiting for you, reads them in the
 terminal, sends your review and merges. It changes something on GitHub only
-when you ask: sending a review, merging, or running failed checks again.
-Replying to comments is not part of it yet.
+when you ask: sending a review or a reply, resolving a conversation, merging,
+or running failed checks again.
+Replying and resolving conversations are part of it too.
 
 ## Set up
 
@@ -91,6 +92,20 @@ not viewed again.
 
 GitHub does not send the lines of a binary or very large change, and lists at
 most 100 files at a time; `o` opens those on the web.
+
+## Conversations
+
+Comments on lines show under their line, with the replies under each; a
+resolved conversation takes one line. With the cursor on one:
+
+| Key | What it does |
+|---|---|
+| `r` | Write a reply; `Esc` or `Ctrl+S`, then `y`, sends it |
+| `v` | Resolve it, or open it again, after `y` |
+
+A reply you did not send is kept while the screen is open. Which
+conversations are resolved comes from GitHub's GraphQL API; where that is not
+available, everything still reads and only resolving is missing.
 
 ## Checks
 
