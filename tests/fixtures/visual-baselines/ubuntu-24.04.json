@@ -3874,9 +3874,9 @@
         "theme": "obsidian-mist",
         "width": 960
       },
-      "image_sha256": "19f09eb82a89d27a8a9c42424c5582af69bec708301f650d3a11588e8a8a4d49",
+      "image_sha256": "1707287180a73ebaab60690c4e8b599ff6acb8ed880f501c987977a8e40fbd05",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-125": {
@@ -3928,9 +3928,9 @@
         "theme": "obsidian-mist",
         "width": 1200
       },
-      "image_sha256": "b63b8267a33ef89dfcd17af0c9be0db9a436dfce4001398a5289674fd31143d7",
+      "image_sha256": "9d3c7b4fe53cc14183e0598c4c5203f0c39e77fd6f908a5683cf4de758049a44",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-150": {
@@ -3982,9 +3982,9 @@
         "theme": "obsidian-mist",
         "width": 1440
       },
-      "image_sha256": "0ac98e09cc6b3a4712689629be80bacf280e38283ccf716ec7e6cbba9eb48dd5",
+      "image_sha256": "79cf0c7519e465ad08ac4006ec83d1d841c0e89af1f2d4db96ca9e84e263eb71",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-175": {
@@ -4036,9 +4036,9 @@
         "theme": "obsidian-mist",
         "width": 840
       },
-      "image_sha256": "8db1f5fb1476f0d4167969ff73918c5199774ecfad37eb0fb22f8bdeedd66035",
+      "image_sha256": "5bc5318aa3e58de3276dc3cc2ba4a19313da0bb14a9697f5f4bbd8fac4928f90",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-obsidian-mist-200": {
@@ -4090,9 +4090,9 @@
         "theme": "obsidian-mist",
         "width": 1920
       },
-      "image_sha256": "484a7949e57a3bf37565dda77131b33a6a0523df97dd303bcfeb4ef73626027e",
+      "image_sha256": "71ebf21ac6002b3a569f7cc0844818ed369807d0eef001ef5d27c1182953b715",
       "schema": 1,
-      "source_commit": "6d8a5073726d1d056b96ed70549814c306c5df00",
+      "source_commit": "12ea5f630c741ae794e141ddeaa08e5b02b09ae5",
       "source_dirty": false
     },
     "settings-color-picker-solar-dusk-100": {
