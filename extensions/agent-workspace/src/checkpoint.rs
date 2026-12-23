@@ -792,8 +792,7 @@ pub fn on_prompt(
     if prompt.event.as_deref() != Some(PROMPT_EVENT) {
         return None;
     }
-    let Some(place) = Place::for_hook(prompt.cwd.as_deref(), process, cfg!(windows))
-    else {
+    let Some(place) = Place::for_hook(prompt.cwd.as_deref(), process) else {
         return Some("no checkpoint: the event names no folder to use".into());
     };
     Repository::open(git, place, HOOK_BUDGET)

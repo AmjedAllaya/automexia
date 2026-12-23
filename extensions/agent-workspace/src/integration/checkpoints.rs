@@ -70,7 +70,7 @@ fn answer(
     cwd: &Path,
 ) -> Result<String, Box<dyn Error>> {
     let open = |folder: &Folder| {
-        let place = Place::for_command(folder.repo.as_deref(), cwd, cfg!(windows));
+        let place = Place::for_command(folder.repo.as_deref(), cwd);
         Repository::open(git.clone(), place, BUDGET)
     };
     Ok(match &command.action {
