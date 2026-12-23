@@ -168,6 +168,21 @@ Served by the Git screen extension, which parses its own arguments. See the
 It exits with 1 when there is no Git, no working folder or the extension is
 switched off, and with 2 for a usage mistake.
 
+## Reviews
+
+Served by the Reviews extension, which is off until you turn it on. It reads
+GitHub through the GitHub CLI (`gh`). See the
+[review guide](user-guide/review.md).
+
+| Command | Behavior |
+|---|---|
+| `automexia review` | Open a keyboard screen with the pull requests waiting for your review, yours and those you take part in, and read one with its checks, discussion and changes. Without a terminal it prints the list instead. |
+| `automexia review --plain` | Print the list, then exit. |
+| `automexia review --wait` | As the first form, but if the screen cannot open, show why and wait for `Enter`. |
+
+It exits with 1 when `gh` is missing or not signed in, or the extension is
+switched off, and with 2 for a usage mistake.
+
 ## Agent workspace
 
 These commands are served by the optional agent workspace extension, which

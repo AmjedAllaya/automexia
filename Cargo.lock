@@ -784,6 +784,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "automexia-review"
+version = "0.0.6-alpha"
+dependencies = [
+ "automexia-extension-api",
+ "automexia-git-screen",
+ "clap",
+ "criterion",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "automexia-ssh-integration"
 version = "0.0.6-alpha"
 dependencies = [
@@ -831,6 +844,7 @@ dependencies = [
  "automexia-image",
  "automexia-keybindings",
  "automexia-process-test-fixture",
+ "automexia-review",
  "automexia-ssh-integration",
  "automexia-text",
  "automexia-ui-model",
