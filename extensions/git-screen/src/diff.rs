@@ -6,6 +6,7 @@
 use std::ffi::OsString;
 use std::io::Read;
 
+use crate::conflict::{Conflicted, Names};
 use crate::git::{Git, GitError};
 use crate::patch::{Hunk, Op, Patch, PatchLine};
 use crate::status::{Entry, RepoPath};
@@ -23,6 +24,10 @@ pub enum LineKind {
     Removed,
     Hunk,
     Context,
+    /// A line of the first side of a conflict.
+    Ours,
+    /// A line of the second side of a conflict.
+    Theirs,
     /// The name of the file whose lines follow.
     File,
     /// A sentence from the screen, not part of the file.
@@ -41,6 +46,27 @@ pub struct Diff {
     /// The same change with its exact bytes, when single lines of it can be
     /// picked.
     pub patch: Option<Patch>,
+    /// The conflicts shown, when a side of each can be taken.
+    pub conflict: Option<Box<Conflict>>,
+}
+
+/// The conflicts of the shown file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conflict {
+    pub file: Conflicted,
+    pub names: Vec<Names>,
+    /// The line of each conflict's heading.
+    pub starts: Vec<usize>,
+}
+
+impl Conflict {
+    /// The conflict the cursor on `line` is in, or else the first one.
+    pub fn at(&self, line: usize) -> usize {
+        self.starts
+            .iter()
+            .rposition(|start| *start <= line)
+            .unwrap_or(0)
+    }
 }
 
 /// The first line number on the new side of a `@@ -a,b +c,d @@` header.
@@ -57,6 +83,7 @@ impl Diff {
                 text: text.into(),
             }],
             patch: None,
+            conflict: None,
         }
     }
 
@@ -67,6 +94,9 @@ impl Diff {
     }
 
     pub fn first_change(&self) -> usize {
+        if let Some(conflict) = &self.conflict {
+            return conflict.starts.first().copied().unwrap_or(0);
+        }
         (0..self.lines.len())
             .find(|index| self.is_change(*index))
             .unwrap_or(0)
@@ -138,7 +168,18 @@ impl Diff {
         found.max(1)
     }
 
-    fn push(&mut self, kind: LineKind, bytes: &[u8]) {
+    /// Add lines of a file as they are on disk, endings left out.
+    pub(crate) fn extend(&mut self, kind: LineKind, found: Option<&[&[u8]]>) {
+        for line in found.unwrap_or_default() {
+            if self.lines.len() >= MAX_DIFF_LINES {
+                return;
+            }
+            let line = line.strip_suffix(b"\n").unwrap_or(line);
+            self.push(kind, line.strip_suffix(b"\r").unwrap_or(line));
+        }
+    }
+
+    pub(crate) fn push(&mut self, kind: LineKind, bytes: &[u8]) {
         let kept = bytes.get(..MAX_LINE_BYTES).unwrap_or(bytes);
         self.lines.push(DiffLine {
             kind,

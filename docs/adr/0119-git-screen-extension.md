@@ -58,6 +58,11 @@ extension.
    diff and given back to `git apply`, so line endings, filters and odd names
    stay Git's concern. The diff is read again first, and nothing happens when it
    differs from the one shown. A new file's patch comes from a throwaway index.
+10. **Conflicts are read from the file's markers.** Taking a side rewrites that
+    one block and keeps the rest byte for byte. The sides are named by branch or
+    by role, honouring the repository's `conflict-marker-size`. Markers that
+    cannot be told apart from content are left to the editor, and a file that
+    changed after it was shown is left alone.
 
 ## Alternatives considered
 
@@ -91,7 +96,7 @@ program cannot use a pane's console.
 - The application gains one binding file,
   `automexia/builtins/git_screen.rs`, and one dependency on the extension crate.
 - `git` becomes a command name that no core command may take.
-- Rebase, cherry-pick and pull requests are later work.
+- Starting a rebase or a cherry-pick, and pull requests, are later work.
 - Copies kept for undo are unreferenced Git objects, which `git gc` prunes after
   its grace period. The guide says so.
 
