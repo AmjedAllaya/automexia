@@ -1,8 +1,8 @@
 # Git screen
 
 The Git screen shows what changed in a repository and lets you stage, commit,
-push, pull, look through the history, work with branches and undo from the
-keyboard. In a shell inside a repository, run:
+push, pull, look through the history, work with branches, solve conflicts and
+undo from the keyboard. In a shell inside a repository, run:
 
 ```sh
 amx git
@@ -66,6 +66,10 @@ the change one at a time.
 | `n` | New branch here, or at the commit under the cursor | `git checkout -b` |
 | `Space` | In the branches: switch to it | `git checkout` |
 | `M` | In the branches: merge it into yours, after asking | `git merge` |
+| `o`, `t`, `b` | In a conflict: take the first side, the second or both | |
+| `n`, `N` | In a conflict: go to the next or the previous one | |
+| `C` | Go on with a merge, rebase, cherry-pick or revert | `git rebase --continue` |
+| `X` | Give up a merge, rebase, cherry-pick, revert or bisect, after asking | `git merge --abort` |
 | `d`, `D` | In the branches: delete one, or all merged ones, after asking | `git branch -D` |
 | `R` | Read the repository again | `git status` |
 | `?` | Show these keys | |
@@ -76,7 +80,7 @@ In the message box, `Enter` adds a line and `Ctrl+S` commits (so does
 line is added before the rest. `Esc` keeps the message for later, and so does a
 commit that a hook refuses.
 
-Pushing, pulling and committing hand the terminal to Git, so hook output and
+Pushing, pulling, committing and going on hand the terminal to Git, so hook output and
 password or passphrase prompts appear as usual. When Git fails, press `Enter` to
 return.
 
@@ -129,12 +133,36 @@ is `merged`, `not pushed` or `gone` (deleted on the remote).
   one, and nothing changes.
 - `n` makes a branch where you are and switches to it; spaces become dashes. In
   the history, `n` makes it at the selected commit.
-- `M` merges the branch into yours. If it stops on a conflict, solve it under
-  Changes and commit, or run `git merge --abort`.
+- `M` merges the branch into yours. If it stops on a conflict, solve it as in
+  [Conflicts](#conflicts).
 - `d` deletes a local branch and says how many commits exist only there. `D`
   deletes every merged branch after listing them; `main`, `master`, `trunk`,
   `develop`, `development` and the remote's default branch are kept. Remote
   branches are never deleted.
+
+## Conflicts
+
+When a merge, rebase, cherry-pick or revert stops, the files it could not join
+are listed under **Conflicts**, and the second line says what has not finished.
+Press `Enter` on a file to see each conflict with a few lines around it. Both
+sides are headed by name: the branches of a merge, or **the new base** and
+**your commit** during a rebase, where Git's own "ours" and "theirs" swap
+meaning. The key line repeats the names.
+
+- `o` keeps the first side, `t` the second, and `b` both, first side first.
+- `n` and `N` move between the conflicts of the file.
+- `e` opens the file at the conflict, for anything a whole side cannot solve.
+- `z` puts a taken conflict back.
+- `Esc`, then `Space`, marks the file solved. If markers are left in it, the
+  screen asks first.
+- `C` goes on once no file is in conflict. A merge asks for its message; the
+  others run Git's `--continue`, which may open your editor.
+- `X` gives the whole operation up, after asking. This drops what you solved.
+
+Some conflicts have no sides to choose from here: one side removed the file, the
+file is binary, a link or a submodule, or it is very large or its markers cannot
+be told apart from its content. Edit such a file with `e`, or use `git`, and then
+mark it solved.
 
 ## Warnings
 
@@ -158,6 +186,7 @@ Press `z`, choose a step and press `Enter` to see what would change, then `y`.
 |---|---|
 | Stage or unstage | Restoring what was staged before |
 | Discard, of a file or of lines | Restoring the saved copy of the file |
+| Take a side of a conflict | Restoring the file with that conflict in it |
 | Commit not yet pushed | Removing it and keeping its changes staged |
 | Pushed commit | A new commit that reverses it (`git revert`) |
 | Pull | Moving the branch back, keeping unsaved changes |
@@ -193,5 +222,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-Rebase, cherry-pick, blame, a list of stashes, worktrees and pull requests are
-not part of this screen. Use `git` for them.
+Starting a rebase or a cherry-pick, blame, a list of stashes, worktrees and
+pull requests are not part of this screen. Use `git` for them.

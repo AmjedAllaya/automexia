@@ -7,6 +7,7 @@
 use crate::actions;
 use crate::branches::Branch;
 use crate::checks::Findings;
+use crate::conflict::{Conflicted, Side};
 use crate::diff::Diff;
 use crate::history::Commit;
 use crate::patch::Patch;
@@ -200,6 +201,18 @@ pub enum Effect {
     Undo(Box<Step>),
     /// Delete what the screen keeps about this repository.
     ForgetStored,
+    /// Keep one side, or both, of a conflict in a file.
+    Take {
+        path: RepoPath,
+        file: Box<Conflicted>,
+        block: usize,
+        side: Side,
+        name: String,
+    },
+    /// Go on with a rebase, cherry-pick or revert that stopped.
+    Continue(&'static str),
+    /// Give up on the operation that stopped.
+    Abort(&'static str),
     Edit(RepoPath),
     /// Keep a message that was not committed.
     KeepDraft(String),
@@ -542,9 +555,98 @@ impl Model {
                 return Some(self.pick(way));
             }
             Key::Char('d') => self.discard_lines(),
-            _ => return None,
+            _ => return self.conflict_key(key),
         }
         Some(None)
+    }
+
+    /// Keys that take a side of the conflict the cursor is in, or move to
+    /// another conflict.
+    fn conflict_key(&mut self, key: &Key) -> Option<Option<Effect>> {
+        let conflict = self.diff.conflict.as_ref()?;
+        let block = conflict.at(self.line);
+        let side = match key {
+            Key::Char('o') => Side::First,
+            Key::Char('t') => Side::Second,
+            Key::Char('b') => Side::Both,
+            Key::Char('n') => {
+                let next = conflict.starts.iter().find(|start| **start > self.line);
+                if let Some(next) = next.copied() {
+                    self.cursor_to(next);
+                }
+                return Some(None);
+            }
+            Key::Char('N') => {
+                let earlier = conflict.starts.iter().rev();
+                if let Some(start) = earlier.copied().find(|at| *at < self.line) {
+                    self.cursor_to(start);
+                }
+                return Some(None);
+            }
+            _ => return None,
+        };
+        let names = conflict.names.get(block)?;
+        let name = match side {
+            Side::First => names.first.clone(),
+            Side::Second => names.second.clone(),
+            Side::Both => "both sides".to_owned(),
+        };
+        let file = Box::new(conflict.file.clone());
+        let path = self.entry()?.path.clone();
+        Some(Some(Effect::Take {
+            path,
+            file,
+            block,
+            side,
+            name,
+        }))
+    }
+
+    /// `C` goes on with what stopped, once its conflicts are solved.
+    fn continue_operation(&mut self) -> Option<Effect> {
+        let Some(operation) = self.findings.unfinished else {
+            self.say("Nothing is waiting to go on.");
+            return None;
+        };
+        if self.status.has_conflicts() {
+            self.say("Solve the conflicts first, then press space on each file.");
+            return None;
+        }
+        match operation {
+            "merge" => {
+                self.show_view(View::Changes);
+                self.begin_commit();
+                None
+            }
+            "bisect" => {
+                self.say("A bisect is stepped with git. X ends it.");
+                None
+            }
+            _ => Some(Effect::Continue(operation)),
+        }
+    }
+
+    /// `X` gives up on what stopped, after asking.
+    fn abort_operation(&mut self) {
+        let Some(operation) = self.findings.unfinished else {
+            self.say("Nothing is waiting to be given up.");
+            return;
+        };
+        let (question, detail) = if operation == "bisect" {
+            (
+                "End the bisect?".to_owned(),
+                vec!["The branch you started on is checked out again.".to_owned()],
+            )
+        } else {
+            (
+                format!("Abort the {operation}?"),
+                vec![
+                    format!("Your branch goes back to before the {operation}."),
+                    "Work done solving its conflicts is lost.".to_owned(),
+                ],
+            )
+        };
+        self.ask(question, detail, Effect::Abort(operation));
     }
 
     fn pick(&mut self, way: Way) -> Option<Effect> {
@@ -627,6 +729,8 @@ impl Model {
                 }
             }
             Key::Char('R') | Key::Control('l') => return Some(Some(Effect::Refresh)),
+            Key::Char('C') => return Some(self.continue_operation()),
+            Key::Char('X') => self.abort_operation(),
             Key::Char('?') => self.mode = Mode::Help { scroll: 0 },
             _ => return None,
         }

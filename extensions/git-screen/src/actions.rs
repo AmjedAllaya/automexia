@@ -515,6 +515,17 @@ pub fn private_folder(git: &Git) -> PathBuf {
     git.git_dir().join("automexia")
 }
 
+/// Give up on a merge, rebase, cherry-pick, revert or bisect that stopped.
+pub fn abort(git: &Git, operation: &str) -> Result<String, Failure> {
+    let arguments: [&str; 2] = if operation == "bisect" {
+        ["bisect", "reset"]
+    } else {
+        [operation, "--abort"]
+    };
+    git.change(arguments, &[])?;
+    Ok(format!("The {operation} is given up."))
+}
+
 /// Delete a file the screen keeps; one that is not there is already gone.
 pub fn remove_if_there(file: &Path) -> Result<(), Failure> {
     match fs::remove_file(file) {
