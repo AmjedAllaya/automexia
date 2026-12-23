@@ -2,11 +2,15 @@
 //! and the loop that draws it.
 
 pub mod editor;
+pub mod history;
+mod history_view;
 pub mod keys;
 pub mod model;
 pub mod terminal;
 pub mod view;
 
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod journey_tests;
 #[cfg(test)]
@@ -22,18 +26,21 @@ use crate::actions::{self, Failure};
 use crate::command::HostFacts;
 use crate::diff::{self, Diff};
 use crate::git::Git;
+use crate::history as log;
 use crate::status::{RepoPath, Status};
 use crate::undo::{self, Journal, Step, Way};
 use crate::{checks, pick, text};
 
 use keys::Parser;
-use model::{Effect, Focus, Mode, Model, Section, TextArea};
+use model::{Effect, Focus, Mode, Model, Section, TextArea, View};
 use terminal::{while_shielded, Terminal};
 
 /// How long one wait for input lasts.
 const WAIT_MILLISECONDS: u32 = 100;
 /// The shortest time between two unasked reads of the repository.
 const IDLE_REFRESH: Duration = Duration::from_secs(2);
+/// Most bytes of the list of branches and tags that are compared.
+const MAX_REFERENCE_BYTES: usize = 1024 * 1024;
 /// Most bytes of a kept message that are read back.
 const MAX_DRAFT_BYTES: u64 = 64 * 1024;
 
@@ -50,6 +57,11 @@ pub struct Session<'host> {
     pub model: Model,
     /// The file and section whose diff is loaded.
     loaded: Option<(Section, RepoPath)>,
+    /// What the loaded log answers: the search, the branches, the number of
+    /// commits and where the branches pointed.
+    logged: Option<(String, bool, usize, Vec<u8>)>,
+    /// The commit whose detail is loaded.
+    shown_commit: Option<String>,
 }
 
 impl<'host> Session<'host> {
@@ -67,6 +79,8 @@ impl<'host> Session<'host> {
             host,
             model: Model::new(name),
             loaded: None,
+            logged: None,
+            shown_commit: None,
         };
         session.model.draft = session.read_draft();
         session.refresh();
@@ -124,13 +138,16 @@ impl<'host> Session<'host> {
         self.journal.reload();
         self.model.steps = self.journal.steps().to_vec();
         self.load_diff(true);
-        before
-            != (
-                self.model.status.clone(),
-                self.model.findings.clone(),
-                self.model.diff.clone(),
-                self.model.steps.len(),
-            )
+        let history = self.model.history.clone();
+        self.load_history(true);
+        history != self.model.history
+            || before
+                != (
+                    self.model.status.clone(),
+                    self.model.findings.clone(),
+                    self.model.diff.clone(),
+                    self.model.steps.len(),
+                )
     }
 
     /// Load the diff of the selected file when the selection moved, or again
@@ -163,6 +180,65 @@ impl<'host> Session<'host> {
             self.model.anchor = None;
         }
         self.loaded = shown;
+    }
+
+    /// Where every branch and tag points, which tells a stale log.
+    fn references(&self) -> Vec<u8> {
+        let mut references = self
+            .git
+            .read(
+                ["for-each-ref", "--format=%(objectname) %(refname)"],
+                MAX_REFERENCE_BYTES,
+            )
+            .map(|captured| captured.stdout)
+            .unwrap_or_default();
+        let head = self
+            .git
+            .answer(["rev-parse", "--verify", "--quiet", "HEAD"]);
+        references.extend(head.ok().flatten().unwrap_or_default().into_bytes());
+        references
+    }
+
+    /// Load what the history view shows. `check` also looks whether branches
+    /// moved since the log was read.
+    pub fn load_history(&mut self, check: bool) {
+        if self.model.view != View::History {
+            return;
+        }
+        let history = &self.model.history;
+        let asked = (history.query.clone(), history.every, history.limit);
+        let known = self.logged.as_ref().filter(|(query, every, limit, _)| {
+            (query, every, limit) == (&asked.0, &asked.1, &asked.2)
+        });
+        let references = match known {
+            Some((_, _, _, references)) if !check => references.clone(),
+            _ => self.references(),
+        };
+        if known.is_none_or(|(_, _, _, seen)| *seen != references) {
+            match log::read(&self.git, &asked.0, asked.1, asked.2) {
+                Ok(read) => self.model.history.update(read),
+                Err(failure) => {
+                    self.model.history.update(log::Log::default());
+                    self.model.fail(failure.0);
+                }
+            }
+            self.logged = Some((asked.0, asked.1, asked.2, references));
+        }
+        let commit = self
+            .model
+            .history
+            .commit()
+            .map(|commit| commit.hash.clone());
+        if commit == self.shown_commit {
+            return;
+        }
+        self.model.history.detail = match self.model.history.commit() {
+            Some(commit) => log::show(&self.git, commit)
+                .unwrap_or_else(|failure| Diff::note(failure.0)),
+            None => Diff::default(),
+        };
+        self.model.history.scroll = 0;
+        self.shown_commit = commit;
     }
 
     /// Carry out `effect`. `false` means the screen should close.
@@ -253,6 +329,7 @@ impl<'host> Session<'host> {
                 }
                 actions::record_pull(&self.git, &mut self.journal, previous)?
             }
+            Effect::Revert(commit) => self.revert(&commit, terminal)?,
             Effect::PreviewUndo(step) => {
                 let preview = undo::preview(&self.git, &step)?;
                 self.model
@@ -313,6 +390,25 @@ impl<'host> Session<'host> {
         if !amend {
             self.model.draft.clear();
             self.keep_draft("")?;
+        }
+        actions::record_commit(&self.git, &mut self.journal, pending)
+    }
+
+    fn revert(
+        &mut self,
+        commit: &log::Commit,
+        terminal: &mut dyn Handover,
+    ) -> Result<String, Failure> {
+        let (command, pending) = actions::prepare_revert(
+            &self.git,
+            &commit.hash,
+            &commit.title,
+            commit.merge,
+        )?;
+        if !terminal.run(command)? {
+            return Err(Failure(
+                "The revert stopped. Solve it in Changes, then commit.".to_owned(),
+            ));
         }
         actions::record_commit(&self.git, &mut self.journal, pending)
     }
@@ -425,6 +521,7 @@ pub fn run(git: Git, host: &HostFacts) -> io::Result<()> {
         size = current;
         if draw {
             session.load_diff(false);
+            session.load_history(false);
             let frame = view::render(&mut session.model, size.0, size.1);
             terminal.draw(&frame)?;
             draw = false;
@@ -451,6 +548,7 @@ pub fn run(git: Git, host: &HostFacts) -> io::Result<()> {
         for key in keys {
             // An earlier key in this batch may have moved to another file.
             session.load_diff(false);
+            session.load_history(false);
             let focus = session.model.focus;
             let Some(effect) = session.model.key(key) else {
                 continue;

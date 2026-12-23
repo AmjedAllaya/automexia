@@ -3,8 +3,9 @@
 //! Every state is told by a symbol or a word as well as a colour, so the screen
 //! reads the same without colour. Narrow panes show one panel at a time.
 
-use crate::diff::LineKind;
-use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea};
+use crate::diff::{DiffLine, LineKind};
+use crate::screen::history_view;
+use crate::screen::model::{Focus, Mode, Model, Row, Section, Severity, TextArea, View};
 use crate::status::{Change, Entry};
 use crate::text::{fit, fit_end, printable, width};
 use crate::undo::now;
@@ -37,12 +38,12 @@ pub const WIDE_COLUMNS: usize = 90;
 const CHROME_ROWS: usize = 6;
 const TITLE_GUIDE: usize = 72;
 
-fn line(style: Style, text: impl Into<String>) -> Line {
+pub(super) fn line(style: Style, text: impl Into<String>) -> Line {
     vec![(style, text.into())]
 }
 
 /// Cut `parts` to `columns` and pad to exactly that width.
-fn padded(parts: Line, columns: usize) -> Line {
+pub(super) fn padded(parts: Line, columns: usize) -> Line {
     let mut used = 0;
     let mut kept = Line::new();
     for (style, text) in parts {
@@ -85,6 +86,38 @@ fn header(model: &Model) -> Line {
         parts.push((Style::Dim, "  not pushed yet".to_owned()));
     }
     parts
+}
+
+/// The views and the key of each, the shown one standing out.
+fn tabs(model: &Model) -> Line {
+    [(View::Changes, "1 changes"), (View::History, "2 history")]
+        .into_iter()
+        .flat_map(|(view, name)| {
+            let style = if model.view == view {
+                Style::Title
+            } else {
+                Style::Dim
+            };
+            [(Style::Plain, "   ".to_owned()), (style, name.to_owned())]
+        })
+        .collect()
+}
+
+/// The search box, and the column its cursor is in.
+fn search_box(area: &TextArea, columns: usize) -> (Line, usize) {
+    let label = "find: ";
+    let typed = area.text.get(..area.cursor).unwrap_or_default();
+    let room = columns.saturating_sub(label.len() + 1);
+    let before = fit_end(typed, room);
+    let column = label.len() + width(&before);
+    let after = area.text.get(area.cursor..).unwrap_or_default();
+    (
+        vec![
+            (Style::Title, label.to_owned()),
+            (Style::Plain, format!("{before}{after}")),
+        ],
+        column,
+    )
 }
 
 fn size(bytes: u64) -> String {
@@ -234,6 +267,19 @@ fn list(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
     lines.into_iter().skip(first).take(rows).collect()
 }
 
+/// One line of a diff in the colour of its kind.
+pub(super) fn diff_line(entry: &DiffLine) -> Line {
+    let style = match entry.kind {
+        LineKind::Added => Style::Added,
+        LineKind::Removed => Style::Removed,
+        LineKind::Hunk => Style::Hunk,
+        LineKind::Note => Style::Dim,
+        LineKind::File => Style::Title,
+        LineKind::Context => Style::Plain,
+    };
+    line(style, entry.text.clone())
+}
+
 fn diff(model: &Model, rows: usize) -> Vec<Line> {
     let reading = model.focus == Focus::Diff;
     let (first, last) = model.marked();
@@ -245,16 +291,11 @@ fn diff(model: &Model, rows: usize) -> Vec<Line> {
         .skip(model.diff_scroll)
         .take(rows)
         .map(|(at, entry)| {
-            let style = match entry.kind {
-                LineKind::Added => Style::Added,
-                LineKind::Removed => Style::Removed,
-                LineKind::Hunk => Style::Hunk,
-                LineKind::Note => Style::Dim,
-                LineKind::Context => Style::Plain,
-            };
+            let plain = diff_line(entry);
             if !reading {
-                return line(style, entry.text.clone());
+                return plain;
             }
+            let style = plain.first().map_or(Style::Plain, |(style, _)| *style);
             // A symbol as well as a colour tells where the cursor is.
             let (mark, style) = if at == model.line {
                 ("▸", Style::Selected)
@@ -404,8 +445,9 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 15] = [
+pub const HELP: [(&str, &str, &str); 19] = [
     ("j k ↑ ↓", "Move", ""),
+    ("1 2", "Show the changes or the history", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
     (
         "space",
@@ -437,6 +479,9 @@ pub const HELP: [(&str, &str, &str); 15] = [
     ),
     ("z", "Undo a stage, discard, commit or pull", ""),
     ("e", "Open the file in your editor", ""),
+    ("/", "History: words, author:, file:, line:", "git log"),
+    ("a", "History: show every branch", "git log --all"),
+    ("t", "History: take back a commit", "git revert"),
     ("R", "Read the repository again", "git status"),
     ("?", "These keys", ""),
     ("q", "Leave", ""),
@@ -472,6 +517,14 @@ fn key_hints(model: &Model) -> &'static str {
         Mode::Confirm { .. } => "y yes   n no",
         Mode::Timeline { .. } => "enter preview   esc back",
         Mode::Help { .. } => "j k scroll   esc close",
+        Mode::Search { .. } => "enter find   esc back",
+        Mode::Browse if model.view == View::History => {
+            if model.focus == Focus::Diff {
+                "j k scroll   esc back   ? keys"
+            } else {
+                "enter read   / find   a all   t revert   1 changes   ? keys"
+            }
+        }
         Mode::Browse if model.focus == Focus::Diff => {
             let section = model.row().map(|row| row.section);
             match section {
@@ -505,6 +558,10 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
     follow(model, body_rows);
     let mut cursor = None;
     let body = match &model.mode {
+        Mode::Browse if model.view == View::History => {
+            history_view::browse(model, columns, body_rows)
+        }
+        Mode::Search { .. } => history_view::browse(model, columns, body_rows),
         Mode::Browse => browse(model, columns, body_rows),
         Mode::Message { area, amend } => {
             let (lines, (column, row)) = message(model, area, *amend, columns, body_rows);
@@ -526,17 +583,27 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
         Mode::Help { scroll } => help(*scroll, columns, body_rows),
     };
     let rule = line(Style::Dim, "─".repeat(columns));
-    let notice = match &model.notice {
-        Some(notice) => {
+    let notice = match (&model.mode, &model.notice) {
+        (Mode::Search { area }, _) => {
+            let (shown, column) = search_box(area, columns);
+            cursor = Some((
+                u16::try_from(column).unwrap_or(u16::MAX),
+                u16::try_from(body_rows + 4).unwrap_or(u16::MAX),
+            ));
+            shown
+        }
+        (_, Some(notice)) => {
             let style = match notice.severity {
                 Severity::Info => Style::Plain,
                 Severity::Error => Style::Error,
             };
             line(style, printable(notice.text.as_bytes()))
         }
-        None => Line::new(),
+        (_, None) => Line::new(),
     };
-    let mut lines = vec![header(model), warnings(model), rule.clone()];
+    let mut top = header(model);
+    top.extend(tabs(model));
+    let mut lines = vec![top, warnings(model), rule.clone()];
     let mut body = body.into_iter();
     lines.extend((0..body_rows).map(|_| body.next().unwrap_or_default()));
     lines.extend([rule, notice, line(Style::Dim, key_hints(model))]);

@@ -1,7 +1,7 @@
 # Git screen
 
 The Git screen shows what changed in a repository and lets you stage, commit,
-push, pull and undo from the keyboard. In a shell inside a repository, run:
+push, pull, look through the history and undo from the keyboard. In a shell inside a repository, run:
 
 ```sh
 amx git
@@ -37,6 +37,7 @@ the change one at a time.
 
 | Key | What it does | Git command |
 |---|---|---|
+| `1` `2` | Show the changes, or the history | |
 | `j` `k`, arrows | Move through the files, or the lines of a change | |
 | `Enter`, `Tab` | Read the change; `Esc` goes back | `git diff` |
 | `PageUp` `PageDown`, `Ctrl+U` `Ctrl+D` | Scroll the change | |
@@ -50,6 +51,9 @@ the change one at a time.
 | `d` | Discard unstaged changes to the file or the marked lines, after asking | `git checkout -- <file>` |
 | `z` | List what can be undone | |
 | `e` | Open the file in your editor | |
+| `/` | In the history: search | `git log` |
+| `a` | In the history: show every branch | `git log --all` |
+| `t` | In the history: revert the commit, after asking | `git revert` |
 | `R` | Read the repository again | `git status` |
 | `?` | Show these keys | |
 | `q` | Leave | |
@@ -81,6 +85,23 @@ Some changes only move as a whole file: binary files, links, submodules, a
 renamed file, and changes too long to show. The screen also refuses when the
 file changed after it was shown, or when Git stores a new file differently from
 how it is on disk (as Git LFS does).
+
+## History
+
+Press `2` for the commits of this branch and of its remote branch, drawn as a
+graph with each commit's author and age. The message, author and changes of the
+commit under the cursor are shown beside the list; a merge shows what it
+brought in. `Enter` reads them, `Esc` goes back, and `1` returns to the changes.
+
+- `a` shows every local and remote branch.
+- `/` searches. Plain words match the message, and the start of a commit's hash
+  shows that commit. `author:dana` matches the author, `file:login` part of a
+  path, and `line:ttl` commits that added or removed that text.
+- `t` reverts the commit with a new one, after asking. It works for commits of
+  the current branch, and `z` removes the revert again while it is not pushed.
+
+The list reads 300 commits at a time and reads more as you near its end. A
+search for changed lines looks at the newest 5,000 commits.
 
 ## Warnings
 
@@ -135,5 +156,5 @@ under Extensions in the command palette.
 
 ## Not on this screen yet
 
-History, branch switching, merge and rebase, stashes and pull requests are not
-part of this screen. Use `git` for them.
+Branch switching, merge and rebase, cherry-pick, blame, stashes and pull
+requests are not part of this screen. Use `git` for them.
