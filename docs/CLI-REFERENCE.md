@@ -172,13 +172,13 @@ switched off, and with 2 for a usage mistake.
 
 ## Reviews
 
-Served by the Reviews extension, which is off until you turn it on. It reads
-GitHub through the GitHub CLI (`gh`). See the
+Served by the Reviews extension, which is off until you turn it on. It works
+through the GitHub CLI (`gh`) and changes nothing until you send a review. See the
 [review guide](user-guide/review.md).
 
 | Command | Behavior |
 |---|---|
-| `automexia review` | Open a keyboard screen with the pull requests waiting for your review, yours and those you take part in, across every account `gh` is signed in to. Search with `/`, and read one with its checks, discussion and changes. Without a terminal it prints the list instead. |
+| `automexia review` | Open a keyboard screen with the pull requests waiting for your review, yours and those you take part in, across every account `gh` is signed in to. Search with `/`, read one with its checks, discussion and changes, comment on lines and send your review. Without a terminal it prints the list instead. |
 | `automexia review --plain` | Print the list, then exit. |
 | `automexia review --wait` | As the first form, but if the screen cannot open, show why and wait for `Enter`. |
 

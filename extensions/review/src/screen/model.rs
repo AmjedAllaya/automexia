@@ -1,13 +1,18 @@
-//! What the screen shows and what each key does. No key here changes anything
-//! on GitHub.
+//! What the screen shows and what each key does. The one key that changes
+//! something on GitHub is `Enter` on a decision of the screen that sends a
+//! review.
 
 use std::collections::BTreeMap;
 
 use automexia_git_screen::screen::keys::Key;
+use automexia_git_screen::screen::model::TextArea;
 use automexia_git_screen::text::printable;
 
-use crate::inbox::{Inbox, Item};
+use crate::inbox::{Group, Inbox, Item};
 use crate::pull::PullRequest;
+use crate::submit::{Anchor, Decision, Draft, Review};
+
+use super::content;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -16,7 +21,17 @@ pub enum Mode {
     Brief,
     /// Its changes, one file at a time.
     Reading,
+    /// What is about to be sent, and the decision to send it with.
+    Submit,
     Help,
+}
+
+/// Words being written: a comment on a line, or the summary of the review.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Writing {
+    /// The line commented on; `None` for the summary.
+    pub on: Option<Anchor>,
+    pub area: TextArea,
 }
 
 /// The longest search that can be typed.
@@ -41,6 +56,12 @@ pub enum Effect {
         repository: String,
         number: u64,
     },
+    Send {
+        account: usize,
+        repository: String,
+        number: u64,
+        review: Review,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +82,18 @@ pub struct Model {
     pub query: Option<String>,
     /// The inbox and the place in it, while results are listed over it.
     behind: Option<(Inbox, usize)>,
+    /// Reviews written and not sent, by repository and number.
+    pub drafts: BTreeMap<(String, u64), Draft>,
+    pub writing: Option<Writing>,
+    /// The cursor of the screen that sends a review: the decisions, then the
+    /// comments.
+    pub submit_row: usize,
+    /// Where that screen goes back to.
+    before_submit: Mode,
+    /// Leaving was asked for once, with words not sent.
+    leaving: bool,
+    /// The width of the screen, set when it is drawn.
+    pub columns: usize,
     pub mode: Mode,
     /// Where the list of keys goes back to.
     before_help: Mode,
@@ -90,6 +123,12 @@ impl Default for Model {
             typing: None,
             query: None,
             behind: None,
+            drafts: BTreeMap::new(),
+            writing: None,
+            submit_row: 0,
+            before_submit: Mode::Brief,
+            leaving: false,
+            columns: 80,
             mode: Mode::Inbox,
             before_help: Mode::Inbox,
             brief_scroll: 0,
@@ -161,7 +200,233 @@ impl Model {
             self.line = 0;
             self.scroll = 0;
         }
+        // Lines move as commits arrive, and comments go with their lines.
+        let key = (pull.repository.clone(), pull.number);
+        if let Some(draft) = self.drafts.get_mut(&key) {
+            content::follow(draft, &pull);
+        }
         self.pull = Some(pull);
+    }
+
+    fn draft_key(&self) -> Option<(String, u64)> {
+        let pull = self.pull.as_ref()?;
+        Some((pull.repository.clone(), pull.number))
+    }
+
+    /// The review being written of the pull request on screen.
+    pub fn draft(&self) -> Option<&Draft> {
+        self.drafts.get(&self.draft_key()?)
+    }
+
+    /// The review being written of `pull`, which is drawn while it is out of
+    /// the model.
+    pub fn draft_of(&self, pull: &PullRequest) -> Option<&Draft> {
+        self.drafts.get(&(pull.repository.clone(), pull.number))
+    }
+
+    /// Change the draft of the pull request on screen.
+    fn edit_draft(&mut self, change: impl FnOnce(&mut Draft)) {
+        let Some(key) = self.draft_key() else {
+            return;
+        };
+        let draft = self.drafts.entry(key.clone()).or_default();
+        change(draft);
+        if draft.is_empty() {
+            self.drafts.remove(&key);
+        }
+    }
+
+    /// The line of the change the cursor is on, if it can be commented on.
+    fn anchor(&self) -> Option<Anchor> {
+        let pull = self.pull.as_ref()?;
+        let file = pull.files.get(self.file)?;
+        let draft = self.draft();
+        let lines = content::change(pull, file, draft, self.columns.saturating_sub(1));
+        lines.into_iter().nth(self.line)?.1
+    }
+
+    fn comment(&mut self, on: Anchor) {
+        let written = self
+            .draft()
+            .and_then(|draft| draft.remarks.get(draft.remark_at(&on)?))
+            .map(|remark| remark.body.clone())
+            .unwrap_or_default();
+        self.writing = Some(Writing {
+            on: Some(on),
+            area: TextArea::new(written),
+        });
+    }
+
+    fn write_summary(&mut self) {
+        let written = self.draft().map(|draft| draft.summary.clone());
+        self.writing = Some(Writing {
+            on: None,
+            area: TextArea::new(written.unwrap_or_default()),
+        });
+    }
+
+    /// Put away what was written. Nothing typed is thrown away: clearing the
+    /// text is how a comment is taken back.
+    fn writing_key(&mut self, key: &Key) {
+        let Some(writing) = &mut self.writing else {
+            return;
+        };
+        match key {
+            Key::Escape | Key::ControlEnter | Key::Control('s' | 'c') => {}
+            key => {
+                writing.area.key(key);
+                return;
+            }
+        }
+        let Some(Writing { on, area }) = self.writing.take() else {
+            return;
+        };
+        self.edit_draft(|draft| match on {
+            Some(on) => draft.set_remark(on, &area.text),
+            None => area.text.trim().clone_into(&mut draft.summary),
+        });
+    }
+
+    /// Leave, unless words would be lost and this is the first time asked.
+    fn quit(&mut self, asked_before: bool) -> Option<Effect> {
+        let unsent: usize = self
+            .drafts
+            .values()
+            .map(|draft| draft.remarks.len() + usize::from(!draft.summary.is_empty()))
+            .sum();
+        if unsent == 0 || asked_before {
+            return Some(Effect::Quit);
+        }
+        self.leaving = true;
+        self.notice = Some(Notice::Info(
+            "Some of what you wrote is not sent. Press q again to leave without it."
+                .to_owned(),
+        ));
+        None
+    }
+
+    fn open_submit(&mut self) {
+        if self.pull.is_some() {
+            self.before_submit = self.mode;
+            self.mode = Mode::Submit;
+            self.submit_row = 0;
+        }
+    }
+
+    /// The review as it would be sent with `decision`, or why it cannot be.
+    fn send(&mut self, decision: Decision) -> Option<Effect> {
+        let pull = self.pull.as_ref()?;
+        let draft = self.draft().cloned().unwrap_or_default();
+        let missing = if decision.needs_summary() && draft.summary.is_empty() {
+            Some("Write a summary first: press e.")
+        } else if draft
+            .remarks
+            .iter()
+            .any(|remark| !content::has_line(pull, &remark.on))
+        {
+            Some("A comment's line is gone. On it, Enter moves it to the summary.")
+        } else {
+            None
+        };
+        if let Some(missing) = missing {
+            self.notice = Some(Notice::Error(missing.to_owned()));
+            return None;
+        }
+        Some(Effect::Send {
+            account: self.account,
+            repository: pull.repository.clone(),
+            number: pull.number,
+            review: Review {
+                commit: pull.commit.clone(),
+                decision,
+                draft,
+            },
+        })
+    }
+
+    /// Edit the comment at `at`. One whose line is gone joins the summary,
+    /// where it can still be sent.
+    fn edit_remark(&mut self, at: usize) {
+        let Some(remark) = self.draft().and_then(|draft| draft.remarks.get(at)) else {
+            return;
+        };
+        let on = remark.on.clone();
+        let there = self
+            .pull
+            .as_ref()
+            .is_some_and(|pull| content::has_line(pull, &on));
+        if there {
+            self.comment(on);
+            return;
+        }
+        self.edit_draft(|draft| {
+            let remark = draft.remarks.remove(at);
+            if !draft.summary.is_empty() {
+                draft.summary.push_str("\n\n");
+            }
+            let note = format!("On {}:\n{}", remark.on.path, remark.body);
+            draft.summary.push_str(&note);
+        });
+        self.write_summary();
+    }
+
+    fn submit_key(&mut self, key: &Key) -> Option<Effect> {
+        let decisions = Decision::ALL.len();
+        let remarks = self.draft().map_or(0, |draft| draft.remarks.len());
+        let last = decisions + remarks - 1;
+        match key {
+            Key::Char('j') | Key::Down => {
+                self.submit_row = (self.submit_row + 1).min(last);
+            }
+            Key::Char('k') | Key::Up => {
+                self.submit_row = self.submit_row.saturating_sub(1);
+            }
+            Key::Escape | Key::Left | Key::Char('h') => self.mode = self.before_submit,
+            Key::Char('e') => self.write_summary(),
+            Key::Char('x') if self.submit_row >= decisions => {
+                let at = self.submit_row - decisions;
+                self.edit_draft(|draft| {
+                    if at < draft.remarks.len() {
+                        draft.remarks.remove(at);
+                    }
+                });
+                self.submit_row = self.submit_row.min(last.saturating_sub(1));
+            }
+            Key::Enter => match Decision::ALL.get(self.submit_row) {
+                Some(decision) => return self.send(*decision),
+                None => self.edit_remark(self.submit_row - decisions),
+            },
+            _ => {}
+        }
+        None
+    }
+
+    /// Take a review just sent off the lists and leave the pull request.
+    pub fn sent(&mut self, repository: &str, number: u64) {
+        self.drafts.remove(&(repository.to_owned(), number));
+        let asked = |item: &Item| {
+            item.group == Group::ReviewRequested
+                && item.repository == repository
+                && item.number == number
+        };
+        self.inbox.items.retain(|item| !asked(item));
+        if let Some((behind, _)) = &mut self.behind {
+            behind.items.retain(|item| !asked(item));
+        }
+        self.selected = self.selected.min(self.inbox.items.len().saturating_sub(1));
+        self.mode = Mode::Inbox;
+    }
+
+    /// The next pull request waiting for a review, with the cursor moved to it.
+    pub fn next_review(&mut self) -> Option<(usize, String, u64)> {
+        let at = self
+            .inbox
+            .items
+            .iter()
+            .position(|item| item.group == Group::ReviewRequested)?;
+        self.selected = at;
+        let item = self.inbox.items.get(at)?;
+        Some((item.account, item.repository.clone(), item.number))
     }
 
     fn mark_of(&self, index: usize) -> Option<((String, u64, String), Option<String>)> {
@@ -207,7 +472,7 @@ impl Model {
     /// The pull request on screen, or the one selected in the list.
     fn shown(&self) -> Option<(usize, String, u64)> {
         match (self.mode, &self.pull) {
-            (Mode::Brief | Mode::Reading, Some(pull)) => {
+            (Mode::Brief | Mode::Reading | Mode::Submit, Some(pull)) => {
                 Some((self.account, pull.repository.clone(), pull.number))
             }
             _ => self
@@ -232,7 +497,6 @@ impl Model {
                 typed.pop();
             }
             Key::Control('u') => typed.clear(),
-            Key::Control('c') => return Some(Effect::Quit),
             Key::Escape => self.typing = None,
             Key::Enter => {
                 let query = typed.trim().to_owned();
@@ -245,6 +509,10 @@ impl Model {
     }
 
     pub fn key(&mut self, key: &Key) -> Option<Effect> {
+        if self.writing.is_some() {
+            self.writing_key(key);
+            return None;
+        }
         if self.mode == Mode::Help {
             if matches!(key, Key::Escape | Key::Enter | Key::Char('?' | 'q')) {
                 self.mode = self.before_help;
@@ -252,11 +520,19 @@ impl Model {
             return None;
         }
         self.notice = None;
+        let asked_to_leave = std::mem::take(&mut self.leaving);
+        if *key == Key::Control('c') {
+            self.typing = None;
+            return self.quit(asked_to_leave);
+        }
         if self.typing.is_some() {
             return self.typing_key(key);
         }
         match key {
-            Key::Char('q') | Key::Control('c') => return Some(Effect::Quit),
+            Key::Char('q') => return self.quit(asked_to_leave),
+            Key::Char('S') if matches!(self.mode, Mode::Brief | Mode::Reading) => {
+                self.open_submit();
+            }
             Key::Char('?') => {
                 self.before_help = self.mode;
                 self.mode = Mode::Help;
@@ -291,6 +567,7 @@ impl Model {
                 Mode::Inbox => return self.inbox_key(key),
                 Mode::Brief => self.brief_key(key),
                 Mode::Reading => self.reading_key(key),
+                Mode::Submit => return self.submit_key(key),
                 Mode::Help => {}
             },
         }
@@ -352,6 +629,13 @@ impl Model {
             }
             Key::Char('[') if self.file > 0 => self.read_file(self.file - 1),
             Key::Char(' ') => self.view_file(),
+            Key::Char('c') => match self.anchor() {
+                Some(on) => self.comment(on),
+                None => {
+                    self.notice =
+                        Some(Notice::Info("Move to a line of the change.".to_owned()));
+                }
+            },
             Key::Escape | Key::Left | Key::Char('h') => self.mode = Mode::Brief,
             _ => {}
         }

@@ -3,7 +3,8 @@
 //! `automexia review` (or `amx review`) lists the pull requests that need your
 //! review, your own and those you take part in, across every account signed
 //! in, searches for others, and reads one: what it is for, its checks and
-//! discussion, and its changes in an order that makes sense. It only reads.
+//! discussion, and its changes in an order that makes sense. Comments are
+//! written on lines and sent as a review. That is the one thing it changes.
 //!
 //! GitHub is reached through the GitHub CLI (`gh`), so the sign-in you already
 //! have is used and no token is stored. Everything GitHub answers is treated
@@ -16,6 +17,7 @@
 //! * [`inbox`] asks which pull requests concern you, and searches.
 //! * [`pull`] reads one of them.
 //! * [`reading`] orders its files and marks the ones to look at closely.
+//! * [`submit`] holds a review being written and sends it.
 //! * `markup` takes out what a description holds for a web page only.
 //! * [`screen`] is the keyboard screen, and [`command`] the command line.
 
@@ -26,6 +28,7 @@ mod markup;
 pub mod pull;
 pub mod reading;
 pub mod screen;
+pub mod submit;
 
 #[cfg(test)]
 mod fixtures;
@@ -50,7 +53,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MANIFEST: ExtensionManifest = ExtensionManifest {
     id: ID,
     name: "Reviews",
-    description: "Pull requests waiting for you, with their checks and changes.",
+    description: "Pull requests waiting for you: read them and send your review.",
     version: VERSION,
     default_enabled: false,
     capabilities: &[Capability::ProcessSpawn, Capability::Network],
