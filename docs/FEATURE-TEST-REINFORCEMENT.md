@@ -1692,11 +1692,11 @@ terminals, SSH and WSL remain external evidence.
 The review screen shows text written by strangers and uses a person's sign-in.
 Treat every title, body, comment, path and patch line as hostile: prove none can
 control the terminal, and that a repository or commit name cannot change which
-address is asked. Assert the exact arguments of every request, that sending a
-review is the only write, and that a missing, signed-out, slow, refusing or
-garbled answer is said in words and changes nothing. Prove nothing is sent
-without the person's decision or after the commit moved, and that a send with
-no answer is not repeated. Prove another account's token reaches only that
+address is asked. Assert the exact arguments of every request, that nothing
+but a chosen review, merge, branch deletion or re-run is written, and that a
+missing, signed-out, slow, refusing or garbled answer is said in words and
+changes nothing. Prove nothing is sent or merged without the person's decision
+or after the commit moved, and that a change with no answer is not repeated. Prove another account's token reaches only that
 run's environment and is never shown, and that each pull request is read with
 the account that listed it. Drive the keys from the list, through a search, to
 a viewed change against a made-up GitHub, at narrow and short sizes. A real account, Windows

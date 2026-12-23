@@ -44,6 +44,8 @@ pub enum Error {
     Unreadable(&'static str),
     /// Commits arrived after what was read, so nothing was sent.
     Moved,
+    /// Commits arrived after what was read, so it is not offered for merging.
+    Changed,
     /// Something was sent and no answer came.
     Unconfirmed,
     Io(io::Error),
@@ -73,6 +75,8 @@ impl fmt::Display for Error {
             Self::Unconfirmed => formatter.write_str(
                 "No answer, so it may be sent. Check the web (o) before resending.",
             ),
+            Self::Changed => formatter
+                .write_str("New commits arrived since you read it. R reads them first."),
             Self::Moved => formatter.write_str(
                 "Not sent: new commits arrived. R reads them; your words are kept.",
             ),
@@ -89,12 +93,41 @@ impl From<io::Error> for Error {
     }
 }
 
+/// How something is changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verb {
+    Post,
+    Put,
+    Delete,
+}
+
+impl Verb {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Delete => "DELETE",
+        }
+    }
+}
+
 /// Where the screen's questions go, so that tests can answer them.
 pub trait Host: Sync {
     /// The JSON at `path`, with `fields` as query parameters.
     fn get(&self, path: &str, fields: &[(&str, &str)]) -> Result<Vec<u8>, Error>;
-    /// Send `body`, which is JSON, to `path`. It changes something on GitHub.
-    fn send(&self, path: &str, body: &[u8]) -> Result<Vec<u8>, Error>;
+    /// Change something on GitHub at `path`, with `body` as JSON when there
+    /// is one.
+    fn send(&self, verb: Verb, path: &str, body: Option<&[u8]>)
+        -> Result<Vec<u8>, Error>;
+    /// Have GitHub merge a pull request once its checks and rules allow, by
+    /// `method`, the CLI's flag for it, if its newest commit is `commit`.
+    fn merge_when_ready(
+        &self,
+        repository: &str,
+        number: u64,
+        method: &str,
+        commit: &str,
+    ) -> Result<(), Error>;
     /// Show a pull request in the web browser.
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error>;
 }
@@ -260,6 +293,14 @@ impl Cli {
         command
     }
 
+    /// `repository` as the CLI's `--repo` takes it.
+    fn repository_argument(&self, repository: &str) -> String {
+        match self.host.as_deref() {
+            Some(host) if host != PUBLIC_HOST => format!("{host}/{repository}"),
+            _ => repository.to_owned(),
+        }
+    }
+
     /// A run of the CLI as this account.
     fn command(&self, arguments: &[OsString]) -> Result<Command, Error> {
         let mut command = self.program(arguments);
@@ -289,11 +330,18 @@ impl Cli {
     }
 }
 
-/// `gh api` for sending to `path`, with the body on standard input, where its
-/// size is not limited and other programs do not see it.
-fn write_arguments(host: Option<&str>, path: &str) -> Vec<OsString> {
-    let mut arguments: Vec<OsString> = ["api", "--method", "POST", path, "--input", "-"]
+/// `gh api` for changing what is at `path`, with a body on standard input,
+/// where its size is not limited and other programs do not see it.
+fn write_arguments(
+    host: Option<&str>,
+    verb: Verb,
+    path: &str,
+    body: bool,
+) -> Vec<OsString> {
+    let input: &[&str] = if body { &["--input", "-"] } else { &[] };
+    let mut arguments: Vec<OsString> = ["api", "--method", verb.name(), path]
         .iter()
+        .chain(input)
         .map(OsString::from)
         .collect();
     if let Some(host) = host {
@@ -329,19 +377,48 @@ impl Host for Cli {
         capture(self.command(&arguments)?, MAX_ANSWER_BYTES, DEADLINE)
     }
 
-    fn send(&self, path: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
-        let arguments = write_arguments(self.host.as_deref(), path);
+    fn send(
+        &self,
+        verb: Verb,
+        path: &str,
+        body: Option<&[u8]>,
+    ) -> Result<Vec<u8>, Error> {
+        let arguments = write_arguments(self.host.as_deref(), verb, path, body.is_some());
         let mut command = self.command(&arguments)?;
-        command.stdin(Stdio::piped());
-        exchange(command, body.to_vec(), MAX_ANSWER_BYTES, DEADLINE)
+        if body.is_some() {
+            command.stdin(Stdio::piped());
+        }
+        let body = body.map(<[u8]>::to_vec).unwrap_or_default();
+        exchange(command, body, MAX_ANSWER_BYTES, DEADLINE)
+    }
+
+    fn merge_when_ready(
+        &self,
+        repository: &str,
+        number: u64,
+        method: &str,
+        commit: &str,
+    ) -> Result<(), Error> {
+        let number = number.to_string();
+        let repository = self.repository_argument(repository);
+        let arguments = [
+            "pr",
+            "merge",
+            &number,
+            "--repo",
+            &repository,
+            "--auto",
+            method,
+            "--match-head-commit",
+            commit,
+        ]
+        .map(OsString::from);
+        capture(self.command(&arguments)?, MAX_ANSWER_BYTES, DEADLINE).map(|_| ())
     }
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
         let number = number.to_string();
-        let repository = match self.host.as_deref() {
-            Some(host) if host != PUBLIC_HOST => format!("{host}/{repository}"),
-            _ => repository.to_owned(),
-        };
+        let repository = self.repository_argument(repository);
         let arguments =
             ["pr", "view", &number, "--repo", &repository, "--web"].map(OsString::from);
         capture(self.command(&arguments)?, MAX_ANSWER_BYTES, DEADLINE).map(|_| ())
@@ -517,7 +594,8 @@ mod tests {
 
     #[test]
     fn a_review_is_posted_with_its_body_on_standard_input() {
-        let arguments = write_arguments(None, "repos/a/b/pulls/1/reviews");
+        let arguments =
+            write_arguments(None, Verb::Post, "repos/a/b/pulls/1/reviews", true);
         assert_eq!(
             arguments,
             [
@@ -528,6 +606,10 @@ mod tests {
                 "--input",
                 "-"
             ]
+        );
+        assert_eq!(
+            write_arguments(Some("h"), Verb::Delete, "x", false),
+            ["api", "--method", "DELETE", "x", "--hostname=h"]
         );
         let refused = br#"{"message":"Unprocessable Entity",
             "errors":["Can not approve your own pull request",{"message":"x\u001by"}]}"#;

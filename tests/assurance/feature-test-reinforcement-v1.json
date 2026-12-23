@@ -1105,8 +1105,8 @@
         "Whole journeys from the list to a viewed change, at every pane size."
       ],
       "verification_reinforcements": [
-        "Every request is a GET except sending a review, and the arguments of both are asserted exactly.",
-        "Nothing is sent without a decision, with the commit moved, or with a comment whose line is gone.",
+        "Every read is a GET, the writes are the review, merge, branch deletion and re-run the person chose, and their arguments are asserted exactly.",
+        "Nothing is sent or merged without a decision or with the commit moved, and no review with a comment whose line is gone.",
         "Draw every screen at narrow, short and wide sizes and check it keeps exactly its own rows."
       ],
       "checker_reinforcements": [
@@ -1117,6 +1117,8 @@
         "extensions/review/src/inbox.rs",
         "extensions/review/src/pull.rs",
         "extensions/review/src/submit.rs",
+        "extensions/review/src/merge.rs",
+        "extensions/review/src/checks.rs",
         "extensions/review/src/screen/tests.rs",
         "extensions/review/src/property_tests.rs",
         "extensions/review/benches/review.rs"
