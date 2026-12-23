@@ -14,6 +14,8 @@ pub mod view;
 #[cfg(test)]
 mod branch_tests;
 #[cfg(test)]
+mod conflict_tests;
+#[cfg(test)]
 mod history_tests;
 #[cfg(test)]
 mod journey_tests;
@@ -29,6 +31,7 @@ use std::time::{Duration, Instant};
 use crate::actions::{self, Failure};
 use crate::branches::{self as branch, Branch};
 use crate::command::HostFacts;
+use crate::conflict::{self, Conflicted, Side};
 use crate::diff::{self, Diff};
 use crate::git::Git;
 use crate::history as log;
@@ -176,6 +179,14 @@ impl<'host> Session<'host> {
             return;
         }
         let diff = match (self.model.row(), self.model.entry()) {
+            (Some(row), Some(entry)) if row.section == Section::Conflicts => {
+                conflict::shown(
+                    &self.git,
+                    &entry.path,
+                    self.model.findings.unfinished,
+                    self.model.status.branch.as_deref(),
+                )
+            }
             (Some(row), Some(entry)) => {
                 diff::read(&self.git, entry, row.section == Section::Staged)
                     .unwrap_or_else(|error| Diff::note(error.to_string()))
@@ -351,17 +362,7 @@ impl<'host> Session<'host> {
                 let unborn = self.model.status.commit.is_none();
                 actions::unstage(&self.git, &mut self.journal, &entries, unborn)?
             }
-            Effect::Resolve { path, forced } => {
-                if !forced && actions::has_conflict_markers(&self.git, &path) {
-                    self.model.ask(
-                        format!("Mark {} as solved?", path.shown()),
-                        vec!["It still holds conflict markers.".to_owned()],
-                        Effect::Resolve { path, forced: true },
-                    );
-                    return Ok(None);
-                }
-                actions::resolve(&self.git, &path)?
-            }
+            Effect::Resolve { path, forced } => return self.resolve(path, forced),
             Effect::Discard(entry) => {
                 actions::discard(&self.git, &mut self.journal, &entry)?
             }
@@ -375,27 +376,8 @@ impl<'host> Session<'host> {
             Effect::Commit { message, amend } => {
                 self.commit(&message, amend, terminal)?
             }
-            Effect::Push => {
-                let command = actions::push_command(&self.git, &self.model.status)?;
-                if !terminal.run(command)? {
-                    return Err(Failure(
-                        "Push failed. If the remote has new commits, press p first."
-                            .to_owned(),
-                    ));
-                }
-                "Pushed.".to_owned()
-            }
-            Effect::Pull => {
-                let command = actions::pull_command(&self.git, &self.model.status)?;
-                let previous = actions::head(&self.git)?;
-                if !terminal.run(command)? {
-                    return Err(Failure(
-                        "Pull stopped. If both sides have new commits, use git pull."
-                            .to_owned(),
-                    ));
-                }
-                actions::record_pull(&self.git, &mut self.journal, previous)?
-            }
+            Effect::Push => self.push(terminal)?,
+            Effect::Pull => self.pull(terminal)?,
             Effect::Revert(commit) => self.revert(&commit, terminal)?,
             Effect::Switch {
                 branch: to,
@@ -416,6 +398,15 @@ impl<'host> Session<'host> {
             }
             Effect::Undo(step) => self.undo(&step, terminal)?,
             Effect::ForgetStored => self.forget_stored()?,
+            Effect::Take {
+                path,
+                file,
+                block,
+                side,
+                name,
+            } => self.take(&path, &file, block, side, &name)?,
+            Effect::Continue(operation) => self.go_on(operation, terminal)?,
+            Effect::Abort(operation) => actions::abort(&self.git, operation)?,
             Effect::Edit(path) => return self.edit(&path, terminal).map(|()| None),
             Effect::KeepDraft(draft) => {
                 self.keep_draft(&draft)?;
@@ -428,12 +419,85 @@ impl<'host> Session<'host> {
         Ok(Some(message))
     }
 
+    fn take(
+        &mut self,
+        path: &RepoPath,
+        file: &Conflicted,
+        block: usize,
+        side: Side,
+        name: &str,
+    ) -> Result<String, Failure> {
+        let said =
+            conflict::apply(&self.git, &mut self.journal, path, file, block, side, name)?;
+        // The next conflict has the taken one's place.
+        self.load_diff(true);
+        if let Some(conflict) = &self.model.diff.conflict {
+            let next = block.min(conflict.starts.len().saturating_sub(1));
+            if let Some(start) = conflict.starts.get(next) {
+                self.model.line = *start;
+            }
+        }
+        Ok(said)
+    }
+
+    fn go_on(
+        &mut self,
+        operation: &str,
+        terminal: &mut dyn Handover,
+    ) -> Result<String, Failure> {
+        let succeeded = terminal.run(self.git.command([operation, "--continue"]))?;
+        match checks::unfinished_operation(self.git.git_dir()) {
+            None if succeeded => Ok(format!("The {operation} is finished.")),
+            None => Err(Failure(format!("The {operation} did not go on."))),
+            Some(_) => Err(Failure(format!(
+                "The {operation} stopped again. Solve what is left, then press C."
+            ))),
+        }
+    }
+
     fn forget_stored(&mut self) -> Result<String, Failure> {
         self.journal.clear()?;
         self.keep_draft("")?;
         self.model.draft.clear();
         actions::forget_message(&self.git)?;
         Ok("The undo history and kept messages were removed.".to_owned())
+    }
+
+    fn resolve(
+        &mut self,
+        path: RepoPath,
+        forced: bool,
+    ) -> Result<Option<String>, Failure> {
+        if !forced && actions::has_conflict_markers(&self.git, &path) {
+            self.model.ask(
+                format!("Mark {} as solved?", path.shown()),
+                vec!["It still holds conflict markers.".to_owned()],
+                Effect::Resolve { path, forced: true },
+            );
+            return Ok(None);
+        }
+        Ok(Some(actions::resolve(&self.git, &path)?))
+    }
+
+    fn push(&mut self, terminal: &mut dyn Handover) -> Result<String, Failure> {
+        let command = actions::push_command(&self.git, &self.model.status)?;
+        if !terminal.run(command)? {
+            return Err(Failure(
+                "Push failed. If the remote has new commits, press p first.".to_owned(),
+            ));
+        }
+        Ok("Pushed.".to_owned())
+    }
+
+    fn pull(&mut self, terminal: &mut dyn Handover) -> Result<String, Failure> {
+        let command = actions::pull_command(&self.git, &self.model.status)?;
+        let previous = actions::head(&self.git)?;
+        if !terminal.run(command)? {
+            return Err(Failure(
+                "Pull stopped. If both sides have new commits, use git pull.".to_owned(),
+            ));
+        }
+        actions::record_pull(&self.git, &mut self.journal, previous)
     }
 
     fn begin_amend(&mut self) -> Result<(), Failure> {
@@ -490,7 +554,7 @@ impl<'host> Session<'host> {
         let previous = actions::head(&self.git)?;
         if !terminal.run(command)? {
             return Err(Failure(
-                "The merge stopped. Solve it in Changes and commit, or git merge --abort."
+                "The merge stopped. Solve it in Changes, then C commits it; X aborts."
                     .to_owned(),
             ));
         }
@@ -548,7 +612,10 @@ impl<'host> Session<'host> {
         } else {
             self.model.diff.first_change()
         };
-        let line = self.model.diff.file_line(at);
+        let line = match &self.model.diff.conflict {
+            Some(conflict) => conflict.file.line_of(conflict.at(at)),
+            None => self.model.diff.file_line(at),
+        };
         match editor::configured(&self.git, &file, line) {
             Some(command) => {
                 terminal.run(command)?;
