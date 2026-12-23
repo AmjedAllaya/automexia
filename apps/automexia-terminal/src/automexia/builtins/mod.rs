@@ -117,9 +117,8 @@ mod tests {
             .iter()
             .filter(|manifest| manifest.id == automexia_git_screen::ID)
             .collect();
-        let [manifest] = listed.as_slice() else {
-            panic!("the Git screen is listed once");
-        };
+        assert_eq!(listed.len(), 1, "the Git screen is listed once");
+        let manifest = listed[0];
         assert!(manifest.default_enabled);
         assert_eq!(
             manifest.capabilities,

@@ -31,7 +31,7 @@
       "expect": 41,
       "long_files": 17,
       "long_functions": 205,
-      "os_cfg": 886,
+      "os_cfg": 887,
       "panic": 5,
       "print_calls": 135,
       "unsafe_keywords": 205,
@@ -310,6 +310,17 @@
       "panic": 0,
       "print_calls": 0,
       "unsafe_keywords": 0,
+      "unwrap": 0
+    },
+    "extensions/git-screen": {
+      "allow_dead_code": 0,
+      "expect": 0,
+      "long_files": 0,
+      "long_functions": 0,
+      "os_cfg": 13,
+      "panic": 0,
+      "print_calls": 0,
+      "unsafe_keywords": 28,
       "unwrap": 0
     },
     "librio": {
