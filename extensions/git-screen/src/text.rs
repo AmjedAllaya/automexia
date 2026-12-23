@@ -10,7 +10,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 const TAB: &str = "    ";
 
 /// Characters that change the order or visibility of the text around them.
-fn is_direction_control(character: char) -> bool {
+pub fn is_direction_control(character: char) -> bool {
     matches!(
         character,
         '\u{200b}'..='\u{200f}'

@@ -466,6 +466,8 @@ impl Said {
         self.threads.insert(started, Thread { node, resolved });
         self.line_comments
             .extend(comments.into_iter().map(|comment| LineComment {
+                // Azure DevOps has no suggested changes.
+                suggested: None,
                 id: number + comment.id,
                 reply_to: (number + comment.id != started).then_some(started),
                 author: name(comment.author.as_ref()),
@@ -549,6 +551,7 @@ pub(super) fn load(
         state: info.state(),
         mergeable: printable(info.merge_status.as_deref().unwrap_or_default().as_bytes()),
         branch_here: info.branch_here(),
+        home: None,
         description: pull::lines(info.description.as_deref()),
         additions: files.iter().map(|file| file.additions).sum(),
         deletions: files.iter().map(|file| file.deletions).sum(),

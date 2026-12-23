@@ -145,10 +145,31 @@ resolved conversation takes one line. With the cursor on one:
 |---|---|
 | `r` | Write a reply; `Esc` or `Ctrl+S`, then `y`, sends it |
 | `v` | Resolve it, or open it again, after `y` |
+| `a` | Commit the change it suggests to the pull request's branch, after `y` |
 
 A reply you did not send is kept while the screen is open. On GitHub, which
 conversations are resolved comes from its GraphQL API; where that is not
 available, everything still reads and only resolving is missing.
+
+## Suggested changes
+
+A comment can propose new text for the lines it is on, in a `suggestion` code
+block, as GitHub and GitLab do. With the cursor on such a conversation, `a` asks
+to commit the last one suggested in it, and `y` commits it to the pull request's
+branch as "Apply a suggested change to" and the file's name. Read the block and
+the lines above it first: that is what gets committed. The question also says
+when the file is one the summary marks, such as one that changes what CI runs.
+
+Nothing is committed when new commits arrived since you read the pull request,
+when the lines it was written for have changed, when the comment holds two
+suggestions, or when it holds characters that would not show, such as ones that
+reorder text. Those are for the web (`o`). On GitLab, a comment written before
+the newest commit is also left to the web.
+
+The commit is made by your GitHub or GitLab account, which needs the right to
+push to that branch, also when it is in someone's copy of the repository. It is
+not signed and has no `Signed-off-by` line, so a repository that requires either
+may refuse it. Azure DevOps has no suggested changes.
 
 ## Checks
 

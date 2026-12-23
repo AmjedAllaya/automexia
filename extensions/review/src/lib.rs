@@ -33,6 +33,7 @@ pub mod accounts;
 pub mod azure;
 pub mod checks;
 pub mod command;
+pub mod fix;
 pub mod forge;
 pub mod gh;
 pub mod github;
