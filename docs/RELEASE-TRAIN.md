@@ -6,8 +6,8 @@ automation is unavailable. [ADR 0113](adr/0113-weekly-release-train.md) records
 why the train exists and its shape. This guide holds the times, thresholds and
 procedures that change more often.
 
-The train is built in stages, so this guide is a skeleton. Every section carries
-a status line that uses the repository's [status language](DOCUMENTATION.md#status-language):
+The train is built in stages. Every section carries a status line that uses the
+repository's [status language](DOCUMENTATION.md#status-language):
 
 - `Status: Available` means the behavior exists and the section describes it.
 - `Status: Not implemented (planned, step N)` means nothing described in the
@@ -15,8 +15,10 @@ a status line that uses the repository's [status language](DOCUMENTATION.md#stat
   section. A section stays not implemented until everything it describes exists,
   and the pull request that completes it changes its status in the same change.
 
-Until a section is available, do not rely on it. Release with
-[Releasing](../RELEASING.md).
+Until a section is available, do not rely on it.
+
+To run this week's release, follow the [checklists](#checklists). The train
+prepares, rehearses and reports; a person still merges, builds and publishes.
 
 ## What exists today
 
@@ -315,19 +317,42 @@ measures as a JSON block, so the history stays after the artifacts expire.
 
 ## Calendar
 
-Status: Not implemented (planned, step 25)
+Status: Available
 
-Times are UTC. Once the automation exists they are repository variables, so
-moving the cut by a day is a settings change and not a code change.
+All times are UTC. The automatic runs are the cron lines of
+[`release-train.yml`](../.github/workflows/release-train.yml) and happen only when
+the [variable](#turning-the-train-off) allows them. GitHub can start a scheduled
+run late or drop it; dispatching the workflow by hand does the same work. The
+Sunday and Monday work is done by a person; making it automatic is a later step
+(planned, step 25).
 
-| Day | Time | What happens |
+| Day | UTC | Runs by itself, with the variable `on` | A person |
+|---|---|---|---|
+| Thursday | 14:41 | Preview: the plan and report in the issue `Release train <week>` | Reads what would ship and files blockers |
+| Thursday | 18:37 | Deep assurance starts | Nothing |
+| Friday | 14:41 | Cut: plan, release pull request, report. The release freeze starts | Rewrites the highlights |
+| Saturday | 05:43 | Rehearsal, upgrade check, report | Reads the report |
+| Sunday | from 06:29 | Nothing | Decides, merges, builds and publishes |
+| Monday | by 12:00 | The freeze ends at 12:00 at the latest | Checks the release |
+
+With `plan-only`, only the Thursday and Friday plans run, and each writes a job
+summary and nothing else.
+
+To read a time where you are, add your offset from UTC. In Central Europe in
+winter (UTC+1) the Friday cut is at 15:41 and Sunday 06:29 is 07:29; in summer
+(UTC+2) they are 16:41 and 08:29. The schedule does not move with summer time.
+
+### States of a week
+
+| State | How you know | What happens next |
 |---|---|---|
-| Monday to Wednesday | any | Changes to workflows, `tools/ci/`, `packaging/` and shell integration may merge |
-| Friday | 14:41 | Cut: the week's plan, the release pull request and the freeze start |
-| Saturday | 05:43 | Rehearsal of the candidate; nothing is published |
-| Sunday | 06:29 | Go/no-go and the final build of the merged commit |
-| Monday | 05:11 | Verification of the published assets |
-| Monday | 12:00 | Approval deadline; an unapproved train expires and publishes nothing |
+| Skipped | The plan says `skip` and lists every reason | Fix a reason and dispatch mode `prepare`, or wait for next week |
+| Planned | The plan says `prepare` and no release pull request exists | The Friday run, or a `prepare` dispatch, opens it |
+| Prepared | The pull request `chore(release): <version>`, labelled `release-train`, is open | Rewrite the highlights |
+| Rehearsed | The week's issue has a rehearsal comment | Read the report |
+| Go | The release pull request is merged | Build and publish |
+| Published | The release `v<version>` is on the Releases page | Check it and close the week |
+| Not approved | Monday 12:00 passed without a merge | [Drop the week](#dropping-a-week) |
 
 ## Roles
 
@@ -386,16 +411,139 @@ permissions a job has.
 
 ## Checklists
 
-Status: Not implemented (planned, step 21)
+Status: Available
 
-One checklist per moment of the week, written so that a second person can follow
-it without prior knowledge of the train:
+Each list is in the order to work through. The links and commands assume you are
+signed in to GitHub with write access, have the [GitHub CLI](https://cli.github.com/)
+signed in, and run commands in a clone of the repository, with `python` in place of
+`python3` on Windows. Publishing also needs [minisign](https://jedisct1.github.io/minisign/).
+`<week>` is the ISO week such as `2026-W52`, and `<version>` is the version the
+plan names.
 
-- release preview, ahead of the cut;
-- cut and freeze;
-- rehearsal review;
-- go/no-go and approval;
-- verification and close-out.
+### Thursday: preview
+
+1. Open the issue [`Release train <week>`](https://github.com/AmjedAllaya/automexia/issues?q=label%3Arelease-train)
+   and read "What ships next".
+2. For anything that must not ship, open an issue with the
+   [Release blocker](https://github.com/AmjedAllaya/automexia/issues/new?template=release-blocker.yml)
+   form. An open blocker skips the week.
+3. To skip the week for another reason, add it to the variable
+   `AUTOMEXIA_TRAIN_SKIP`.
+
+Done when you know what would ship, or why the week will skip.
+
+### Friday: cut and highlights
+
+1. After 14:41, open the week's issue. A `skip` lists its reasons; stop there, or
+   fix them and run `gh workflow run release-train.yml -f mode=prepare`.
+2. Open the release pull request (label
+   [`release-train`](https://github.com/AmjedAllaya/automexia/pulls?q=is%3Apr+is%3Aopen+label%3Arelease-train)).
+3. On its branch `train/<version>`, rewrite the highlights in
+   `docs/public-release/notes/<version>.md` and remove every `DRAFT` marker. The
+   Debian changelog bullets may change to match, and nothing else may.
+4. Run `python3 tools/ci/release_notes.py check --version <version>`, then push.
+
+Done when `Train pull request gate` and `Release notes reviewed` are both green on
+the pull request. Finish before Saturday 05:43 so that the rehearsal builds your
+final text; after a later push, run
+`gh workflow run release-train.yml -f mode=rehearse`.
+
+If a fix must still ship this week, label its pull request `release-fix` and merge
+it, then [refresh the release pull request](#refreshing-the-release-pull-request).
+
+### Saturday: rehearsal
+
+1. Open the week's issue after the rehearsal comment appears. A build takes a few
+   hours.
+2. Read the report table and fix every red row that blocks, using
+   [the table below](#what-a-row-that-is-not-green-means).
+3. Install a package from the run's `rehearsal-bundle-<version>` artifact on the
+   platforms you have and try it. It is not a release; do not share it.
+
+Done when the report says `Decision: GO`.
+
+### Sunday: decide, build and publish
+
+1. Read the newest report. Go only on `Decision: GO`, or after you have decided in
+   writing, in the issue, why a row does not matter for this release.
+2. Merge the release pull request. This is the decision about what ships.
+3. Build the merged commit, and keep `main` unchanged until you have published:
+
+   ```text
+   gh workflow run first-alpha.yml --ref main -f acknowledgement=unsigned-first-alpha
+   gh run list --workflow first-alpha.yml --limit 1
+   ```
+
+4. When every job is green, download the signed bundle into an empty directory,
+   verify it, then publish it:
+
+   ```text
+   gh run download <run-id> --name release-signed-bundle --dir <empty-directory>
+   python3 tools/ci/first_alpha_publish.py --bundle <empty-directory> --run-id <run-id> --acknowledgement unsigned-first-alpha
+   python3 tools/ci/first_alpha_publish.py --bundle <empty-directory> --run-id <run-id> --acknowledgement unsigned-first-alpha --publish
+   ```
+
+   [Releasing](../RELEASING.md#dispatching-the-first-alpha) explains each check the
+   publisher makes.
+
+Done when the publisher reports the release as published and verified. Note each
+manual step and the minutes it took in the week's issue.
+
+### Monday: check and close
+
+1. Open the [release page](https://github.com/AmjedAllaya/automexia/releases) and
+   follow "Verify your download" in the notes for one package.
+2. Start that package once.
+3. Label any problem found in the release `regression` and `p1` or `p2` with the
+   [Regression](https://github.com/AmjedAllaya/automexia/issues/new?template=regression.yml)
+   form.
+4. Write in the week's issue what surprised you. The train closes the issue when a
+   later week's report runs.
+
+Done when the release is checked and nothing is left open for the week.
+
+### What a row that is not green means
+
+A row is `fail` when the check ran and did not pass, `warn` when it failed and
+does not block this channel, `not run` when it has not happened and `unknown` when
+its data could not be read. Only `pass` lets a blocking row through.
+
+| Row | Usual cause | What to do |
+|---|---|---|
+| CI and main policy on the candidate are green | A check on the head of `main` failed or is still running | Wait for it, or fix `main`; then run mode `plan` |
+| No open release blocker or dependency-watch issue | A blocker is open, or the daily audit found an advisory | Fix and close it; for an advisory, move the dependency |
+| A user-visible change since the last release | Only internal changes are waiting | Nothing to release; let the week skip |
+| Release pull request: version, notes and only the release preparation | No pull request, or a file in it differs from what the generators write | Run mode `prepare`, or [refresh it](#refreshing-the-release-pull-request); undo edits other than highlights |
+| Rehearsal passed for all eleven packages, with reproducibility | Not rehearsed yet, a gate failed, or the branch changed since | Run mode `rehearse`; read the failed job |
+| Performance trend green within eight days | No recent run, or a regression | Run the Performance trend workflow on `main` and fix what it reports |
+| Deep assurance green within eight days | No recent run, or a finding | Run the Deep assurance workflow (`nightly.yml`) on `main` |
+| Upgrade and configuration round trip passes | The new version cannot read the previous settings | Fix it, or declare the break in `compat.json` as described [above](#what-exists-today) |
+| Signing state matches the disclosure in the notes | The signing text of the notes was edited | Restore the generated text |
+| Highlights in the release notes reviewed by a person | A `DRAFT` marker is left | Rewrite the highlights |
+| S1 and S2 controlled performance and native evidence | No controlled runner exists yet | Nothing for alpha releases |
+| Owner dogfooding on each platform | Nothing records it automatically | Try the release and write what you tried in the issue |
+
+A hosted job that never got a runner is not a failure of the candidate. Re-run
+the failed jobs of that run.
+
+### Refreshing the release pull request
+
+After a `release-fix` merges, the release pull request is behind `main`. The train
+refreshes its own commit but never one you added:
+
+1. Copy your highlights somewhere safe.
+2. Run `git fetch`, then set the branch back to the commit the release bot made:
+   `git push --force-with-lease origin <bot-commit>:train/<version>`.
+3. Run `gh workflow run release-train.yml -f mode=prepare`.
+4. Put your highlights back and push. Then run mode `rehearse`.
+
+### Dropping a week
+
+Close the release pull request without merging. Do this by Monday 12:00 when you
+do not approve it: an open release pull request from an earlier week makes every
+later week skip. The train keeps a pull request closed for the rest of its week
+and prepares the version again in a later one. The fragments stay in `changes/`,
+so nothing is lost.
 
 ## Turning the train off
 
@@ -415,8 +563,9 @@ leaves the train silent.
   `plan-only` until the release pull request is wanted.
 - To stop only the weekly deep assurance, set `AUTOMEXIA_TRAIN_DEEP` to `off`.
   Its row in the report then needs a manual run of the workflow.
-- To cancel one prepared release, close its pull request: the train leaves a closed
-  pull request closed. Reopen it to resume.
+- To cancel one prepared release, close its pull request: the train leaves it
+  closed for the rest of its week. Reopen it to resume, or see
+  [Dropping a week](#dropping-a-week).
 - To skip one week without stopping the train, put the ISO week in
   `AUTOMEXIA_TRAIN_SKIP`, for example `2026-W52`, or a list such as
   `2026-W52, 2027-W01`. The plan then skips that week and says so. Setting it to
@@ -430,10 +579,44 @@ leaves the train silent.
 
 ## Break-glass
 
-Status: Not implemented (planned, step 27)
+Status: Available
 
-The fallback when the automation or its approval path is unavailable: publishing
-by hand with the existing owner-run publisher, and rotating a credential that
-may have leaked. Until the train publishes from CI, the owner-run publisher
-described under [What exists today](#what-exists-today) is the only publication
-path.
+The fallback when the automation is unavailable, and the response when a release
+or a credential goes wrong. Until the train publishes from CI, the owner-run
+publisher is the only publication path, so most of this is the ordinary manual
+release. A later step drills it (planned, step 27).
+
+### Releasing without the train
+
+Use this when the release bot, the train workflow or its checks are broken. From a
+clean branch of `main`:
+
+1. `python3 tools/ci/release_notes.py generate --version <version>`, then rewrite
+   the highlights and remove every `DRAFT` marker.
+2. `python3 tools/ci/version_bump.py set <version> --date <YYYY-MM-DD> --from-release-notes`
+3. `python3 tools/ci/changelog_assemble.py --version <version> --date <YYYY-MM-DD>`
+4. Open a pull request with these changes, and merge it when CI is green.
+5. Build and publish as in the [Sunday checklist](#sunday-decide-build-and-publish).
+
+### A bad release
+
+A published release is immutable: nobody replaces its files.
+
+1. Label the report `p1` (crash, data loss, security, a broken install) or `p2` (a
+   main feature broken). A `p1` calls for a fixed release within 24 hours, a `p2`
+   within 72 hours or on the next Sunday.
+2. To warn people at once, edit the notes of the bad release to start with
+   `Withdrawn, do not install`, followed by the reason and the version to use.
+3. Release the fix as above, on any day, with a line `Hotfix for <version>:` in its
+   highlights. The delivery metrics read both phrases.
+
+A hotfix is released from `main`, so it carries every change merged since the bad
+release. Releasing a fix alone from a separate branch is not supported yet.
+
+### A credential that may have leaked
+
+| Credential | Do this |
+|---|---|
+| Release bot private key | [Rotate or revoke](#the-release-bot) the App's key |
+| Release signing key `AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY` | Delete the secret first, so nothing more can be signed. Then create a new key, publish its public key as described in [Release trust](RELEASE-TRUST.md), and say in the next notes which key signs from which version |
+| A personal GitHub token used to publish | Revoke it in your GitHub settings and check the Releases page and `v*` tags for anything you did not publish |
