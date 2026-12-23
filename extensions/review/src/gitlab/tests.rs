@@ -457,4 +457,11 @@ fn a_decision_about_a_changed_file_comes_with_the_merge_request() {
         .collect();
     assert_eq!(decisions, [("Keep tokens short", "So.")]);
     assert_eq!(pull.earlier[0].shared, ["src/token.rs"]);
+    // Another merge request rests on this one's branch.
+    let stack: Vec<_> = pull
+        .stack
+        .iter()
+        .map(|one| (one.number, one.level, one.current))
+        .collect();
+    assert_eq!(stack, [(7, 0, true), (8, 1, false)]);
 }
