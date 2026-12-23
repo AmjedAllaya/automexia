@@ -181,8 +181,11 @@ fn file_row(model: &Model, row: Row, selected: bool, columns: usize) -> Line {
     let word_columns = if columns >= 30 { width(word) + 1 } else { 0 };
     let name = fit_end(&name, columns.saturating_sub(width(&start) + word_columns));
     let gap = columns.saturating_sub(width(&start) + width(&name) + word_columns);
-    let style = if selected {
+    // While the change is read the cursor is there, so the row is only bold.
+    let style = if selected && model.focus == Focus::List {
         Style::Selected
+    } else if selected {
+        Style::Title
     } else if row.section == Section::Conflicts || word.starts_with('!') {
         Style::Warning
     } else {
@@ -232,13 +235,16 @@ fn list(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
 }
 
 fn diff(model: &Model, rows: usize) -> Vec<Line> {
+    let reading = model.focus == Focus::Diff;
+    let (first, last) = model.marked();
     model
         .diff
         .lines
         .iter()
+        .enumerate()
         .skip(model.diff_scroll)
         .take(rows)
-        .map(|entry| {
+        .map(|(at, entry)| {
             let style = match entry.kind {
                 LineKind::Added => Style::Added,
                 LineKind::Removed => Style::Removed,
@@ -246,9 +252,30 @@ fn diff(model: &Model, rows: usize) -> Vec<Line> {
                 LineKind::Note => Style::Dim,
                 LineKind::Context => Style::Plain,
             };
-            line(style, entry.text.clone())
+            if !reading {
+                return line(style, entry.text.clone());
+            }
+            // A symbol as well as a colour tells where the cursor is.
+            let (mark, style) = if at == model.line {
+                ("▸", Style::Selected)
+            } else if (first..=last).contains(&at) {
+                ("┃", Style::Selected)
+            } else {
+                (" ", style)
+            };
+            line(style, format!("{mark}{}", entry.text))
         })
         .collect()
+}
+
+/// Scroll the diff so that the cursor line, and one before it, are in view.
+fn follow(model: &mut Model, rows: usize) {
+    if model.focus != Focus::Diff {
+        return;
+    }
+    let highest = model.line.saturating_sub(1);
+    let lowest = (model.line + 1).saturating_sub(rows);
+    model.diff_scroll = model.diff_scroll.min(highest).max(lowest);
 }
 
 fn browse(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
@@ -377,10 +404,15 @@ fn timeline(model: &Model, selected: usize, rows: usize) -> Vec<Line> {
 }
 
 /// Each key, what it does and the Git command behind it.
-pub const HELP: [(&str, &str, &str); 14] = [
+pub const HELP: [(&str, &str, &str); 15] = [
     ("j k ↑ ↓", "Move", ""),
     ("enter tab", "Read the change; esc goes back", "git diff"),
-    ("space", "Stage or unstage the file", "git add / git reset"),
+    (
+        "space",
+        "Stage or unstage the file or lines",
+        "git add / git reset",
+    ),
+    ("v a", "In a change: mark lines, or a block", "git add -p"),
     (
         "a",
         "Stage everything, or unstage all",
@@ -441,7 +473,16 @@ fn key_hints(model: &Model) -> &'static str {
         Mode::Timeline { .. } => "enter preview   esc back",
         Mode::Help { .. } => "j k scroll   esc close",
         Mode::Browse if model.focus == Focus::Diff => {
-            "j k scroll   esc back   space stage   ? keys"
+            let section = model.row().map(|row| row.section);
+            match section {
+                Some(Section::Staged) => {
+                    "space unstage   v mark   a block   esc back   ? keys"
+                }
+                Some(Section::Changes) => {
+                    "space stage   v mark   a block   d discard   esc back   ? keys"
+                }
+                _ => "e edit   space solved   esc back   ? keys",
+            }
         }
         Mode::Browse => match model.row().map(|row| row.section) {
             Some(Section::Conflicts) => "e edit   space solved   ? keys   q quit",
@@ -461,6 +502,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
     let columns = columns.max(1);
     let body_rows = rows.saturating_sub(CHROME_ROWS).max(1);
     model.page = body_rows.saturating_sub(1).max(1);
+    follow(model, body_rows);
     let mut cursor = None;
     let body = match &model.mode {
         Mode::Browse => browse(model, columns, body_rows),

@@ -199,6 +199,14 @@ impl Git {
         &self.git_dir
     }
 
+    /// The same repository with one more variable for every Git it runs.
+    #[must_use]
+    pub fn with_environment(&self, name: &str, value: &OsStr) -> Self {
+        let mut git = self.clone();
+        git.environment.push((name.into(), value.to_owned()));
+        git
+    }
+
     /// A command for this repository, with nothing added to the environment
     /// beyond what the caller of [`Git::open_with`] asked for. Hooks, signing
     /// and credential helpers see what they would on the command line.

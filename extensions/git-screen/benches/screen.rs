@@ -4,6 +4,7 @@ use std::hint::black_box;
 
 use automexia_git_screen::checks::{secrets_in_diff, Findings};
 use automexia_git_screen::diff;
+use automexia_git_screen::patch::Patch;
 use automexia_git_screen::screen::keys::{Key, Parser};
 use automexia_git_screen::screen::model::Model;
 use automexia_git_screen::screen::view::render;
@@ -29,6 +30,17 @@ fn diff_output(lines: usize) -> Vec<u8> {
     output
 }
 
+/// The same as [`diff_output`], with a hunk header that counts its lines.
+fn long_change(lines: usize) -> Vec<u8> {
+    let mut output =
+        format!("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1,{lines} @@\n")
+            .into_bytes();
+    for index in 0..lines {
+        output.extend_from_slice(format!("+let value_{index} = {index};\n").as_bytes());
+    }
+    output
+}
+
 fn screen(criterion: &mut Criterion) {
     let output = status_output(2_000);
     criterion.bench_function("parse_status_2000_files", |bencher| {
@@ -39,6 +51,15 @@ fn screen(criterion: &mut Criterion) {
     criterion.bench_function("parse_diff_5000_lines", |bencher| {
         bencher.iter(|| diff::parse(black_box(&change), false));
     });
+    // Every other added line of a long change, as marking lines does.
+    let marked = (0..5_000).step_by(2).map(|line| (0, line)).collect();
+    let long = long_change(5_000);
+    criterion.bench_function("pick_half_of_5000_lines", |bencher| {
+        bencher.iter(|| {
+            Patch::parse(black_box(&long)).and_then(|patch| patch.partial(&marked, false))
+        });
+    });
+
     criterion.bench_function("secret_scan_5000_lines", |bencher| {
         bencher.iter(|| secrets_in_diff(black_box(&change)));
     });

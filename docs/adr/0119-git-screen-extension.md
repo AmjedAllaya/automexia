@@ -53,6 +53,10 @@ extension.
    `libc` on Unix and `windows-sys` on Windows, which the application already
    depends on. Windows is asked for the same byte sequences as Unix, so one
    parser serves both.
+9. **Single lines are a smaller patch.** Marked lines are cut out of Git's own
+   diff and given back to `git apply`, so line endings, filters and odd names
+   stay Git's concern. The diff is read again first, and nothing happens when it
+   differs from the one shown. A new file's patch comes from a throwaway index.
 
 ## Alternatives considered
 
@@ -73,7 +77,7 @@ extension.
 - The application gains one binding file,
   `automexia/builtins/git_screen.rs`, and one dependency on the extension crate.
 - `git` becomes a command name that no core command may take.
-- Line-level staging, history, branches, merge and rebase are later work.
+- History, branches, merge and rebase are later work.
 - Copies kept for undo are unreferenced Git objects, which `git gc` prunes after
   its grace period. The guide says so.
 

@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::io::Read;
 
 use crate::git::{Git, GitError};
+use crate::patch::{Hunk, Op, Patch, PatchLine};
 use crate::status::{Entry, RepoPath};
 use crate::text::printable;
 
@@ -35,6 +36,15 @@ pub struct DiffLine {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Diff {
     pub lines: Vec<DiffLine>,
+    /// The same change with its exact bytes, when single lines of it can be
+    /// picked.
+    pub patch: Option<Patch>,
+}
+
+/// The first line number on the new side of a `@@ -a,b +c,d @@` header.
+fn new_side(header: &str) -> Option<u32> {
+    let after = header.split(" +").nth(1)?;
+    after.split([',', ' ']).next()?.parse().ok()
 }
 
 impl Diff {
@@ -44,7 +54,86 @@ impl Diff {
                 kind: LineKind::Note,
                 text: text.into(),
             }],
+            patch: None,
         }
+    }
+
+    pub fn is_change(&self, index: usize) -> bool {
+        self.lines
+            .get(index)
+            .is_some_and(|line| matches!(line.kind, LineKind::Added | LineKind::Removed))
+    }
+
+    pub fn first_change(&self) -> usize {
+        (0..self.lines.len())
+            .find(|index| self.is_change(*index))
+            .unwrap_or(0)
+    }
+
+    /// Every changed line: its place on screen, then its hunk and line as
+    /// `Patch` counts them.
+    pub fn changes(&self) -> impl Iterator<Item = (usize, (usize, usize))> + '_ {
+        let (mut hunks, mut line) = (0_usize, 0_usize);
+        self.lines
+            .iter()
+            .enumerate()
+            .filter_map(move |(at, entry)| match entry.kind {
+                LineKind::Hunk => {
+                    hunks += 1;
+                    line = 0;
+                    None
+                }
+                LineKind::Note => None,
+                kind => {
+                    // A new file is shown without a hunk header.
+                    let place = (hunks.saturating_sub(1), line);
+                    line += 1;
+                    (kind != LineKind::Context).then_some((at, place))
+                }
+            })
+    }
+
+    /// The first and last changed line of the hunk that holds `index`.
+    pub fn hunk_around(&self, index: usize) -> Option<(usize, usize)> {
+        let is_header = |line: &DiffLine| line.kind == LineKind::Hunk;
+        let start = self
+            .lines
+            .iter()
+            .take(index.saturating_add(1))
+            .rposition(is_header)
+            .unwrap_or(0);
+        let end = self
+            .lines
+            .iter()
+            .enumerate()
+            .skip(start + 1)
+            .find(|(_, line)| is_header(line))
+            .map_or(self.lines.len(), |(at, _)| at);
+        let mut changes = (start..end).filter(|at| self.is_change(*at));
+        let first = changes.next()?;
+        Some((first, changes.next_back().unwrap_or(first)))
+    }
+
+    /// The line of the file on disk that `index` shows, for opening an editor.
+    pub fn file_line(&self, index: usize) -> u32 {
+        let mut next = 1;
+        let mut found = 1;
+        for (at, line) in self.lines.iter().enumerate() {
+            match line.kind {
+                LineKind::Hunk => next = new_side(&line.text).unwrap_or(next),
+                LineKind::Note => {}
+                kind => {
+                    found = next;
+                    if kind != LineKind::Removed {
+                        next = next.saturating_add(1);
+                    }
+                }
+            }
+            if at >= index && !matches!(line.kind, LineKind::Hunk | LineKind::Note) {
+                break;
+            }
+        }
+        found.max(1)
     }
 
     fn push(&mut self, kind: LineKind, bytes: &[u8]) {
@@ -81,6 +170,8 @@ pub fn parse(output: &[u8], truncated: bool) -> Diff {
                 in_hunk = false;
                 continue;
             }
+            // Git's own remarks, such as a missing line feed at the end.
+            Some(b'\\') if in_hunk => LineKind::Note,
             Some(b'+') if in_hunk => LineKind::Added,
             Some(b'-') if in_hunk => LineKind::Removed,
             _ if in_hunk => LineKind::Context,
@@ -152,18 +243,54 @@ fn new_file(git: &Git, path: &RepoPath) -> Diff {
     if truncated {
         return truncate(diff);
     }
+    diff.patch = Some(all_added(&bytes));
     diff
 }
+
+/// A whole new file as one hunk, its lines as they are on disk.
+fn all_added(bytes: &[u8]) -> Patch {
+    let lines = bytes
+        .split_inclusive(|byte| *byte == b'\n')
+        .map(|line| {
+            let text = line.strip_suffix(b"\n");
+            PatchLine {
+                op: Op::Add,
+                text: text.unwrap_or(line).to_vec(),
+                newline: text.is_some(),
+            }
+        })
+        .collect();
+    Patch {
+        header: Vec::new(),
+        hunks: vec![Hunk {
+            old_start: 1,
+            new_start: 1,
+            lines,
+        }],
+    }
+}
+
+/// The options that make Git's diff one that `git apply` takes back, whatever
+/// the person's configuration says.
+pub const PATCH_OPTIONS: [&str; 6] = [
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--unified=3",
+];
 
 /// The change to `entry`: what is staged, or what is on disk and not staged.
 pub fn read(git: &Git, entry: &Entry, staged: bool) -> Result<Diff, GitError> {
     if entry.untracked {
         return Ok(new_file(git, &entry.path));
     }
-    let mut arguments: Vec<OsString> =
-        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M"]
-            .map(OsString::from)
-            .to_vec();
+    let mut arguments: Vec<OsString> = ["diff", "-M", "--submodule=short"]
+        .iter()
+        .chain(&PATCH_OPTIONS)
+        .map(OsString::from)
+        .collect();
     if staged {
         arguments.push("--cached".into());
     }
@@ -173,7 +300,10 @@ pub fn read(git: &Git, entry: &Entry, staged: bool) -> Result<Diff, GitError> {
         arguments.push(original.pathspec());
     }
     let captured = git.read(arguments, MAX_DIFF_BYTES)?;
-    let diff = parse(&captured.stdout, captured.truncated);
+    let mut diff = parse(&captured.stdout, captured.truncated);
+    if !captured.truncated && diff.lines.len() <= MAX_DIFF_LINES {
+        diff.patch = Patch::parse(&captured.stdout);
+    }
     Ok(if diff.lines.is_empty() {
         Diff::note("Nothing to show: only the file's details changed.")
     } else {

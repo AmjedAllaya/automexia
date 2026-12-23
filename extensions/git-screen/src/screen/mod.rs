@@ -9,6 +9,8 @@ pub mod view;
 
 #[cfg(test)]
 mod journey_tests;
+#[cfg(test)]
+mod line_tests;
 
 use std::fs;
 use std::io::{self, Write};
@@ -18,14 +20,14 @@ use std::time::{Duration, Instant};
 
 use crate::actions::{self, Failure};
 use crate::command::HostFacts;
-use crate::diff::{self, Diff, LineKind};
+use crate::diff::{self, Diff};
 use crate::git::Git;
 use crate::status::{RepoPath, Status};
 use crate::undo::{self, Journal, Step, Way};
-use crate::{checks, text};
+use crate::{checks, pick, text};
 
 use keys::Parser;
-use model::{Effect, Mode, Model, Section, TextArea};
+use model::{Effect, Focus, Mode, Model, Section, TextArea};
 use terminal::{while_shielded, Terminal};
 
 /// How long one wait for input lasts.
@@ -139,39 +141,34 @@ impl<'host> Session<'host> {
         if !moved && !reload {
             return;
         }
-        self.model.diff = match (self.model.row(), self.model.entry()) {
+        let diff = match (self.model.row(), self.model.entry()) {
             (Some(row), Some(entry)) => {
                 diff::read(&self.git, entry, row.section == Section::Staged)
                     .unwrap_or_else(|error| Diff::note(error.to_string()))
             }
             _ => Diff::default(),
         };
+        let changed = diff != self.model.diff;
+        self.model.diff = diff;
         let last = self.model.diff.lines.len().saturating_sub(1);
-        self.model.diff_scroll = if moved {
-            0
+        if moved {
+            self.model.diff_scroll = 0;
+            self.model.line = self.model.diff.first_change();
         } else {
-            self.model.diff_scroll.min(last)
-        };
+            self.model.diff_scroll = self.model.diff_scroll.min(last);
+            self.model.line = self.model.line.min(last);
+        }
+        // A range marked on other content would mean other lines.
+        if moved || changed {
+            self.model.anchor = None;
+        }
         self.loaded = shown;
-    }
-
-    /// The first changed line of the loaded diff, for opening an editor there.
-    fn first_changed_line(&self) -> u32 {
-        self.model
-            .diff
-            .lines
-            .iter()
-            .find(|line| line.kind == LineKind::Hunk)
-            .and_then(|line| {
-                let after = line.text.split(" +").nth(1)?;
-                after.split([',', ' ']).next()?.parse().ok()
-            })
-            .filter(|line| *line > 0)
-            .unwrap_or(1)
     }
 
     /// Carry out `effect`. `false` means the screen should close.
     pub fn perform(&mut self, effect: Effect, terminal: &mut dyn Handover) -> bool {
+        let picking = matches!(effect, Effect::Pick { .. });
+        let before = self.model.shown();
         let outcome = match effect {
             Effect::Quit => return false,
             Effect::Refresh => Ok(None),
@@ -183,6 +180,15 @@ impl<'host> Session<'host> {
             Err(failure) => self.model.fail(failure.0),
         }
         self.refresh();
+        if picking {
+            self.model.anchor = None;
+            // With this file done, the next key must not act on another.
+            if self.model.shown() == before {
+                self.model.settle_cursor();
+            } else {
+                self.model.focus = Focus::List;
+            }
+        }
         true
     }
 
@@ -216,6 +222,12 @@ impl<'host> Session<'host> {
             Effect::Discard(entry) => {
                 actions::discard(&self.git, &mut self.journal, &entry)?
             }
+            Effect::Pick {
+                entry,
+                patch,
+                chosen,
+                way,
+            } => pick::apply(&self.git, &mut self.journal, &entry, &patch, &chosen, way)?,
             Effect::BeginAmend => return self.begin_amend().map(|()| None),
             Effect::Commit { message, amend } => {
                 self.commit(&message, amend, terminal)?
@@ -332,7 +344,12 @@ impl<'host> Session<'host> {
         if !file.is_file() {
             return Err(Failure(format!("{} is not a file to open.", path.shown())));
         }
-        let line = self.first_changed_line();
+        let at = if self.model.focus == Focus::Diff {
+            self.model.line
+        } else {
+            self.model.diff.first_change()
+        };
+        let line = self.model.diff.file_line(at);
         match editor::configured(&self.git, &file, line) {
             Some(command) => {
                 terminal.run(command)?;
@@ -432,6 +449,9 @@ pub fn run(git: Git, host: &HostFacts) -> io::Result<()> {
         }
         draw = true;
         for key in keys {
+            // An earlier key in this batch may have moved to another file.
+            session.load_diff(false);
+            let focus = session.model.focus;
             let Some(effect) = session.model.key(key) else {
                 continue;
             };
@@ -445,7 +465,10 @@ pub fn run(git: Git, host: &HostFacts) -> io::Result<()> {
             read_at = Instant::now();
             // Keys typed before a question or another program was seen must
             // not answer it.
-            if hand.handed_over || session.model.mode != Mode::Browse {
+            if hand.handed_over
+                || session.model.mode != Mode::Browse
+                || (focus == Focus::Diff && session.model.focus == Focus::List)
+            {
                 break;
             }
         }
