@@ -46,6 +46,10 @@ deserves a closer look: it changes what CI runs, dependencies or a database
 migration, touches sign-in or secrets, or takes tests away. These marks come
 from the file's path and size of change, so they are hints, not a review.
 
+Descriptions and comments are shown as text. HTML tags and hidden
+`<!-- -->` comments are left out, and code is kept as written. `o` shows
+the page as GitHub draws it.
+
 `Enter` reads the changes, one file at a time, with line numbers and the
 comments on those lines. Shapes and contracts come first, then code, tests,
 documentation and generated files.

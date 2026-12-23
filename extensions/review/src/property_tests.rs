@@ -5,6 +5,7 @@ use automexia_git_screen::screen::view::text;
 use proptest::prelude::*;
 
 use crate::inbox::is_repository;
+use crate::markup::readable;
 use crate::pull::{ChangedFile, LineComment, PullRequest};
 use crate::screen::content;
 use crate::screen::model::{Mode, Model};
@@ -71,6 +72,13 @@ proptest! {
         for line in lines {
             prop_assert!(!line.chars().any(char::is_control), "{line:?}");
         }
+    }
+
+    #[test]
+    fn taking_markup_out_never_adds_text(
+        written in "(<!--|-->|</?li|</?a |>|<|`|```|&amp;|&lt;|\n| |é|x){0,60}|.{0,200}",
+    ) {
+        prop_assert!(readable(&written).len() <= written.len());
     }
 
     #[test]

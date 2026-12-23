@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use crate::gh::{Error, Host};
 use crate::inbox::{is_repository, login, Person};
+use crate::markup::readable;
 use crate::reading;
 
 /// Most of each list asked for, which is one page.
@@ -161,8 +162,8 @@ struct Comment {
 
 /// The lines of a text written by someone, each made safe to show.
 fn lines(text: Option<&str>) -> Vec<String> {
-    let text = text.unwrap_or_default().trim();
-    text.lines()
+    readable(text.unwrap_or_default())
+        .lines()
         .map(|line| printable(line.trim_end().as_bytes()))
         .collect()
 }
