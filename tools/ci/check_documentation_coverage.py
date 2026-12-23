@@ -6,9 +6,10 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import sys
+from source_map import SourceTree, find, locate
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CONFIG_STRUCTS = {
     "rio-backend/src/config/presentation/tables.rs": {"TableAppearance"},
     "rio-backend/src/config/mod.rs": {
@@ -227,7 +228,8 @@ def extension_cli_commands(root: Path = ROOT) -> set[str]:
     through the extension host instead of its own command enum.
     """
     commands = set()
-    for path in sorted((root / "extensions").glob("*/src/integration/command.rs")):
+    for name in find(root, "extensions/*/src/integration/command.rs"):
+        path = locate(root, name)
         match = re.search(
             r'^[ \t]*pub(?:\([a-z]+\))?[ \t]+const[ \t]+NAME[ \t]*:[ \t]*&str[ \t]*=[ \t]*"([^"]+)"[ \t]*;',
             path.read_text(encoding="utf-8"),

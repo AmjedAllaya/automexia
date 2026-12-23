@@ -217,6 +217,79 @@ Do not treat a checksum alone as publisher authentication; compare it with the
 checksum published by the protected workflow and verify the platform signature
 and repository-owned release-manifest evidence.
 
+## Release signing key drill
+
+Installed copies trust only the keys pinned in
+[`automexia-update/src/keys.rs`](../automexia-update/src/keys.rs). Each key has a
+first version, an optional last version and a revocation flag. These are the
+procedures for changing that list.
+[`tests/rotation.rs`](../automexia-update-helper/tests/rotation.rs) runs the
+client side of each one with keys made for the test, and CI runs it with the
+other tests.
+
+### What an installed copy does
+
+It offers the newest release that is newer than itself and signed by a key it
+accepts for that version. It passes over a release signed by any other key and
+looks at the next, up to the ten releases the check lists. It never offers an
+older version than the installed one, and any other failed check ends the search
+with an error.
+
+### Before the first updater release
+
+Pin a second, standby key. Generate it with `minisign -G` on a machine that is
+not connected to a network, keep the private half there, and add only the public
+half to `keys.rs`. Without it, a lost signing key leaves every installed copy to
+be replaced by hand.
+
+Protect it with a password. The signing job reads an unencrypted key, so when
+the standby is first needed, remove the password on that machine with
+`minisign -C -W -s <key file>` before storing the key as the signing secret.
+
+### Planned change
+
+1. Generate the successor. Add it to `keys.rs` with `first_version` set to the
+   next release, and sign that release with the current key.
+2. Keep signing with the current key for at least eight weekly releases, so that
+   installed copies learn the successor in the normal course of updating.
+3. Change the `AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY` secret and the
+   `AUTOMEXIA_RELEASE_MINISIGN_PUBLIC_KEY` variable to the successor. In the
+   same release, set the old key's `last_version` to the last version it signed,
+   and update the public key in [installation](INSTALLATION.md),
+   `tools/ci/check_public_release_metadata.py`, the conformance vectors and the
+   release notes.
+
+A copy that missed the whole overlap still reaches the last release the old key
+signed while the check lists it, which is for nine releases after the change.
+After that it has to be downloaded once by hand.
+
+The publisher verifies every bundle with the key in
+`check_public_release_metadata.py`, and
+`tools/ci/test_update_conformance.py` holds `keys.rs` to that key, so change the
+test's expectation in the same pull request that adds a key.
+
+### Leaked key
+
+1. Delete the signing secret, review who can publish releases, and remove any
+   release the workflows did not produce.
+2. Sign the next release with the standby key. In it, set the leaked key's
+   `last_version` to the last version the release workflows signed with it, and
+   update the secret, the variable and the published public key.
+3. Without a standby key, the leaked key is the only way to reach installed
+   copies. Sign one release with it that pins a successor, then change keys as
+   above without the overlap.
+
+Copies that have not updated still trust the leaked key. If the attacker could
+also publish releases, tell people to download the current version from the
+release page and verify it.
+
+### Lost key
+
+With a standby key, sign the next release with it and set the lost key's
+`last_version`. Installed copies update as usual. Without one, installed copies
+refuse every new release, and the announcement has to ask people to install the
+next version by hand.
+
 ## False-positive response
 
 1. Stop distribution of the affected artifact without deleting evidence.

@@ -33,7 +33,7 @@ These guides cover current behavior, configuration, development, and release sta
 |---|---|
 | Configuration | [Configuration](CONFIGURATION.md) |
 | Keyboard | [Keyboard](KEYBOARD.md) |
-| Table output | [Focused core table view](user-guide/table-output.md) |
+| Table output | [Table mode, copy formats and inline tables](user-guide/table-output.md) |
 | Readable output | [Colored structure of ordinary output](user-guide/readable-output.md), [rule reference](OUTPUT-STRUCTURE.md) |
 | Keyboard hyperlinks | [Link review, opening and copying](user-guide/hyperlinks.md) |
 | Command line | [CLI](CLI-REFERENCE.md) |
@@ -61,6 +61,7 @@ These guides cover current behavior, configuration, development, and release sta
 | Release trust | [Release trust](RELEASE-TRUST.md) |
 | Weekly release train | [Release train runbook](RELEASE-TRAIN.md) |
 | In-app updates | [Updates guide](UPDATES.md) and [threat model](UPDATES-THREAT-MODEL.md) |
+| Installers, package managers and code signing | [Package channels](PACKAGE-CHANNELS.md) |
 
 ## Contributor documentation
 

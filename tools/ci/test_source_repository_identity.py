@@ -21,9 +21,10 @@ import unittest
 import first_alpha_publish
 import release_trust
 import repository_protection
+from source_map import SourceTree
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 CANONICAL = repository_protection.EXPECTED_REPOSITORY
 CANONICAL_URL = f"https://github.com/{CANONICAL}"
 # Built from parts so this file does not match its own scan.

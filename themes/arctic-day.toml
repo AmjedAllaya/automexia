@@ -1,5 +1,15 @@
 # Arctic Day - Automexia built-in palette
 # Copy this theme to customize it.
+# Polish pass (OKLCH; same hues and character as before):
+# - Accent spacing: blue, magenta, cyan and the bright set sit at slightly
+#   different lightness, so the closest accent pair is about five times as far
+#   apart for readers with deuteranopia. Every ink still reads at 5.1:1 or better
+#   on the canvas.
+# - Selection (ice blue) and search matches (pale amber) are different surfaces;
+#   they used to share one color. Both are about 1.3:1 against the canvas (the
+#   selection was 1.17:1) and carry text at 8.6:1 or better.
+# - Split lines reach 1.2:1 and ANSI white 1.4:1 against the canvas, so panes
+#   stay visible and white-on-light program output no longer vanishes.
 [colors]
 background = "#f2f6fa"
 foreground = "#253744"
@@ -8,29 +18,29 @@ cursor = "#266d99"
 vi-cursor = "#68318d"
 tabs = "#536778"
 tabs-active = "#253744"
-selection-background = "#d2e7f5"
+selection-background = "#c6dbe8"
 selection-foreground = "#253744"
-split = "#e4edf4"
+split = "#d8e0e8"
 split-active = "#266d99"
-search-match-background = "#d2e7f5"
+search-match-background = "#edd5b5"
 search-match-foreground = "#253744"
 search-focused-match-background = "#80570e"
 search-focused-match-foreground = "#f2f6fa"
-hint-background = "#176477"
+hint-background = "#005c72"
 hint-foreground = "#f2f6fa"
 black = "#263945"
 red = "#ad334b"
-green = "#22694a"
+green = "#256a48"
 yellow = "#80570e"
-blue = "#295f9b"
-magenta = "#764299"
-cyan = "#176477"
-white = "#d7e1e8"
+blue = "#255ea9"
+magenta = "#7a4492"
+cyan = "#005c72"
+white = "#c9d3da"
 light-black = "#536c7c"
-light-red = "#98243b"
+light-red = "#99263d"
 light-green = "#145c3c"
-light-yellow = "#735000"
-light-blue = "#1c528d"
-light-magenta = "#68318d"
-light-cyan = "#07576c"
+light-yellow = "#6c4800"
+light-blue = "#215991"
+light-magenta = "#60298e"
+light-cyan = "#034a5e"
 light-white = "#ffffff"

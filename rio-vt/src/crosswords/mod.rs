@@ -31,6 +31,8 @@ pub use integration_scope::IntegrationScopeInfo;
 #[cfg(test)]
 mod alt_screen_tests;
 #[cfg(test)]
+mod device_report_tests;
+#[cfg(test)]
 mod report_queries_tests;
 #[cfg(test)]
 mod user_var_chronology_tests;
@@ -49,6 +51,7 @@ use crate::ansi::{
     mode::Mode as AnsiMode, ClearMode, CursorShape, KeyboardModes,
     KeyboardModesApplyBehavior, LineClearMode, TabulationClearMode,
 };
+use crate::clipboard::ClipboardType;
 use crate::config::colors::{self, ColorRgb};
 use crate::crosswords::colors::term::TermColors;
 use crate::crosswords::grid::{Dimensions, Grid, Scroll};
@@ -61,6 +64,7 @@ use crate::performer::handler::{
 };
 use crate::performer::parser::Params;
 use crate::selection::{Selection, SelectionRange, SelectionType};
+use crate::simd_base64;
 use attr::*;
 use bitflags::bitflags;
 use grid::row::Row;
@@ -808,6 +812,9 @@ where
     /// default (a configuration reload) change it, which keeps a reload from
     /// undoing the insert-mode beam of an editor that is running.
     cursor_is_default: bool,
+    /// The user's permission for output to replace the clipboard with OSC 52.
+    /// Host configuration, never terminal state: no sequence or reset changes it.
+    program_clipboard_write: bool,
     pub window_id: WindowId,
     pub route_id: usize,
     title_stack: Vec<String>,
@@ -955,6 +962,7 @@ impl<U: EventListener> Crosswords<U> {
             blinking_cursor: false,
             default_blinking_cursor: false,
             cursor_is_default: true,
+            program_clipboard_write: false,
             window_id,
             route_id,
             title_stack: Default::default(),
@@ -2362,6 +2370,16 @@ impl<U: EventListener> Crosswords<U> {
         }
     }
 
+    /// Let programs replace the clipboard with OSC 52, or stop them. Off until
+    /// the host turns it on. Reading the clipboard is never offered.
+    pub fn set_program_clipboard_write(&mut self, allowed: bool) {
+        self.program_clipboard_write = allowed;
+    }
+
+    pub fn program_clipboard_write(&self) -> bool {
+        self.program_clipboard_write
+    }
+
     #[inline]
     pub fn damage_cursor(&mut self) {
         self.damage_cursor_line();
@@ -2515,16 +2533,7 @@ impl<U: EventListener> Crosswords<U> {
                 self.damage.damage_line(line as usize);
             }
         }
-        if !self.graphics.kitty_placements.is_empty() {
-            // Placements whose rows all scrolled off the ring expire,
-            // like kitty: the image data survives for future
-            // placements, the placement itself dies with its content.
-            let base = self.grid.lines_evicted() as i64;
-            self.graphics
-                .kitty_placements
-                .retain(|_, p| p.dest_row + p.rows as i64 > base);
-            self.graphics.kitty_graphics_dirty = true;
-        }
+        self.expire_kitty_placements();
         // Grid-plane images follow their content through region
         // scrolls; kitty placements float and are not adjusted.
         if region.start.0 == 0 {
@@ -2538,6 +2547,26 @@ impl<U: EventListener> Crosswords<U> {
             self.shift_atlas_placements_in_region(&region, -(lines as i64));
         }
         self.expire_atlas_placements();
+    }
+
+    /// Placements whose rows all left the history expire, as in kitty. A named
+    /// image stays stored for later placements; an anonymous one is freed with
+    /// its last placement.
+    fn expire_kitty_placements(&mut self) {
+        if self.graphics.kitty_placements.is_empty() {
+            return;
+        }
+        let base = self.grid.lines_evicted() as i64;
+        let before = self.graphics.kitty_placements.len();
+        self.graphics
+            .kitty_placements
+            .retain(|_, p| p.dest_row + p.rows as i64 > base);
+        self.graphics.kitty_graphics_dirty = true;
+        if self.graphics.kitty_placements.len() != before
+            && self.graphics.drop_unplaced_anonymous_images()
+        {
+            self.send_graphics_updates();
+        }
     }
 
     /// Drop sixel/iTerm2 placements whose rows all scrolled off the
@@ -6011,9 +6040,29 @@ impl<U: EventListener> Handler for Crosswords<U> {
     }
 
     // OSC 52 originates in untrusted terminal output, including remote jobs.
-    // Only explicit user copy/paste actions may access the desktop clipboard.
+    // It reaches the host only after the user allowed writes, and nothing it
+    // sends can clear the clipboard or be answered with its contents.
     #[inline]
-    fn clipboard_store(&mut self, _clipboard: u8, _base64: &[u8]) {}
+    fn clipboard_store(&mut self, clipboard: u8, base64: &[u8]) {
+        if !self.program_clipboard_write {
+            return;
+        }
+        let kind = match clipboard {
+            b'c' => ClipboardType::Clipboard,
+            b'p' | b's' => ClipboardType::Selection,
+            _ => return,
+        };
+        let Some(text) = simd_base64::decode(base64)
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .filter(|text| !text.is_empty())
+        else {
+            return;
+        };
+        self.event_proxy.send_event(
+            RioEvent::ClipboardStore(self.route_id, kind, text),
+            self.window_id,
+        );
+    }
 
     #[inline]
     fn configure_charset(
@@ -6434,10 +6483,14 @@ impl<U: EventListener> Handler for Crosswords<U> {
         match intermediate {
             None => {
                 trace!("Reporting primary device attributes");
-                // 62: VT220, 4: sixel, 6: selective erase, 22: ANSI
-                // color, 52: clipboard access via OSC 52 (probed by
-                // tcell and others before enabling clipboard writes).
-                let text = String::from("\x1b[?62;4;6;22;52c");
+                // 62: VT220, 4: sixel, 22: ANSI color. 52 tells programs such
+                // as Neovim that OSC 52 copies work, so it is listed only while
+                // the user allows them. Selective erase (6) is not implemented.
+                let text = String::from(if self.program_clipboard_write {
+                    "\x1b[?62;4;22;52c"
+                } else {
+                    "\x1b[?62;4;22c"
+                });
                 self.event_proxy
                     .send_event(RioEvent::PtyWrite(self.route_id, text), self.window_id);
             }
@@ -6722,6 +6775,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
             ClearMode::Saved if self.history_size() > 0 => {
                 self.grid.clear_history();
                 self.expire_atlas_placements();
+                self.expire_kitty_placements();
 
                 self.vi_mode_cursor.pos.row = self
                     .vi_mode_cursor
@@ -6911,7 +6965,7 @@ impl<U: EventListener> Handler for Crosswords<U> {
 
     #[inline]
     fn clipboard_load(&mut self, _clipboard: u8, _terminator: &str) {
-        // No read or reply is authorized by output or window focus alone.
+        // Output never reads the clipboard, whatever the write permission says.
     }
 
     #[inline]
@@ -7585,6 +7639,10 @@ impl<U: EventListener> Handler for Crosswords<U> {
         self.send_graphics_updates();
     }
 
+    fn mark_kitty_image_anonymous(&mut self, image_id: u32) {
+        self.graphics.mark_kitty_image_anonymous(image_id);
+    }
+
     #[inline]
     fn store_graphic(&mut self, graphic: GraphicData) {
         // a=t: Store graphic without displaying.
@@ -7936,6 +7994,8 @@ impl<U: EventListener> Handler for Crosswords<U> {
             // deleted image stays visible until unrelated output.
             self.mark_fully_damaged();
         }
+        // `d=a` and friends keep the data of named images only.
+        self.graphics.drop_unplaced_anonymous_images();
         self.send_graphics_updates();
     }
 
@@ -14944,6 +15004,8 @@ mod metadata_boolean_history_tests {
 mod checksum_tests;
 #[cfg(test)]
 mod emoji_data_tests;
+#[cfg(test)]
+mod kitty_anonymous_tests;
 #[cfg(test)]
 mod origin_mode_tests;
 #[cfg(test)]

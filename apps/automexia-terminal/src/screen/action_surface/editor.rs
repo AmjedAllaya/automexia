@@ -1,8 +1,8 @@
 //! Visual editing composes the existing validated model and asynchronous store.
 use super::*;
 use crate::automexia::quick_actions::{
-    resolve_transfer_path, ActionMutation, ImportPreview, TransferError, TransferReport,
-    TransferRequest, DEFAULT_EXPORT_FILE_NAME,
+    resolve_transfer_path, ActionMutation, HostStanding, ImportPreview, SshHosts,
+    TransferError, TransferReport, TransferRequest, DEFAULT_EXPORT_FILE_NAME,
 };
 use automexia_command_productivity::actions::{
     materialize_pack_action, validate_quick_actions, ActionProvenance, ActionScope,
@@ -18,20 +18,24 @@ use automexia_ui_model::quick_actions::{
     is_starter_copy, new_draft_hint, parse_command_with_blanks, parse_required_columns,
     preview_body, preview_controls, prune_table_row, risk_hint, risk_label, sample_value,
     save_problem_message, saved_controls, share_menu_controls, shell_hint, shell_name,
-    starter_action_controls, starter_added_line, starter_pack_controls,
-    starter_review_controls, table_row_controls, table_row_summary,
-    template_command_preview, with_column, wrap_guidance, ExportSummary, ImportItem,
-    ImportSummary, NewActionKind, PreviewInput, QuickActionControl as Control,
-    BACK_TO_LIST_CONTROL_ID, BLANK_QUESTION_PREFIX, CREATE_BLANKS_CONTROL_ID,
-    CREATE_COMMAND_CONTROL_ID, CREATE_PAGE_TITLE, CREATE_STEPS_CONTROL_ID,
-    HELP_CONTROL_ID, HELP_PAGE_TITLE, PREVIEW_CONTROL_ID, PREVIEW_PAGE_TITLE,
-    SAMPLE_VALUE_PREFIX, SAVED_PAGE_TITLE, SHARE_APPLY_CONTROL_ID, SHARE_CONTROL_ID,
-    SHARE_EXPORT_CONTROL_ID, SHARE_IMPORT_CONTROL_ID, SHARE_MENU_CONTROL_ID,
-    SHARE_PAGE_TITLE, SHARE_REPLACE_CONTROL_ID, STARTERS_CONTROL_ID, STARTERS_PAGE_TITLE,
-    STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX, STARTER_COPY_HINT, STARTER_PACK_PREFIX,
-    STARTER_UP_CONTROL_ID, TABLE_COLUMN_PREFIX, TABLE_OFF_CONTROL_ID,
-    TABLE_REQUIRES_CONTROL_ID, TABLE_ROW_CONTROL_ID, TABLE_ROW_PAGE_TITLE,
+    ssh_host_editor_controls, starter_action_controls, starter_added_line,
+    starter_pack_controls, starter_review_controls, table_row_controls,
+    table_row_summary, template_command_preview, with_column, wrap_guidance,
+    ExportSummary, ImportItem, ImportSummary, NewActionKind, PreviewInput,
+    QuickActionControl as Control, BACK_TO_LIST_CONTROL_ID, BLANK_QUESTION_PREFIX,
+    CREATE_BLANKS_CONTROL_ID, CREATE_COMMAND_CONTROL_ID, CREATE_PAGE_TITLE,
+    CREATE_SSH_CONTROL_ID, CREATE_STEPS_CONTROL_ID, HELP_CONTROL_ID, HELP_PAGE_TITLE,
+    PREVIEW_CONTROL_ID, PREVIEW_PAGE_TITLE, SAMPLE_VALUE_PREFIX, SAVED_PAGE_TITLE,
+    SHARE_APPLY_CONTROL_ID, SHARE_CONTROL_ID, SHARE_EXPORT_CONTROL_ID,
+    SHARE_IMPORT_CONTROL_ID, SHARE_MENU_CONTROL_ID, SHARE_PAGE_TITLE,
+    SHARE_REPLACE_CONTROL_ID, SSH_HOST_ASK_CONTROL_ID, SSH_HOST_CONTROL_ID,
+    SSH_HOST_PAGE_TITLE, SSH_HOST_PICK_PREFIX, SSH_HOST_USE_PREFIX, STARTERS_CONTROL_ID,
+    STARTERS_PAGE_TITLE, STARTER_ACTION_PREFIX, STARTER_ADD_PREFIX, STARTER_COPY_HINT,
+    STARTER_PACK_PREFIX, STARTER_UP_CONTROL_ID, TABLE_COLUMN_PREFIX,
+    TABLE_OFF_CONTROL_ID, TABLE_REQUIRES_CONTROL_ID, TABLE_ROW_CONTROL_ID,
+    TABLE_ROW_PAGE_TITLE,
 };
+use automexia_ui_model::quick_actions::{SshHostChoice, SshHostSelection};
 
 pub(super) mod manager;
 
@@ -63,6 +67,8 @@ pub(super) struct Editor {
     original: Option<QuickAction>,
     /// Whether the page that connects blanks to table columns is being shown.
     table: bool,
+    /// Whether the page that picks a saved SSH host is being shown.
+    hosts: bool,
     /// The pack and action of a starter being added, so the pack's page is
     /// shown again once it is saved, or when saving it failed.
     starter_return: Option<(String, String)>,
@@ -232,7 +238,11 @@ fn problem_control(action: &QuickAction, field: &str) -> Option<&'static str> {
     let line_form = command_with_blanks_line(&action.template).is_some();
     let typed = matches!(action.template, ActionTemplate::TypedArgv { .. });
     let workflow = matches!(action.template, ActionTemplate::Workflow { .. });
+    let ssh = matches!(action.template, ActionTemplate::SshHost { .. });
     match field {
+        "template.host" if ssh => Some(SSH_HOST_CONTROL_ID),
+        "template.remote_command" if ssh => Some("command"),
+        "shells" if ssh => Some("works-in"),
         "display_name" => Some("name"),
         "description" => Some("description"),
         "template.text" if !workflow => Some("command"),
@@ -248,6 +258,19 @@ fn problem_control(action: &QuickAction, field: &str) -> Option<&'static str> {
         "shells" | "template.shell" if !workflow => Some("shell"),
         field if field.starts_with("table_row") && typed => Some(TABLE_ROW_CONTROL_ID),
         _ => None,
+    }
+}
+
+/// A setting that each choice moves to its next value, saying so.
+fn toggle_row(id: &str, label: &str, value: &str) -> Control {
+    Control::new(id, format!("{label}: {value}"), "click to change")
+}
+
+/// The word for how many shells an action is offered in.
+fn works_in_label(shells: &[ShellKind]) -> &'static str {
+    match shells {
+        [shell] => shell_label(*shell),
+        _ => "Every shell",
     }
 }
 
@@ -297,6 +320,8 @@ fn changes_content(control: &str) -> bool {
             | "remove-step"
             | "move-up"
             | "move-down"
+            | SSH_HOST_CONTROL_ID
+            | SSH_HOST_ASK_CONTROL_ID
             | TABLE_ROW_CONTROL_ID
             | TABLE_REQUIRES_CONTROL_ID
             | TABLE_OFF_CONTROL_ID
@@ -306,6 +331,7 @@ fn changes_content(control: &str) -> bool {
         "blank:",
         "step:",
         TABLE_COLUMN_PREFIX,
+        SSH_HOST_PICK_PREFIX,
     ]
     .iter()
     .any(|prefix| control.starts_with(prefix))
@@ -357,6 +383,9 @@ impl Screen<'_> {
             CREATE_STEPS_CONTROL_ID | "new-workflow" => {
                 self.new_quick_action(NewActionKind::Steps)
             }
+            CREATE_SSH_CONTROL_ID => self.new_quick_action(NewActionKind::SshHost),
+            SSH_HOST_CONTROL_ID => self.show_ssh_host_choices(),
+            SSH_HOST_ASK_CONTROL_ID => self.choose_ssh_host(None),
             "save" => self.save_quick_action(false),
             "delete" => {
                 self.action_surface.editor.confirming = true;
@@ -372,7 +401,8 @@ impl Screen<'_> {
                             } else {
                                 "Permanent after save"
                             },
-                        ),
+                        )
+                        .danger(),
                     ],
                 );
             }
@@ -391,9 +421,13 @@ impl Screen<'_> {
                     editor.focus = Some(TABLE_ROW_CONTROL_ID.into());
                     editor.notice.clear();
                 }
+                if editor.hosts {
+                    editor.focus = Some(SSH_HOST_CONTROL_ID.into());
+                }
                 editor.confirming = false;
                 editor.preview = false;
                 editor.table = false;
+                editor.hosts = false;
                 editor.step = None;
                 self.show_quick_action_editor();
             }
@@ -496,6 +530,8 @@ impl Screen<'_> {
                             draft.shells = vec![next];
                             chosen = Some(next);
                         }
+                        // Its command is quoted for whichever shell it is used in.
+                        ActionTemplate::SshHost { .. } => {}
                     }
                 }
                 if let Some(shell) = chosen {
@@ -603,6 +639,10 @@ impl Screen<'_> {
                     .and_then(|s| s.parse::<usize>().ok())
                 {
                     self.edit_action_field(Field::BlankQuestion(index));
+                } else if let Some(id) = control.strip_prefix(SSH_HOST_PICK_PREFIX) {
+                    self.choose_ssh_host(Some(id.to_owned()));
+                } else if let Some(id) = control.strip_prefix(SSH_HOST_USE_PREFIX) {
+                    self.use_ssh_host(id);
                 } else if let Some(id) = control.strip_prefix(STARTER_PACK_PREFIX) {
                     self.show_starter_pack(id);
                 } else if let Some(id) = control.strip_prefix(STARTER_ACTION_PREFIX) {
@@ -709,6 +749,7 @@ impl Screen<'_> {
     fn new_quick_action(&mut self, kind: NewActionKind) {
         let workflow = kind == NewActionKind::Steps;
         let blanks = kind == NewActionKind::Blanks;
+        let ssh = kind == NewActionKind::SshHost;
         let shell = self.current_action_context().shell;
         let revision = self
             .action_surface
@@ -721,12 +762,17 @@ impl Screen<'_> {
             description: String::new(),
             tags: vec![],
             scope: ActionScope::GlobalUser,
-            shells: if blanks {
+            shells: if blanks || ssh {
                 EVERY_SHELL.to_vec()
             } else {
                 vec![shell]
             },
-            template: if workflow {
+            template: if ssh {
+                ActionTemplate::SshHost {
+                    host: None,
+                    remote_command: None,
+                }
+            } else if workflow {
                 ActionTemplate::Workflow {
                     version: WORKFLOW_VERSION,
                     steps: vec![WorkflowStep {
@@ -762,7 +808,12 @@ impl Screen<'_> {
         };
         self.action_surface.editor = Editor {
             revision,
-            notice: new_draft_hint(kind).into(),
+            // The host page shows no hint of its own; the editor shows it after a pick.
+            notice: if ssh {
+                String::new()
+            } else {
+                new_draft_hint(kind).into()
+            },
             original: Some(draft.clone()),
             draft: Some(draft),
             ..Editor::default()
@@ -771,6 +822,10 @@ impl Screen<'_> {
             // A command with blanks is nothing without its command, so ask for it
             // first. Escape leaves a draft that still shows what is missing.
             self.edit_action_field(Field::Command);
+        } else if ssh {
+            // A shortcut is nothing without its host, so ask for it first. Escape
+            // leaves a draft that asks for the host each time.
+            self.show_ssh_host_choices();
         } else {
             self.show_quick_action_editor();
         }
@@ -823,6 +878,7 @@ impl Screen<'_> {
     }
 
     fn show_quick_action_editor(&mut self) {
+        let host_value = self.ssh_host_value();
         let editor = &mut self.action_surface.editor;
         let Some(action) = editor.draft.as_mut() else {
             self.open_manager();
@@ -854,8 +910,10 @@ impl Screen<'_> {
                         &step.command
                     },
                 ),
-                Control::new("shell", "Shell", shell_label(step.shell)),
-                Control::new(
+                Control::new("editor", "Done", "Esc").primary(),
+                Control::heading("More options"),
+                toggle_row("shell", "Shell", shell_label(step.shell)),
+                toggle_row(
                     "completion",
                     "After this command",
                     completion_label(step.completion),
@@ -867,38 +925,36 @@ impl Screen<'_> {
                 ),
                 Control::new("move-up", "Move earlier", ""),
                 Control::new("move-down", "Move later", ""),
-                Control::new("remove-step", "Remove step", "Draft only"),
-                Control::new("editor", "Back to workflow", "Esc"),
+                Control::new("remove-step", "Remove step", "Draft only").danger(),
             ]);
         } else {
             editor.step = None;
-            title = if matches!(action.template, ActionTemplate::Workflow { .. }) {
-                "Edit workflow"
-            } else {
-                "Edit Quick Action"
+            title = match (&action.template, editor.existing) {
+                (ActionTemplate::Workflow { .. }, true) => "Edit workflow",
+                (ActionTemplate::Workflow { .. }, false) => "New workflow",
+                (_, true) => "Edit Quick Action",
+                (_, false) => "New Quick Action",
             }
             .into();
-            controls.extend([
-                Control::new(
-                    "name",
-                    "Name",
-                    if action.display_name.is_empty() {
-                        "Required"
-                    } else {
-                        &action.display_name
-                    },
-                ),
-                Control::new("description", "Description", &action.description),
-            ]);
+            // What the action is and does comes first, then Save, then the
+            // settings most people never need.
+            controls.push(Control::new(
+                "name",
+                "Name",
+                if action.display_name.is_empty() {
+                    "Required"
+                } else {
+                    &action.display_name
+                },
+            ));
             match &action.template {
-                ActionTemplate::RawInsertOnly { text, shell } => controls.extend([
-                    Control::new(
+                ActionTemplate::RawInsertOnly { text, .. } => {
+                    controls.push(Control::new(
                         "command",
                         "Command",
                         if text.is_empty() { "Required" } else { text },
-                    ),
-                    Control::new("shell", "Shell", shell_label(*shell)),
-                ]),
+                    ));
+                }
                 ActionTemplate::TypedArgv {
                     executable_id,
                     arguments,
@@ -914,21 +970,6 @@ impl Screen<'_> {
                                 format!("{BLANK_QUESTION_PREFIX}{i}"),
                                 blank_question_label(&placeholder.name),
                                 &placeholder.prompt,
-                            ));
-                        }
-                        controls.push(Control::new(
-                            "works-in",
-                            "Works in",
-                            match action.shells.as_slice() {
-                                [shell] => shell_label(*shell),
-                                _ => "Every shell",
-                            },
-                        ));
-                        if offers_table_row(action) {
-                            controls.push(Control::new(
-                                TABLE_ROW_CONTROL_ID,
-                                TABLE_ROW_PAGE_TITLE,
-                                table_row_summary(action.table_row.as_ref()),
                             ));
                         }
                     } else {
@@ -957,6 +998,18 @@ impl Screen<'_> {
                         ));
                     }
                 }
+                ActionTemplate::SshHost { remote_command, .. } => {
+                    controls.push(Control::new(
+                        SSH_HOST_CONTROL_ID,
+                        "Host",
+                        host_value.unwrap_or_default(),
+                    ));
+                    controls.push(Control::new(
+                        "command",
+                        "Command on the host",
+                        remote_command.as_deref().unwrap_or("Just log in"),
+                    ));
+                }
                 ActionTemplate::Workflow { steps, .. } => {
                     for (i, step) in steps.iter().enumerate() {
                         controls.push(Control::new(
@@ -978,23 +1031,65 @@ impl Screen<'_> {
                     }
                 }
             }
+            controls.push(Control::new("save", "Save", "Ctrl+S").primary());
+            controls.push(Control::heading("More options"));
+            controls.push(Control::new(
+                "description",
+                "Description",
+                if action.description.is_empty() {
+                    "Optional"
+                } else {
+                    &action.description
+                },
+            ));
+            match &action.template {
+                ActionTemplate::RawInsertOnly { shell, .. } => {
+                    controls.push(toggle_row("shell", "Shell", shell_label(*shell)));
+                }
+                ActionTemplate::TypedArgv { .. }
+                    if command_with_blanks_line(&action.template).is_some() =>
+                {
+                    controls.push(toggle_row(
+                        "works-in",
+                        "Works in",
+                        works_in_label(&action.shells),
+                    ));
+                    if offers_table_row(action) {
+                        controls.push(Control::new(
+                            TABLE_ROW_CONTROL_ID,
+                            TABLE_ROW_PAGE_TITLE,
+                            table_row_summary(action.table_row.as_ref()),
+                        ));
+                    }
+                }
+                ActionTemplate::SshHost { .. } => {
+                    controls.push(toggle_row(
+                        "works-in",
+                        "Works in",
+                        works_in_label(&action.shells),
+                    ));
+                }
+                ActionTemplate::TypedArgv { .. } | ActionTemplate::Workflow { .. } => {}
+            }
             controls.extend([
-                Control::new("risk", "Risk level", risk_label(risk(action.risk))),
-                Control::new(
+                toggle_row("risk", "Risk level", risk_label(risk(action.risk))),
+                toggle_row(
                     "enabled",
                     "Enabled",
                     if action.enabled { "On" } else { "Off" },
                 ),
                 Control::new(PREVIEW_CONTROL_ID, "Preview", "Nothing runs"),
-                Control::new("save", "Save", "Ctrl+S"),
                 Control::new("duplicate", "Duplicate", "Creates a separate draft"),
             ]);
             if editor.existing {
-                controls.push(Control::new(
-                    "delete",
-                    "Delete saved action…",
-                    "Confirmation required",
-                ));
+                controls.push(
+                    Control::new(
+                        "delete",
+                        "Delete saved action…",
+                        "Confirmation required",
+                    )
+                    .danger(),
+                );
             }
             controls.push(Control::new("cancel-edit", "Cancel editing", "Esc"));
         }
@@ -1016,6 +1111,8 @@ impl Screen<'_> {
             self.show_preview();
         } else if self.action_surface.editor.table {
             self.show_table_row();
+        } else if self.action_surface.editor.hosts {
+            self.show_ssh_host_choices();
         } else {
             self.show_quick_action_editor();
         }
@@ -1036,15 +1133,15 @@ impl Screen<'_> {
             &action.display_name,
             risk_label(risk(action.risk)),
         ));
-        controls.push(Control::new("", "Command:", ""));
+        controls.push(Control::heading("Command"));
         controls.extend(
             command_display_rows(&template_command_preview(&action.template))
                 .into_iter()
-                .map(|row| Control::new("", row, "")),
+                .map(Control::code),
         );
         controls.extend(notice_rows(risk_hint(risk(action.risk))));
         controls.extend(notice_rows(STARTER_COPY_HINT));
-        controls.push(Control::new(
+        controls.push(toggle_row(
             "enabled",
             "Enabled",
             if action.enabled { "On" } else { "Off" },
@@ -1055,21 +1152,133 @@ impl Screen<'_> {
             "Makes your own copy",
         ));
         if changed {
-            controls.push(Control::new("save", "Save", "Ctrl+S"));
+            controls.push(Control::new("save", "Save", "Ctrl+S").primary());
         }
-        controls.push(Control::new(
-            "delete",
-            "Delete saved action…",
-            "Confirmation required",
-        ));
+        controls.push(
+            Control::new("delete", "Delete saved action…", "Confirmation required")
+                .danger(),
+        );
         controls.push(Control::new("cancel-edit", "Back", "Esc"));
         let focus = editor.focus.take();
         self.renderer
             .command_palette
-            .enter_action_page("Starter action".into(), controls);
+            .enter_action_page("Ready-made action".into(), controls);
         self.renderer
             .command_palette
             .focus_action_control(focus.as_deref());
+    }
+
+    /// The read-only view of the hosts saved in the SSH manager. Quick Actions
+    /// never adds, changes or removes a host; the manager owns them.
+    pub(super) fn ssh_hosts(&self) -> SshHosts {
+        SshHosts::new(self.connection_hub.runtime().clone())
+    }
+
+    /// What the Host row of the editor says: the saved host's name, that the
+    /// host is asked for each time, or that it is no longer saved. `None` when
+    /// the draft is not an SSH shortcut.
+    fn ssh_host_value(&self) -> Option<String> {
+        let ActionTemplate::SshHost { host, .. } =
+            &self.action_surface.editor.draft.as_ref()?.template
+        else {
+            return None;
+        };
+        Some(match host {
+            None => "Asked each time".to_owned(),
+            Some(id) => match self.ssh_hosts().standing(id) {
+                HostStanding::Saved(name) => name,
+                HostStanding::NotSaved => "No longer saved · pick another".to_owned(),
+                HostStanding::Unknown => "Not loaded yet".to_owned(),
+            },
+        })
+    }
+
+    /// The page that picks the host of an SSH shortcut from the SSH manager.
+    fn show_ssh_host_choices(&mut self) {
+        let hosts = self.ssh_hosts().hosts();
+        let editor = &mut self.action_surface.editor;
+        let Some(ActionTemplate::SshHost { host, .. }) =
+            editor.draft.as_ref().map(|action| &action.template)
+        else {
+            self.open_manager();
+            return;
+        };
+        editor.hosts = true;
+        let choices: Vec<SshHostChoice> = hosts
+            .into_iter()
+            .map(|saved| SshHostChoice {
+                id: saved.id,
+                name: saved.name,
+                target: saved.target,
+                favorite: saved.favorite,
+                production: saved.production,
+            })
+            .collect();
+        let selection = match host.as_deref() {
+            Some(id) => SshHostSelection::Host(id),
+            None => SshHostSelection::AskEachTime,
+        };
+        let mut controls = notice_rows(&editor.notice);
+        controls.extend(ssh_host_editor_controls(&choices, selection));
+        // The page opens on the host the shortcut has now, so changing it is one
+        // key from where it is, and a new shortcut starts on the first host.
+        let current = match selection {
+            SshHostSelection::Host(id) if choices.iter().any(|host| host.id == id) => {
+                Some(format!("{SSH_HOST_PICK_PREFIX}{id}"))
+            }
+            _ => None,
+        };
+        let focus = editor.focus.take().or(current);
+        self.renderer
+            .command_palette
+            .enter_action_page(SSH_HOST_PAGE_TITLE.into(), controls);
+        self.renderer
+            .command_palette
+            .focus_action_control(focus.as_deref());
+    }
+
+    /// Points the draft at a saved host, or at none so it is asked each time,
+    /// and gives a new shortcut a name from the host.
+    fn choose_ssh_host(&mut self, chosen: Option<String>) {
+        let name = chosen
+            .as_deref()
+            .and_then(|id| self.ssh_hosts().name_of(id));
+        let editor = &mut self.action_surface.editor;
+        editor.hosts = false;
+        editor.notice.clear();
+        let new_draft = !editor.existing;
+        if let Some(draft) = editor.draft.as_mut() {
+            if let ActionTemplate::SshHost { host, .. } = &mut draft.template {
+                // A host that is not in the manager cannot be picked; the page only
+                // offers saved ones, so this is the manager changing under it.
+                if chosen.is_none() || name.is_some() {
+                    *host = chosen;
+                    if draft.display_name.trim().is_empty() {
+                        draft.display_name = match &name {
+                            Some(name) => format!(
+                                "Connect to {}",
+                                automexia_ui_model::quick_action_manager::short_name(
+                                    name
+                                )
+                            ),
+                            None => "Connect to a host".to_owned(),
+                        };
+                    }
+                    if new_draft {
+                        editor.notice = new_draft_hint(NewActionKind::SshHost).into();
+                    }
+                } else {
+                    editor.notice = "That host is no longer saved. Pick another.".into();
+                    editor.hosts = true;
+                }
+            }
+        }
+        if editor.hosts {
+            self.show_ssh_host_choices();
+        } else {
+            self.action_surface.editor.focus = Some(SSH_HOST_CONTROL_ID.into());
+            self.show_quick_action_editor();
+        }
     }
 
     /// The page that connects the blanks of a command to table columns, so the
@@ -1183,6 +1392,7 @@ impl Screen<'_> {
                     exported: preview.exported_actions,
                     not_shareable: preview.excluded_session_or_builtin,
                     tied_to_a_folder: preview.excluded_machine_paths,
+                    tied_to_a_host: preview.excluded_saved_hosts,
                 },
                 &file,
             ),
@@ -1366,9 +1576,6 @@ impl Screen<'_> {
         self.renderer
             .command_palette
             .enter_action_page(HELP_PAGE_TITLE.into(), help_controls());
-        self.renderer
-            .command_palette
-            .focus_action_control(Some(BACK_TO_LIST_CONTROL_ID));
     }
 
     fn saved_action_ids(&self) -> std::collections::HashSet<String> {
@@ -1550,6 +1757,15 @@ impl Screen<'_> {
                         .or_else(|| command_with_blanks_line(&action.template))
                         .unwrap_or_default(),
                 ),
+                ActionTemplate::SshHost { remote_command, .. } => {
+                    if matches!(field, Field::Timeout) {
+                        return;
+                    }
+                    (
+                        "Run on the host · empty to just log in",
+                        remote_command.clone().unwrap_or_default(),
+                    )
+                }
                 ActionTemplate::Workflow { steps, .. } => {
                     let Some(step) = editor.step.and_then(|i| steps.get(i)) else {
                         return;
@@ -1674,6 +1890,14 @@ impl Screen<'_> {
                             editor.retry_line = Some(value);
                             editor.notice = problem.message().into();
                         }
+                    }
+                }
+                ActionTemplate::SshHost { remote_command, .. } => {
+                    // Nothing, or only blanks, means to just log in.
+                    *remote_command = Some(value.trim().to_owned())
+                        .filter(|command| !command.is_empty());
+                    if action.display_name.trim().is_empty() {
+                        editor.focus = Some("name".into());
                     }
                 }
                 ActionTemplate::Workflow { steps, .. } => {
@@ -1853,7 +2077,8 @@ impl Screen<'_> {
                     "discard",
                     "Discard changes",
                     "Saved action stays unchanged",
-                ),
+                )
+                .danger(),
             ],
         );
     }
@@ -1897,6 +2122,14 @@ impl Screen<'_> {
             editor.table = false;
             editor.notice.clear();
             editor.focus = Some(TABLE_ROW_CONTROL_ID.into());
+            self.show_quick_action_editor();
+            return true;
+        }
+        if self.action_surface.editor.hosts {
+            let editor = &mut self.action_surface.editor;
+            editor.hosts = false;
+            editor.notice.clear();
+            editor.focus = Some(SSH_HOST_CONTROL_ID.into());
             self.show_quick_action_editor();
             return true;
         }
@@ -2019,6 +2252,76 @@ mod tests {
             draft_problem(&action, 0).and_then(|problem| problem.1),
             Some("shell")
         );
+    }
+
+    fn ssh_draft() -> QuickAction {
+        QuickAction {
+            id: "t-ssh".into(),
+            display_name: "Connect to web-01".into(),
+            template: ActionTemplate::SshHost {
+                host: Some("saved-profile-3f9a".into()),
+                remote_command: Some("uptime".into()),
+            },
+            placeholders: vec![],
+            shells: EVERY_SHELL.to_vec(),
+            risk: RiskClass::Mutating,
+            ..blanks_draft()
+        }
+    }
+
+    #[test]
+    fn a_refused_shortcut_highlights_the_row_that_fixes_it() {
+        let focus = |action: &QuickAction| draft_problem(action, 0).and_then(|p| p.1);
+        assert!(
+            draft_problem(&ssh_draft(), 0).is_none(),
+            "the fixture is valid"
+        );
+
+        let mut action = ssh_draft();
+        action.display_name.clear();
+        assert_eq!(focus(&action), Some("name"));
+
+        let mut action = ssh_draft();
+        action.template = ActionTemplate::SshHost {
+            host: Some("not a host".into()),
+            remote_command: None,
+        };
+        let problem = draft_problem(&action, 0).expect("a stray host is refused");
+        assert_eq!(problem.1, Some(SSH_HOST_CONTROL_ID));
+        assert!(problem.0.chars().count() <= 60, "{}", problem.0);
+        assert!(!problem.0.contains("not a host"));
+
+        let mut action = ssh_draft();
+        action.template = ActionTemplate::SshHost {
+            host: None,
+            remote_command: Some("uptime\nreboot".into()),
+        };
+        assert_eq!(focus(&action), Some("command"));
+
+        let mut action = ssh_draft();
+        action.shells.clear();
+        assert_eq!(focus(&action), Some("works-in"));
+    }
+
+    #[test]
+    fn a_starter_cannot_be_given_a_host_but_a_shortcut_can_be_edited() {
+        for control in [
+            SSH_HOST_CONTROL_ID,
+            SSH_HOST_ASK_CONTROL_ID,
+            "ssh-pick:saved-profile-3f9a",
+        ] {
+            assert!(changes_content(control), "{control}");
+        }
+        // Using a host from the list is not a change to a saved action.
+        assert!(!changes_content("ssh-use:saved-profile-3f9a"));
+    }
+
+    #[test]
+    fn the_host_pages_are_not_a_starter_page_or_an_import_page() {
+        // The editor's page flags are independent, so leaving one page never
+        // lands on another by accident.
+        let editor = Editor::default();
+        assert!(!editor.hosts && !editor.table && !editor.preview);
     }
 
     #[test]

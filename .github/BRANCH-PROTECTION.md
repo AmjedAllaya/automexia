@@ -32,6 +32,27 @@ The separate `release/linux/X.Y.Z` lane and its external publisher have been
 removed. The public binary archive keeps its existing branch and immutable-tag
 rules, and no current workflow writes to it.
 
+## Release train settings
+
+These are set under the repository's Settings, Secrets and variables, Actions.
+None of them is needed for pull requests to run.
+
+| Name | Kind | What it does |
+|---|---|---|
+| `AUTOMEXIA_RELEASE_TRAIN` | variable | `plan-only` or `on` lets the schedule run; anything else leaves the train silent |
+| `AUTOMEXIA_TRAIN_SKIP` | variable | ISO weeks to skip, or `off` to pause |
+| `AUTOMEXIA_TRAIN_DEEP` | variable | `off` stops the Thursday deep assurance start |
+| `AUTOMEXIA_UPGRADE_GATE` | variable | `block` makes a failed upgrade check stop a release |
+| `AUTOMEXIA_FREEZE_MODE` | variable | `off`, `report` (the default) or `enforce` |
+| `AUTOMEXIA_FREEZE_PIPELINE_START`, `AUTOMEXIA_FREEZE_CUT`, `AUTOMEXIA_FREEZE_DEADLINE` | variables | The freeze windows, each a weekday and a UTC time |
+| `AUTOMEXIA_RELEASE_APP_CLIENT_ID` | variable | The release bot App |
+| `AUTOMEXIA_RELEASE_APP_PRIVATE_KEY` | secret of the `release-prepare` environment | The release bot's key; limit the environment to `main` |
+| `AUTOMEXIA_RELEASE_MINISIGN_SECRET_KEY` | secret | Signs the release checksums; rehearsals never read it |
+
+The train's labels are listed in [`release-labels.json`](release-labels.json) and
+created by the train. The [runbook](../docs/RELEASE-TRAIN.md) says when each of
+these is used.
+
 ## Re-running the audit
 
 Run the audit after any change to plan, visibility, collaborators, rulesets,

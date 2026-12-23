@@ -255,6 +255,23 @@ pub(super) fn rounded_surface(
         clip,
     );
 }
+/// The card behind every Settings screen, framed like the command menu's card.
+pub(super) fn card_surface(
+    canvas: &mut impl Canvas,
+    card: Rect,
+    theme: UiTheme,
+    clip: Rect,
+) {
+    use crate::renderer::ui_theme::CARD_RADIUS;
+    rounded_fill(canvas, card, CARD_RADIUS, theme.border, clip);
+    let inner = Rect {
+        x: card.x + 1.0,
+        y: card.y + 1.0,
+        width: (card.width - 2.0).max(0.0),
+        height: (card.height - 2.0).max(0.0),
+    };
+    rounded_fill(canvas, inner, CARD_RADIUS - 1.0, theme.surface, clip);
+}
 pub(super) fn centered_label(bounds: Rect, font: f32) -> Rect {
     Rect {
         y: bounds.y + ((bounds.height - font * 1.45) * 0.5).max(0.0),

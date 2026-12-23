@@ -200,14 +200,17 @@ class FeatureTestReinforcementTests(unittest.TestCase):
             ("table_model", "MAX_TABLE_BYTES: usize = 256 * 1024"),
             ("table_capture", ".bounds_to_display_string_bounded("),
             ("table_view", "WindowEvent::Ime(_)"),
-            ("table_view", "self.viewport.horizontal_thumb("),
-            ("table_pixels", "assert_eq!(pixels, after.pixels(760, 260));"),
+            ("table_view", "self.max_left()"),
+            ("table_view_draw", "table.visible_range("),
+            ("table_pixels", "assert_eq!(pixels, after.pixels(940, 480));"),
             ("table_pixels", "line.0.y += 1.0;"),
+            ("screen", "self.toggles_table_view(key)"),
             ("screen", "self.consume_overlay_key_release(event)"),
             ("screen", "self.handle_settings_key(key, clipboard)"),
             ("screen_settings", "self.consume_overlay_key_release(key)"),
             ("screen_settings", "self.dispatch_settings_key(key, clipboard, true)"),
             ("application_bench", "    core_table_view,"),
+            ("application_bench", "    core_table_mode,"),
         ):
             with self.subTest(owner=owner, contract=fragment):
                 sources = self.native_sources.copy()
@@ -614,8 +617,10 @@ class FeatureTestReinforcementTests(unittest.TestCase):
         # A source cost guard complements the actual platform binding tests:
         # normalization belongs to the event, action ownership to a match.
         for old, new in [
-            ("let logical_key =", "let repeated_logical_key ="),
+            ("binding_keys(key, mods);", "repeated_binding_keys(key);"),
             ("if binding.is_triggered_by", "if unchecked_candidate"),
+            ("if binding.is_triggered_by",
+             "let _ = binding_keys(key, mods); if binding.is_triggered_by"),
             ("let action = binding.action.clone();",
              "let action = binding.action.clone(); let action = binding.action.clone();"),
         ]:

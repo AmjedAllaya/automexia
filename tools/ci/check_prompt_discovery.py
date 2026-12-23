@@ -2,8 +2,9 @@
 from pathlib import Path
 import re
 from check_command_productivity import rust_code_without_comments_and_literals
+from source_map import SourceTree
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = SourceTree.at(Path(__file__).resolve().parents[2])
 OWNERS = {
     "helper": "apps/automexia-terminal/src/automexia/prompt_discovery.rs",
     "protocol": "automexia-devops/src/prompt_helper.rs",

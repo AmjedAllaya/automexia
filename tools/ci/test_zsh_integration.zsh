@@ -53,7 +53,7 @@ preexec_marker=$(__automexia_preexec)
 grep -qF '__automexia_print_colored_path "$PWD"' "$root/shell-integration/zsh/automexia.zsh"
 ! grep -Eiq 'alias (docker|kubectl)=|function (ax|kgp)' "$root/shell-integration/zsh/automexia.zsh"
 sample_path='/srv/cloud project/region/production'
-expected_path=$'\e[38;2;88;113;141m/\e[38;2;98;176;255msrv\e[38;2;88;113;141m/\e[38;2;80;213;255mcloud project\e[38;2;88;113;141m/\e[38;2;167;139;250mregion\e[38;2;88;113;141m/\e[38;2;184;243;107mproduction\e[0m'
+expected_path=$'\e[90m/\e[34msrv\e[90m/\e[36mcloud project\e[90m/\e[35mregion\e[90m/\e[32mproduction\e[0m'
 [[ "$(__automexia_print_colored_path "$sample_path")" == "$expected_path" ]]
 automexia_aliases_health | grep -qF 'state=ready'
 [[ $(axt) == first ]]
@@ -99,10 +99,10 @@ AUTOMEXIA_TEST_ROOT="$root" zsh -f -c '
 '
 
 for category_color in \
-  '*secret=1;38;5;203' '*config=38;5;214' '*logs=38;5;220' \
-  '*src=38;5;81' '*docs=38;5;114' '*tests=38;5;177' \
-  '*target=38;5;209' '*assets=38;5;211' '*data=38;5;105' \
-  '*cache=38;5;245' '*infra=38;5;39' '*packaging=38;5;214'; do
+  '*secret=1;31' '*config=33' '*logs=93' \
+  '*src=36' '*docs=32' '*tests=35' \
+  '*target=91' '*assets=95' '*data=34' \
+  '*cache=90' '*infra=34' '*packaging=33'; do
   grep -qF "$category_color" "$root/shell-integration/zsh/automexia.zsh"
 done
 grep -qF 'automexia-eza-filter.pl' "$root/shell-integration/zsh/automexia.zsh"
