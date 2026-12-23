@@ -263,6 +263,17 @@ before they change files.
   by a ten-second budget, 50 checkpoints per worktree and limits on new files. A
   failure never blocks the agent.
 
+## 2026-12-23 amendment: sending a command to an agent
+
+The hook notes which agent works in its pane, as a small file in the spool,
+with or without a board. The application reads it only when the person chooses
+**Send to agent**. Process names were not used: they are not available on
+Windows and an agent run through a JavaScript runtime does not carry its name.
+
+The text is pasted and never submitted, only into a program that asked for
+bracketed paste, with control characters removed. With no single target it is
+copied instead of guessing which agent should get it.
+
 ## Follow-ups
 
 An approval card inside the window needs a decision about the footer, which is

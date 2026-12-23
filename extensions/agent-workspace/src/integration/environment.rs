@@ -15,6 +15,8 @@ use automexia_extension_api::integration::{
 
 use super::facts::HostFacts;
 use super::settings::Settings;
+use crate::agent::{AgentKind, PaneId};
+use crate::spool::Spool;
 // The names live in the library so the console launcher reads the same ones:
 // the spool directory a pane's hooks write requests to, the pane's identity
 // (`<instance>-<route>`), `defer` or `deny` for when Automexia cannot be asked,
@@ -49,6 +51,14 @@ pub(super) struct InstanceEnvironment {
     /// The console entry point for hooks, when it differs from the desktop
     /// executable.
     cli: Option<String>,
+}
+
+impl InstanceEnvironment {
+    /// The agent that said it works in the pane `route_id` of this instance.
+    pub(super) fn agent_in_pane(&self, route_id: usize) -> Option<AgentKind> {
+        let pane = PaneId::new(format!("{}-{route_id}", self.instance)).ok()?;
+        Spool::new(&self.spool).agent_in(&pane)
+    }
 }
 
 /// An identifier that differs between two running instances on one machine.
@@ -178,6 +188,19 @@ mod tests {
         assert_eq!(lookup(&deny, ON_ERROR_ENV), Some("deny"));
         assert_eq!(lookup(&defer, CHECKPOINTS_ENV), Some("on"));
         assert_eq!(lookup(&deny, CHECKPOINTS_ENV), Some("off"));
+    }
+
+    #[test]
+    fn a_pane_of_this_instance_names_its_agent() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut here = instance();
+        here.spool = directory.path().to_str().unwrap().to_owned();
+        assert_eq!(here.agent_in_pane(7), None);
+        Spool::new(directory.path())
+            .note_agent(&PaneId::new("a1b2-7").unwrap(), AgentKind::Codex)
+            .unwrap();
+        assert_eq!(here.agent_in_pane(7), Some(AgentKind::Codex));
+        assert_eq!(here.agent_in_pane(8), None);
     }
 
     #[test]

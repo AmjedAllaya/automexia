@@ -546,6 +546,23 @@ fn command_actions_preserve_unicode_and_soft_wraps_across_reflow() {
     }
 }
 #[test]
+fn a_command_reports_its_exit_status_and_a_running_program_is_not_a_prompt() {
+    let mut t = terminal();
+    feed(&mut t, "\x1b]133;A\x07> \x1b]133;B\x07");
+    assert!(t.at_shell_prompt());
+    feed(&mut t, "make\r\n\x1b]133;C\x07boom\r\n");
+    assert!(!t.at_shell_prompt(), "the program is running");
+    feed(&mut t, "\x1b[?1049h");
+    assert!(!t.at_shell_prompt(), "also on the alternate screen");
+    feed(
+        &mut t,
+        "\x1b[?1049l\x1b]133;D;2\x07\x1b]133;A\x07> \x1b]133;B\x07",
+    );
+    assert!(t.at_shell_prompt());
+    let handle = t.last_command_handle().unwrap();
+    assert_eq!(t.command_exit_code(handle), Ok(Some(2)));
+}
+#[test]
 fn command_actions_empty_output_missing_input_and_missing_next_prompt() {
     let mut t = terminal();
     run_command(&mut t, "true", "", ";aid=5");

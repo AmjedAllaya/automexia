@@ -51,6 +51,8 @@ pub use settings::{Settings, SettingsHandle};
 
 use environment::InstanceEnvironment;
 
+use crate::agent::AgentKind;
+
 /// The extension as the application holds it.
 ///
 /// Both providers share one state, so the machine is looked up once, by
@@ -85,6 +87,16 @@ impl Integration {
     /// The `automexia agent` command this extension serves.
     pub fn command_provider(&self) -> Box<dyn CommandProvider> {
         Box::new(Commands(Arc::clone(&self.shared)))
+    }
+
+    /// The agent that said it works in the pane `route_id`, if any. Reads one
+    /// small file, so it belongs to an explicit action, not to a frame.
+    pub fn agent_in_pane(&self, route_id: usize) -> Option<AgentKind> {
+        self.shared
+            .instance
+            .get()?
+            .as_ref()?
+            .agent_in_pane(route_id)
     }
 }
 

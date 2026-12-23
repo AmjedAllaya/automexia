@@ -204,8 +204,8 @@ forwarded to the shell. Search and Vi mode retain their own input ownership.
 ## Command palette
 
 **Last-command actions** is under **Search & History** and global palette search.
-Arrow keys choose Copy command, Copy output, Select output, Reinsert command, or
-Jump to start; Enter activates only that choice. Reinsertion leaves execution to
+Arrow keys choose Copy command, Copy output, Select output, Reinsert command,
+Jump to start, or Send to agent; Enter activates only that choice. Reinsertion leaves execution to
 a separate Enter in the shell. `Ctrl+Shift+F8` opens the submenu directly in
 the Automexia binding profile; its configurable action is `LastCommandActions`.
 Use the palette's shortcut editor to change it. See the

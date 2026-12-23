@@ -619,8 +619,11 @@ Unicode soft-wrap/reflow, missing boundaries, concealed text, limits, expired
 history, clear/reset, alternate screens, and SSH scope changes. Palette and
 context tests require exact choice labels, searchable/back/empty/error states,
 route replacement and focus rejection, an empty prompt, and one paste message
-with no Enter. Native clipboard, desktop input and assistive-technology results
-remain external until exercised on the claimed platform.
+with no Enter. Send to agent offers only other panes with a running agent,
+removes control characters, pastes only into a program that takes bracketed
+paste, and copies instead when the choice is not single. Native clipboard,
+desktop input and assistive-technology results remain external until exercised
+on the claimed platform.
 
 Rapid tab startup must resolve the default title before any shell output,
 exhaust unavailable fields and preserve literal OSC title data. Queue native
