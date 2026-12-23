@@ -1110,3 +1110,19 @@ fn a_trial_runs_behind_the_screen_and_reports_back() {
     assert!(shown.contains("is not on PATH"), "{shown}");
     assert!(!trier.poll(&mut model));
 }
+
+#[test]
+fn the_summary_recalls_what_was_decided_about_its_files() {
+    let (mut model, _, sources) = opened();
+    press(&mut model, &sources, &[Key::Enter]);
+    let brief = screen(&mut model, 80, 30);
+    for part in [
+        "Decided before about these files",
+        "Keep tokens short (src/auth/token.rs)",
+        "A long token cannot be taken back.",
+    ] {
+        assert!(brief.contains(part), "{part}\n{brief}");
+    }
+    assert!(!brief.contains("One theme"), "{brief}");
+    assert!(!brief.contains("Not a record"), "{brief}");
+}

@@ -7,6 +7,7 @@ use automexia_git_screen::text::printable;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
+use crate::decision::{self, Earlier};
 use crate::fix::{self, Suggested};
 use crate::forge::{Error, Kind};
 use crate::gh::Host;
@@ -112,6 +113,8 @@ pub struct PullRequest {
     /// In the order to read them.
     pub files: Vec<ChangedFile>,
     pub checks: Vec<Check>,
+    /// Decisions recorded on the base branch about files changed here.
+    pub earlier: Vec<Earlier>,
     /// The GitLab project the checks ran in, which for a copy of the
     /// repository is not this one.
     pub ci_project: Option<u64>,
@@ -407,7 +410,7 @@ pub fn load(
     ];
     let [files, runs, combined, reviews, comments, conversation] = &paths;
     // Asked at once, so that it takes as long as the slowest of them.
-    let (files, runs, combined, reviews, comments, conversation, threads) =
+    let (files, runs, combined, reviews, comments, conversation, threads, records) =
         thread::scope(|scope| {
             let files = scope.spawn(|| ask::<Vec<File>>(host, files, "the files"));
             let runs = scope.spawn(|| ask::<CheckRuns>(host, runs, "the checks"));
@@ -419,6 +422,9 @@ pub fn load(
             let conversation =
                 scope.spawn(|| ask::<Vec<Comment>>(host, conversation, "the discussion"));
             let threads = scope.spawn(|| threads::list(host, repository, number));
+            let base = &pull.base.name;
+            let records =
+                scope.spawn(move || decision::on_github(host, repository, base));
             (
                 joined(files),
                 joined(runs),
@@ -427,11 +433,15 @@ pub fn load(
                 joined(comments),
                 joined(conversation),
                 joined(threads),
+                joined(records),
             )
         });
     let mut files: Vec<ChangedFile> = files?.into_iter().map(changed_file).collect();
     reading::order(&mut files);
+    // Without them everything still reads; only the reminder is missing.
+    let earlier = decision::matching(&records.unwrap_or_default(), &files);
     Ok(PullRequest {
+        earlier,
         kind: Kind::GitHub,
         repository: repository.to_owned(),
         number,

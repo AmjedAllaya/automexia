@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use super::{ci, merge_request_path, name, project, read, Api, User, PAGE};
 use crate::commits::{commit as commit_of, is_commit, Commit};
+use crate::decision;
 use crate::fix::{self, Suggested};
 use crate::forge::{Error, Kind};
 use crate::inbox::State;
@@ -280,6 +281,9 @@ struct Rest {
     bridges: Result<Vec<ci::Job>, Error>,
 }
 
+/// Pages of the decisions folder looked through.
+const KEPT_PAGES: usize = 10;
+
 fn joined<T>(asked: thread::ScopedJoinHandle<'_, Result<T, Error>>) -> Result<T, Error> {
     asked
         .join()
@@ -350,7 +354,11 @@ pub(super) fn load(
         rest.bridges.unwrap_or_default(),
         request.head_pipeline.as_ref(),
     );
+    // Without them everything still reads; only the reminder is missing.
+    let records = records(api, repository, &request.target_branch);
+    let earlier = decision::matching(&records.unwrap_or_default(), &files);
     Ok(PullRequest {
+        earlier,
         kind: Kind::GitLab,
         repository: repository.to_owned(),
         number,
@@ -389,6 +397,60 @@ pub(super) fn load(
         threads: said.threads,
         conversation: said.conversation,
     })
+}
+
+#[derive(Deserialize)]
+struct Kept {
+    name: String,
+}
+
+/// The newest decision records on `base`, as `(path, content)`.
+fn records(
+    api: &dyn Api,
+    repository: &str,
+    base: &str,
+) -> Result<Vec<(String, String)>, Error> {
+    let project = format!("projects/{}/repository", project(repository)?);
+    let mut names = Vec::new();
+    // Listed by name, so the newest are on the last page.
+    for page in 1..=KEPT_PAGES {
+        let page = page.to_string();
+        let fields = [
+            ("path", decision::FOLDER),
+            ("ref", base),
+            ("per_page", PAGE),
+            ("page", page.as_str()),
+        ];
+        let listed: Vec<Kept> =
+            read(api, &format!("{project}/tree"), &fields, "the decisions")?;
+        let full = listed.len().to_string() == PAGE;
+        names.extend(listed.into_iter().map(|kept| kept.name));
+        if !full {
+            break;
+        }
+    }
+    let paths: Vec<String> = decision::newest(names)
+        .into_iter()
+        .map(|name| format!("{}/{name}", decision::FOLDER))
+        .collect();
+    Ok(thread::scope(|scope| {
+        let asked: Vec<_> = paths
+            .iter()
+            .map(|path| {
+                let file = fix::requested(path, false)
+                    .map(|path| format!("{project}/files/{path}/raw"));
+                scope.spawn(move || api.get(&file?, &[("ref", base)]).ok())
+            })
+            .collect();
+        paths
+            .iter()
+            .zip(asked)
+            .filter_map(|(path, asked)| {
+                let content = asked.join().ok()??;
+                Some((path.clone(), String::from_utf8_lossy(&content).into_owned()))
+            })
+            .collect()
+    }))
 }
 
 #[derive(Deserialize)]

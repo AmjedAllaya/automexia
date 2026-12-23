@@ -76,6 +76,7 @@ pub(crate) fn pull_request() -> PullRequest {
             job: None,
         }],
         ci_project: None,
+        earlier: Vec::new(),
         verdicts: BTreeMap::new(),
         line_comments: vec![LineComment {
             suggested: None,
