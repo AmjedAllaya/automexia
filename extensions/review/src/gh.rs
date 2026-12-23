@@ -2,18 +2,28 @@
 //!
 //! Requests are typed arguments with no shell. Each has a deadline and a limit
 //! on what is kept, and the CLI is told never to prompt.
+//!
+//! Each account the CLI is signed in to is asked as itself. Nothing in the
+//! CLI's settings is changed for that: the account's token is read from it
+//! when first needed, kept in memory, and handed to that one program run in
+//! its environment.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::OnceLock;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use automexia_git_screen::git::find_program;
 use automexia_git_screen::text::printable;
+use serde::Deserialize;
 
+/// The GitHub most accounts are on.
+const PUBLIC_HOST: &str = "github.com";
 const DEADLINE: Duration = Duration::from_secs(30);
 const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ERROR_BYTES: usize = 8 * 1024;
@@ -76,10 +86,96 @@ pub trait Host: Sync {
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error>;
 }
 
-/// The installed `gh`.
+/// GitHub as one signed-in account sees it.
+pub struct Source {
+    /// What tells this account from the others, empty when there is only one.
+    pub label: String,
+    /// The GitHub it is on, such as `github.com`.
+    pub host: String,
+    pub github: Box<dyn Host>,
+}
+
+/// An access token, which is never shown.
+#[derive(Clone)]
+struct Token(String);
+
+impl fmt::Debug for Token {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Token(hidden)")
+    }
+}
+
+/// The installed `gh`, as it is set up or as one of its accounts.
 #[derive(Clone, Debug)]
 pub struct Cli {
     program: PathBuf,
+    /// The GitHub asked, when the CLI is not left to choose.
+    host: Option<String>,
+    /// The login of an account other than the one in use on that GitHub.
+    other: Option<String>,
+    /// That account's token, asked for when first needed.
+    token: OnceLock<Option<Token>>,
+}
+
+#[derive(Deserialize)]
+struct Status {
+    hosts: BTreeMap<String, Vec<SignedIn>>,
+}
+
+#[derive(Deserialize)]
+struct SignedIn {
+    #[serde(default)]
+    login: String,
+    #[serde(default)]
+    active: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Account {
+    host: String,
+    login: String,
+    active: bool,
+}
+
+/// The accounts in what `gh auth status --json hosts` printed, those in use
+/// first. A name that could be read as an option is left out.
+fn accounts(answer: &[u8]) -> Vec<Account> {
+    let plain = |name: &str| {
+        !name.is_empty()
+            && !name.starts_with('-')
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte))
+    };
+    let Ok(status) = serde_json::from_slice::<Status>(answer) else {
+        return Vec::new();
+    };
+    let mut seen = BTreeSet::new();
+    let mut accounts: Vec<Account> = status
+        .hosts
+        .into_iter()
+        .flat_map(|(host, signed)| {
+            signed.into_iter().map(move |one| Account {
+                host: host.clone(),
+                login: one.login,
+                active: one.active,
+            })
+        })
+        .filter(|account| plain(&account.host) && plain(&account.login))
+        .collect();
+    // The one in use comes first, also when it is listed twice.
+    accounts.sort_by_key(|account| (!account.active, account.host != PUBLIC_HOST));
+    accounts.retain(|account| seen.insert((account.host.clone(), account.login.clone())));
+    accounts
+}
+
+/// The variable the CLI reads a token for `host` from.
+fn token_variable(host: &str) -> &'static str {
+    if host == PUBLIC_HOST || host.ends_with(".ghe.com") {
+        "GH_TOKEN"
+    } else {
+        "GH_ENTERPRISE_TOKEN"
+    }
 }
 
 impl Cli {
@@ -87,11 +183,57 @@ impl Cli {
     pub fn find() -> Result<Self, Error> {
         std::env::var_os("PATH")
             .and_then(|path| find_program("gh", &path))
-            .map(|program| Self { program })
+            .map(Self::new)
             .ok_or(Error::Missing)
     }
 
-    fn command(&self, arguments: &[OsString]) -> Command {
+    fn new(program: PathBuf) -> Self {
+        Self {
+            program,
+            host: None,
+            other: None,
+            token: OnceLock::new(),
+        }
+    }
+
+    /// One GitHub for each account signed in, those in use first. When the
+    /// CLI cannot list them, as older ones cannot, it is the one the CLI
+    /// would use itself.
+    pub fn sources(&self) -> Vec<Source> {
+        let listed = ["auth", "status", "--json", "hosts"].map(OsString::from);
+        let accounts = capture(self.program(&listed), MAX_ANSWER_BYTES, DEADLINE)
+            .map(|answer| accounts(&answer))
+            .unwrap_or_default();
+        if accounts.is_empty() {
+            return vec![Source {
+                label: String::new(),
+                host: std::env::var("GH_HOST").unwrap_or_else(|_| PUBLIC_HOST.to_owned()),
+                github: Box::new(self.clone()),
+            }];
+        }
+        let several = accounts.len() > 1;
+        accounts
+            .into_iter()
+            .map(|account| {
+                let label = match (several, account.host == PUBLIC_HOST) {
+                    (false, _) => String::new(),
+                    (true, true) => account.login.clone(),
+                    (true, false) => format!("{}@{}", account.login, account.host),
+                };
+                let mut github = Self::new(self.program.clone());
+                github.host = Some(account.host.clone());
+                github.other = (!account.active).then_some(account.login);
+                Source {
+                    label,
+                    host: account.host,
+                    github: Box::new(github),
+                }
+            })
+            .collect()
+    }
+
+    /// A run of the CLI that cannot prompt, with its own sign-in.
+    fn program(&self, arguments: &[OsString]) -> Command {
         let mut command = Command::new(&self.program);
         command
             .args(arguments)
@@ -104,10 +246,42 @@ impl Cli {
             .stderr(Stdio::piped());
         command
     }
+
+    /// A run of the CLI as this account.
+    fn command(&self, arguments: &[OsString]) -> Result<Command, Error> {
+        let mut command = self.program(arguments);
+        if let (Some(host), Some(login)) = (&self.host, &self.other) {
+            let token = self.token.get_or_init(|| self.ask_token(host, login));
+            let Token(token) = token.as_ref().ok_or_else(|| {
+                Error::Refused(format!(
+                    "no token for {login}. Run `gh auth login` again."
+                ))
+            })?;
+            command.env(token_variable(host), token);
+        }
+        Ok(command)
+    }
+
+    fn ask_token(&self, host: &str, login: &str) -> Option<Token> {
+        let arguments = [
+            "auth".to_owned(),
+            "token".to_owned(),
+            format!("--hostname={host}"),
+            format!("--user={login}"),
+        ]
+        .map(OsString::from);
+        let answer = capture(self.program(&arguments), MAX_ERROR_BYTES, DEADLINE).ok()?;
+        let token = String::from_utf8(answer).ok()?.trim().to_owned();
+        (!token.is_empty()).then_some(Token(token))
+    }
 }
 
 /// `gh api` for reading `path`: always `GET`, with `fields` in the query.
-fn read_arguments(path: &str, fields: &[(&str, &str)]) -> Vec<OsString> {
+fn read_arguments(
+    host: Option<&str>,
+    path: &str,
+    fields: &[(&str, &str)],
+) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = ["api", "--method", "GET", path]
         .iter()
         .map(OsString::from)
@@ -117,23 +291,27 @@ fn read_arguments(path: &str, fields: &[(&str, &str)]) -> Vec<OsString> {
         arguments.push("--raw-field".into());
         arguments.push(format!("{name}={value}").into());
     }
+    if let Some(host) = host {
+        arguments.push(format!("--hostname={host}").into());
+    }
     arguments
 }
 
 impl Host for Cli {
     fn get(&self, path: &str, fields: &[(&str, &str)]) -> Result<Vec<u8>, Error> {
-        let command = self.command(&read_arguments(path, fields));
-        capture(command, MAX_ANSWER_BYTES, DEADLINE)
+        let arguments = read_arguments(self.host.as_deref(), path, fields);
+        capture(self.command(&arguments)?, MAX_ANSWER_BYTES, DEADLINE)
     }
 
     fn browse(&self, repository: &str, number: u64) -> Result<(), Error> {
         let number = number.to_string();
-        let arguments: Vec<OsString> =
-            ["pr", "view", &number, "--repo", repository, "--web"]
-                .iter()
-                .map(OsString::from)
-                .collect();
-        capture(self.command(&arguments), MAX_ANSWER_BYTES, DEADLINE).map(|_| ())
+        let repository = match self.host.as_deref() {
+            Some(host) if host != PUBLIC_HOST => format!("{host}/{repository}"),
+            _ => repository.to_owned(),
+        };
+        let arguments =
+            ["pr", "view", &number, "--repo", &repository, "--web"].map(OsString::from);
+        capture(self.command(&arguments)?, MAX_ANSWER_BYTES, DEADLINE).map(|_| ())
     }
 }
 
@@ -212,7 +390,7 @@ mod tests {
 
     #[test]
     fn a_read_is_a_get_with_raw_fields() {
-        let arguments = read_arguments("search/issues", &[("q", "@me is:pr")]);
+        let arguments = read_arguments(None, "search/issues", &[("q", "@me is:pr")]);
         assert_eq!(
             arguments,
             [
@@ -224,6 +402,52 @@ mod tests {
                 "q=@me is:pr"
             ]
         );
+    }
+
+    #[test]
+    fn each_account_is_listed_once_with_the_one_in_use_first() {
+        let status = br#"{"hosts":{
+            "git.corp.test":[{"login":"dana_c","active":true}],
+            "github.com":[
+                {"login":"dana","active":false,"state":"success"},
+                {"login":"work","active":true},
+                {"login":"work","active":false},
+                {"login":"","active":false},
+                {"login":"--user=x","active":false}]}}"#;
+        let listed: Vec<_> = accounts(status)
+            .into_iter()
+            .map(|one| (one.login, one.host, one.active))
+            .collect();
+        let expected = [
+            ("work", "github.com", true),
+            ("dana_c", "git.corp.test", true),
+            ("dana", "github.com", false),
+        ]
+        .map(|(login, host, active)| (login.to_owned(), host.to_owned(), active));
+        assert_eq!(listed, expected);
+        assert!(accounts(b"unknown flag: --json").is_empty());
+    }
+
+    #[test]
+    fn a_token_goes_where_the_cli_looks_for_it_and_is_never_shown() {
+        assert_eq!(token_variable("github.com"), "GH_TOKEN");
+        assert_eq!(token_variable("acme.ghe.com"), "GH_TOKEN");
+        assert_eq!(token_variable("git.corp.test"), "GH_ENTERPRISE_TOKEN");
+        let mut account = Cli::new(PathBuf::from("gh"));
+        account.host = Some("github.com".to_owned());
+        account.other = Some("work".to_owned());
+        assert!(account
+            .token
+            .set(Some(Token("secret123".to_owned())))
+            .is_ok());
+        assert!(!format!("{account:?}").contains("secret123"));
+        let command = account.command(&[]).expect("a command");
+        let set = command.get_envs().any(|(name, value)| {
+            name == "GH_TOKEN" && value.is_some_and(|value| value == "secret123")
+        });
+        assert!(set);
+        let arguments = read_arguments(Some("git.corp.test"), "x", &[]);
+        assert_eq!(arguments.last(), Some(&"--hostname=git.corp.test".into()));
     }
 
     #[test]
