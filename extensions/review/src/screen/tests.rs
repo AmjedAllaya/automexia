@@ -267,3 +267,160 @@ fn when_no_account_answers_the_reason_is_shown() {
         ))
     );
 }
+
+/// Words typed into the editor, then put away.
+fn write(model: &mut Model, sources: &[Source], words: &str) {
+    let keys: Vec<Key> = words.chars().map(Key::Char).collect();
+    press(model, sources, &keys);
+    press(model, sources, &[Key::Escape]);
+}
+
+fn sent(host: &Fake) -> Vec<(String, serde_json::Value)> {
+    host.sent
+        .lock()
+        .expect("a list")
+        .iter()
+        .map(|(path, body)| (path.clone(), serde_json::from_str(body).expect("JSON")))
+        .collect()
+}
+
+/// Open #41 and put the cursor on the line the change adds.
+fn on_the_added_line() -> (Model, Fake, Vec<Source>) {
+    let (mut model, host, sources) = opened();
+    press(&mut model, &sources, &[Key::Enter, Key::Enter]);
+    let code = screen(&mut model, 100, 30);
+    assert!(code.contains("1/2  src/auth/token.rs"), "{code}");
+    press(&mut model, &sources, &[Key::Down, Key::Down, Key::Down]);
+    (model, host, sources)
+}
+
+#[test]
+fn a_comment_is_written_on_a_line_and_sent_with_the_review() {
+    let (mut model, host, sources) = on_the_added_line();
+    press(&mut model, &sources, &[Key::Char('c')]);
+    let writing = view::render(&mut model, 60, 12, now());
+    let shown = writing
+        .lines
+        .iter()
+        .map(text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(shown.contains("Comment on src/auth/token.rs:31"), "{shown}");
+    assert!(writing.cursor.is_some());
+    // Letters that are keys elsewhere are only letters here.
+    write(&mut model, &sources, "qS: keep the old one?");
+    let code = screen(&mut model, 100, 30);
+    for part in ["you, not sent:", "qS: keep the old one?"] {
+        assert!(code.contains(part), "{part}\n{code}");
+    }
+
+    press(&mut model, &sources, &[Key::Char('S')]);
+    let review = screen(&mut model, 100, 30);
+    for part in [
+        "1 comment on lines · 0 of 2 files viewed",
+        "▸ Comment only",
+        "src/auth/token.rs:31  qS: keep the old one?",
+        "Not viewed yet",
+    ] {
+        assert!(review.contains(part), "{part}\n{review}");
+    }
+    // Nothing is sent without words, except an approval.
+    press(&mut model, &sources, &[Key::Enter]);
+    assert_eq!(
+        model.notice,
+        Some(Notice::Error("Write a summary first: press e.".to_owned()))
+    );
+    assert!(sent(&host).is_empty());
+
+    press(&mut model, &sources, &[Key::Char('e')]);
+    write(&mut model, &sources, "One question.");
+    press(&mut model, &sources, &[Key::Down, Key::Down, Key::Enter]);
+    let (path, body) = sent(&host).pop().expect("a review");
+    assert_eq!(path, "repos/acme/web/pulls/41/reviews");
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "commit_id": "a1f9c3e0",
+            "event": "REQUEST_CHANGES",
+            "body": "One question.",
+            "comments": [{
+                "path": "src/auth/token.rs",
+                "line": 31,
+                "side": "RIGHT",
+                "body": "qS: keep the old one?",
+            }],
+        })
+    );
+    // It leaves the queue and the next one is opened. The made-up GitHub
+    // does not have it, which is said without losing that this one was sent.
+    let Some(Notice::Info(notice)) = &model.notice else {
+        panic!("{:?}", model.notice);
+    };
+    assert!(
+        notice.starts_with("Sent: you asked for changes to acme/web#41. The next"),
+        "{notice}"
+    );
+    assert!(model.drafts.is_empty());
+    assert!(!screen(&mut model, 100, 30).contains("#41 Fix"));
+    assert_eq!(model.mode, Mode::Inbox);
+}
+
+#[test]
+fn commits_that_arrive_first_stop_the_review_and_keep_the_words() {
+    let (mut model, host, sources) = on_the_added_line();
+    press(&mut model, &sources, &[Key::Char('c')]);
+    write(&mut model, &sources, "Why?");
+    *host.pushed.lock().expect("a flag") = true;
+    // Approve takes no words.
+    press(
+        &mut model,
+        &sources,
+        &[Key::Char('S'), Key::Down, Key::Enter],
+    );
+    assert!(sent(&host).is_empty());
+    let shown = screen(&mut model, 120, 30);
+    assert!(shown.contains("Not sent: new commits arrived."), "{shown}");
+
+    // Read again: the comment goes with its line.
+    press(&mut model, &sources, &[Key::Char('R')]);
+    assert_eq!(model.mode, Mode::Submit);
+    let review = screen(&mut model, 100, 30);
+    assert!(review.contains("src/auth/token.rs:36  Why?"), "{review}");
+    press(&mut model, &sources, &[Key::Enter]);
+    let (_, body) = sent(&host).pop().expect("a review");
+    assert_eq!(body["commit_id"], "c0ffee00");
+    assert_eq!(body["event"], "APPROVE");
+    assert_eq!(body["comments"][0]["line"], 36);
+}
+
+#[test]
+fn comments_are_changed_removed_and_not_lost_by_leaving() {
+    let (mut model, host, sources) = on_the_added_line();
+    press(&mut model, &sources, &[Key::Char('c')]);
+    write(&mut model, &sources, "one");
+    // On your own words, under the other remark, the same key edits them.
+    press(
+        &mut model,
+        &sources,
+        &[Key::Down, Key::Down, Key::Down, Key::Char('c')],
+    );
+    write(&mut model, &sources, " and two");
+    let code = screen(&mut model, 100, 30);
+    assert!(code.contains("one and two"), "{code}");
+
+    // Leaving asks once while words are not sent.
+    press(&mut model, &sources, &[Key::Escape, Key::Escape]);
+    assert_eq!(model.key(&Key::Char('q')), None);
+    assert!(matches!(model.notice, Some(Notice::Info(_))));
+    assert_eq!(model.key(&Key::Char('q')), Some(Effect::Quit));
+
+    press(&mut model, &sources, &[Key::Enter, Key::Char('S')]);
+    press(
+        &mut model,
+        &sources,
+        &[Key::Down, Key::Down, Key::Down, Key::Char('x')],
+    );
+    assert!(model.drafts.is_empty(), "{:?}", model.drafts);
+    assert_eq!(model.key(&Key::Char('q')), Some(Effect::Quit));
+    assert!(sent(&host).is_empty());
+}

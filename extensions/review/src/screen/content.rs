@@ -6,6 +6,7 @@ use automexia_git_screen::text::{printable, width};
 
 use crate::pull::{ChangedFile, LineComment, Outcome, PullRequest, Verdict};
 use crate::reading;
+use crate::submit::{Anchor, Draft};
 
 use super::model::Model;
 
@@ -51,7 +52,7 @@ pub fn outcome_mark(outcome: Outcome) -> (&'static str, Style) {
     }
 }
 
-fn plural(count: u64, one: &str) -> String {
+pub fn plural(count: u64, one: &str) -> String {
     if count == 1 {
         format!("1 {one}")
     } else {
@@ -172,6 +173,16 @@ pub fn brief(model: &Model, pull: &PullRequest, columns: usize) -> Vec<Line> {
     if pull.conflicts {
         lines.push(line(Style::Warning, "! conflicts with its base branch"));
     }
+    if let Some(draft) = model.draft() {
+        let comments = plural(draft.remarks.len() as u64, "comment");
+        let summary = if draft.summary.is_empty() {
+            ""
+        } else {
+            " and a summary"
+        };
+        let unsent = format!("Not sent: {comments}{summary}. S sends.");
+        lines.push(line(Style::Warning, unsent));
+    }
     lines.push(Line::new());
     lines.extend(check_lines(pull));
     let people = people_lines(pull);
@@ -226,33 +237,22 @@ fn starts(header: &str) -> (u64, u64) {
     (number('-'), number('+'))
 }
 
-/// One file's change with line numbers and the remarks made on those lines.
-pub fn change(pull: &PullRequest, file: &ChangedFile, columns: usize) -> Vec<Line> {
-    let mut remarks: Vec<&LineComment> = pull
-        .line_comments
-        .iter()
-        .filter(|comment| comment.path == file.path)
-        .collect();
-    let mut lines = Vec::new();
-    if let Some(previous) = &file.previous {
-        lines.push(line(Style::Dim, format!("renamed from {previous}")));
-    }
-    let Some(patch) = &file.patch else {
-        lines.push(line(
-            Style::Dim,
-            "This change is binary or too large to show here: o opens it on the web.",
-        ));
-        return lines;
-    };
+/// One line of a patch.
+struct PatchLine {
+    text: String,
+    /// The number shown beside it.
+    shown: Option<u64>,
+    /// The numbers a comment could name, in the old and the new file.
+    old: Option<u64>,
+    new: Option<u64>,
+    style: Style,
+}
+
+fn patch_lines(patch: &str) -> impl Iterator<Item = PatchLine> + '_ {
     let (mut old, mut new) = (0, 0);
-    for text in patch.lines() {
-        if lines.len() >= MAX_CHANGE_LINES {
-            lines.push(line(Style::Dim, "The rest is too long to show here."));
-            break;
-        }
+    patch.lines().take(MAX_CHANGE_LINES + 1).map(move |text| {
         let text = printable(text.as_bytes());
-        // The number shown, and the numbers a remark could name.
-        let (number, old_line, new_line, style) = match text.chars().next() {
+        let (shown, old_line, new_line, style) = match text.chars().next() {
             Some('@') => {
                 (old, new) = starts(&text);
                 (None, None, None, Style::Hunk)
@@ -272,24 +272,142 @@ pub fn change(pull: &PullRequest, file: &ChangedFile, columns: usize) -> Vec<Lin
                 (Some(new - 1), None, Some(new - 1), Style::Plain)
             }
         };
-        let gutter =
-            number.map_or_else(|| " ".repeat(6), |number| format!("{number:>5} "));
+        PatchLine {
+            text,
+            shown,
+            old: old_line,
+            new: new_line,
+            style,
+        }
+    })
+}
+
+/// Where a comment on `line` of `path` would go.
+fn anchor(path: &str, line: &PatchLine) -> Option<Anchor> {
+    let (number, old_side) = match (line.old, line.new) {
+        (_, Some(new)) => (new, false),
+        (Some(old), None) => (old, true),
+        (None, None) => return None,
+    };
+    Some(Anchor {
+        path: path.to_owned(),
+        line: number,
+        old_side,
+        text: line.text.clone(),
+    })
+}
+
+/// Every line of `path` that can be commented on.
+fn anchors(pull: &PullRequest, path: &str) -> Vec<Anchor> {
+    pull.files
+        .iter()
+        .find(|file| file.path == path)
+        .and_then(|file| file.patch.as_deref())
+        .map(|patch| {
+            patch_lines(patch)
+                .filter_map(|line| anchor(path, &line))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the line a comment was written on is still where it was.
+pub fn has_line(pull: &PullRequest, on: &Anchor) -> bool {
+    anchors(pull, &on.path).contains(on)
+}
+
+/// Move each comment to where its line is now: the nearest one that reads the
+/// same. One whose line is gone stays as it was.
+pub fn follow(draft: &mut Draft, pull: &PullRequest) {
+    for remark in &mut draft.remarks {
+        let lines = anchors(pull, &remark.on.path);
+        if lines.contains(&remark.on) {
+            continue;
+        }
+        let same = lines
+            .into_iter()
+            .filter(|line| {
+                line.old_side == remark.on.old_side && line.text == remark.on.text
+            })
+            .min_by_key(|line| line.line.abs_diff(remark.on.line));
+        if let Some(line) = same {
+            remark.on = line;
+        }
+    }
+}
+
+/// One file's change with line numbers and the remarks made on those lines,
+/// each with the line a comment written there would be on.
+pub fn change(
+    pull: &PullRequest,
+    file: &ChangedFile,
+    draft: Option<&Draft>,
+    columns: usize,
+) -> Vec<(Line, Option<Anchor>)> {
+    let mut remarks: Vec<&LineComment> = pull
+        .line_comments
+        .iter()
+        .filter(|comment| comment.path == file.path)
+        .collect();
+    let mut lines: Vec<(Line, Option<Anchor>)> = Vec::new();
+    if let Some(previous) = &file.previous {
+        let renamed = line(Style::Dim, format!("renamed from {previous}"));
+        lines.push((renamed, None));
+    }
+    let Some(patch) = &file.patch else {
+        let note = "This change is binary or too large to show here: o opens it on \
+                    the web.";
+        lines.push((line(Style::Dim, note), None));
+        return lines;
+    };
+    for (index, patched) in patch_lines(patch).enumerate() {
+        if index >= MAX_CHANGE_LINES {
+            let note = line(Style::Dim, "The rest is too long to show here.");
+            lines.push((note, None));
+            break;
+        }
+        let on = anchor(&file.path, &patched);
+        let gutter = patched
+            .shown
+            .map_or_else(|| " ".repeat(6), |number| format!("{number:>5} "));
         let mut parts = line(Style::Dim, gutter);
-        parts.push((style, text));
-        lines.push(parts);
+        parts.push((patched.style, patched.text));
+        lines.push((parts, on.clone()));
         remarks.retain(|comment| {
-            let at = if comment.old_side { old_line } else { new_line };
+            let at = if comment.old_side {
+                patched.old
+            } else {
+                patched.new
+            };
             let here = comment.line.is_some() && comment.line == at;
             if here {
-                lines.extend(remark(&comment.author, &comment.body, "      ", columns));
+                let shown = remark(&comment.author, &comment.body, "      ", columns);
+                lines.extend(shown.into_iter().map(|one| (one, None)));
             }
             !here
         });
+        let written = on.as_ref().and_then(|on| {
+            let draft = draft?;
+            draft.remarks.get(draft.remark_at(on)?)
+        });
+        if let Some(written) = written {
+            let body: Vec<String> = written.body.lines().map(str::to_owned).collect();
+            let mut shown = remark("you, not sent", &body, "      ", columns);
+            if let Some(first) = shown.first_mut() {
+                first
+                    .iter_mut()
+                    .for_each(|(style, _)| *style = Style::Warning);
+            }
+            // The cursor on your own words edits them.
+            lines.extend(shown.into_iter().map(|one| (one, on.clone())));
+        }
     }
     // Remarks on lines that have since changed are still worth reading.
     for comment in remarks {
-        lines.push(line(Style::Dim, "On an earlier version of this file:"));
-        lines.extend(remark(&comment.author, &comment.body, "      ", columns));
+        let note = line(Style::Dim, "On an earlier version of this file:");
+        lines.push((note, None));
+        let shown = remark(&comment.author, &comment.body, "      ", columns);
+        lines.extend(shown.into_iter().map(|one| (one, None)));
     }
     lines
 }

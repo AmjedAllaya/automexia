@@ -21,9 +21,15 @@ behavior with its own authority.
    as they do in `gh`, and Automexia stores no token. A program named `gh` is
    taken only from absolute `PATH` folders. Each request has a 30-second
    deadline and an 8 MiB limit.
-3. **Read only.** The first step shows and never changes. The one action that
-   leaves the screen is opening a pull request in the browser, through
-   `gh pr view --web`.
+3. **One write, chosen by the person.** Everything is a `GET` except sending a
+   review, a `POST` with its JSON on standard input, where no other program
+   sees it. It is sent only from a screen that shows the comments, the summary
+   and the unread files, on `Enter` over a decision; the cursor starts on the
+   decision that changes the least. The head commit is read again first, and
+   the review names the commit the person read; if it moved, nothing is sent.
+   A send that gets no answer is reported as unknown and never repeated by
+   itself. The other action that leaves the screen is opening a pull request
+   in the browser, through `gh pr view --web`.
 4. **GitHub's answers are untrusted.** Repository names are checked before they
    are placed in a request path, commit names must be hexadecimal, and every
    title, body, comment, path and patch line is stripped of control and
@@ -52,7 +58,9 @@ behavior with its own authority.
 ## Consequences
 
 - People need `gh` installed and signed in; the screen says so when it is not.
-- Commenting, approving and merging, and other code hosts, are later work.
+- Replying, resolving, merging and other code hosts are later work.
+- A review not sent lasts while the screen is open. Keeping it on disk would
+  add stored data to clear, so leaving asks instead.
 - Search uses GitHub's words as typed, kept to the person's own pull requests
   unless it says where to look, so that a short search is not all of GitHub.
 - Viewed marks are kept only while the screen is open.

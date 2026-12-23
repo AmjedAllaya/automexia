@@ -1911,7 +1911,7 @@
     },
     {
       "id": "reviews",
-      "title": "Pull request inbox and reading through the GitHub CLI",
+      "title": "Pull request inbox, reading and review through the GitHub CLI",
       "components": [
         "extensions/review",
         "apps/automexia-terminal"
@@ -1953,10 +1953,11 @@
             "extensions/review/src/inbox.rs",
             "extensions/review/src/pull.rs",
             "extensions/review/src/markup.rs",
+            "extensions/review/src/submit.rs",
             "extensions/review/src/property_tests.rs",
             "docs/adr/0121-reviews-extension.md"
           ],
-          "rationale": "GitHub's text is hostile: typed argv without a shell, GET only, checked repository and commit names, defused control characters, and no token kept."
+          "rationale": "GitHub's text is hostile: typed argv without a shell, GET for everything but the review the person sends, checked repository and commit names, defused control characters, and no token stored."
         },
         "performance": {
           "level": "controlled",
