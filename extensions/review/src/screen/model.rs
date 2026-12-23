@@ -18,6 +18,7 @@ use crate::suggest::Suggestion;
 use super::actions::{self, Confirm, Merging};
 use super::content::{self, Under};
 use super::steps::Steps;
+use super::trying::{Tried, Trying};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -37,6 +38,8 @@ pub enum Mode {
     Commits,
     /// What one of them changed.
     Commit,
+    /// Running it to see that it works.
+    Trial,
     Help,
 }
 
@@ -51,6 +54,8 @@ pub enum Target {
     },
     /// A decision to record about the pull request.
     Decision,
+    /// The command that tries the change.
+    Trial,
 }
 
 /// Words being written.
@@ -127,6 +132,11 @@ pub enum Effect {
     Record {
         written: String,
     },
+    /// Copy the commit being read and run a command in the copy.
+    Try {
+        command: String,
+    },
+    StopTrial,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,6 +167,14 @@ pub struct Model {
     pub decisions: BTreeMap<String, String>,
     /// The commits of the pull request on screen.
     pub steps: Option<Steps>,
+    /// The change being tried.
+    pub trial: Option<Trying>,
+    /// How trials ended, by the pull request's reference.
+    pub tried: BTreeMap<String, Tried>,
+    /// The command last run for each repository.
+    pub trial_commands: BTreeMap<String, String>,
+    /// There is a private folder to make copies in.
+    pub can_try: bool,
     /// The cursor is on a conversation, so its keys are shown.
     pub on_thread: bool,
     /// That conversation suggests a change that can be applied.
@@ -213,6 +231,10 @@ impl Default for Model {
             replies: BTreeMap::new(),
             decisions: BTreeMap::new(),
             steps: None,
+            trial: None,
+            tried: BTreeMap::new(),
+            trial_commands: BTreeMap::new(),
+            can_try: false,
             on_thread: false,
             on_suggestion: false,
             submit_row: 0,
@@ -353,7 +375,7 @@ impl Model {
     }
 
     /// Change the draft of the pull request on screen.
-    fn edit_draft(&mut self, change: impl FnOnce(&mut Draft)) {
+    pub(super) fn edit_draft(&mut self, change: impl FnOnce(&mut Draft)) {
         let Some(key) = self.draft_key() else {
             return;
         };
@@ -503,6 +525,10 @@ impl Model {
         let Some(writing) = &mut self.writing else {
             return;
         };
+        if writing.target == Target::Trial {
+            self.command_key(key);
+            return;
+        }
         match key {
             Key::Escape | Key::ControlEnter | Key::Control('s' | 'c') => {}
             key => {
@@ -522,6 +548,8 @@ impl Model {
             }),
             Target::Reply { thread, .. } => self.keep_reply(thread, area.text.trim()),
             Target::Decision => self.keep_decision(area.text.trim()),
+            // Its own editor answers it.
+            Target::Trial => {}
         }
     }
 
@@ -645,6 +673,7 @@ impl Model {
             }
             Key::Escape | Key::Left | Key::Char('h') => self.mode = self.before_submit,
             Key::Char('e') => self.write_summary(),
+            Key::Char('t') => self.add_trial_to_summary(),
             Key::Char('x') if self.submit_row >= decisions => {
                 let at = self.submit_row - decisions;
                 self.edit_draft(|draft| {
@@ -815,6 +844,7 @@ impl Model {
             }
             Key::Char('C') if self.mode == Mode::Brief => self.open_checks(),
             Key::Char('H') if self.mode == Mode::Brief => return Some(Effect::Commits),
+            Key::Char('t') if self.mode == Mode::Brief => self.open_trial(),
             Key::Char('m') if self.mode == Mode::Brief => return self.ask_to_merge(),
             Key::Char('?') => {
                 self.before_help = self.mode;
@@ -859,6 +889,7 @@ impl Model {
                 Mode::Merge => self.merge_key(key),
                 Mode::Commits => return self.commits_key(key),
                 Mode::Commit => return self.commit_key(key),
+                Mode::Trial => return self.trial_key(key),
                 Mode::Help => {}
             },
         }

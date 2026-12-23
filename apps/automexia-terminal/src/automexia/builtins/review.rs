@@ -27,6 +27,11 @@ pub(super) fn drafts() -> Option<PathBuf> {
     Some(rio_backend::config::product::try_config_dir_path()?.join("review-drafts"))
 }
 
+/// Where copies of a change are made to try it. Each is removed afterwards.
+fn trials() -> Option<PathBuf> {
+    Some(rio_backend::config::product::try_config_dir_path()?.join("review-trials"))
+}
+
 pub(super) const FILES: Files = Files {
     ensure_folder: private_fs::extension_folder,
     read: private_fs::extension_read,
@@ -43,6 +48,7 @@ pub fn registration() -> Registration {
             present_help: crate::cli::present_help,
             open_address: desktop_open::open,
             drafts,
+            trials,
             files: FILES,
         })),
     }

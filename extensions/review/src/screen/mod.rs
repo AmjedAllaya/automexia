@@ -6,12 +6,14 @@ pub mod content;
 pub mod drafted;
 pub mod model;
 pub mod steps;
+pub mod trying;
 pub mod view;
 
 #[cfg(test)]
 mod tests;
 
 use std::io;
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use automexia_git_screen::screen::keys::Parser;
@@ -22,6 +24,7 @@ use crate::fix::Change;
 use crate::forge::{Error, Forge, Source};
 use crate::merge::{Merged, Method};
 use crate::suggest::Suggestions;
+use crate::trial::{self, Outcome, Trials};
 use crate::{inbox, pull, submit};
 
 use drafted::Drafted;
@@ -275,7 +278,8 @@ fn open_named(
 /// Do what a key asked for. A failure is shown and changes nothing else.
 pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
     let done: Result<(), Error> = match effect {
-        Effect::Quit => Ok(()),
+        // The run loop holds the program that a trial runs.
+        Effect::Quit | Effect::Try { .. } | Effect::StopTrial => Ok(()),
         Effect::Reload => inbox::load(sources).map(|found| model.show_inbox(found)),
         Effect::Search { query } => match inbox::reference(query) {
             Some(named) => open_named(model, sources, &named),
@@ -326,9 +330,12 @@ pub fn perform(model: &mut Model, sources: &[Source], effect: &Effect) {
 pub fn run(
     connect: impl FnOnce() -> Vec<Source>,
     drafts: Option<Suggestions>,
+    trials: Option<Trials>,
 ) -> io::Result<()> {
     let mut drafted = Drafted::new(drafts);
     let mut model = Model::default();
+    let here = std::env::current_dir().ok();
+    let mut trials = Trier::new(trials, here, &mut model);
     let mut terminal = Terminal::enter()?;
     let (columns, rows) = terminal.size();
     model.notice = Some(Notice::Info(ASKING.to_owned()));
@@ -342,12 +349,19 @@ pub fn run(
         let current = terminal.size();
         draw |= current != size;
         size = current;
+        draw |= trials.poll(&mut model);
         // A question is asked after the screen says so.
         if let Some(effect) = waiting.take() {
-            model.notice = Some(Notice::Info(ASKING.to_owned()));
+            let says = match effect {
+                Effect::Try { .. } => "Making a fresh copy…",
+                _ => ASKING,
+            };
+            model.notice = Some(Notice::Info(says.to_owned()));
             terminal.draw(&view::render(&mut model, size.0, size.1, now()))?;
             model.notice = None;
-            perform(&mut model, &sources, &effect);
+            if !trials.perform(&mut model, &effect) {
+                perform(&mut model, &sources, &effect);
+            }
             drafted.forget(&mut model);
             drafted.offer(&mut model, &sources);
             // Keys typed while waiting were meant for the screen before.
@@ -378,5 +392,80 @@ pub fn run(
                 None => {}
             }
         }
+    }
+}
+
+/// The run behind the screen. Dropping it, as leaving does, ends the program
+/// and removes the copy.
+struct Trier {
+    trials: Option<Trials>,
+    /// The folder the screen was started in, whose clone is copied from.
+    here: Option<PathBuf>,
+    running: Option<trial::Running>,
+}
+
+impl Trier {
+    fn new(trials: Option<Trials>, here: Option<PathBuf>, model: &mut Model) -> Self {
+        model.can_try = trials.is_some();
+        if let Some(trials) = &trials {
+            model.trial_commands = trials.commands();
+        }
+        Trier {
+            trials,
+            here,
+            running: None,
+        }
+    }
+
+    /// Carry out `effect` when it is about a trial, and say whether it was.
+    fn perform(&mut self, model: &mut Model, effect: &Effect) -> bool {
+        match effect {
+            Effect::Try { command } => {
+                if let Err(why) = self.start(model, command) {
+                    model.trial_refused(why);
+                }
+            }
+            Effect::StopTrial => {
+                if self.running.take().is_some() {
+                    model.trial_ended(Outcome::Stopped);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn start(&mut self, model: &mut Model, command: &str) -> Result<(), String> {
+        let trials = self
+            .trials
+            .as_ref()
+            .ok_or("There is no folder for a copy.")?;
+        let pull = model.pull.as_ref().ok_or("No pull request is open.")?;
+        let words = trial::split(command)?;
+        let here = self.here.as_deref().ok_or("This folder cannot be read.")?;
+        self.running = Some(trial::start(trials, here, pull, &words)?);
+        // Forgetting the command costs typing it again, nothing more.
+        let _ = trials.remember(&pull.repository, command);
+        let repository = pull.repository.clone();
+        model.trial_commands.insert(repository, command.to_owned());
+        if let Some(trying) = &mut model.trial {
+            trying.output = Default::default();
+            trying.scroll = None;
+        }
+        Ok(())
+    }
+
+    /// Take in what the run printed, and say whether the screen changed.
+    fn poll(&mut self, model: &mut Model) -> bool {
+        let (Some(running), Some(trying)) = (&mut self.running, &mut model.trial) else {
+            return false;
+        };
+        let (outcome, arrived) = running.poll(&mut trying.output);
+        let Some(outcome) = outcome else {
+            return arrived;
+        };
+        self.running = None;
+        model.trial_ended(outcome);
+        true
     }
 }

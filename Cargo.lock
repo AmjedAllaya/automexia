@@ -823,6 +823,7 @@ dependencies = [
  "base64",
  "clap",
  "criterion",
+ "process-wrap",
  "proptest",
  "serde",
  "serde_json",

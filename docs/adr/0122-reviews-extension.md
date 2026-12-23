@@ -59,6 +59,13 @@ behavior with its own authority.
    implementation. Running a command line program, with its deadline and byte
    limit, is a module of its own, so another service's program is run the
    same way.
+8. **Trying a change runs its author's code.** Nothing runs until the person
+   has typed a command, seen who wrote the code and which commit it is, and
+   pressed `y`. It runs in a worktree of that commit in a private folder,
+   without variables whose names say they sign in and without the clone's
+   hooks, and is ended together with everything it started. This is not a
+   sandbox, and the guide says so. The last command typed for each
+   repository is kept in a private file.
 
 ## Alternatives considered
 

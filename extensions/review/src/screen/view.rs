@@ -13,6 +13,7 @@ use super::compose;
 use super::content::{self, Under};
 use super::model::{Mode, Model, Notice, Target};
 use super::steps;
+use super::trying;
 
 /// Lines that are not the body: header, context, rule, rule, notice, keys.
 const CHROME_ROWS: usize = 6;
@@ -20,11 +21,11 @@ const CHROME_ROWS: usize = 6;
 const HELP: [(&str, &str); 18] = [
     ("j k ↑ ↓", "Move"),
     ("c", "Reading: comment on the line"),
-    ("r", "Reading: reply to the conversation"),
-    ("v", "Reading: resolve it, or open it again"),
+    ("r v", "Reading: reply; resolve it or open it again"),
     ("a", "Reading: commit the change a comment suggests"),
     ("D", "Record a decision on the pull request's branch"),
     ("H", "Summary: read it commit by commit (n p)"),
+    ("t", "Summary: run it in a fresh copy to try it"),
     ("S", "Write the summary and send your review"),
     ("C", "Summary: the checks, a failed one's log, re-run"),
     ("m", "Summary: merge"),
@@ -238,7 +239,8 @@ fn context(model: &Model, pull: Option<&PullRequest>) -> Line {
             | Mode::Checks
             | Mode::Log
             | Mode::Merge
-            | Mode::Commits,
+            | Mode::Commits
+            | Mode::Trial,
             Some(pull),
         ) => line(
             Style::Dim,
@@ -261,12 +263,16 @@ fn hints(model: &Model) -> &'static str {
             Target::Summary => "esc or ctrl+s keep",
             Target::Reply { .. } => "esc or ctrl+s, then y sends it",
             Target::Decision => "esc or ctrl+s, then y commits it",
+            Target::Trial => "enter go on   esc cancel",
         };
     }
     if model.confirm.is_some() {
         return "y yes   any other key no";
     }
     match model.mode {
+        Mode::Submit if model.tried_here().is_some() => {
+            "enter send  e summary  t add the trial  x delete comment  esc back"
+        }
         Mode::Submit => "enter send   e summary   x delete comment   esc back",
         Mode::Checks => "enter log   r run failed again   o web   esc back",
         Mode::Log => "j k scroll   o web   esc back",
@@ -276,7 +282,7 @@ fn hints(model: &Model) -> &'static str {
         }
         Mode::Inbox => "enter open   / search   o web   R refresh   ? keys   q quit",
         Mode::Brief => {
-            "enter read  S review  C checks  H commits  m merge  D decide  esc  ? keys"
+            "enter read  S review  C checks  H commits  t try  m merge  D decide  ? keys"
         }
         Mode::Commits => "enter read   o web   esc back   ? keys",
         Mode::Commit => "] [ file   n p commit   esc commits   ? keys",
@@ -285,6 +291,7 @@ fn hints(model: &Model) -> &'static str {
         }
         Mode::Reading if model.on_thread => "r reply   v resolve   esc back   ? keys",
         Mode::Reading => "space viewed   c comment   S send   ] next   esc back   ? keys",
+        Mode::Trial => trying::hints(model.trial.as_ref()),
         Mode::Help => "esc back",
     }
 }
@@ -314,6 +321,10 @@ fn mode_body(model: &mut Model, columns: usize, rows: usize, now: u64) -> Vec<Li
             .steps
             .as_mut()
             .map_or_else(Vec::new, |steps| steps::change(steps, columns, rows)),
+        Mode::Trial => model
+            .trial
+            .as_ref()
+            .map_or_else(Vec::new, |trial| trying::view(trial, columns, rows)),
         Mode::Help => HELP
             .iter()
             .map(|(keys, meaning)| {
