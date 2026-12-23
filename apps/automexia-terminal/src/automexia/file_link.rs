@@ -181,7 +181,7 @@ fn network(path: &str) -> bool {
 
 /// Reading a file on another computer can send it this user's Windows
 /// credentials. The `\\wsl.localhost` share stays on this machine.
-pub fn other_machine(path: &str) -> bool {
+fn other_machine(path: &str) -> bool {
     // `\??\` hands the rest to the NT object manager, `UNC` included.
     if matches!(path.as_bytes(), [b'/' | b'\\', b'?', b'?', ..]) {
         return true;
@@ -191,6 +191,12 @@ pub fn other_machine(path: &str) -> bool {
             server.eq_ignore_ascii_case("wsl.localhost")
                 || server.eq_ignore_ascii_case("wsl$")
         })
+}
+
+/// Whether merely looking at `path` would contact another computer and send it
+/// this user's Windows credentials.
+pub fn would_send_credentials(path: &str) -> bool {
+    cfg!(windows) && other_machine(path)
 }
 
 /// Expand `~` and a leading `$VAR`, and join a relative path to `cwd`. No I/O.
@@ -223,7 +229,7 @@ pub fn expand_path(text: &str, cwd: Option<&Path>) -> Option<PathBuf> {
 /// A folder of this machine that a new pane may start in.
 pub fn local_directory(cwd: Option<&Path>) -> Option<String> {
     let text = cwd?.to_str()?;
-    if cfg!(windows) && other_machine(text) {
+    if would_send_credentials(text) {
         return None;
     }
     let path = Path::new(text);
@@ -292,7 +298,7 @@ fn on_this_computer(
                 return None;
             }
             let path = path.to_str()?.to_owned();
-            if cfg!(windows) && other_machine(&path) {
+            if would_send_credentials(&path) {
                 return None;
             }
             Some((path, None))

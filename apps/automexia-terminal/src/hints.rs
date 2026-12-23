@@ -494,10 +494,9 @@ pub fn resolve_path_for_opening(text: &str, cwd: Option<&Path>) -> Option<PathBu
 
     let absolute = crate::automexia::file_link::expand_path(text, cwd)?;
     // Even looking at a network share can send it the user's credentials.
-    if cfg!(windows)
-        && absolute
-            .to_str()
-            .is_some_and(crate::automexia::file_link::other_machine)
+    if absolute
+        .to_str()
+        .is_some_and(crate::automexia::file_link::would_send_credentials)
     {
         return None;
     }
