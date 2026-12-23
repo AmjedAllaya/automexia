@@ -179,6 +179,13 @@ fn ask_all(
     sources: &[Source],
     ask: impl Fn(&dyn Forge) -> Result<Found, Error> + Sync,
 ) -> Result<Inbox, Error> {
+    if sources.is_empty() {
+        return Err(Error::Refused(
+            "Not signed in. Run `gh auth login` or `glab auth login`, then open \
+             Reviews again."
+                .to_owned(),
+        ));
+    }
     let answers = thread::scope(|scope| {
         let ask = &ask;
         let asked: Vec<_> = sources

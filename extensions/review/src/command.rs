@@ -3,13 +3,17 @@
 
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
+use std::path::PathBuf;
+use std::thread;
 
 use automexia_extension_api::integration::{CommandProvider, CommandSurface};
 use automexia_git_screen::command::hold;
 use clap::error::ErrorKind;
 use clap::Parser;
 
-use crate::gh::{Cli, Source};
+use crate::forge::Source;
+use crate::gh::Cli;
+use crate::gitlab::cli as glab;
 use crate::screen::{self, model::Model, view};
 
 /// The command word the application routes to this extension.
@@ -27,10 +31,12 @@ pub struct HostFacts {
     pub present_help: fn(&str) -> String,
 }
 
-/// List the pull requests waiting for your review, yours and those you take
-/// part in, read their checks, discussion and changes, send your review and
-/// merge. It works through the GitHub CLI (`gh`) and changes nothing you did
-/// not ask for. Press ? on the screen for its keys. When the output is not a terminal, the list is printed instead.
+/// List the pull requests and merge requests waiting for your review, yours
+/// and those you take part in, read their checks, discussion and changes, send
+/// your review and merge. It works through the GitHub CLI (`gh`) and the
+/// GitLab CLI (`glab`), whichever are installed, and changes nothing you did
+/// not ask for. Press ? on the screen for its keys. When the output is not a
+/// terminal, the list is printed instead.
 #[derive(Debug, Parser)]
 #[command(name = NAME, bin_name = "automexia review", about = ABOUT)]
 pub struct Arguments {
@@ -88,6 +94,21 @@ impl CommandProvider for Provider {
     }
 }
 
+const NEITHER: &str = "Reviews work through the GitHub CLI (gh) or the GitLab CLI \
+(glab), and neither was found on PATH. Install gh from https://cli.github.com or \
+glab from https://gitlab.com/gitlab-org/cli, sign in, then try again.";
+
+/// Every signed-in account of each program that is installed, asked at once.
+fn accounts(github: Option<Cli>, gitlab: Option<PathBuf>) -> Vec<Source> {
+    thread::scope(|scope| {
+        let gitlab = scope
+            .spawn(|| gitlab.map_or_else(Vec::new, |program| glab::sources(&program)));
+        let mut sources = github.map_or_else(Vec::new, |github| github.sources());
+        sources.extend(gitlab.join().unwrap_or_default());
+        sources
+    })
+}
+
 /// The list as text, or why there is none.
 fn print(sources: &[Source]) -> Result<String, String> {
     let mut model = Model::default();
@@ -103,14 +124,17 @@ fn open(host: &HostFacts, arguments: &Arguments) -> Result<(), String> {
                 .to_owned(),
         );
     }
-    let github = Cli::find().map_err(|error| error.to_string())?;
+    let (github, gitlab) = (Cli::find().ok(), glab::find().ok());
+    if github.is_none() && gitlab.is_none() {
+        return Err(NEITHER.to_owned());
+    }
     let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
     if arguments.plain || !terminal {
-        let text = print(&github.sources())?;
+        let text = print(&accounts(github, gitlab))?;
         let _ = io::stdout().lock().write_all(text.as_bytes());
         return Ok(());
     }
-    screen::run(|| github.sources())
+    screen::run(|| accounts(github, gitlab))
         .map_err(|error| format!("The screen stopped: {error}"))
 }
 

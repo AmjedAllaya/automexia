@@ -30,6 +30,7 @@ pub mod command;
 pub mod forge;
 pub mod gh;
 pub mod github;
+pub mod gitlab;
 pub mod inbox;
 mod markup;
 pub mod merge;

@@ -30,7 +30,7 @@ const PUBLIC_HOST: &str = "github.com";
 const SIGNED_OUT_EXIT: i32 = 4;
 
 /// Where the screen's questions go, so that tests can answer them.
-pub trait Host: Sync {
+pub trait Host: Send + Sync {
     /// The JSON at `path`, with `fields` as query parameters.
     fn get(&self, path: &str, fields: &[(&str, &str)]) -> Result<Vec<u8>, Error>;
     /// Change something on GitHub at `path`, with `body` as JSON when there
@@ -101,8 +101,9 @@ struct Account {
 }
 
 /// The accounts in what `gh auth status --json hosts` printed, those in use
-/// first. A name that could be read as an option is left out.
-fn accounts(answer: &[u8]) -> Vec<Account> {
+/// first, or `None` when it printed something else. A name that could be read
+/// as an option is left out.
+fn accounts(answer: &[u8]) -> Option<Vec<Account>> {
     let plain = |name: &str| {
         !name.is_empty()
             && !name.starts_with('-')
@@ -110,9 +111,7 @@ fn accounts(answer: &[u8]) -> Vec<Account> {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte))
     };
-    let Ok(status) = serde_json::from_slice::<Status>(answer) else {
-        return Vec::new();
-    };
+    let status = serde_json::from_slice::<Status>(answer).ok()?;
     let mut seen = BTreeSet::new();
     let mut accounts: Vec<Account> = status
         .hosts
@@ -129,7 +128,7 @@ fn accounts(answer: &[u8]) -> Vec<Account> {
     // The one in use comes first, also when it is listed twice.
     accounts.sort_by_key(|account| (!account.active, account.host != PUBLIC_HOST));
     accounts.retain(|account| seen.insert((account.host.clone(), account.login.clone())));
-    accounts
+    Some(accounts)
 }
 
 /// The variable the CLI reads a token for `host` from.
@@ -159,21 +158,21 @@ impl Cli {
         }
     }
 
-    /// One GitHub for each account signed in, those in use first. When the
-    /// CLI cannot list them, as older ones cannot, it is the one the CLI
-    /// would use itself.
+    /// One GitHub for each account signed in, those in use first, and none
+    /// when nobody is. When the CLI cannot list them, as older ones cannot,
+    /// it is the one the CLI would use itself.
     pub fn sources(&self) -> Vec<Source> {
         let listed = ["auth", "status", "--json", "hosts"].map(OsString::from);
-        let accounts = capture(self.program(&listed), MAX_ANSWER_BYTES, DEADLINE)
-            .map(|answer| accounts(&answer))
-            .unwrap_or_default();
-        if accounts.is_empty() {
+        let listed = capture(self.program(&listed), MAX_ANSWER_BYTES, DEADLINE)
+            .ok()
+            .and_then(|answer| accounts(&answer));
+        let Some(accounts) = listed else {
             return vec![Source {
                 label: String::new(),
                 host: std::env::var("GH_HOST").unwrap_or_else(|_| PUBLIC_HOST.to_owned()),
                 forge: Box::new(GitHub(Box::new(self.clone()))),
             }];
-        }
+        };
         let several = accounts.len() > 1;
         accounts
             .into_iter()
@@ -470,6 +469,7 @@ mod tests {
                 {"login":"","active":false},
                 {"login":"--user=x","active":false}]}}"#;
         let listed: Vec<_> = accounts(status)
+            .expect("listed")
             .into_iter()
             .map(|one| (one.login, one.host, one.active))
             .collect();
@@ -480,7 +480,8 @@ mod tests {
         ]
         .map(|(login, host, active)| (login.to_owned(), host.to_owned(), active));
         assert_eq!(listed, expected);
-        assert!(accounts(b"unknown flag: --json").is_empty());
+        assert_eq!(accounts(b"unknown flag: --json"), None);
+        assert_eq!(accounts(br#"{"hosts":{}}"#), Some(Vec::new()));
     }
 
     #[test]
