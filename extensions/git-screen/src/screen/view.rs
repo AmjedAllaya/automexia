@@ -38,8 +38,12 @@ pub struct Frame {
 
 /// Panes at least this wide show the list and the diff side by side.
 pub const WIDE_COLUMNS: usize = 90;
-/// Lines that are not the body: header, warnings, rule, rule, notice, keys.
-const CHROME_ROWS: usize = 6;
+/// Lines that are neither the body nor warnings: header, rule, rule, notice,
+/// keys.
+const CHROME_ROWS: usize = 5;
+/// Most lines of warnings, and the pane rows that allow each one.
+const MAX_WARNING_LINES: usize = 3;
+const ROWS_PER_WARNING_LINE: usize = 8;
 const TITLE_GUIDE: usize = 72;
 
 pub(super) fn line(style: Style, text: impl Into<String>) -> Line {
@@ -159,7 +163,39 @@ fn submodule_warning(model: &Model) -> Option<String> {
     Some(format!("submodule {}{more} {what}", first.path.shown()))
 }
 
-fn warnings(model: &Model) -> Line {
+/// The warnings, side by side where they fit and on more lines where not, so
+/// that a later one is not cut off.
+fn warning_lines(model: &Model, columns: usize, rows: usize) -> Vec<Line> {
+    let most = (rows / ROWS_PER_WARNING_LINE).clamp(1, MAX_WARNING_LINES);
+    let mut lines: Vec<String> = Vec::new();
+    for warning in warnings(model) {
+        let fits = lines.last().is_some_and(|last| {
+            width(last) + width(BETWEEN_WARNINGS) + width(&warning) <= columns
+        });
+        match lines.last_mut() {
+            Some(last) if fits => {
+                last.push_str(BETWEEN_WARNINGS);
+                last.push_str(&warning);
+            }
+            _ => lines.push(warning),
+        }
+    }
+    if lines.len() > most {
+        let rest = lines.split_off(most - 1);
+        lines.push(rest.join(BETWEEN_WARNINGS));
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+        .into_iter()
+        .map(|text| line(Style::Warning, text))
+        .collect()
+}
+
+const BETWEEN_WARNINGS: &str = "   ";
+
+fn warnings(model: &Model) -> Vec<String> {
     let mut found = Vec::new();
     let conflicts = model
         .status
@@ -186,14 +222,14 @@ fn warnings(model: &Model) -> Line {
         };
     if let Some(first) = model.findings.secrets.first() {
         let more = others(model.findings.secrets.len());
-        let fix = if new(first) { " (i leaves it out)" } else { "" };
+        let fix = if new(first) { " (i ignores it)" } else { "" };
         found.push(format!("possible secret: {}{more}{fix}", first.shown()));
     }
     if let Some((path, bytes)) = model.findings.large.first() {
         let fix = if new(path) {
-            "i leaves it out, L uses LFS"
+            "i ignores, L LFS"
         } else {
-            "L uses LFS"
+            "L LFS"
         };
         let size = size(*bytes);
         found.push(format!("large file: {} ({size}: {fix})", path.shown()));
@@ -212,12 +248,10 @@ fn warnings(model: &Model) -> Line {
     if model.status.truncated {
         found.push("too many changes to list them all".to_owned());
     }
-    let text = found
-        .iter()
+    found
+        .into_iter()
         .map(|warning| format!("! {warning}"))
-        .collect::<Vec<_>>()
-        .join("   ");
-    line(Style::Warning, text)
+        .collect()
 }
 
 fn mark(row: Row, entry: &Entry) -> (&'static str, &'static str) {
@@ -704,7 +738,9 @@ fn fixed_hints(model: &Model) -> &'static str {
 /// Draw `model` in a pane of `columns` by `rows`.
 pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
     let columns = columns.max(1);
-    let body_rows = rows.saturating_sub(CHROME_ROWS).max(1);
+    let warned = warning_lines(model, columns, rows);
+    let above = 2 + warned.len();
+    let body_rows = rows.saturating_sub(CHROME_ROWS + warned.len()).max(1);
     model.page = body_rows.saturating_sub(1).max(1);
     follow(model, body_rows);
     let mut cursor = None;
@@ -733,10 +769,9 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
         Mode::Browse => browse(model, columns, body_rows),
         Mode::Message { area, amend } => {
             let (lines, (column, row)) = message(model, area, *amend, columns, body_rows);
-            // Three lines come before the body.
             cursor = Some((
                 u16::try_from(column).unwrap_or(u16::MAX),
-                u16::try_from(row + 3).unwrap_or(u16::MAX),
+                u16::try_from(above + row).unwrap_or(u16::MAX),
             ));
             lines
         }
@@ -763,7 +798,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
             let (shown, column) = input_box(label, area, columns);
             cursor = Some((
                 u16::try_from(column).unwrap_or(u16::MAX),
-                u16::try_from(body_rows + 4).unwrap_or(u16::MAX),
+                u16::try_from(above + body_rows + 1).unwrap_or(u16::MAX),
             ));
             shown
         }
@@ -779,7 +814,9 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
     };
     let mut top = header(model);
     top.extend(tabs(model));
-    let mut lines = vec![top, warnings(model), rule.clone()];
+    let mut lines = vec![top];
+    lines.extend(warned);
+    lines.push(rule.clone());
     let mut body = body.into_iter();
     lines.extend((0..body_rows).map(|_| body.next().unwrap_or_default()));
     lines.extend([
@@ -801,7 +838,7 @@ pub fn render(model: &mut Model, columns: usize, rows: usize) -> Frame {
 /// and screen readers.
 pub fn plain(model: &Model) -> String {
     let mut out = format!("{}\n", text(&header(model)).trim_end());
-    let warnings = text(&warnings(model));
+    let warnings = warnings(model).join(BETWEEN_WARNINGS);
     if !warnings.is_empty() {
         out.push_str(&warnings);
         out.push('\n');
@@ -926,10 +963,14 @@ mod tests {
         for key in [Key::Char('a'), Key::Char('b'), Key::Enter, Key::Char('c')] {
             model.key(key);
         }
-        let frame = render(&mut model, 40, 16);
-        assert_eq!(frame.cursor, Some((1, 6)));
-        assert_eq!(text(&frame.lines[6]).trim_end(), "c");
-        assert_eq!(text(&frame.lines[5]).trim_end(), "ab");
+        // With one line of warnings, and with two.
+        for (rows, row) in [(12, 6), (16, 7)] {
+            let frame = render(&mut model, 40, rows);
+            assert_eq!(frame.cursor, Some((1, row)));
+            let row = usize::from(row);
+            assert_eq!(text(&frame.lines[row]).trim_end(), "c");
+            assert_eq!(text(&frame.lines[row - 1]).trim_end(), "ab");
+        }
     }
 
     #[test]

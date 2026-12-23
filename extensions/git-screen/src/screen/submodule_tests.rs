@@ -127,6 +127,27 @@ fn new_commits_are_recorded_and_edits_inside_are_not() {
 }
 
 #[test]
+fn warnings_that_do_not_fit_one_line_take_more() {
+    let repo = with_submodule();
+    inner(&repo, &["checkout", "--quiet", "HEAD~1"]);
+    repo.write(".env", "KEY=1\n");
+
+    let mut session = repo.open();
+    let drawn = |session: &mut Session<'_>, rows| -> Vec<String> {
+        let frame = render(&mut session.model, 60, rows);
+        frame.lines.iter().map(text).collect()
+    };
+    let tall = drawn(&mut session, 20);
+    assert!(tall[1].starts_with("! possible secret: .env"), "{tall:?}");
+    assert!(tall[2].starts_with("! submodule lib is behind"), "{tall:?}");
+    assert_eq!(tall.len(), 20);
+    // A short pane keeps the one line.
+    let short = drawn(&mut session, 10);
+    assert!(short[2].starts_with('─'), "{short:?}");
+    assert_eq!(short.len(), 10);
+}
+
+#[test]
 fn without_submodules_there_is_nothing_to_update() {
     let mut repo = Repo::with_remote();
     let mut session = repo.open();
