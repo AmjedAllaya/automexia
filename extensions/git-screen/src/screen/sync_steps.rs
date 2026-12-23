@@ -9,12 +9,54 @@ use crate::sync::{self, Replacement};
 use crate::text::printable;
 use crate::tidy::{self, Plan};
 use crate::undo::Record;
+use crate::worktree;
 
 use super::model::{Effect, Mode};
 use super::tidy::Tidy;
 use super::{Handover, Session};
 
 impl Session<'_> {
+    /// The effects that move commits, branches or worktrees. The session
+    /// handles every other one itself.
+    pub(super) fn act_on_commits(
+        &mut self,
+        effect: Effect,
+        terminal: &mut dyn Handover,
+    ) -> Result<Option<String>, Failure> {
+        let message = match effect {
+            Effect::CherryPick(commit) => self.copy(&commit, terminal)?,
+            Effect::Tidy(plan) => self.tidy(&plan, terminal)?,
+            Effect::AddWorktree(found) => {
+                worktree::add(&self.git, &mut self.journal, &found)?
+            }
+            Effect::RemoveWorktree { path, branch } => {
+                worktree::remove(&self.git, &path)?;
+                self.journal.push(Record::Unworktree { path, branch })?;
+                "Removed the folder. z makes it again.".to_owned()
+            }
+            Effect::Rebase(onto) => self.rebase(&onto, terminal)?,
+            Effect::Update { base, merge } => self.update(&base, merge, terminal)?,
+            Effect::Integrate { merge } => self.integrate(merge, terminal)?,
+            Effect::Replace(to) => self.replace(&to, terminal)?,
+            Effect::Revert(commit) => self.revert(&commit, terminal)?,
+            Effect::Switch {
+                branch: to,
+                set_aside,
+            } => branch::switch(&self.git, &mut self.journal, &to, set_aside)?,
+            Effect::NewBranch { name, start } => {
+                branch::create(&self.git, &mut self.journal, &name, start.as_deref())?
+            }
+            Effect::DeleteBranches(gone) => {
+                branch::delete(&self.git, &mut self.journal, &gone)?
+            }
+            Effect::Merge(other) => {
+                self.merge(&other.name, &other.reference, terminal)?
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(message))
+    }
+
     /// Push, or ask first when only replacing the remote branch would work.
     pub(super) fn push(
         &mut self,
