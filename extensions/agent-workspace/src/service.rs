@@ -79,6 +79,8 @@ pub struct PendingSummary {
     pub tool: String,
     pub command: Option<String>,
     pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
     pub cwd: Option<String>,
     pub risk: policy::Risk,
     pub risk_reason: Option<String>,
@@ -97,6 +99,7 @@ impl From<&PendingApproval> for PendingSummary {
             tool: fields.tool.clone(),
             command: fields.command.clone(),
             paths: fields.paths.clone(),
+            plan: fields.plan.clone(),
             cwd: fields.cwd.clone(),
             risk: fields.risk,
             risk_reason: fields.risk_reason.clone(),
@@ -248,7 +251,12 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
         let Some(tool) = event.tool.clone() else {
             return Handled::Reply(HookResponse::new(id, Outcome::Defer));
         };
-        let verdict = self.policy.evaluate(&tool);
+        let mut verdict = self.policy.evaluate(&tool);
+        // A rule may not approve what the person has to read first.
+        if verdict.decision == Decision::Allow && tool.needs_person() {
+            verdict.decision = Decision::Ask;
+            verdict.rule = None;
+        }
         let source = source_of(&verdict);
         let outcome = match verdict.decision {
             Decision::Allow => Outcome::Allow,
@@ -273,6 +281,7 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
                         .take(MAX_RECORDED_PATHS)
                         .cloned()
                         .collect(),
+                    plan: tool.plan.as_deref().map(recorded_plan),
                     cwd: event.cwd.clone(),
                     risk: assessment.risk,
                     risk_reason: assessment.reason.map(str::to_owned),
@@ -323,6 +332,15 @@ impl<A: AuditSink, C: Clock> Workspace<A, C> {
     ) -> Option<HookResponse> {
         let resolved = self.queue.resolve(id, decision)?;
         Some(self.finish(resolved))
+    }
+
+    /// Deny a card and tell the agent why, so it can do better.
+    pub fn deny_with_note(&mut self, id: ApprovalId, note: &str) -> Option<HookResponse> {
+        let mut response = self.resolve(id, UserDecision::Deny)?;
+        response.outcome = Outcome::Deny {
+            reason: format!("Denied in Automexia: {note}"),
+        };
+        Some(response)
     }
 
     /// Answer what became stale and expire approvals past their deadline, and
@@ -471,6 +489,18 @@ fn blocked_reason(rule: Option<&str>) -> String {
     }
 }
 
+/// A plan for its card, with secrets hidden and its layout kept.
+fn recorded_plan(plan: &str) -> String {
+    let lines: Vec<String> = plan
+        .lines()
+        .map(|line| {
+            let indent = line.len() - line.trim_start().len();
+            format!("{}{}", &line[..indent], command::redact_prose(line))
+        })
+        .collect();
+    lines.join("\n")
+}
+
 /// Redacted and bounded command text for cards and the audit log.
 fn recorded_command(command: &str) -> String {
     let mut text = command::redact(command);
@@ -545,6 +575,8 @@ reason = "No sudo."
                     name: "Bash".into(),
                     command: Some(c.into()),
                     paths: vec![],
+                    plan: None,
+                    echo: None,
                 }),
             },
         )
@@ -897,5 +929,42 @@ reason = "No sudo."
             serde_json::from_str::<StateSnapshot>(&json).unwrap(),
             snapshot
         );
+    }
+
+    fn plan_request(plan: &str) -> HookRequest {
+        let mut request = request(EventKind::PermissionRequest, Some("unused"));
+        request.event.tool = Some(ToolCall {
+            name: "ExitPlanMode".into(),
+            command: None,
+            paths: vec![],
+            plan: Some(plan.into()),
+            echo: None,
+        });
+        request
+    }
+
+    #[test]
+    fn a_rule_that_allows_everything_still_shows_a_plan_to_the_person() {
+        let (mut ws, _) =
+            setup("version = 1\n[[rule]]\naction = \"allow\"\ntool = \"*\"\n");
+        let plan = "1. Add it\n   - set API_TOKEN=abc123 first\n2. Keep basic auth";
+        let Handled::Pending(id) = ws.handle(plan_request(plan)) else {
+            panic!("a plan must become a card");
+        };
+        let card = PendingSummary::from(ws.pending()[0]);
+        assert_eq!(card.rule, None);
+        assert_eq!(card.risk, policy::Risk::Elevated);
+        assert_eq!(
+            card.plan.as_deref(),
+            Some("1. Add it\n   - set API_TOKEN=[REDACTED] first\n2. Keep basic auth")
+        );
+        let answer = ws.deny_with_note(id, "add tests first").unwrap();
+        assert_eq!(
+            answer.outcome,
+            Outcome::Deny {
+                reason: "Denied in Automexia: add tests first".into()
+            }
+        );
+        assert!(ws.deny_with_note(id, "again").is_none());
     }
 }

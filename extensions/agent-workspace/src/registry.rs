@@ -317,6 +317,8 @@ mod tests {
             name: "Bash".into(),
             command: Some("secret".into()),
             paths: vec![],
+            plan: None,
+            echo: None,
         });
         registry.observe(&p, &e, 1).unwrap();
         assert_eq!(registry.get(&p).unwrap().last_tool.as_deref(), Some("Bash"));
