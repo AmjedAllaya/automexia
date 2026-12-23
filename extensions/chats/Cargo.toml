@@ -1,0 +1,32 @@
+[package]
+name = "automexia-chats"
+description = "Saved AI chats extension for Automexia: import, read, search and mark chats on this computer."
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+automexia-extension-api = { workspace = true }
+# The terminal, key and text layer of the Git screen.
+automexia-git-screen = { workspace = true }
+clap = { version = "4.6.1", features = ["derive"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+
+[[bench]]
+name = "chats"
+harness = false

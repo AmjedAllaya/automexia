@@ -23,6 +23,7 @@ Use this guide for shells, command-line tools, workspaces, and system OpenSSH.
 - [Open a repository](open-repository.md)
 - [Git screen](git-screen.md)
 - [Reviews](review.md)
+- [Chats](chats.md)
 - [Productivity](productivity.md)
 - [Customization](customization.md)
 - [Files and images](files-and-images.md)
