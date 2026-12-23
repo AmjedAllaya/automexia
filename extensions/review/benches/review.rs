@@ -3,6 +3,7 @@
 use std::hint::black_box;
 
 use automexia_review::azure::{self, AzureDevOps};
+use automexia_review::fix;
 use automexia_review::forge::{Error, Forge, Verb};
 use automexia_review::gitlab::{Api, GitLab};
 use automexia_review::inbox::State;
@@ -40,6 +41,7 @@ fn pull(lines: usize) -> PullRequest {
         state: State::Open,
         mergeable: "clean".to_owned(),
         branch_here: true,
+        home: None,
         description: vec!["A long paragraph. ".repeat(200)],
         additions: lines as u64,
         deletions: 0,
@@ -213,6 +215,28 @@ fn read_azure_pull_request(criterion: &mut Criterion) {
     });
 }
 
+/// A long comment with one suggestion, and the file it changes.
+fn suggestion(criterion: &mut Criterion) {
+    let body = format!(
+        "{}```suggestion\n{}```\n",
+        "Some words about the line.\n".repeat(1_000),
+        "    let value = compute();\n".repeat(100),
+    );
+    criterion.bench_function("read_suggestion_in_a_long_comment", |bencher| {
+        bencher
+            .iter(|| fix::suggested(black_box(&body), "src/a.rs", Some((9, 9)), false));
+    });
+    let content = "    let value = compute();\n".repeat(40_000);
+    let change = fix::Change {
+        first: 20_000,
+        last: 20_010,
+        lines: vec!["    let value = other();".to_owned(); 100],
+    };
+    criterion.bench_function("replace_lines_in_a_1_mb_file", |bencher| {
+        bencher.iter(|| fix::replaced(black_box(content.as_bytes()), &change));
+    });
+}
+
 fn review(criterion: &mut Criterion) {
     let long = pull(5_000);
     criterion.bench_function("lay_out_change_of_5000_lines", |bencher| {
@@ -237,5 +261,11 @@ fn review(criterion: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, review, read_merge_request, read_azure_pull_request);
+criterion_group!(
+    benches,
+    suggestion,
+    review,
+    read_merge_request,
+    read_azure_pull_request
+);
 criterion_main!(benches);

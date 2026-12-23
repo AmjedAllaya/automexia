@@ -6,11 +6,14 @@
 
 use std::collections::BTreeMap;
 
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 
+use crate::fix::{self, Change};
 use crate::forge::{Error, Verb};
 use crate::gh::Host;
 use crate::inbox::is_repository;
+use crate::pull::PullRequest;
 
 /// A conversation as GraphQL knows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +140,88 @@ pub fn reply(
     let body = serde_json::to_vec(&Reply { body })
         .map_err(|_| Error::Unreadable("the reply"))?;
     match host.send(Verb::Post, &path, Some(&body)) {
+        Ok(_) => Ok(()),
+        Err(Error::TooSlow) => Err(Error::Unconfirmed),
+        Err(error) => Err(error),
+    }
+}
+
+#[derive(Deserialize)]
+struct Opened {
+    #[serde(default)]
+    state: String,
+    head: Head,
+}
+
+#[derive(Deserialize)]
+struct Head {
+    sha: String,
+}
+
+/// A file as GitHub keeps it, with what names this version of it.
+#[derive(Deserialize)]
+struct Kept {
+    sha: String,
+    #[serde(default)]
+    encoding: String,
+    #[serde(default)]
+    content: String,
+}
+
+#[derive(Serialize)]
+struct Commit<'a> {
+    message: String,
+    content: String,
+    sha: &'a str,
+    branch: &'a str,
+}
+
+/// Commit `change` to the file at `path` on the branch of `pull`, only if the
+/// commit that was read is still its newest.
+pub fn apply(
+    host: &dyn Host,
+    pull: &PullRequest,
+    path: &str,
+    change: &Change,
+) -> Result<(), Error> {
+    let gone = || Error::Refused("Its branch is gone.".to_owned());
+    let home = pull.home.as_ref().ok_or_else(gone)?;
+    if !is_repository(&pull.repository) || !is_repository(&home.repository) {
+        return Err(Error::Unreadable("the repository"));
+    }
+    let asked = format!("repos/{}/pulls/{}", pull.repository, pull.number);
+    let opened: Opened = serde_json::from_slice(&host.get(&asked, &[])?)
+        .map_err(|_| Error::Unreadable("the pull request"))?;
+    if opened.state == "closed" {
+        return Err(Error::Refused("It is no longer open.".to_owned()));
+    }
+    if opened.head.sha != pull.commit {
+        return Err(Error::Changed);
+    }
+    let name = fix::requested(path, true).ok_or(Error::Unreadable("the file name"))?;
+    let file = format!("repos/{}/contents/{name}", home.repository);
+    let kept: Kept = serde_json::from_slice(&host.get(&file, &[("ref", &pull.commit)])?)
+        .map_err(|_| Error::Unreadable("the file"))?;
+    let engine = base64::engine::general_purpose::STANDARD;
+    let text: String = kept.content.split_ascii_whitespace().collect();
+    let content = engine
+        .decode(text)
+        .ok()
+        .filter(|_| kept.encoding == "base64")
+        .ok_or_else(|| {
+            Error::Refused("The file is too large to change from here.".to_owned())
+        })?;
+    let made = fix::replaced(&content, change).ok_or_else(|| {
+        Error::Refused("The file has no such lines to replace.".to_owned())
+    })?;
+    let body = serde_json::to_vec(&Commit {
+        message: format!("Apply a suggested change to {path}"),
+        content: engine.encode(made),
+        sha: &kept.sha,
+        branch: &home.branch,
+    })
+    .map_err(|_| Error::Unreadable("the change"))?;
+    match host.send(Verb::Put, &file, Some(&body)) {
         Ok(_) => Ok(()),
         Err(Error::TooSlow) => Err(Error::Unconfirmed),
         Err(error) => Err(error),

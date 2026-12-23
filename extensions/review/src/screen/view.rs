@@ -3,6 +3,7 @@
 use automexia_git_screen::screen::view::{line, padded, Frame, Line, Style};
 use automexia_git_screen::text::{fit, width};
 
+use crate::fix::Suggested;
 use crate::inbox::{self, Group, Item, State};
 use crate::pull::PullRequest;
 use crate::reading;
@@ -15,11 +16,12 @@ use super::model::{Mode, Model, Notice, Target};
 /// Lines that are not the body: header, context, rule, rule, notice, keys.
 const CHROME_ROWS: usize = 6;
 
-const HELP: [(&str, &str); 16] = [
+const HELP: [(&str, &str); 17] = [
     ("j k ↑ ↓", "Move"),
     ("c", "Reading: comment on the line"),
     ("r", "Reading: reply to the conversation"),
     ("v", "Reading: resolve it, or open it again"),
+    ("a", "Reading: commit the change a comment suggests"),
     ("S", "Write the summary and send your review"),
     ("C", "Summary: the checks, a failed one's log, re-run"),
     ("m", "Summary: merge"),
@@ -171,7 +173,15 @@ fn reading_lines(
     let replies = &model.replies;
     let lines = content::change(pull, file, draft, replies, columns.saturating_sub(1));
     let under = lines.get(model.line.min(lines.len().saturating_sub(1)));
-    model.on_thread = under.is_some_and(|(_, under)| matches!(under, Under::Thread(_)));
+    let thread = under.and_then(|(_, under)| match under {
+        Under::Thread(started) => Some(*started),
+        _ => None,
+    });
+    model.on_thread = thread.is_some();
+    model.on_suggestion = thread.is_some_and(|started| {
+        let found = actions::suggestion(pull, started);
+        matches!(found, Some((_, Suggested::Change(_))))
+    });
     model.lines = lines.len();
     model.line = model.line.min(lines.len().saturating_sub(1));
     let lowest = (model.line + 1).saturating_sub(rows);
@@ -257,6 +267,9 @@ fn hints(model: &Model) -> &'static str {
         }
         Mode::Inbox => "enter open   / search   o web   R refresh   ? keys   q quit",
         Mode::Brief => "enter read   S review   C checks   m merge   esc back   ? keys",
+        Mode::Reading if model.on_suggestion => {
+            "a apply   r reply   v resolve   esc back   ? keys"
+        }
         Mode::Reading if model.on_thread => "r reply   v resolve   esc back   ? keys",
         Mode::Reading => "space viewed   c comment   S send   ] next   esc back   ? keys",
         Mode::Help => "esc back",

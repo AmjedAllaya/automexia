@@ -29,6 +29,7 @@ fn large() -> PullRequest {
         state: automexia_review::inbox::State::Open,
         mergeable: String::new(),
         branch_here: true,
+        home: None,
         description: Vec::new(),
         additions: 10_000,
         deletions: 0,

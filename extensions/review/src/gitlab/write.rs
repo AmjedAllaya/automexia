@@ -4,10 +4,12 @@
 //! together, so that others get one notice and a failure sends none of them.
 //! Approving is its own step, of the commit that was read.
 
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 
 use super::load::{self, DiffRefs, Reviewer};
 use super::{merge_request_path, read, Api};
+use crate::fix::{self, Change};
 use crate::forge::{Error, Verb};
 use crate::pull::PullRequest;
 use crate::submit::{Decision, Remark, Review};
@@ -246,4 +248,67 @@ pub(super) fn set_resolved(
     let body = encoded(&Resolved { resolved })?;
     api.send(Verb::Put, &discussion(pull, thread)?, Some(&body))
         .map(|_| ())
+}
+
+/// A file as GitLab keeps it, with the commit that last changed it.
+#[derive(Deserialize)]
+struct Kept {
+    #[serde(default)]
+    encoding: String,
+    #[serde(default)]
+    content: String,
+    last_commit_id: String,
+}
+
+#[derive(Serialize)]
+struct Commit<'a> {
+    branch: &'a str,
+    content: String,
+    encoding: &'static str,
+    commit_message: String,
+    /// GitLab refuses the change if the file moved on from this.
+    last_commit_id: &'a str,
+}
+
+/// Commit `change` to the file at `path` on the branch of `pull`, only if the
+/// commit that was read is still its newest.
+pub(super) fn apply(
+    api: &dyn Api,
+    pull: &PullRequest,
+    path: &str,
+    change: &Change,
+) -> Result<(), Error> {
+    let gone = || Error::Refused("Its branch is gone.".to_owned());
+    let home = pull.home.as_ref().ok_or_else(gone)?;
+    if home.repository.is_empty() || !home.repository.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(Error::Unreadable("the project"));
+    }
+    let request = load::merge_request(api, &pull.repository, pull.number)?;
+    if matches!(request.state.as_str(), "merged" | "closed") {
+        return Err(Error::Refused("It is no longer open.".to_owned()));
+    }
+    if load::commit(&request)? != pull.commit {
+        return Err(Error::Changed);
+    }
+    let name = fix::requested(path, false).ok_or(Error::Unreadable("the file name"))?;
+    let file = format!("projects/{}/repository/files/{name}", home.repository);
+    let kept: Kept = read(api, &file, &[("ref", &pull.commit)], "the file")?;
+    let engine = base64::engine::general_purpose::STANDARD;
+    let content = engine
+        .decode(kept.content.trim())
+        .ok()
+        .filter(|_| kept.encoding == "base64")
+        .ok_or(Error::Unreadable("the file"))?;
+    let made = fix::replaced(&content, change).ok_or_else(|| {
+        Error::Refused("The file has no such lines to replace.".to_owned())
+    })?;
+    let body = encoded(&Commit {
+        branch: &home.branch,
+        content: engine.encode(made),
+        encoding: "base64",
+        commit_message: format!("Apply a suggested change to {path}"),
+        last_commit_id: &kept.last_commit_id,
+    })?;
+    sent(api.send(Verb::Put, &file, Some(&body))).map(|_| ())
 }

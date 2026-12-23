@@ -26,6 +26,7 @@ fn hostile(description: &str, patch: &str) -> PullRequest {
         state: State::Open,
         mergeable: "clean".to_owned(),
         branch_here: true,
+        home: None,
         description: vec![automexia_git_screen::text::printable(
             description.as_bytes(),
         )],
@@ -45,6 +46,7 @@ fn hostile(description: &str, patch: &str) -> PullRequest {
         verdicts: Default::default(),
         threads: Default::default(),
         line_comments: vec![LineComment {
+            suggested: None,
             id: 1,
             reply_to: None,
             author: "sam".to_owned(),

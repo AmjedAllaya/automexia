@@ -2,6 +2,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use base64::Engine;
+
 use crate::forge::{Error, Source, Verb};
 use crate::gh::Host;
 use crate::github::GitHub;
@@ -32,6 +34,8 @@ pub(crate) struct Fake {
     pub(crate) blocked: Arc<Mutex<bool>>,
     /// The one conversation is resolved.
     pub(crate) resolved: Arc<Mutex<bool>>,
+    /// The reply in that conversation suggests a change.
+    pub(crate) suggests: bool,
 }
 
 /// One account, the only one.
@@ -194,12 +198,23 @@ fn answer(path: &str) -> Option<String> {
             "body":"It returns the error.","path":"src/auth/token.rs","line":31,
             "original_line":31,"side":"RIGHT"}]"#
             .to_owned(),
+        "repos/acme/web/contents/src/auth/token.rs" => return Some(kept()),
         "repos/acme/web/issues/41/comments" => {
             r#"[{"user":{"login":"sam"},"body":"Nice fix \u001b[31m"}]"#.to_owned()
         }
         _ => return None,
     };
     Some(text)
+}
+
+/// `src/auth/token.rs` as GitHub keeps it, its base64 broken into lines.
+fn kept() -> String {
+    let filler = "//\n".repeat(29);
+    let text = format!("{filler}fn refresh(id: u32) {{\n    fetch(id)?\n}}\n");
+    let engine = base64::engine::general_purpose::STANDARD;
+    let mut content = engine.encode(text);
+    content.insert_str(60, "\\n");
+    format!(r#"{{"sha":"b10b","encoding":"base64","content":"{content}"}}"#)
 }
 
 /// A refusal as the GitHub CLI would word it.
@@ -238,6 +253,15 @@ impl Host for Fake {
         };
         let blocked = self.blocked.lock().is_ok_and(|blocked| *blocked);
         answered
+            .map(|answer| {
+                if self.suggests {
+                    return answer.replace(
+                        "It returns the error.",
+                        r"```suggestion\n    fetch(id)?;\n```",
+                    );
+                }
+                answer
+            })
             .map(|answer| {
                 if blocked {
                     answer.replace(
