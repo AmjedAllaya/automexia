@@ -14,7 +14,7 @@ fn a_staged_secret_is_left_out_and_comes_back() {
     repo.git(&["add", ".env"]);
 
     let mut session = repo.open();
-    assert!(plain(&session.model).contains("possible secret: .env (i leaves it out)"));
+    assert!(plain(&session.model).contains("possible secret: .env (i ignores it)"));
     repo.select(&mut session, Section::Staged, ".env");
     repo.press(&mut session, &[Key::Char('i')]);
     assert_eq!(said(&session).0, Severity::Info, "{:?}", said(&session));
