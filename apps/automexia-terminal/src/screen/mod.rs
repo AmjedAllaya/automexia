@@ -6419,7 +6419,7 @@ impl Screen<'_> {
             &self.renderer.named_colors,
             creating,
         );
-        self.renderer.render_close_confirmation(&mut self.sugarloaf);
+        self.renderer.render_topmost_dialogs(&mut self.sugarloaf);
         self.sugarloaf.render();
     }
 
@@ -7327,7 +7327,7 @@ impl Screen<'_> {
         self.render_paste_preview();
         #[cfg(windows)]
         self.render_wsl_setup_dialog();
-        self.renderer.render_close_confirmation(&mut self.sugarloaf);
+        self.renderer.render_topmost_dialogs(&mut self.sugarloaf);
 
         // Phase 2.2/2.3: per-panel CellBg + CellText emission with
         // per-row dirty gating. Iterates every panel in the active

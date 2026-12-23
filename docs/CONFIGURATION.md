@@ -48,6 +48,13 @@ The main file must be a regular UTF-8 file no larger than 4 MiB. Each theme
 must be a regular UTF-8 file no larger than 1 MiB. Parse/read/theme failure is
 reported and runtime reload keeps the last known-good configuration.
 
+At startup there is no earlier configuration to keep, so a theme that cannot be
+used costs only its colors: the shell, keys, fonts and every other setting still
+apply, with the colors the configuration has without that theme. The same holds
+for an unreadable `[colors]` table. The report names the theme, the line and the
+color to fix. An error anywhere else in `config.toml` still starts Automexia with
+default settings.
+
 ## Settings coverage and ownership
 
 Open Settings from the command palette. Search stays at the top; the catalog groups
@@ -902,7 +909,15 @@ A named theme lives at `themes/<name>.toml`. The built-in themes need no file:
 `aurora-night`, `solar-dusk`, `forest-operator`, `arctic-glass`, `arctic-day`,
 `obsidian-mist`, `catppuccin-mocha` and `catppuccin-latte` load by name. A file
 with one of those names in `themes/` takes their place, and a broken one is
-reported instead of falling back to the bundled palette.
+reported instead of falling back to the bundled palette. `theme`,
+`adaptive-theme`, platform overrides and named profiles all look a name up this
+way. Dots are part of a name (`theme = "solar.v2"` reads `themes/solar.v2.toml`),
+a trailing `.toml` is accepted, and `"team/dark"` reads a subfolder.
+
+A theme may set only some colors. The others take the default dark palette, or,
+when its `background` is light, the colors of `arctic-day`, so a small light
+theme does not get white tab titles or near-white text. The `dim-*` colors and
+`light-foreground` follow your own colors when left out.
 
 ```toml
 [colors]
