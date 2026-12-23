@@ -64,7 +64,8 @@ behavior with its own authority.
 
 - People need `gh` installed and signed in; the screen says so when it is not.
 - Suggested changes, opening a pull request and other code hosts are later
-  work. [ADR 0123](0123-merge-requests-through-glab.md) adds GitLab.
+  work. [ADR 0123](0123-merge-requests-through-glab.md) adds GitLab, and
+  [ADR 0124](0124-azure-devops-through-az.md) Azure DevOps.
 - Why a merge is blocked is worked out from the branch's rules for the person
   to read; GitHub alone decides. Classic branch protection is only readable by
   administrators, so there only "the rules block it" can be said.
