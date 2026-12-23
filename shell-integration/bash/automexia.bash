@@ -587,7 +587,7 @@ __automexia_capture_status() {
 # Automexia's own lambda is rewritten, whatever a user or tool added around it.
 __automexia_fit_prompt_glyph() {
   # A three-byte UTF-8 character has length one only in a UTF-8 locale.
-  local probe=$'\xE2\x82\xAC' color='\[\e[38;2;97;231;255m' from to swap
+  local probe=$'\xE2\x82\xAC' color='\[\e[36m' from to swap
   from=$color'\]'$'\xCE\xBB' to=$color$'\xCE''\]'$'\xBB'
   if (( ${#probe} == 1 )); then
     swap=$from from=$to to=$swap
