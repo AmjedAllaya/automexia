@@ -1952,6 +1952,7 @@
             "extensions/review/src/gh.rs",
             "extensions/review/src/inbox.rs",
             "extensions/review/src/pull.rs",
+            "extensions/review/src/markup.rs",
             "extensions/review/src/property_tests.rs",
             "docs/adr/0122-reviews-extension.md"
           ],
